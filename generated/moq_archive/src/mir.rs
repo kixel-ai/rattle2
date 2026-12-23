@@ -9233,157 +9233,163 @@ pub unsafe fn f83_loads_cases(mut _0: T0_RefSlice) -> u64 {
     let mut _1: u64;
     let mut _2: *mut u8;
     let mut _3: u64;
-    let mut _4: T38_Loader;
-    let mut _5: T117_Iter;
-    let mut _6: T119_generated_5515cc7a453fbe40;
-    let mut _7: T96_Location;
-    let mut _8: T118_RefSlice;
-    let mut _9: *mut u8;
-    let mut _10: T71_Option;
-    let mut _11: *mut u8;
+    let mut _4: T42_Option;
+    let mut _5: T38_Loader;
+    let mut _6: T117_Iter;
+    let mut _7: T119_generated_5515cc7a453fbe40;
+    let mut _8: T96_Location;
+    let mut _9: T118_RefSlice;
+    let mut _10: *mut u8;
+    let mut _11: T71_Option;
     let mut _12: *mut u8;
-    let mut _13: u8;
+    let mut _13: *mut u8;
     let mut _14: u8;
     let mut _15: u8;
-    let mut _16: T8_Start;
-    let mut _17: u64;
-    let mut _18: usize;
+    let mut _16: u8;
+    let mut _17: T8_Start;
+    let mut _18: u64;
     let mut _19: usize;
     let mut _20: usize;
     let mut _21: usize;
     let mut _22: usize;
     let mut _23: usize;
-    let mut _24: T42_Option;
-    let mut _25: u8;
+    let mut _24: usize;
+    let mut _25: T42_Option;
     let mut _26: u8;
-    let mut _27: u64;
-    let mut _28: u8;
+    let mut _27: u8;
+    let mut _28: u64;
     let mut _29: u8;
-    let mut _30: T41_Ask;
-    let mut _32: *mut u8;
-    let mut _33: T8_Start;
-    let mut _34: u64;
+    let mut _30: u8;
+    let mut _31: T41_Ask;
+    let mut _33: *mut u8;
+    let mut _34: T8_Start;
     let mut _35: u64;
     let mut _36: u64;
-    let mut _37: u8;
-    let mut _38: bool;
-    let mut _39: T43_Next;
-    let mut _40: *mut u8;
+    let mut _37: u64;
+    let mut _38: u8;
+    let mut _39: bool;
+    let mut _40: T43_Next;
     let mut _41: *mut u8;
-    let mut _42: T8_Start;
-    let mut _43: u64;
-    let mut _44: *mut u8;
+    let mut _42: *mut u8;
+    let mut _43: T8_Start;
+    let mut _44: u64;
     let mut _45: *mut u8;
-    let mut _46: T8_Start;
-    let mut _47: u64;
-    let mut _48: *mut u8;
-    let mut _49: u64;
-    let mut _50: bool;
+    let mut _46: *mut u8;
+    let mut _47: T8_Start;
+    let mut _48: T42_Option;
+    let mut _49: T8_Start;
+    let mut _50: u64;
     let mut _51: *mut u8;
-    let mut _52: *mut u8;
-    let mut _53: ();
+    let mut _52: T8_Start;
+    let mut _53: bool;
     let mut _54: u64;
-    let mut _55: T42_Option;
+    let mut _55: bool;
     let mut _56: *mut u8;
-    let mut _57: u64;
-    let mut _58: u64;
+    let mut _57: *mut u8;
+    let mut _58: ();
     let mut _59: u64;
-    let mut _60: u64;
-    let mut _61: u64;
-    let mut _62: usize;
-    let mut _63: *mut u8;
+    let mut _60: T42_Option;
+    let mut _61: *mut u8;
+    let mut _62: u64;
+    let mut _63: u64;
     let mut _64: u64;
-    let mut _65: *mut u8;
+    let mut _65: u64;
     let mut _66: u64;
-    let mut _67: *mut u8;
+    let mut _67: usize;
     let mut _68: *mut u8;
-    let mut _71: u32;
-    let mut _72: ();
-    let mut _74: *mut u8;
+    let mut _69: u64;
+    let mut _70: *mut u8;
+    let mut _71: u64;
+    let mut _72: *mut u8;
+    let mut _73: *mut u8;
+    let mut _76: u32;
+    let mut _77: ();
+    let mut _79: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T38_Loader>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
-        _4 = f35_new(2u32, 100u64, 6usize);
-        _2.cast::<T38_Loader>().write(_4);
+        _5 = f35_new(2u32, 100u64, 6usize);
+        _2.cast::<T38_Loader>().write(_5);
         _3 = 14695981039346656037u64;
-        _7 = T96_Location::v0();
-        _6 = f227_as_chunks(_0, _7);
-        _8 = _6.f0;
-        _5 = f228_iter(_8);
+        _4 = T42_Option::v0();
+        _8 = T96_Location::v0();
+        _7 = f227_as_chunks(_0, _8);
+        _9 = _7.f0;
+        _6 = f228_iter(_9);
         'b0: {
             'b1: {
                 {
                     let mut storage = core::mem::MaybeUninit::<T117_Iter>::uninit();
-                    _9 = (&raw mut storage).cast::<u8>();
-                    _9.cast::<T117_Iter>().write(_5);
+                    _10 = (&raw mut storage).cast::<u8>();
+                    _10.cast::<T117_Iter>().write(_6);
                     'b2: {
                         'l3: loop {
-                            _11 = _9;
-                            _10 = f229_next(_11);
-                            _71 = rt::Enum::variant_of(&_10);
-                            match _71 as u32 {
+                            _12 = _10;
+                            _11 = f229_next(_12);
+                            _76 = rt::Enum::variant_of(&_11);
+                            match _76 as u32 {
                                 1 => {
-                                    _12 = rt::field::<_, *mut u8>(&_10, 1, 0);
-                                    _18 = 0usize;
-                                    _19 = 1usize;
-                                    _20 = 2usize;
-                                    _21 = 0usize;
-                                    _74 = _12.wrapping_add(_21);
-                                    _13 = _74.read();
-                                    _22 = 1usize;
-                                    _74 = _12.wrapping_add(_22);
-                                    _14 = _74.read();
-                                    _23 = 2usize;
-                                    _74 = _12.wrapping_add(_23);
-                                    _15 = _74.read();
+                                    _13 = rt::field::<_, *mut u8>(&_11, 1, 0);
+                                    _19 = 0usize;
+                                    _20 = 1usize;
+                                    _21 = 2usize;
+                                    _22 = 0usize;
+                                    _79 = _13.wrapping_add(_22);
+                                    _14 = _79.read();
+                                    _23 = 1usize;
+                                    _79 = _13.wrapping_add(_23);
+                                    _15 = _79.read();
+                                    _24 = 2usize;
+                                    _79 = _13.wrapping_add(_24);
+                                    _16 = _79.read();
                                     'b4: {
                                         'b5: {
-                                            _25 = rt::Int::rem(_14, 16u8);
-                                            _24 = f212_small_start(_25);
-                                            _71 = rt::Enum::variant_of(&_24);
-                                            match _71 as u32 {
+                                            _26 = rt::Int::rem(_15, 16u8);
+                                            _25 = f212_small_start(_26);
+                                            _76 = rt::Enum::variant_of(&_25);
+                                            match _76 as u32 {
                                                 1 => {
                                                 }
                                                 _ => {
                                                     break 'b5;
                                                 }
                                             }
-                                            _16 = rt::field::<_, T8_Start>(&_24, 1, 8);
+                                            _17 = rt::field::<_, T8_Start>(&_25, 1, 8);
                                             break 'b4;
                                         }
-                                        _68 = _9;
-                                        _72 = f230_drop(_68);
-                                        _68 = _2;
-                                        _72 = f88_drop(_68);
+                                        _73 = _10;
+                                        _77 = f230_drop(_73);
+                                        _73 = _2;
+                                        _77 = f88_drop(_73);
                                         return 0u64;
                                     }
-                                    _26 = rt::Int::rem(_15, 64u8);
-                                    _17 = _26 as u64;
-                                    _28 = rt::Int::rem(_13, 8u8);
-                                    _29 = _28;
-                                    match _29 as u8 {
+                                    _27 = rt::Int::rem(_16, 64u8);
+                                    _18 = _27 as u64;
+                                    _29 = rt::Int::rem(_14, 8u8);
+                                    _30 = _29;
+                                    match _30 as u8 {
                                         0 | 1 | 2 => {
-                                            _33 = _16;
-                                            _37 = rt::Int::div(_13, 64u8);
-                                            _36 = _37 as u64;
-                                            _35 = rt::Int::mul(_36, 20u64);
-                                            _34 = rt::Int::add(_17, _35);
-                                            _38 = _13 >= 128u8;
-                                            _32 = _2;
-                                            _30 = f39_ask(_32, _33, _34, _38);
-                                            _71 = rt::Enum::variant_of(&_30);
-                                            match _71 as u32 {
+                                            _34 = _17;
+                                            _38 = rt::Int::div(_14, 64u8);
+                                            _37 = _38 as u64;
+                                            _36 = rt::Int::mul(_37, 20u64);
+                                            _35 = rt::Int::add(_18, _36);
+                                            _39 = _14 >= 128u8;
+                                            _33 = _2;
+                                            _31 = f39_ask(_33, _34, _35, _39);
+                                            _76 = rt::Enum::variant_of(&_31);
+                                            match _76 as u32 {
                                                 0 => {
-                                                    _27 = f196_fold(_3, 1u64);
+                                                    _28 = f196_fold(_3, 1u64);
                                                 }
                                                 1 => {
-                                                    _27 = f196_fold(_3, 2u64);
+                                                    _28 = f196_fold(_3, 2u64);
                                                 }
                                                 2 => {
-                                                    _27 = f196_fold(_3, 3u64);
+                                                    _28 = f196_fold(_3, 3u64);
                                                 }
                                                 3 => {
-                                                    _27 = f196_fold(_3, 4u64);
+                                                    _28 = f196_fold(_3, 4u64);
                                                 }
                                                 _ => {
                                                     rt::unreachable();
@@ -9391,33 +9397,36 @@ pub unsafe fn f83_loads_cases(mut _0: T0_RefSlice) -> u64 {
                                             }
                                         }
                                         3 | 4 => {
-                                            _40 = _2;
-                                            _39 = f41_next(_40);
-                                            _71 = rt::Enum::variant_of(&_39);
-                                            match _71 as u32 {
+                                            _41 = _2;
+                                            _40 = f41_next(_41);
+                                            _76 = rt::Enum::variant_of(&_40);
+                                            match _76 as u32 {
                                                 0 => {
-                                                    _27 = f196_fold(_3, 5u64);
+                                                    _28 = f196_fold(_3, 5u64);
                                                 }
                                                 1 => {
                                                     {
                                                         let mut storage = core::mem::MaybeUninit::<T8_Start>::uninit();
-                                                        _41 = (&raw mut storage).cast::<u8>();
-                                                        _42 = rt::field::<_, T8_Start>(&_39, 1, 8);
-                                                        _41.cast::<T8_Start>().write(_42);
-                                                        _43 = f196_fold(_3, 6u64);
-                                                        _44 = _41;
-                                                        _27 = f197_fold_start(_43, _44);
+                                                        _42 = (&raw mut storage).cast::<u8>();
+                                                        _43 = rt::field::<_, T8_Start>(&_40, 1, 8);
+                                                        _42.cast::<T8_Start>().write(_43);
+                                                        _44 = f196_fold(_3, 6u64);
+                                                        _45 = _42;
+                                                        _28 = f197_fold_start(_44, _45);
                                                     }
                                                 }
                                                 2 => {
                                                     {
                                                         let mut storage = core::mem::MaybeUninit::<T8_Start>::uninit();
-                                                        _45 = (&raw mut storage).cast::<u8>();
-                                                        _46 = rt::field::<_, T8_Start>(&_39, 2, 8);
-                                                        _45.cast::<T8_Start>().write(_46);
-                                                        _47 = f196_fold(_3, 7u64);
-                                                        _48 = _45;
-                                                        _27 = f197_fold_start(_47, _48);
+                                                        _46 = (&raw mut storage).cast::<u8>();
+                                                        _47 = rt::field::<_, T8_Start>(&_40, 2, 8);
+                                                        _46.cast::<T8_Start>().write(_47);
+                                                        _49 = _46.cast::<T8_Start>().read();
+                                                        _48 = T42_Option::v1(_49);
+                                                        _4 = _48;
+                                                        _50 = f196_fold(_3, 7u64);
+                                                        _51 = _46;
+                                                        _28 = f197_fold_start(_50, _51);
                                                     }
                                                 }
                                                 _ => {
@@ -9426,36 +9435,42 @@ pub unsafe fn f83_loads_cases(mut _0: T0_RefSlice) -> u64 {
                                             }
                                         }
                                         5 => {
-                                            _49 = _3;
-                                            _51 = _2;
-                                            _50 = f42_loaded(_51, _16, _17);
-                                            _27 = f215_fold_flag(_49, _50);
-                                        }
-                                        6 => {
-                                            _52 = _2;
-                                            _53 = f43_forget(_52, _16);
-                                            _27 = _3;
-                                        }
-                                        _ => {
+                                            _53 = _14 >= 64u8;
+                                            if _53 {
+                                                _52 = f231_unwrap_or(_4, _17);
+                                            } else {
+                                                _52 = _17;
+                                            }
                                             _54 = _3;
                                             _56 = _2;
-                                            _55 = f40_evict(_56);
-                                            _27 = f231_fold_place(_54, _55);
+                                            _55 = f42_loaded(_56, _52, _18);
+                                            _28 = f215_fold_flag(_54, _55);
+                                        }
+                                        6 => {
+                                            _57 = _2;
+                                            _58 = f43_forget(_57, _17);
+                                            _28 = _3;
+                                        }
+                                        _ => {
+                                            _59 = _3;
+                                            _61 = _2;
+                                            _60 = f40_evict(_61);
+                                            _28 = f232_fold_place(_59, _60);
                                         }
                                     }
-                                    _3 = _27;
-                                    _60 = _3;
-                                    _63 = _2;
-                                    _62 = f36_len(_63);
-                                    _61 = _62 as u64;
-                                    _59 = f196_fold(_60, _61);
-                                    _65 = _2;
-                                    _64 = f37_loading(_65);
-                                    _58 = f196_fold(_59, _64);
-                                    _67 = _2;
-                                    _66 = f38_used(_67);
-                                    _57 = f196_fold(_58, _66);
-                                    _3 = _57;
+                                    _3 = _28;
+                                    _65 = _3;
+                                    _68 = _2;
+                                    _67 = f36_len(_68);
+                                    _66 = _67 as u64;
+                                    _64 = f196_fold(_65, _66);
+                                    _70 = _2;
+                                    _69 = f37_loading(_70);
+                                    _63 = f196_fold(_64, _69);
+                                    _72 = _2;
+                                    _71 = f38_used(_72);
+                                    _62 = f196_fold(_63, _71);
+                                    _3 = _62;
                                 }
                                 0 => {
                                     break 'b2;
@@ -9466,15 +9481,15 @@ pub unsafe fn f83_loads_cases(mut _0: T0_RefSlice) -> u64 {
                             }
                         }
                     }
-                    _68 = _9;
-                    _72 = f230_drop(_68);
+                    _73 = _10;
+                    _77 = f230_drop(_73);
                 }
                 break 'b0;
             }
         }
         _1 = _3;
-        _68 = _2;
-        _72 = f88_drop(_68);
+        _73 = _2;
+        _77 = f88_drop(_73);
     }
     return _1;
 }
@@ -9652,18 +9667,18 @@ pub unsafe fn f84_cuts_cases(mut _0: T0_RefSlice) -> u64 {
                                     _47 = _8;
                                     _49 = rt::Int::rem(_37, 8u8);
                                     _48 = _49 as u64;
-                                    _46 = f232_wrapping_add(_47, _48);
+                                    _46 = f233_wrapping_add(_47, _48);
                                     _8 = _46;
                                     _51 = rt::Int::rem(_36, 4u8);
                                     _50 = _51 == 0u8;
                                     if _50 {
-                                        _52 = f232_wrapping_add(_6, 1u64);
+                                        _52 = f233_wrapping_add(_6, 1u64);
                                         _6 = _52;
                                         _54 = rt::Int::div(_36, 128u8);
                                         _53 = _54 as u64;
                                         _7 = _53;
                                     } else {
-                                        _55 = f232_wrapping_add(_7, 1u64);
+                                        _55 = f233_wrapping_add(_7, 1u64);
                                         _7 = _55;
                                     }
                                     _57 = rt::Int::rem(_36, 16u8);
@@ -9684,7 +9699,7 @@ pub unsafe fn f84_cuts_cases(mut _0: T0_RefSlice) -> u64 {
                                             _65 = _8;
                                             _67 = rt::Int::div(_37, 8u8);
                                             _66 = _67 as u64;
-                                            _64 = f232_wrapping_add(_65, _66);
+                                            _64 = f233_wrapping_add(_65, _66);
                                             {
                                                 let mut storage = core::mem::MaybeUninit::<T36_Result>::uninit();
                                                 _68 = (&raw mut storage).cast::<u8>();
@@ -9729,7 +9744,7 @@ pub unsafe fn f84_cuts_cases(mut _0: T0_RefSlice) -> u64 {
                                         'b7: {
                                             _81 = _4;
                                             _80 = f29_held(_81);
-                                            _79 = f233_try_from(_80);
+                                            _79 = f234_try_from(_80);
                                             _92 = rt::Enum::variant_of(&_79);
                                             match _92 as u32 {
                                                 0 => {
@@ -9810,7 +9825,7 @@ pub unsafe fn f88_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f234_drop(_1);
+    _5 = f235_drop(_1);
     return ();
 }
 
@@ -9846,7 +9861,7 @@ pub unsafe fn f92_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f235_drop(_1);
+    _5 = f236_drop(_1);
     return ();
 }
 
@@ -9860,7 +9875,7 @@ pub unsafe fn f93_new() -> T1_Vec {
     let mut _4: *mut u8;
     let mut _5: T2_Header;
     let mut _6: T3_Global;
-    _1 = f236_dangling_address();
+    _1 = f237_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
     _2 = _3;
@@ -9873,7 +9888,7 @@ pub unsafe fn f93_new() -> T1_Vec {
 /// `core::slice::iter::impl-IntoIterator-for-a-T::into_iter<u8>`
 pub unsafe fn f94_into_iter(mut _0: T0_RefSlice) -> T75_Iter {
     let mut _1: T75_Iter;
-    _1 = f237_iter(_0);
+    _1 = f238_iter(_0);
     return _1;
 }
 
@@ -10023,15 +10038,15 @@ pub unsafe fn f97_push(mut _0: *mut u8, mut _1: u8) -> () {
     _5 = _4 == _6;
     if _5 {
         _8 = size_of::<u8>();
-        _7 = f238_doubled(_4, _8);
+        _7 = f239_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
         _11 = rt::non_null(_2.cast::<*mut u8>().read());
-        _9 = f239_grow_to(_10, _11, _4, _7);
+        _9 = f240_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
     _13 = rt::non_null(_2.cast::<*mut u8>().read());
-    _12 = f240_slot(_13, _4);
+    _12 = f241_slot(_13, _4);
     _12.write(_1);
     _14 = ();
     _15 = rt::Int::add(_4, 1usize);
@@ -10120,7 +10135,7 @@ pub unsafe fn f100_read(mut _0: T0_RefSlice) -> T1_Vec {
                         _39 = _33.wrapping_add(_8);
                         _5 = _39.read();
                         _9 = _3;
-                        _10 = f241_middle(_9, 1usize, 0usize);
+                        _10 = f242_middle(_9, 1usize, 0usize);
                         _6 = _10;
                         _35 = _6.f1;
                         _33 = _6.f0;
@@ -10151,11 +10166,11 @@ pub unsafe fn f100_read(mut _0: T0_RefSlice) -> T1_Vec {
                                     _39 = _33.wrapping_add(_19);
                                     _15 = _39.read();
                                     _20 = _3;
-                                    _21 = f241_middle(_20, 2usize, 0usize);
+                                    _21 = f242_middle(_20, 2usize, 0usize);
                                     _16 = _21;
-                                    _27 = f242_unhex(_14);
+                                    _27 = f243_unhex(_14);
                                     _26 = rt::Int::mul(_27, 16u8);
-                                    _28 = f242_unhex(_15);
+                                    _28 = f243_unhex(_15);
                                     _25 = rt::Int::add(_26, _28);
                                     _24 = _2;
                                     _29 = f97_push(_24, _25);
@@ -10199,7 +10214,7 @@ pub unsafe fn f101_deref(mut _0: *mut u8) -> T0_RefSlice {
     _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = f243_from_raw_parts(_7, _9);
+    _6 = f244_from_raw_parts(_7, _9);
     _12 = _6.f1;
     _10 = _6.f0;
     _5 = T0_RefSlice { f0: _10, f1: _12 };
@@ -10243,7 +10258,7 @@ pub unsafe fn f103_eq(mut _0: *mut u8, mut _1: *mut u8) -> bool {
     _7 = _1.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _5 = rt::non_null(_1.cast::<*mut u8>().read());
     _4 = T0_RefSlice { f0: _5, f1: _7 };
-    _2 = f244_are_equal(_3, _4);
+    _2 = f245_are_equal(_3, _4);
     return _2;
 }
 
@@ -10267,7 +10282,7 @@ pub unsafe fn f104_drop(mut _0: *mut u8) -> () {
     let mut _19: ();
     _1 = _0;
     _3 = _1;
-    _4 = f245_truncate(_3, 0usize);
+    _4 = f246_truncate(_3, 0usize);
     _2 = _1.cast::<T2_Header>().read();
     {
         let mut storage = core::mem::MaybeUninit::<T3_Global>::uninit();
@@ -10278,14 +10293,14 @@ pub unsafe fn f104_drop(mut _0: *mut u8) -> () {
         _8 = _5;
         _9 = _2.f0;
         _11 = _2.f1;
-        _10 = f246_deallocate_in(_8, _9, _11);
+        _10 = f247_deallocate_in(_8, _9, _11);
         _12 = _1.wrapping_add(rt::pick(12, 24));
         _14 = _5.cast::<T3_Global>().read();
         _12.cast::<T3_Global>().write(_14);
         _13 = ();
     }
     _15 = _0.wrapping_add(rt::pick(12, 24));
-    _19 = f247_drop(_15);
+    _19 = f248_drop(_15);
     return ();
 }
 
@@ -10330,10 +10345,10 @@ pub unsafe fn f105_split(mut _0: T0_RefSlice) -> T76_Option {
                 _8 = _24.read();
                 _6 = _8 == 47u8;
                 if _6 {
-                    _12 = f248_split_at(_0, _2);
+                    _12 = f249_split_at(_0, _2);
                     _9 = _12.f0;
                     _10 = _12.f1;
-                    _13 = f248_split_at(_10, 1usize);
+                    _13 = f249_split_at(_10, 1usize);
                     _11 = _13.f1;
                     _20 = _9.f1;
                     _18 = _9.f0;
@@ -10896,7 +10911,7 @@ pub unsafe fn f112_write(mut _0: *mut u8) -> T1_Vec {
                 _54 = 4usize;
                 _6 = T0_RefSlice { f0: _7, f1: _54 };
                 _5 = _2;
-                _10 = f249_extend_from_slice(_5, _6);
+                _10 = f250_extend_from_slice(_5, _6);
             }
             1 => {
                 _11 = _0.wrapping_add(rt::pick(4, 8));
@@ -10912,7 +10927,7 @@ pub unsafe fn f112_write(mut _0: *mut u8) -> T1_Vec {
                     _20 = _16;
                     _15 = f101_deref(_20);
                     _14 = _2;
-                    _21 = f249_extend_from_slice(_14, _15);
+                    _21 = f250_extend_from_slice(_14, _15);
                     _52 = _17;
                     _56 = f104_drop(_52);
                 }
@@ -10920,7 +10935,7 @@ pub unsafe fn f112_write(mut _0: *mut u8) -> T1_Vec {
                 _24 = f97_push(_23, 47u8);
                 _25 = _12.cast::<T7_Name>().read();
                 _26 = _2;
-                _27 = f250_put_name(_25, _26);
+                _27 = f251_put_name(_25, _26);
             }
             2 => {
                 _28 = _0.wrapping_add(rt::pick(4, 8));
@@ -10931,7 +10946,7 @@ pub unsafe fn f112_write(mut _0: *mut u8) -> T1_Vec {
                 _54 = 7usize;
                 _32 = T0_RefSlice { f0: _33, f1: _54 };
                 _31 = _2;
-                _36 = f249_extend_from_slice(_31, _32);
+                _36 = f250_extend_from_slice(_31, _32);
                 {
                     let mut storage = core::mem::MaybeUninit::<T1_Vec>::uninit();
                     _41 = (&raw mut storage).cast::<u8>();
@@ -10943,7 +10958,7 @@ pub unsafe fn f112_write(mut _0: *mut u8) -> T1_Vec {
                     _44 = _40;
                     _39 = f101_deref(_44);
                     _38 = _2;
-                    _45 = f249_extend_from_slice(_38, _39);
+                    _45 = f250_extend_from_slice(_38, _39);
                     _52 = _41;
                     _56 = f104_drop(_52);
                 }
@@ -10951,7 +10966,7 @@ pub unsafe fn f112_write(mut _0: *mut u8) -> T1_Vec {
                 _48 = f97_push(_47, 47u8);
                 _49 = _29.cast::<u64>().read();
                 _50 = _2;
-                _51 = f251_put_digits(19usize, _49, _50);
+                _51 = f252_put_digits(19usize, _49, _50);
             }
             _ => {
                 rt::unreachable();
@@ -10977,7 +10992,7 @@ pub unsafe fn f113_number(mut _0: T0_RefSlice) -> T84_Result {
     _7 = _0.f0;
     _3 = T0_RefSlice { f0: _7, f1: _9 };
     _4 = T122_Form::v0();
-    _2 = f252_read(_3, _4);
+    _2 = f253_read(_3, _4);
     _10 = rt::Enum::variant_of(&_2);
     match _10 as u32 {
         1 => {
@@ -11119,7 +11134,7 @@ pub unsafe fn f116_new() -> T14_Vec {
     let mut _4: *mut u8;
     let mut _5: T15_Header;
     let mut _6: T3_Global;
-    _1 = f253_dangling_address();
+    _1 = f254_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
     _2 = _3;
@@ -11139,7 +11154,7 @@ pub unsafe fn f117_new() -> T16_Vec {
     let mut _4: *mut u8;
     let mut _5: T17_Header;
     let mut _6: T3_Global;
-    _1 = f254_dangling_address();
+    _1 = f255_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
     _2 = _3;
@@ -11265,7 +11280,7 @@ pub unsafe fn f119_drop(mut _0: *mut u8) -> () {
     let mut _19: ();
     _1 = _0;
     _3 = _1;
-    _4 = f255_truncate(_3, 0usize);
+    _4 = f256_truncate(_3, 0usize);
     _2 = _1.cast::<T17_Header>().read();
     {
         let mut storage = core::mem::MaybeUninit::<T3_Global>::uninit();
@@ -11276,14 +11291,14 @@ pub unsafe fn f119_drop(mut _0: *mut u8) -> () {
         _8 = _5;
         _9 = _2.f0;
         _11 = _2.f1;
-        _10 = f256_deallocate_in(_8, _9, _11);
+        _10 = f257_deallocate_in(_8, _9, _11);
         _12 = _1.wrapping_add(rt::pick(12, 24));
         _14 = _5.cast::<T3_Global>().read();
         _12.cast::<T3_Global>().write(_14);
         _13 = ();
     }
     _15 = _0.wrapping_add(rt::pick(12, 24));
-    _19 = f247_drop(_15);
+    _19 = f248_drop(_15);
     return ();
 }
 
@@ -11307,7 +11322,7 @@ pub unsafe fn f120_drop(mut _0: *mut u8) -> () {
     let mut _19: ();
     _1 = _0;
     _3 = _1;
-    _4 = f257_truncate(_3, 0usize);
+    _4 = f258_truncate(_3, 0usize);
     _2 = _1.cast::<T15_Header>().read();
     {
         let mut storage = core::mem::MaybeUninit::<T3_Global>::uninit();
@@ -11318,14 +11333,14 @@ pub unsafe fn f120_drop(mut _0: *mut u8) -> () {
         _8 = _5;
         _9 = _2.f0;
         _11 = _2.f1;
-        _10 = f258_deallocate_in(_8, _9, _11);
+        _10 = f259_deallocate_in(_8, _9, _11);
         _12 = _1.wrapping_add(rt::pick(12, 24));
         _14 = _5.cast::<T3_Global>().read();
         _12.cast::<T3_Global>().write(_14);
         _13 = ();
     }
     _15 = _0.wrapping_add(rt::pick(12, 24));
-    _19 = f247_drop(_15);
+    _19 = f248_drop(_15);
     return ();
 }
 
@@ -11347,7 +11362,7 @@ pub unsafe fn f121_big_endian(mut _0: T0_RefSlice) -> T84_Result {
     {
         let mut storage = core::mem::MaybeUninit::<T100_Option>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
-        _3 = f259_split_first_chunk(_0);
+        _3 = f260_split_first_chunk(_0);
         _2.cast::<T100_Option>().write(_3);
         _14 = <T100_Option as rt::Enum>::variant(_2, true);
         match _14 as u32 {
@@ -11355,7 +11370,7 @@ pub unsafe fn f121_big_endian(mut _0: T0_RefSlice) -> T84_Result {
                 _4 = rt::non_null(_2.cast::<*mut u8>().read());
                 _5 = _2.wrapping_add(rt::pick(4, 8)).cast::<T0_RefSlice>().read();
                 _9 = _4.cast::<[u8; 8]>().read();
-                _7 = f260_from_be_bytes(_9);
+                _7 = f261_from_be_bytes(_9);
                 _13 = _5.f1;
                 _11 = _5.f0;
                 _8 = T0_RefSlice { f0: _11, f1: _13 };
@@ -11521,7 +11536,7 @@ pub unsafe fn f123_frames(mut _0: T0_RefSlice, mut _1: usize, mut _2: bool, mut 
                 _7 = _34;
                 'b4: {
                     'b5: {
-                        _35 = f261_checked_add(_8, _12);
+                        _35 = f262_checked_add(_8, _12);
                         _48 = rt::Enum::variant_of(&_35);
                         match _48 as u32 {
                             1 => {
@@ -11539,7 +11554,7 @@ pub unsafe fn f123_frames(mut _0: T0_RefSlice, mut _1: usize, mut _2: bool, mut 
                 }
                 _40 = T27_Frame { f0: _11, f1: _8, f2: _12 };
                 _39 = _5;
-                _41 = f262_push(_39, _40);
+                _41 = f263_push(_39, _40);
                 _8 = _14;
                 _9 = rt::Int::sub(_9, 1usize);
             } else {
@@ -11580,15 +11595,15 @@ pub unsafe fn f124_push(mut _0: *mut u8, mut _1: T25_Entry) -> () {
     _5 = _4 == _6;
     if _5 {
         _8 = size_of::<T25_Entry>();
-        _7 = f238_doubled(_4, _8);
+        _7 = f239_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
         _11 = rt::non_null(_2.cast::<*mut u8>().read());
-        _9 = f263_grow_to(_10, _11, _4, _7);
+        _9 = f264_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
     _13 = rt::non_null(_2.cast::<*mut u8>().read());
-    _12 = f264_slot(_13, _4);
+    _12 = f265_slot(_13, _4);
     _12.cast::<T25_Entry>().write(_1);
     _14 = ();
     _15 = rt::Int::add(_4, 1usize);
@@ -11673,7 +11688,7 @@ pub unsafe fn f125_runs(mut _0: T0_RefSlice) -> T86_Result {
         _2 = _8.f0;
         _3 = _8.f1;
         _4 = _3;
-        _14 = f265_new();
+        _14 = f266_new();
         _5.cast::<T19_Vec>().write(_14);
         _6 = T22_Option::v0();
         _7 = _2;
@@ -11745,7 +11760,7 @@ pub unsafe fn f125_runs(mut _0: T0_RefSlice) -> T86_Result {
                     _20 = rt::Int::add(_39, 1u64);
                     _42 = T23_Run { f0: _16, f1: _20 };
                     _41 = _5;
-                    _43 = f266_push(_41, _42);
+                    _43 = f267_push(_41, _42);
                     _44 = T22_Option::v1(_20);
                     _6 = _44;
                     _7 = rt::Int::sub(_7, 1usize);
@@ -11806,7 +11821,7 @@ pub unsafe fn f127_deref(mut _0: *mut u8) -> T70_RefSlice {
     _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = f267_from_raw_parts(_7, _9);
+    _6 = f268_from_raw_parts(_7, _9);
     _12 = _6.f1;
     _10 = _6.f0;
     _5 = T70_RefSlice { f0: _10, f1: _12 };
@@ -11838,7 +11853,7 @@ pub unsafe fn f128_deref(mut _0: *mut u8) -> T87_RefSlice {
     _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = f268_from_raw_parts(_7, _9);
+    _6 = f269_from_raw_parts(_7, _9);
     _12 = _6.f1;
     _10 = _6.f0;
     _5 = T87_RefSlice { f0: _10, f1: _12 };
@@ -11897,8 +11912,8 @@ pub unsafe fn f129_fit(mut _0: T70_RefSlice, mut _1: T87_RefSlice, mut _2: u64) 
             {
                 let mut storage = core::mem::MaybeUninit::<T124_generated_5515cc7a453fbe40>::uninit();
                 _7 = (&raw mut storage).cast::<u8>();
-                _8 = f269_first(_1);
-                _9 = f270_last(_1);
+                _8 = f270_first(_1);
+                _9 = f271_last(_1);
                 _10 = T124_generated_5515cc7a453fbe40 { f0: _8, f1: _9 };
                 _7.cast::<T124_generated_5515cc7a453fbe40>().write(_10);
                 _40 = <T71_Option as rt::Enum>::variant(_7, true);
@@ -11976,7 +11991,7 @@ pub unsafe fn f129_fit(mut _0: T70_RefSlice, mut _1: T87_RefSlice, mut _2: u64) 
                                         'b12: {
                                             'b13: {
                                                 _25 = _6;
-                                                _26 = f271_len(_1);
+                                                _26 = f272_len(_1);
                                                 _23 = _25 < _26;
                                                 if _23 {
                                                 } else {
@@ -12005,7 +12020,7 @@ pub unsafe fn f129_fit(mut _0: T70_RefSlice, mut _1: T87_RefSlice, mut _2: u64) 
                                 'b14: {
                                     'b15: {
                                         _32 = _6;
-                                        _33 = f271_len(_1);
+                                        _33 = f272_len(_1);
                                         _30 = _32 < _33;
                                         if _30 {
                                         } else {
@@ -12069,7 +12084,7 @@ pub unsafe fn f130_drop(mut _0: *mut u8) -> () {
     let mut _19: ();
     _1 = _0;
     _3 = _1;
-    _4 = f272_truncate(_3, 0usize);
+    _4 = f273_truncate(_3, 0usize);
     _2 = _1.cast::<T20_Header>().read();
     {
         let mut storage = core::mem::MaybeUninit::<T3_Global>::uninit();
@@ -12080,14 +12095,14 @@ pub unsafe fn f130_drop(mut _0: *mut u8) -> () {
         _8 = _5;
         _9 = _2.f0;
         _11 = _2.f1;
-        _10 = f273_deallocate_in(_8, _9, _11);
+        _10 = f274_deallocate_in(_8, _9, _11);
         _12 = _1.wrapping_add(rt::pick(12, 24));
         _14 = _5.cast::<T3_Global>().read();
         _12.cast::<T3_Global>().write(_14);
         _13 = ();
     }
     _15 = _0.wrapping_add(rt::pick(12, 24));
-    _19 = f247_drop(_15);
+    _19 = f248_drop(_15);
     return ();
 }
 
@@ -12111,7 +12126,7 @@ pub unsafe fn f132_get(mut _0: T87_RefSlice, mut _1: usize) -> T71_Option {
     _7 = _0.f1;
     _5 = _0.f0;
     _4 = T87_RefSlice { f0: _5, f1: _7 };
-    _2 = f274_get(_3, _4);
+    _2 = f275_get(_3, _4);
     return _2;
 }
 
@@ -12158,7 +12173,7 @@ pub unsafe fn f134_deref(mut _0: *mut u8) -> T88_RefSlice {
     _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = f275_from_raw_parts(_7, _9);
+    _6 = f276_from_raw_parts(_7, _9);
     _12 = _6.f1;
     _10 = _6.f0;
     _5 = T88_RefSlice { f0: _10, f1: _12 };
@@ -12183,7 +12198,7 @@ pub unsafe fn f135_get(mut _0: T88_RefSlice, mut _1: usize) -> T71_Option {
     _7 = _0.f1;
     _5 = _0.f0;
     _4 = T88_RefSlice { f0: _5, f1: _7 };
-    _2 = f276_get(_3, _4);
+    _2 = f277_get(_3, _4);
     return _2;
 }
 
@@ -12243,7 +12258,7 @@ pub unsafe fn f138_get(mut _0: T70_RefSlice, mut _1: usize) -> T71_Option {
     _7 = _0.f1;
     _5 = _0.f0;
     _4 = T70_RefSlice { f0: _5, f1: _7 };
-    _2 = f277_get(_3, _4);
+    _2 = f278_get(_3, _4);
     return _2;
 }
 
@@ -12323,7 +12338,7 @@ pub unsafe fn f143_unwrap_or(mut _0: T22_Option, mut _1: u64) -> u64 {
             1 => {
                 _6 = false;
                 _4 = _2.wrapping_add(8).cast::<u64>().read();
-                _5 = f278_drop(_1);
+                _5 = f279_drop(_1);
                 _3 = _4;
             }
             0 => {
@@ -12335,7 +12350,7 @@ pub unsafe fn f143_unwrap_or(mut _0: T22_Option, mut _1: u64) -> u64 {
         }
         if _6 {
             _7 = _2;
-            _11 = f279_drop(_7);
+            _11 = f280_drop(_7);
         }
         _6 = false;
         return _3;
@@ -12483,7 +12498,7 @@ pub unsafe fn f145_is_some(mut _0: *mut u8) -> bool {
 /// `moq_archive::cut::past`
 pub unsafe fn f146_past(mut _0: u64, mut _1: u64) -> u64 {
     let mut _2: u64;
-    _2 = f280_saturating_sub(_1, _0);
+    _2 = f281_saturating_sub(_1, _0);
     return _2;
 }
 
@@ -12497,7 +12512,7 @@ pub unsafe fn f147_new() -> T39_Vec {
     let mut _4: *mut u8;
     let mut _5: T40_Header;
     let mut _6: T3_Global;
-    _1 = f281_dangling_address();
+    _1 = f282_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
     _2 = _3;
@@ -12538,7 +12553,7 @@ pub unsafe fn f149_deref(mut _0: *mut u8) -> T93_RefSlice {
     _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = f282_from_raw_parts(_7, _9);
+    _6 = f283_from_raw_parts(_7, _9);
     _12 = _6.f1;
     _10 = _6.f0;
     _5 = T93_RefSlice { f0: _10, f1: _12 };
@@ -12573,7 +12588,7 @@ pub unsafe fn f150_find(mut _0: T93_RefSlice, mut _1: *mut u8) -> T89_Option {
     'b0: {
         'l1: loop {
             _5 = _3;
-            _6 = f283_len(_0);
+            _6 = f284_len(_0);
             _4 = _5 < _6;
             if _4 {
                 {
@@ -12630,7 +12645,7 @@ pub unsafe fn f152_put(mut _0: *mut u8, mut _1: usize, mut _2: T91_Slot) -> () {
     let mut _13: *mut u8;
     _3 = _2;
     _5 = _0;
-    _4 = f284_deref_mut(_5);
+    _4 = f285_deref_mut(_5);
     _6 = _1;
     _9 = _4.f1;
     _7 = _4.f0;
@@ -12665,15 +12680,15 @@ pub unsafe fn f153_push(mut _0: *mut u8, mut _1: T91_Slot) -> () {
     _5 = _4 == _6;
     if _5 {
         _8 = size_of::<T91_Slot>();
-        _7 = f238_doubled(_4, _8);
+        _7 = f239_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
         _11 = rt::non_null(_2.cast::<*mut u8>().read());
-        _9 = f285_grow_to(_10, _11, _4, _7);
+        _9 = f286_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
     _13 = rt::non_null(_2.cast::<*mut u8>().read());
-    _12 = f286_slot(_13, _4);
+    _12 = f287_slot(_13, _4);
     _12.cast::<T91_Slot>().write(_1);
     _14 = ();
     _15 = rt::Int::add(_4, 1usize);
@@ -12702,7 +12717,7 @@ pub unsafe fn f154_oldest(mut _0: T93_RefSlice) -> T89_Option {
     'b0: {
         'l1: loop {
             _4 = _2;
-            _5 = f283_len(_0);
+            _5 = f284_len(_0);
             _3 = _4 < _5;
             if _3 {
                 {
@@ -12750,7 +12765,7 @@ pub unsafe fn f155_take_out(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _4: T96_Location;
     _3 = _0;
     _4 = T96_Location::v0();
-    _2 = f287_remove(_3, _1, _4);
+    _2 = f288_remove(_3, _1, _4);
     return ();
 }
 
@@ -12777,7 +12792,7 @@ pub unsafe fn f156_first_queued(mut _0: T93_RefSlice, mut _1: bool) -> T89_Optio
     'b0: {
         'l1: loop {
             _5 = _3;
-            _6 = f283_len(_0);
+            _6 = f284_len(_0);
             _4 = _5 < _6;
             if _4 {
                 {
@@ -12876,7 +12891,7 @@ pub unsafe fn f158_new() -> T51_Vec {
     let mut _4: *mut u8;
     let mut _5: T52_Header;
     let mut _6: T3_Global;
-    _1 = f288_dangling_address();
+    _1 = f289_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
     _2 = _3;
@@ -12917,7 +12932,7 @@ pub unsafe fn f160_deref(mut _0: *mut u8) -> T55_RefSlice {
     _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = f289_from_raw_parts(_7, _9);
+    _6 = f290_from_raw_parts(_7, _9);
     _12 = _6.f1;
     _10 = _6.f0;
     _5 = T55_RefSlice { f0: _10, f1: _12 };
@@ -13146,15 +13161,15 @@ pub unsafe fn f166_push(mut _0: *mut u8, mut _1: T8_Start) -> () {
     _5 = _4 == _6;
     if _5 {
         _8 = size_of::<T8_Start>();
-        _7 = f238_doubled(_4, _8);
+        _7 = f239_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
         _11 = rt::non_null(_2.cast::<*mut u8>().read());
-        _9 = f290_grow_to(_10, _11, _4, _7);
+        _9 = f291_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
     _13 = rt::non_null(_2.cast::<*mut u8>().read());
-    _12 = f291_slot(_13, _4);
+    _12 = f292_slot(_13, _4);
     _12.cast::<T8_Start>().write(_1);
     _14 = ();
     _15 = rt::Int::add(_4, 1usize);
@@ -13276,7 +13291,7 @@ pub unsafe fn f169_as_slice(mut _0: *mut u8) -> T55_RefSlice {
 /// `core::slice::iter::impl-IntoIterator-for-a-T::into_iter<moq_archive::key::Start>`
 pub unsafe fn f170_into_iter(mut _0: T55_RefSlice) -> T94_Iter {
     let mut _1: T94_Iter;
-    _1 = f292_iter(_0);
+    _1 = f293_iter(_0);
     return _1;
 }
 
@@ -13338,7 +13353,7 @@ pub unsafe fn f173_split_at(mut _0: T55_RefSlice, mut _1: usize) -> T95_generate
     let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
-    _5 = f293_element(_3, _1);
+    _5 = f294_element(_3, _1);
     _7 = T55_RefSlice { f0: _3, f1: _1 };
     _14 = _7.f1;
     _12 = _7.f0;
@@ -13381,7 +13396,7 @@ pub unsafe fn f175_drop(mut _0: *mut u8) -> () {
     let mut _19: ();
     _1 = _0;
     _3 = _1;
-    _4 = f294_truncate(_3, 0usize);
+    _4 = f295_truncate(_3, 0usize);
     _2 = _1.cast::<T52_Header>().read();
     {
         let mut storage = core::mem::MaybeUninit::<T3_Global>::uninit();
@@ -13392,14 +13407,14 @@ pub unsafe fn f175_drop(mut _0: *mut u8) -> () {
         _8 = _5;
         _9 = _2.f0;
         _11 = _2.f1;
-        _10 = f295_deallocate_in(_8, _9, _11);
+        _10 = f296_deallocate_in(_8, _9, _11);
         _12 = _1.wrapping_add(rt::pick(12, 24));
         _14 = _5.cast::<T3_Global>().read();
         _12.cast::<T3_Global>().write(_14);
         _13 = ();
     }
     _15 = _0.wrapping_add(rt::pick(12, 24));
-    _19 = f247_drop(_15);
+    _19 = f248_drop(_15);
     return ();
 }
 
@@ -13417,7 +13432,7 @@ pub unsafe fn f176_extend_from_copies(mut _0: *mut u8, mut _1: T55_RefSlice) -> 
     _4 = T55_RefSlice { f0: _7, f1: _9 };
     _5 = f174_len(_1);
     _3 = _0;
-    _6 = f296_copy_in(_3, _4, _5);
+    _6 = f297_copy_in(_3, _4, _5);
     return ();
 }
 
@@ -13527,11 +13542,11 @@ pub unsafe fn f179_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) 
         _14 = 19usize;
         _9 = T0_RefSlice { f0: _8, f1: _14 };
         _7 = T103_RefStr { f0: _9 };
-        _10 = f297_abort(_7, _2);
+        _10 = f298_abort(_7, _2);
         rt::unreachable();
     }
     _11 = _0;
-    _3 = f298_remove_at(_11, _1);
+    _3 = f299_remove_at(_11, _1);
     return _3;
 }
 
@@ -13539,7 +13554,7 @@ pub unsafe fn f179_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) 
 pub unsafe fn f180_new() -> T57_Set {
     let mut _0: T57_Set;
     let mut _1: T58_Map;
-    _1 = f299_new();
+    _1 = f300_new();
     _0 = T57_Set { f0: _1 };
     return _0;
 }
@@ -13549,7 +13564,7 @@ pub unsafe fn f181_len(mut _0: *mut u8) -> usize {
     let mut _1: usize;
     let mut _2: *mut u8;
     _2 = _0;
-    _1 = f300_len(_2);
+    _1 = f301_len(_2);
     return _1;
 }
 
@@ -13568,11 +13583,11 @@ pub unsafe fn f182_swap(mut _0: *mut u8, mut _1: *mut u8) -> () {
     _4 = size_of::<T57_Set>();
     _5 = _4 <= 128usize;
     if _5 {
-        _6 = f301_swap_values(_2, _3);
+        _6 = f302_swap_values(_2, _3);
     } else {
         _7 = _2;
         _8 = _3;
-        _9 = f302_swap_bytes(_7, _8, _4);
+        _9 = f303_swap_bytes(_7, _8, _4);
     }
     return ();
 }
@@ -13580,7 +13595,7 @@ pub unsafe fn f182_swap(mut _0: *mut u8, mut _1: *mut u8) -> () {
 /// `core::slice::iter::impl-IntoIterator-for-a-T::into_iter<moq_archive::table::Run>`
 pub unsafe fn f183_into_iter(mut _0: T70_RefSlice) -> T97_Iter {
     let mut _1: T97_Iter;
-    _1 = f303_iter(_0);
+    _1 = f304_iter(_0);
     return _1;
 }
 
@@ -13624,7 +13639,7 @@ pub unsafe fn f185_insert(mut _0: *mut u8, mut _1: *mut u8) -> () {
     let mut _2: *mut u8;
     let mut _3: ();
     _2 = _0;
-    _3 = f304_insert(_2, _1, ());
+    _3 = f305_insert(_2, _1, ());
     return ();
 }
 
@@ -13640,7 +13655,7 @@ pub unsafe fn f187_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f305_drop(_1);
+    _5 = f306_drop(_1);
     return ();
 }
 
@@ -13727,7 +13742,7 @@ pub unsafe fn f189_hole(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut _3: T99_B
                                         }
                                         break 'b6;
                                     }
-                                    _9 = f306_is_silent(_3);
+                                    _9 = f307_is_silent(_3);
                                     if _9 {
                                     } else {
                                         break 'b5;
@@ -13735,7 +13750,7 @@ pub unsafe fn f189_hole(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut _3: T99_B
                                 }
                                 break 'b4;
                             }
-                            _10 = f306_is_silent(_4);
+                            _10 = f307_is_silent(_4);
                             if _10 {
                             } else {
                                 break 'b3;
@@ -13743,12 +13758,12 @@ pub unsafe fn f189_hole(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut _3: T99_B
                         }
                         break 'b2;
                     }
-                    _11 = f307_is_none(_3);
+                    _11 = f308_is_none(_3);
                     if _11 {
                     } else {
                         break 'b1;
                     }
-                    _12 = f307_is_none(_4);
+                    _12 = f308_is_none(_4);
                     if _12 {
                     } else {
                         break 'b1;
@@ -13759,22 +13774,22 @@ pub unsafe fn f189_hole(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut _3: T99_B
             }
         }
         _14 = _0;
-        _15 = f308_without(_14, _1, _2);
+        _15 = f309_without(_14, _1, _2);
         _6.cast::<T57_Set>().write(_15);
         _16 = _6;
-        _18 = f309_runs_of(_3);
+        _18 = f310_runs_of(_3);
         _28 = _18.f1;
         _26 = _18.f0;
         _17 = T70_RefSlice { f0: _26, f1: _28 };
-        _19 = f310_take_runs(_16, _17);
+        _19 = f311_take_runs(_16, _17);
         _20 = _6;
-        _22 = f309_runs_of(_4);
+        _22 = f310_runs_of(_4);
         _28 = _22.f1;
         _26 = _22.f0;
         _21 = T70_RefSlice { f0: _26, f1: _28 };
-        _23 = f310_take_runs(_20, _21);
+        _23 = f311_take_runs(_20, _21);
         _24 = _6;
-        _7 = f308_without(_24, _1, _2);
+        _7 = f309_without(_24, _1, _2);
         _25 = _6.cast::<T57_Set>().read();
         _5 = T73_Hole::v1(_7, _25);
     }
@@ -13795,13 +13810,13 @@ pub unsafe fn f190_run_at(mut _0: *mut u8, mut _1: u64) -> T28_Option {
     let mut _11: u64;
     let mut _12: u64;
     let mut _16: u32;
-    _5 = f311_contains(_0, _1);
+    _5 = f312_contains(_0, _1);
     _4 = !_5;
     if _4 {
         _6 = T28_Option::v0();
         return _6;
     }
-    _7 = f312_get(_0, _1);
+    _7 = f313_get(_0, _1);
     _16 = rt::Enum::variant_of(&_7);
     match _16 as u32 {
         1 => {
@@ -13854,7 +13869,7 @@ pub unsafe fn f191_split_first(mut _0: T0_RefSlice) -> T100_Option {
         _13 = rt::Int::sub(_13, 1usize);
         _17 = _11.wrapping_add(_7);
         _6 = _17;
-        _10 = f248_split_at(_0, 1usize);
+        _10 = f249_split_at(_0, 1usize);
         _9.cast::<T77_generated_5515cc7a453fbe40>().write(_10);
         _13 = _9.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
         _11 = rt::non_null(_9.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
@@ -13909,7 +13924,7 @@ pub unsafe fn f193_from_utf8(mut _0: T0_RefSlice) -> T102_Result {
     _28 = _0.f1;
     _26 = _0.f0;
     _3 = T0_RefSlice { f0: _26, f1: _28 };
-    _2 = f313_skip_valid(_3);
+    _2 = f314_skip_valid(_3);
     'b0: {
         'l1: loop {
             _5 = _2;
@@ -13929,28 +13944,28 @@ pub unsafe fn f193_from_utf8(mut _0: T0_RefSlice) -> T102_Result {
                     _26 = _0.f0;
                     _12 = T0_RefSlice { f0: _26, f1: _28 };
                     _13 = rt::Int::add(_2, 1usize);
-                    _11 = f314_skip_ascii(_12, _13);
+                    _11 = f315_skip_ascii(_12, _13);
                     _2 = _11;
                     continue 'l1;
                 }
-                _14 = f248_split_at(_0, _2);
+                _14 = f249_split_at(_0, _2);
                 _7 = _14.f1;
                 _28 = _7.f1;
                 _26 = _7.f0;
                 _16 = T0_RefSlice { f0: _26, f1: _28 };
-                _15 = f315_decode(_16);
+                _15 = f316_decode(_16);
                 _29 = rt::Enum::variant_of(&_15);
                 match _29 as u32 {
                     0 => {
                         _17 = rt::field::<_, u32>(&_15, 0, 4);
-                        _18 = f316_len_utf8(_17);
+                        _18 = f317_len_utf8(_17);
                         _2 = rt::Int::add(_2, _18);
                     }
                     1 => {
                         _19 = rt::field::<_, usize>(&_15, 1, rt::pick(4, 8));
                         _22 = _2;
                         _23 = f131_len(_7);
-                        _21 = f317_new(_22, _19, _23);
+                        _21 = f318_new(_22, _19, _23);
                         _20 = T102_Result::v1(_21);
                         return _20;
                     }
@@ -14056,7 +14071,7 @@ pub unsafe fn f196_fold(mut _0: u64, mut _1: u64) -> u64 {
     let mut _2: u64;
     let mut _3: u64;
     _3 = _0 ^ _1;
-    _2 = f318_wrapping_mul(_3, 1099511628211u64);
+    _2 = f319_wrapping_mul(_3, 1099511628211u64);
     return _2;
 }
 
@@ -14153,7 +14168,7 @@ pub unsafe fn f199_fold_runs(mut _0: u64, mut _1: T70_RefSlice) -> u64 {
         }
     }
     _13 = _0;
-    _15 = f319_len(_1);
+    _15 = f320_len(_1);
     _14 = _15 as u64;
     _2 = f196_fold(_13, _14);
     return _2;
@@ -14249,7 +14264,7 @@ pub unsafe fn f204_split_at_checked(mut _0: T0_RefSlice, mut _1: usize) -> T76_O
         _5 = T76_Option::v0();
         return _5;
     }
-    _6 = f248_split_at(_0, _1);
+    _6 = f249_split_at(_0, _1);
     _2 = T76_Option::v1(_6);
     return _2;
 }
@@ -14318,7 +14333,7 @@ pub unsafe fn f207_try_from(mut _0: u64) -> T108_Result {
     if _3 {
         _1 = T108_Result::v0(_2);
     } else {
-        _6 = f320_overflow(_0);
+        _6 = f321_overflow(_0);
         _1 = T108_Result::v1(_6);
     }
     return _1;
@@ -14351,17 +14366,17 @@ pub unsafe fn f209_as_chunks(mut _0: T0_RefSlice, mut _1: T96_Location) -> T116_
     let mut _18: usize;
     _6 = f131_len(_0);
     _7 = 8usize;
-    _3 = f321_whole_chunks(_6, _7, _1);
+    _3 = f322_whole_chunks(_6, _7, _1);
     _9 = _0;
     _11 = 8usize;
     _10 = rt::Int::mul(_3, _11);
-    _8 = f248_split_at(_9, _10);
+    _8 = f249_split_at(_9, _10);
     _4 = _8.f0;
     _5 = _8.f1;
     _18 = _4.f1;
     _16 = _4.f0;
     _14 = T0_RefSlice { f0: _16, f1: _18 };
-    _13 = f322_group(_14, _3);
+    _13 = f323_group(_14, _3);
     _18 = _13.f1;
     _16 = _13.f0;
     _12 = T112_RefSlice { f0: _16, f1: _18 };
@@ -14468,7 +14483,7 @@ pub unsafe fn f214_from_le_bytes(mut _0: [u8; 4]) -> u32 {
     let mut _4: T129_generated_5515cc7a453fbe40;
     let mut _5: bool;
     let mut _6: u32;
-    _4 = f323_join_u32(_0);
+    _4 = f324_join_u32(_0);
     _2 = _4.f0;
     _3 = _4.f1;
     _5 = _3 == 1u16;
@@ -14476,7 +14491,7 @@ pub unsafe fn f214_from_le_bytes(mut _0: [u8; 4]) -> u32 {
         _6 = _2;
         return _6;
     }
-    _1 = f324_gather(_0);
+    _1 = f325_gather(_0);
     return _1;
 }
 
@@ -14580,7 +14595,7 @@ pub unsafe fn f217_from_le_bytes(mut _0: [u8; 2]) -> u16 {
     let mut _4: T130_generated_5515cc7a453fbe40;
     let mut _5: bool;
     let mut _6: u16;
-    _4 = f325_join_u16(_0);
+    _4 = f326_join_u16(_0);
     _2 = _4.f0;
     _3 = _4.f1;
     _5 = _3 == 1u16;
@@ -14588,7 +14603,7 @@ pub unsafe fn f217_from_le_bytes(mut _0: [u8; 2]) -> u16 {
         _6 = _2;
         return _6;
     }
-    _1 = f326_gather(_0);
+    _1 = f327_gather(_0);
     return _1;
 }
 
@@ -14629,7 +14644,7 @@ pub unsafe fn f218_runs(mut _0: u16) -> T19_Vec {
         {
             let mut storage = core::mem::MaybeUninit::<T22_Option>::uninit();
             _3 = (&raw mut storage).cast::<u8>();
-            _4 = f265_new();
+            _4 = f266_new();
             _2.cast::<T19_Vec>().write(_4);
             _5 = T22_Option::v0();
             _3.cast::<T22_Option>().write(_5);
@@ -14701,7 +14716,7 @@ pub unsafe fn f218_runs(mut _0: u16) -> T19_Vec {
                                                     _27 = _11 as u64;
                                                     _26 = T23_Run { f0: _23, f1: _27 };
                                                     _25 = _2;
-                                                    _28 = f266_push(_25, _26);
+                                                    _28 = f267_push(_25, _26);
                                                     _29 = T22_Option::v0();
                                                     _3.cast::<T22_Option>().write(_29);
                                                     break 'b10;
@@ -15006,15 +15021,15 @@ pub unsafe fn f223_fold_index(mut _0: u64, mut _1: *mut u8, mut _2: *mut u8) -> 
     _0 = _22;
     _26 = _0;
     _27 = f65_known(_1);
-    _25 = f231_fold_place(_26, _27);
+    _25 = f232_fold_place(_26, _27);
     _0 = _25;
     _29 = _0;
     _30 = f66_newest(_1);
-    _28 = f231_fold_place(_29, _30);
+    _28 = f232_fold_place(_29, _30);
     _0 = _28;
     _31 = _0;
     _32 = f69_at(_1, _2);
-    _3 = f231_fold_place(_31, _32);
+    _3 = f232_fold_place(_31, _32);
     return _3;
 }
 
@@ -15112,17 +15127,17 @@ pub unsafe fn f227_as_chunks(mut _0: T0_RefSlice, mut _1: T96_Location) -> T119_
     let mut _18: usize;
     _6 = f131_len(_0);
     _7 = 3usize;
-    _3 = f321_whole_chunks(_6, _7, _1);
+    _3 = f322_whole_chunks(_6, _7, _1);
     _9 = _0;
     _11 = 3usize;
     _10 = rt::Int::mul(_3, _11);
-    _8 = f248_split_at(_9, _10);
+    _8 = f249_split_at(_9, _10);
     _4 = _8.f0;
     _5 = _8.f1;
     _18 = _4.f1;
     _16 = _4.f0;
     _14 = T0_RefSlice { f0: _16, f1: _18 };
-    _13 = f327_group(_14, _3);
+    _13 = f328_group(_14, _3);
     _18 = _13.f1;
     _16 = _13.f0;
     _12 = T118_RefSlice { f0: _16, f1: _18 };
@@ -15187,8 +15202,50 @@ pub unsafe fn f230_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
+/// `core::option::impl-Option-T-2::unwrap_or<moq_archive::key::Start, impl moq_archive::key::Start::impl-Drop>`
+#[inline]
+pub unsafe fn f231_unwrap_or(mut _0: T42_Option, mut _1: T8_Start) -> T8_Start {
+    let mut _2: *mut u8;
+    let mut _3: T8_Start;
+    let mut _4: T8_Start;
+    let mut _5: ();
+    let mut _6: bool;
+    let mut _7: *mut u8;
+    let mut _10: u32;
+    let mut _11: ();
+    {
+        let mut storage = core::mem::MaybeUninit::<T42_Option>::uninit();
+        _2 = (&raw mut storage).cast::<u8>();
+        _6 = false;
+        _2.cast::<T42_Option>().write(_0);
+        _6 = true;
+        _10 = <T42_Option as rt::Enum>::variant(_2, true);
+        match _10 as u32 {
+            1 => {
+                _6 = false;
+                _4 = _2.wrapping_add(8).cast::<T8_Start>().read();
+                _5 = f329_drop(_1);
+                _3 = _4;
+            }
+            0 => {
+                _3 = _1;
+            }
+            _ => {
+                rt::unreachable();
+            }
+        }
+        if _6 {
+            _7 = _2;
+            _11 = f330_drop(_7);
+        }
+        _6 = false;
+        return _3;
+    }
+    rt::unreachable()
+}
+
 /// `moq_archive::cases::fold_place`
-pub unsafe fn f231_fold_place(mut _0: u64, mut _1: T42_Option) -> u64 {
+pub unsafe fn f232_fold_place(mut _0: u64, mut _1: T42_Option) -> u64 {
     let mut _2: u64;
     let mut _3: *mut u8;
     let mut _4: T8_Start;
@@ -15220,7 +15277,7 @@ pub unsafe fn f231_fold_place(mut _0: u64, mut _1: T42_Option) -> u64 {
 
 /// `core::num::unsigned::arithmetic::impl-u64::wrapping_add`
 #[inline]
-pub unsafe fn f232_wrapping_add(mut _0: u64, mut _1: u64) -> u64 {
+pub unsafe fn f233_wrapping_add(mut _0: u64, mut _1: u64) -> u64 {
     let mut _2: u64;
     _2 = _0.wrapping_add(_1);
     return _2;
@@ -15228,7 +15285,7 @@ pub unsafe fn f232_wrapping_add(mut _0: u64, mut _1: u64) -> u64 {
 
 /// `core::convert::fallible::impl-TryFrom-u128-for-u64::try_from`
 #[inline]
-pub unsafe fn f233_try_from(mut _0: u128) -> T121_Result {
+pub unsafe fn f234_try_from(mut _0: u128) -> T121_Result {
     let mut _1: T121_Result;
     let mut _2: u64;
     let mut _3: bool;
@@ -15242,14 +15299,14 @@ pub unsafe fn f233_try_from(mut _0: u128) -> T121_Result {
     if _3 {
         _1 = T121_Result::v0(_2);
     } else {
-        _6 = f328_overflow(_0);
+        _6 = f331_overflow(_0);
         _1 = T121_Result::v1(_6);
     }
     return _1;
 }
 
 /// `alloc::vec::impl-Drop-for-Vec-T-A::drop<moq_archive::loader::Slot, alloc::alloc::Global, impl moq_archive::loader::Slot::impl-Drop, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<alloc::alloc::Global>>`
-pub unsafe fn f234_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f235_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _2: T40_Header;
     let mut _3: *mut u8;
@@ -15268,7 +15325,7 @@ pub unsafe fn f234_drop(mut _0: *mut u8) -> () {
     let mut _19: ();
     _1 = _0;
     _3 = _1;
-    _4 = f329_truncate(_3, 0usize);
+    _4 = f332_truncate(_3, 0usize);
     _2 = _1.cast::<T40_Header>().read();
     {
         let mut storage = core::mem::MaybeUninit::<T3_Global>::uninit();
@@ -15279,20 +15336,20 @@ pub unsafe fn f234_drop(mut _0: *mut u8) -> () {
         _8 = _5;
         _9 = _2.f0;
         _11 = _2.f1;
-        _10 = f330_deallocate_in(_8, _9, _11);
+        _10 = f333_deallocate_in(_8, _9, _11);
         _12 = _1.wrapping_add(rt::pick(12, 24));
         _14 = _5.cast::<T3_Global>().read();
         _12.cast::<T3_Global>().write(_14);
         _13 = ();
     }
     _15 = _0.wrapping_add(rt::pick(12, 24));
-    _19 = f247_drop(_15);
+    _19 = f248_drop(_15);
     return ();
 }
 
 /// `moq_archive::index::Hole::impl-Drop::drop`
 #[inline]
-pub unsafe fn f235_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f236_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _4: u32;
     let mut _5: ();
@@ -15317,7 +15374,7 @@ pub unsafe fn f235_drop(mut _0: *mut u8) -> () {
 
 /// `alloc::vec::buffer::dangling_address<u8>`
 #[inline]
-pub unsafe fn f236_dangling_address() -> usize {
+pub unsafe fn f237_dangling_address() -> usize {
     let mut _0: usize;
     let mut _1: usize;
     let mut _2: bool;
@@ -15332,7 +15389,7 @@ pub unsafe fn f236_dangling_address() -> usize {
 }
 
 /// `core::slice::iter::impl-RefSlice-a-T::iter<u8>`
-pub unsafe fn f237_iter(mut _0: T0_RefSlice) -> T75_Iter {
+pub unsafe fn f238_iter(mut _0: T0_RefSlice) -> T75_Iter {
     let mut _1: T75_Iter;
     let mut _2: T0_RefSlice;
     let mut _3: *mut u8;
@@ -15346,19 +15403,19 @@ pub unsafe fn f237_iter(mut _0: T0_RefSlice) -> T75_Iter {
 
 /// `alloc::vec::buffer::doubled`
 #[inline]
-pub unsafe fn f238_doubled(mut _0: usize, mut _1: usize) -> usize {
+pub unsafe fn f239_doubled(mut _0: usize, mut _1: usize) -> usize {
     let mut _2: usize;
     let mut _3: usize;
     let mut _4: usize;
     _3 = rt::Int::mul(2usize, _0);
-    _4 = f331_least_capacity(_1);
-    _2 = f332_max(_3, _4);
+    _4 = f334_least_capacity(_1);
+    _2 = f335_max(_3, _4);
     return _2;
 }
 
 /// `alloc::vec::buffer::grow_to<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f239_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
+pub unsafe fn f240_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: usize;
@@ -15380,7 +15437,7 @@ pub unsafe fn f239_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
         _7.cast::<T3_Global>().write(_10);
         _11 = _7;
         _12 = _1;
-        _8 = f333_resize_or_abort(_11, _12, _2, _3, _5, _6);
+        _8 = f336_resize_or_abort(_11, _12, _2, _3, _5, _6);
         _14 = _7.cast::<T3_Global>().read();
         _0.cast::<T3_Global>().write(_14);
         _13 = ();
@@ -15391,7 +15448,7 @@ pub unsafe fn f239_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 
 /// `alloc::vec::slot<u8>`
 #[inline]
-pub unsafe fn f240_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f241_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -15409,7 +15466,7 @@ pub unsafe fn f240_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 
 /// `core::slice::patterns::middle<u8>`
 #[inline]
-pub unsafe fn f241_middle(mut _0: T0_RefSlice, mut _1: usize, mut _2: usize) -> T0_RefSlice {
+pub unsafe fn f242_middle(mut _0: T0_RefSlice, mut _1: usize, mut _2: usize) -> T0_RefSlice {
     let mut _3: T0_RefSlice;
     let mut _4: T0_RefSlice;
     let mut _5: *mut u8;
@@ -15450,7 +15507,7 @@ pub unsafe fn f241_middle(mut _0: T0_RefSlice, mut _1: usize, mut _2: usize) -> 
 }
 
 /// `moq_archive::key::unhex`
-pub unsafe fn f242_unhex(mut _0: u8) -> u8 {
+pub unsafe fn f243_unhex(mut _0: u8) -> u8 {
     let mut _1: u8;
     let mut _2: bool;
     let mut _3: u8;
@@ -15486,7 +15543,7 @@ pub unsafe fn f242_unhex(mut _0: u8) -> u8 {
 
 /// `core::slice::from_raw_parts<u8>`
 #[inline]
-pub unsafe fn f243_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T0_RefSlice {
+pub unsafe fn f244_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T0_RefSlice {
     let mut _2: T0_RefSlice;
     let mut _3: T0_RefSlice;
     let mut _4: T0_RefSlice;
@@ -15506,7 +15563,7 @@ pub unsafe fn f243_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T0_RefSlice
 
 /// `core::cmp::are_equal<u8, impl core::cmp::scalars::impl-PartialEq-for-u8>`
 #[inline(always)]
-pub unsafe fn f244_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
+pub unsafe fn f245_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
     let mut _2: bool;
     let mut _3: usize;
     let mut _4: usize;
@@ -15536,7 +15593,7 @@ pub unsafe fn f244_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
             _21 = _1.f1;
             _19 = _1.f0;
             _7 = T0_RefSlice { f0: _19, f1: _21 };
-            _5 = f334_eq_in_bulk(_6, _7);
+            _5 = f337_eq_in_bulk(_6, _7);
             _22 = rt::Enum::variant_of(&_5);
             match _22 as u32 {
                 0 => {
@@ -15575,7 +15632,7 @@ pub unsafe fn f244_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
                 _21 = rt::Int::sub(_21, 1usize);
                 _25 = _19.wrapping_add(_18);
                 _17 = _25;
-                _14 = f335_eq(_15, _17);
+                _14 = f338_eq(_15, _17);
                 _13 = !_14;
                 if _13 {
                     return false;
@@ -15591,7 +15648,7 @@ pub unsafe fn f244_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::truncate<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<u8>>`
-pub unsafe fn f245_truncate(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f246_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: *mut u8;
     let mut _3: bool;
     let mut _4: usize;
@@ -15607,7 +15664,7 @@ pub unsafe fn f245_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _14: *mut u8;
     _7 = _0;
     _2 = _7;
-    _3 = f336_drops_nothing();
+    _3 = f339_drops_nothing();
     _9 = _1 == 0usize;
     _8 = _3 & _9;
     if _8 {
@@ -15629,9 +15686,9 @@ pub unsafe fn f245_truncate(mut _0: *mut u8, mut _1: usize) -> () {
         'l1: loop {
             _11 = _6 != _4;
             if _11 {
-                _12 = f240_slot(_5, _6);
+                _12 = f241_slot(_5, _6);
                 _14 = _12;
-                _13 = f337_drop(_14);
+                _13 = f340_drop(_14);
                 _6 = rt::Int::add(_6, 1usize);
             } else {
                 break 'b0;
@@ -15642,7 +15699,7 @@ pub unsafe fn f245_truncate(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::buffer::deallocate_in<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f246_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f247_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: bool;
     let mut _5: usize;
@@ -15657,13 +15714,13 @@ pub unsafe fn f246_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
     _3 = rt::Int::mul(_2, _5);
     _6 = _1;
     _7 = align_of::<u8>();
-    _8 = f338_deallocate(_0, _6, _3, _7);
+    _8 = f341_deallocate(_0, _6, _3, _7);
     return ();
 }
 
 /// `core::ops::impl-Drop-for-T::drop<alloc::alloc::Global>`
 #[inline]
-pub unsafe fn f247_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f248_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
@@ -15672,7 +15729,7 @@ pub static S2_string_0: rt::Static<[u8; 4]> = rt::Static::new(unsafe { *b".end" 
 
 /// `core::slice::impl-RefSlice-a-T::split_at<u8>`
 #[inline]
-pub unsafe fn f248_split_at(mut _0: T0_RefSlice, mut _1: usize) -> T77_generated_5515cc7a453fbe40 {
+pub unsafe fn f249_split_at(mut _0: T0_RefSlice, mut _1: usize) -> T77_generated_5515cc7a453fbe40 {
     let mut _2: T77_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -15687,7 +15744,7 @@ pub unsafe fn f248_split_at(mut _0: T0_RefSlice, mut _1: usize) -> T77_generated
     let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
-    _5 = f339_element(_3, _1);
+    _5 = f342_element(_3, _1);
     _7 = T0_RefSlice { f0: _3, f1: _1 };
     _14 = _7.f1;
     _12 = _7.f0;
@@ -15715,7 +15772,7 @@ pub static S5_promoted_1: rt::Static<T0_RefSlice> = rt::Static::new(unsafe { T0_
 pub static S6_string_0: rt::Static<[u8; 4]> = rt::Static::new(unsafe { *b".end" });
 
 /// `alloc::vec::editing::impl-Vec-T-A::extend_from_slice<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u8>>`
-pub unsafe fn f249_extend_from_slice(mut _0: *mut u8, mut _1: T0_RefSlice) -> () {
+pub unsafe fn f250_extend_from_slice(mut _0: *mut u8, mut _1: T0_RefSlice) -> () {
     let mut _2: bool;
     let mut _4: *mut u8;
     let mut _5: T132_closure_1;
@@ -15725,23 +15782,23 @@ pub unsafe fn f249_extend_from_slice(mut _0: *mut u8, mut _1: T0_RefSlice) -> ()
     let mut _10: ();
     let mut _11: *mut u8;
     let mut _13: usize;
-    _2 = f340_clones_in_bulk();
+    _2 = f343_clones_in_bulk();
     if _2 {
         _5 = T132_closure_1 { f0: _1 };
         _4 = _0;
-        _6 = f341_replace_with(_4, _5);
+        _6 = f344_replace_with(_4, _5);
     } else {
         _13 = _1.f1;
         _11 = _1.f0;
         _9 = T0_RefSlice { f0: _11, f1: _13 };
         _8 = _0;
-        _10 = f342_append_clones(_8, _9);
+        _10 = f345_append_clones(_8, _9);
     }
     return ();
 }
 
 /// `moq_archive::key::put_name`
-pub unsafe fn f250_put_name(mut _0: T7_Name, mut _1: *mut u8) -> () {
+pub unsafe fn f251_put_name(mut _0: T7_Name, mut _1: *mut u8) -> () {
     let mut _3: *mut u8;
     let mut _4: T0_RefSlice;
     let mut _5: *mut u8;
@@ -15769,7 +15826,7 @@ pub unsafe fn f250_put_name(mut _0: T7_Name, mut _1: *mut u8) -> () {
             _22 = 5usize;
             _4 = T0_RefSlice { f0: _5, f1: _22 };
             _3 = _1;
-            _8 = f249_extend_from_slice(_3, _4);
+            _8 = f250_extend_from_slice(_3, _4);
         }
         1 => {
             _14 = S12_string_1.get();
@@ -15778,13 +15835,13 @@ pub unsafe fn f250_put_name(mut _0: T7_Name, mut _1: *mut u8) -> () {
             _22 = 3usize;
             _11 = T0_RefSlice { f0: _12, f1: _22 };
             _10 = _1;
-            _15 = f249_extend_from_slice(_10, _11);
+            _15 = f250_extend_from_slice(_10, _11);
         }
         2 => {
             _16 = rt::field::<_, T8_Start>(&_0, 2, 8);
             _17 = _16;
             _18 = _1;
-            _19 = f343_put_start(_17, _18);
+            _19 = f346_put_start(_17, _18);
         }
         _ => {
             rt::unreachable();
@@ -15797,7 +15854,7 @@ pub unsafe fn f250_put_name(mut _0: T7_Name, mut _1: *mut u8) -> () {
 pub static S7_string_1: rt::Static<[u8; 7]> = rt::Static::new(unsafe { *b".skips/" });
 
 /// `moq_archive::key::put_digits`
-pub unsafe fn f251_put_digits(mut _0: usize, mut _1: u64, mut _2: *mut u8) -> () {
+pub unsafe fn f252_put_digits(mut _0: usize, mut _1: u64, mut _2: *mut u8) -> () {
     let mut _3: bool;
     let mut _4: usize;
     let mut _5: u64;
@@ -15815,7 +15872,7 @@ pub unsafe fn f251_put_digits(mut _0: usize, mut _1: u64, mut _2: *mut u8) -> ()
     _4 = rt::Int::sub(_0, 1usize);
     _5 = rt::Int::div(_1, 10u64);
     _6 = _2;
-    _7 = f251_put_digits(_4, _5, _6);
+    _7 = f252_put_digits(_4, _5, _6);
     _12 = rt::Int::rem(_1, 10u64);
     _11 = rt::exact!(_12, u64, u8);
     _10 = rt::Int::add(48u8, _11);
@@ -15825,7 +15882,7 @@ pub unsafe fn f251_put_digits(mut _0: usize, mut _1: u64, mut _2: *mut u8) -> ()
 }
 
 /// `moq_coding::coding::varint::read`
-pub unsafe fn f252_read(mut _0: T0_RefSlice, mut _1: T122_Form) -> T123_Option {
+pub unsafe fn f253_read(mut _0: T0_RefSlice, mut _1: T122_Form) -> T123_Option {
     let mut _2: T123_Option;
     let mut _3: T0_RefSlice;
     let mut _4: T0_RefSlice;
@@ -15838,13 +15895,13 @@ pub unsafe fn f252_read(mut _0: T0_RefSlice, mut _1: T122_Form) -> T123_Option {
             _7 = _0.f1;
             _5 = _0.f0;
             _3 = T0_RefSlice { f0: _5, f1: _7 };
-            _2 = f344_read_quic(_3);
+            _2 = f347_read_quic(_3);
         }
         1 => {
             _7 = _0.f1;
             _5 = _0.f0;
             _4 = T0_RefSlice { f0: _5, f1: _7 };
-            _2 = f345_read_leading_ones(_4);
+            _2 = f348_read_leading_ones(_4);
         }
         _ => {
             rt::unreachable();
@@ -15855,7 +15912,7 @@ pub unsafe fn f252_read(mut _0: T0_RefSlice, mut _1: T122_Form) -> T123_Option {
 
 /// `alloc::vec::buffer::dangling_address<moq_archive::table::Entry>`
 #[inline]
-pub unsafe fn f253_dangling_address() -> usize {
+pub unsafe fn f254_dangling_address() -> usize {
     let mut _0: usize;
     let mut _1: usize;
     let mut _2: bool;
@@ -15871,7 +15928,7 @@ pub unsafe fn f253_dangling_address() -> usize {
 
 /// `alloc::vec::buffer::dangling_address<moq_archive::table::Frame>`
 #[inline]
-pub unsafe fn f254_dangling_address() -> usize {
+pub unsafe fn f255_dangling_address() -> usize {
     let mut _0: usize;
     let mut _1: usize;
     let mut _2: bool;
@@ -15886,78 +15943,7 @@ pub unsafe fn f254_dangling_address() -> usize {
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::truncate<moq_archive::table::Frame, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl moq_archive::table::Frame::impl-Drop>`
-pub unsafe fn f255_truncate(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8;
-    let mut _3: bool;
-    let mut _4: usize;
-    let mut _5: *mut u8;
-    let mut _6: usize;
-    let mut _7: *mut u8;
-    let mut _8: bool;
-    let mut _9: bool;
-    let mut _10: bool;
-    let mut _11: bool;
-    let mut _12: *mut u8;
-    let mut _13: ();
-    let mut _14: *mut u8;
-    _7 = _0;
-    _2 = _7;
-    _3 = f346_drops_nothing();
-    _9 = _1 == 0usize;
-    _8 = _3 & _9;
-    if _8 {
-        _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_1);
-        return ();
-    }
-    _4 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _10 = _4 <= _1;
-    if _10 {
-        return ();
-    }
-    _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_1);
-    if _3 {
-        return ();
-    }
-    _5 = rt::non_null(_2.cast::<*mut u8>().read());
-    _6 = _1;
-    'b0: {
-        'l1: loop {
-            _11 = _6 != _4;
-            if _11 {
-                _12 = f347_slot(_5, _6);
-                _14 = _12;
-                _13 = f348_drop(_14);
-                _6 = rt::Int::add(_6, 1usize);
-            } else {
-                break 'b0;
-            }
-        }
-    }
-    return ();
-}
-
-/// `alloc::vec::buffer::deallocate_in<moq_archive::table::Frame, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f256_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize;
-    let mut _4: bool;
-    let mut _5: usize;
-    let mut _6: *mut u8;
-    let mut _7: usize;
-    let mut _8: ();
-    _4 = _2 == 0usize;
-    if _4 {
-        return ();
-    }
-    _5 = size_of::<T27_Frame>();
-    _3 = rt::Int::mul(_2, _5);
-    _6 = _1;
-    _7 = align_of::<T27_Frame>();
-    _8 = f338_deallocate(_0, _6, _3, _7);
-    return ();
-}
-
-/// `alloc::vec::impl-Vec-T-A-2::truncate<moq_archive::table::Entry, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl moq_archive::table::Entry::impl-Drop>`
-pub unsafe fn f257_truncate(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f256_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: *mut u8;
     let mut _3: bool;
     let mut _4: usize;
@@ -15995,9 +15981,80 @@ pub unsafe fn f257_truncate(mut _0: *mut u8, mut _1: usize) -> () {
         'l1: loop {
             _11 = _6 != _4;
             if _11 {
-                _12 = f264_slot(_5, _6);
+                _12 = f350_slot(_5, _6);
                 _14 = _12;
-                _13 = f350_drop(_14);
+                _13 = f351_drop(_14);
+                _6 = rt::Int::add(_6, 1usize);
+            } else {
+                break 'b0;
+            }
+        }
+    }
+    return ();
+}
+
+/// `alloc::vec::buffer::deallocate_in<moq_archive::table::Frame, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+pub unsafe fn f257_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: ();
+    _4 = _2 == 0usize;
+    if _4 {
+        return ();
+    }
+    _5 = size_of::<T27_Frame>();
+    _3 = rt::Int::mul(_2, _5);
+    _6 = _1;
+    _7 = align_of::<T27_Frame>();
+    _8 = f341_deallocate(_0, _6, _3, _7);
+    return ();
+}
+
+/// `alloc::vec::impl-Vec-T-A-2::truncate<moq_archive::table::Entry, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl moq_archive::table::Entry::impl-Drop>`
+pub unsafe fn f258_truncate(mut _0: *mut u8, mut _1: usize) -> () {
+    let mut _2: *mut u8;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: bool;
+    let mut _9: bool;
+    let mut _10: bool;
+    let mut _11: bool;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: *mut u8;
+    _7 = _0;
+    _2 = _7;
+    _3 = f352_drops_nothing();
+    _9 = _1 == 0usize;
+    _8 = _3 & _9;
+    if _8 {
+        _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_1);
+        return ();
+    }
+    _4 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
+    _10 = _4 <= _1;
+    if _10 {
+        return ();
+    }
+    _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_1);
+    if _3 {
+        return ();
+    }
+    _5 = rt::non_null(_2.cast::<*mut u8>().read());
+    _6 = _1;
+    'b0: {
+        'l1: loop {
+            _11 = _6 != _4;
+            if _11 {
+                _12 = f265_slot(_5, _6);
+                _14 = _12;
+                _13 = f353_drop(_14);
                 _6 = rt::Int::add(_6, 1usize);
             } else {
                 break 'b0;
@@ -16008,7 +16065,7 @@ pub unsafe fn f257_truncate(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::buffer::deallocate_in<moq_archive::table::Entry, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f258_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f259_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: bool;
     let mut _5: usize;
@@ -16023,12 +16080,12 @@ pub unsafe fn f258_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
     _3 = rt::Int::mul(_2, _5);
     _6 = _1;
     _7 = align_of::<T25_Entry>();
-    _8 = f338_deallocate(_0, _6, _3, _7);
+    _8 = f341_deallocate(_0, _6, _3, _7);
     return ();
 }
 
 /// `core::slice::arrays::impl-RefSlice-a-T::split_first_chunk<u8, 8>`
-pub unsafe fn f259_split_first_chunk(mut _0: T0_RefSlice) -> T100_Option {
+pub unsafe fn f260_split_first_chunk(mut _0: T0_RefSlice) -> T100_Option {
     let mut _1: T100_Option;
     let mut _2: T0_RefSlice;
     let mut _3: T0_RefSlice;
@@ -16066,7 +16123,7 @@ pub unsafe fn f259_split_first_chunk(mut _0: T0_RefSlice) -> T100_Option {
     }
     _2 = _4.f0;
     _3 = _4.f1;
-    _12 = f351_as_array(_2);
+    _12 = f354_as_array(_2);
     _19 = rt::Enum::variant_of(&_12);
     match _19 as u32 {
         1 => {
@@ -16091,17 +16148,17 @@ pub unsafe fn f259_split_first_chunk(mut _0: T0_RefSlice) -> T100_Option {
 
 /// `core::num::bytes::impl-u64::from_be_bytes`
 #[inline]
-pub unsafe fn f260_from_be_bytes(mut _0: [u8; 8]) -> u64 {
+pub unsafe fn f261_from_be_bytes(mut _0: [u8; 8]) -> u64 {
     let mut _1: u64;
     let mut _2: u64;
-    _2 = f352_from_le_bytes(_0);
-    _1 = f353_swap_bytes(_2);
+    _2 = f355_from_le_bytes(_0);
+    _1 = f356_swap_bytes(_2);
     return _1;
 }
 
 /// `core::num::unsigned::arithmetic::impl-u64::checked_add`
 #[inline]
-pub unsafe fn f261_checked_add(mut _0: u64, mut _1: u64) -> T22_Option {
+pub unsafe fn f262_checked_add(mut _0: u64, mut _1: u64) -> T22_Option {
     let mut _2: T22_Option;
     let mut _3: bool;
     let mut _4: u64;
@@ -16119,7 +16176,7 @@ pub unsafe fn f261_checked_add(mut _0: u64, mut _1: u64) -> T22_Option {
 
 /// `alloc::vec::impl-Vec-T-A::push<moq_archive::table::Frame, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f262_push(mut _0: *mut u8, mut _1: T27_Frame) -> () {
+pub unsafe fn f263_push(mut _0: *mut u8, mut _1: T27_Frame) -> () {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -16141,15 +16198,15 @@ pub unsafe fn f262_push(mut _0: *mut u8, mut _1: T27_Frame) -> () {
     _5 = _4 == _6;
     if _5 {
         _8 = size_of::<T27_Frame>();
-        _7 = f238_doubled(_4, _8);
+        _7 = f239_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
         _11 = rt::non_null(_2.cast::<*mut u8>().read());
-        _9 = f354_grow_to(_10, _11, _4, _7);
+        _9 = f357_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
     _13 = rt::non_null(_2.cast::<*mut u8>().read());
-    _12 = f347_slot(_13, _4);
+    _12 = f350_slot(_13, _4);
     _12.cast::<T27_Frame>().write(_1);
     _14 = ();
     _15 = rt::Int::add(_4, 1usize);
@@ -16159,7 +16216,7 @@ pub unsafe fn f262_push(mut _0: *mut u8, mut _1: T27_Frame) -> () {
 
 /// `alloc::vec::buffer::grow_to<moq_archive::table::Entry, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f263_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
+pub unsafe fn f264_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: usize;
@@ -16181,7 +16238,7 @@ pub unsafe fn f263_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
         _7.cast::<T3_Global>().write(_10);
         _11 = _7;
         _12 = _1;
-        _8 = f333_resize_or_abort(_11, _12, _2, _3, _5, _6);
+        _8 = f336_resize_or_abort(_11, _12, _2, _3, _5, _6);
         _14 = _7.cast::<T3_Global>().read();
         _0.cast::<T3_Global>().write(_14);
         _13 = ();
@@ -16192,7 +16249,7 @@ pub unsafe fn f263_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 
 /// `alloc::vec::slot<moq_archive::table::Entry>`
 #[inline]
-pub unsafe fn f264_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f265_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -16210,7 +16267,7 @@ pub unsafe fn f264_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 
 /// `alloc::vec::impl-Vec-T::new<moq_archive::table::Run>`
 #[inline]
-pub unsafe fn f265_new() -> T19_Vec {
+pub unsafe fn f266_new() -> T19_Vec {
     let mut _0: T19_Vec;
     let mut _1: usize;
     let mut _2: *mut u8;
@@ -16218,7 +16275,7 @@ pub unsafe fn f265_new() -> T19_Vec {
     let mut _4: *mut u8;
     let mut _5: T20_Header;
     let mut _6: T3_Global;
-    _1 = f355_dangling_address();
+    _1 = f358_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
     _2 = _3;
@@ -16230,7 +16287,7 @@ pub unsafe fn f265_new() -> T19_Vec {
 
 /// `alloc::vec::impl-Vec-T-A::push<moq_archive::table::Run, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f266_push(mut _0: *mut u8, mut _1: T23_Run) -> () {
+pub unsafe fn f267_push(mut _0: *mut u8, mut _1: T23_Run) -> () {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -16252,15 +16309,15 @@ pub unsafe fn f266_push(mut _0: *mut u8, mut _1: T23_Run) -> () {
     _5 = _4 == _6;
     if _5 {
         _8 = size_of::<T23_Run>();
-        _7 = f238_doubled(_4, _8);
+        _7 = f239_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
         _11 = rt::non_null(_2.cast::<*mut u8>().read());
-        _9 = f356_grow_to(_10, _11, _4, _7);
+        _9 = f359_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
     _13 = rt::non_null(_2.cast::<*mut u8>().read());
-    _12 = f357_slot(_13, _4);
+    _12 = f360_slot(_13, _4);
     _12.cast::<T23_Run>().write(_1);
     _14 = ();
     _15 = rt::Int::add(_4, 1usize);
@@ -16270,7 +16327,7 @@ pub unsafe fn f266_push(mut _0: *mut u8, mut _1: T23_Run) -> () {
 
 /// `core::slice::from_raw_parts<moq_archive::table::Run>`
 #[inline]
-pub unsafe fn f267_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T70_RefSlice {
+pub unsafe fn f268_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T70_RefSlice {
     let mut _2: T70_RefSlice;
     let mut _3: T70_RefSlice;
     let mut _4: T70_RefSlice;
@@ -16290,7 +16347,7 @@ pub unsafe fn f267_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T70_RefSlic
 
 /// `core::slice::from_raw_parts<moq_archive::table::Entry>`
 #[inline]
-pub unsafe fn f268_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T87_RefSlice {
+pub unsafe fn f269_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T87_RefSlice {
     let mut _2: T87_RefSlice;
     let mut _3: T87_RefSlice;
     let mut _4: T87_RefSlice;
@@ -16310,7 +16367,7 @@ pub unsafe fn f268_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T87_RefSlic
 
 /// `core::slice::ends::impl-RefSlice-a-T::first<moq_archive::table::Entry>`
 #[inline]
-pub unsafe fn f269_first(mut _0: T87_RefSlice) -> T71_Option {
+pub unsafe fn f270_first(mut _0: T87_RefSlice) -> T71_Option {
     let mut _1: T71_Option;
     let mut _2: bool;
     let mut _3: usize;
@@ -16320,7 +16377,7 @@ pub unsafe fn f269_first(mut _0: T87_RefSlice) -> T71_Option {
     let mut _7: *mut u8;
     let mut _9: usize;
     let mut _13: *mut u8;
-    _3 = f271_len(_0);
+    _3 = f272_len(_0);
     _2 = _3 == 0usize;
     if _2 {
         _4 = T71_Option::v0();
@@ -16339,7 +16396,7 @@ pub unsafe fn f269_first(mut _0: T87_RefSlice) -> T71_Option {
 
 /// `core::slice::ends::impl-RefSlice-a-T::last<moq_archive::table::Entry>`
 #[inline]
-pub unsafe fn f270_last(mut _0: T87_RefSlice) -> T71_Option {
+pub unsafe fn f271_last(mut _0: T87_RefSlice) -> T71_Option {
     let mut _1: T71_Option;
     let mut _2: usize;
     let mut _3: bool;
@@ -16349,7 +16406,7 @@ pub unsafe fn f270_last(mut _0: T87_RefSlice) -> T71_Option {
     let mut _7: *mut u8;
     let mut _9: usize;
     let mut _13: *mut u8;
-    _2 = f271_len(_0);
+    _2 = f272_len(_0);
     _3 = _2 == 0usize;
     if _3 {
         _4 = T71_Option::v0();
@@ -16368,14 +16425,14 @@ pub unsafe fn f270_last(mut _0: T87_RefSlice) -> T71_Option {
 
 /// `core::slice::impl-RefSlice-a-T-3::len<moq_archive::table::Entry>`
 #[inline]
-pub unsafe fn f271_len(mut _0: T87_RefSlice) -> usize {
+pub unsafe fn f272_len(mut _0: T87_RefSlice) -> usize {
     let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::truncate<moq_archive::table::Run, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl moq_archive::table::Run::impl-Drop>`
-pub unsafe fn f272_truncate(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f273_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: *mut u8;
     let mut _3: bool;
     let mut _4: usize;
@@ -16391,7 +16448,7 @@ pub unsafe fn f272_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _14: *mut u8;
     _7 = _0;
     _2 = _7;
-    _3 = f358_drops_nothing();
+    _3 = f361_drops_nothing();
     _9 = _1 == 0usize;
     _8 = _3 & _9;
     if _8 {
@@ -16413,9 +16470,9 @@ pub unsafe fn f272_truncate(mut _0: *mut u8, mut _1: usize) -> () {
         'l1: loop {
             _11 = _6 != _4;
             if _11 {
-                _12 = f357_slot(_5, _6);
+                _12 = f360_slot(_5, _6);
                 _14 = _12;
-                _13 = f359_drop(_14);
+                _13 = f362_drop(_14);
                 _6 = rt::Int::add(_6, 1usize);
             } else {
                 break 'b0;
@@ -16426,7 +16483,7 @@ pub unsafe fn f272_truncate(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::buffer::deallocate_in<moq_archive::table::Run, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f273_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f274_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: bool;
     let mut _5: usize;
@@ -16441,13 +16498,13 @@ pub unsafe fn f273_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
     _3 = rt::Int::mul(_2, _5);
     _6 = _1;
     _7 = align_of::<T23_Run>();
-    _8 = f338_deallocate(_0, _6, _3, _7);
+    _8 = f341_deallocate(_0, _6, _3, _7);
     return ();
 }
 
 /// `core::slice::index::impl-SliceIndex-a-T-for-usize::get<moq_archive::table::Entry>`
 #[inline]
-pub unsafe fn f274_get(mut _0: usize, mut _1: T87_RefSlice) -> T71_Option {
+pub unsafe fn f275_get(mut _0: usize, mut _1: T87_RefSlice) -> T71_Option {
     let mut _2: T71_Option;
     let mut _3: bool;
     let mut _4: usize;
@@ -16476,7 +16533,7 @@ pub unsafe fn f274_get(mut _0: usize, mut _1: T87_RefSlice) -> T71_Option {
 
 /// `core::slice::from_raw_parts<moq_archive::table::Frame>`
 #[inline]
-pub unsafe fn f275_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T88_RefSlice {
+pub unsafe fn f276_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T88_RefSlice {
     let mut _2: T88_RefSlice;
     let mut _3: T88_RefSlice;
     let mut _4: T88_RefSlice;
@@ -16496,7 +16553,7 @@ pub unsafe fn f275_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T88_RefSlic
 
 /// `core::slice::index::impl-SliceIndex-a-T-for-usize::get<moq_archive::table::Frame>`
 #[inline]
-pub unsafe fn f276_get(mut _0: usize, mut _1: T88_RefSlice) -> T71_Option {
+pub unsafe fn f277_get(mut _0: usize, mut _1: T88_RefSlice) -> T71_Option {
     let mut _2: T71_Option;
     let mut _3: bool;
     let mut _4: usize;
@@ -16525,7 +16582,7 @@ pub unsafe fn f276_get(mut _0: usize, mut _1: T88_RefSlice) -> T71_Option {
 
 /// `core::slice::index::impl-SliceIndex-a-T-for-usize::get<moq_archive::table::Run>`
 #[inline]
-pub unsafe fn f277_get(mut _0: usize, mut _1: T70_RefSlice) -> T71_Option {
+pub unsafe fn f278_get(mut _0: usize, mut _1: T70_RefSlice) -> T71_Option {
     let mut _2: T71_Option;
     let mut _3: bool;
     let mut _4: usize;
@@ -16554,7 +16611,7 @@ pub unsafe fn f277_get(mut _0: usize, mut _1: T70_RefSlice) -> T71_Option {
 
 /// `core::mem::drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
 #[inline]
-pub unsafe fn f278_drop(mut _0: u64) -> () {
+pub unsafe fn f279_drop(mut _0: u64) -> () {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     let mut _6: ();
@@ -16563,7 +16620,7 @@ pub unsafe fn f278_drop(mut _0: u64) -> () {
         _1 = (&raw mut storage).cast::<u8>();
         _1.cast::<u64>().write(_0);
         _2 = _1;
-        _6 = f360_drop(_2);
+        _6 = f363_drop(_2);
         return ();
     }
     rt::unreachable()
@@ -16571,7 +16628,7 @@ pub unsafe fn f278_drop(mut _0: u64) -> () {
 
 /// `core::option::Option::impl-Drop::drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
 #[inline]
-pub unsafe fn f279_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f280_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _4: u32;
     let mut _5: ();
@@ -16582,7 +16639,7 @@ pub unsafe fn f279_drop(mut _0: *mut u8) -> () {
         }
         1 => {
             _1 = _0.wrapping_add(8);
-            _5 = f360_drop(_1);
+            _5 = f363_drop(_1);
             return ();
         }
         _ => {
@@ -16594,7 +16651,7 @@ pub unsafe fn f279_drop(mut _0: *mut u8) -> () {
 
 /// `core::num::unsigned::arithmetic::impl-u64::saturating_sub`
 #[inline]
-pub unsafe fn f280_saturating_sub(mut _0: u64, mut _1: u64) -> u64 {
+pub unsafe fn f281_saturating_sub(mut _0: u64, mut _1: u64) -> u64 {
     let mut _2: u64;
     _2 = _0.saturating_sub(_1);
     return _2;
@@ -16602,7 +16659,7 @@ pub unsafe fn f280_saturating_sub(mut _0: u64, mut _1: u64) -> u64 {
 
 /// `alloc::vec::buffer::dangling_address<moq_archive::loader::Slot>`
 #[inline]
-pub unsafe fn f281_dangling_address() -> usize {
+pub unsafe fn f282_dangling_address() -> usize {
     let mut _0: usize;
     let mut _1: usize;
     let mut _2: bool;
@@ -16618,7 +16675,7 @@ pub unsafe fn f281_dangling_address() -> usize {
 
 /// `core::slice::from_raw_parts<moq_archive::loader::Slot>`
 #[inline]
-pub unsafe fn f282_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T93_RefSlice {
+pub unsafe fn f283_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T93_RefSlice {
     let mut _2: T93_RefSlice;
     let mut _3: T93_RefSlice;
     let mut _4: T93_RefSlice;
@@ -16638,7 +16695,7 @@ pub unsafe fn f282_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T93_RefSlic
 
 /// `core::slice::impl-RefSlice-a-T-3::len<moq_archive::loader::Slot>`
 #[inline]
-pub unsafe fn f283_len(mut _0: T93_RefSlice) -> usize {
+pub unsafe fn f284_len(mut _0: T93_RefSlice) -> usize {
     let mut _1: usize;
     _1 = _0.f1;
     return _1;
@@ -16646,7 +16703,7 @@ pub unsafe fn f283_len(mut _0: T93_RefSlice) -> usize {
 
 /// `alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut<moq_archive::loader::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f284_deref_mut(mut _0: *mut u8) -> T125_MutSlice {
+pub unsafe fn f285_deref_mut(mut _0: *mut u8) -> T125_MutSlice {
     let mut _1: T125_MutSlice;
     let mut _2: T125_MutSlice;
     let mut _3: *mut u8;
@@ -16663,7 +16720,7 @@ pub unsafe fn f284_deref_mut(mut _0: *mut u8) -> T125_MutSlice {
     _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = f361_from_raw_parts_mut(_7, _9);
+    _6 = f364_from_raw_parts_mut(_7, _9);
     _12 = _6.f1;
     _10 = _6.f0;
     _5 = T125_MutSlice { f0: _10, f1: _12 };
@@ -16678,7 +16735,7 @@ pub unsafe fn f284_deref_mut(mut _0: *mut u8) -> T125_MutSlice {
 
 /// `alloc::vec::buffer::grow_to<moq_archive::loader::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f285_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
+pub unsafe fn f286_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: usize;
@@ -16700,7 +16757,7 @@ pub unsafe fn f285_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
         _7.cast::<T3_Global>().write(_10);
         _11 = _7;
         _12 = _1;
-        _8 = f333_resize_or_abort(_11, _12, _2, _3, _5, _6);
+        _8 = f336_resize_or_abort(_11, _12, _2, _3, _5, _6);
         _14 = _7.cast::<T3_Global>().read();
         _0.cast::<T3_Global>().write(_14);
         _13 = ();
@@ -16711,7 +16768,7 @@ pub unsafe fn f285_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 
 /// `alloc::vec::slot<moq_archive::loader::Slot>`
 #[inline]
-pub unsafe fn f286_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f287_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -16728,7 +16785,7 @@ pub unsafe fn f286_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::remove<moq_archive::loader::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f287_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) -> T91_Slot {
+pub unsafe fn f288_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) -> T91_Slot {
     let mut _3: T91_Slot;
     let mut _4: bool;
     let mut _5: usize;
@@ -16747,17 +16804,17 @@ pub unsafe fn f287_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) 
         _14 = 19usize;
         _9 = T0_RefSlice { f0: _8, f1: _14 };
         _7 = T103_RefStr { f0: _9 };
-        _10 = f297_abort(_7, _2);
+        _10 = f298_abort(_7, _2);
         rt::unreachable();
     }
     _11 = _0;
-    _3 = f362_remove_at(_11, _1);
+    _3 = f365_remove_at(_11, _1);
     return _3;
 }
 
 /// `alloc::vec::buffer::dangling_address<moq_archive::key::Start>`
 #[inline]
-pub unsafe fn f288_dangling_address() -> usize {
+pub unsafe fn f289_dangling_address() -> usize {
     let mut _0: usize;
     let mut _1: usize;
     let mut _2: bool;
@@ -16773,7 +16830,7 @@ pub unsafe fn f288_dangling_address() -> usize {
 
 /// `core::slice::from_raw_parts<moq_archive::key::Start>`
 #[inline]
-pub unsafe fn f289_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T55_RefSlice {
+pub unsafe fn f290_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T55_RefSlice {
     let mut _2: T55_RefSlice;
     let mut _3: T55_RefSlice;
     let mut _4: T55_RefSlice;
@@ -16793,7 +16850,7 @@ pub unsafe fn f289_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T55_RefSlic
 
 /// `alloc::vec::buffer::grow_to<moq_archive::key::Start, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f290_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
+pub unsafe fn f291_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: usize;
@@ -16815,7 +16872,7 @@ pub unsafe fn f290_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
         _7.cast::<T3_Global>().write(_10);
         _11 = _7;
         _12 = _1;
-        _8 = f333_resize_or_abort(_11, _12, _2, _3, _5, _6);
+        _8 = f336_resize_or_abort(_11, _12, _2, _3, _5, _6);
         _14 = _7.cast::<T3_Global>().read();
         _0.cast::<T3_Global>().write(_14);
         _13 = ();
@@ -16826,7 +16883,7 @@ pub unsafe fn f290_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 
 /// `alloc::vec::slot<moq_archive::key::Start>`
 #[inline]
-pub unsafe fn f291_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f292_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -16843,7 +16900,7 @@ pub unsafe fn f291_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `core::slice::iter::impl-RefSlice-a-T::iter<moq_archive::key::Start>`
-pub unsafe fn f292_iter(mut _0: T55_RefSlice) -> T94_Iter {
+pub unsafe fn f293_iter(mut _0: T55_RefSlice) -> T94_Iter {
     let mut _1: T94_Iter;
     let mut _2: T55_RefSlice;
     let mut _3: *mut u8;
@@ -16857,7 +16914,7 @@ pub unsafe fn f292_iter(mut _0: T55_RefSlice) -> T94_Iter {
 
 /// `core::slice::element<moq_archive::key::Start>`
 #[inline]
-pub unsafe fn f293_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f294_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -16876,7 +16933,7 @@ pub unsafe fn f293_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::truncate<moq_archive::key::Start, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl moq_archive::key::Start::impl-Drop>`
-pub unsafe fn f294_truncate(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f295_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: *mut u8;
     let mut _3: bool;
     let mut _4: usize;
@@ -16892,7 +16949,7 @@ pub unsafe fn f294_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _14: *mut u8;
     _7 = _0;
     _2 = _7;
-    _3 = f363_drops_nothing();
+    _3 = f366_drops_nothing();
     _9 = _1 == 0usize;
     _8 = _3 & _9;
     if _8 {
@@ -16914,9 +16971,9 @@ pub unsafe fn f294_truncate(mut _0: *mut u8, mut _1: usize) -> () {
         'l1: loop {
             _11 = _6 != _4;
             if _11 {
-                _12 = f291_slot(_5, _6);
+                _12 = f292_slot(_5, _6);
                 _14 = _12;
-                _13 = f364_drop(_14);
+                _13 = f367_drop(_14);
                 _6 = rt::Int::add(_6, 1usize);
             } else {
                 break 'b0;
@@ -16927,7 +16984,7 @@ pub unsafe fn f294_truncate(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::buffer::deallocate_in<moq_archive::key::Start, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f295_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f296_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: bool;
     let mut _5: usize;
@@ -16942,13 +16999,13 @@ pub unsafe fn f295_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
     _3 = rt::Int::mul(_2, _5);
     _6 = _1;
     _7 = align_of::<T8_Start>();
-    _8 = f338_deallocate(_0, _6, _3, _7);
+    _8 = f341_deallocate(_0, _6, _3, _7);
     return ();
 }
 
 /// `alloc::vec::shifting::impl-Vec-T-A::copy_in<moq_archive::key::Start, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f296_copy_in(mut _0: *mut u8, mut _1: T55_RefSlice, mut _2: usize) -> () {
+pub unsafe fn f297_copy_in(mut _0: *mut u8, mut _1: T55_RefSlice, mut _2: usize) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: usize;
@@ -16964,14 +17021,14 @@ pub unsafe fn f296_copy_in(mut _0: *mut u8, mut _1: T55_RefSlice, mut _2: usize)
     _4 = _0;
     _3 = _4;
     _7 = _0.wrapping_add(rt::pick(12, 24));
-    _8 = f365_make_room(_3, _7, _2);
+    _8 = f368_make_room(_3, _7, _2);
     _5 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _9 = rt::non_null(_3.cast::<*mut u8>().read());
-    _6 = f291_slot(_9, _5);
+    _6 = f292_slot(_9, _5);
     _15 = _1.f1;
     _13 = _1.f0;
     _10 = T55_RefSlice { f0: _13, f1: _15 };
-    _11 = f366_copy_to_raw(_10, _6);
+    _11 = f369_copy_to_raw(_10, _6);
     _12 = rt::Int::add(_5, _2);
     _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_12);
     return ();
@@ -16982,7 +17039,7 @@ pub static S8_string_0: rt::Static<[u8; 19]> = rt::Static::new(unsafe { *b"index
 
 /// `core::panicking::abort`
 #[inline(never)]
-pub unsafe fn f297_abort(mut _0: T103_RefStr, mut _1: T96_Location) -> T126_generated_7f443bcd057b90f4 {
+pub unsafe fn f298_abort(mut _0: T103_RefStr, mut _1: T96_Location) -> T126_generated_7f443bcd057b90f4 {
     let mut _2: T126_generated_7f443bcd057b90f4;
     let mut _3: T103_RefStr;
     let mut _4: T0_RefSlice;
@@ -17002,17 +17059,17 @@ pub unsafe fn f297_abort(mut _0: T103_RefStr, mut _1: T96_Location) -> T126_gene
             let mut storage = core::mem::MaybeUninit::<T96_Location>::uninit();
             _9 = (&raw mut storage).cast::<u8>();
             _3 = _0;
-            _10 = f367_aborting_caller(_1);
+            _10 = f370_aborting_caller(_1);
             _9.cast::<T96_Location>().write(_10);
             _8 = _9;
-            _11 = f368_text(_8);
+            _11 = f371_text(_8);
             _7.cast::<T133_LocationText>().write(_11);
             _6 = _7;
-            _5 = f369_as_bytes(_6);
+            _5 = f372_as_bytes(_6);
             _14 = _5.f1;
             _12 = _5.f0;
             _4 = T0_RefSlice { f0: _12, f1: _14 };
-            _2 = f370_abort_at(_3, _4);
+            _2 = f373_abort_at(_3, _4);
         }
     }
     return _2;
@@ -17020,7 +17077,7 @@ pub unsafe fn f297_abort(mut _0: T103_RefStr, mut _1: T96_Location) -> T126_gene
 
 /// `alloc::vec::shifting::impl-Vec-T-A::remove_at<moq_archive::key::Start, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f298_remove_at(mut _0: *mut u8, mut _1: usize) -> T8_Start {
+pub unsafe fn f299_remove_at(mut _0: *mut u8, mut _1: usize) -> T8_Start {
     let mut _2: T8_Start;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -17041,42 +17098,42 @@ pub unsafe fn f298_remove_at(mut _0: *mut u8, mut _1: usize) -> T8_Start {
     _8 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _5 = rt::Int::sub(_8, 1usize);
     _9 = rt::non_null(_3.cast::<*mut u8>().read());
-    _6 = f291_slot(_9, _1);
+    _6 = f292_slot(_9, _1);
     _10 = _6;
     _7 = _10.cast::<T8_Start>().read();
     _13 = rt::non_null(_3.cast::<*mut u8>().read());
     _14 = rt::Int::add(_1, 1usize);
-    _12 = f291_slot(_13, _14);
+    _12 = f292_slot(_13, _14);
     _11 = _12;
     _15 = rt::Int::sub(_5, _1);
-    _16 = f371_copy(_11, _6, _15);
+    _16 = f374_copy(_11, _6, _15);
     _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_5);
     _2 = _7;
     return _2;
 }
 
 /// `rangemap::map::impl-Map-R-V::new<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64, impl core::cmp::impl-Eq-for>`
-pub unsafe fn f299_new() -> T58_Map {
+pub unsafe fn f300_new() -> T58_Map {
     let mut _0: T58_Map;
     let mut _1: T59_Runs;
     let mut _2: T69_PhantomData;
-    _1 = f372_new();
+    _1 = f375_new();
     _2 = T69_PhantomData {  };
     _0 = T58_Map { f0: _1, f1: _2 };
     return _0;
 }
 
 /// `rangemap::map::impl-Map-R-V::len<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64, impl core::cmp::impl-Eq-for>`
-pub unsafe fn f300_len(mut _0: *mut u8) -> usize {
+pub unsafe fn f301_len(mut _0: *mut u8) -> usize {
     let mut _1: usize;
     let mut _2: *mut u8;
     _2 = _0;
-    _1 = f373_len(_2);
+    _1 = f376_len(_2);
     return _1;
 }
 
 /// `core::mem::swapping::swap_values<rangemap::set::Set<core::ops::range::Range<u64>, impl rangemap::shape::impl-Shape-for-Range-u64>>`
-pub unsafe fn f301_swap_values(mut _0: *mut u8, mut _1: *mut u8) -> () {
+pub unsafe fn f302_swap_values(mut _0: *mut u8, mut _1: *mut u8) -> () {
     let mut _2: T57_Set;
     let mut _3: *mut u8;
     let mut _4: T57_Set;
@@ -17095,7 +17152,7 @@ pub unsafe fn f301_swap_values(mut _0: *mut u8, mut _1: *mut u8) -> () {
 }
 
 /// `core::mem::swapping::swap_bytes`
-pub unsafe fn f302_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f303_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: usize;
@@ -17261,7 +17318,7 @@ pub unsafe fn f302_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -
 }
 
 /// `core::slice::iter::impl-RefSlice-a-T::iter<moq_archive::table::Run>`
-pub unsafe fn f303_iter(mut _0: T70_RefSlice) -> T97_Iter {
+pub unsafe fn f304_iter(mut _0: T70_RefSlice) -> T97_Iter {
     let mut _1: T97_Iter;
     let mut _2: T70_RefSlice;
     let mut _3: *mut u8;
@@ -17274,7 +17331,7 @@ pub unsafe fn f303_iter(mut _0: T70_RefSlice) -> T97_Iter {
 }
 
 /// `rangemap::map::impl-Map-R-V-3::insert<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64, impl core::cmp::impl-Eq-for, impl core::clone::impl-Clone-for-T<()>, impl core::clone::impl-ExactClone-for-T<()>, impl core::ops::impl-Drop-for-T<()>>`
-pub unsafe fn f304_insert(mut _0: *mut u8, mut _1: *mut u8, mut _2: ()) -> () {
+pub unsafe fn f305_insert(mut _0: *mut u8, mut _1: *mut u8, mut _2: ()) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: u64;
@@ -17298,7 +17355,7 @@ pub unsafe fn f304_insert(mut _0: *mut u8, mut _1: *mut u8, mut _2: ()) -> () {
                 {
                     let mut storage = core::mem::MaybeUninit::<T134_Option>::uninit();
                     _4 = (&raw mut storage).cast::<u8>();
-                    _7 = f374_closed(_1);
+                    _7 = f377_closed(_1);
                     _4.cast::<T134_Option>().write(_7);
                     _15 = <T134_Option as rt::Enum>::variant(_4, true);
                     match _15 as u32 {
@@ -17313,14 +17370,14 @@ pub unsafe fn f304_insert(mut _0: *mut u8, mut _1: *mut u8, mut _2: ()) -> () {
                     _8 = _0;
                     _10 = _3.cast::<()>().read();
                     _11 = false;
-                    _9 = f375_insert(_8, _5, _6, _10);
+                    _9 = f378_insert(_8, _5, _6, _10);
                 }
                 break 'b0;
             }
         }
         if _11 {
             _12 = _3;
-            _16 = f376_drop(_12);
+            _16 = f379_drop(_12);
         }
         _11 = false;
         return ();
@@ -17330,16 +17387,16 @@ pub unsafe fn f304_insert(mut _0: *mut u8, mut _1: *mut u8, mut _2: ()) -> () {
 
 /// `rangemap::map::Map::impl-Drop::drop<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64, impl core::cmp::impl-Eq-for, impl core::ops::range::Range::impl-Drop<u64, impl core::ops::impl-Drop-for-T<u64>>, impl core::ops::impl-Drop-for-T<()>>`
 #[inline]
-pub unsafe fn f305_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f306_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f377_drop(_1);
+    _5 = f380_drop(_1);
     return ();
 }
 
 /// `moq_archive::index::is_silent`
-pub unsafe fn f306_is_silent(mut _0: T99_Bound) -> bool {
+pub unsafe fn f307_is_silent(mut _0: T99_Bound) -> bool {
     let mut _1: bool;
     let mut _5: u32;
     _5 = rt::Enum::variant_of(&_0);
@@ -17355,7 +17412,7 @@ pub unsafe fn f306_is_silent(mut _0: T99_Bound) -> bool {
 }
 
 /// `moq_archive::index::is_none`
-pub unsafe fn f307_is_none(mut _0: T99_Bound) -> bool {
+pub unsafe fn f308_is_none(mut _0: T99_Bound) -> bool {
     let mut _1: bool;
     let mut _5: u32;
     _5 = rt::Enum::variant_of(&_0);
@@ -17371,7 +17428,7 @@ pub unsafe fn f307_is_none(mut _0: T99_Bound) -> bool {
 }
 
 /// `moq_archive::index::without`
-pub unsafe fn f308_without(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T57_Set {
+pub unsafe fn f309_without(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T57_Set {
     let mut _3: T57_Set;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
@@ -17404,7 +17461,7 @@ pub unsafe fn f308_without(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T57_Set
                 _8 = f180_new();
                 _5.cast::<T57_Set>().write(_8);
                 _9 = _4;
-                _10 = f378_gaps(_0, _9);
+                _10 = f381_gaps(_0, _9);
                 _6.cast::<T135_Gaps>().write(_10);
                 'b0: {
                     'l1: loop {
@@ -17414,7 +17471,7 @@ pub unsafe fn f308_without(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T57_Set
                                     let mut storage = core::mem::MaybeUninit::<T98_Range>::uninit();
                                     _13 = (&raw mut storage).cast::<u8>();
                                     _12 = _6;
-                                    _11 = f379_next(_12);
+                                    _11 = f382_next(_12);
                                     _22 = rt::Enum::variant_of(&_11);
                                     match _22 as u32 {
                                         1 => {
@@ -17437,7 +17494,7 @@ pub unsafe fn f308_without(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T57_Set
                 }
                 _3 = _5.cast::<T57_Set>().read();
                 _19 = _6;
-                _23 = f380_drop(_19);
+                _23 = f383_drop(_19);
             }
         }
     }
@@ -17445,7 +17502,7 @@ pub unsafe fn f308_without(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T57_Set
 }
 
 /// `moq_archive::index::runs_of`
-pub unsafe fn f309_runs_of(mut _0: T99_Bound) -> T70_RefSlice {
+pub unsafe fn f310_runs_of(mut _0: T99_Bound) -> T70_RefSlice {
     let mut _1: T70_RefSlice;
     let mut _2: T70_RefSlice;
     let mut _3: T70_RefSlice;
@@ -17482,7 +17539,7 @@ pub unsafe fn f309_runs_of(mut _0: T99_Bound) -> T70_RefSlice {
 }
 
 /// `moq_archive::index::take_runs`
-pub unsafe fn f310_take_runs(mut _0: *mut u8, mut _1: T70_RefSlice) -> () {
+pub unsafe fn f311_take_runs(mut _0: *mut u8, mut _1: T70_RefSlice) -> () {
     let mut _2: T97_Iter;
     let mut _3: *mut u8;
     let mut _4: T71_Option;
@@ -17522,7 +17579,7 @@ pub unsafe fn f310_take_runs(mut _0: *mut u8, mut _1: T70_RefSlice) -> () {
                                     _10.cast::<T98_Range>().write(_14);
                                     _9 = _10;
                                     _8 = _0;
-                                    _12 = f381_remove(_8, _9);
+                                    _12 = f384_remove(_8, _9);
                                 }
                             }
                             0 => {
@@ -17544,16 +17601,16 @@ pub unsafe fn f310_take_runs(mut _0: *mut u8, mut _1: T70_RefSlice) -> () {
 }
 
 /// `rangemap::set::impl-Set-R::contains<core::ops::range::Range<u64>, impl rangemap::shape::impl-Shape-for-Range-u64>`
-pub unsafe fn f311_contains(mut _0: *mut u8, mut _1: u64) -> bool {
+pub unsafe fn f312_contains(mut _0: *mut u8, mut _1: u64) -> bool {
     let mut _2: bool;
     let mut _3: *mut u8;
     _3 = _0;
-    _2 = f382_contains_key(_3, _1);
+    _2 = f385_contains_key(_3, _1);
     return _2;
 }
 
 /// `rangemap::set::impl-Set-R::get<core::ops::range::Range<u64>, impl rangemap::shape::impl-Shape-for-Range-u64>`
-pub unsafe fn f312_get(mut _0: *mut u8, mut _1: u64) -> T127_Option {
+pub unsafe fn f313_get(mut _0: *mut u8, mut _1: u64) -> T127_Option {
     let mut _2: T127_Option;
     let mut _3: T142_generated_5515cc7a453fbe40;
     let mut _4: T143_Option;
@@ -17563,7 +17620,7 @@ pub unsafe fn f312_get(mut _0: *mut u8, mut _1: u64) -> T127_Option {
     let mut _8: T98_Range;
     let mut _12: u32;
     _5 = _0;
-    _4 = f383_get_key_value(_5, _1);
+    _4 = f386_get_key_value(_5, _1);
     _12 = rt::Enum::variant_of(&_4);
     match _12 as u32 {
         1 => {
@@ -17584,7 +17641,7 @@ pub unsafe fn f312_get(mut _0: *mut u8, mut _1: u64) -> T127_Option {
 }
 
 /// `core::str::utf8::automaton::skip_valid`
-pub unsafe fn f313_skip_valid(mut _0: T0_RefSlice) -> usize {
+pub unsafe fn f314_skip_valid(mut _0: T0_RefSlice) -> usize {
     let mut _1: usize;
     let mut _2: usize;
     let mut _3: *mut u8;
@@ -17637,14 +17694,14 @@ pub unsafe fn f313_skip_valid(mut _0: T0_RefSlice) -> usize {
     let mut _51: usize;
     let mut _55: *mut u8;
     _7 = f131_len(_0);
-    _8 = f384_ROWS();
+    _8 = f387_ROWS();
     _6 = T144_generated_5515cc7a453fbe40 { f0: _7, f1: _8 };
     _2 = _6.f0;
     _3 = _6.f1;
     _51 = _0.f1;
     _49 = _0.f0;
     _11 = T0_RefSlice { f0: _49, f1: _51 };
-    _10 = f385_ascii_start(_11);
+    _10 = f388_ascii_start(_11);
     _9 = T145_generated_5515cc7a453fbe40 { f0: _10, f1: 6u64 };
     _4 = _9.f0;
     _5 = _9.f1;
@@ -17667,7 +17724,7 @@ pub unsafe fn f313_skip_valid(mut _0: T0_RefSlice) -> usize {
                                 _20 = T0_RefSlice { f0: _49, f1: _51 };
                                 _22 = _4;
                                 _21 = rt::Int::add(_22, 16usize);
-                                _17 = f386_is_ascii_block(_20, _21);
+                                _17 = f389_is_ascii_block(_20, _21);
                                 if _17 {
                                 } else {
                                     break 'b5;
@@ -17702,7 +17759,7 @@ pub unsafe fn f313_skip_valid(mut _0: T0_RefSlice) -> usize {
                         _51 = _0.f1;
                         _49 = _0.f0;
                         _29 = T0_RefSlice { f0: _49, f1: _51 };
-                        _26 = f387_is_ascii_tail(_29, _4);
+                        _26 = f390_is_ascii_tail(_29, _4);
                         if _26 {
                         } else {
                             break 'b7;
@@ -17767,13 +17824,13 @@ pub unsafe fn f313_skip_valid(mut _0: T0_RefSlice) -> usize {
         _51 = _0.f1;
         _49 = _0.f0;
         _48 = T0_RefSlice { f0: _49, f1: _51 };
-        _1 = f388_last_start(_48, _4);
+        _1 = f391_last_start(_48, _4);
     }
     return _1;
 }
 
 /// `core::str::scanning::skip_ascii`
-pub unsafe fn f314_skip_ascii(mut _0: T0_RefSlice, mut _1: usize) -> usize {
+pub unsafe fn f315_skip_ascii(mut _0: T0_RefSlice, mut _1: usize) -> usize {
     let mut _2: usize;
     let mut _3: usize;
     let mut _4: usize;
@@ -17810,7 +17867,7 @@ pub unsafe fn f314_skip_ascii(mut _0: T0_RefSlice, mut _1: usize) -> usize {
                     _17 = _0.f0;
                     _11 = T0_RefSlice { f0: _17, f1: _19 };
                     _12 = rt::Int::add(_4, 8usize);
-                    _9 = f389_is_ascii_word(_11, _12);
+                    _9 = f392_is_ascii_word(_11, _12);
                     if _9 {
                     } else {
                         break 'b3;
@@ -17856,7 +17913,7 @@ pub unsafe fn f314_skip_ascii(mut _0: T0_RefSlice, mut _1: usize) -> usize {
 }
 
 /// `core::str::utf8::decode`
-pub unsafe fn f315_decode(mut _0: T0_RefSlice) -> T128_Result {
+pub unsafe fn f316_decode(mut _0: T0_RefSlice) -> T128_Result {
     let mut _1: T128_Result;
     let mut _2: u32;
     let mut _3: u32;
@@ -17880,20 +17937,20 @@ pub unsafe fn f315_decode(mut _0: T0_RefSlice) -> T128_Result {
     _20 = _0.f1;
     _18 = _0.f0;
     _6 = T0_RefSlice { f0: _18, f1: _20 };
-    _5 = f390_byte_at(_6, 0usize);
+    _5 = f393_byte_at(_6, 0usize);
     _20 = _0.f1;
     _18 = _0.f0;
     _8 = T0_RefSlice { f0: _18, f1: _20 };
-    _7 = f390_byte_at(_8, 1usize);
+    _7 = f393_byte_at(_8, 1usize);
     _20 = _0.f1;
     _18 = _0.f0;
     _10 = T0_RefSlice { f0: _18, f1: _20 };
-    _9 = f390_byte_at(_10, 2usize);
+    _9 = f393_byte_at(_10, 2usize);
     _20 = _0.f1;
     _18 = _0.f0;
     _12 = T0_RefSlice { f0: _18, f1: _20 };
-    _11 = f390_byte_at(_12, 3usize);
-    _4 = f391_combine(_5, _7, _9, _11);
+    _11 = f393_byte_at(_12, 3usize);
+    _4 = f394_combine(_5, _7, _9, _11);
     _21 = rt::Enum::variant_of(&_4);
     match _21 as u32 {
         0 => {
@@ -17911,7 +17968,7 @@ pub unsafe fn f315_decode(mut _0: T0_RefSlice) -> T128_Result {
     }
     'b0: {
         'b1: {
-            _16 = f392_from_u32(_2);
+            _16 = f395_from_u32(_2);
             _21 = rt::Enum::variant_of(&_16);
             match _21 as u32 {
                 1 => {
@@ -17932,7 +17989,7 @@ pub unsafe fn f315_decode(mut _0: T0_RefSlice) -> T128_Result {
 
 /// `core::char::impl-char::len_utf8`
 #[inline]
-pub unsafe fn f316_len_utf8(mut _0: u32) -> usize {
+pub unsafe fn f317_len_utf8(mut _0: u32) -> usize {
     let mut _1: usize;
     let mut _2: u32;
     let mut _3: bool;
@@ -17960,7 +18017,7 @@ pub unsafe fn f316_len_utf8(mut _0: u32) -> usize {
 
 /// `core::str::utf8::impl-Utf8Error::new`
 #[inline]
-pub unsafe fn f317_new(mut _0: usize, mut _1: usize, mut _2: usize) -> T104_Utf8Error {
+pub unsafe fn f318_new(mut _0: usize, mut _1: usize, mut _2: usize) -> T104_Utf8Error {
     let mut _3: T104_Utf8Error;
     let mut _4: T105_Option;
     let mut _5: bool;
@@ -17982,7 +18039,7 @@ pub unsafe fn f317_new(mut _0: usize, mut _1: usize, mut _2: usize) -> T104_Utf8
 
 /// `core::num::unsigned::arithmetic::impl-u64::wrapping_mul`
 #[inline]
-pub unsafe fn f318_wrapping_mul(mut _0: u64, mut _1: u64) -> u64 {
+pub unsafe fn f319_wrapping_mul(mut _0: u64, mut _1: u64) -> u64 {
     let mut _2: u64;
     _2 = _0.wrapping_mul(_1);
     return _2;
@@ -17990,7 +18047,7 @@ pub unsafe fn f318_wrapping_mul(mut _0: u64, mut _1: u64) -> u64 {
 
 /// `core::slice::impl-RefSlice-a-T-3::len<moq_archive::table::Run>`
 #[inline]
-pub unsafe fn f319_len(mut _0: T70_RefSlice) -> usize {
+pub unsafe fn f320_len(mut _0: T70_RefSlice) -> usize {
     let mut _1: usize;
     _1 = _0.f1;
     return _1;
@@ -17998,7 +18055,7 @@ pub unsafe fn f319_len(mut _0: T70_RefSlice) -> usize {
 
 /// `core::num::overflow::impl-Overflow-for-u64::overflow`
 #[inline]
-pub unsafe fn f320_overflow(mut _0: u64) -> T109_TryFromIntError {
+pub unsafe fn f321_overflow(mut _0: u64) -> T109_TryFromIntError {
     let mut _1: T109_TryFromIntError;
     let mut _2: T110_IntErrorKind;
     _2 = T110_IntErrorKind::v2();
@@ -18008,7 +18065,7 @@ pub unsafe fn f320_overflow(mut _0: u64) -> T109_TryFromIntError {
 
 /// `core::slice::nested::whole_chunks`
 #[inline]
-pub unsafe fn f321_whole_chunks(mut _0: usize, mut _1: usize, mut _2: T96_Location) -> usize {
+pub unsafe fn f322_whole_chunks(mut _0: usize, mut _1: usize, mut _2: T96_Location) -> usize {
     let mut _3: usize;
     let mut _4: bool;
     let mut _5: T103_RefStr;
@@ -18022,7 +18079,7 @@ pub unsafe fn f321_whole_chunks(mut _0: usize, mut _1: usize, mut _2: T96_Locati
         _11 = 27usize;
         _7 = T0_RefSlice { f0: _6, f1: _11 };
         _5 = T103_RefStr { f0: _7 };
-        _8 = f297_abort(_5, _2);
+        _8 = f298_abort(_5, _2);
         rt::unreachable();
     }
     _3 = rt::Int::div(_0, _1);
@@ -18031,7 +18088,7 @@ pub unsafe fn f321_whole_chunks(mut _0: usize, mut _1: usize, mut _2: T96_Locati
 
 /// `core::slice::nested::group<u8, 8>`
 #[inline]
-pub unsafe fn f322_group(mut _0: T0_RefSlice, mut _1: usize) -> T112_RefSlice {
+pub unsafe fn f323_group(mut _0: T0_RefSlice, mut _1: usize) -> T112_RefSlice {
     let mut _2: T112_RefSlice;
     let mut _3: T112_RefSlice;
     let mut _4: *mut u8;
@@ -18055,7 +18112,7 @@ pub unsafe fn f322_group(mut _0: T0_RefSlice, mut _1: usize) -> T112_RefSlice {
 
 /// `core::slice::loading::join_u32`
 #[inline(always)]
-pub unsafe fn f323_join_u32(mut _0: [u8; 4]) -> T129_generated_5515cc7a453fbe40 {
+pub unsafe fn f324_join_u32(mut _0: [u8; 4]) -> T129_generated_5515cc7a453fbe40 {
     let mut _1: T129_generated_5515cc7a453fbe40;
     let mut _2: u32;
     let mut _3: u16;
@@ -18070,7 +18127,7 @@ pub unsafe fn f323_join_u32(mut _0: [u8; 4]) -> T129_generated_5515cc7a453fbe40 
 /// `core::num::bits::impl-u32-3::gather`
 #[inline(never)]
 #[cold]
-pub unsafe fn f324_gather(mut _0: [u8; 4]) -> u32 {
+pub unsafe fn f325_gather(mut _0: [u8; 4]) -> u32 {
     let mut _1: *mut u8;
     let mut _2: u32;
     let mut _3: u8;
@@ -18136,7 +18193,7 @@ pub unsafe fn f324_gather(mut _0: [u8; 4]) -> u32 {
 
 /// `core::slice::loading::join_u16`
 #[inline(always)]
-pub unsafe fn f325_join_u16(mut _0: [u8; 2]) -> T130_generated_5515cc7a453fbe40 {
+pub unsafe fn f326_join_u16(mut _0: [u8; 2]) -> T130_generated_5515cc7a453fbe40 {
     let mut _1: T130_generated_5515cc7a453fbe40;
     let mut _2: u16;
     let mut _3: u16;
@@ -18151,7 +18208,7 @@ pub unsafe fn f325_join_u16(mut _0: [u8; 2]) -> T130_generated_5515cc7a453fbe40 
 /// `core::num::bits::impl-u16-3::gather`
 #[inline(never)]
 #[cold]
-pub unsafe fn f326_gather(mut _0: [u8; 2]) -> u16 {
+pub unsafe fn f327_gather(mut _0: [u8; 2]) -> u16 {
     let mut _1: *mut u8;
     let mut _2: u16;
     let mut _3: u8;
@@ -18191,7 +18248,7 @@ pub unsafe fn f326_gather(mut _0: [u8; 2]) -> u16 {
 
 /// `core::slice::nested::group<u8, 3>`
 #[inline]
-pub unsafe fn f327_group(mut _0: T0_RefSlice, mut _1: usize) -> T118_RefSlice {
+pub unsafe fn f328_group(mut _0: T0_RefSlice, mut _1: usize) -> T118_RefSlice {
     let mut _2: T118_RefSlice;
     let mut _3: T118_RefSlice;
     let mut _4: *mut u8;
@@ -18213,9 +18270,49 @@ pub unsafe fn f327_group(mut _0: T0_RefSlice, mut _1: usize) -> T118_RefSlice {
     return _2;
 }
 
+/// `core::mem::drop<moq_archive::key::Start, impl moq_archive::key::Start::impl-Drop>`
+#[inline]
+pub unsafe fn f329_drop(mut _0: T8_Start) -> () {
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    let mut _6: ();
+    {
+        let mut storage = core::mem::MaybeUninit::<T8_Start>::uninit();
+        _1 = (&raw mut storage).cast::<u8>();
+        _1.cast::<T8_Start>().write(_0);
+        _2 = _1;
+        _6 = f367_drop(_2);
+        return ();
+    }
+    rt::unreachable()
+}
+
+/// `core::option::Option::impl-Drop::drop<moq_archive::key::Start, impl moq_archive::key::Start::impl-Drop>`
+#[inline]
+pub unsafe fn f330_drop(mut _0: *mut u8) -> () {
+    let mut _1: *mut u8;
+    let mut _4: u32;
+    let mut _5: ();
+    _4 = <T42_Option as rt::Enum>::variant(_0, true);
+    match _4 as u32 {
+        0 => {
+            return ();
+        }
+        1 => {
+            _1 = _0.wrapping_add(8);
+            _5 = f367_drop(_1);
+            return ();
+        }
+        _ => {
+            rt::unreachable();
+        }
+    }
+    rt::unreachable()
+}
+
 /// `core::num::overflow::impl-Overflow-for-u128::overflow`
 #[inline]
-pub unsafe fn f328_overflow(mut _0: u128) -> T109_TryFromIntError {
+pub unsafe fn f331_overflow(mut _0: u128) -> T109_TryFromIntError {
     let mut _1: T109_TryFromIntError;
     let mut _2: T110_IntErrorKind;
     _2 = T110_IntErrorKind::v2();
@@ -18224,7 +18321,7 @@ pub unsafe fn f328_overflow(mut _0: u128) -> T109_TryFromIntError {
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::truncate<moq_archive::loader::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl moq_archive::loader::Slot::impl-Drop>`
-pub unsafe fn f329_truncate(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f332_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: *mut u8;
     let mut _3: bool;
     let mut _4: usize;
@@ -18240,7 +18337,7 @@ pub unsafe fn f329_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _14: *mut u8;
     _7 = _0;
     _2 = _7;
-    _3 = f393_drops_nothing();
+    _3 = f396_drops_nothing();
     _9 = _1 == 0usize;
     _8 = _3 & _9;
     if _8 {
@@ -18262,9 +18359,9 @@ pub unsafe fn f329_truncate(mut _0: *mut u8, mut _1: usize) -> () {
         'l1: loop {
             _11 = _6 != _4;
             if _11 {
-                _12 = f286_slot(_5, _6);
+                _12 = f287_slot(_5, _6);
                 _14 = _12;
-                _13 = f394_drop(_14);
+                _13 = f397_drop(_14);
                 _6 = rt::Int::add(_6, 1usize);
             } else {
                 break 'b0;
@@ -18275,7 +18372,7 @@ pub unsafe fn f329_truncate(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::buffer::deallocate_in<moq_archive::loader::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f330_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f333_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: bool;
     let mut _5: usize;
@@ -18290,13 +18387,13 @@ pub unsafe fn f330_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
     _3 = rt::Int::mul(_2, _5);
     _6 = _1;
     _7 = align_of::<T91_Slot>();
-    _8 = f338_deallocate(_0, _6, _3, _7);
+    _8 = f341_deallocate(_0, _6, _3, _7);
     return ();
 }
 
 /// `alloc::vec::buffer::least_capacity`
 #[inline]
-pub unsafe fn f331_least_capacity(mut _0: usize) -> usize {
+pub unsafe fn f334_least_capacity(mut _0: usize) -> usize {
     let mut _1: usize;
     let mut _2: bool;
     let mut _3: bool;
@@ -18316,7 +18413,7 @@ pub unsafe fn f331_least_capacity(mut _0: usize) -> usize {
 
 /// `core::cmp::impl-usize::max`
 #[inline]
-pub unsafe fn f332_max(mut _0: usize, mut _1: usize) -> usize {
+pub unsafe fn f335_max(mut _0: usize, mut _1: usize) -> usize {
     let mut _2: usize;
     _2 = Ord::max(_0, _1);
     return _2;
@@ -18324,13 +18421,13 @@ pub unsafe fn f332_max(mut _0: usize, mut _1: usize) -> usize {
 
 /// `alloc::vec::buffer::resize_or_abort<alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline(never)]
-pub unsafe fn f333_resize_or_abort(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> *mut u8 {
+pub unsafe fn f336_resize_or_abort(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> *mut u8 {
     let mut _6: *mut u8;
     let mut _7: T148_Result;
     let mut _8: *mut u8;
     let mut _9: T126_generated_7f443bcd057b90f4;
     let mut _13: u32;
-    _7 = f395_resize(_0, _1, _2, _3, _4, _5);
+    _7 = f398_resize(_0, _1, _2, _3, _4, _5);
     _13 = rt::Enum::variant_of(&_7);
     match _13 as u32 {
         0 => {
@@ -18338,7 +18435,7 @@ pub unsafe fn f333_resize_or_abort(mut _0: *mut u8, mut _1: *mut u8, mut _2: usi
             _6 = _8;
         }
         1 => {
-            _9 = f396_out_of_memory();
+            _9 = f399_out_of_memory();
             rt::unreachable();
         }
         _ => {
@@ -18350,7 +18447,7 @@ pub unsafe fn f333_resize_or_abort(mut _0: *mut u8, mut _1: *mut u8, mut _2: usi
 
 /// `core::cmp::scalars::impl-PartialEq-for-u8::eq_in_bulk`
 #[inline(always)]
-pub unsafe fn f334_eq_in_bulk(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> T131_Result {
+pub unsafe fn f337_eq_in_bulk(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> T131_Result {
     let mut _2: T131_Result;
     let mut _3: bool;
     let mut _4: T0_RefSlice;
@@ -18369,7 +18466,7 @@ pub unsafe fn f334_eq_in_bulk(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> T131_
     _14 = _1.f1;
     _12 = _1.f0;
     _5 = T0_RefSlice { f0: _12, f1: _14 };
-    _3 = f397_are_long(_4, _5);
+    _3 = f400_are_long(_4, _5);
     if _3 {
         _14 = _0.f1;
         _12 = _0.f0;
@@ -18377,7 +18474,7 @@ pub unsafe fn f334_eq_in_bulk(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> T131_
         _14 = _1.f1;
         _12 = _1.f0;
         _8 = T0_RefSlice { f0: _12, f1: _14 };
-        _6 = f398_eq_by_blocks(_7, _8);
+        _6 = f401_eq_by_blocks(_7, _8);
         return _6;
     }
     _14 = _0.f1;
@@ -18386,14 +18483,14 @@ pub unsafe fn f334_eq_in_bulk(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> T131_
     _14 = _1.f1;
     _12 = _1.f0;
     _11 = T0_RefSlice { f0: _12, f1: _14 };
-    _9 = f399_are_equal(_10, _11);
+    _9 = f402_are_equal(_10, _11);
     _2 = T131_Result::v0(_9);
     return _2;
 }
 
 /// `core::cmp::scalars::impl-PartialEq-for-u8::eq`
 #[inline]
-pub unsafe fn f335_eq(mut _0: *mut u8, mut _1: *mut u8) -> bool {
+pub unsafe fn f338_eq(mut _0: *mut u8, mut _1: *mut u8) -> bool {
     let mut _2: bool;
     let mut _3: u8;
     let mut _4: u8;
@@ -18405,7 +18502,7 @@ pub unsafe fn f335_eq(mut _0: *mut u8, mut _1: *mut u8) -> bool {
 
 /// `core::ops::impl-Drop-for-T::drops_nothing<u8>`
 #[inline]
-pub unsafe fn f336_drops_nothing() -> bool {
+pub unsafe fn f339_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = true;
     return _0;
@@ -18413,25 +18510,25 @@ pub unsafe fn f336_drops_nothing() -> bool {
 
 /// `core::ops::impl-Drop-for-T::drop<u8>`
 #[inline]
-pub unsafe fn f337_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f340_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `alloc::alloc::impl-Allocator-for-Global::deallocate`
 #[inline]
-pub unsafe fn f338_deallocate(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> () {
+pub unsafe fn f341_deallocate(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> () {
     let mut _4: *mut u8;
     let mut _5: *mut u8;
     let mut _6: ();
     _5 = S15_LEDGER.get();
     _4 = _5;
-    _6 = f400_give_back(_1, _2, _3);
+    _6 = f403_give_back(_1, _2, _3);
     return ();
 }
 
 /// `core::slice::element<u8>`
 #[inline]
-pub unsafe fn f339_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f342_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -18457,7 +18554,7 @@ pub static S10_string_1: rt::Static<[u8; 3]> = rt::Static::new(unsafe { *b"end" 
 
 /// `core::slice::slots::clones_in_bulk<u8, impl core::clone::impl-Clone-for-T<u8>>`
 #[inline]
-pub unsafe fn f340_clones_in_bulk() -> bool {
+pub unsafe fn f343_clones_in_bulk() -> bool {
     let mut _0: bool;
     let mut _1: T150_MutSlice;
     let mut _3: T150_MutSlice;
@@ -18465,21 +18562,21 @@ pub unsafe fn f340_clones_in_bulk() -> bool {
     let mut _5: T0_RefSlice;
     let mut _6: *mut u8;
     let mut _8: usize;
-    _1 = f401_empty_mut();
-    _5 = f402_empty();
+    _1 = f404_empty_mut();
+    _5 = f405_empty();
     _8 = _5.f1;
     _6 = _5.f0;
     _4 = T0_RefSlice { f0: _6, f1: _8 };
     _8 = _1.f1;
     _6 = _1.f0;
     _3 = T150_MutSlice { f0: _6, f1: _8 };
-    _0 = f403_clone_in_bulk(_3, _4);
+    _0 = f406_clone_in_bulk(_3, _4);
     return _0;
 }
 
 /// `alloc::vec::gap::replace_with<alloc::vec::Vec<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>, alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u8>, core::slice::RefSlice<u8>>, impl alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u8>>>`
 #[inline]
-pub unsafe fn f341_replace_with(mut _0: *mut u8, mut _1: T132_closure_1) -> () {
+pub unsafe fn f344_replace_with(mut _0: *mut u8, mut _1: T132_closure_1) -> () {
     let mut _2: *mut u8;
     let mut _3: T1_Vec;
     let mut _4: T132_closure_1;
@@ -18490,7 +18587,7 @@ pub unsafe fn f341_replace_with(mut _0: *mut u8, mut _1: T132_closure_1) -> () {
     _4 = _1;
     _6 = _2;
     _5 = _6.cast::<T1_Vec>().read();
-    _3 = f404_apply(_4, _5);
+    _3 = f407_apply(_4, _5);
     _2.cast::<T1_Vec>().write(_3);
     _7 = ();
     return ();
@@ -18498,7 +18595,7 @@ pub unsafe fn f341_replace_with(mut _0: *mut u8, mut _1: T132_closure_1) -> () {
 
 /// `alloc::vec::editing::impl-Vec-T-A::append_clones<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u8>>`
 #[inline]
-pub unsafe fn f342_append_clones(mut _0: *mut u8, mut _1: T0_RefSlice) -> () {
+pub unsafe fn f345_append_clones(mut _0: *mut u8, mut _1: T0_RefSlice) -> () {
     let mut _2: usize;
     let mut _4: *mut u8;
     let mut _5: T0_RefSlice;
@@ -18510,7 +18607,7 @@ pub unsafe fn f342_append_clones(mut _0: *mut u8, mut _1: T0_RefSlice) -> () {
     _7 = _1.f0;
     _5 = T0_RefSlice { f0: _7, f1: _9 };
     _4 = _0;
-    _6 = f405_clone_into_spare(_4, _5, _2);
+    _6 = f408_clone_into_spare(_4, _5, _2);
     return ();
 }
 
@@ -18521,7 +18618,7 @@ pub static S11_string_0: rt::Static<[u8; 5]> = rt::Static::new(unsafe { *b".info
 pub static S12_string_1: rt::Static<[u8; 3]> = rt::Static::new(unsafe { *b"end" });
 
 /// `moq_archive::key::put_start`
-pub unsafe fn f343_put_start(mut _0: T8_Start, mut _1: *mut u8) -> () {
+pub unsafe fn f346_put_start(mut _0: T8_Start, mut _1: *mut u8) -> () {
     let mut _2: u64;
     let mut _3: *mut u8;
     let mut _4: ();
@@ -18532,17 +18629,17 @@ pub unsafe fn f343_put_start(mut _0: T8_Start, mut _1: *mut u8) -> () {
     let mut _9: ();
     _2 = _0.f0;
     _3 = _1;
-    _4 = f251_put_digits(19usize, _2, _3);
+    _4 = f252_put_digits(19usize, _2, _3);
     _5 = _1;
     _6 = f97_push(_5, 45u8);
     _7 = _0.f1;
     _8 = _1;
-    _9 = f251_put_digits(19usize, _7, _8);
+    _9 = f252_put_digits(19usize, _7, _8);
     return ();
 }
 
 /// `moq_coding::coding::varint::read_quic`
-pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
+pub unsafe fn f347_read_quic(mut _0: T0_RefSlice) -> T123_Option {
     let mut _1: T123_Option;
     let mut _2: bool;
     let mut _3: usize;
@@ -18695,7 +18792,7 @@ pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
             }
             _3 = 0usize;
             _4 = _0;
-            _5 = f241_middle(_4, 1usize, 0usize);
+            _5 = f242_middle(_4, 1usize, 0usize);
             _6 = _5;
             _161 = _0.f1;
             _159 = _0.f0;
@@ -18716,7 +18813,7 @@ pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
             _165 = _159.wrapping_add(_12);
             _10 = _165.read();
             _13 = _0;
-            _14 = f241_middle(_13, 1usize, 0usize);
+            _14 = f242_middle(_13, 1usize, 0usize);
             _11 = _14;
             _18 = _10 as u64;
             _161 = _11.f1;
@@ -18736,7 +18833,7 @@ pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
             _21 = 0usize;
             _22 = 1usize;
             _23 = _0;
-            _24 = f241_middle(_23, 2usize, 0usize);
+            _24 = f242_middle(_23, 2usize, 0usize);
             _25 = _24;
             _161 = _0.f1;
             _159 = _0.f0;
@@ -18764,7 +18861,7 @@ pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
             _165 = _159.wrapping_add(_34);
             _31 = _165.read();
             _35 = _0;
-            _36 = f241_middle(_35, 2usize, 0usize);
+            _36 = f242_middle(_35, 2usize, 0usize);
             _32 = _36;
             _44 = rt::Int::sub(_30, 64u8);
             _42 = _44 as u64;
@@ -18791,7 +18888,7 @@ pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
             _50 = 2usize;
             _51 = 3usize;
             _52 = _0;
-            _53 = f241_middle(_52, 4usize, 0usize);
+            _53 = f242_middle(_52, 4usize, 0usize);
             _54 = _53;
             _161 = _0.f1;
             _159 = _0.f0;
@@ -18844,7 +18941,7 @@ pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
             _165 = _159.wrapping_add(_70);
             _65 = _165.read();
             _71 = _0;
-            _72 = f241_middle(_71, 4usize, 0usize);
+            _72 = f242_middle(_71, 4usize, 0usize);
             _66 = _72;
             _83 = rt::Int::sub(_62, 128u8);
             _79 = _83 as u64;
@@ -18881,7 +18978,7 @@ pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
             _97 = 6usize;
             _98 = 7usize;
             _99 = _0;
-            _100 = f241_middle(_99, 8usize, 0usize);
+            _100 = f242_middle(_99, 8usize, 0usize);
             _101 = _100;
             _161 = _0.f1;
             _159 = _0.f0;
@@ -18951,7 +19048,7 @@ pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
             _165 = _159.wrapping_add(_128);
             _119 = _165.read();
             _129 = _0;
-            _130 = f241_middle(_129, 8usize, 0usize);
+            _130 = f242_middle(_129, 8usize, 0usize);
             _120 = _130;
             _144 = rt::Int::sub(_112, 192u8);
             _136 = _144 as u64;
@@ -18993,7 +19090,7 @@ pub unsafe fn f344_read_quic(mut _0: T0_RefSlice) -> T123_Option {
 }
 
 /// `moq_coding::coding::varint::read_leading_ones`
-pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
+pub unsafe fn f348_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
     let mut _1: T123_Option;
     let mut _2: bool;
     let mut _3: usize;
@@ -19386,7 +19483,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             }
             _3 = 0usize;
             _4 = _0;
-            _5 = f241_middle(_4, 1usize, 0usize);
+            _5 = f242_middle(_4, 1usize, 0usize);
             _6 = _5;
             _436 = _0.f1;
             _434 = _0.f0;
@@ -19407,7 +19504,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _440 = _434.wrapping_add(_12);
             _10 = _440.read();
             _13 = _0;
-            _14 = f241_middle(_13, 1usize, 0usize);
+            _14 = f242_middle(_13, 1usize, 0usize);
             _11 = _14;
             _18 = _10 as u64;
             _436 = _11.f1;
@@ -19427,7 +19524,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _21 = 0usize;
             _22 = 1usize;
             _23 = _0;
-            _24 = f241_middle(_23, 2usize, 0usize);
+            _24 = f242_middle(_23, 2usize, 0usize);
             _25 = _24;
             _436 = _0.f1;
             _434 = _0.f0;
@@ -19455,7 +19552,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _440 = _434.wrapping_add(_34);
             _31 = _440.read();
             _35 = _0;
-            _36 = f241_middle(_35, 2usize, 0usize);
+            _36 = f242_middle(_35, 2usize, 0usize);
             _32 = _36;
             _44 = rt::Int::sub(_30, 128u8);
             _42 = _44 as u64;
@@ -19481,7 +19578,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _49 = 1usize;
             _50 = 2usize;
             _51 = _0;
-            _52 = f241_middle(_51, 3usize, 0usize);
+            _52 = f242_middle(_51, 3usize, 0usize);
             _53 = _52;
             _436 = _0.f1;
             _434 = _0.f0;
@@ -19527,7 +19624,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _440 = _434.wrapping_add(_66);
             _62 = _440.read();
             _67 = _0;
-            _68 = f241_middle(_67, 3usize, 0usize);
+            _68 = f242_middle(_67, 3usize, 0usize);
             _63 = _68;
             _78 = rt::Int::sub(_60, 192u8);
             _75 = _78 as u64;
@@ -19557,7 +19654,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _86 = 2usize;
             _87 = 3usize;
             _88 = _0;
-            _89 = f241_middle(_88, 4usize, 0usize);
+            _89 = f242_middle(_88, 4usize, 0usize);
             _90 = _89;
             _436 = _0.f1;
             _434 = _0.f0;
@@ -19610,7 +19707,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _440 = _434.wrapping_add(_106);
             _101 = _440.read();
             _107 = _0;
-            _108 = f241_middle(_107, 4usize, 0usize);
+            _108 = f242_middle(_107, 4usize, 0usize);
             _102 = _108;
             _119 = rt::Int::sub(_98, 224u8);
             _115 = _119 as u64;
@@ -19644,7 +19741,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _130 = 3usize;
             _131 = 4usize;
             _132 = _0;
-            _133 = f241_middle(_132, 5usize, 0usize);
+            _133 = f242_middle(_132, 5usize, 0usize);
             _134 = _133;
             _436 = _0.f1;
             _434 = _0.f0;
@@ -19704,7 +19801,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _440 = _434.wrapping_add(_153);
             _147 = _440.read();
             _154 = _0;
-            _155 = f241_middle(_154, 5usize, 0usize);
+            _155 = f242_middle(_154, 5usize, 0usize);
             _148 = _155;
             _167 = rt::Int::sub(_143, 240u8);
             _162 = _167 as u64;
@@ -19742,7 +19839,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _181 = 4usize;
             _182 = 5usize;
             _183 = _0;
-            _184 = f241_middle(_183, 6usize, 0usize);
+            _184 = f242_middle(_183, 6usize, 0usize);
             _185 = _184;
             _436 = _0.f1;
             _434 = _0.f0;
@@ -19809,7 +19906,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _440 = _434.wrapping_add(_207);
             _200 = _440.read();
             _208 = _0;
-            _209 = f241_middle(_208, 6usize, 0usize);
+            _209 = f242_middle(_208, 6usize, 0usize);
             _201 = _209;
             _222 = rt::Int::sub(_195, 248u8);
             _216 = _222 as u64;
@@ -19851,7 +19948,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _239 = 5usize;
             _240 = 6usize;
             _241 = _0;
-            _242 = f241_middle(_241, 7usize, 0usize);
+            _242 = f242_middle(_241, 7usize, 0usize);
             _243 = _242;
             _436 = _0.f1;
             _434 = _0.f0;
@@ -19925,7 +20022,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _440 = _434.wrapping_add(_268);
             _260 = _440.read();
             _269 = _0;
-            _270 = f241_middle(_269, 7usize, 0usize);
+            _270 = f242_middle(_269, 7usize, 0usize);
             _261 = _270;
             _284 = rt::Int::sub(_254, 252u8);
             _277 = _284 as u64;
@@ -19971,7 +20068,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _304 = 6usize;
             _305 = 7usize;
             _306 = _0;
-            _307 = f241_middle(_306, 8usize, 0usize);
+            _307 = f242_middle(_306, 8usize, 0usize);
             _308 = _307;
             _436 = _0.f1;
             _434 = _0.f0;
@@ -20041,7 +20138,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _440 = _434.wrapping_add(_335);
             _326 = _440.read();
             _336 = _0;
-            _337 = f241_middle(_336, 8usize, 0usize);
+            _337 = f242_middle(_336, 8usize, 0usize);
             _327 = _337;
             _343 = _320 as u64;
             _350 = rt::Int::mul(_343, 256u64);
@@ -20087,7 +20184,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _370 = 7usize;
             _371 = 8usize;
             _372 = _0;
-            _373 = f241_middle(_372, 9usize, 0usize);
+            _373 = f242_middle(_372, 9usize, 0usize);
             _374 = _373;
             _436 = _0.f1;
             _434 = _0.f0;
@@ -20164,7 +20261,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
             _440 = _434.wrapping_add(_404);
             _394 = _440.read();
             _405 = _0;
-            _406 = f241_middle(_405, 9usize, 0usize);
+            _406 = f242_middle(_405, 9usize, 0usize);
             _395 = _406;
             _412 = _387 as u64;
             _420 = rt::Int::mul(_412, 256u64);
@@ -20206,7 +20303,7 @@ pub unsafe fn f345_read_leading_ones(mut _0: T0_RefSlice) -> T123_Option {
 
 /// `core::ops::Drop::drops_nothing<moq_archive::table::Frame, impl moq_archive::table::Frame::impl-Drop>`
 #[inline]
-pub unsafe fn f346_drops_nothing() -> bool {
+pub unsafe fn f349_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = false;
     return _0;
@@ -20214,7 +20311,7 @@ pub unsafe fn f346_drops_nothing() -> bool {
 
 /// `alloc::vec::slot<moq_archive::table::Frame>`
 #[inline]
-pub unsafe fn f347_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f350_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -20232,13 +20329,13 @@ pub unsafe fn f347_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 
 /// `moq_archive::table::Frame::impl-Drop::drop`
 #[inline]
-pub unsafe fn f348_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f351_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::ops::Drop::drops_nothing<moq_archive::table::Entry, impl moq_archive::table::Entry::impl-Drop>`
 #[inline]
-pub unsafe fn f349_drops_nothing() -> bool {
+pub unsafe fn f352_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = false;
     return _0;
@@ -20246,13 +20343,13 @@ pub unsafe fn f349_drops_nothing() -> bool {
 
 /// `moq_archive::table::Entry::impl-Drop::drop`
 #[inline]
-pub unsafe fn f350_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f353_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::slice::arrays::impl-RefSlice-a-T::as_array<u8, 8>`
 #[inline]
-pub unsafe fn f351_as_array(mut _0: T0_RefSlice) -> T71_Option {
+pub unsafe fn f354_as_array(mut _0: T0_RefSlice) -> T71_Option {
     let mut _1: T71_Option;
     let mut _2: bool;
     let mut _3: usize;
@@ -20272,21 +20369,21 @@ pub unsafe fn f351_as_array(mut _0: T0_RefSlice) -> T71_Option {
     _10 = _0.f1;
     _8 = _0.f0;
     _7 = T0_RefSlice { f0: _8, f1: _10 };
-    _6 = f322_group(_7, 1usize);
-    _1 = f406_first(_6);
+    _6 = f323_group(_7, 1usize);
+    _1 = f409_first(_6);
     return _1;
 }
 
 /// `core::num::bits::impl-u64-3::from_le_bytes`
 #[inline]
-pub unsafe fn f352_from_le_bytes(mut _0: [u8; 8]) -> u64 {
+pub unsafe fn f355_from_le_bytes(mut _0: [u8; 8]) -> u64 {
     let mut _1: u64;
     let mut _2: u64;
     let mut _3: u16;
     let mut _4: T151_generated_5515cc7a453fbe40;
     let mut _5: bool;
     let mut _6: u64;
-    _4 = f407_join_u64(_0);
+    _4 = f410_join_u64(_0);
     _2 = _4.f0;
     _3 = _4.f1;
     _5 = _3 == 1u16;
@@ -20294,13 +20391,13 @@ pub unsafe fn f352_from_le_bytes(mut _0: [u8; 8]) -> u64 {
         _6 = _2;
         return _6;
     }
-    _1 = f408_gather(_0);
+    _1 = f411_gather(_0);
     return _1;
 }
 
 /// `core::num::bits::impl-u64-2::swap_bytes`
 #[inline]
-pub unsafe fn f353_swap_bytes(mut _0: u64) -> u64 {
+pub unsafe fn f356_swap_bytes(mut _0: u64) -> u64 {
     let mut _1: u64;
     _1 = _0.swap_bytes();
     return _1;
@@ -20308,7 +20405,7 @@ pub unsafe fn f353_swap_bytes(mut _0: u64) -> u64 {
 
 /// `alloc::vec::buffer::grow_to<moq_archive::table::Frame, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f354_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
+pub unsafe fn f357_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: usize;
@@ -20330,7 +20427,7 @@ pub unsafe fn f354_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
         _7.cast::<T3_Global>().write(_10);
         _11 = _7;
         _12 = _1;
-        _8 = f333_resize_or_abort(_11, _12, _2, _3, _5, _6);
+        _8 = f336_resize_or_abort(_11, _12, _2, _3, _5, _6);
         _14 = _7.cast::<T3_Global>().read();
         _0.cast::<T3_Global>().write(_14);
         _13 = ();
@@ -20341,7 +20438,7 @@ pub unsafe fn f354_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 
 /// `alloc::vec::buffer::dangling_address<moq_archive::table::Run>`
 #[inline]
-pub unsafe fn f355_dangling_address() -> usize {
+pub unsafe fn f358_dangling_address() -> usize {
     let mut _0: usize;
     let mut _1: usize;
     let mut _2: bool;
@@ -20357,7 +20454,7 @@ pub unsafe fn f355_dangling_address() -> usize {
 
 /// `alloc::vec::buffer::grow_to<moq_archive::table::Run, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f356_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
+pub unsafe fn f359_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: usize;
@@ -20379,7 +20476,7 @@ pub unsafe fn f356_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
         _7.cast::<T3_Global>().write(_10);
         _11 = _7;
         _12 = _1;
-        _8 = f333_resize_or_abort(_11, _12, _2, _3, _5, _6);
+        _8 = f336_resize_or_abort(_11, _12, _2, _3, _5, _6);
         _14 = _7.cast::<T3_Global>().read();
         _0.cast::<T3_Global>().write(_14);
         _13 = ();
@@ -20390,7 +20487,7 @@ pub unsafe fn f356_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 
 /// `alloc::vec::slot<moq_archive::table::Run>`
 #[inline]
-pub unsafe fn f357_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f360_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -20408,7 +20505,7 @@ pub unsafe fn f357_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 
 /// `core::ops::Drop::drops_nothing<moq_archive::table::Run, impl moq_archive::table::Run::impl-Drop>`
 #[inline]
-pub unsafe fn f358_drops_nothing() -> bool {
+pub unsafe fn f361_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = false;
     return _0;
@@ -20416,19 +20513,19 @@ pub unsafe fn f358_drops_nothing() -> bool {
 
 /// `moq_archive::table::Run::impl-Drop::drop`
 #[inline]
-pub unsafe fn f359_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f362_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::ops::impl-Drop-for-T::drop<u64>`
 #[inline]
-pub unsafe fn f360_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f363_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::slice::from_raw_parts_mut<moq_archive::loader::Slot>`
 #[inline]
-pub unsafe fn f361_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T125_MutSlice {
+pub unsafe fn f364_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T125_MutSlice {
     let mut _2: T125_MutSlice;
     let mut _3: T125_MutSlice;
     let mut _4: usize;
@@ -20450,7 +20547,7 @@ pub unsafe fn f361_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T125_Mu
 
 /// `alloc::vec::shifting::impl-Vec-T-A::remove_at<moq_archive::loader::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f362_remove_at(mut _0: *mut u8, mut _1: usize) -> T91_Slot {
+pub unsafe fn f365_remove_at(mut _0: *mut u8, mut _1: usize) -> T91_Slot {
     let mut _2: T91_Slot;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -20471,15 +20568,15 @@ pub unsafe fn f362_remove_at(mut _0: *mut u8, mut _1: usize) -> T91_Slot {
     _8 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _5 = rt::Int::sub(_8, 1usize);
     _9 = rt::non_null(_3.cast::<*mut u8>().read());
-    _6 = f286_slot(_9, _1);
+    _6 = f287_slot(_9, _1);
     _10 = _6;
     _7 = _10.cast::<T91_Slot>().read();
     _13 = rt::non_null(_3.cast::<*mut u8>().read());
     _14 = rt::Int::add(_1, 1usize);
-    _12 = f286_slot(_13, _14);
+    _12 = f287_slot(_13, _14);
     _11 = _12;
     _15 = rt::Int::sub(_5, _1);
-    _16 = f409_copy(_11, _6, _15);
+    _16 = f412_copy(_11, _6, _15);
     _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_5);
     _2 = _7;
     return _2;
@@ -20487,7 +20584,7 @@ pub unsafe fn f362_remove_at(mut _0: *mut u8, mut _1: usize) -> T91_Slot {
 
 /// `core::ops::Drop::drops_nothing<moq_archive::key::Start, impl moq_archive::key::Start::impl-Drop>`
 #[inline]
-pub unsafe fn f363_drops_nothing() -> bool {
+pub unsafe fn f366_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = false;
     return _0;
@@ -20495,13 +20592,13 @@ pub unsafe fn f363_drops_nothing() -> bool {
 
 /// `moq_archive::key::Start::impl-Drop::drop`
 #[inline]
-pub unsafe fn f364_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f367_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `alloc::vec::buffer::make_room<moq_archive::key::Start, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f365_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f368_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: bool;
@@ -20516,9 +20613,9 @@ pub unsafe fn f365_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     _5 = _6 < _2;
     if _5 {
         _8 = size_of::<T8_Start>();
-        _7 = f410_larger_capacity(_3, _4, _2, _8);
+        _7 = f413_larger_capacity(_3, _4, _2, _8);
         _10 = rt::non_null(_0.cast::<*mut u8>().read());
-        _9 = f290_grow_to(_1, _10, _4, _7);
+        _9 = f291_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
@@ -20527,7 +20624,7 @@ pub unsafe fn f365_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 
 /// `core::slice::copying::copy_to_raw<moq_archive::key::Start>`
 #[inline]
-pub unsafe fn f366_copy_to_raw(mut _0: T55_RefSlice, mut _1: *mut u8) -> () {
+pub unsafe fn f369_copy_to_raw(mut _0: T55_RefSlice, mut _1: *mut u8) -> () {
     let mut _2: *mut u8;
     let mut _3: usize;
     let mut _4: *mut u8;
@@ -20545,14 +20642,14 @@ pub unsafe fn f366_copy_to_raw(mut _0: T55_RefSlice, mut _1: *mut u8) -> () {
 
 /// `core::panicking::aborting_caller`
 #[inline]
-pub unsafe fn f367_aborting_caller(mut _0: T96_Location) -> T96_Location {
+pub unsafe fn f370_aborting_caller(mut _0: T96_Location) -> T96_Location {
     let mut _1: T96_Location;
     _1 = _0;
     return _1;
 }
 
 /// `core::panicking::impl-Location::text`
-pub unsafe fn f368_text(mut _0: *mut u8) -> T133_LocationText {
+pub unsafe fn f371_text(mut _0: *mut u8) -> T133_LocationText {
     let mut _1: T133_LocationText;
     let mut _2: *mut u8;
     let mut _3: usize;
@@ -20621,19 +20718,19 @@ pub unsafe fn f368_text(mut _0: *mut u8) -> T133_LocationText {
                 {
                     let mut storage = core::mem::MaybeUninit::<[u8; 256]>::uninit();
                     _9 = (&raw mut storage).cast::<u8>();
-                    _12 = f411_bytes_of(_7);
+                    _12 = f414_bytes_of(_7);
                     _9.cast::<[u8; 256]>().write(_12);
                     _14 = _9;
                     _13 = _14;
                     _44 = 256usize;
                     _10 = T0_RefSlice { f0: _13, f1: _44 };
-                    _17 = f248_split_at(_10, 1usize);
+                    _17 = f249_split_at(_10, 1usize);
                     _16 = _17.f1;
                     _19 = 0usize;
                     _48 = _9.wrapping_add(_19);
                     _20 = _48.read();
                     _18 = _20 as usize;
-                    _15 = f248_split_at(_16, _18);
+                    _15 = f249_split_at(_16, _18);
                     _11 = _15.f0;
                     _24 = _2;
                     _23 = _24;
@@ -20643,7 +20740,7 @@ pub unsafe fn f368_text(mut _0: *mut u8) -> T133_LocationText {
                     _44 = _11.f1;
                     _42 = _11.f0;
                     _26 = T0_RefSlice { f0: _42, f1: _44 };
-                    _21 = f412_append(_22, _25, _26);
+                    _21 = f415_append(_22, _25, _26);
                     _3 = _21;
                     _30 = _2;
                     _29 = _30;
@@ -20652,7 +20749,7 @@ pub unsafe fn f368_text(mut _0: *mut u8) -> T133_LocationText {
                     _31 = _3;
                     _33 = rt::Int::shr(_8, 32i32 as u64);
                     _32 = rt::Int::add(_33, 1u64);
-                    _27 = f413_append_number(_28, _31, _32);
+                    _27 = f416_append_number(_28, _31, _32);
                     _3 = _27;
                     _37 = _2;
                     _36 = _37;
@@ -20661,7 +20758,7 @@ pub unsafe fn f368_text(mut _0: *mut u8) -> T133_LocationText {
                     _38 = _3;
                     _40 = _8 & 4294967295u64;
                     _39 = rt::Int::add(_40, 1u64);
-                    _34 = f413_append_number(_35, _38, _39);
+                    _34 = f416_append_number(_35, _38, _39);
                     _3 = _34;
                 }
                 break 'b0;
@@ -20674,7 +20771,7 @@ pub unsafe fn f368_text(mut _0: *mut u8) -> T133_LocationText {
 }
 
 /// `core::panicking::impl-LocationText::as_bytes`
-pub unsafe fn f369_as_bytes(mut _0: *mut u8) -> T0_RefSlice {
+pub unsafe fn f372_as_bytes(mut _0: *mut u8) -> T0_RefSlice {
     let mut _1: T0_RefSlice;
     let mut _2: T0_RefSlice;
     let mut _3: T0_RefSlice;
@@ -20705,7 +20802,7 @@ pub unsafe fn f369_as_bytes(mut _0: *mut u8) -> T0_RefSlice {
             _11 = (&raw mut storage).cast::<u8>();
             _12 = _3;
             _13 = _0.cast::<usize>().read();
-            _14 = f248_split_at(_12, _13);
+            _14 = f249_split_at(_12, _13);
             _11.cast::<T77_generated_5515cc7a453fbe40>().write(_14);
             _18 = _11.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
             _16 = rt::non_null(_11.cast::<*mut u8>().read());
@@ -20733,7 +20830,7 @@ pub unsafe fn f369_as_bytes(mut _0: *mut u8) -> T0_RefSlice {
 
 /// `core::panicking::abort_at`
 #[inline(never)]
-pub unsafe fn f370_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_generated_7f443bcd057b90f4 {
+pub unsafe fn f373_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_generated_7f443bcd057b90f4 {
     let mut _2: T126_generated_7f443bcd057b90f4;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -20827,11 +20924,11 @@ pub unsafe fn f370_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_ge
         _82 = 8usize;
         _14 = T0_RefSlice { f0: _13, f1: _82 };
         _12 = T103_RefStr { f0: _14 };
-        _11 = f414_as_bytes(_12);
+        _11 = f417_as_bytes(_12);
         _82 = _11.f1;
         _80 = _11.f0;
         _10 = T0_RefSlice { f0: _80, f1: _82 };
-        _4 = f412_append(_7, 0usize, _10);
+        _4 = f415_append(_7, 0usize, _10);
         _16 = f131_len(_1);
         _15 = _16 == 0usize;
         if _15 {
@@ -20844,11 +20941,11 @@ pub unsafe fn f370_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_ge
             _82 = 2usize;
             _26 = T0_RefSlice { f0: _25, f1: _82 };
             _24 = T103_RefStr { f0: _26 };
-            _23 = f414_as_bytes(_24);
+            _23 = f417_as_bytes(_24);
             _82 = _23.f1;
             _80 = _23.f0;
             _22 = T0_RefSlice { f0: _80, f1: _82 };
-            _17 = f412_append(_18, _21, _22);
+            _17 = f415_append(_18, _21, _22);
             _4 = _17;
         } else {
             _30 = _3;
@@ -20860,11 +20957,11 @@ pub unsafe fn f370_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_ge
             _82 = 4usize;
             _36 = T0_RefSlice { f0: _35, f1: _82 };
             _34 = T103_RefStr { f0: _36 };
-            _33 = f414_as_bytes(_34);
+            _33 = f417_as_bytes(_34);
             _82 = _33.f1;
             _80 = _33.f0;
             _32 = T0_RefSlice { f0: _80, f1: _82 };
-            _27 = f412_append(_28, _31, _32);
+            _27 = f415_append(_28, _31, _32);
             _4 = _27;
             _40 = _3;
             _39 = _40;
@@ -20874,7 +20971,7 @@ pub unsafe fn f370_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_ge
             _82 = _1.f1;
             _80 = _1.f0;
             _42 = T0_RefSlice { f0: _80, f1: _82 };
-            _37 = f412_append(_38, _41, _42);
+            _37 = f415_append(_38, _41, _42);
             _4 = _37;
             _46 = _3;
             _45 = _46;
@@ -20885,11 +20982,11 @@ pub unsafe fn f370_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_ge
             _82 = 2usize;
             _52 = T0_RefSlice { f0: _51, f1: _82 };
             _50 = T103_RefStr { f0: _52 };
-            _49 = f414_as_bytes(_50);
+            _49 = f417_as_bytes(_50);
             _82 = _49.f1;
             _80 = _49.f0;
             _48 = T0_RefSlice { f0: _80, f1: _82 };
-            _43 = f412_append(_44, _47, _48);
+            _43 = f415_append(_44, _47, _48);
             _4 = _43;
         }
         _56 = _3;
@@ -20897,11 +20994,11 @@ pub unsafe fn f370_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_ge
         _82 = 1024usize;
         _54 = T153_MutSlice { f0: _55, f1: _82 };
         _57 = _4;
-        _59 = f414_as_bytes(_0);
+        _59 = f417_as_bytes(_0);
         _82 = _59.f1;
         _80 = _59.f0;
         _58 = T0_RefSlice { f0: _80, f1: _82 };
-        _53 = f412_append(_54, _57, _58);
+        _53 = f415_append(_54, _57, _58);
         _4 = _53;
         _63 = _3;
         _62 = _63;
@@ -20912,11 +21009,11 @@ pub unsafe fn f370_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_ge
         _82 = 1usize;
         _69 = T0_RefSlice { f0: _68, f1: _82 };
         _67 = T103_RefStr { f0: _69 };
-        _66 = f414_as_bytes(_67);
+        _66 = f417_as_bytes(_67);
         _82 = _66.f1;
         _80 = _66.f0;
         _65 = T0_RefSlice { f0: _80, f1: _82 };
-        _60 = f412_append(_61, _64, _65);
+        _60 = f415_append(_61, _64, _65);
         _4 = _60;
         _71 = _3;
         _70 = _71;
@@ -20939,23 +21036,23 @@ pub unsafe fn f370_abort_at(mut _0: T103_RefStr, mut _1: T0_RefSlice) -> T126_ge
                 {
                     let mut storage = core::mem::MaybeUninit::<T77_generated_5515cc7a453fbe40>::uninit();
                     _77 = (&raw mut storage).cast::<u8>();
-                    _79 = f248_split_at(_5, _4);
+                    _79 = f249_split_at(_5, _4);
                     _77.cast::<T77_generated_5515cc7a453fbe40>().write(_79);
                     _82 = _77.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
                     _80 = rt::non_null(_77.cast::<*mut u8>().read());
                     _76 = T0_RefSlice { f0: _80, f1: _82 };
-                    _78 = f415_report(_76);
+                    _78 = f418_report(_76);
                 }
                 rt::unreachable();
             }
         }
-        _2 = f416_abort();
+        _2 = f419_abort();
     }
     return _2;
 }
 
 /// `core::ptr::copy<moq_archive::key::Start>`
-pub unsafe fn f371_copy(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f374_copy(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: ();
@@ -20966,25 +21063,25 @@ pub unsafe fn f371_copy(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
 }
 
 /// `rangemap::runs::impl-Runs-V::new<(), impl core::cmp::impl-Eq-for>`
-pub unsafe fn f372_new() -> T59_Runs {
+pub unsafe fn f375_new() -> T59_Runs {
     let mut _0: T59_Runs;
     let mut _1: T60_BTreeMap;
-    _1 = f417_new();
+    _1 = f420_new();
     _0 = T59_Runs { f0: _1 };
     return _0;
 }
 
 /// `rangemap::runs::impl-Runs-V::len<(), impl core::cmp::impl-Eq-for>`
-pub unsafe fn f373_len(mut _0: *mut u8) -> usize {
+pub unsafe fn f376_len(mut _0: *mut u8) -> usize {
     let mut _1: usize;
     let mut _2: *mut u8;
     _2 = _0;
-    _1 = f418_len(_2);
+    _1 = f421_len(_2);
     return _1;
 }
 
 /// `rangemap::shape::impl-Shape-for-Range-u64::closed`
-pub unsafe fn f374_closed(mut _0: *mut u8) -> T134_Option {
+pub unsafe fn f377_closed(mut _0: *mut u8) -> T134_Option {
     let mut _1: T134_Option;
     let mut _2: bool;
     let mut _3: u64;
@@ -21009,7 +21106,7 @@ pub unsafe fn f374_closed(mut _0: *mut u8) -> T134_Option {
 }
 
 /// `rangemap::runs::impl-Runs-V-2::insert<(), impl core::cmp::impl-Eq-for, impl core::clone::impl-Clone-for-T<()>, impl core::clone::impl-ExactClone-for-T<()>, impl core::ops::impl-Drop-for-T<()>>`
-pub unsafe fn f375_insert(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut _3: ()) -> () {
+pub unsafe fn f378_insert(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut _3: ()) -> () {
     let mut _4: *mut u8;
     let mut _5: u64;
     let mut _6: u64;
@@ -21031,23 +21128,23 @@ pub unsafe fn f375_insert(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut _3: ())
         _4 = (&raw mut storage).cast::<u8>();
         _4.cast::<()>().write(_3);
         _7 = _0;
-        _8 = f419_carve(_7, _1, _2);
+        _8 = f422_carve(_7, _1, _2);
         _9 = _0;
         _10 = _4;
-        _5 = f420_join_before(_9, _1, _10);
+        _5 = f423_join_before(_9, _1, _10);
         _11 = _0;
         _12 = _4;
-        _6 = f421_join_after(_11, _2, _12);
+        _6 = f424_join_after(_11, _2, _12);
         {
             let mut storage = core::mem::MaybeUninit::<T154_Option>::uninit();
             _13 = (&raw mut storage).cast::<u8>();
             _17 = _4.cast::<()>().read();
             _16 = T155_generated_5515cc7a453fbe40 { f0: _6, f1: _17 };
             _15 = _0;
-            _18 = f422_insert(_15, _5, _16);
+            _18 = f425_insert(_15, _5, _16);
             _13.cast::<T154_Option>().write(_18);
             _19 = _13;
-            _23 = f423_drop(_19);
+            _23 = f426_drop(_19);
         }
         return ();
     }
@@ -21056,31 +21153,31 @@ pub unsafe fn f375_insert(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut _3: ())
 
 /// `core::ops::impl-Drop-for-T::drop<()>`
 #[inline]
-pub unsafe fn f376_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f379_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `rangemap::runs::Runs::impl-Drop::drop<(), impl core::cmp::impl-Eq-for, impl core::ops::impl-Drop-for-T<()>>`
 #[inline]
-pub unsafe fn f377_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f380_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f424_drop(_1);
+    _5 = f427_drop(_1);
     return ();
 }
 
 /// `rangemap::set::impl-Set-R::gaps<core::ops::range::Range<u64>, impl rangemap::shape::impl-Shape-for-Range-u64>`
-pub unsafe fn f378_gaps(mut _0: *mut u8, mut _1: *mut u8) -> T135_Gaps {
+pub unsafe fn f381_gaps(mut _0: *mut u8, mut _1: *mut u8) -> T135_Gaps {
     let mut _2: T135_Gaps;
     let mut _3: *mut u8;
     _3 = _0;
-    _2 = f425_gaps(_3, _1);
+    _2 = f428_gaps(_3, _1);
     return _2;
 }
 
 /// `rangemap::iter::impl-Iterator-for-Gaps-a-R-V::next<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64>`
-pub unsafe fn f379_next(mut _0: *mut u8) -> T127_Option {
+pub unsafe fn f382_next(mut _0: *mut u8) -> T127_Option {
     let mut _2: u64;
     let mut _3: u64;
     let mut _4: *mut u8;
@@ -21131,7 +21228,7 @@ pub unsafe fn f379_next(mut _0: *mut u8) -> T127_Option {
                         let mut storage = core::mem::MaybeUninit::<T156_Option>::uninit();
                         _9 = (&raw mut storage).cast::<u8>();
                         _10 = _0;
-                        _11 = f426_next(_10);
+                        _11 = f429_next(_10);
                         _9.cast::<T156_Option>().write(_11);
                         _30 = <T156_Option as rt::Enum>::variant(_9, true);
                         match _30 as u32 {
@@ -21148,7 +21245,7 @@ pub unsafe fn f379_next(mut _0: *mut u8) -> T127_Option {
                 }
                 _12 = T134_Option::v0();
                 _0.wrapping_add(rt::pick(64, 112)).cast::<T134_Option>().write(_12);
-                _14 = f427_from_closed(_2, _3);
+                _14 = f430_from_closed(_2, _3);
                 _13 = T127_Option::v1(_14);
                 return _13;
             }
@@ -21168,7 +21265,7 @@ pub unsafe fn f379_next(mut _0: *mut u8) -> T127_Option {
             if _21 {
                 _26 = _4.cast::<u64>().read();
                 _25 = rt::Int::sub(_26, 1u64);
-                _24 = f427_from_closed(_2, _25);
+                _24 = f430_from_closed(_2, _25);
                 _23 = T127_Option::v1(_24);
                 return _23;
             }
@@ -21179,11 +21276,11 @@ pub unsafe fn f379_next(mut _0: *mut u8) -> T127_Option {
 
 /// `rangemap::iter::Gaps::impl-Drop::drop<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64>`
 #[inline]
-pub unsafe fn f380_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f383_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f428_drop(_1);
+    _5 = f431_drop(_1);
     return ();
 }
 
@@ -21191,16 +21288,16 @@ pub unsafe fn f380_drop(mut _0: *mut u8) -> () {
 pub static S13_promoted_0: rt::Static<[T23_Run; 0]> = rt::Static::new(unsafe { [] });
 
 /// `rangemap::set::impl-Set-R::remove<core::ops::range::Range<u64>, impl rangemap::shape::impl-Shape-for-Range-u64>`
-pub unsafe fn f381_remove(mut _0: *mut u8, mut _1: *mut u8) -> () {
+pub unsafe fn f384_remove(mut _0: *mut u8, mut _1: *mut u8) -> () {
     let mut _2: *mut u8;
     let mut _3: ();
     _2 = _0;
-    _3 = f429_remove(_2, _1);
+    _3 = f432_remove(_2, _1);
     return ();
 }
 
 /// `rangemap::map::impl-Map-R-V::contains_key<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64, impl core::cmp::impl-Eq-for>`
-pub unsafe fn f382_contains_key(mut _0: *mut u8, mut _1: u64) -> bool {
+pub unsafe fn f385_contains_key(mut _0: *mut u8, mut _1: u64) -> bool {
     let mut _2: bool;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -21208,16 +21305,16 @@ pub unsafe fn f382_contains_key(mut _0: *mut u8, mut _1: u64) -> bool {
     {
         let mut storage = core::mem::MaybeUninit::<T71_Option>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
-        _5 = f430_get(_0, _1);
+        _5 = f433_get(_0, _1);
         _4.cast::<T71_Option>().write(_5);
         _3 = _4;
-        _2 = f431_is_some(_3);
+        _2 = f434_is_some(_3);
     }
     return _2;
 }
 
 /// `rangemap::map::impl-Map-R-V::get_key_value<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64, impl core::cmp::impl-Eq-for>`
-pub unsafe fn f383_get_key_value(mut _0: *mut u8, mut _1: u64) -> T143_Option {
+pub unsafe fn f386_get_key_value(mut _0: *mut u8, mut _1: u64) -> T143_Option {
     let mut _2: T143_Option;
     let mut _3: u64;
     let mut _4: *mut u8;
@@ -21232,7 +21329,7 @@ pub unsafe fn f383_get_key_value(mut _0: *mut u8, mut _1: u64) -> T143_Option {
     let mut _13: u64;
     let mut _17: u32;
     _7 = _0;
-    _6 = f432_get(_7, _1);
+    _6 = f435_get(_7, _1);
     _17 = rt::Enum::variant_of(&_6);
     match _17 as u32 {
         1 => {
@@ -21250,7 +21347,7 @@ pub unsafe fn f383_get_key_value(mut _0: *mut u8, mut _1: u64) -> T143_Option {
     _3 = _5.f0;
     _4 = _5.f1;
     _13 = _4.cast::<u64>().read();
-    _11 = f427_from_closed(_3, _13);
+    _11 = f430_from_closed(_3, _13);
     _12 = _4.wrapping_add(8);
     _10 = T142_generated_5515cc7a453fbe40 { f0: _11, f1: _12 };
     _2 = T143_Option::v1(_10);
@@ -21259,7 +21356,7 @@ pub unsafe fn f383_get_key_value(mut _0: *mut u8, mut _1: u64) -> T143_Option {
 
 /// `core::str::utf8::automaton::ROWS`
 #[inline]
-pub unsafe fn f384_ROWS() -> *mut u8 {
+pub unsafe fn f387_ROWS() -> *mut u8 {
     let mut _0: *mut u8;
     let mut _1: *mut u8;
     _1 = S21_promoted_0.get();
@@ -21269,7 +21366,7 @@ pub unsafe fn f384_ROWS() -> *mut u8 {
 
 /// `core::str::utf8::automaton::ascii_start`
 #[inline]
-pub unsafe fn f385_ascii_start(mut _0: T0_RefSlice) -> usize {
+pub unsafe fn f388_ascii_start(mut _0: T0_RefSlice) -> usize {
     let mut _1: usize;
     let mut _2: usize;
     let mut _3: bool;
@@ -21298,7 +21395,7 @@ pub unsafe fn f385_ascii_start(mut _0: T0_RefSlice) -> usize {
                     _7 = T0_RefSlice { f0: _10, f1: _12 };
                     _9 = _2;
                     _8 = rt::Int::add(_9, 128usize);
-                    _4 = f433_is_ascii_stride(_7, _8);
+                    _4 = f436_is_ascii_stride(_7, _8);
                     if _4 {
                     } else {
                         break 'b3;
@@ -21316,7 +21413,7 @@ pub unsafe fn f385_ascii_start(mut _0: T0_RefSlice) -> usize {
 
 /// `core::str::utf8::automaton::is_ascii_block`
 #[inline]
-pub unsafe fn f386_is_ascii_block(mut _0: T0_RefSlice, mut _1: usize) -> bool {
+pub unsafe fn f389_is_ascii_block(mut _0: T0_RefSlice, mut _1: usize) -> bool {
     let mut _2: bool;
     let mut _3: bool;
     let mut _4: T0_RefSlice;
@@ -21329,18 +21426,18 @@ pub unsafe fn f386_is_ascii_block(mut _0: T0_RefSlice, mut _1: usize) -> bool {
     _8 = _0.f0;
     _4 = T0_RefSlice { f0: _8, f1: _10 };
     _5 = rt::Int::sub(_1, 8usize);
-    _3 = f389_is_ascii_word(_4, _5);
+    _3 = f392_is_ascii_word(_4, _5);
     _10 = _0.f1;
     _8 = _0.f0;
     _7 = T0_RefSlice { f0: _8, f1: _10 };
-    _6 = f389_is_ascii_word(_7, _1);
+    _6 = f392_is_ascii_word(_7, _1);
     _2 = _3 & _6;
     return _2;
 }
 
 /// `core::str::utf8::automaton::is_ascii_tail`
 #[inline]
-pub unsafe fn f387_is_ascii_tail(mut _0: T0_RefSlice, mut _1: usize) -> bool {
+pub unsafe fn f390_is_ascii_tail(mut _0: T0_RefSlice, mut _1: usize) -> bool {
     let mut _2: bool;
     let mut _3: usize;
     let mut _4: usize;
@@ -21370,11 +21467,11 @@ pub unsafe fn f387_is_ascii_tail(mut _0: T0_RefSlice, mut _1: usize) -> bool {
         _20 = _0.f0;
         _9 = T0_RefSlice { f0: _20, f1: _22 };
         _10 = rt::Int::add(_1, 8usize);
-        _8 = f389_is_ascii_word(_9, _10);
+        _8 = f392_is_ascii_word(_9, _10);
         _22 = _0.f1;
         _20 = _0.f0;
         _12 = T0_RefSlice { f0: _20, f1: _22 };
-        _11 = f389_is_ascii_word(_12, _3);
+        _11 = f392_is_ascii_word(_12, _3);
         _7 = _8 & _11;
         return _7;
     }
@@ -21383,7 +21480,7 @@ pub unsafe fn f387_is_ascii_tail(mut _0: T0_RefSlice, mut _1: usize) -> bool {
         _22 = _0.f1;
         _20 = _0.f0;
         _15 = T0_RefSlice { f0: _20, f1: _22 };
-        _14 = f389_is_ascii_word(_15, _3);
+        _14 = f392_is_ascii_word(_15, _3);
         return _14;
     }
     _4 = _1;
@@ -21420,7 +21517,7 @@ pub unsafe fn f387_is_ascii_tail(mut _0: T0_RefSlice, mut _1: usize) -> bool {
 }
 
 /// `core::str::utf8::automaton::last_start`
-pub unsafe fn f388_last_start(mut _0: T0_RefSlice, mut _1: usize) -> usize {
+pub unsafe fn f391_last_start(mut _0: T0_RefSlice, mut _1: usize) -> usize {
     let mut _2: usize;
     let mut _3: usize;
     let mut _4: bool;
@@ -21447,7 +21544,7 @@ pub unsafe fn f388_last_start(mut _0: T0_RefSlice, mut _1: usize) -> usize {
                     _10 = rt::Int::sub(_10, 1usize);
                     _14 = _8.wrapping_add(_6);
                     _7 = _14.read();
-                    _5 = f434_is_continuation(_7);
+                    _5 = f437_is_continuation(_7);
                     if _5 {
                     } else {
                         break 'b3;
@@ -21465,7 +21562,7 @@ pub unsafe fn f388_last_start(mut _0: T0_RefSlice, mut _1: usize) -> usize {
 
 /// `core::str::scanning::is_ascii_word`
 #[inline(always)]
-pub unsafe fn f389_is_ascii_word(mut _0: T0_RefSlice, mut _1: usize) -> bool {
+pub unsafe fn f392_is_ascii_word(mut _0: T0_RefSlice, mut _1: usize) -> bool {
     let mut _2: bool;
     let mut _3: u64;
     let mut _4: u64;
@@ -21475,7 +21572,7 @@ pub unsafe fn f389_is_ascii_word(mut _0: T0_RefSlice, mut _1: usize) -> bool {
     _8 = _0.f1;
     _6 = _0.f0;
     _5 = T0_RefSlice { f0: _6, f1: _8 };
-    _4 = f435_read_u64(_5, _1);
+    _4 = f438_read_u64(_5, _1);
     _3 = _4 & 9259542123273814144u64;
     _2 = _3 == 0u64;
     return _2;
@@ -21483,7 +21580,7 @@ pub unsafe fn f389_is_ascii_word(mut _0: T0_RefSlice, mut _1: usize) -> bool {
 
 /// `core::str::utf8::byte_at`
 #[inline]
-pub unsafe fn f390_byte_at(mut _0: T0_RefSlice, mut _1: usize) -> u32 {
+pub unsafe fn f393_byte_at(mut _0: T0_RefSlice, mut _1: usize) -> u32 {
     let mut _2: u32;
     let mut _3: bool;
     let mut _4: usize;
@@ -21510,7 +21607,7 @@ pub unsafe fn f390_byte_at(mut _0: T0_RefSlice, mut _1: usize) -> u32 {
 }
 
 /// `core::str::utf8::combine`
-pub unsafe fn f391_combine(mut _0: u32, mut _1: u32, mut _2: u32, mut _3: u32) -> T128_Result {
+pub unsafe fn f394_combine(mut _0: u32, mut _1: u32, mut _2: u32, mut _3: u32) -> T128_Result {
     let mut _4: T128_Result;
     let mut _5: u32;
     let mut _6: u32;
@@ -21705,7 +21802,7 @@ pub unsafe fn f391_combine(mut _0: u32, mut _1: u32, mut _2: u32, mut _3: u32) -
 
 /// `core::char::impl-char::from_u32`
 #[inline]
-pub unsafe fn f392_from_u32(mut _0: u32) -> T147_Option {
+pub unsafe fn f395_from_u32(mut _0: u32) -> T147_Option {
     let mut _1: T147_Option;
     let mut _2: bool;
     let mut _3: bool;
@@ -21742,7 +21839,7 @@ pub unsafe fn f392_from_u32(mut _0: u32) -> T147_Option {
                     break 'b2;
                 }
             }
-            _6 = f436_from_u32_unchecked(_0);
+            _6 = f439_from_u32_unchecked(_0);
             _1 = T147_Option::v1(_6);
             break 'b0;
         }
@@ -21759,7 +21856,7 @@ pub static S14_string_0: rt::Static<[u8; 27]> = rt::Static::new(unsafe { *b"chun
 
 /// `core::ops::Drop::drops_nothing<moq_archive::loader::Slot, impl moq_archive::loader::Slot::impl-Drop>`
 #[inline]
-pub unsafe fn f393_drops_nothing() -> bool {
+pub unsafe fn f396_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = false;
     return _0;
@@ -21767,13 +21864,13 @@ pub unsafe fn f393_drops_nothing() -> bool {
 
 /// `moq_archive::loader::Slot::impl-Drop::drop`
 #[inline]
-pub unsafe fn f394_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f397_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `alloc::vec::buffer::resize<alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline(never)]
-pub unsafe fn f395_resize(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> T148_Result {
+pub unsafe fn f398_resize(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> T148_Result {
     let mut _6: T148_Result;
     let mut _7: bool;
     let mut _8: bool;
@@ -21819,18 +21916,18 @@ pub unsafe fn f395_resize(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _
     _20 = _2 == 0usize;
     if _20 {
         _22 = rt::Int::mul(_3, _4);
-        _21 = f437_allocate(_0, _22, _5);
+        _21 = f440_allocate(_0, _22, _5);
         return _21;
     }
     _23 = rt::Int::mul(_2, _4);
     _24 = rt::Int::mul(_3, _4);
-    _6 = f438_reallocate(_0, _1, _23, _24, _5);
+    _6 = f441_reallocate(_0, _1, _23, _24, _5);
     return _6;
 }
 
 /// `alloc::alloc::out_of_memory`
 #[inline(never)]
-pub unsafe fn f396_out_of_memory() -> T126_generated_7f443bcd057b90f4 {
+pub unsafe fn f399_out_of_memory() -> T126_generated_7f443bcd057b90f4 {
     let mut _0: T126_generated_7f443bcd057b90f4;
     rt::abort();
     return _0;
@@ -21838,7 +21935,7 @@ pub unsafe fn f396_out_of_memory() -> T126_generated_7f443bcd057b90f4 {
 
 /// `core::cmp::scalars::are_long`
 #[inline]
-pub unsafe fn f397_are_long(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
+pub unsafe fn f400_are_long(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
     let mut _2: bool;
     let mut _3: bool;
     let mut _4: bool;
@@ -21868,7 +21965,7 @@ pub unsafe fn f397_are_long(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
 
 /// `core::cmp::scalars::eq_by_blocks<u8, impl core::cmp::scalars::impl-Runs-for-u8>`
 #[inline]
-pub unsafe fn f398_eq_by_blocks(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> T131_Result {
+pub unsafe fn f401_eq_by_blocks(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> T131_Result {
     let mut _2: T131_Result;
     let mut _3: bool;
     let mut _4: bool;
@@ -21911,14 +22008,14 @@ pub unsafe fn f398_eq_by_blocks(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> T13
     _14 = _1.f1;
     _12 = _1.f0;
     _11 = T0_RefSlice { f0: _12, f1: _14 };
-    _9 = f439_are_equal(_10, _11);
+    _9 = f442_are_equal(_10, _11);
     _2 = T131_Result::v0(_9);
     return _2;
 }
 
 /// `core::slice::comparing::are_equal`
 #[inline]
-pub unsafe fn f399_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
+pub unsafe fn f402_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
     let mut _2: bool;
     let mut _3: usize;
     let mut _4: bool;
@@ -21940,7 +22037,7 @@ pub unsafe fn f399_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
     _11 = _1.f1;
     _9 = _1.f0;
     _8 = T0_RefSlice { f0: _9, f1: _11 };
-    _6 = f440_compare_starts(_7, _8, _3);
+    _6 = f443_compare_starts(_7, _8, _3);
     _2 = _6 == 0i8;
     return _2;
 }
@@ -21950,20 +22047,20 @@ pub static S15_LEDGER: rt::Static<T160_Ledger> = rt::Static::new(unsafe { T160_L
 
 /// `alloc::alloc::give_back`
 #[inline]
-pub unsafe fn f400_give_back(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> () {
+pub unsafe fn f403_give_back(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> () {
     let mut _3: bool;
     let mut _4: ();
     _3 = _1 == 0usize;
     if _3 {
         return ();
     }
-    _4 = f441_extern_deallocate(_0, _1, _2);
+    _4 = f444_extern_deallocate(_0, _1, _2);
     return ();
 }
 
 /// `core::slice::views::empty_mut<core::slot::Slot<u8>>`
 #[inline]
-pub unsafe fn f401_empty_mut() -> T150_MutSlice {
+pub unsafe fn f404_empty_mut() -> T150_MutSlice {
     let mut _0: T150_MutSlice;
     let mut _1: T150_MutSlice;
     let mut _2: *mut u8;
@@ -21989,13 +22086,13 @@ pub unsafe fn f401_empty_mut() -> T150_MutSlice {
 
 /// `core::slice::views::empty<u8>`
 #[inline]
-pub unsafe fn f402_empty() -> T0_RefSlice {
+pub unsafe fn f405_empty() -> T0_RefSlice {
     let mut _0: T0_RefSlice;
     let mut _1: T0_RefSlice;
     let mut _2: T153_MutSlice;
     let mut _3: *mut u8;
     let mut _5: usize;
-    _2 = f442_empty_mut();
+    _2 = f445_empty_mut();
     _5 = _2.f1;
     _3 = _2.f0;
     _1 = T0_RefSlice { f0: _3, f1: _5 };
@@ -22007,7 +22104,7 @@ pub unsafe fn f402_empty() -> T0_RefSlice {
 
 /// `core::clone::impl-Clone-for-T::clone_in_bulk<u8>`
 #[inline]
-pub unsafe fn f403_clone_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> bool {
+pub unsafe fn f406_clone_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> bool {
     let mut _2: bool;
     let mut _4: T150_MutSlice;
     let mut _5: T0_RefSlice;
@@ -22019,24 +22116,24 @@ pub unsafe fn f403_clone_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> 
     _8 = _0.f1;
     _6 = _0.f0;
     _4 = T150_MutSlice { f0: _6, f1: _8 };
-    _2 = f443_copy_in_bulk(_4, _5);
+    _2 = f446_copy_in_bulk(_4, _5);
     return _2;
 }
 
 /// `alloc::vec::gap::apply<alloc::vec::Vec<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>, alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u8>, core::slice::RefSlice<u8>>, impl alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u8>>>`
 #[inline]
-pub unsafe fn f404_apply(mut _0: T132_closure_1, mut _1: T1_Vec) -> T1_Vec {
+pub unsafe fn f407_apply(mut _0: T132_closure_1, mut _1: T1_Vec) -> T1_Vec {
     let mut _2: T1_Vec;
     let mut _3: T132_closure_1;
     let mut _4: T162_generated_f8fa5e1c5000811a;
     _3 = _0;
     _4 = T162_generated_f8fa5e1c5000811a { f0: _1 };
-    _2 = f444_call_once(_3, _4);
+    _2 = f447_call_once(_3, _4);
     return _2;
 }
 
 /// `alloc::vec::impl-Vec-T-A::clone_into_spare<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u8>>`
-pub unsafe fn f405_clone_into_spare(mut _0: *mut u8, mut _1: T0_RefSlice, mut _2: usize) -> () {
+pub unsafe fn f408_clone_into_spare(mut _0: *mut u8, mut _1: T0_RefSlice, mut _2: usize) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: usize;
@@ -22057,7 +22154,7 @@ pub unsafe fn f405_clone_into_spare(mut _0: *mut u8, mut _1: T0_RefSlice, mut _2
     _4 = _0;
     _3 = _4;
     _8 = _0.wrapping_add(rt::pick(12, 24));
-    _9 = f445_make_room(_3, _8, _2);
+    _9 = f448_make_room(_3, _8, _2);
     _5 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = 0usize;
@@ -22068,10 +22165,10 @@ pub unsafe fn f405_clone_into_spare(mut _0: *mut u8, mut _1: T0_RefSlice, mut _2
                 _20 = _1.f1;
                 _18 = _1.f0;
                 _12 = T0_RefSlice { f0: _18, f1: _20 };
-                _11 = f446_clone_at(_12, _7);
+                _11 = f449_clone_at(_12, _7);
                 _14 = _6;
                 _15 = rt::Int::add(_5, _7);
-                _13 = f240_slot(_14, _15);
+                _13 = f241_slot(_14, _15);
                 _13.write(_11);
                 _16 = ();
                 _7 = rt::Int::add(_7, 1usize);
@@ -22087,7 +22184,7 @@ pub unsafe fn f405_clone_into_spare(mut _0: *mut u8, mut _1: T0_RefSlice, mut _2
 
 /// `core::slice::ends::impl-RefSlice-a-T::first<[u8; 8]>`
 #[inline]
-pub unsafe fn f406_first(mut _0: T112_RefSlice) -> T71_Option {
+pub unsafe fn f409_first(mut _0: T112_RefSlice) -> T71_Option {
     let mut _1: T71_Option;
     let mut _2: bool;
     let mut _3: usize;
@@ -22097,7 +22194,7 @@ pub unsafe fn f406_first(mut _0: T112_RefSlice) -> T71_Option {
     let mut _7: *mut u8;
     let mut _9: usize;
     let mut _13: *mut u8;
-    _3 = f447_len(_0);
+    _3 = f450_len(_0);
     _2 = _3 == 0usize;
     if _2 {
         _4 = T71_Option::v0();
@@ -22116,7 +22213,7 @@ pub unsafe fn f406_first(mut _0: T112_RefSlice) -> T71_Option {
 
 /// `core::slice::loading::join_u64`
 #[inline(always)]
-pub unsafe fn f407_join_u64(mut _0: [u8; 8]) -> T151_generated_5515cc7a453fbe40 {
+pub unsafe fn f410_join_u64(mut _0: [u8; 8]) -> T151_generated_5515cc7a453fbe40 {
     let mut _1: T151_generated_5515cc7a453fbe40;
     let mut _2: u64;
     let mut _3: u16;
@@ -22131,7 +22228,7 @@ pub unsafe fn f407_join_u64(mut _0: [u8; 8]) -> T151_generated_5515cc7a453fbe40 
 /// `core::num::bits::impl-u64-3::gather`
 #[inline(never)]
 #[cold]
-pub unsafe fn f408_gather(mut _0: [u8; 8]) -> u64 {
+pub unsafe fn f411_gather(mut _0: [u8; 8]) -> u64 {
     let mut _1: *mut u8;
     let mut _2: u64;
     let mut _3: u8;
@@ -22248,7 +22345,7 @@ pub unsafe fn f408_gather(mut _0: [u8; 8]) -> u64 {
 }
 
 /// `core::ptr::copy<moq_archive::loader::Slot>`
-pub unsafe fn f409_copy(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f412_copy(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: ();
@@ -22259,7 +22356,7 @@ pub unsafe fn f409_copy(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
 }
 
 /// `alloc::vec::buffer::larger_capacity`
-pub unsafe fn f410_larger_capacity(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize) -> usize {
+pub unsafe fn f413_larger_capacity(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize) -> usize {
     let mut _4: usize;
     let mut _5: usize;
     let mut _6: T105_Option;
@@ -22270,7 +22367,7 @@ pub unsafe fn f410_larger_capacity(mut _0: usize, mut _1: usize, mut _2: usize, 
     let mut _14: u32;
     'b0: {
         'b1: {
-            _6 = f448_checked_add(_0, _2);
+            _6 = f451_checked_add(_0, _2);
             _14 = rt::Enum::variant_of(&_6);
             match _14 as u32 {
                 1 => {
@@ -22282,18 +22379,18 @@ pub unsafe fn f410_larger_capacity(mut _0: usize, mut _1: usize, mut _2: usize, 
             _5 = rt::field::<_, usize>(&_6, 1, rt::pick(4, 8));
             break 'b0;
         }
-        _7 = f396_out_of_memory();
+        _7 = f399_out_of_memory();
         rt::unreachable();
     }
     _9 = f167_saturating_add(_1, _1);
-    _8 = f332_max(_5, _9);
-    _10 = f331_least_capacity(_3);
-    _4 = f332_max(_8, _10);
+    _8 = f335_max(_5, _9);
+    _10 = f334_least_capacity(_3);
+    _4 = f335_max(_8, _10);
     return _4;
 }
 
 /// `core::panicking::bytes_of`
-pub unsafe fn f411_bytes_of(mut _0: *mut u8) -> [u8; 256] {
+pub unsafe fn f414_bytes_of(mut _0: *mut u8) -> [u8; 256] {
     let mut _1: [u8; 256];
     let mut _2: *mut u8;
     let mut _3: usize;
@@ -22340,13 +22437,13 @@ pub unsafe fn f411_bytes_of(mut _0: *mut u8) -> [u8; 256] {
                         _18 = _4;
                         _27 = _0.cast::<u64>().wrapping_add(_18).cast::<u8>();
                         _19 = _27.cast::<u64>().read();
-                        _20 = f449_to_le_bytes(_19);
+                        _20 = f452_to_le_bytes(_19);
                         _17.cast::<[u8; 8]>().write(_20);
                         _16 = _17;
                         _15 = _16;
                         _23 = 8usize;
                         _14 = T0_RefSlice { f0: _15, f1: _23 };
-                        _9 = f412_append(_10, _13, _14);
+                        _9 = f415_append(_10, _13, _14);
                         _3 = _9;
                     }
                     _4 = rt::Int::add(_4, 1usize);
@@ -22361,7 +22458,7 @@ pub unsafe fn f411_bytes_of(mut _0: *mut u8) -> [u8; 256] {
 }
 
 /// `core::panicking::append`
-pub unsafe fn f412_append(mut _0: T153_MutSlice, mut _1: usize, mut _2: T0_RefSlice) -> usize {
+pub unsafe fn f415_append(mut _0: T153_MutSlice, mut _1: usize, mut _2: T0_RefSlice) -> usize {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: bool;
@@ -22426,7 +22523,7 @@ pub unsafe fn f412_append(mut _0: T153_MutSlice, mut _1: usize, mut _2: T0_RefSl
 }
 
 /// `core::panicking::append_number`
-pub unsafe fn f413_append_number(mut _0: T153_MutSlice, mut _1: usize, mut _2: u64) -> usize {
+pub unsafe fn f416_append_number(mut _0: T153_MutSlice, mut _1: usize, mut _2: u64) -> usize {
     let mut _3: usize;
     let mut _4: *mut u8;
     let mut _5: usize;
@@ -22507,7 +22604,7 @@ pub unsafe fn f413_append_number(mut _0: T153_MutSlice, mut _1: usize, mut _2: u
             _22 = (&raw mut storage).cast::<u8>();
             _23 = _6;
             _24 = rt::Int::sub(_5, 1usize);
-            _25 = f248_split_at(_23, _24);
+            _25 = f249_split_at(_23, _24);
             _22.cast::<T77_generated_5515cc7a453fbe40>().write(_25);
             _28 = _22.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
             _26 = rt::non_null(_22.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
@@ -22515,7 +22612,7 @@ pub unsafe fn f413_append_number(mut _0: T153_MutSlice, mut _1: usize, mut _2: u
             _28 = _0.f1;
             _26 = _0.f0;
             _20 = T153_MutSlice { f0: _26, f1: _28 };
-            _3 = f412_append(_20, _1, _21);
+            _3 = f415_append(_20, _1, _21);
         }
     }
     return _3;
@@ -22526,7 +22623,7 @@ pub static S16_string_0: rt::Static<[u8; 8]> = rt::Static::new(unsafe { *b"panic
 
 /// `core::str::impl-RefStr-a::as_bytes`
 #[inline]
-pub unsafe fn f414_as_bytes(mut _0: T103_RefStr) -> T0_RefSlice {
+pub unsafe fn f417_as_bytes(mut _0: T103_RefStr) -> T0_RefSlice {
     let mut _1: *mut u8;
     let mut _2: T0_RefSlice;
     let mut _3: T0_RefSlice;
@@ -22560,7 +22657,7 @@ pub static S19_string_3: rt::Static<[u8; 2]> = rt::Static::new(unsafe { *b":\n" 
 pub static S20_string_4: rt::Static<[u8; 1]> = rt::Static::new(unsafe { *b"\n" });
 
 /// `core::panicking::report`
-pub unsafe fn f415_report(mut _0: T0_RefSlice) -> T126_generated_7f443bcd057b90f4 {
+pub unsafe fn f418_report(mut _0: T0_RefSlice) -> T126_generated_7f443bcd057b90f4 {
     let mut _1: T126_generated_7f443bcd057b90f4;
     let mut _2: isize;
     let mut _3: *mut u8;
@@ -22575,7 +22672,7 @@ pub unsafe fn f415_report(mut _0: T0_RefSlice) -> T126_generated_7f443bcd057b90f
 }
 
 /// `core::process::abort`
-pub unsafe fn f416_abort() -> T126_generated_7f443bcd057b90f4 {
+pub unsafe fn f419_abort() -> T126_generated_7f443bcd057b90f4 {
     let mut _0: T126_generated_7f443bcd057b90f4;
     rt::abort();
     return _0;
@@ -22583,11 +22680,11 @@ pub unsafe fn f416_abort() -> T126_generated_7f443bcd057b90f4 {
 
 /// `std::collections::btree_map::impl-BTreeMap-K-V::new<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64>`
 #[inline]
-pub unsafe fn f417_new() -> T60_BTreeMap {
+pub unsafe fn f420_new() -> T60_BTreeMap {
     let mut _0: T60_BTreeMap;
     let mut _1: T61_Sorted;
     let mut _2: T62_RawMap;
-    _2 = f450_new();
+    _2 = f453_new();
     _1 = T61_Sorted { f0: _2 };
     _0 = T60_BTreeMap { f0: _1 };
     return _0;
@@ -22595,16 +22692,16 @@ pub unsafe fn f417_new() -> T60_BTreeMap {
 
 /// `std::collections::btree_map::impl-BTreeMap-K-V::len<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64>`
 #[inline]
-pub unsafe fn f418_len(mut _0: *mut u8) -> usize {
+pub unsafe fn f421_len(mut _0: *mut u8) -> usize {
     let mut _1: usize;
     let mut _2: *mut u8;
     _2 = _0;
-    _1 = f451_len(_2);
+    _1 = f454_len(_2);
     return _1;
 }
 
 /// `rangemap::runs::carve<(), impl core::cmp::impl-Eq-for, impl core::clone::impl-Clone-for-T<()>, impl core::clone::impl-ExactClone-for-T<()>, impl core::ops::impl-Drop-for-T<()>>`
-pub unsafe fn f419_carve(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> () {
+pub unsafe fn f422_carve(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
@@ -22650,7 +22747,7 @@ pub unsafe fn f419_carve(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> () {
                                 _9 = (&raw mut storage).cast::<u8>();
                                 _10 = _0;
                                 _11 = _3;
-                                _12 = f452_at_or_before(_10, _11);
+                                _12 = f455_at_or_before(_10, _11);
                                 _9.cast::<T156_Option>().write(_12);
                                 _33 = <T156_Option as rt::Enum>::variant(_9, true);
                                 match _33 as u32 {
@@ -22677,7 +22774,7 @@ pub unsafe fn f419_carve(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> () {
                         return ();
                     }
                     _18 = _0;
-                    _17 = f453_take_out(_18, _6, _2);
+                    _17 = f456_take_out(_18, _6, _2);
                     _19 = _17.f1;
                     _8.cast::<()>().write(_19);
                     _20 = _6 < _1;
@@ -22689,23 +22786,23 @@ pub unsafe fn f419_carve(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> () {
                             _26 = _8.cast::<()>().read();
                             _24 = T155_generated_5515cc7a453fbe40 { f0: _25, f1: _26 };
                             _23 = _0;
-                            _27 = f422_insert(_23, _6, _24);
+                            _27 = f425_insert(_23, _6, _24);
                             _21.cast::<T154_Option>().write(_27);
                             _30 = _21;
-                            _34 = f423_drop(_30);
+                            _34 = f426_drop(_30);
                         }
                         return ();
                     }
                     _28 = _6 == _1;
                     if _28 {
                         _30 = _8;
-                        _34 = f376_drop(_30);
+                        _34 = f379_drop(_30);
                         return ();
                     }
                     _29 = rt::Int::sub(_6, 1u64);
                     _3.cast::<u64>().write(_29);
                     _30 = _8;
-                    _34 = f376_drop(_30);
+                    _34 = f379_drop(_30);
                 }
             }
         }
@@ -22714,7 +22811,7 @@ pub unsafe fn f419_carve(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> () {
 }
 
 /// `rangemap::runs::join_before<(), impl core::cmp::impl-Eq-for, impl core::ops::impl-Drop-for-T<()>>`
-pub unsafe fn f420_join_before(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) -> u64 {
+pub unsafe fn f423_join_before(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) -> u64 {
     let mut _3: u64;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
@@ -22764,7 +22861,7 @@ pub unsafe fn f420_join_before(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) ->
                         _13 = rt::Int::sub(_1, 1u64);
                         _12.cast::<u64>().write(_13);
                         _11 = _12;
-                        _14 = f452_at_or_before(_10, _11);
+                        _14 = f455_at_or_before(_10, _11);
                         _9.cast::<T156_Option>().write(_14);
                         _33 = <T156_Option as rt::Enum>::variant(_9, true);
                         match _33 as u32 {
@@ -22798,7 +22895,7 @@ pub unsafe fn f420_join_before(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) ->
                     }
                     _21 = _5.wrapping_add(8);
                     _22 = _2;
-                    _20 = f454_eq(_21, _22);
+                    _20 = f457_eq(_21, _22);
                     _17 = !_20;
                     if _17 {
                     } else {
@@ -22816,10 +22913,10 @@ pub unsafe fn f420_join_before(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) ->
             _25 = (&raw mut storage).cast::<u8>();
             _28 = _6;
             _27 = _0;
-            _29 = f455_remove(_27, _28);
+            _29 = f458_remove(_27, _28);
             _25.cast::<T154_Option>().write(_29);
             _30 = _25;
-            _34 = f423_drop(_30);
+            _34 = f426_drop(_30);
         }
         _3 = _6.cast::<u64>().read();
     }
@@ -22827,7 +22924,7 @@ pub unsafe fn f420_join_before(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) ->
 }
 
 /// `rangemap::runs::join_after<(), impl core::cmp::impl-Eq-for, impl core::ops::impl-Drop-for-T<()>>`
-pub unsafe fn f421_join_after(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) -> u64 {
+pub unsafe fn f424_join_after(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) -> u64 {
     let mut _3: u64;
     let mut _4: *mut u8;
     let mut _5: u64;
@@ -22867,7 +22964,7 @@ pub unsafe fn f421_join_after(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) -> 
                 _12 = rt::Int::add(_1, 1u64);
                 _11.cast::<u64>().write(_12);
                 _10 = _11;
-                _8 = f456_get(_9, _10);
+                _8 = f459_get(_9, _10);
                 _29 = rt::Enum::variant_of(&_8);
                 match _29 as u32 {
                     1 => {
@@ -22885,7 +22982,7 @@ pub unsafe fn f421_join_after(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) -> 
     }
     _16 = _4.wrapping_add(8);
     _17 = _2;
-    _15 = f454_eq(_16, _17);
+    _15 = f457_eq(_16, _17);
     _14 = !_15;
     if _14 {
         _18 = _1;
@@ -22902,10 +22999,10 @@ pub unsafe fn f421_join_after(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) -> 
             _23.cast::<u64>().write(_24);
             _22 = _23;
             _21 = _0;
-            _25 = f455_remove(_21, _22);
+            _25 = f458_remove(_21, _22);
             _19.cast::<T154_Option>().write(_25);
             _26 = _19;
-            _30 = f423_drop(_26);
+            _30 = f426_drop(_26);
         }
     }
     _3 = _5;
@@ -22914,17 +23011,17 @@ pub unsafe fn f421_join_after(mut _0: *mut u8, mut _1: u64, mut _2: *mut u8) -> 
 
 /// `std::collections::btree_map::impl-BTreeMap-K-V-2::insert<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f422_insert(mut _0: *mut u8, mut _1: u64, mut _2: T155_generated_5515cc7a453fbe40) -> T154_Option {
+pub unsafe fn f425_insert(mut _0: *mut u8, mut _1: u64, mut _2: T155_generated_5515cc7a453fbe40) -> T154_Option {
     let mut _3: T154_Option;
     let mut _4: *mut u8;
     _4 = _0;
-    _3 = f457_insert(_4, _1, _2);
+    _3 = f460_insert(_4, _1, _2);
     return _3;
 }
 
 /// `core::option::Option::impl-Drop::drop<generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f423_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f426_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _4: u32;
     let mut _5: ();
@@ -22935,7 +23032,7 @@ pub unsafe fn f423_drop(mut _0: *mut u8) -> () {
         }
         1 => {
             _1 = _0.wrapping_add(8);
-            _5 = f458_drop(_1);
+            _5 = f461_drop(_1);
             return ();
         }
         _ => {
@@ -22947,16 +23044,16 @@ pub unsafe fn f423_drop(mut _0: *mut u8) -> () {
 
 /// `std::collections::btree_map::impl-Drop-for-BTreeMap-K-V::drop<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>, impl core::cmp::scalars::impl-Ord-for-u64>`
 #[inline]
-pub unsafe fn f424_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f427_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f459_drop(_1);
+    _5 = f462_drop(_1);
     return ();
 }
 
 /// `rangemap::map::impl-Map-R-V::gaps<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64, impl core::cmp::impl-Eq-for>`
-pub unsafe fn f425_gaps(mut _0: *mut u8, mut _1: *mut u8) -> T135_Gaps {
+pub unsafe fn f428_gaps(mut _0: *mut u8, mut _1: *mut u8) -> T135_Gaps {
     let mut _2: T135_Gaps;
     let mut _3: *mut u8;
     let mut _4: T134_Option;
@@ -22973,7 +23070,7 @@ pub unsafe fn f425_gaps(mut _0: *mut u8, mut _1: *mut u8) -> T135_Gaps {
     {
         let mut storage = core::mem::MaybeUninit::<T134_Option>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
-        _4 = f374_closed(_1);
+        _4 = f377_closed(_1);
         _3.cast::<T134_Option>().write(_4);
         _17 = <T134_Option as rt::Enum>::variant(_3, true);
         match _17 as u32 {
@@ -22981,16 +23078,16 @@ pub unsafe fn f425_gaps(mut _0: *mut u8, mut _1: *mut u8) -> T135_Gaps {
                 _5 = _3.wrapping_add(8).cast::<u64>().read();
                 _6 = _3.wrapping_add(16).cast::<u64>().read();
                 _8 = _0;
-                _7 = f460_overlapping(_8, _5, _6);
+                _7 = f463_overlapping(_8, _5, _6);
                 _10 = T115_generated_5515cc7a453fbe40 { f0: _5, f1: _6 };
                 _9 = T134_Option::v1(_10);
-                _2 = f461_new(_7, _9);
+                _2 = f464_new(_7, _9);
             }
             0 => {
                 _12 = _0;
-                _11 = f462_nothing(_12);
+                _11 = f465_nothing(_12);
                 _13 = T134_Option::v0();
-                _2 = f461_new(_11, _13);
+                _2 = f464_new(_11, _13);
             }
             _ => {
                 rt::unreachable();
@@ -23002,16 +23099,16 @@ pub unsafe fn f425_gaps(mut _0: *mut u8, mut _1: *mut u8) -> T135_Gaps {
 
 /// `std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f426_next(mut _0: *mut u8) -> T156_Option {
+pub unsafe fn f429_next(mut _0: *mut u8) -> T156_Option {
     let mut _1: T156_Option;
     let mut _2: *mut u8;
     _2 = _0;
-    _1 = f463_next(_2);
+    _1 = f466_next(_2);
     return _1;
 }
 
 /// `rangemap::shape::impl-Shape-for-Range-u64::from_closed`
-pub unsafe fn f427_from_closed(mut _0: u64, mut _1: u64) -> T98_Range {
+pub unsafe fn f430_from_closed(mut _0: u64, mut _1: u64) -> T98_Range {
     let mut _2: T98_Range;
     let mut _3: u64;
     _3 = rt::Int::add(_1, 1u64);
@@ -23021,12 +23118,12 @@ pub unsafe fn f427_from_closed(mut _0: u64, mut _1: u64) -> T98_Range {
 
 /// `std::collections::btree_map::iter::Range::impl-Drop::drop<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f428_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f431_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `rangemap::map::impl-Map-R-V-3::remove<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64, impl core::cmp::impl-Eq-for, impl core::clone::impl-Clone-for-T<()>, impl core::clone::impl-ExactClone-for-T<()>, impl core::ops::impl-Drop-for-T<()>>`
-pub unsafe fn f429_remove(mut _0: *mut u8, mut _1: *mut u8) -> () {
+pub unsafe fn f432_remove(mut _0: *mut u8, mut _1: *mut u8) -> () {
     let mut _2: *mut u8;
     let mut _3: u64;
     let mut _4: u64;
@@ -23039,7 +23136,7 @@ pub unsafe fn f429_remove(mut _0: *mut u8, mut _1: *mut u8) -> () {
             {
                 let mut storage = core::mem::MaybeUninit::<T134_Option>::uninit();
                 _2 = (&raw mut storage).cast::<u8>();
-                _5 = f374_closed(_1);
+                _5 = f377_closed(_1);
                 _2.cast::<T134_Option>().write(_5);
                 _11 = <T134_Option as rt::Enum>::variant(_2, true);
                 match _11 as u32 {
@@ -23052,7 +23149,7 @@ pub unsafe fn f429_remove(mut _0: *mut u8, mut _1: *mut u8) -> () {
                 _3 = _2.wrapping_add(8).cast::<u64>().read();
                 _4 = _2.wrapping_add(16).cast::<u64>().read();
                 _6 = _0;
-                _7 = f464_remove(_6, _3, _4);
+                _7 = f467_remove(_6, _3, _4);
             }
             break 'b0;
         }
@@ -23061,7 +23158,7 @@ pub unsafe fn f429_remove(mut _0: *mut u8, mut _1: *mut u8) -> () {
 }
 
 /// `rangemap::map::impl-Map-R-V::get<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64, impl core::cmp::impl-Eq-for>`
-pub unsafe fn f430_get(mut _0: *mut u8, mut _1: u64) -> T71_Option {
+pub unsafe fn f433_get(mut _0: *mut u8, mut _1: u64) -> T71_Option {
     let mut _2: T71_Option;
     let mut _3: *mut u8;
     let mut _4: T158_generated_5515cc7a453fbe40;
@@ -23072,7 +23169,7 @@ pub unsafe fn f430_get(mut _0: *mut u8, mut _1: u64) -> T71_Option {
     let mut _9: *mut u8;
     let mut _12: u32;
     _6 = _0;
-    _5 = f432_get(_6, _1);
+    _5 = f435_get(_6, _1);
     _12 = rt::Enum::variant_of(&_5);
     match _12 as u32 {
         1 => {
@@ -23095,7 +23192,7 @@ pub unsafe fn f430_get(mut _0: *mut u8, mut _1: u64) -> T71_Option {
 
 /// `core::option::impl-Option-T::is_some<non_null>`
 #[inline]
-pub unsafe fn f431_is_some(mut _0: *mut u8) -> bool {
+pub unsafe fn f434_is_some(mut _0: *mut u8) -> bool {
     let mut _1: bool;
     let mut _5: u32;
     _5 = <T71_Option as rt::Enum>::variant(_0, true);
@@ -23114,7 +23211,7 @@ pub unsafe fn f431_is_some(mut _0: *mut u8) -> bool {
 }
 
 /// `rangemap::runs::impl-Runs-V::get<(), impl core::cmp::impl-Eq-for>`
-pub unsafe fn f432_get(mut _0: *mut u8, mut _1: u64) -> T159_Option {
+pub unsafe fn f435_get(mut _0: *mut u8, mut _1: u64) -> T159_Option {
     let mut _2: *mut u8;
     let mut _3: T159_Option;
     let mut _4: *mut u8;
@@ -23137,7 +23234,7 @@ pub unsafe fn f432_get(mut _0: *mut u8, mut _1: u64) -> T159_Option {
         _2.cast::<u64>().write(_1);
         _8 = _0;
         _9 = _2;
-        _7 = f452_at_or_before(_8, _9);
+        _7 = f455_at_or_before(_8, _9);
         _20 = rt::Enum::variant_of(&_7);
         match _20 as u32 {
             1 => {
@@ -23174,7 +23271,7 @@ pub static S21_promoted_0: rt::Static<[u64; 256]> = rt::Static::new(unsafe { [38
 
 /// `core::slice::ascii::runs::is_ascii_stride`
 #[inline]
-pub unsafe fn f433_is_ascii_stride(mut _0: T0_RefSlice, mut _1: usize) -> bool {
+pub unsafe fn f436_is_ascii_stride(mut _0: T0_RefSlice, mut _1: usize) -> bool {
     let mut _2: bool;
     let mut _3: V165;
     let mut _4: V165;
@@ -23202,23 +23299,23 @@ pub unsafe fn f433_is_ascii_stride(mut _0: T0_RefSlice, mut _1: usize) -> bool {
     _7 = T0_RefSlice { f0: _22, f1: _24 };
     _9 = rt::Int::mul(3usize, 32usize);
     _8 = rt::Int::sub(_1, _9);
-    _6 = f465_read_lanes(_7, _8);
+    _6 = f468_read_lanes(_7, _8);
     _24 = _0.f1;
     _22 = _0.f0;
     _11 = T0_RefSlice { f0: _22, f1: _24 };
     _13 = rt::Int::mul(2usize, 32usize);
     _12 = rt::Int::sub(_1, _13);
-    _10 = f465_read_lanes(_11, _12);
+    _10 = f468_read_lanes(_11, _12);
     _3 = V165(core::array::from_fn(|i| { _6.0[i] | _10.0[i] }));
     _24 = _0.f1;
     _22 = _0.f0;
     _15 = T0_RefSlice { f0: _22, f1: _24 };
     _16 = rt::Int::sub(_1, 32usize);
-    _14 = f465_read_lanes(_15, _16);
+    _14 = f468_read_lanes(_15, _16);
     _24 = _0.f1;
     _22 = _0.f0;
     _18 = T0_RefSlice { f0: _22, f1: _24 };
-    _17 = f465_read_lanes(_18, _1);
+    _17 = f468_read_lanes(_18, _1);
     _4 = V165(core::array::from_fn(|i| { _14.0[i] | _17.0[i] }));
     _19 = V165(core::array::from_fn(|i| { _3.0[i] | _4.0[i] }));
     _20 = V165(core::array::from_fn(|i| { 128u8 }));
@@ -23230,7 +23327,7 @@ pub unsafe fn f433_is_ascii_stride(mut _0: T0_RefSlice, mut _1: usize) -> bool {
 
 /// `core::str::utf8::is_continuation`
 #[inline]
-pub unsafe fn f434_is_continuation(mut _0: u8) -> bool {
+pub unsafe fn f437_is_continuation(mut _0: u8) -> bool {
     let mut _1: bool;
     let mut _2: u8;
     _2 = rt::Int::shr(_0, 6i32 as u64);
@@ -23240,7 +23337,7 @@ pub unsafe fn f434_is_continuation(mut _0: u8) -> bool {
 
 /// `core::hash::fold::read_u64`
 #[inline(always)]
-pub unsafe fn f435_read_u64(mut _0: T0_RefSlice, mut _1: usize) -> u64 {
+pub unsafe fn f438_read_u64(mut _0: T0_RefSlice, mut _1: usize) -> u64 {
     let mut _2: u64;
     let mut _3: u64;
     let mut _4: u16;
@@ -23256,11 +23353,11 @@ pub unsafe fn f435_read_u64(mut _0: T0_RefSlice, mut _1: usize) -> u64 {
     _14 = _0.f1;
     _12 = _0.f0;
     _5 = T0_RefSlice { f0: _12, f1: _14 };
-    _6 = f466_are_bytes(_5);
+    _6 = f469_are_bytes(_5);
     _14 = _0.f1;
     _12 = _0.f0;
     _8 = T0_RefSlice { f0: _12, f1: _14 };
-    _7 = f467_load_u64(_8, _1);
+    _7 = f470_load_u64(_8, _1);
     _3 = _7.f0;
     _4 = _7.f1;
     _9 = _4 == 1u16;
@@ -23271,13 +23368,13 @@ pub unsafe fn f435_read_u64(mut _0: T0_RefSlice, mut _1: usize) -> u64 {
     _14 = _0.f1;
     _12 = _0.f0;
     _11 = T0_RefSlice { f0: _12, f1: _14 };
-    _2 = f468_gather_u64(_11, _1);
+    _2 = f471_gather_u64(_11, _1);
     return _2;
 }
 
 /// `core::char::impl-char::from_u32_unchecked`
 #[inline]
-pub unsafe fn f436_from_u32_unchecked(mut _0: u32) -> u32 {
+pub unsafe fn f439_from_u32_unchecked(mut _0: u32) -> u32 {
     let mut _1: u32;
     _1 = _0;
     return _1;
@@ -23285,31 +23382,31 @@ pub unsafe fn f436_from_u32_unchecked(mut _0: u32) -> u32 {
 
 /// `alloc::alloc::impl-Allocator-for-Global::allocate`
 #[inline]
-pub unsafe fn f437_allocate(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T148_Result {
+pub unsafe fn f440_allocate(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T148_Result {
     let mut _3: T148_Result;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
     _5 = S15_LEDGER.get();
     _4 = _5;
-    _3 = f469_take(_1, _2);
+    _3 = f472_take(_1, _2);
     return _3;
 }
 
 /// `alloc::alloc::impl-Allocator-for-Global::reallocate`
 #[inline]
-pub unsafe fn f438_reallocate(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize, mut _4: usize) -> T148_Result {
+pub unsafe fn f441_reallocate(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize, mut _4: usize) -> T148_Result {
     let mut _5: T148_Result;
     let mut _6: *mut u8;
     let mut _7: *mut u8;
     _7 = S15_LEDGER.get();
     _6 = _7;
-    _5 = f470_resize(_1, _2, _3, _4);
+    _5 = f473_resize(_1, _2, _3, _4);
     return _5;
 }
 
 /// `core::cmp::scalars::impl-Runs-for-u8::are_equal`
 #[inline(never)]
-pub unsafe fn f439_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
+pub unsafe fn f442_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
     let mut _2: bool;
     let mut _3: T0_RefSlice;
     let mut _4: T0_RefSlice;
@@ -23321,13 +23418,13 @@ pub unsafe fn f439_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
     _7 = _1.f1;
     _5 = _1.f0;
     _4 = T0_RefSlice { f0: _5, f1: _7 };
-    _2 = f471_are_equal(_3, _4);
+    _2 = f474_are_equal(_3, _4);
     return _2;
 }
 
 /// `core::slice::comparing::compare_starts`
 #[inline]
-pub unsafe fn f440_compare_starts(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: usize) -> i8 {
+pub unsafe fn f443_compare_starts(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: usize) -> i8 {
     let mut _3: i8;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
@@ -23343,13 +23440,13 @@ pub unsafe fn f440_compare_starts(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut 
 
 /// `global::extern-deallocate`
 #[inline(always)]
-pub unsafe fn f441_extern_deallocate(a: *mut u8, b: usize, c: usize) {
+pub unsafe fn f444_extern_deallocate(a: *mut u8, b: usize, c: usize) {
     rt::deallocate(a, b, c)
 }
 
 /// `core::slice::views::empty_mut<u8>`
 #[inline]
-pub unsafe fn f442_empty_mut() -> T153_MutSlice {
+pub unsafe fn f445_empty_mut() -> T153_MutSlice {
     let mut _0: T153_MutSlice;
     let mut _1: T153_MutSlice;
     let mut _2: *mut u8;
@@ -23375,7 +23472,7 @@ pub unsafe fn f442_empty_mut() -> T153_MutSlice {
 
 /// `core::clone::copy_in_bulk<u8>`
 #[inline]
-pub unsafe fn f443_copy_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> bool {
+pub unsafe fn f446_copy_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> bool {
     let mut _2: bool;
     let mut _3: bool;
     let mut _4: usize;
@@ -23391,7 +23488,7 @@ pub unsafe fn f443_copy_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> b
     _15 = _0.f1;
     _13 = _0.f0;
     _5 = T167_RefSlice { f0: _13, f1: _15 };
-    _4 = f472_len(_5);
+    _4 = f475_len(_5);
     _6 = f131_len(_1);
     _3 = _4 != _6;
     if _3 {
@@ -23408,13 +23505,13 @@ pub unsafe fn f443_copy_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> b
     _15 = _0.f1;
     _13 = _0.f0;
     _10 = T150_MutSlice { f0: _13, f1: _15 };
-    _12 = f473_copy_from(_10, _11);
+    _12 = f476_copy_from(_10, _11);
     _2 = true;
     return _2;
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce::call_once<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u8>>`
-pub unsafe fn f444_call_once(mut _0: T132_closure_1, mut _1: T162_generated_f8fa5e1c5000811a) -> T1_Vec {
+pub unsafe fn f447_call_once(mut _0: T132_closure_1, mut _1: T162_generated_f8fa5e1c5000811a) -> T1_Vec {
     let mut _2: *mut u8;
     let mut _3: T1_Vec;
     let mut _4: T1_Vec;
@@ -23431,7 +23528,7 @@ pub unsafe fn f444_call_once(mut _0: T132_closure_1, mut _1: T162_generated_f8fa
         _9 = _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
         _7 = rt::non_null(_2.cast::<*mut u8>().read());
         _6 = T0_RefSlice { f0: _7, f1: _9 };
-        _4 = f474_with_clones(_5, _6);
+        _4 = f477_with_clones(_5, _6);
         return _4;
     }
     rt::unreachable()
@@ -23439,7 +23536,7 @@ pub unsafe fn f444_call_once(mut _0: T132_closure_1, mut _1: T162_generated_f8fa
 
 /// `alloc::vec::buffer::make_room<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f445_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f448_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: bool;
@@ -23454,9 +23551,9 @@ pub unsafe fn f445_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     _5 = _6 < _2;
     if _5 {
         _8 = size_of::<u8>();
-        _7 = f410_larger_capacity(_3, _4, _2, _8);
+        _7 = f413_larger_capacity(_3, _4, _2, _8);
         _10 = rt::non_null(_0.cast::<*mut u8>().read());
-        _9 = f239_grow_to(_1, _10, _4, _7);
+        _9 = f240_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
@@ -23465,7 +23562,7 @@ pub unsafe fn f445_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 
 /// `alloc::vec::clone_at<u8, impl core::clone::impl-Clone-for-T<u8>>`
 #[inline]
-pub unsafe fn f446_clone_at(mut _0: T0_RefSlice, mut _1: usize) -> u8 {
+pub unsafe fn f449_clone_at(mut _0: T0_RefSlice, mut _1: usize) -> u8 {
     let mut _2: u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -23479,13 +23576,13 @@ pub unsafe fn f446_clone_at(mut _0: T0_RefSlice, mut _1: usize) -> u8 {
     _7 = rt::Int::sub(_7, 1usize);
     _11 = _5.wrapping_add(_4);
     _3 = _11;
-    _2 = f475_clone(_3);
+    _2 = f478_clone(_3);
     return _2;
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<[u8; 8]>`
 #[inline]
-pub unsafe fn f447_len(mut _0: T112_RefSlice) -> usize {
+pub unsafe fn f450_len(mut _0: T112_RefSlice) -> usize {
     let mut _1: usize;
     _1 = _0.f1;
     return _1;
@@ -23493,7 +23590,7 @@ pub unsafe fn f447_len(mut _0: T112_RefSlice) -> usize {
 
 /// `core::num::unsigned::arithmetic::impl-usize::checked_add`
 #[inline]
-pub unsafe fn f448_checked_add(mut _0: usize, mut _1: usize) -> T105_Option {
+pub unsafe fn f451_checked_add(mut _0: usize, mut _1: usize) -> T105_Option {
     let mut _2: T105_Option;
     let mut _3: bool;
     let mut _4: usize;
@@ -23511,7 +23608,7 @@ pub unsafe fn f448_checked_add(mut _0: usize, mut _1: usize) -> T105_Option {
 
 /// `core::num::bits::impl-u64-3::to_le_bytes`
 #[inline]
-pub unsafe fn f449_to_le_bytes(mut _0: u64) -> [u8; 8] {
+pub unsafe fn f452_to_le_bytes(mut _0: u64) -> [u8; 8] {
     let mut _1: [u8; 8];
     let mut _2: *mut u8;
     let mut _3: [u8; 8];
@@ -23524,39 +23621,39 @@ pub unsafe fn f449_to_le_bytes(mut _0: u64) -> [u8; 8] {
         _3 = [0u8; 8];
         _2.cast::<[u8; 8]>().write(_3);
         _6 = _2;
-        _5 = f476_store_u64(_6, _0);
+        _5 = f479_store_u64(_6, _0);
         _4 = _5 == 1u16;
         if _4 {
             _1 = _2.cast::<[u8; 8]>().read();
         } else {
-            _1 = f477_scatter(_0);
+            _1 = f480_scatter(_0);
         }
     }
     return _1;
 }
 
 /// `std::collections::btree_map::raw::impl-RawMap-K-V::new<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f450_new() -> T62_RawMap {
+pub unsafe fn f453_new() -> T62_RawMap {
     let mut _0: T62_RawMap;
     let mut _1: T63_Node;
     let mut _2: T68_Trend;
     let mut _3: T68_Trend;
-    _1 = f478_new();
-    _2 = f479_NO_TREND();
-    _3 = f479_NO_TREND();
+    _1 = f481_new();
+    _2 = f482_NO_TREND();
+    _3 = f482_NO_TREND();
     _0 = T62_RawMap { f0: _1, f1: 0usize, f2: _2, f3: _3 };
     return _0;
 }
 
 /// `std::collections::btree_map::raw::impl-RawMap-K-V::len<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f451_len(mut _0: *mut u8) -> usize {
+pub unsafe fn f454_len(mut _0: *mut u8) -> usize {
     let mut _1: usize;
     _1 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
     return _1;
 }
 
 /// `rangemap::one_sided::at_or_before<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64>`
-pub unsafe fn f452_at_or_before(mut _0: *mut u8, mut _1: *mut u8) -> T156_Option {
+pub unsafe fn f455_at_or_before(mut _0: *mut u8, mut _1: *mut u8) -> T156_Option {
     let mut _2: T156_Option;
     let mut _3: *mut u8;
     let mut _4: T169_generated_5515cc7a453fbe40;
@@ -23572,18 +23669,18 @@ pub unsafe fn f452_at_or_before(mut _0: *mut u8, mut _1: *mut u8) -> T156_Option
         _5 = T168_Bound::v2();
         _6 = T168_Bound::v0(_1);
         _4 = T169_generated_5515cc7a453fbe40 { f0: _5, f1: _6 };
-        _8 = f480_range(_0, _4);
+        _8 = f483_range(_0, _4);
         _3.cast::<T136_Range>().write(_8);
         _7 = _3;
-        _2 = f481_next_back(_7);
+        _2 = f484_next_back(_7);
         _9 = _3;
-        _13 = f428_drop(_9);
+        _13 = f431_drop(_9);
     }
     return _2;
 }
 
 /// `rangemap::runs::take_out<(), impl core::cmp::impl-Eq-for, impl core::clone::impl-Clone-for-T<()>, impl core::clone::impl-ExactClone-for-T<()>, impl core::ops::impl-Drop-for-T<()>>`
-pub unsafe fn f453_take_out(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T155_generated_5515cc7a453fbe40 {
+pub unsafe fn f456_take_out(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T155_generated_5515cc7a453fbe40 {
     let mut _3: *mut u8;
     let mut _4: T155_generated_5515cc7a453fbe40;
     let mut _5: u64;
@@ -23620,7 +23717,7 @@ pub unsafe fn f453_take_out(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T155_g
                         _7 = (&raw mut storage).cast::<u8>();
                         _10 = _3;
                         _9 = _0;
-                        _11 = f455_remove(_9, _10);
+                        _11 = f458_remove(_9, _10);
                         _7.cast::<T154_Option>().write(_11);
                         _27 = <T154_Option as rt::Enum>::variant(_7, true);
                         match _27 as u32 {
@@ -23628,7 +23725,7 @@ pub unsafe fn f453_take_out(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T155_g
                             }
                             _ => {
                                 _24 = _7;
-                                _28 = f423_drop(_24);
+                                _28 = f426_drop(_24);
                                 break 'b1;
                             }
                         }
@@ -23638,7 +23735,7 @@ pub unsafe fn f453_take_out(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T155_g
                     }
                     break 'b0;
                 }
-                _13 = f416_abort();
+                _13 = f419_abort();
                 rt::unreachable();
             }
             _14 = _5 > _2;
@@ -23648,13 +23745,13 @@ pub unsafe fn f453_take_out(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T155_g
                     _15 = (&raw mut storage).cast::<u8>();
                     _18 = rt::Int::add(_2, 1u64);
                     _21 = _6;
-                    _20 = f482_clone(_21);
+                    _20 = f485_clone(_21);
                     _19 = T155_generated_5515cc7a453fbe40 { f0: _5, f1: _20 };
                     _17 = _0;
-                    _22 = f422_insert(_17, _18, _19);
+                    _22 = f425_insert(_17, _18, _19);
                     _15.cast::<T154_Option>().write(_22);
                     _24 = _15;
-                    _28 = f423_drop(_24);
+                    _28 = f426_drop(_24);
                 }
             }
             _23 = _6.cast::<()>().read();
@@ -23667,7 +23764,7 @@ pub unsafe fn f453_take_out(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T155_g
 
 /// `core::cmp::impl-PartialEq-for::eq`
 #[inline]
-pub unsafe fn f454_eq(mut _0: *mut u8, mut _1: *mut u8) -> bool {
+pub unsafe fn f457_eq(mut _0: *mut u8, mut _1: *mut u8) -> bool {
     let mut _2: bool;
     _2 = true;
     return _2;
@@ -23675,26 +23772,26 @@ pub unsafe fn f454_eq(mut _0: *mut u8, mut _1: *mut u8) -> bool {
 
 /// `std::collections::btree_map::impl-BTreeMap-K-V-2::remove<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
 #[inline]
-pub unsafe fn f455_remove(mut _0: *mut u8, mut _1: *mut u8) -> T154_Option {
+pub unsafe fn f458_remove(mut _0: *mut u8, mut _1: *mut u8) -> T154_Option {
     let mut _2: T154_Option;
     let mut _3: *mut u8;
     _3 = _0;
-    _2 = f483_remove(_3, _1);
+    _2 = f486_remove(_3, _1);
     return _2;
 }
 
 /// `std::collections::btree_map::impl-BTreeMap-K-V::get<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
 #[inline]
-pub unsafe fn f456_get(mut _0: *mut u8, mut _1: *mut u8) -> T71_Option {
+pub unsafe fn f459_get(mut _0: *mut u8, mut _1: *mut u8) -> T71_Option {
     let mut _2: T71_Option;
     let mut _3: *mut u8;
     _3 = _0;
-    _2 = f484_get(_3, _1);
+    _2 = f487_get(_3, _1);
     return _2;
 }
 
 /// `std::collections::btree_map::raw::impl-RawMap-K-V-3::insert<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
-pub unsafe fn f457_insert(mut _0: *mut u8, mut _1: u64, mut _2: T155_generated_5515cc7a453fbe40) -> T154_Option {
+pub unsafe fn f460_insert(mut _0: *mut u8, mut _1: u64, mut _2: T155_generated_5515cc7a453fbe40) -> T154_Option {
     let mut _3: T154_Option;
     let mut _5: *mut u8;
     let mut _6: u64;
@@ -23704,34 +23801,34 @@ pub unsafe fn f457_insert(mut _0: *mut u8, mut _1: u64, mut _2: T155_generated_5
     _7 = _2;
     _8 = T170_ByOrd {  };
     _5 = _0;
-    _3 = f485_insert_by(_5, _6, _7, _8);
+    _3 = f488_insert_by(_5, _6, _7, _8);
     return _3;
 }
 
 /// `core::ops::impl-Drop-for-A-B::drop<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>`
 #[inline]
-pub unsafe fn f458_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f461_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f360_drop(_1);
+    _5 = f363_drop(_1);
     _1 = _0.wrapping_add(8);
-    _5 = f376_drop(_1);
+    _5 = f379_drop(_1);
     return ();
 }
 
 /// `std::collections::btree_map::sorted::impl-Drop-for-Sorted-K-V::drop<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>, impl core::cmp::scalars::impl-Ord-for-u64>`
 #[inline]
-pub unsafe fn f459_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f462_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f486_drop(_1);
+    _5 = f489_drop(_1);
     return ();
 }
 
 /// `rangemap::runs::impl-Runs-V::overlapping<(), impl core::cmp::impl-Eq-for>`
-pub unsafe fn f460_overlapping(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T136_Range {
+pub unsafe fn f463_overlapping(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T136_Range {
     let mut _3: *mut u8;
     let mut _4: T136_Range;
     let mut _5: u64;
@@ -23759,7 +23856,7 @@ pub unsafe fn f460_overlapping(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T13
             _6 = (&raw mut storage).cast::<u8>();
             _7 = _0;
             _8 = _3;
-            _9 = f452_at_or_before(_7, _8);
+            _9 = f455_at_or_before(_7, _8);
             _6.cast::<T156_Option>().write(_9);
             'b0: {
                 'b1: {
@@ -23794,14 +23891,14 @@ pub unsafe fn f460_overlapping(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> T13
         _20 = T171_Bound::v0(_5);
         _21 = T171_Bound::v0(_2);
         _19 = T172_generated_5515cc7a453fbe40 { f0: _20, f1: _21 };
-        _4 = f487_range(_18, _19);
+        _4 = f490_range(_18, _19);
         return _4;
     }
     rt::unreachable()
 }
 
 /// `rangemap::iter::impl-Gaps-a-R-V::new<core::ops::range::Range<u64>, (), impl rangemap::shape::impl-Shape-for-Range-u64>`
-pub unsafe fn f461_new(mut _0: T136_Range, mut _1: T134_Option) -> T135_Gaps {
+pub unsafe fn f464_new(mut _0: T136_Range, mut _1: T134_Option) -> T135_Gaps {
     let mut _2: T135_Gaps;
     let mut _3: T136_Range;
     let mut _4: T134_Option;
@@ -23814,19 +23911,19 @@ pub unsafe fn f461_new(mut _0: T136_Range, mut _1: T134_Option) -> T135_Gaps {
 }
 
 /// `rangemap::runs::impl-Runs-V::nothing<(), impl core::cmp::impl-Eq-for>`
-pub unsafe fn f462_nothing(mut _0: *mut u8) -> T136_Range {
+pub unsafe fn f465_nothing(mut _0: *mut u8) -> T136_Range {
     let mut _1: T136_Range;
     let mut _2: *mut u8;
     let mut _3: T173_RangeTo;
     _2 = _0;
     _3 = T173_RangeTo { f0: 0u64 };
-    _1 = f488_range(_2, _3);
+    _1 = f491_range(_2, _3);
     return _1;
 }
 
 /// `std::collections::btree_map::ranges::impl-Entries-a-K-V::next<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f463_next(mut _0: *mut u8) -> T156_Option {
+pub unsafe fn f466_next(mut _0: *mut u8) -> T156_Option {
     let mut _2: T156_Option;
     let mut _3: *mut u8;
     let mut _4: T157_generated_5515cc7a453fbe40;
@@ -23858,7 +23955,7 @@ pub unsafe fn f463_next(mut _0: *mut u8) -> T156_Option {
             'b2: {
                 'b3: {
                     _3 = _0;
-                    _2 = f489_next(_3);
+                    _2 = f492_next(_3);
                     _30 = rt::Enum::variant_of(&_2);
                     match _30 as u32 {
                         1 => {
@@ -23879,7 +23976,7 @@ pub unsafe fn f463_next(mut _0: *mut u8) -> T156_Option {
                 _12 = rt::non_null(_0.wrapping_add(rt::pick(20, 40)).cast::<*mut u8>().read());
                 _13 = _0.wrapping_add(rt::pick(24, 48)).cast::<T141_Position>().read();
                 _14 = _0.wrapping_add(rt::pick(32, 56)).cast::<T141_Position>().read();
-                _11 = f490_first_run(_12, _13, _14);
+                _11 = f493_first_run(_12, _13, _14);
                 _9 = _11.f0;
                 _10 = _11.f1;
                 _15 = _9;
@@ -23888,13 +23985,13 @@ pub unsafe fn f463_next(mut _0: *mut u8) -> T156_Option {
                 _0.wrapping_add(rt::pick(24, 48)).cast::<T141_Position>().write(_16);
             } else {
                 _18 = _0.wrapping_add(rt::pick(40, 64)).cast::<T138_Run>().read();
-                _17 = f491_is_empty(_18);
+                _17 = f494_is_empty(_18);
                 if _17 {
                     _19 = T156_Option::v0();
                     return _19;
                 } else {
                     _23 = _0.wrapping_add(rt::pick(40, 64)).cast::<T138_Run>().read();
-                    _24 = f492_empty();
+                    _24 = f495_empty();
                     _22 = T174_generated_5515cc7a453fbe40 { f0: _23, f1: _24 };
                     _20 = _22.f0;
                     _21 = _22.f1;
@@ -23910,17 +24007,17 @@ pub unsafe fn f463_next(mut _0: *mut u8) -> T156_Option {
 }
 
 /// `rangemap::runs::impl-Runs-V-2::remove<(), impl core::cmp::impl-Eq-for, impl core::clone::impl-Clone-for-T<()>, impl core::clone::impl-ExactClone-for-T<()>, impl core::ops::impl-Drop-for-T<()>>`
-pub unsafe fn f464_remove(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> () {
+pub unsafe fn f467_remove(mut _0: *mut u8, mut _1: u64, mut _2: u64) -> () {
     let mut _3: *mut u8;
     let mut _4: ();
     _3 = _0;
-    _4 = f419_carve(_3, _1, _2);
+    _4 = f422_carve(_3, _1, _2);
     return ();
 }
 
 /// `core::slice::words::read_lanes<32>`
 #[inline]
-pub unsafe fn f465_read_lanes(mut _0: T0_RefSlice, mut _1: usize) -> V165 {
+pub unsafe fn f468_read_lanes(mut _0: T0_RefSlice, mut _1: usize) -> V165 {
     let mut _2: V165;
     let mut _3: [u8; 32];
     let mut _4: T0_RefSlice;
@@ -23937,24 +24034,24 @@ pub unsafe fn f465_read_lanes(mut _0: T0_RefSlice, mut _1: usize) -> V165 {
     _9 = 32usize;
     _8 = rt::Int::sub(_1, _9);
     _7 = T176_Range { f0: _8, f1: _1 };
-    _5 = f493_index(_7, _6);
+    _5 = f496_index(_7, _6);
     _12 = _5.f1;
     _10 = _5.f0;
     _4 = T0_RefSlice { f0: _10, f1: _12 };
-    _3 = f494_read_array(_4);
+    _3 = f497_read_array(_4);
     _2 = V165(_3);
     return _2;
 }
 
 /// `core::slice::views::are_bytes`
 #[inline]
-pub unsafe fn f466_are_bytes(mut _0: T0_RefSlice) -> () {
+pub unsafe fn f469_are_bytes(mut _0: T0_RefSlice) -> () {
     return ();
 }
 
 /// `core::slice::loading::load_u64`
 #[inline(always)]
-pub unsafe fn f467_load_u64(mut _0: T0_RefSlice, mut _1: usize) -> T151_generated_5515cc7a453fbe40 {
+pub unsafe fn f470_load_u64(mut _0: T0_RefSlice, mut _1: usize) -> T151_generated_5515cc7a453fbe40 {
     let mut _2: T151_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -23983,7 +24080,7 @@ pub unsafe fn f467_load_u64(mut _0: T0_RefSlice, mut _1: usize) -> T151_generate
 /// `core::hash::fold::gather_u64`
 #[inline(never)]
 #[cold]
-pub unsafe fn f468_gather_u64(mut _0: T0_RefSlice, mut _1: usize) -> u64 {
+pub unsafe fn f471_gather_u64(mut _0: T0_RefSlice, mut _1: usize) -> u64 {
     let mut _2: u64;
     let mut _3: u64;
     let mut _4: u64;
@@ -24108,7 +24205,7 @@ pub unsafe fn f468_gather_u64(mut _0: T0_RefSlice, mut _1: usize) -> u64 {
 
 /// `alloc::alloc::take`
 #[inline]
-pub unsafe fn f469_take(mut _0: usize, mut _1: usize) -> T148_Result {
+pub unsafe fn f472_take(mut _0: usize, mut _1: usize) -> T148_Result {
     let mut _2: T148_Result;
     let mut _3: bool;
     let mut _4: T148_Result;
@@ -24121,28 +24218,28 @@ pub unsafe fn f469_take(mut _0: usize, mut _1: usize) -> T148_Result {
         _4 = T148_Result::v0(_5);
         return _4;
     }
-    _2 = f495_extern_allocate(_0, _1);
+    _2 = f498_extern_allocate(_0, _1);
     return _2;
 }
 
 /// `alloc::alloc::resize`
 #[inline]
-pub unsafe fn f470_resize(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize) -> T148_Result {
+pub unsafe fn f473_resize(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize) -> T148_Result {
     let mut _4: T148_Result;
     let mut _5: bool;
     let mut _6: T148_Result;
     _5 = _1 == 0usize;
     if _5 {
-        _6 = f469_take(_2, _3);
+        _6 = f472_take(_2, _3);
         return _6;
     }
-    _4 = f496_extern_reallocate(_0, _1, _2, _3);
+    _4 = f499_extern_reallocate(_0, _1, _2, _3);
     return _4;
 }
 
 /// `core::cmp::blocks::are_equal<u8, impl core::cmp::scalars::impl-Scalar-for-u8>`
 #[inline]
-pub unsafe fn f471_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
+pub unsafe fn f474_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
     let mut _2: bool;
     let mut _3: usize;
     let mut _4: bool;
@@ -24169,7 +24266,7 @@ pub unsafe fn f471_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
     _21 = _1.f1;
     _19 = _1.f0;
     _9 = T0_RefSlice { f0: _19, f1: _21 };
-    _7 = f497_start_alike(_8, _9);
+    _7 = f500_start_alike(_8, _9);
     if _7 {
         _21 = _0.f1;
         _19 = _0.f0;
@@ -24177,7 +24274,7 @@ pub unsafe fn f471_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
         _21 = _1.f1;
         _19 = _1.f0;
         _11 = T0_RefSlice { f0: _19, f1: _21 };
-        _6 = f498_pass_equal(_10, _11, false);
+        _6 = f501_pass_equal(_10, _11, false);
     } else {
         _6 = T177_generated_5515cc7a453fbe40 { f0: 0usize, f1: false };
     }
@@ -24205,7 +24302,7 @@ pub unsafe fn f471_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
                 _21 = rt::Int::sub(_21, 1usize);
                 _25 = _19.wrapping_add(_18);
                 _17 = _25;
-                _14 = f499_same(_15, _17);
+                _14 = f502_same(_15, _17);
                 _13 = !_14;
                 if _13 {
                     return false;
@@ -24222,7 +24319,7 @@ pub unsafe fn f471_are_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
 
 /// `core::slice::impl-RefSlice-a-T-3::len<core::slot::Slot<u8>>`
 #[inline]
-pub unsafe fn f472_len(mut _0: T167_RefSlice) -> usize {
+pub unsafe fn f475_len(mut _0: T167_RefSlice) -> usize {
     let mut _1: usize;
     _1 = _0.f1;
     return _1;
@@ -24230,7 +24327,7 @@ pub unsafe fn f472_len(mut _0: T167_RefSlice) -> usize {
 
 /// `core::slice::slots::copy_from<u8>`
 #[inline]
-pub unsafe fn f473_copy_from(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> () {
+pub unsafe fn f476_copy_from(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> () {
     let mut _2: *mut u8;
     let mut _3: usize;
     let mut _4: *mut u8;
@@ -24254,7 +24351,7 @@ pub unsafe fn f473_copy_from(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> () {
 
 /// `alloc::vec::editing::with_clones<u8, alloc::alloc::Global, impl core::clone::impl-Clone-for-T<u8>, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f474_with_clones(mut _0: T1_Vec, mut _1: T0_RefSlice) -> T1_Vec {
+pub unsafe fn f477_with_clones(mut _0: T1_Vec, mut _1: T0_RefSlice) -> T1_Vec {
     let mut _2: *mut u8;
     let mut _3: T1_Vec;
     let mut _4: usize;
@@ -24294,22 +24391,22 @@ pub unsafe fn f474_with_clones(mut _0: T1_Vec, mut _1: T0_RefSlice) -> T1_Vec {
                 let mut storage = core::mem::MaybeUninit::<T1_Vec>::uninit();
                 _6 = (&raw mut storage).cast::<u8>();
                 _7 = _2;
-                _4 = f500_len(_7);
+                _4 = f503_len(_7);
                 _8 = _2.cast::<T1_Vec>().read();
-                _9 = f501_into_slots(_8);
+                _9 = f504_into_slots(_8);
                 _5.cast::<T178_Vec>().write(_9);
                 _12 = f131_len(_1);
                 _11 = _5;
-                _13 = f502_add_slots(_11, _12);
+                _13 = f505_add_slots(_11, _12);
                 {
                     let mut storage = core::mem::MaybeUninit::<T180_generated_5515cc7a453fbe40>::uninit();
                     _15 = (&raw mut storage).cast::<u8>();
                     _17 = _5;
-                    _16 = f503_deref_mut(_17);
+                    _16 = f506_deref_mut(_17);
                     _33 = _16.f1;
                     _31 = _16.f0;
                     _18 = T150_MutSlice { f0: _31, f1: _33 };
-                    _22 = f504_split_at_mut(_18, _4);
+                    _22 = f507_split_at_mut(_18, _4);
                     _15.cast::<T180_generated_5515cc7a453fbe40>().write(_22);
                     _33 = _1.f1;
                     _31 = _1.f0;
@@ -24317,21 +24414,21 @@ pub unsafe fn f474_with_clones(mut _0: T1_Vec, mut _1: T0_RefSlice) -> T1_Vec {
                     _33 = _15.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
                     _31 = rt::non_null(_15.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _20 = T150_MutSlice { f0: _31, f1: _33 };
-                    _14 = f505_clone_in_bulk(_20, _21);
+                    _14 = f508_clone_in_bulk(_20, _21);
                 }
                 if _14 {
                     _24 = _5.cast::<T178_Vec>().read();
-                    _23 = f506_into_values(_24);
+                    _23 = f509_into_values(_24);
                     return _23;
                 }
                 _25 = _5.cast::<T178_Vec>().read();
-                _26 = f507_first_values(_25, _4);
+                _26 = f510_first_values(_25, _4);
                 _6.cast::<T1_Vec>().write(_26);
                 _33 = _1.f1;
                 _31 = _1.f0;
                 _29 = T0_RefSlice { f0: _31, f1: _33 };
                 _28 = _6;
-                _30 = f342_append_clones(_28, _29);
+                _30 = f345_append_clones(_28, _29);
                 _3 = _6.cast::<T1_Vec>().read();
             }
         }
@@ -24342,7 +24439,7 @@ pub unsafe fn f474_with_clones(mut _0: T1_Vec, mut _1: T0_RefSlice) -> T1_Vec {
 
 /// `core::clone::impl-Clone-for-T::clone<u8>`
 #[inline]
-pub unsafe fn f475_clone(mut _0: *mut u8) -> u8 {
+pub unsafe fn f478_clone(mut _0: *mut u8) -> u8 {
     let mut _1: u8;
     _1 = _0.read();
     return _1;
@@ -24350,7 +24447,7 @@ pub unsafe fn f475_clone(mut _0: *mut u8) -> u8 {
 
 /// `core::slice::loading::store_u64`
 #[inline(always)]
-pub unsafe fn f476_store_u64(mut _0: *mut u8, mut _1: u64) -> u16 {
+pub unsafe fn f479_store_u64(mut _0: *mut u8, mut _1: u64) -> u16 {
     let mut _2: u16;
     let mut _3: *mut u8;
     let mut _4: ();
@@ -24366,7 +24463,7 @@ pub unsafe fn f476_store_u64(mut _0: *mut u8, mut _1: u64) -> u16 {
 /// `core::num::bits::impl-u64::scatter`
 #[inline(never)]
 #[cold]
-pub unsafe fn f477_scatter(mut _0: u64) -> [u8; 8] {
+pub unsafe fn f480_scatter(mut _0: u64) -> [u8; 8] {
     let mut _1: [u8; 8];
     let mut _2: u8;
     let mut _3: u8;
@@ -24403,19 +24500,19 @@ pub unsafe fn f477_scatter(mut _0: u64) -> [u8; 8] {
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V::new<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f478_new() -> T63_Node {
+pub unsafe fn f481_new() -> T63_Node {
     let mut _0: T63_Node;
     let mut _1: T64_Row;
     let mut _2: T66_Vec;
-    _1 = f508_new();
-    _2 = f509_new();
+    _1 = f511_new();
+    _2 = f512_new();
     _0 = T63_Node { f0: _1, f1: _2 };
     return _0;
 }
 
 /// `std::collections::btree_map::search::NO_TREND`
 #[inline]
-pub unsafe fn f479_NO_TREND() -> T68_Trend {
+pub unsafe fn f482_NO_TREND() -> T68_Trend {
     let mut _0: T68_Trend;
     _0 = T68_Trend { f0: 0u16 };
     return _0;
@@ -24423,7 +24520,7 @@ pub unsafe fn f479_NO_TREND() -> T68_Trend {
 
 /// `std::collections::btree_map::impl-BTreeMap-K-V::range<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>, impl core::ops::impl-Drop-for-T<generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>>>`
 #[inline]
-pub unsafe fn f480_range(mut _0: *mut u8, mut _1: T169_generated_5515cc7a453fbe40) -> T136_Range {
+pub unsafe fn f483_range(mut _0: *mut u8, mut _1: T169_generated_5515cc7a453fbe40) -> T136_Range {
     let mut _2: *mut u8;
     let mut _3: T136_Range;
     let mut _4: *mut u8;
@@ -24436,9 +24533,9 @@ pub unsafe fn f480_range(mut _0: *mut u8, mut _1: T169_generated_5515cc7a453fbe4
         _2.cast::<T169_generated_5515cc7a453fbe40>().write(_1);
         _4 = _0;
         _5 = _2;
-        _3 = f510_range(_4, _5);
+        _3 = f513_range(_4, _5);
         _6 = _2;
-        _10 = f511_drop(_6);
+        _10 = f514_drop(_6);
         return _3;
     }
     rt::unreachable()
@@ -24446,24 +24543,24 @@ pub unsafe fn f480_range(mut _0: *mut u8, mut _1: T169_generated_5515cc7a453fbe4
 
 /// `std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f481_next_back(mut _0: *mut u8) -> T156_Option {
+pub unsafe fn f484_next_back(mut _0: *mut u8) -> T156_Option {
     let mut _1: T156_Option;
     let mut _2: *mut u8;
     _2 = _0;
-    _1 = f512_next_back(_2);
+    _1 = f515_next_back(_2);
     return _1;
 }
 
 /// `core::clone::impl-Clone-for-T::clone<()>`
 #[inline]
-pub unsafe fn f482_clone(mut _0: *mut u8) -> () {
+pub unsafe fn f485_clone(mut _0: *mut u8) -> () {
     let mut _1: ();
     _1 = _0.cast::<()>().read();
     return _1;
 }
 
 /// `std::collections::btree_map::raw::impl-RawMap-K-V-3::remove<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
-pub unsafe fn f483_remove(mut _0: *mut u8, mut _1: *mut u8) -> T154_Option {
+pub unsafe fn f486_remove(mut _0: *mut u8, mut _1: *mut u8) -> T154_Option {
     let mut _2: T154_Option;
     let mut _3: T155_generated_5515cc7a453fbe40;
     let mut _4: *mut u8;
@@ -24478,7 +24575,7 @@ pub unsafe fn f483_remove(mut _0: *mut u8, mut _1: *mut u8) -> T154_Option {
         let mut storage = core::mem::MaybeUninit::<T181_generated_5515cc7a453fbe40>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
         _6 = _0;
-        _5 = f513_remove_entry(_6, _1);
+        _5 = f516_remove_entry(_6, _1);
         _12 = rt::Enum::variant_of(&_5);
         match _12 as u32 {
             1 => {
@@ -24495,7 +24592,7 @@ pub unsafe fn f483_remove(mut _0: *mut u8, mut _1: *mut u8) -> T154_Option {
         }
         _3 = _4.wrapping_add(8).cast::<T155_generated_5515cc7a453fbe40>().read();
         _9 = _4;
-        _13 = f360_drop(_9);
+        _13 = f363_drop(_9);
     }
     _2 = T154_Option::v1(_3);
     return _2;
@@ -24503,7 +24600,7 @@ pub unsafe fn f483_remove(mut _0: *mut u8, mut _1: *mut u8) -> T154_Option {
 
 /// `std::collections::btree_map::raw::impl-RawMap-K-V-2::get<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
 #[inline]
-pub unsafe fn f484_get(mut _0: *mut u8, mut _1: *mut u8) -> T71_Option {
+pub unsafe fn f487_get(mut _0: *mut u8, mut _1: *mut u8) -> T71_Option {
     let mut _2: T71_Option;
     let mut _3: T157_generated_5515cc7a453fbe40;
     let mut _4: T156_Option;
@@ -24511,7 +24608,7 @@ pub unsafe fn f484_get(mut _0: *mut u8, mut _1: *mut u8) -> T71_Option {
     let mut _6: T71_Option;
     let mut _7: *mut u8;
     let mut _11: u32;
-    _4 = f514_get_key_value(_0, _1);
+    _4 = f517_get_key_value(_0, _1);
     _11 = rt::Enum::variant_of(&_4);
     match _11 as u32 {
         1 => {
@@ -24533,7 +24630,7 @@ pub unsafe fn f484_get(mut _0: *mut u8, mut _1: *mut u8) -> T71_Option {
 
 /// `std::collections::btree_map::by_key::impl-RawMap-K-V-2::insert_by<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
 #[inline(never)]
-pub unsafe fn f485_insert_by(mut _0: *mut u8, mut _1: u64, mut _2: T155_generated_5515cc7a453fbe40, mut _3: T170_ByOrd) -> T154_Option {
+pub unsafe fn f488_insert_by(mut _0: *mut u8, mut _1: u64, mut _2: T155_generated_5515cc7a453fbe40, mut _3: T170_ByOrd) -> T154_Option {
     let mut _4: *mut u8;
     let mut _5: T154_Option;
     let mut _6: *mut u8;
@@ -24581,7 +24678,7 @@ pub unsafe fn f485_insert_by(mut _0: *mut u8, mut _1: u64, mut _2: T155_generate
         _14 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
         _16 = _4;
         _15 = T183_Key { f0: _16, f1: _3 };
-        _11 = f515_find_mut(_12, _13, _14, _15);
+        _11 = f518_find_mut(_12, _13, _14, _15);
         _6 = _11.f0;
         _7 = _11.f1;
         _8 = _11.f2;
@@ -24590,13 +24687,13 @@ pub unsafe fn f485_insert_by(mut _0: *mut u8, mut _1: u64, mut _2: T155_generate
             0 => {
                 _17 = rt::field::<_, usize>(&_7, 0, rt::pick(4, 8));
                 _21 = _6;
-                _20 = f516_at_mut(_21, _17);
+                _20 = f519_at_mut(_21, _17);
                 _40 = _20.f1;
                 _22 = _40;
-                _19 = f517_replace(_22, _2);
+                _19 = f520_replace(_22, _2);
                 _18 = T154_Option::v1(_19);
                 _40 = _4;
-                _44 = f360_drop(_40);
+                _44 = f363_drop(_40);
                 return _18;
             }
             1 => {
@@ -24608,9 +24705,9 @@ pub unsafe fn f485_insert_by(mut _0: *mut u8, mut _1: u64, mut _2: T155_generate
             }
         }
         _24 = _6;
-        _10 = f518_len(_24);
+        _10 = f521_len(_24);
         _26 = _0.wrapping_add(rt::pick(28, 48)).cast::<T68_Trend>().read();
-        _25 = f519_after(_26, _9, _10);
+        _25 = f522_after(_26, _9, _10);
         _0.wrapping_add(rt::pick(28, 48)).cast::<T68_Trend>().write(_25);
         _27 = _10 >= 63usize;
         if _27 {
@@ -24618,15 +24715,15 @@ pub unsafe fn f485_insert_by(mut _0: *mut u8, mut _1: u64, mut _2: T155_generate
             _33 = _4.cast::<u64>().read();
             _32 = T181_generated_5515cc7a453fbe40 { f0: _33, f1: _2 };
             _30 = _0;
-            _28 = f520_insert_at(_30, _31, _32);
+            _28 = f523_insert_at(_30, _31, _32);
             _34 = T154_Option::v0();
             return _34;
         }
         _35 = _6;
         _37 = _4.cast::<u64>().read();
-        _36 = f521_insert(_35, _9, _37, _2);
+        _36 = f524_insert(_35, _9, _37, _2);
         _39 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-        _38 = f522_one_more(_39);
+        _38 = f525_one_more(_39);
         _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().write(_38);
         _5 = T154_Option::v0();
         return _5;
@@ -24636,7 +24733,7 @@ pub unsafe fn f485_insert_by(mut _0: *mut u8, mut _1: u64, mut _2: T155_generate
 
 /// `std::collections::btree_map::raw::impl-Drop-for-RawMap-K-V::drop<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f486_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f489_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _2: bool;
     let mut _3: bool;
@@ -24659,33 +24756,33 @@ pub unsafe fn f486_drop(mut _0: *mut u8) -> () {
             }
             'b2: {
                 'b3: {
-                    _3 = f523_needs_drop();
+                    _3 = f526_needs_drop();
                     if _3 {
                     } else {
                         break 'b3;
                     }
                     break 'b2;
                 }
-                _4 = f524_needs_drop();
+                _4 = f527_needs_drop();
                 if _4 {
                 } else {
                     break 'b1;
                 }
             }
             _7 = _1;
-            _8 = f525_clear(_7);
+            _8 = f528_clear(_7);
             _1.wrapping_add(rt::pick(24, 40)).cast::<usize>().write(0usize);
             break 'b0;
         }
     }
     _9 = _0;
-    _13 = f526_drop(_9);
+    _13 = f529_drop(_9);
     return ();
 }
 
 /// `std::collections::btree_map::impl-BTreeMap-K-V::range<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>, impl core::ops::impl-Drop-for-T<generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>>>`
 #[inline]
-pub unsafe fn f487_range(mut _0: *mut u8, mut _1: T172_generated_5515cc7a453fbe40) -> T136_Range {
+pub unsafe fn f490_range(mut _0: *mut u8, mut _1: T172_generated_5515cc7a453fbe40) -> T136_Range {
     let mut _2: *mut u8;
     let mut _3: T136_Range;
     let mut _4: *mut u8;
@@ -24698,9 +24795,9 @@ pub unsafe fn f487_range(mut _0: *mut u8, mut _1: T172_generated_5515cc7a453fbe4
         _2.cast::<T172_generated_5515cc7a453fbe40>().write(_1);
         _4 = _0;
         _5 = _2;
-        _3 = f527_range(_4, _5);
+        _3 = f530_range(_4, _5);
         _6 = _2;
-        _10 = f528_drop(_6);
+        _10 = f531_drop(_6);
         return _3;
     }
     rt::unreachable()
@@ -24708,7 +24805,7 @@ pub unsafe fn f487_range(mut _0: *mut u8, mut _1: T172_generated_5515cc7a453fbe4
 
 /// `std::collections::btree_map::impl-BTreeMap-K-V::range<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>, impl core::ops::range::RangeTo::impl-Drop<u64, impl core::ops::impl-Drop-for-T<u64>>>`
 #[inline]
-pub unsafe fn f488_range(mut _0: *mut u8, mut _1: T173_RangeTo) -> T136_Range {
+pub unsafe fn f491_range(mut _0: *mut u8, mut _1: T173_RangeTo) -> T136_Range {
     let mut _2: *mut u8;
     let mut _3: T136_Range;
     let mut _4: *mut u8;
@@ -24721,9 +24818,9 @@ pub unsafe fn f488_range(mut _0: *mut u8, mut _1: T173_RangeTo) -> T136_Range {
         _2.cast::<T173_RangeTo>().write(_1);
         _4 = _0;
         _5 = _2;
-        _3 = f529_range(_4, _5);
+        _3 = f532_range(_4, _5);
         _6 = _2;
-        _10 = f530_drop(_6);
+        _10 = f533_drop(_6);
         return _3;
     }
     rt::unreachable()
@@ -24731,7 +24828,7 @@ pub unsafe fn f488_range(mut _0: *mut u8, mut _1: T173_RangeTo) -> T136_Range {
 
 /// `std::collections::btree_map::runs::impl-Run-a-K-V::next<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f489_next(mut _0: *mut u8) -> T156_Option {
+pub unsafe fn f492_next(mut _0: *mut u8) -> T156_Option {
     let mut _1: T156_Option;
     let mut _2: usize;
     let mut _3: bool;
@@ -24749,7 +24846,7 @@ pub unsafe fn f489_next(mut _0: *mut u8) -> T156_Option {
     let mut _19: *mut u8;
     _2 = _0.wrapping_add(rt::pick(16, 32)).cast::<usize>().read();
     _5 = _0.cast::<T139_RefSlice>().read();
-    _4 = f531_len(_5);
+    _4 = f534_len(_5);
     _3 = _2 >= _4;
     if _3 {
         _6 = T156_Option::v0();
@@ -24778,7 +24875,7 @@ pub unsafe fn f489_next(mut _0: *mut u8) -> T156_Option {
 
 /// `std::collections::btree_map::ranges::impl-RawMap-K-V::first_run<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f490_first_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T141_Position) -> T175_generated_5515cc7a453fbe40 {
+pub unsafe fn f493_first_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T141_Position) -> T175_generated_5515cc7a453fbe40 {
     let mut _4: *mut u8;
     let mut _5: T187_Path;
     let mut _6: T141_Position;
@@ -24815,7 +24912,7 @@ pub unsafe fn f490_first_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T14
     let mut _37: *mut u8;
     let mut _38: *mut u8;
     _8 = _0;
-    _9 = f532_root();
+    _9 = f535_root();
     _7 = T186_generated_2ddfb47c19085556 { f0: _8, f1: _9, f2: _2 };
     _4 = _7.f0;
     _5 = _7.f1;
@@ -24823,28 +24920,28 @@ pub unsafe fn f490_first_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T14
     'b0: {
         'l1: loop {
             _13 = _4;
-            _10 = f518_len(_13);
-            _11 = f533_digit_of(_5, _1);
+            _10 = f521_len(_13);
+            _11 = f536_digit_of(_5, _1);
             _17 = _4.wrapping_add(rt::pick(12, 16));
-            _16 = f534_len(_17);
+            _16 = f537_len(_17);
             _15 = _16 as u64;
             _14 = _15 <= _11;
             if _14 {
                 _21 = _10 as u64;
-                _20 = f535_min(_11, _21);
+                _20 = f538_min(_11, _21);
                 _18 = rt::exact!(_20, u64, usize);
-                _19 = f536_index_of(_5, _2, _10);
+                _19 = f539_index_of(_5, _2, _10);
                 _24 = _4;
-                _23 = f537_new(_24, _18, _19);
+                _23 = f540_new(_24, _18, _19);
                 _22 = T175_generated_5515cc7a453fbe40 { f0: _23, f1: _6 };
                 return _22;
             }
             _12 = rt::exact!(_11, u64, usize);
-            _25 = f538_to_child(_5, _12);
+            _25 = f541_to_child(_5, _12);
             _5 = _25;
             _27 = _12 < _10;
-            _28 = f539_last(_5);
-            _26 = f540_select_unpredictable(_27, _28, _6);
+            _28 = f542_last(_5);
+            _26 = f543_select_unpredictable(_27, _28, _6);
             _6 = _26;
             _30 = _6.f0;
             _31 = _1.f0;
@@ -24852,13 +24949,13 @@ pub unsafe fn f490_first_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T14
             if _29 {
                 _34 = _4;
                 _35 = rt::Int::add(_12, 1usize);
-                _33 = f537_new(_34, _12, _35);
-                _36 = f541_after(_1);
+                _33 = f540_new(_34, _12, _35);
+                _36 = f544_after(_1);
                 _32 = T175_generated_5515cc7a453fbe40 { f0: _33, f1: _36 };
                 return _32;
             }
             _38 = _4.wrapping_add(rt::pick(12, 16));
-            _37 = f542_at(_38, _12);
+            _37 = f545_at(_38, _12);
             _4 = _37;
         }
     }
@@ -24867,21 +24964,21 @@ pub unsafe fn f490_first_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T14
 
 /// `std::collections::btree_map::runs::impl-Run-a-K-V::is_empty<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f491_is_empty(mut _0: T138_Run) -> bool {
+pub unsafe fn f494_is_empty(mut _0: T138_Run) -> bool {
     let mut _1: bool;
     let mut _2: usize;
     let mut _3: usize;
     let mut _4: T139_RefSlice;
     _2 = _0.f2;
     _4 = _0.f0;
-    _3 = f531_len(_4);
+    _3 = f534_len(_4);
     _1 = _2 >= _3;
     return _1;
 }
 
 /// `std::collections::btree_map::runs::impl-Run-a-K-V::empty<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f492_empty() -> T138_Run {
+pub unsafe fn f495_empty() -> T138_Run {
     let mut _0: T138_Run;
     let mut _1: T139_RefSlice;
     let mut _2: T139_RefSlice;
@@ -24889,11 +24986,11 @@ pub unsafe fn f492_empty() -> T138_Run {
     let mut _4: T140_RefSlice;
     let mut _5: *mut u8;
     let mut _7: usize;
-    _2 = f543_empty();
+    _2 = f546_empty();
     _7 = _2.f1;
     _5 = _2.f0;
     _1 = T139_RefSlice { f0: _5, f1: _7 };
-    _4 = f544_empty();
+    _4 = f547_empty();
     _7 = _4.f1;
     _5 = _4.f0;
     _3 = T140_RefSlice { f0: _5, f1: _7 };
@@ -24903,7 +25000,7 @@ pub unsafe fn f492_empty() -> T138_Run {
 
 /// `core::slice::index::impl-SliceIndex-a-T-for-Range-usize::index<u8>`
 #[inline]
-pub unsafe fn f493_index(mut _0: T176_Range, mut _1: T0_RefSlice) -> T0_RefSlice {
+pub unsafe fn f496_index(mut _0: T176_Range, mut _1: T0_RefSlice) -> T0_RefSlice {
     let mut _2: T0_RefSlice;
     let mut _3: T0_RefSlice;
     let mut _4: T0_RefSlice;
@@ -24917,7 +25014,7 @@ pub unsafe fn f493_index(mut _0: T176_Range, mut _1: T0_RefSlice) -> T0_RefSlice
     _5 = T0_RefSlice { f0: _8, f1: _10 };
     _6 = _0.f0;
     _7 = _0.f1;
-    _4 = f545_between(_5, _6, _7);
+    _4 = f548_between(_5, _6, _7);
     _10 = _4.f1;
     _8 = _4.f0;
     _3 = T0_RefSlice { f0: _8, f1: _10 };
@@ -24929,7 +25026,7 @@ pub unsafe fn f493_index(mut _0: T176_Range, mut _1: T0_RefSlice) -> T0_RefSlice
 
 /// `core::slice::copying::read_array<u8, 32>`
 #[inline]
-pub unsafe fn f494_read_array(mut _0: T0_RefSlice) -> [u8; 32] {
+pub unsafe fn f497_read_array(mut _0: T0_RefSlice) -> [u8; 32] {
     let mut _1: [u8; 32];
     let mut _2: bool;
     let mut _3: usize;
@@ -24943,17 +25040,17 @@ pub unsafe fn f494_read_array(mut _0: T0_RefSlice) -> [u8; 32] {
     _3 = 32usize;
     _2 = _3 == 0usize;
     if _2 {
-        _5 = f442_empty_mut();
+        _5 = f445_empty_mut();
         _11 = _5.f1;
         _9 = _5.f0;
         _6 = T153_MutSlice { f0: _9, f1: _11 };
-        _4 = f546_to_mut_array(_6);
+        _4 = f549_to_mut_array(_6);
         _1 = _4.cast::<[u8; 32]>().read();
     } else {
         _11 = _0.f1;
         _9 = _0.f0;
         _8 = T0_RefSlice { f0: _9, f1: _11 };
-        _7 = f547_to_array(_8);
+        _7 = f550_to_array(_8);
         _1 = _7.cast::<[u8; 32]>().read();
     }
     return _1;
@@ -24961,21 +25058,21 @@ pub unsafe fn f494_read_array(mut _0: T0_RefSlice) -> [u8; 32] {
 
 /// `global::extern-allocate`
 #[inline(always)]
-pub unsafe fn f495_extern_allocate(a: usize, b: usize, ) -> T148_Result {
+pub unsafe fn f498_extern_allocate(a: usize, b: usize, ) -> T148_Result {
     let block = rt::allocate(a, b, false);
     if block.is_null() { T148_Result::v1(rt::zeroed()) } else { T148_Result::v0(block) }
 }
 
 /// `global::extern-reallocate`
 #[inline(always)]
-pub unsafe fn f496_extern_reallocate(a: *mut u8, b: usize, c: usize, d: usize, ) -> T148_Result {
+pub unsafe fn f499_extern_reallocate(a: *mut u8, b: usize, c: usize, d: usize, ) -> T148_Result {
     let block = rt::reallocate(a, b, c, d);
     if block.is_null() { T148_Result::v1(rt::zeroed()) } else { T148_Result::v0(block) }
 }
 
 /// `core::cmp::blocks::start_alike<u8, impl core::cmp::scalars::impl-Scalar-for-u8>`
 #[inline]
-pub unsafe fn f497_start_alike(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
+pub unsafe fn f500_start_alike(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool {
     let mut _2: bool;
     let mut _3: bool;
     let mut _4: bool;
@@ -25016,7 +25113,7 @@ pub unsafe fn f497_start_alike(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool
             _25 = rt::Int::sub(_25, 1usize);
             _29 = _23.wrapping_add(_10);
             _9 = _29;
-            _3 = f499_same(_7, _9);
+            _3 = f502_same(_7, _9);
             if _3 {
             } else {
                 break 'b1;
@@ -25035,7 +25132,7 @@ pub unsafe fn f497_start_alike(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool
             _25 = rt::Int::sub(_25, 1usize);
             _29 = _23.wrapping_add(_14);
             _13 = _29;
-            _4 = f499_same(_11, _13);
+            _4 = f502_same(_11, _13);
             if _4 {
             } else {
                 break 'b1;
@@ -25054,7 +25151,7 @@ pub unsafe fn f497_start_alike(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool
             _25 = rt::Int::sub(_25, 1usize);
             _29 = _23.wrapping_add(_18);
             _17 = _29;
-            _5 = f499_same(_15, _17);
+            _5 = f502_same(_15, _17);
             if _5 {
             } else {
                 break 'b1;
@@ -25073,7 +25170,7 @@ pub unsafe fn f497_start_alike(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool
             _25 = rt::Int::sub(_25, 1usize);
             _29 = _23.wrapping_add(_22);
             _21 = _29;
-            _6 = f499_same(_19, _21);
+            _6 = f502_same(_19, _21);
             if _6 {
             } else {
                 break 'b1;
@@ -25088,7 +25185,7 @@ pub unsafe fn f497_start_alike(mut _0: T0_RefSlice, mut _1: T0_RefSlice) -> bool
 
 /// `core::cmp::blocks::pass_equal<u8, impl core::cmp::scalars::impl-Scalar-for-u8>`
 #[inline]
-pub unsafe fn f498_pass_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: bool) -> T177_generated_5515cc7a453fbe40 {
+pub unsafe fn f501_pass_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: bool) -> T177_generated_5515cc7a453fbe40 {
     let mut _3: T177_generated_5515cc7a453fbe40;
     let mut _4: usize;
     let mut _5: usize;
@@ -25128,12 +25225,12 @@ pub unsafe fn f498_pass_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: 
     let mut _40: usize;
     _10 = f131_len(_0);
     _11 = f131_len(_1);
-    _9 = f548_min(_10, _11);
-    _12 = f549_block_len();
+    _9 = f551_min(_10, _11);
+    _12 = f552_block_len();
     _8 = T146_generated_5515cc7a453fbe40 { f0: _9, f1: _12 };
     _4 = _8.f0;
     _5 = _8.f1;
-    _15 = f550_is_word();
+    _15 = f553_is_word();
     _14 = !_15;
     _13 = T177_generated_5515cc7a453fbe40 { f0: 0usize, f1: _14 };
     _6 = _13.f0;
@@ -25169,7 +25266,7 @@ pub unsafe fn f498_pass_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: 
                         _26 = T0_RefSlice { f0: _38, f1: _40 };
                         _27 = _6;
                         _28 = rt::Int::add(_6, _5);
-                        _24 = f551_any_differs(_25, _26, _27, _28);
+                        _24 = f554_any_differs(_25, _26, _27, _28);
                         _23 = !_24;
                         if _23 {
                             _6 = rt::Int::add(_6, _5);
@@ -25186,7 +25283,7 @@ pub unsafe fn f498_pass_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: 
                 }
                 _31 = _6;
                 _32 = rt::Int::sub(_4, 16usize);
-                _19 = f548_min(_31, _32);
+                _19 = f551_min(_31, _32);
                 _40 = _0.f1;
                 _38 = _0.f0;
                 _34 = T0_RefSlice { f0: _38, f1: _40 };
@@ -25194,7 +25291,7 @@ pub unsafe fn f498_pass_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: 
                 _38 = _1.f0;
                 _35 = T0_RefSlice { f0: _38, f1: _40 };
                 _36 = rt::Int::add(_19, 16usize);
-                _33 = f551_any_differs(_34, _35, _19, _36);
+                _33 = f554_any_differs(_34, _35, _19, _36);
                 if _33 {
                     _37 = T177_generated_5515cc7a453fbe40 { f0: _6, f1: true };
                     return _37;
@@ -25211,7 +25308,7 @@ pub unsafe fn f498_pass_equal(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: 
 
 /// `core::cmp::scalars::impl-Scalar-for-u8::same`
 #[inline]
-pub unsafe fn f499_same(mut _0: *mut u8, mut _1: *mut u8) -> bool {
+pub unsafe fn f502_same(mut _0: *mut u8, mut _1: *mut u8) -> bool {
     let mut _2: bool;
     let mut _3: u8;
     let mut _4: u8;
@@ -25223,7 +25320,7 @@ pub unsafe fn f499_same(mut _0: *mut u8, mut _1: *mut u8) -> bool {
 
 /// `alloc::vec::impl-Vec-T-A-2::len<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f500_len(mut _0: *mut u8) -> usize {
+pub unsafe fn f503_len(mut _0: *mut u8) -> usize {
     let mut _1: usize;
     let mut _2: *mut u8;
     let mut _3: *mut u8;
@@ -25235,7 +25332,7 @@ pub unsafe fn f500_len(mut _0: *mut u8) -> usize {
 
 /// `alloc::vec::slots::impl-Vec-T-A::into_slots<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f501_into_slots(mut _0: T1_Vec) -> T178_Vec {
+pub unsafe fn f504_into_slots(mut _0: T1_Vec) -> T178_Vec {
     let mut _1: *mut u8;
     let mut _2: T178_Vec;
     let mut _3: *mut u8;
@@ -25274,7 +25371,7 @@ pub unsafe fn f501_into_slots(mut _0: T1_Vec) -> T178_Vec {
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A::add_slots<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f502_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f505_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -25284,7 +25381,7 @@ pub unsafe fn f502_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
     _3 = _0;
     _2 = _3;
     _4 = _0.wrapping_add(rt::pick(12, 24));
-    _5 = f552_make_room(_2, _4, _1);
+    _5 = f555_make_room(_2, _4, _1);
     _6 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _7 = rt::Int::add(_6, _1);
     _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_7);
@@ -25293,7 +25390,7 @@ pub unsafe fn f502_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
 
 /// `alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut<core::slot::Slot<u8>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f503_deref_mut(mut _0: *mut u8) -> T150_MutSlice {
+pub unsafe fn f506_deref_mut(mut _0: *mut u8) -> T150_MutSlice {
     let mut _1: T150_MutSlice;
     let mut _2: T150_MutSlice;
     let mut _3: *mut u8;
@@ -25310,7 +25407,7 @@ pub unsafe fn f503_deref_mut(mut _0: *mut u8) -> T150_MutSlice {
     _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = f553_from_raw_parts_mut(_7, _9);
+    _6 = f556_from_raw_parts_mut(_7, _9);
     _12 = _6.f1;
     _10 = _6.f0;
     _5 = T150_MutSlice { f0: _10, f1: _12 };
@@ -25325,7 +25422,7 @@ pub unsafe fn f503_deref_mut(mut _0: *mut u8) -> T150_MutSlice {
 
 /// `core::slice::impl-MutSlice-a-T::split_at_mut<core::slot::Slot<u8>>`
 #[inline]
-pub unsafe fn f504_split_at_mut(mut _0: T150_MutSlice, mut _1: usize) -> T180_generated_5515cc7a453fbe40 {
+pub unsafe fn f507_split_at_mut(mut _0: T150_MutSlice, mut _1: usize) -> T180_generated_5515cc7a453fbe40 {
     let mut _2: T180_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -25340,7 +25437,7 @@ pub unsafe fn f504_split_at_mut(mut _0: T150_MutSlice, mut _1: usize) -> T180_ge
     let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
-    _5 = f554_element(_3, _1);
+    _5 = f557_element(_3, _1);
     _7 = T150_MutSlice { f0: _3, f1: _1 };
     _14 = _7.f1;
     _12 = _7.f0;
@@ -25357,7 +25454,7 @@ pub unsafe fn f504_split_at_mut(mut _0: T150_MutSlice, mut _1: usize) -> T180_ge
 
 /// `core::slice::slots::clone_in_bulk<u8, impl core::clone::impl-Clone-for-T<u8>>`
 #[inline]
-pub unsafe fn f505_clone_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> bool {
+pub unsafe fn f508_clone_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> bool {
     let mut _2: bool;
     let mut _4: T150_MutSlice;
     let mut _5: T0_RefSlice;
@@ -25369,13 +25466,13 @@ pub unsafe fn f505_clone_in_bulk(mut _0: T150_MutSlice, mut _1: T0_RefSlice) -> 
     _8 = _0.f1;
     _6 = _0.f0;
     _4 = T150_MutSlice { f0: _6, f1: _8 };
-    _2 = f403_clone_in_bulk(_4, _5);
+    _2 = f406_clone_in_bulk(_4, _5);
     return _2;
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A::into_values<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f506_into_values(mut _0: T178_Vec) -> T1_Vec {
+pub unsafe fn f509_into_values(mut _0: T178_Vec) -> T1_Vec {
     let mut _1: *mut u8;
     let mut _2: T1_Vec;
     let mut _3: *mut u8;
@@ -25414,7 +25511,7 @@ pub unsafe fn f506_into_values(mut _0: T178_Vec) -> T1_Vec {
 
 /// `alloc::vec::gap::first_values<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f507_first_values(mut _0: T178_Vec, mut _1: usize) -> T1_Vec {
+pub unsafe fn f510_first_values(mut _0: T178_Vec, mut _1: usize) -> T1_Vec {
     let mut _2: *mut u8;
     let mut _3: T1_Vec;
     let mut _4: *mut u8;
@@ -25425,9 +25522,9 @@ pub unsafe fn f507_first_values(mut _0: T178_Vec, mut _1: usize) -> T1_Vec {
         _2 = (&raw mut storage).cast::<u8>();
         _2.cast::<T178_Vec>().write(_0);
         _4 = _2;
-        _5 = f555_set_slot_count(_4, _1);
+        _5 = f558_set_slot_count(_4, _1);
         _6 = _2.cast::<T178_Vec>().read();
-        _3 = f506_into_values(_6);
+        _3 = f509_into_values(_6);
         return _3;
     }
     rt::unreachable()
@@ -25435,17 +25532,17 @@ pub unsafe fn f507_first_values(mut _0: T178_Vec, mut _1: usize) -> T1_Vec {
 
 /// `std::collections::btree_map::row::impl-Row-K-V::new<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f508_new() -> T64_Row {
+pub unsafe fn f511_new() -> T64_Row {
     let mut _0: T64_Row;
     let mut _1: T65_Block;
-    _1 = f556_empty();
+    _1 = f559_empty();
     _0 = T64_Row { f0: _1, f1: 0u16, f2: 0u16, f3: 0u16, f4: 0u16 };
     return _0;
 }
 
 /// `alloc::vec::impl-Vec-T::new<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f509_new() -> T66_Vec {
+pub unsafe fn f512_new() -> T66_Vec {
     let mut _0: T66_Vec;
     let mut _1: usize;
     let mut _2: *mut u8;
@@ -25453,7 +25550,7 @@ pub unsafe fn f509_new() -> T66_Vec {
     let mut _4: *mut u8;
     let mut _5: T67_Header;
     let mut _6: T3_Global;
-    _1 = f557_dangling_address();
+    _1 = f560_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
     _2 = _3;
@@ -25465,7 +25562,7 @@ pub unsafe fn f509_new() -> T66_Vec {
 
 /// `std::collections::btree_map::key_range::impl-RawMap-K-V::range<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>`
 #[inline(always)]
-pub unsafe fn f510_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
+pub unsafe fn f513_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
     let mut _2: T136_Range;
     let mut _3: T188_Ends;
     let mut _4: bool;
@@ -25477,14 +25574,14 @@ pub unsafe fn f510_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
     let mut _10: *mut u8;
     let mut _11: *mut u8;
     let mut _12: T189_closure_1;
-    _5 = f451_len(_0);
+    _5 = f454_len(_0);
     _4 = _5 == 0usize;
     if _4 {
         _6 = T168_Bound::v2();
         _7 = T168_Bound::v2();
         _3 = T188_Ends { f0: _6, f1: _7 };
     } else {
-        _3 = f558_checked_ends(_1);
+        _3 = f561_checked_ends(_1);
     }
     {
         let mut storage = core::mem::MaybeUninit::<T189_closure_1>::uninit();
@@ -25494,20 +25591,20 @@ pub unsafe fn f510_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
         _12 = T189_closure_1 {  };
         _11.cast::<T189_closure_1>().write(_12);
         _10 = _11;
-        _2 = f559_range_by(_0, _8, _9, _10);
+        _2 = f562_range_by(_0, _8, _9, _10);
     }
     return _2;
 }
 
 /// `core::ops::impl-Drop-for-T::drop<generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>>`
 #[inline]
-pub unsafe fn f511_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f514_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `std::collections::btree_map::ranges::impl-Entries-a-K-V::next_back<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f512_next_back(mut _0: *mut u8) -> T156_Option {
+pub unsafe fn f515_next_back(mut _0: *mut u8) -> T156_Option {
     let mut _2: T156_Option;
     let mut _3: *mut u8;
     let mut _4: T157_generated_5515cc7a453fbe40;
@@ -25545,7 +25642,7 @@ pub unsafe fn f512_next_back(mut _0: *mut u8) -> T156_Option {
             'b2: {
                 'b3: {
                     _3 = _0.wrapping_add(rt::pick(40, 64));
-                    _2 = f560_next_back(_3);
+                    _2 = f563_next_back(_3);
                     _36 = rt::Enum::variant_of(&_2);
                     match _36 as u32 {
                         1 => {
@@ -25566,7 +25663,7 @@ pub unsafe fn f512_next_back(mut _0: *mut u8) -> T156_Option {
                 _12 = rt::non_null(_0.wrapping_add(rt::pick(20, 40)).cast::<*mut u8>().read());
                 _13 = _0.wrapping_add(rt::pick(24, 48)).cast::<T141_Position>().read();
                 _14 = _0.wrapping_add(rt::pick(32, 56)).cast::<T141_Position>().read();
-                _11 = f561_last_run(_12, _13, _14);
+                _11 = f564_last_run(_12, _13, _14);
                 _9 = _11.f0;
                 _10 = _11.f1;
                 _15 = _9;
@@ -25579,7 +25676,7 @@ pub unsafe fn f512_next_back(mut _0: *mut u8) -> T156_Option {
                 if _17 {
                     _0.wrapping_add(rt::pick(60, 104)).cast::<bool>().write(true);
                     _22 = _0.cast::<T138_Run>().read();
-                    _23 = f492_empty();
+                    _23 = f495_empty();
                     _21 = T174_generated_5515cc7a453fbe40 { f0: _22, f1: _23 };
                     _19 = _21.f0;
                     _20 = _21.f1;
@@ -25588,17 +25685,17 @@ pub unsafe fn f512_next_back(mut _0: *mut u8) -> T156_Option {
                     _25 = _20;
                     _0.cast::<T138_Run>().write(_25);
                     _27 = _0.wrapping_add(rt::pick(40, 64));
-                    _26 = f560_next_back(_27);
+                    _26 = f563_next_back(_27);
                     return _26;
                 } else {
                     _29 = _0.cast::<T138_Run>().read();
-                    _28 = f491_is_empty(_29);
+                    _28 = f494_is_empty(_29);
                     if _28 {
                         _30 = T156_Option::v0();
                         return _30;
                     } else {
                         _32 = _0;
-                        _31 = f562_give_half(_32);
+                        _31 = f565_give_half(_32);
                         _0.wrapping_add(rt::pick(40, 64)).cast::<T138_Run>().write(_31);
                     }
                 }
@@ -25609,29 +25706,29 @@ pub unsafe fn f512_next_back(mut _0: *mut u8) -> T156_Option {
 }
 
 /// `std::collections::btree_map::methods::impl-RawMap-K-V-3::remove_entry<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
-pub unsafe fn f513_remove_entry(mut _0: *mut u8, mut _1: *mut u8) -> T182_Option {
+pub unsafe fn f516_remove_entry(mut _0: *mut u8, mut _1: *mut u8) -> T182_Option {
     let mut _2: T182_Option;
     let mut _4: *mut u8;
     let mut _5: T190_Query;
     _5 = T190_Query { f0: _1 };
     _4 = _0;
-    _2 = f563_remove_by(_4, _5);
+    _2 = f566_remove_by(_4, _5);
     return _2;
 }
 
 /// `std::collections::btree_map::methods::impl-RawMap-K-V-2::get_key_value<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
 #[inline]
-pub unsafe fn f514_get_key_value(mut _0: *mut u8, mut _1: *mut u8) -> T156_Option {
+pub unsafe fn f517_get_key_value(mut _0: *mut u8, mut _1: *mut u8) -> T156_Option {
     let mut _2: T156_Option;
     let mut _3: T190_Query;
     _3 = T190_Query { f0: _1 };
-    _2 = f564_get_by(_0, _3);
+    _2 = f567_get_by(_0, _3);
     return _2;
 }
 
 /// `std::collections::btree_map::by_key::find_mut<u64, generated_5515cc7a453fbe40<u64, ()>, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f515_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, mut _3: T183_Key) -> T185_generated_6fd323230fcf4bdc {
+pub unsafe fn f518_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, mut _3: T183_Key) -> T185_generated_6fd323230fcf4bdc {
     let mut _5: *mut u8;
     let mut _6: T187_Path;
     let mut _7: bool;
@@ -25657,14 +25754,14 @@ pub unsafe fn f515_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, m
     let mut _27: T187_Path;
     let mut _31: u32;
     _5 = _0;
-    _6 = f532_root();
+    _6 = f535_root();
     'b0: {
         'l1: loop {
             _10 = _5.wrapping_add(rt::pick(12, 16));
-            _9 = f534_len(_10);
+            _9 = f537_len(_10);
             _7 = _9 == 0usize;
             _12 = _5;
-            _11 = f565_search_along(_12, _1, _2, _3);
+            _11 = f568_search_along(_12, _1, _2, _3);
             _31 = rt::Enum::variant_of(&_11);
             match _31 as u32 {
                 0 => {
@@ -25673,7 +25770,7 @@ pub unsafe fn f515_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, m
                     _16 = T184_Result::v0(_13);
                     _18 = _6;
                     _19 = rt::Int::add(_13, 1usize);
-                    _17 = f566_after(_18, _19);
+                    _17 = f569_after(_18, _19);
                     _14 = T185_generated_6fd323230fcf4bdc { f0: _15, f1: _16, f2: _17, f3: _7 };
                     return _14;
                 }
@@ -25688,14 +25785,14 @@ pub unsafe fn f515_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, m
             if _7 {
                 _22 = _5;
                 _23 = T184_Result::v1(_8);
-                _24 = f566_after(_6, _8);
+                _24 = f569_after(_6, _8);
                 _21 = T185_generated_6fd323230fcf4bdc { f0: _22, f1: _23, f2: _24, f3: true };
                 return _21;
             }
             _26 = _5.wrapping_add(rt::pick(12, 16));
-            _25 = f567_at_mut(_26, _8);
+            _25 = f570_at_mut(_26, _8);
             _5 = _25;
-            _27 = f538_to_child(_6, _8);
+            _27 = f541_to_child(_6, _8);
             _6 = _27;
         }
     }
@@ -25704,7 +25801,7 @@ pub unsafe fn f515_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, m
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::at_mut<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f516_at_mut(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515cc7a453fbe40 {
+pub unsafe fn f519_at_mut(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515cc7a453fbe40 {
     let mut _2: T157_generated_5515cc7a453fbe40;
     let mut _3: T194_MutSlice;
     let mut _4: T195_MutSlice;
@@ -25733,7 +25830,7 @@ pub unsafe fn f516_at_mut(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515
     _14 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _11 = _14 as usize;
     _8 = _0;
-    _6 = f568_slots_mut_by(_8, _9, _10, _11);
+    _6 = f571_slots_mut_by(_8, _9, _10, _11);
     _3 = _6.f0;
     _4 = _6.f1;
     _23 = _3.f1;
@@ -25746,7 +25843,7 @@ pub unsafe fn f516_at_mut(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515
     _23 = rt::Int::sub(_23, 1usize);
     _27 = _21.cast::<T192_Slot>().wrapping_add(_17).cast::<u8>();
     _16 = _27;
-    _15 = f569_get(_16);
+    _15 = f572_get(_16);
     _19 = _1;
     _23 = _4.f1;
     _21 = _4.f0;
@@ -25754,14 +25851,14 @@ pub unsafe fn f516_at_mut(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515
     _23 = rt::Int::sub(_23, 1usize);
     _27 = _21.cast::<T193_Slot>().wrapping_add(_19).cast::<u8>();
     _20 = _27;
-    _18 = f570_get_mut(_20);
+    _18 = f573_get_mut(_20);
     _2 = T157_generated_5515cc7a453fbe40 { f0: _15, f1: _18 };
     return _2;
 }
 
 /// `core::mem::replace<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f517_replace(mut _0: *mut u8, mut _1: T155_generated_5515cc7a453fbe40) -> T155_generated_5515cc7a453fbe40 {
+pub unsafe fn f520_replace(mut _0: *mut u8, mut _1: T155_generated_5515cc7a453fbe40) -> T155_generated_5515cc7a453fbe40 {
     let mut _2: T155_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: T155_generated_5515cc7a453fbe40;
@@ -25778,7 +25875,7 @@ pub unsafe fn f517_replace(mut _0: *mut u8, mut _1: T155_generated_5515cc7a453fb
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::len<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f518_len(mut _0: *mut u8) -> usize {
+pub unsafe fn f521_len(mut _0: *mut u8) -> usize {
     let mut _1: usize;
     let mut _2: u16;
     _2 = _0.wrapping_add(rt::pick(4, 8)).cast::<u16>().read();
@@ -25788,7 +25885,7 @@ pub unsafe fn f518_len(mut _0: *mut u8) -> usize {
 
 /// `std::collections::btree_map::search::impl-Trend::after`
 #[inline(always)]
-pub unsafe fn f519_after(mut _0: T68_Trend, mut _1: usize, mut _2: usize) -> T68_Trend {
+pub unsafe fn f522_after(mut _0: T68_Trend, mut _1: usize, mut _2: usize) -> T68_Trend {
     let mut _3: T68_Trend;
     let mut _4: u16;
     let mut _5: u16;
@@ -25814,7 +25911,7 @@ pub unsafe fn f519_after(mut _0: T68_Trend, mut _1: usize, mut _2: usize) -> T68
 
 /// `std::collections::btree_map::by_position::impl-RawMap-K-V::insert_at<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f520_insert_at(mut _0: *mut u8, mut _1: T141_Position, mut _2: T181_generated_5515cc7a453fbe40) -> T141_Position {
+pub unsafe fn f523_insert_at(mut _0: *mut u8, mut _1: T141_Position, mut _2: T181_generated_5515cc7a453fbe40) -> T141_Position {
     let mut _3: T141_Position;
     let mut _4: T141_Position;
     let mut _5: usize;
@@ -25828,27 +25925,27 @@ pub unsafe fn f520_insert_at(mut _0: *mut u8, mut _1: T141_Position, mut _2: T18
     let mut _13: *mut u8;
     let mut _14: ();
     _7 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-    _6 = f522_one_more(_7);
+    _6 = f525_one_more(_7);
     _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().write(_6);
     _8 = _0;
-    _4 = f571_insert_at(_8, _1, _2);
+    _4 = f574_insert_at(_8, _1, _2);
     _11 = _0;
-    _10 = f572_is_too_full(_11);
+    _10 = f575_is_too_full(_11);
     _9 = !_10;
     if _9 {
         _12 = _4;
         return _12;
     }
-    _5 = f573_cut_for(_4);
+    _5 = f576_cut_for(_4);
     _13 = _0;
-    _14 = f574_grow(_13, _5);
-    _3 = f575_after_split(0usize, _5, _4);
+    _14 = f577_grow(_13, _5);
+    _3 = f578_after_split(0usize, _5, _4);
     return _3;
 }
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::insert<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f521_insert(mut _0: *mut u8, mut _1: usize, mut _2: u64, mut _3: T155_generated_5515cc7a453fbe40) -> () {
+pub unsafe fn f524_insert(mut _0: *mut u8, mut _1: usize, mut _2: u64, mut _3: T155_generated_5515cc7a453fbe40) -> () {
     let mut _4: usize;
     let mut _5: T194_MutSlice;
     let mut _6: T195_MutSlice;
@@ -25885,10 +25982,10 @@ pub unsafe fn f521_insert(mut _0: *mut u8, mut _1: usize, mut _2: u64, mut _3: T
     _11 = _0.wrapping_add(rt::pick(6, 10));
     _12 = _0.wrapping_add(rt::pick(8, 12));
     _13 = _0.wrapping_add(rt::pick(10, 14));
-    _9 = f576_try_open(_10, _11, _12, _13, _4, _1);
+    _9 = f579_try_open(_10, _11, _12, _13, _4, _1);
     _8 = !_9;
     if _8 {
-        _14 = f396_out_of_memory();
+        _14 = f399_out_of_memory();
         rt::unreachable();
     }
     _21 = _0.wrapping_add(rt::pick(6, 10)).cast::<u16>().read();
@@ -25898,7 +25995,7 @@ pub unsafe fn f521_insert(mut _0: *mut u8, mut _1: usize, mut _2: u64, mut _3: T
     _23 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _20 = _23 as usize;
     _17 = _0;
-    _15 = f568_slots_mut_by(_17, _18, _19, _20);
+    _15 = f571_slots_mut_by(_17, _18, _19, _20);
     _5 = _15.f0;
     _6 = _15.f1;
     _24 = _0.wrapping_add(rt::pick(4, 8)).cast::<u16>().read();
@@ -25911,7 +26008,7 @@ pub unsafe fn f521_insert(mut _0: *mut u8, mut _1: usize, mut _2: u64, mut _3: T
     _34 = rt::Int::sub(_34, 1usize);
     _38 = _32.cast::<T192_Slot>().wrapping_add(_26).cast::<u8>();
     _27 = _38;
-    _28 = f577_put(_27, _2);
+    _28 = f580_put(_27, _2);
     _29 = _1;
     _34 = _6.f1;
     _32 = _6.f0;
@@ -25919,13 +26016,13 @@ pub unsafe fn f521_insert(mut _0: *mut u8, mut _1: usize, mut _2: u64, mut _3: T
     _34 = rt::Int::sub(_34, 1usize);
     _38 = _32.cast::<T193_Slot>().wrapping_add(_29).cast::<u8>();
     _30 = _38;
-    _31 = f578_put(_30, _3);
+    _31 = f581_put(_30, _3);
     return ();
 }
 
 /// `std::collections::btree_map::raw::one_more`
 #[inline]
-pub unsafe fn f522_one_more(mut _0: usize) -> usize {
+pub unsafe fn f525_one_more(mut _0: usize) -> usize {
     let mut _1: usize;
     let mut _2: bool;
     let mut _3: usize;
@@ -25933,7 +26030,7 @@ pub unsafe fn f522_one_more(mut _0: usize) -> usize {
     _3 = !0usize;
     _2 = _0 == _3;
     if _2 {
-        _4 = f396_out_of_memory();
+        _4 = f399_out_of_memory();
         rt::unreachable();
     }
     _1 = rt::Int::add(_0, 1usize);
@@ -25942,26 +26039,26 @@ pub unsafe fn f522_one_more(mut _0: usize) -> usize {
 
 /// `core::mem::needs_drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
 #[inline]
-pub unsafe fn f523_needs_drop() -> bool {
+pub unsafe fn f526_needs_drop() -> bool {
     let mut _0: bool;
     let mut _1: bool;
-    _1 = f579_drops_nothing();
+    _1 = f582_drops_nothing();
     _0 = !_1;
     return _0;
 }
 
 /// `core::mem::needs_drop<generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f524_needs_drop() -> bool {
+pub unsafe fn f527_needs_drop() -> bool {
     let mut _0: bool;
     let mut _1: bool;
-    _1 = f580_drops_nothing();
+    _1 = f583_drops_nothing();
     _0 = !_1;
     return _0;
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V-3::clear<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
-pub unsafe fn f525_clear(mut _0: *mut u8) -> () {
+pub unsafe fn f528_clear(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     let mut _3: T198_MutSlice;
@@ -25989,7 +26086,7 @@ pub unsafe fn f525_clear(mut _0: *mut u8) -> () {
     _1 = _0;
     _2 = _0.wrapping_add(rt::pick(12, 16));
     _5 = _2;
-    _3 = f581_deref_mut(_5);
+    _3 = f584_deref_mut(_5);
     _4 = 0usize;
     'b0: {
         'l1: loop {
@@ -25997,7 +26094,7 @@ pub unsafe fn f525_clear(mut _0: *mut u8) -> () {
             _22 = _3.f1;
             _20 = _3.f0;
             _9 = T197_RefSlice { f0: _20, f1: _22 };
-            _8 = f582_len(_9);
+            _8 = f585_len(_9);
             _6 = _7 < _8;
             if _6 {
                 _10 = _4;
@@ -26007,14 +26104,14 @@ pub unsafe fn f525_clear(mut _0: *mut u8) -> () {
                 _22 = rt::Int::sub(_22, 1usize);
                 _26 = _20.cast::<T63_Node>().wrapping_add(_10).cast::<u8>();
                 _11 = _26;
-                _12 = f525_clear(_11);
+                _12 = f528_clear(_11);
                 'b2: {
                     'b3: {
                         {
                             let mut storage = core::mem::MaybeUninit::<T181_generated_5515cc7a453fbe40>::uninit();
                             _15 = (&raw mut storage).cast::<u8>();
                             _14 = _1;
-                            _13 = f583_pop_first(_14);
+                            _13 = f586_pop_first(_14);
                             _23 = rt::Enum::variant_of(&_13);
                             match _23 as u32 {
                                 1 => {
@@ -26026,7 +26123,7 @@ pub unsafe fn f525_clear(mut _0: *mut u8) -> () {
                             _16 = rt::field::<_, T181_generated_5515cc7a453fbe40>(&_13, 1, 8);
                             _15.cast::<T181_generated_5515cc7a453fbe40>().write(_16);
                             _20 = _15;
-                            _24 = f584_drop(_20);
+                            _24 = f587_drop(_20);
                         }
                         break 'b2;
                     }
@@ -26037,30 +26134,30 @@ pub unsafe fn f525_clear(mut _0: *mut u8) -> () {
             }
         }
     }
-    _17 = f508_new();
+    _17 = f511_new();
     _20 = _1;
-    _24 = f585_drop(_20);
+    _24 = f588_drop(_20);
     _20.cast::<T64_Row>().write(_17);
     _18 = _2;
-    _19 = f586_truncate(_18, 0usize);
+    _19 = f589_truncate(_18, 0usize);
     return ();
 }
 
 /// `std::collections::btree_map::node::impl-Drop-for-Node-K-V::drop<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline(never)]
-pub unsafe fn f526_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f529_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f585_drop(_1);
+    _5 = f588_drop(_1);
     _1 = _0.wrapping_add(rt::pick(12, 16));
-    _5 = f587_drop(_1);
+    _5 = f590_drop(_1);
     return ();
 }
 
 /// `std::collections::btree_map::key_range::impl-RawMap-K-V::range<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>`
 #[inline(always)]
-pub unsafe fn f527_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
+pub unsafe fn f530_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
     let mut _2: T136_Range;
     let mut _3: T188_Ends;
     let mut _4: bool;
@@ -26072,14 +26169,14 @@ pub unsafe fn f527_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
     let mut _10: *mut u8;
     let mut _11: *mut u8;
     let mut _12: T199_closure_1;
-    _5 = f451_len(_0);
+    _5 = f454_len(_0);
     _4 = _5 == 0usize;
     if _4 {
         _6 = T168_Bound::v2();
         _7 = T168_Bound::v2();
         _3 = T188_Ends { f0: _6, f1: _7 };
     } else {
-        _3 = f588_checked_ends(_1);
+        _3 = f591_checked_ends(_1);
     }
     {
         let mut storage = core::mem::MaybeUninit::<T199_closure_1>::uninit();
@@ -26089,20 +26186,20 @@ pub unsafe fn f527_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
         _12 = T199_closure_1 {  };
         _11.cast::<T199_closure_1>().write(_12);
         _10 = _11;
-        _2 = f589_range_by(_0, _8, _9, _10);
+        _2 = f592_range_by(_0, _8, _9, _10);
     }
     return _2;
 }
 
 /// `core::ops::impl-Drop-for-T::drop<generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>>`
 #[inline]
-pub unsafe fn f528_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f531_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `std::collections::btree_map::key_range::impl-RawMap-K-V::range<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>`
 #[inline(always)]
-pub unsafe fn f529_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
+pub unsafe fn f532_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
     let mut _2: T136_Range;
     let mut _3: T188_Ends;
     let mut _4: bool;
@@ -26114,14 +26211,14 @@ pub unsafe fn f529_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
     let mut _10: *mut u8;
     let mut _11: *mut u8;
     let mut _12: T200_closure_1;
-    _5 = f451_len(_0);
+    _5 = f454_len(_0);
     _4 = _5 == 0usize;
     if _4 {
         _6 = T168_Bound::v2();
         _7 = T168_Bound::v2();
         _3 = T188_Ends { f0: _6, f1: _7 };
     } else {
-        _3 = f590_checked_ends(_1);
+        _3 = f593_checked_ends(_1);
     }
     {
         let mut storage = core::mem::MaybeUninit::<T200_closure_1>::uninit();
@@ -26131,24 +26228,24 @@ pub unsafe fn f529_range(mut _0: *mut u8, mut _1: *mut u8) -> T136_Range {
         _12 = T200_closure_1 {  };
         _11.cast::<T200_closure_1>().write(_12);
         _10 = _11;
-        _2 = f591_range_by(_0, _8, _9, _10);
+        _2 = f594_range_by(_0, _8, _9, _10);
     }
     return _2;
 }
 
 /// `core::ops::range::RangeTo::impl-Drop::drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
 #[inline]
-pub unsafe fn f530_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f533_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f360_drop(_1);
+    _5 = f363_drop(_1);
     return ();
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<u64>`
 #[inline]
-pub unsafe fn f531_len(mut _0: T139_RefSlice) -> usize {
+pub unsafe fn f534_len(mut _0: T139_RefSlice) -> usize {
     let mut _1: usize;
     _1 = _0.f1;
     return _1;
@@ -26156,7 +26253,7 @@ pub unsafe fn f531_len(mut _0: T139_RefSlice) -> usize {
 
 /// `std::collections::btree_map::position::impl-Path::root`
 #[inline]
-pub unsafe fn f532_root() -> T187_Path {
+pub unsafe fn f535_root() -> T187_Path {
     let mut _0: T187_Path;
     _0 = T187_Path { f0: 0u64, f1: 57u32 };
     return _0;
@@ -26164,7 +26261,7 @@ pub unsafe fn f532_root() -> T187_Path {
 
 /// `std::collections::btree_map::position::impl-Path::digit_of`
 #[inline]
-pub unsafe fn f533_digit_of(mut _0: T187_Path, mut _1: T141_Position) -> u64 {
+pub unsafe fn f536_digit_of(mut _0: T187_Path, mut _1: T141_Position) -> u64 {
     let mut _2: u64;
     let mut _3: u64;
     let mut _4: u64;
@@ -26180,7 +26277,7 @@ pub unsafe fn f533_digit_of(mut _0: T187_Path, mut _1: T141_Position) -> u64 {
 
 /// `alloc::vec::impl-Vec-T-A-2::len<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f534_len(mut _0: *mut u8) -> usize {
+pub unsafe fn f537_len(mut _0: *mut u8) -> usize {
     let mut _1: usize;
     let mut _2: *mut u8;
     let mut _3: *mut u8;
@@ -26192,7 +26289,7 @@ pub unsafe fn f534_len(mut _0: *mut u8) -> usize {
 
 /// `core::cmp::impl-u64::min`
 #[inline]
-pub unsafe fn f535_min(mut _0: u64, mut _1: u64) -> u64 {
+pub unsafe fn f538_min(mut _0: u64, mut _1: u64) -> u64 {
     let mut _2: u64;
     _2 = Ord::min(_0, _1);
     return _2;
@@ -26200,7 +26297,7 @@ pub unsafe fn f535_min(mut _0: u64, mut _1: u64) -> u64 {
 
 /// `std::collections::btree_map::position::impl-Path::index_of`
 #[inline]
-pub unsafe fn f536_index_of(mut _0: T187_Path, mut _1: T141_Position, mut _2: usize) -> usize {
+pub unsafe fn f539_index_of(mut _0: T187_Path, mut _1: T141_Position, mut _2: usize) -> usize {
     let mut _3: usize;
     let mut _4: u64;
     let mut _5: u64;
@@ -26211,18 +26308,18 @@ pub unsafe fn f536_index_of(mut _0: T187_Path, mut _1: T141_Position, mut _2: us
     let mut _10: u64;
     _6 = _1.f0;
     _7 = _0.f0;
-    _5 = f280_saturating_sub(_6, _7);
+    _5 = f281_saturating_sub(_6, _7);
     _8 = _0.f1;
     _4 = rt::Int::shr(_5, _8 as u64);
     _10 = _2 as u64;
-    _9 = f535_min(_4, _10);
+    _9 = f538_min(_4, _10);
     _3 = rt::exact!(_9, u64, usize);
     return _3;
 }
 
 /// `std::collections::btree_map::runs::impl-Run-a-K-V::new<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f537_new(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T138_Run {
+pub unsafe fn f540_new(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T138_Run {
     let mut _3: T138_Run;
     let mut _4: T139_RefSlice;
     let mut _5: *mut u8;
@@ -26235,13 +26332,13 @@ pub unsafe fn f537_new(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T138_Ru
     {
         let mut storage = core::mem::MaybeUninit::<T201_generated_5515cc7a453fbe40>::uninit();
         _5 = (&raw mut storage).cast::<u8>();
-        _6 = f592_keys(_0);
-        _9 = f593_split_at(_6, _2);
+        _6 = f595_keys(_0);
+        _9 = f596_split_at(_6, _2);
         _5.cast::<T201_generated_5515cc7a453fbe40>().write(_9);
         _12 = _5.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
         _10 = rt::non_null(_5.cast::<*mut u8>().read());
         _4 = T139_RefSlice { f0: _10, f1: _12 };
-        _8 = f594_values(_0);
+        _8 = f597_values(_0);
         _12 = _8.f1;
         _10 = _8.f0;
         _7 = T140_RefSlice { f0: _10, f1: _12 };
@@ -26252,13 +26349,13 @@ pub unsafe fn f537_new(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T138_Ru
 
 /// `std::collections::btree_map::position::impl-Path::to_child`
 #[inline]
-pub unsafe fn f538_to_child(mut _0: T187_Path, mut _1: usize) -> T187_Path {
+pub unsafe fn f541_to_child(mut _0: T187_Path, mut _1: usize) -> T187_Path {
     let mut _2: T187_Path;
     let mut _3: u64;
     let mut _4: T141_Position;
     let mut _5: u32;
     let mut _6: u32;
-    _4 = f566_after(_0, _1);
+    _4 = f569_after(_0, _1);
     _3 = _4.f0;
     _6 = _0.f1;
     _5 = rt::Int::sub(_6, 6u32);
@@ -26268,7 +26365,7 @@ pub unsafe fn f538_to_child(mut _0: T187_Path, mut _1: usize) -> T187_Path {
 
 /// `std::collections::btree_map::position::impl-Path::last`
 #[inline]
-pub unsafe fn f539_last(mut _0: T187_Path) -> T141_Position {
+pub unsafe fn f542_last(mut _0: T187_Path) -> T141_Position {
     let mut _1: T141_Position;
     let mut _2: u64;
     let mut _3: u64;
@@ -26286,7 +26383,7 @@ pub unsafe fn f539_last(mut _0: T187_Path) -> T141_Position {
 
 /// `core::hint::select_unpredictable<std::collections::btree_map::position::Position, impl core::ops::impl-Drop-for-T<std::collections::btree_map::position::Position>>`
 #[inline]
-pub unsafe fn f540_select_unpredictable(mut _0: bool, mut _1: T141_Position, mut _2: T141_Position) -> T141_Position {
+pub unsafe fn f543_select_unpredictable(mut _0: bool, mut _1: T141_Position, mut _2: T141_Position) -> T141_Position {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: T141_Position;
@@ -26315,12 +26412,12 @@ pub unsafe fn f540_select_unpredictable(mut _0: bool, mut _1: T141_Position, mut
             }
             if _6 {
                 _8 = _4;
-                _12 = f595_drop(_8);
+                _12 = f598_drop(_8);
             }
             _6 = false;
             if _7 {
                 _8 = _3;
-                _12 = f595_drop(_8);
+                _12 = f598_drop(_8);
             }
             _7 = false;
             return _5;
@@ -26331,7 +26428,7 @@ pub unsafe fn f540_select_unpredictable(mut _0: bool, mut _1: T141_Position, mut
 
 /// `std::collections::btree_map::position::impl-Position::after`
 #[inline]
-pub unsafe fn f541_after(mut _0: T141_Position) -> T141_Position {
+pub unsafe fn f544_after(mut _0: T141_Position) -> T141_Position {
     let mut _1: T141_Position;
     let mut _2: u64;
     let mut _3: u64;
@@ -26343,7 +26440,7 @@ pub unsafe fn f541_after(mut _0: T141_Position) -> T141_Position {
 
 /// `alloc::vec::at<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f542_at(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f545_at(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -26352,20 +26449,20 @@ pub unsafe fn f542_at(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     _4 = _0;
     _3 = _4;
     _6 = rt::non_null(_3.cast::<*mut u8>().read());
-    _5 = f596_slot(_6, _1);
+    _5 = f599_slot(_6, _1);
     _2 = _5;
     return _2;
 }
 
 /// `core::slice::views::empty<u64>`
 #[inline]
-pub unsafe fn f543_empty() -> T139_RefSlice {
+pub unsafe fn f546_empty() -> T139_RefSlice {
     let mut _0: T139_RefSlice;
     let mut _1: T139_RefSlice;
     let mut _2: T202_MutSlice;
     let mut _3: *mut u8;
     let mut _5: usize;
-    _2 = f597_empty_mut();
+    _2 = f600_empty_mut();
     _5 = _2.f1;
     _3 = _2.f0;
     _1 = T139_RefSlice { f0: _3, f1: _5 };
@@ -26377,13 +26474,13 @@ pub unsafe fn f543_empty() -> T139_RefSlice {
 
 /// `core::slice::views::empty<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f544_empty() -> T140_RefSlice {
+pub unsafe fn f547_empty() -> T140_RefSlice {
     let mut _0: T140_RefSlice;
     let mut _1: T140_RefSlice;
     let mut _2: T203_MutSlice;
     let mut _3: *mut u8;
     let mut _5: usize;
-    _2 = f598_empty_mut();
+    _2 = f601_empty_mut();
     _5 = _2.f1;
     _3 = _2.f0;
     _1 = T140_RefSlice { f0: _3, f1: _5 };
@@ -26395,7 +26492,7 @@ pub unsafe fn f544_empty() -> T140_RefSlice {
 
 /// `core::slice::index::between<u8>`
 #[inline]
-pub unsafe fn f545_between(mut _0: T0_RefSlice, mut _1: usize, mut _2: usize) -> T0_RefSlice {
+pub unsafe fn f548_between(mut _0: T0_RefSlice, mut _1: usize, mut _2: usize) -> T0_RefSlice {
     let mut _3: T0_RefSlice;
     let mut _4: T0_RefSlice;
     let mut _5: *mut u8;
@@ -26407,9 +26504,9 @@ pub unsafe fn f545_between(mut _0: T0_RefSlice, mut _1: usize, mut _2: usize) ->
     {
         let mut storage = core::mem::MaybeUninit::<T77_generated_5515cc7a453fbe40>::uninit();
         _5 = (&raw mut storage).cast::<u8>();
-        _7 = f248_split_at(_0, _2);
+        _7 = f249_split_at(_0, _2);
         _6 = _7.f0;
-        _8 = f248_split_at(_6, _1);
+        _8 = f249_split_at(_6, _1);
         _5.cast::<T77_generated_5515cc7a453fbe40>().write(_8);
         _11 = _5.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
         _9 = rt::non_null(_5.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
@@ -26423,7 +26520,7 @@ pub unsafe fn f545_between(mut _0: T0_RefSlice, mut _1: usize, mut _2: usize) ->
 
 /// `core::slice::views::to_mut_array<u8, 32>`
 #[inline]
-pub unsafe fn f546_to_mut_array(mut _0: T153_MutSlice) -> *mut u8 {
+pub unsafe fn f549_to_mut_array(mut _0: T153_MutSlice) -> *mut u8 {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     _2 = _0.f0;
@@ -26433,7 +26530,7 @@ pub unsafe fn f546_to_mut_array(mut _0: T153_MutSlice) -> *mut u8 {
 
 /// `core::slice::copying::to_array<u8, 32>`
 #[inline]
-pub unsafe fn f547_to_array(mut _0: T0_RefSlice) -> *mut u8 {
+pub unsafe fn f550_to_array(mut _0: T0_RefSlice) -> *mut u8 {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     let mut _3: usize;
@@ -26445,7 +26542,7 @@ pub unsafe fn f547_to_array(mut _0: T0_RefSlice) -> *mut u8 {
 
 /// `core::cmp::impl-usize::min`
 #[inline]
-pub unsafe fn f548_min(mut _0: usize, mut _1: usize) -> usize {
+pub unsafe fn f551_min(mut _0: usize, mut _1: usize) -> usize {
     let mut _2: usize;
     _2 = Ord::min(_0, _1);
     return _2;
@@ -26453,11 +26550,11 @@ pub unsafe fn f548_min(mut _0: usize, mut _1: usize) -> usize {
 
 /// `core::cmp::blocks::block_len<u8>`
 #[inline]
-pub unsafe fn f549_block_len() -> usize {
+pub unsafe fn f552_block_len() -> usize {
     let mut _0: usize;
     let mut _1: usize;
     let mut _2: usize;
-    _1 = f599_size();
+    _1 = f602_size();
     _2 = _1;
     match _2 as u64 {
         1 => {
@@ -26475,17 +26572,17 @@ pub unsafe fn f549_block_len() -> usize {
 
 /// `core::cmp::blocks::is_word<u8>`
 #[inline]
-pub unsafe fn f550_is_word() -> bool {
+pub unsafe fn f553_is_word() -> bool {
     let mut _0: bool;
     let mut _1: usize;
-    _1 = f599_size();
+    _1 = f602_size();
     _0 = _1 == 8usize;
     return _0;
 }
 
 /// `core::cmp::blocks::any_differs<u8, impl core::cmp::scalars::impl-Scalar-for-u8>`
 #[inline]
-pub unsafe fn f551_any_differs(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: usize, mut _3: usize) -> bool {
+pub unsafe fn f554_any_differs(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2: usize, mut _3: usize) -> bool {
     let mut _4: bool;
     let mut _5: bool;
     let mut _6: usize;
@@ -26514,15 +26611,15 @@ pub unsafe fn f551_any_differs(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2:
     let mut _29: *mut u8;
     let mut _31: usize;
     let mut _35: *mut u8;
-    _5 = f550_is_word();
+    _5 = f553_is_word();
     if _5 {
         _6 = 0usize;
     } else {
         _6 = _2;
     }
-    _14 = f248_split_at(_0, _6);
+    _14 = f249_split_at(_0, _6);
     _13 = _14.f1;
-    _15 = f248_split_at(_1, _6);
+    _15 = f249_split_at(_1, _6);
     _16 = _15.f1;
     _12 = T77_generated_5515cc7a453fbe40 { f0: _13, f1: _16 };
     _7 = _12.f0;
@@ -26551,7 +26648,7 @@ pub unsafe fn f551_any_differs(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2:
                 _31 = rt::Int::sub(_31, 1usize);
                 _35 = _29.wrapping_add(_26);
                 _25 = _35;
-                _22 = f499_same(_23, _25);
+                _22 = f502_same(_23, _25);
                 _21 = !_22;
                 _28 = !_5;
                 if _28 {
@@ -26576,7 +26673,7 @@ pub unsafe fn f551_any_differs(mut _0: T0_RefSlice, mut _1: T0_RefSlice, mut _2:
 
 /// `alloc::vec::buffer::make_room<core::slot::Slot<u8>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f552_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f555_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: bool;
@@ -26591,9 +26688,9 @@ pub unsafe fn f552_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     _5 = _6 < _2;
     if _5 {
         _8 = size_of::<T161_Slot>();
-        _7 = f410_larger_capacity(_3, _4, _2, _8);
+        _7 = f413_larger_capacity(_3, _4, _2, _8);
         _10 = rt::non_null(_0.cast::<*mut u8>().read());
-        _9 = f600_grow_to(_1, _10, _4, _7);
+        _9 = f603_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
@@ -26602,7 +26699,7 @@ pub unsafe fn f552_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 
 /// `core::slice::from_raw_parts_mut<core::slot::Slot<u8>>`
 #[inline]
-pub unsafe fn f553_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T150_MutSlice {
+pub unsafe fn f556_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T150_MutSlice {
     let mut _2: T150_MutSlice;
     let mut _3: T150_MutSlice;
     let mut _4: usize;
@@ -26624,7 +26721,7 @@ pub unsafe fn f553_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T150_Mu
 
 /// `core::slice::element<core::slot::Slot<u8>>`
 #[inline]
-pub unsafe fn f554_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f557_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -26644,7 +26741,7 @@ pub unsafe fn f554_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A-2::set_slot_count<u8, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f555_set_slot_count(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f558_set_slot_count(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -26665,7 +26762,7 @@ pub unsafe fn f555_set_slot_count(mut _0: *mut u8, mut _1: usize) -> () {
 
 /// `std::collections::btree_map::block::impl-Block-K-V::empty<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f556_empty() -> T65_Block {
+pub unsafe fn f559_empty() -> T65_Block {
     let mut _0: T65_Block;
     let mut _1: *mut u8;
     let mut _2: *mut u8;
@@ -26679,7 +26776,7 @@ pub unsafe fn f556_empty() -> T65_Block {
 
 /// `alloc::vec::buffer::dangling_address<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f557_dangling_address() -> usize {
+pub unsafe fn f560_dangling_address() -> usize {
     let mut _0: usize;
     let mut _1: usize;
     let mut _2: bool;
@@ -26695,7 +26792,7 @@ pub unsafe fn f557_dangling_address() -> usize {
 
 /// `std::collections::btree_map::key_range::checked_ends<u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl core::cmp::scalars::impl-Ord-for-u64, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>`
 #[inline]
-pub unsafe fn f558_checked_ends(mut _0: *mut u8) -> T188_Ends {
+pub unsafe fn f561_checked_ends(mut _0: *mut u8) -> T188_Ends {
     let mut _1: T188_Ends;
     let mut _2: T188_Ends;
     let mut _3: bool;
@@ -26707,17 +26804,17 @@ pub unsafe fn f558_checked_ends(mut _0: *mut u8) -> T188_Ends {
     let mut _9: T126_generated_7f443bcd057b90f4;
     let mut _10: T96_Location;
     let mut _13: usize;
-    _2 = f601_ends(_0);
+    _2 = f604_ends(_0);
     _4 = _2.f0;
     _5 = _2.f1;
-    _3 = f602_is_backward(_4, _5);
+    _3 = f605_is_backward(_4, _5);
     if _3 {
         _7 = S22_string_0.get();
         _13 = 30usize;
         _8 = T0_RefSlice { f0: _7, f1: _13 };
         _6 = T103_RefStr { f0: _8 };
         _10 = T96_Location::v0();
-        _9 = f297_abort(_6, _10);
+        _9 = f298_abort(_6, _10);
         rt::unreachable();
     }
     _1 = _2;
@@ -26726,17 +26823,17 @@ pub unsafe fn f558_checked_ends(mut _0: *mut u8) -> T188_Ends {
 
 /// `std::collections::btree_map::iter::impl-RawMap-K-V::range_by<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>`
 #[inline(always)]
-pub unsafe fn f559_range_by(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T136_Range {
+pub unsafe fn f562_range_by(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T136_Range {
     let mut _4: T136_Range;
     let mut _5: T137_Entries;
-    _5 = f603_entries_in(_0, _1, _2, _3);
+    _5 = f606_entries_in(_0, _1, _2, _3);
     _4 = T136_Range { f0: _5 };
     return _4;
 }
 
 /// `std::collections::btree_map::runs::impl-Run-a-K-V::next_back<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f560_next_back(mut _0: *mut u8) -> T156_Option {
+pub unsafe fn f563_next_back(mut _0: *mut u8) -> T156_Option {
     let mut _1: T156_Option;
     let mut _2: T139_RefSlice;
     let mut _3: usize;
@@ -26758,18 +26855,18 @@ pub unsafe fn f560_next_back(mut _0: *mut u8) -> T156_Option {
     let mut _23: *mut u8;
     _2 = _0.cast::<T139_RefSlice>().read();
     _5 = _0.wrapping_add(rt::pick(16, 32)).cast::<usize>().read();
-    _6 = f531_len(_2);
+    _6 = f534_len(_2);
     _4 = _5 >= _6;
     if _4 {
         _7 = T156_Option::v0();
         return _7;
     }
-    _8 = f531_len(_2);
+    _8 = f534_len(_2);
     _3 = rt::Int::sub(_8, 1usize);
     {
         let mut storage = core::mem::MaybeUninit::<T201_generated_5515cc7a453fbe40>::uninit();
         _10 = (&raw mut storage).cast::<u8>();
-        _11 = f593_split_at(_2, _3);
+        _11 = f596_split_at(_2, _3);
         _10.cast::<T201_generated_5515cc7a453fbe40>().write(_11);
         _19 = _10.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
         _17 = rt::non_null(_10.cast::<*mut u8>().read());
@@ -26797,7 +26894,7 @@ pub unsafe fn f560_next_back(mut _0: *mut u8) -> T156_Option {
 
 /// `std::collections::btree_map::ranges::impl-RawMap-K-V::last_run<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f561_last_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T141_Position) -> T175_generated_5515cc7a453fbe40 {
+pub unsafe fn f564_last_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T141_Position) -> T175_generated_5515cc7a453fbe40 {
     let mut _3: T175_generated_5515cc7a453fbe40;
     let mut _4: bool;
     let mut _5: u64;
@@ -26811,11 +26908,11 @@ pub unsafe fn f561_last_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T141
     let mut _13: u64;
     let mut _14: T175_generated_5515cc7a453fbe40;
     _5 = _2.f0;
-    _6 = f604_last();
+    _6 = f607_last();
     _7 = _6.f0;
     _4 = _5 == _7;
     if _4 {
-        _10 = f605_end_run(_0, false);
+        _10 = f608_end_run(_0, false);
         _8 = _10.f0;
         _9 = _10.f1;
         _12 = _1.f0;
@@ -26826,13 +26923,13 @@ pub unsafe fn f561_last_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T141
             return _14;
         }
     }
-    _3 = f606_find_last_run(_0, _1, _2);
+    _3 = f609_find_last_run(_0, _1, _2);
     return _3;
 }
 
 /// `std::collections::btree_map::runs::impl-Run-a-K-V::give_half<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f562_give_half(mut _0: *mut u8) -> T138_Run {
+pub unsafe fn f565_give_half(mut _0: *mut u8) -> T138_Run {
     let mut _1: T138_Run;
     let mut _2: usize;
     let mut _3: T138_Run;
@@ -26852,7 +26949,7 @@ pub unsafe fn f562_give_half(mut _0: *mut u8) -> T138_Run {
     let mut _18: usize;
     _4 = _0.wrapping_add(rt::pick(16, 32)).cast::<usize>().read();
     _8 = _0.cast::<T139_RefSlice>().read();
-    _7 = f531_len(_8);
+    _7 = f534_len(_8);
     _9 = _0.wrapping_add(rt::pick(16, 32)).cast::<usize>().read();
     _6 = rt::Int::sub(_7, _9);
     _5 = rt::Int::div(_6, 2usize);
@@ -26864,7 +26961,7 @@ pub unsafe fn f562_give_half(mut _0: *mut u8) -> T138_Run {
         let mut storage = core::mem::MaybeUninit::<T201_generated_5515cc7a453fbe40>::uninit();
         _13 = (&raw mut storage).cast::<u8>();
         _14 = _0.cast::<T139_RefSlice>().read();
-        _15 = f593_split_at(_14, _2);
+        _15 = f596_split_at(_14, _2);
         _13.cast::<T201_generated_5515cc7a453fbe40>().write(_15);
         _18 = _13.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
         _16 = rt::non_null(_13.cast::<*mut u8>().read());
@@ -26877,7 +26974,7 @@ pub unsafe fn f562_give_half(mut _0: *mut u8) -> T138_Run {
 
 /// `std::collections::btree_map::by_key::impl-RawMap-K-V-2::remove_by<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline]
-pub unsafe fn f563_remove_by(mut _0: *mut u8, mut _1: T190_Query) -> T182_Option {
+pub unsafe fn f566_remove_by(mut _0: *mut u8, mut _1: T190_Query) -> T182_Option {
     let mut _2: T182_Option;
     let mut _3: usize;
     let mut _4: *mut u8;
@@ -26915,11 +27012,11 @@ pub unsafe fn f563_remove_by(mut _0: *mut u8, mut _1: T190_Query) -> T182_Option
         return _12;
     }
     _13 = _0;
-    _3 = f607_least_in_leaf(_13);
+    _3 = f610_least_in_leaf(_13);
     _15 = _0;
     _16 = _0.wrapping_add(rt::pick(30, 50)).cast::<T68_Trend>().read();
     _17 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-    _14 = f608_find_mut(_15, _16, _17, _1);
+    _14 = f611_find_mut(_15, _16, _17, _1);
     _4 = _14.f0;
     _5 = _14.f1;
     _6 = _14.f2;
@@ -26941,10 +27038,10 @@ pub unsafe fn f563_remove_by(mut _0: *mut u8, mut _1: T190_Query) -> T182_Option
         return _18;
     }
     _19 = _4;
-    _9 = f518_len(_19);
+    _9 = f521_len(_19);
     _21 = _0.wrapping_add(rt::pick(30, 50)).cast::<T68_Trend>().read();
     _22 = rt::Int::sub(_9, 1usize);
-    _20 = f519_after(_21, _8, _22);
+    _20 = f522_after(_21, _8, _22);
     _0.wrapping_add(rt::pick(30, 50)).cast::<T68_Trend>().write(_20);
     'b2: {
         'b3: {
@@ -26958,51 +27055,51 @@ pub unsafe fn f563_remove_by(mut _0: *mut u8, mut _1: T190_Query) -> T182_Option
                 break 'b3;
             }
             _25 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-            _24 = f609_one_fewer(_25);
+            _24 = f612_one_fewer(_25);
             _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().write(_24);
             _28 = _4;
-            _27 = f610_remove(_28, _8);
+            _27 = f613_remove(_28, _8);
             _26 = T182_Option::v1(_27);
             return _26;
         }
     }
     _30 = _0;
-    _29 = f611_remove_at(_30, _6);
+    _29 = f614_remove_at(_30, _6);
     _2 = T182_Option::v1(_29);
     return _2;
 }
 
 /// `std::collections::btree_map::by_key::impl-RawMap-K-V::get_by<u64, generated_5515cc7a453fbe40<u64, ()>, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline]
-pub unsafe fn f564_get_by(mut _0: *mut u8, mut _1: T190_Query) -> T156_Option {
+pub unsafe fn f567_get_by(mut _0: *mut u8, mut _1: T190_Query) -> T156_Option {
     let mut _2: T156_Option;
     let mut _3: *mut u8;
     let mut _4: usize;
     _3 = _0;
     _4 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-    _2 = f612_look_up(_3, _4, _1);
+    _2 = f615_look_up(_3, _4, _1);
     return _2;
 }
 
 /// `std::collections::btree_map::search::search_along<u64, generated_5515cc7a453fbe40<u64, ()>, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f565_search_along(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, mut _3: T183_Key) -> T184_Result {
+pub unsafe fn f568_search_along(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, mut _3: T183_Key) -> T184_Result {
     let mut _4: T184_Result;
     let mut _5: T139_RefSlice;
     let mut _6: T139_RefSlice;
     let mut _7: *mut u8;
     let mut _9: usize;
-    _6 = f592_keys(_0);
+    _6 = f595_keys(_0);
     _9 = _6.f1;
     _7 = _6.f0;
     _5 = T139_RefSlice { f0: _7, f1: _9 };
-    _4 = f613_follow(_5, _1, _2, _3);
+    _4 = f616_follow(_5, _1, _2, _3);
     return _4;
 }
 
 /// `std::collections::btree_map::position::impl-Path::after`
 #[inline]
-pub unsafe fn f566_after(mut _0: T187_Path, mut _1: usize) -> T141_Position {
+pub unsafe fn f569_after(mut _0: T187_Path, mut _1: usize) -> T141_Position {
     let mut _2: T141_Position;
     let mut _3: u64;
     let mut _4: u64;
@@ -27022,7 +27119,7 @@ pub unsafe fn f566_after(mut _0: T187_Path, mut _1: usize) -> T141_Position {
 
 /// `alloc::vec::at_mut<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f567_at_mut(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f570_at_mut(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -27031,14 +27128,14 @@ pub unsafe fn f567_at_mut(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     _4 = _0;
     _3 = _4;
     _6 = rt::non_null(_3.cast::<*mut u8>().read());
-    _5 = f596_slot(_6, _1);
+    _5 = f599_slot(_6, _1);
     _2 = _5;
     return _2;
 }
 
 /// `std::collections::btree_map::block::impl-Block-K-V::slots_mut_by<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f568_slots_mut_by(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize) -> T196_generated_5515cc7a453fbe40 {
+pub unsafe fn f571_slots_mut_by(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize) -> T196_generated_5515cc7a453fbe40 {
     let mut _4: T196_generated_5515cc7a453fbe40;
     let mut _5: *mut u8;
     let mut _6: usize;
@@ -27074,14 +27171,14 @@ pub unsafe fn f568_slots_mut_by(mut _0: *mut u8, mut _1: usize, mut _2: usize, m
     _5 = _13;
     _14 = align_of::<u64>();
     _15 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _6 = f614_alignment(_14, _15);
+    _6 = f617_alignment(_14, _15);
     _17 = _5.addr();
-    _16 = f615_usable(_17, _2, _6);
+    _16 = f618_usable(_17, _2, _6);
     _7 = _5.with_addr(_16);
     _18 = size_of::<u64>();
     _19 = size_of::<T155_generated_5515cc7a453fbe40>();
     _20 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _8 = f616_distance_by(_3, _1, _2, _18, _19, _20);
+    _8 = f619_distance_by(_3, _1, _2, _18, _19, _20);
     _21 = _7;
     _24 = _7;
     _23 = _24.addr();
@@ -27089,12 +27186,12 @@ pub unsafe fn f568_slots_mut_by(mut _0: *mut u8, mut _1: usize, mut _2: usize, m
     _9 = _21.with_addr(_22);
     _10 = rt::Int::sub(_2, _1);
     _27 = _7;
-    _26 = f617_from_raw_parts_mut(_27, _10);
+    _26 = f620_from_raw_parts_mut(_27, _10);
     _33 = _26.f1;
     _31 = _26.f0;
     _25 = T194_MutSlice { f0: _31, f1: _33 };
     _30 = _9;
-    _29 = f618_from_raw_parts_mut(_30, _10);
+    _29 = f621_from_raw_parts_mut(_30, _10);
     _33 = _29.f1;
     _31 = _29.f0;
     _28 = T195_MutSlice { f0: _31, f1: _33 };
@@ -27104,7 +27201,7 @@ pub unsafe fn f568_slots_mut_by(mut _0: *mut u8, mut _1: usize, mut _2: usize, m
 
 /// `core::slot::impl-Slot-T::get<u64>`
 #[inline]
-pub unsafe fn f569_get(mut _0: *mut u8) -> *mut u8 {
+pub unsafe fn f572_get(mut _0: *mut u8) -> *mut u8 {
     let mut _1: *mut u8;
     _1 = _0;
     return _1;
@@ -27112,14 +27209,14 @@ pub unsafe fn f569_get(mut _0: *mut u8) -> *mut u8 {
 
 /// `core::slot::impl-Slot-T::get_mut<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f570_get_mut(mut _0: *mut u8) -> *mut u8 {
+pub unsafe fn f573_get_mut(mut _0: *mut u8) -> *mut u8 {
     let mut _1: *mut u8;
     _1 = _0;
     return _1;
 }
 
 /// `std::collections::btree_map::editing::impl-Node-K-V-2::insert_at<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f571_insert_at(mut _0: *mut u8, mut _1: T141_Position, mut _2: T181_generated_5515cc7a453fbe40) -> T141_Position {
+pub unsafe fn f574_insert_at(mut _0: *mut u8, mut _1: T141_Position, mut _2: T181_generated_5515cc7a453fbe40) -> T141_Position {
     let mut _3: T141_Position;
     let mut _4: usize;
     let mut _5: T141_Position;
@@ -27146,56 +27243,56 @@ pub unsafe fn f571_insert_at(mut _0: *mut u8, mut _1: T141_Position, mut _2: T18
     let mut _26: T141_Position;
     let mut _27: bool;
     let mut _29: *mut u8;
-    _10 = f619_split(_1);
+    _10 = f622_split(_1);
     _4 = _10.f0;
     _5 = _10.f1;
     _12 = _0;
-    _11 = f518_len(_12);
-    _6 = f548_min(_4, _11);
+    _11 = f521_len(_12);
+    _6 = f551_min(_4, _11);
     _15 = _0.wrapping_add(rt::pick(12, 16));
-    _14 = f534_len(_15);
+    _14 = f537_len(_15);
     _13 = _6 >= _14;
     if _13 {
         _16 = _0;
-        _17 = f620_insert_seldom(_16, _6, _2);
-        _19 = f621_wrapping_add(_6, 1usize);
-        _20 = f622_first();
-        _18 = f623_join(_19, _20);
+        _17 = f623_insert_seldom(_16, _6, _2);
+        _19 = f624_wrapping_add(_6, 1usize);
+        _20 = f625_first();
+        _18 = f626_join(_19, _20);
         return _18;
     }
     _21 = _0.wrapping_add(rt::pick(12, 16));
-    _7 = f567_at_mut(_21, _6);
+    _7 = f570_at_mut(_21, _6);
     _22 = _7;
-    _8 = f571_insert_at(_22, _5, _2);
+    _8 = f574_insert_at(_22, _5, _2);
     _25 = _7;
-    _24 = f572_is_too_full(_25);
+    _24 = f575_is_too_full(_25);
     _23 = !_24;
     if _23 {
-        _26 = f623_join(_6, _8);
+        _26 = f626_join(_6, _8);
         return _26;
     }
-    _9 = f573_cut_for(_8);
+    _9 = f576_cut_for(_8);
     _29 = _0;
-    _27 = f624_split_child(_29, _6, 63usize, _9);
-    _3 = f575_after_split(_6, _9, _8);
+    _27 = f627_split_child(_29, _6, 63usize, _9);
+    _3 = f578_after_split(_6, _9, _8);
     return _3;
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V::is_too_full<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f572_is_too_full(mut _0: *mut u8) -> bool {
+pub unsafe fn f575_is_too_full(mut _0: *mut u8) -> bool {
     let mut _1: bool;
     let mut _2: usize;
     let mut _3: *mut u8;
     _3 = _0;
-    _2 = f518_len(_3);
+    _2 = f521_len(_3);
     _1 = _2 > 63usize;
     return _1;
 }
 
 /// `std::collections::btree_map::editing::cut_for`
 #[inline]
-pub unsafe fn f573_cut_for(mut _0: T141_Position) -> usize {
+pub unsafe fn f576_cut_for(mut _0: T141_Position) -> usize {
     let mut _1: usize;
     let mut _2: usize;
     let mut _3: T205_generated_5515cc7a453fbe40;
@@ -27203,7 +27300,7 @@ pub unsafe fn f573_cut_for(mut _0: T141_Position) -> usize {
     let mut _5: usize;
     let mut _6: bool;
     let mut _7: usize;
-    _3 = f619_split(_0);
+    _3 = f622_split(_0);
     _2 = _3.f0;
     _4 = _2 <= 1usize;
     if _4 {
@@ -27221,7 +27318,7 @@ pub unsafe fn f573_cut_for(mut _0: T141_Position) -> usize {
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V::grow<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f574_grow(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f577_grow(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: T64_Row;
     let mut _3: T66_Vec;
     let mut _4: bool;
@@ -27239,29 +27336,29 @@ pub unsafe fn f574_grow(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _17: bool;
     let mut _19: *mut u8;
     _6 = _0;
-    _5 = f625_first_leaf(_6);
+    _5 = f628_first_leaf(_6);
     _7 = _5.f1;
-    _4 = f626_is_longest(_7);
+    _4 = f629_is_longest(_7);
     if _4 {
-        _8 = f396_out_of_memory();
+        _8 = f399_out_of_memory();
         rt::unreachable();
     }
     _9 = _0;
-    _10 = f508_new();
-    _2 = f627_replace(_9, _10);
+    _10 = f511_new();
+    _2 = f630_replace(_9, _10);
     _11 = _0.wrapping_add(rt::pick(12, 16));
-    _12 = f509_new();
-    _3 = f628_replace(_11, _12);
+    _12 = f512_new();
+    _3 = f631_replace(_11, _12);
     _15 = T63_Node { f0: _2, f1: _3 };
     _14 = _0.wrapping_add(rt::pick(12, 16));
-    _16 = f629_push(_14, _15);
+    _16 = f632_push(_14, _15);
     _19 = _0;
-    _17 = f624_split_child(_19, 0usize, 63usize, _1);
+    _17 = f627_split_child(_19, 0usize, 63usize, _1);
     return ();
 }
 
 /// `std::collections::btree_map::editing::after_split`
-pub unsafe fn f575_after_split(mut _0: usize, mut _1: usize, mut _2: T141_Position) -> T141_Position {
+pub unsafe fn f578_after_split(mut _0: usize, mut _1: usize, mut _2: T141_Position) -> T141_Position {
     let mut _3: T141_Position;
     let mut _4: T141_Position;
     let mut _5: usize;
@@ -27276,27 +27373,27 @@ pub unsafe fn f575_after_split(mut _0: usize, mut _1: usize, mut _2: T141_Positi
     let mut _14: u64;
     let mut _15: u64;
     _5 = rt::Int::add(_1, 1usize);
-    _6 = f622_first();
-    _4 = f623_join(_5, _6);
+    _6 = f625_first();
+    _4 = f626_join(_5, _6);
     _8 = _2.f0;
     _9 = _4.f0;
     _7 = _8 < _9;
     if _7 {
-        _10 = f623_join(_0, _2);
+        _10 = f626_join(_0, _2);
         return _10;
     }
-    _11 = f621_wrapping_add(_0, 1usize);
+    _11 = f624_wrapping_add(_0, 1usize);
     _14 = _2.f0;
     _15 = _4.f0;
     _13 = rt::Int::sub(_14, _15);
     _12 = T141_Position { f0: _13 };
-    _3 = f623_join(_11, _12);
+    _3 = f626_join(_11, _12);
     return _3;
 }
 
 /// `std::collections::btree_map::room::try_open<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f576_try_open(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> bool {
+pub unsafe fn f579_try_open(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> bool {
     let mut _6: bool;
     let mut _7: bool;
     let mut _8: bool;
@@ -27322,7 +27419,7 @@ pub unsafe fn f576_try_open(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, m
                     }
                     break 'b2;
                 }
-                _10 = f630_is_light();
+                _10 = f633_is_light();
                 _8 = !_10;
                 if _8 {
                 } else {
@@ -27338,7 +27435,7 @@ pub unsafe fn f576_try_open(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, m
             _13 = _0;
             _15 = _1;
             _17 = _2;
-            _11 = f631_try_reserve(_13, _15, _17, _18, _4, 1usize);
+            _11 = f634_try_reserve(_13, _15, _17, _18, _4, 1usize);
             return _11;
         }
     }
@@ -27346,13 +27443,13 @@ pub unsafe fn f576_try_open(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, m
     _20 = _0;
     _22 = _1;
     _24 = _2;
-    _6 = f632_try_shift(_20, _22, _24, _25, _4, _5);
+    _6 = f635_try_shift(_20, _22, _24, _25, _4, _5);
     return _6;
 }
 
 /// `core::slot::impl-Slot-T::put<u64>`
 #[inline]
-pub unsafe fn f577_put(mut _0: *mut u8, mut _1: u64) -> () {
+pub unsafe fn f580_put(mut _0: *mut u8, mut _1: u64) -> () {
     let mut _2: *mut u8;
     let mut _3: ();
     _2 = _0;
@@ -27363,7 +27460,7 @@ pub unsafe fn f577_put(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `core::slot::impl-Slot-T::put<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f578_put(mut _0: *mut u8, mut _1: T155_generated_5515cc7a453fbe40) -> () {
+pub unsafe fn f581_put(mut _0: *mut u8, mut _1: T155_generated_5515cc7a453fbe40) -> () {
     let mut _2: *mut u8;
     let mut _3: ();
     _2 = _0;
@@ -27374,7 +27471,7 @@ pub unsafe fn f578_put(mut _0: *mut u8, mut _1: T155_generated_5515cc7a453fbe40)
 
 /// `core::ops::impl-Drop-for-T::drops_nothing<u64>`
 #[inline]
-pub unsafe fn f579_drops_nothing() -> bool {
+pub unsafe fn f582_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = true;
     return _0;
@@ -27382,18 +27479,18 @@ pub unsafe fn f579_drops_nothing() -> bool {
 
 /// `core::ops::impl-Drop-for-A-B::drops_nothing<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>`
 #[inline]
-pub unsafe fn f580_drops_nothing() -> bool {
+pub unsafe fn f583_drops_nothing() -> bool {
     let mut _0: bool;
     let mut _1: bool;
     let mut _2: bool;
     'b0: {
         'b1: {
-            _1 = f579_drops_nothing();
+            _1 = f582_drops_nothing();
             if _1 {
             } else {
                 break 'b1;
             }
-            _2 = f633_drops_nothing();
+            _2 = f636_drops_nothing();
             if _2 {
             } else {
                 break 'b1;
@@ -27408,7 +27505,7 @@ pub unsafe fn f580_drops_nothing() -> bool {
 
 /// `alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f581_deref_mut(mut _0: *mut u8) -> T198_MutSlice {
+pub unsafe fn f584_deref_mut(mut _0: *mut u8) -> T198_MutSlice {
     let mut _1: T198_MutSlice;
     let mut _2: T198_MutSlice;
     let mut _3: *mut u8;
@@ -27425,7 +27522,7 @@ pub unsafe fn f581_deref_mut(mut _0: *mut u8) -> T198_MutSlice {
     _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = f634_from_raw_parts_mut(_7, _9);
+    _6 = f637_from_raw_parts_mut(_7, _9);
     _12 = _6.f1;
     _10 = _6.f0;
     _5 = T198_MutSlice { f0: _10, f1: _12 };
@@ -27440,7 +27537,7 @@ pub unsafe fn f581_deref_mut(mut _0: *mut u8) -> T198_MutSlice {
 
 /// `core::slice::impl-RefSlice-a-T-3::len<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f582_len(mut _0: T197_RefSlice) -> usize {
+pub unsafe fn f585_len(mut _0: T197_RefSlice) -> usize {
     let mut _1: usize;
     _1 = _0.f1;
     return _1;
@@ -27448,7 +27545,7 @@ pub unsafe fn f582_len(mut _0: T197_RefSlice) -> usize {
 
 /// `std::collections::btree_map::row::impl-Row-K-V::pop_first<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f583_pop_first(mut _0: *mut u8) -> T182_Option {
+pub unsafe fn f586_pop_first(mut _0: *mut u8) -> T182_Option {
     let mut _1: T182_Option;
     let mut _2: usize;
     let mut _3: T194_MutSlice;
@@ -27500,7 +27597,7 @@ pub unsafe fn f583_pop_first(mut _0: *mut u8) -> T182_Option {
     _16 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _14 = _16 as usize;
     _12 = _0;
-    _10 = f568_slots_mut_by(_12, _2, _13, _14);
+    _10 = f571_slots_mut_by(_12, _2, _13, _14);
     _3 = _10.f0;
     _4 = _10.f1;
     _18 = 0usize;
@@ -27510,7 +27607,7 @@ pub unsafe fn f583_pop_first(mut _0: *mut u8) -> T182_Option {
     _40 = rt::Int::sub(_40, 1usize);
     _44 = _38.cast::<T192_Slot>().wrapping_add(_18).cast::<u8>();
     _19 = _44;
-    _17 = f635_take(_19);
+    _17 = f638_take(_19);
     _21 = 0usize;
     _40 = _4.f1;
     _38 = _4.f0;
@@ -27518,11 +27615,11 @@ pub unsafe fn f583_pop_first(mut _0: *mut u8) -> T182_Option {
     _40 = rt::Int::sub(_40, 1usize);
     _44 = _38.cast::<T193_Slot>().wrapping_add(_21).cast::<u8>();
     _22 = _44;
-    _20 = f636_take(_22);
+    _20 = f639_take(_22);
     _5 = T181_generated_5515cc7a453fbe40 { f0: _17, f1: _20 };
     _25 = rt::Int::add(_2, 1usize);
     _24 = _0;
-    _26 = f637_move_start(_24, _2, _25);
+    _26 = f640_move_start(_24, _2, _25);
     _27 = _0.wrapping_add(rt::pick(6, 10)).cast::<u16>().read();
     _28 = rt::Int::add(_27, 1u16);
     _0.wrapping_add(rt::pick(6, 10)).cast::<u16>().write(_28);
@@ -27531,7 +27628,7 @@ pub unsafe fn f583_pop_first(mut _0: *mut u8) -> T182_Option {
     _32 = _34 as usize;
     _35 = _0.wrapping_add(rt::pick(8, 12)).cast::<u16>().read();
     _33 = _35 as usize;
-    _30 = f638_shortcut(_31, _32, _33);
+    _30 = f641_shortcut(_31, _32, _33);
     _29 = rt::exact!(_30, usize, u16);
     _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().write(_29);
     _36 = _0.wrapping_add(rt::pick(4, 8)).cast::<u16>().read();
@@ -27543,19 +27640,19 @@ pub unsafe fn f583_pop_first(mut _0: *mut u8) -> T182_Option {
 
 /// `core::ops::impl-Drop-for-A-B::drop<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f584_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f587_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _5: ();
     _1 = _0;
-    _5 = f360_drop(_1);
+    _5 = f363_drop(_1);
     _1 = _0.wrapping_add(8);
-    _5 = f458_drop(_1);
+    _5 = f461_drop(_1);
     return ();
 }
 
 /// `std::collections::btree_map::row::impl-Drop-for-Row-K-V::drop<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f585_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f588_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _2: usize;
     let mut _3: usize;
@@ -27606,7 +27703,7 @@ pub unsafe fn f585_drop(mut _0: *mut u8) -> () {
         _6 = _7 == 0u16;
         if _6 {
             _39 = _0;
-            _43 = f639_drop(_39);
+            _43 = f642_drop(_39);
             return ();
         }
         _12 = _1.wrapping_add(rt::pick(6, 10)).cast::<u16>().read();
@@ -27620,8 +27717,8 @@ pub unsafe fn f585_drop(mut _0: *mut u8) -> () {
         _3 = _8.f1;
         _4 = _8.f2;
         _15 = _1;
-        _16 = f556_empty();
-        _17 = f640_replace(_15, _16);
+        _16 = f559_empty();
+        _17 = f643_replace(_15, _16);
         _5.cast::<T65_Block>().write(_17);
         _22 = T208_generated_6fd323230fcf4bdc { f0: 0u16, f1: 0u16, f2: 0u16, f3: 0u16 };
         _18 = _22.f0;
@@ -27636,21 +27733,21 @@ pub unsafe fn f585_drop(mut _0: *mut u8) -> () {
             'b1: {
                 'b2: {
                     'b3: {
-                        _23 = f523_needs_drop();
+                        _23 = f526_needs_drop();
                         if _23 {
                         } else {
                             break 'b3;
                         }
                         break 'b2;
                     }
-                    _24 = f524_needs_drop();
+                    _24 = f527_needs_drop();
                     if _24 {
                     } else {
                         break 'b1;
                     }
                 }
                 _29 = _5;
-                _28 = f641_slots_mut(_29, _2, _4);
+                _28 = f644_slots_mut(_29, _2, _4);
                 _25 = _28.f0;
                 _26 = _28.f1;
                 _27 = 0usize;
@@ -27665,7 +27762,7 @@ pub unsafe fn f585_drop(mut _0: *mut u8) -> () {
                             _41 = rt::Int::sub(_41, 1usize);
                             _45 = _39.cast::<T192_Slot>().wrapping_add(_31).cast::<u8>();
                             _32 = _45;
-                            _33 = f642_clear(_32);
+                            _33 = f645_clear(_32);
                             _34 = _27;
                             _41 = _26.f1;
                             _39 = _26.f0;
@@ -27673,7 +27770,7 @@ pub unsafe fn f585_drop(mut _0: *mut u8) -> () {
                             _41 = rt::Int::sub(_41, 1usize);
                             _45 = _39.cast::<T193_Slot>().wrapping_add(_34).cast::<u8>();
                             _35 = _45;
-                            _36 = f643_clear(_35);
+                            _36 = f646_clear(_35);
                             _27 = rt::Int::add(_27, 1usize);
                         } else {
                             break 'b4;
@@ -27684,15 +27781,15 @@ pub unsafe fn f585_drop(mut _0: *mut u8) -> () {
             }
         }
         _38 = _5.cast::<T65_Block>().read();
-        _37 = f644_free(_38, _2, _4);
+        _37 = f647_free(_38, _2, _4);
     }
     _39 = _0;
-    _43 = f639_drop(_39);
+    _43 = f642_drop(_39);
     return ();
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::truncate<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl std::collections::btree_map::node::impl-Drop-for-Node-K-V<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>>`
-pub unsafe fn f586_truncate(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f589_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: *mut u8;
     let mut _3: bool;
     let mut _4: usize;
@@ -27708,7 +27805,7 @@ pub unsafe fn f586_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _14: *mut u8;
     _7 = _0;
     _2 = _7;
-    _3 = f645_drops_nothing();
+    _3 = f648_drops_nothing();
     _9 = _1 == 0usize;
     _8 = _3 & _9;
     if _8 {
@@ -27730,9 +27827,9 @@ pub unsafe fn f586_truncate(mut _0: *mut u8, mut _1: usize) -> () {
         'l1: loop {
             _11 = _6 != _4;
             if _11 {
-                _12 = f596_slot(_5, _6);
+                _12 = f599_slot(_5, _6);
                 _14 = _12;
-                _13 = f526_drop(_14);
+                _13 = f529_drop(_14);
                 _6 = rt::Int::add(_6, 1usize);
             } else {
                 break 'b0;
@@ -27743,7 +27840,7 @@ pub unsafe fn f586_truncate(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::impl-Drop-for-Vec-T-A::drop<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl std::collections::btree_map::node::impl-Drop-for-Node-K-V<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<alloc::alloc::Global>>`
-pub unsafe fn f587_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f590_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _2: T67_Header;
     let mut _3: *mut u8;
@@ -27762,7 +27859,7 @@ pub unsafe fn f587_drop(mut _0: *mut u8) -> () {
     let mut _19: ();
     _1 = _0;
     _3 = _1;
-    _4 = f586_truncate(_3, 0usize);
+    _4 = f589_truncate(_3, 0usize);
     _2 = _1.cast::<T67_Header>().read();
     {
         let mut storage = core::mem::MaybeUninit::<T3_Global>::uninit();
@@ -27773,20 +27870,20 @@ pub unsafe fn f587_drop(mut _0: *mut u8) -> () {
         _8 = _5;
         _9 = _2.f0;
         _11 = _2.f1;
-        _10 = f646_deallocate_in(_8, _9, _11);
+        _10 = f649_deallocate_in(_8, _9, _11);
         _12 = _1.wrapping_add(rt::pick(12, 24));
         _14 = _5.cast::<T3_Global>().read();
         _12.cast::<T3_Global>().write(_14);
         _13 = ();
     }
     _15 = _0.wrapping_add(rt::pick(12, 24));
-    _19 = f247_drop(_15);
+    _19 = f248_drop(_15);
     return ();
 }
 
 /// `std::collections::btree_map::key_range::checked_ends<u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl core::cmp::scalars::impl-Ord-for-u64, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>`
 #[inline]
-pub unsafe fn f588_checked_ends(mut _0: *mut u8) -> T188_Ends {
+pub unsafe fn f591_checked_ends(mut _0: *mut u8) -> T188_Ends {
     let mut _1: T188_Ends;
     let mut _2: T188_Ends;
     let mut _3: bool;
@@ -27798,17 +27895,17 @@ pub unsafe fn f588_checked_ends(mut _0: *mut u8) -> T188_Ends {
     let mut _9: T126_generated_7f443bcd057b90f4;
     let mut _10: T96_Location;
     let mut _13: usize;
-    _2 = f647_ends(_0);
+    _2 = f650_ends(_0);
     _4 = _2.f0;
     _5 = _2.f1;
-    _3 = f602_is_backward(_4, _5);
+    _3 = f605_is_backward(_4, _5);
     if _3 {
         _7 = S22_string_0.get();
         _13 = 30usize;
         _8 = T0_RefSlice { f0: _7, f1: _13 };
         _6 = T103_RefStr { f0: _8 };
         _10 = T96_Location::v0();
-        _9 = f297_abort(_6, _10);
+        _9 = f298_abort(_6, _10);
         rt::unreachable();
     }
     _1 = _2;
@@ -27817,17 +27914,17 @@ pub unsafe fn f588_checked_ends(mut _0: *mut u8) -> T188_Ends {
 
 /// `std::collections::btree_map::iter::impl-RawMap-K-V::range_by<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>`
 #[inline(always)]
-pub unsafe fn f589_range_by(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T136_Range {
+pub unsafe fn f592_range_by(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T136_Range {
     let mut _4: T136_Range;
     let mut _5: T137_Entries;
-    _5 = f648_entries_in(_0, _1, _2, _3);
+    _5 = f651_entries_in(_0, _1, _2, _3);
     _4 = T136_Range { f0: _5 };
     return _4;
 }
 
 /// `std::collections::btree_map::key_range::checked_ends<u64, core::ops::range::RangeTo<u64>, impl core::cmp::scalars::impl-Ord-for-u64, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>`
 #[inline]
-pub unsafe fn f590_checked_ends(mut _0: *mut u8) -> T188_Ends {
+pub unsafe fn f593_checked_ends(mut _0: *mut u8) -> T188_Ends {
     let mut _1: T188_Ends;
     let mut _2: T188_Ends;
     let mut _3: bool;
@@ -27839,17 +27936,17 @@ pub unsafe fn f590_checked_ends(mut _0: *mut u8) -> T188_Ends {
     let mut _9: T126_generated_7f443bcd057b90f4;
     let mut _10: T96_Location;
     let mut _13: usize;
-    _2 = f649_ends(_0);
+    _2 = f652_ends(_0);
     _4 = _2.f0;
     _5 = _2.f1;
-    _3 = f602_is_backward(_4, _5);
+    _3 = f605_is_backward(_4, _5);
     if _3 {
         _7 = S22_string_0.get();
         _13 = 30usize;
         _8 = T0_RefSlice { f0: _7, f1: _13 };
         _6 = T103_RefStr { f0: _8 };
         _10 = T96_Location::v0();
-        _9 = f297_abort(_6, _10);
+        _9 = f298_abort(_6, _10);
         rt::unreachable();
     }
     _1 = _2;
@@ -27858,17 +27955,17 @@ pub unsafe fn f590_checked_ends(mut _0: *mut u8) -> T188_Ends {
 
 /// `std::collections::btree_map::iter::impl-RawMap-K-V::range_by<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>`
 #[inline(always)]
-pub unsafe fn f591_range_by(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T136_Range {
+pub unsafe fn f594_range_by(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T136_Range {
     let mut _4: T136_Range;
     let mut _5: T137_Entries;
-    _5 = f650_entries_in(_0, _1, _2, _3);
+    _5 = f653_entries_in(_0, _1, _2, _3);
     _4 = T136_Range { f0: _5 };
     return _4;
 }
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::keys<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f592_keys(mut _0: *mut u8) -> T139_RefSlice {
+pub unsafe fn f595_keys(mut _0: *mut u8) -> T139_RefSlice {
     let mut _1: T139_RefSlice;
     let mut _2: T139_RefSlice;
     let mut _3: T191_RefSlice;
@@ -27896,7 +27993,7 @@ pub unsafe fn f592_keys(mut _0: *mut u8) -> T139_RefSlice {
     _7 = _10 as usize;
     _11 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _8 = _11 as usize;
-    _4 = f651_slots(_5, _6, _7, _8);
+    _4 = f654_slots(_5, _6, _7, _8);
     _3 = _4.f0;
     {
         let mut storage = core::mem::MaybeUninit::<T209_generated_5515cc7a453fbe40>::uninit();
@@ -27904,12 +28001,12 @@ pub unsafe fn f592_keys(mut _0: *mut u8) -> T139_RefSlice {
         _15 = _3;
         _17 = _0.wrapping_add(rt::pick(4, 8)).cast::<u16>().read();
         _16 = _17 as usize;
-        _18 = f652_split_at(_15, _16);
+        _18 = f655_split_at(_15, _16);
         _14.cast::<T209_generated_5515cc7a453fbe40>().write(_18);
         _21 = _14.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
         _19 = rt::non_null(_14.cast::<*mut u8>().read());
         _13 = T191_RefSlice { f0: _19, f1: _21 };
-        _12 = f653_values(_13);
+        _12 = f656_values(_13);
         _21 = _12.f1;
         _19 = _12.f0;
         _2 = T139_RefSlice { f0: _19, f1: _21 };
@@ -27922,7 +28019,7 @@ pub unsafe fn f592_keys(mut _0: *mut u8) -> T139_RefSlice {
 
 /// `core::slice::impl-RefSlice-a-T::split_at<u64>`
 #[inline]
-pub unsafe fn f593_split_at(mut _0: T139_RefSlice, mut _1: usize) -> T201_generated_5515cc7a453fbe40 {
+pub unsafe fn f596_split_at(mut _0: T139_RefSlice, mut _1: usize) -> T201_generated_5515cc7a453fbe40 {
     let mut _2: T201_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -27937,7 +28034,7 @@ pub unsafe fn f593_split_at(mut _0: T139_RefSlice, mut _1: usize) -> T201_genera
     let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
-    _5 = f654_element(_3, _1);
+    _5 = f657_element(_3, _1);
     _7 = T139_RefSlice { f0: _3, f1: _1 };
     _14 = _7.f1;
     _12 = _7.f0;
@@ -27954,7 +28051,7 @@ pub unsafe fn f593_split_at(mut _0: T139_RefSlice, mut _1: usize) -> T201_genera
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::values<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f594_values(mut _0: *mut u8) -> T140_RefSlice {
+pub unsafe fn f597_values(mut _0: *mut u8) -> T140_RefSlice {
     let mut _1: T140_RefSlice;
     let mut _2: T140_RefSlice;
     let mut _3: T211_RefSlice;
@@ -27982,7 +28079,7 @@ pub unsafe fn f594_values(mut _0: *mut u8) -> T140_RefSlice {
     _7 = _10 as usize;
     _11 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _8 = _11 as usize;
-    _4 = f651_slots(_5, _6, _7, _8);
+    _4 = f654_slots(_5, _6, _7, _8);
     _3 = _4.f1;
     {
         let mut storage = core::mem::MaybeUninit::<T212_generated_5515cc7a453fbe40>::uninit();
@@ -27990,12 +28087,12 @@ pub unsafe fn f594_values(mut _0: *mut u8) -> T140_RefSlice {
         _15 = _3;
         _17 = _0.wrapping_add(rt::pick(4, 8)).cast::<u16>().read();
         _16 = _17 as usize;
-        _18 = f655_split_at(_15, _16);
+        _18 = f658_split_at(_15, _16);
         _14.cast::<T212_generated_5515cc7a453fbe40>().write(_18);
         _21 = _14.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
         _19 = rt::non_null(_14.cast::<*mut u8>().read());
         _13 = T211_RefSlice { f0: _19, f1: _21 };
-        _12 = f656_values(_13);
+        _12 = f659_values(_13);
         _21 = _12.f1;
         _19 = _12.f0;
         _2 = T140_RefSlice { f0: _19, f1: _21 };
@@ -28008,13 +28105,13 @@ pub unsafe fn f594_values(mut _0: *mut u8) -> T140_RefSlice {
 
 /// `core::ops::impl-Drop-for-T::drop<std::collections::btree_map::position::Position>`
 #[inline]
-pub unsafe fn f595_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f598_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `alloc::vec::slot<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f596_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f599_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -28032,7 +28129,7 @@ pub unsafe fn f596_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 
 /// `core::slice::views::empty_mut<u64>`
 #[inline]
-pub unsafe fn f597_empty_mut() -> T202_MutSlice {
+pub unsafe fn f600_empty_mut() -> T202_MutSlice {
     let mut _0: T202_MutSlice;
     let mut _1: T202_MutSlice;
     let mut _2: *mut u8;
@@ -28058,7 +28155,7 @@ pub unsafe fn f597_empty_mut() -> T202_MutSlice {
 
 /// `core::slice::views::empty_mut<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f598_empty_mut() -> T203_MutSlice {
+pub unsafe fn f601_empty_mut() -> T203_MutSlice {
     let mut _0: T203_MutSlice;
     let mut _1: T203_MutSlice;
     let mut _2: *mut u8;
@@ -28084,7 +28181,7 @@ pub unsafe fn f598_empty_mut() -> T203_MutSlice {
 
 /// `core::cmp::blocks::size<u8>`
 #[inline]
-pub unsafe fn f599_size() -> usize {
+pub unsafe fn f602_size() -> usize {
     let mut _0: usize;
     _0 = size_of::<u8>();
     return _0;
@@ -28092,7 +28189,7 @@ pub unsafe fn f599_size() -> usize {
 
 /// `alloc::vec::buffer::grow_to<core::slot::Slot<u8>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f600_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
+pub unsafe fn f603_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: usize;
@@ -28114,7 +28211,7 @@ pub unsafe fn f600_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
         _7.cast::<T3_Global>().write(_10);
         _11 = _7;
         _12 = _1;
-        _8 = f333_resize_or_abort(_11, _12, _2, _3, _5, _6);
+        _8 = f336_resize_or_abort(_11, _12, _2, _3, _5, _6);
         _14 = _7.cast::<T3_Global>().read();
         _0.cast::<T3_Global>().write(_14);
         _13 = ();
@@ -28124,23 +28221,23 @@ pub unsafe fn f600_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 }
 
 /// `std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E::ends<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>`
-pub unsafe fn f601_ends(mut _0: *mut u8) -> T188_Ends {
+pub unsafe fn f604_ends(mut _0: *mut u8) -> T188_Ends {
     let mut _1: T188_Ends;
     let mut _2: T168_Bound;
     let mut _3: *mut u8;
     let mut _4: T168_Bound;
     let mut _5: *mut u8;
     _3 = _0;
-    _2 = f657_at_key(_3);
+    _2 = f660_at_key(_3);
     _5 = _0.wrapping_add(rt::pick(8, 16));
-    _4 = f657_at_key(_5);
+    _4 = f660_at_key(_5);
     _1 = T188_Ends { f0: _2, f1: _4 };
     return _1;
 }
 
 /// `std::collections::btree_map::key_range::is_backward<u64, impl core::cmp::scalars::impl-Ord-for-u64>`
 #[inline]
-pub unsafe fn f602_is_backward(mut _0: T168_Bound, mut _1: T168_Bound) -> bool {
+pub unsafe fn f605_is_backward(mut _0: T168_Bound, mut _1: T168_Bound) -> bool {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: bool;
@@ -28178,8 +28275,8 @@ pub unsafe fn f602_is_backward(mut _0: T168_Bound, mut _1: T168_Bound) -> bool {
                         }
                     }
                 }
-                _6 = f658_cmp(_3, _4);
-                _5 = f659_is_gt(_6);
+                _6 = f661_cmp(_3, _4);
+                _5 = f662_is_gt(_6);
                 return _5;
             }
         }
@@ -28189,14 +28286,14 @@ pub unsafe fn f602_is_backward(mut _0: T168_Bound, mut _1: T168_Bound) -> bool {
             match _18 as u32 {
                 0 => {
                     _8 = rt::field::<_, *mut u8>(&_1, 0, rt::pick(4, 8));
-                    _10 = f658_cmp(_7, _8);
-                    _9 = f659_is_gt(_10);
+                    _10 = f661_cmp(_7, _8);
+                    _9 = f662_is_gt(_10);
                     return _9;
                 }
                 1 => {
                     _11 = rt::field::<_, *mut u8>(&_1, 1, rt::pick(4, 8));
-                    _14 = f658_cmp(_7, _11);
-                    _13 = f660_is_lt(_14);
+                    _14 = f661_cmp(_7, _11);
+                    _13 = f663_is_lt(_14);
                     _12 = !_13;
                     return _12;
                 }
@@ -28223,7 +28320,7 @@ pub static S22_string_0: rt::Static<[u8; 30]> = rt::Static::new(unsafe { *b"the 
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::entries_in<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>`
 #[inline(always)]
-pub unsafe fn f603_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T137_Entries {
+pub unsafe fn f606_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T137_Entries {
     let mut _4: T137_Entries;
     let mut _5: T214_Span;
     let mut _6: T138_Run;
@@ -28265,16 +28362,16 @@ pub unsafe fn f603_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_
                         break 'b1;
                     }
                 }
-                _9 = f661_new(_0);
+                _9 = f664_new(_0);
                 return _9;
             }
         }
     }
-    _5 = f662_span(_0, _1, _2, _3);
+    _5 = f665_span(_0, _1, _2, _3);
     _10 = _5.f0;
     _11 = _5.f1;
     _12 = _5.f2;
-    _6 = f537_new(_10, _11, _12);
+    _6 = f540_new(_10, _11, _12);
     'b2: {
         'b3: {
             _24 = rt::Enum::variant_of(&_1);
@@ -28285,24 +28382,24 @@ pub unsafe fn f603_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_
                     break 'b3;
                 }
             }
-            _14 = f492_empty();
+            _14 = f495_empty();
             _15 = _5.f3;
             _16 = _5.f4;
-            _13 = f663_of_parts(_14, _0, _15, _16, _6);
+            _13 = f666_of_parts(_14, _0, _15, _16, _6);
             return _13;
         }
     }
     _17 = _6;
     _18 = _5.f3;
     _19 = _5.f4;
-    _20 = f492_empty();
-    _4 = f663_of_parts(_17, _0, _18, _19, _20);
+    _20 = f495_empty();
+    _4 = f666_of_parts(_17, _0, _18, _19, _20);
     return _4;
 }
 
 /// `std::collections::btree_map::position::impl-Position::last`
 #[inline]
-pub unsafe fn f604_last() -> T141_Position {
+pub unsafe fn f607_last() -> T141_Position {
     let mut _0: T141_Position;
     _0 = T141_Position { f0: 9223372036854775807u64 };
     return _0;
@@ -28310,7 +28407,7 @@ pub unsafe fn f604_last() -> T141_Position {
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::end_run<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f605_end_run(mut _0: *mut u8, mut _1: bool) -> T175_generated_5515cc7a453fbe40 {
+pub unsafe fn f608_end_run(mut _0: *mut u8, mut _1: bool) -> T175_generated_5515cc7a453fbe40 {
     let mut _2: T175_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: T187_Path;
@@ -28335,25 +28432,25 @@ pub unsafe fn f605_end_run(mut _0: *mut u8, mut _1: bool) -> T175_generated_5515
     let mut _23: T138_Run;
     let mut _24: T141_Position;
     _8 = _0;
-    _9 = f532_root();
+    _9 = f535_root();
     _7 = T206_generated_5515cc7a453fbe40 { f0: _8, f1: _9 };
     _3 = _7.f0;
     _4 = _7.f1;
-    _5 = f604_last();
+    _5 = f607_last();
     'b0: {
         'l1: loop {
             _12 = _3.wrapping_add(rt::pick(12, 16));
-            _11 = f534_len(_12);
+            _11 = f537_len(_12);
             _10 = _11 > 0usize;
             if _10 {
                 _14 = _3;
-                _13 = f664_end_index(_14, _1);
+                _13 = f667_end_index(_14, _1);
                 _16 = _3.wrapping_add(rt::pick(12, 16));
-                _15 = f542_at(_16, _13);
+                _15 = f545_at(_16, _13);
                 _3 = _15;
-                _17 = f538_to_child(_4, _13);
+                _17 = f541_to_child(_4, _13);
                 _4 = _17;
-                _18 = f623_join(0usize, _5);
+                _18 = f626_join(0usize, _5);
                 _5 = _18;
             } else {
                 break 'b0;
@@ -28362,21 +28459,21 @@ pub unsafe fn f605_end_run(mut _0: *mut u8, mut _1: bool) -> T175_generated_5515
     }
     _19 = _3;
     _21 = _3;
-    _20 = f518_len(_21);
-    _6 = f537_new(_19, 0usize, _20);
+    _20 = f521_len(_21);
+    _6 = f540_new(_19, 0usize, _20);
     if _1 {
         _22 = T175_generated_5515cc7a453fbe40 { f0: _6, f1: _5 };
         return _22;
     }
     _23 = _6;
-    _24 = f665_first(_4);
+    _24 = f668_first(_4);
     _2 = T175_generated_5515cc7a453fbe40 { f0: _23, f1: _24 };
     return _2;
 }
 
 /// `std::collections::btree_map::ranges::impl-RawMap-K-V::find_last_run<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f606_find_last_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T141_Position) -> T175_generated_5515cc7a453fbe40 {
+pub unsafe fn f609_find_last_run(mut _0: *mut u8, mut _1: T141_Position, mut _2: T141_Position) -> T175_generated_5515cc7a453fbe40 {
     let mut _4: *mut u8;
     let mut _5: T187_Path;
     let mut _6: T206_generated_5515cc7a453fbe40;
@@ -28406,42 +28503,42 @@ pub unsafe fn f606_find_last_run(mut _0: *mut u8, mut _1: T141_Position, mut _2:
     let mut _30: *mut u8;
     let mut _31: T187_Path;
     _7 = _0;
-    _8 = f532_root();
+    _8 = f535_root();
     _6 = T206_generated_5515cc7a453fbe40 { f0: _7, f1: _8 };
     _4 = _6.f0;
     _5 = _6.f1;
     'b0: {
         'l1: loop {
             _11 = _4;
-            _9 = f518_len(_11);
-            _10 = f536_index_of(_5, _2, _9);
+            _9 = f521_len(_11);
+            _10 = f539_index_of(_5, _2, _9);
             _14 = _4.wrapping_add(rt::pick(12, 16));
-            _13 = f534_len(_14);
+            _13 = f537_len(_14);
             _12 = _13 == 0usize;
             if _12 {
-                _15 = f536_index_of(_5, _1, _9);
+                _15 = f539_index_of(_5, _1, _9);
                 _18 = _4;
-                _17 = f537_new(_18, _15, _10);
-                _19 = f665_first(_5);
+                _17 = f540_new(_18, _15, _10);
+                _19 = f668_first(_5);
                 _16 = T175_generated_5515cc7a453fbe40 { f0: _17, f1: _19 };
                 return _16;
             }
-            _22 = f566_after(_5, _10);
+            _22 = f569_after(_5, _10);
             _21 = _22.f0;
             _23 = _2.f0;
             _20 = _21 == _23;
             if _20 {
                 _26 = _4;
                 _27 = rt::Int::sub(_10, 1usize);
-                _25 = f537_new(_26, _27, _10);
-                _28 = f666_before(_2);
+                _25 = f540_new(_26, _27, _10);
+                _28 = f669_before(_2);
                 _24 = T175_generated_5515cc7a453fbe40 { f0: _25, f1: _28 };
                 return _24;
             }
             _30 = _4.wrapping_add(rt::pick(12, 16));
-            _29 = f542_at(_30, _10);
+            _29 = f545_at(_30, _10);
             _4 = _29;
-            _31 = f538_to_child(_5, _10);
+            _31 = f541_to_child(_5, _10);
             _5 = _31;
         }
     }
@@ -28450,13 +28547,13 @@ pub unsafe fn f606_find_last_run(mut _0: *mut u8, mut _1: T141_Position, mut _2:
 
 /// `std::collections::btree_map::leaves::impl-Node-K-V::least_in_leaf<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f607_least_in_leaf(mut _0: *mut u8) -> usize {
+pub unsafe fn f610_least_in_leaf(mut _0: *mut u8) -> usize {
     let mut _1: usize;
     let mut _2: bool;
     let mut _3: usize;
     let mut _4: *mut u8;
     _4 = _0.wrapping_add(rt::pick(12, 16));
-    _3 = f534_len(_4);
+    _3 = f537_len(_4);
     _2 = _3 == 0usize;
     if _2 {
         _1 = 0usize;
@@ -28468,7 +28565,7 @@ pub unsafe fn f607_least_in_leaf(mut _0: *mut u8) -> usize {
 
 /// `std::collections::btree_map::by_key::find_mut<u64, generated_5515cc7a453fbe40<u64, ()>, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f608_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, mut _3: T190_Query) -> T185_generated_6fd323230fcf4bdc {
+pub unsafe fn f611_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, mut _3: T190_Query) -> T185_generated_6fd323230fcf4bdc {
     let mut _5: *mut u8;
     let mut _6: T187_Path;
     let mut _7: bool;
@@ -28494,14 +28591,14 @@ pub unsafe fn f608_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, m
     let mut _27: T187_Path;
     let mut _31: u32;
     _5 = _0;
-    _6 = f532_root();
+    _6 = f535_root();
     'b0: {
         'l1: loop {
             _10 = _5.wrapping_add(rt::pick(12, 16));
-            _9 = f534_len(_10);
+            _9 = f537_len(_10);
             _7 = _9 == 0usize;
             _12 = _5;
-            _11 = f667_search_along(_12, _1, _2, _3);
+            _11 = f670_search_along(_12, _1, _2, _3);
             _31 = rt::Enum::variant_of(&_11);
             match _31 as u32 {
                 0 => {
@@ -28510,7 +28607,7 @@ pub unsafe fn f608_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, m
                     _16 = T184_Result::v0(_13);
                     _18 = _6;
                     _19 = rt::Int::add(_13, 1usize);
-                    _17 = f566_after(_18, _19);
+                    _17 = f569_after(_18, _19);
                     _14 = T185_generated_6fd323230fcf4bdc { f0: _15, f1: _16, f2: _17, f3: _7 };
                     return _14;
                 }
@@ -28525,14 +28622,14 @@ pub unsafe fn f608_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, m
             if _7 {
                 _22 = _5;
                 _23 = T184_Result::v1(_8);
-                _24 = f566_after(_6, _8);
+                _24 = f569_after(_6, _8);
                 _21 = T185_generated_6fd323230fcf4bdc { f0: _22, f1: _23, f2: _24, f3: true };
                 return _21;
             }
             _26 = _5.wrapping_add(rt::pick(12, 16));
-            _25 = f567_at_mut(_26, _8);
+            _25 = f570_at_mut(_26, _8);
             _5 = _25;
-            _27 = f538_to_child(_6, _8);
+            _27 = f541_to_child(_6, _8);
             _6 = _27;
         }
     }
@@ -28541,7 +28638,7 @@ pub unsafe fn f608_find_mut(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, m
 
 /// `std::collections::btree_map::raw::one_fewer`
 #[inline]
-pub unsafe fn f609_one_fewer(mut _0: usize) -> usize {
+pub unsafe fn f612_one_fewer(mut _0: usize) -> usize {
     let mut _1: usize;
     let mut _2: bool;
     _2 = _0 == 0usize;
@@ -28555,7 +28652,7 @@ pub unsafe fn f609_one_fewer(mut _0: usize) -> usize {
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::remove<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f610_remove(mut _0: *mut u8, mut _1: usize) -> T181_generated_5515cc7a453fbe40 {
+pub unsafe fn f613_remove(mut _0: *mut u8, mut _1: usize) -> T181_generated_5515cc7a453fbe40 {
     let mut _2: T181_generated_5515cc7a453fbe40;
     let mut _3: usize;
     let mut _4: usize;
@@ -28601,7 +28698,7 @@ pub unsafe fn f610_remove(mut _0: *mut u8, mut _1: usize) -> T181_generated_5515
     _21 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _19 = _21 as usize;
     _17 = _0;
-    _15 = f568_slots_mut_by(_17, _18, _3, _19);
+    _15 = f571_slots_mut_by(_17, _18, _3, _19);
     _5 = _15.f0;
     _6 = _15.f1;
     _22 = _1;
@@ -28611,7 +28708,7 @@ pub unsafe fn f610_remove(mut _0: *mut u8, mut _1: usize) -> T181_generated_5515
     _34 = rt::Int::sub(_34, 1usize);
     _38 = _32.cast::<T192_Slot>().wrapping_add(_22).cast::<u8>();
     _23 = _38;
-    _7 = f635_take(_23);
+    _7 = f638_take(_23);
     _24 = _1;
     _34 = _6.f1;
     _32 = _6.f0;
@@ -28619,20 +28716,20 @@ pub unsafe fn f610_remove(mut _0: *mut u8, mut _1: usize) -> T181_generated_5515
     _34 = rt::Int::sub(_34, 1usize);
     _38 = _32.cast::<T193_Slot>().wrapping_add(_24).cast::<u8>();
     _25 = _38;
-    _8 = f636_take(_25);
+    _8 = f639_take(_25);
     _26 = _0.wrapping_add(rt::pick(4, 8)).cast::<u16>().read();
     _27 = rt::Int::sub(_26, 1u16);
     _0.wrapping_add(rt::pick(4, 8)).cast::<u16>().write(_27);
     _28 = _0;
     _29 = _0.wrapping_add(rt::pick(6, 10));
     _30 = _0.wrapping_add(rt::pick(10, 14));
-    _31 = f668_close(_28, _29, _3, _30, _4, _1);
+    _31 = f671_close(_28, _29, _3, _30, _4, _1);
     _2 = T181_generated_5515cc7a453fbe40 { f0: _7, f1: _8 };
     return _2;
 }
 
 /// `std::collections::btree_map::by_position::impl-RawMap-K-V-2::remove_at<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
-pub unsafe fn f611_remove_at(mut _0: *mut u8, mut _1: T141_Position) -> T181_generated_5515cc7a453fbe40 {
+pub unsafe fn f614_remove_at(mut _0: *mut u8, mut _1: T141_Position) -> T181_generated_5515cc7a453fbe40 {
     let mut _2: T181_generated_5515cc7a453fbe40;
     let mut _3: T181_generated_5515cc7a453fbe40;
     let mut _4: *mut u8;
@@ -28640,17 +28737,17 @@ pub unsafe fn f611_remove_at(mut _0: *mut u8, mut _1: T141_Position) -> T181_gen
     let mut _6: *mut u8;
     let mut _7: ();
     _4 = _0;
-    _3 = f669_remove_at(_4, _1);
+    _3 = f672_remove_at(_4, _1);
     _5 = _0;
     _6 = _0.wrapping_add(rt::pick(24, 40));
-    _7 = f670_lose_one(_5, _6);
+    _7 = f673_lose_one(_5, _6);
     _2 = _3;
     return _2;
 }
 
 /// `std::collections::btree_map::by_key::look_up<u64, generated_5515cc7a453fbe40<u64, ()>, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f612_look_up(mut _0: *mut u8, mut _1: usize, mut _2: T190_Query) -> T156_Option {
+pub unsafe fn f615_look_up(mut _0: *mut u8, mut _1: usize, mut _2: T190_Query) -> T156_Option {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: T184_Result;
@@ -28671,13 +28768,13 @@ pub unsafe fn f612_look_up(mut _0: *mut u8, mut _1: usize, mut _2: T190_Query) -
     'b0: {
         'l1: loop {
             _7 = _4;
-            _6 = f671_search_by(_7, _1, _2);
+            _6 = f674_search_by(_7, _1, _2);
             _22 = rt::Enum::variant_of(&_6);
             match _22 as u32 {
                 0 => {
                     _8 = rt::field::<_, usize>(&_6, 0, rt::pick(4, 8));
                     _11 = _4;
-                    _10 = f672_at(_11, _8);
+                    _10 = f675_at(_11, _8);
                     _9 = T156_Option::v1(_10);
                     return _9;
                 }
@@ -28690,14 +28787,14 @@ pub unsafe fn f612_look_up(mut _0: *mut u8, mut _1: usize, mut _2: T190_Query) -
                 }
             }
             _15 = _4.wrapping_add(rt::pick(12, 16));
-            _14 = f534_len(_15);
+            _14 = f537_len(_15);
             _13 = _14 == 0usize;
             if _13 {
                 _16 = T156_Option::v0();
                 return _16;
             }
             _18 = _4.wrapping_add(rt::pick(12, 16));
-            _17 = f542_at(_18, _5);
+            _17 = f545_at(_18, _5);
             _4 = _17;
         }
     }
@@ -28706,7 +28803,7 @@ pub unsafe fn f612_look_up(mut _0: *mut u8, mut _1: usize, mut _2: T190_Query) -
 
 /// `std::collections::btree_map::search::follow<u64, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f613_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usize, mut _3: T183_Key) -> T184_Result {
+pub unsafe fn f616_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usize, mut _3: T183_Key) -> T184_Result {
     let mut _4: T184_Result;
     let mut _5: usize;
     let mut _6: bool;
@@ -28729,7 +28826,7 @@ pub unsafe fn f613_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usiz
     let mut _25: *mut u8;
     let mut _27: usize;
     let mut _28: u32;
-    _5 = f531_len(_0);
+    _5 = f534_len(_0);
     'b0: {
         'b1: {
             'b2: {
@@ -28764,7 +28861,7 @@ pub unsafe fn f613_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usiz
             _27 = _0.f1;
             _25 = _0.f0;
             _15 = T139_RefSlice { f0: _25, f1: _27 };
-            _14 = f673_probe(_15, _11, _3);
+            _14 = f676_probe(_15, _11, _3);
             'b4: {
                 _28 = rt::Enum::variant_of(&_14);
                 match _28 as u32 {
@@ -28810,13 +28907,13 @@ pub unsafe fn f613_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usiz
     _27 = _0.f1;
     _25 = _0.f0;
     _24 = T139_RefSlice { f0: _25, f1: _27 };
-    _4 = f674_search(_24, _2, _3);
+    _4 = f677_search(_24, _2, _3);
     return _4;
 }
 
 /// `std::collections::btree_map::block::alignment`
 #[inline(always)]
-pub unsafe fn f614_alignment(mut _0: usize, mut _1: usize) -> usize {
+pub unsafe fn f617_alignment(mut _0: usize, mut _1: usize) -> usize {
     let mut _2: usize;
     let mut _3: bool;
     _3 = _0 < _1;
@@ -28830,7 +28927,7 @@ pub unsafe fn f614_alignment(mut _0: usize, mut _1: usize) -> usize {
 
 /// `std::collections::btree_map::block::usable`
 #[inline(always)]
-pub unsafe fn f615_usable(mut _0: usize, mut _1: usize, mut _2: usize) -> usize {
+pub unsafe fn f618_usable(mut _0: usize, mut _1: usize, mut _2: usize) -> usize {
     let mut _3: usize;
     let mut _4: bool;
     let mut _5: bool;
@@ -28859,22 +28956,22 @@ pub unsafe fn f615_usable(mut _0: usize, mut _1: usize, mut _2: usize) -> usize 
 
 /// `std::collections::btree_map::block::distance_by`
 #[inline(always)]
-pub unsafe fn f616_distance_by(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> usize {
+pub unsafe fn f619_distance_by(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> usize {
     let mut _6: usize;
     let mut _7: bool;
     let mut _8: usize;
-    _7 = f675_has_shortcut(_3, _4);
+    _7 = f678_has_shortcut(_3, _4);
     if _7 {
         _8 = _0;
         return _8;
     }
-    _6 = f676_distance(_1, _2, _3, _4, _5);
+    _6 = f679_distance(_1, _2, _3, _4, _5);
     return _6;
 }
 
 /// `core::slice::from_raw_parts_mut<core::slot::Slot<u64>>`
 #[inline]
-pub unsafe fn f617_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T194_MutSlice {
+pub unsafe fn f620_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T194_MutSlice {
     let mut _2: T194_MutSlice;
     let mut _3: T194_MutSlice;
     let mut _4: usize;
@@ -28896,7 +28993,7 @@ pub unsafe fn f617_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T194_Mu
 
 /// `core::slice::from_raw_parts_mut<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f618_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T195_MutSlice {
+pub unsafe fn f621_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T195_MutSlice {
     let mut _2: T195_MutSlice;
     let mut _3: T195_MutSlice;
     let mut _4: usize;
@@ -28918,7 +29015,7 @@ pub unsafe fn f618_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T195_Mu
 
 /// `std::collections::btree_map::position::impl-Position::split`
 #[inline]
-pub unsafe fn f619_split(mut _0: T141_Position) -> T205_generated_5515cc7a453fbe40 {
+pub unsafe fn f622_split(mut _0: T141_Position) -> T205_generated_5515cc7a453fbe40 {
     let mut _1: T205_generated_5515cc7a453fbe40;
     let mut _2: usize;
     let mut _3: u64;
@@ -28940,7 +29037,7 @@ pub unsafe fn f619_split(mut _0: T141_Position) -> T205_generated_5515cc7a453fbe
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::insert_seldom<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f620_insert_seldom(mut _0: *mut u8, mut _1: usize, mut _2: T181_generated_5515cc7a453fbe40) -> () {
+pub unsafe fn f623_insert_seldom(mut _0: *mut u8, mut _1: usize, mut _2: T181_generated_5515cc7a453fbe40) -> () {
     let mut _3: u64;
     let mut _4: T155_generated_5515cc7a453fbe40;
     let mut _5: *mut u8;
@@ -28948,13 +29045,13 @@ pub unsafe fn f620_insert_seldom(mut _0: *mut u8, mut _1: usize, mut _2: T181_ge
     _3 = _2.f0;
     _4 = _2.f1;
     _5 = _0;
-    _6 = f521_insert(_5, _1, _3, _4);
+    _6 = f524_insert(_5, _1, _3, _4);
     return ();
 }
 
 /// `core::num::unsigned::arithmetic::impl-usize::wrapping_add`
 #[inline]
-pub unsafe fn f621_wrapping_add(mut _0: usize, mut _1: usize) -> usize {
+pub unsafe fn f624_wrapping_add(mut _0: usize, mut _1: usize) -> usize {
     let mut _2: usize;
     _2 = _0.wrapping_add(_1);
     return _2;
@@ -28962,7 +29059,7 @@ pub unsafe fn f621_wrapping_add(mut _0: usize, mut _1: usize) -> usize {
 
 /// `std::collections::btree_map::position::impl-Position::first`
 #[inline]
-pub unsafe fn f622_first() -> T141_Position {
+pub unsafe fn f625_first() -> T141_Position {
     let mut _0: T141_Position;
     _0 = T141_Position { f0: 0u64 };
     return _0;
@@ -28970,7 +29067,7 @@ pub unsafe fn f622_first() -> T141_Position {
 
 /// `std::collections::btree_map::position::impl-Position::join`
 #[inline]
-pub unsafe fn f623_join(mut _0: usize, mut _1: T141_Position) -> T141_Position {
+pub unsafe fn f626_join(mut _0: usize, mut _1: T141_Position) -> T141_Position {
     let mut _2: T141_Position;
     let mut _3: u64;
     let mut _4: u64;
@@ -28987,7 +29084,7 @@ pub unsafe fn f623_join(mut _0: usize, mut _1: T141_Position) -> T141_Position {
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V::split_child<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f624_split_child(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize) -> bool {
+pub unsafe fn f627_split_child(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize) -> bool {
     let mut _4: bool;
     let mut _5: T181_generated_5515cc7a453fbe40;
     let mut _6: T63_Node;
@@ -29010,9 +29107,9 @@ pub unsafe fn f624_split_child(mut _0: *mut u8, mut _1: usize, mut _2: usize, mu
                 let mut storage = core::mem::MaybeUninit::<T215_Option>::uninit();
                 _7 = (&raw mut storage).cast::<u8>();
                 _9 = _0.wrapping_add(rt::pick(12, 16));
-                _8 = f567_at_mut(_9, _1);
+                _8 = f570_at_mut(_9, _1);
                 _10 = _8;
-                _11 = f677_split(_10, _2, _3);
+                _11 = f680_split(_10, _2, _3);
                 _7.cast::<T215_Option>().write(_11);
                 _23 = <T215_Option as rt::Enum>::variant(_7, true);
                 match _23 as u32 {
@@ -29030,18 +29127,18 @@ pub unsafe fn f624_split_child(mut _0: *mut u8, mut _1: usize, mut _2: usize, mu
         return false;
     }
     _12 = _0;
-    _13 = f620_insert_seldom(_12, _1, _5);
+    _13 = f623_insert_seldom(_12, _1, _5);
     _16 = rt::Int::add(_1, 1usize);
     _17 = _6;
     _15 = _0.wrapping_add(rt::pick(12, 16));
     _19 = T96_Location::v0();
-    _18 = f678_insert(_15, _16, _17, _19);
+    _18 = f681_insert(_15, _16, _17, _19);
     _4 = true;
     return _4;
 }
 
 /// `std::collections::btree_map::position::impl-Node-K-V::first_leaf<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f625_first_leaf(mut _0: *mut u8) -> T206_generated_5515cc7a453fbe40 {
+pub unsafe fn f628_first_leaf(mut _0: *mut u8) -> T206_generated_5515cc7a453fbe40 {
     let mut _1: T206_generated_5515cc7a453fbe40;
     let mut _2: *mut u8;
     let mut _3: T187_Path;
@@ -29053,7 +29150,7 @@ pub unsafe fn f625_first_leaf(mut _0: *mut u8) -> T206_generated_5515cc7a453fbe4
     let mut _9: T187_Path;
     let mut _10: T187_Path;
     let mut _14: u32;
-    _5 = f532_root();
+    _5 = f535_root();
     _4 = T206_generated_5515cc7a453fbe40 { f0: _0, f1: _5 };
     _2 = _4.f0;
     _3 = _4.f1;
@@ -29061,7 +29158,7 @@ pub unsafe fn f625_first_leaf(mut _0: *mut u8) -> T206_generated_5515cc7a453fbe4
         'l1: loop {
             'b2: {
                 'b3: {
-                    _6 = f679_child(_2, _3, 0usize);
+                    _6 = f682_child(_2, _3, 0usize);
                     _14 = rt::Enum::variant_of(&_6);
                     match _14 as u32 {
                         1 => {
@@ -29088,7 +29185,7 @@ pub unsafe fn f625_first_leaf(mut _0: *mut u8) -> T206_generated_5515cc7a453fbe4
 
 /// `std::collections::btree_map::position::impl-Path::is_longest`
 #[inline]
-pub unsafe fn f626_is_longest(mut _0: T187_Path) -> bool {
+pub unsafe fn f629_is_longest(mut _0: T187_Path) -> bool {
     let mut _1: bool;
     let mut _2: u32;
     _2 = _0.f1;
@@ -29098,7 +29195,7 @@ pub unsafe fn f626_is_longest(mut _0: T187_Path) -> bool {
 
 /// `core::mem::replace<std::collections::btree_map::row::Row<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f627_replace(mut _0: *mut u8, mut _1: T64_Row) -> T64_Row {
+pub unsafe fn f630_replace(mut _0: *mut u8, mut _1: T64_Row) -> T64_Row {
     let mut _2: T64_Row;
     let mut _3: *mut u8;
     let mut _4: T64_Row;
@@ -29115,7 +29212,7 @@ pub unsafe fn f627_replace(mut _0: *mut u8, mut _1: T64_Row) -> T64_Row {
 
 /// `core::mem::replace<alloc::vec::Vec<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>>`
 #[inline]
-pub unsafe fn f628_replace(mut _0: *mut u8, mut _1: T66_Vec) -> T66_Vec {
+pub unsafe fn f631_replace(mut _0: *mut u8, mut _1: T66_Vec) -> T66_Vec {
     let mut _2: T66_Vec;
     let mut _3: *mut u8;
     let mut _4: T66_Vec;
@@ -29132,7 +29229,7 @@ pub unsafe fn f628_replace(mut _0: *mut u8, mut _1: T66_Vec) -> T66_Vec {
 
 /// `alloc::vec::impl-Vec-T-A::push<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f629_push(mut _0: *mut u8, mut _1: T63_Node) -> () {
+pub unsafe fn f632_push(mut _0: *mut u8, mut _1: T63_Node) -> () {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -29154,15 +29251,15 @@ pub unsafe fn f629_push(mut _0: *mut u8, mut _1: T63_Node) -> () {
     _5 = _4 == _6;
     if _5 {
         _8 = size_of::<T63_Node>();
-        _7 = f238_doubled(_4, _8);
+        _7 = f239_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
         _11 = rt::non_null(_2.cast::<*mut u8>().read());
-        _9 = f680_grow_to(_10, _11, _4, _7);
+        _9 = f683_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
     _13 = rt::non_null(_2.cast::<*mut u8>().read());
-    _12 = f596_slot(_13, _4);
+    _12 = f599_slot(_13, _4);
     _12.cast::<T63_Node>().write(_1);
     _14 = ();
     _15 = rt::Int::add(_4, 1usize);
@@ -29172,21 +29269,21 @@ pub unsafe fn f629_push(mut _0: *mut u8, mut _1: T63_Node) -> () {
 
 /// `std::collections::btree_map::shifting::is_light<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f630_is_light() -> bool {
+pub unsafe fn f633_is_light() -> bool {
     let mut _0: bool;
     let mut _1: usize;
     let mut _2: usize;
     let mut _3: usize;
-    _2 = f681_size_of();
-    _3 = f682_size_of();
-    _1 = f621_wrapping_add(_2, _3);
+    _2 = f684_size_of();
+    _3 = f685_size_of();
+    _1 = f624_wrapping_add(_2, _3);
     _0 = _1 <= 16usize;
     return _0;
 }
 
 /// `std::collections::btree_map::room::try_reserve<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f631_try_reserve(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> bool {
+pub unsafe fn f634_try_reserve(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> bool {
     let mut _6: bool;
     let mut _7: bool;
     let mut _8: usize;
@@ -29215,13 +29312,13 @@ pub unsafe fn f631_try_reserve(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8
     _17 = _1;
     _19 = _2;
     _21 = _3;
-    _6 = f683_try_make_room(_15, _17, _19, _21, _4, _5, _22);
+    _6 = f686_try_make_room(_15, _17, _19, _21, _4, _5, _22);
     return _6;
 }
 
 /// `std::collections::btree_map::room::try_shift<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f632_try_shift(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> bool {
+pub unsafe fn f635_try_shift(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> bool {
     let mut _6: bool;
     let mut _7: usize;
     let mut _8: usize;
@@ -29275,7 +29372,7 @@ pub unsafe fn f632_try_shift(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, 
     _13 = _14 as usize;
     _12 = rt::Int::sub(_13, _7);
     _8 = rt::Int::sub(_12, _4);
-    _15 = f684_opens_front(_5, _4, _7, _8);
+    _15 = f687_opens_front(_5, _4, _7, _8);
     if _15 {
         'b0: {
             'b1: {
@@ -29289,7 +29386,7 @@ pub unsafe fn f632_try_shift(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, 
                 _22 = _1;
                 _24 = _2;
                 _26 = _3;
-                _18 = f683_try_make_room(_20, _22, _24, _26, _4, 1usize, _27);
+                _18 = f686_try_make_room(_20, _22, _24, _26, _4, 1usize, _27);
                 _17 = !_18;
                 if _17 {
                 } else {
@@ -29303,12 +29400,12 @@ pub unsafe fn f632_try_shift(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, 
         _33 = _3;
         _29 = _0;
         _31 = _1;
-        _34 = f685_open_front(_29, _31, _32, _33, _4, _5);
+        _34 = f688_open_front(_29, _31, _32, _33, _4, _5);
         return true;
     }
     _36 = _8 == 0usize;
     if _36 {
-        _38 = f686_is_two_sided(_4);
+        _38 = f689_is_two_sided(_4);
         if _38 {
             _37 = T218_Spare::v2();
         } else {
@@ -29319,7 +29416,7 @@ pub unsafe fn f632_try_shift(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, 
         _42 = _0;
         _44 = _1;
         _46 = _2;
-        _40 = f683_try_make_room(_42, _44, _46, _47, _4, 1usize, _48);
+        _40 = f686_try_make_room(_42, _44, _46, _47, _4, 1usize, _48);
         _39 = !_40;
         if _39 {
             return false;
@@ -29332,7 +29429,7 @@ pub unsafe fn f632_try_shift(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, 
     _57 = _3.cast::<u16>().read();
     _54 = _57 as usize;
     _51 = _0;
-    _49 = f568_slots_mut_by(_51, _52, _53, _54);
+    _49 = f571_slots_mut_by(_51, _52, _53, _54);
     _9 = _49.f0;
     _10 = _49.f1;
     _64 = _10.f1;
@@ -29341,14 +29438,14 @@ pub unsafe fn f632_try_shift(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, 
     _64 = _9.f1;
     _62 = _9.f0;
     _59 = T194_MutSlice { f0: _62, f1: _64 };
-    _61 = f687_open(_59, _60, _5, _4);
+    _61 = f690_open(_59, _60, _5, _4);
     _6 = true;
     return _6;
 }
 
 /// `core::ops::impl-Drop-for-T::drops_nothing<()>`
 #[inline]
-pub unsafe fn f633_drops_nothing() -> bool {
+pub unsafe fn f636_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = true;
     return _0;
@@ -29356,7 +29453,7 @@ pub unsafe fn f633_drops_nothing() -> bool {
 
 /// `core::slice::from_raw_parts_mut<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f634_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T198_MutSlice {
+pub unsafe fn f637_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T198_MutSlice {
     let mut _2: T198_MutSlice;
     let mut _3: T198_MutSlice;
     let mut _4: usize;
@@ -29378,7 +29475,7 @@ pub unsafe fn f634_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T198_Mu
 
 /// `core::slot::impl-Slot-T-2::take<u64>`
 #[inline]
-pub unsafe fn f635_take(mut _0: *mut u8) -> u64 {
+pub unsafe fn f638_take(mut _0: *mut u8) -> u64 {
     let mut _1: u64;
     let mut _2: *mut u8;
     _2 = _0;
@@ -29388,7 +29485,7 @@ pub unsafe fn f635_take(mut _0: *mut u8) -> u64 {
 
 /// `core::slot::impl-Slot-T-2::take<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f636_take(mut _0: *mut u8) -> T155_generated_5515cc7a453fbe40 {
+pub unsafe fn f639_take(mut _0: *mut u8) -> T155_generated_5515cc7a453fbe40 {
     let mut _1: T155_generated_5515cc7a453fbe40;
     let mut _2: *mut u8;
     _2 = _0;
@@ -29398,7 +29495,7 @@ pub unsafe fn f636_take(mut _0: *mut u8) -> T155_generated_5515cc7a453fbe40 {
 
 /// `std::collections::btree_map::block::impl-Block-K-V::move_start<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f637_move_start(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> () {
+pub unsafe fn f640_move_start(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> () {
     let mut _3: *mut u8;
     let mut _4: usize;
     let mut _5: *mut u8;
@@ -29425,7 +29522,7 @@ pub unsafe fn f637_move_start(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> 
 
 /// `std::collections::btree_map::block::impl-Block-K-V::shortcut<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f638_shortcut(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> usize {
+pub unsafe fn f641_shortcut(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> usize {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: usize;
@@ -29433,19 +29530,19 @@ pub unsafe fn f638_shortcut(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> us
     _4 = size_of::<u64>();
     _5 = size_of::<T155_generated_5515cc7a453fbe40>();
     _6 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _3 = f688_shortcut(_1, _2, _4, _5, _6);
+    _3 = f691_shortcut(_1, _2, _4, _5, _6);
     return _3;
 }
 
 /// `std::collections::btree_map::block::impl-Drop-for-Block-K-V::drop<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f639_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f642_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::mem::replace<std::collections::btree_map::block::Block<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f640_replace(mut _0: *mut u8, mut _1: T65_Block) -> T65_Block {
+pub unsafe fn f643_replace(mut _0: *mut u8, mut _1: T65_Block) -> T65_Block {
     let mut _2: T65_Block;
     let mut _3: *mut u8;
     let mut _4: T65_Block;
@@ -29462,45 +29559,45 @@ pub unsafe fn f640_replace(mut _0: *mut u8, mut _1: T65_Block) -> T65_Block {
 
 /// `std::collections::btree_map::block::impl-Block-K-V::slots_mut<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f641_slots_mut(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T196_generated_5515cc7a453fbe40 {
+pub unsafe fn f644_slots_mut(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T196_generated_5515cc7a453fbe40 {
     let mut _3: T196_generated_5515cc7a453fbe40;
     let mut _4: usize;
     let mut _5: *mut u8;
     let mut _6: *mut u8;
     _5 = _0;
-    _4 = f638_shortcut(_5, _1, _2);
+    _4 = f641_shortcut(_5, _1, _2);
     _6 = _0;
-    _3 = f568_slots_mut_by(_6, _1, _2, _4);
+    _3 = f571_slots_mut_by(_6, _1, _2, _4);
     return _3;
 }
 
 /// `core::slot::impl-Slot-T-2::clear<u64, impl core::ops::impl-Drop-for-T<u64>>`
 #[inline]
-pub unsafe fn f642_clear(mut _0: *mut u8) -> () {
+pub unsafe fn f645_clear(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _2: ();
     let mut _3: *mut u8;
     _1 = _0;
     _3 = _1;
-    _2 = f360_drop(_3);
+    _2 = f363_drop(_3);
     return ();
 }
 
 /// `core::slot::impl-Slot-T-2::clear<generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f643_clear(mut _0: *mut u8) -> () {
+pub unsafe fn f646_clear(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _2: ();
     let mut _3: *mut u8;
     _1 = _0;
     _3 = _1;
-    _2 = f458_drop(_3);
+    _2 = f461_drop(_3);
     return ();
 }
 
 /// `std::collections::btree_map::block::impl-Block-K-V::free<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f644_free(mut _0: T65_Block, mut _1: usize, mut _2: usize) -> () {
+pub unsafe fn f647_free(mut _0: T65_Block, mut _1: usize, mut _2: usize) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
@@ -29535,24 +29632,24 @@ pub unsafe fn f644_free(mut _0: T65_Block, mut _1: usize, mut _2: usize) -> () {
     _14 = size_of::<u64>();
     _15 = size_of::<T155_generated_5515cc7a453fbe40>();
     _16 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _6 = f689_block_size(_2, _14, _15, _16);
+    _6 = f692_block_size(_2, _14, _15, _16);
     _18 = align_of::<u64>();
     _19 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _17 = f614_alignment(_18, _19);
-    _20 = f690_deallocate_bytes(_5, _6, _17);
+    _17 = f617_alignment(_18, _19);
+    _20 = f693_deallocate_bytes(_5, _6, _17);
     return ();
 }
 
 /// `core::ops::Drop::drops_nothing<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, impl std::collections::btree_map::node::impl-Drop-for-Node-K-V<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>>`
 #[inline]
-pub unsafe fn f645_drops_nothing() -> bool {
+pub unsafe fn f648_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = false;
     return _0;
 }
 
 /// `alloc::vec::buffer::deallocate_in<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f646_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f649_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: bool;
     let mut _5: usize;
@@ -29567,28 +29664,28 @@ pub unsafe fn f646_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
     _3 = rt::Int::mul(_2, _5);
     _6 = _1;
     _7 = align_of::<T63_Node>();
-    _8 = f338_deallocate(_0, _6, _3, _7);
+    _8 = f341_deallocate(_0, _6, _3, _7);
     return ();
 }
 
 /// `std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E::ends<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>`
-pub unsafe fn f647_ends(mut _0: *mut u8) -> T188_Ends {
+pub unsafe fn f650_ends(mut _0: *mut u8) -> T188_Ends {
     let mut _1: T188_Ends;
     let mut _2: T168_Bound;
     let mut _3: *mut u8;
     let mut _4: T168_Bound;
     let mut _5: *mut u8;
     _3 = _0;
-    _2 = f691_at_key(_3);
+    _2 = f694_at_key(_3);
     _5 = _0.wrapping_add(16);
-    _4 = f691_at_key(_5);
+    _4 = f694_at_key(_5);
     _1 = T188_Ends { f0: _2, f1: _4 };
     return _1;
 }
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::entries_in<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>`
 #[inline(always)]
-pub unsafe fn f648_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T137_Entries {
+pub unsafe fn f651_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T137_Entries {
     let mut _4: T137_Entries;
     let mut _5: T214_Span;
     let mut _6: T138_Run;
@@ -29630,16 +29727,16 @@ pub unsafe fn f648_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_
                         break 'b1;
                     }
                 }
-                _9 = f661_new(_0);
+                _9 = f664_new(_0);
                 return _9;
             }
         }
     }
-    _5 = f692_span(_0, _1, _2, _3);
+    _5 = f695_span(_0, _1, _2, _3);
     _10 = _5.f0;
     _11 = _5.f1;
     _12 = _5.f2;
-    _6 = f537_new(_10, _11, _12);
+    _6 = f540_new(_10, _11, _12);
     'b2: {
         'b3: {
             _24 = rt::Enum::variant_of(&_1);
@@ -29650,23 +29747,23 @@ pub unsafe fn f648_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_
                     break 'b3;
                 }
             }
-            _14 = f492_empty();
+            _14 = f495_empty();
             _15 = _5.f3;
             _16 = _5.f4;
-            _13 = f663_of_parts(_14, _0, _15, _16, _6);
+            _13 = f666_of_parts(_14, _0, _15, _16, _6);
             return _13;
         }
     }
     _17 = _6;
     _18 = _5.f3;
     _19 = _5.f4;
-    _20 = f492_empty();
-    _4 = f663_of_parts(_17, _0, _18, _19, _20);
+    _20 = f495_empty();
+    _4 = f666_of_parts(_17, _0, _18, _19, _20);
     return _4;
 }
 
 /// `std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K::ends<u64>`
-pub unsafe fn f649_ends(mut _0: *mut u8) -> T188_Ends {
+pub unsafe fn f652_ends(mut _0: *mut u8) -> T188_Ends {
     let mut _1: T188_Ends;
     let mut _2: T168_Bound;
     let mut _3: T168_Bound;
@@ -29680,7 +29777,7 @@ pub unsafe fn f649_ends(mut _0: *mut u8) -> T188_Ends {
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::entries_in<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>`
 #[inline(always)]
-pub unsafe fn f650_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T137_Entries {
+pub unsafe fn f653_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T137_Entries {
     let mut _4: T137_Entries;
     let mut _5: T214_Span;
     let mut _6: T138_Run;
@@ -29722,16 +29819,16 @@ pub unsafe fn f650_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_
                         break 'b1;
                     }
                 }
-                _9 = f661_new(_0);
+                _9 = f664_new(_0);
                 return _9;
             }
         }
     }
-    _5 = f693_span(_0, _1, _2, _3);
+    _5 = f696_span(_0, _1, _2, _3);
     _10 = _5.f0;
     _11 = _5.f1;
     _12 = _5.f2;
-    _6 = f537_new(_10, _11, _12);
+    _6 = f540_new(_10, _11, _12);
     'b2: {
         'b3: {
             _24 = rt::Enum::variant_of(&_1);
@@ -29742,24 +29839,24 @@ pub unsafe fn f650_entries_in(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_
                     break 'b3;
                 }
             }
-            _14 = f492_empty();
+            _14 = f495_empty();
             _15 = _5.f3;
             _16 = _5.f4;
-            _13 = f663_of_parts(_14, _0, _15, _16, _6);
+            _13 = f666_of_parts(_14, _0, _15, _16, _6);
             return _13;
         }
     }
     _17 = _6;
     _18 = _5.f3;
     _19 = _5.f4;
-    _20 = f492_empty();
-    _4 = f663_of_parts(_17, _0, _18, _19, _20);
+    _20 = f495_empty();
+    _4 = f666_of_parts(_17, _0, _18, _19, _20);
     return _4;
 }
 
 /// `std::collections::btree_map::block::impl-Block-K-V-2::slots<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f651_slots(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize) -> T210_generated_5515cc7a453fbe40 {
+pub unsafe fn f654_slots(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize) -> T210_generated_5515cc7a453fbe40 {
     let mut _4: T210_generated_5515cc7a453fbe40;
     let mut _5: *mut u8;
     let mut _6: usize;
@@ -29795,14 +29892,14 @@ pub unsafe fn f651_slots(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: 
     _5 = _13;
     _14 = align_of::<u64>();
     _15 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _6 = f614_alignment(_14, _15);
+    _6 = f617_alignment(_14, _15);
     _17 = _5.addr();
-    _16 = f615_usable(_17, _2, _6);
+    _16 = f618_usable(_17, _2, _6);
     _7 = _5.with_addr(_16);
     _18 = size_of::<u64>();
     _19 = size_of::<T155_generated_5515cc7a453fbe40>();
     _20 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _8 = f616_distance_by(_3, _1, _2, _18, _19, _20);
+    _8 = f619_distance_by(_3, _1, _2, _18, _19, _20);
     _21 = _7;
     _24 = _7;
     _23 = _24.addr();
@@ -29810,12 +29907,12 @@ pub unsafe fn f651_slots(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: 
     _9 = _21.with_addr(_22);
     _10 = rt::Int::sub(_2, _1);
     _27 = _7;
-    _26 = f694_from_raw_parts(_27, _10);
+    _26 = f697_from_raw_parts(_27, _10);
     _33 = _26.f1;
     _31 = _26.f0;
     _25 = T191_RefSlice { f0: _31, f1: _33 };
     _30 = _9;
-    _29 = f695_from_raw_parts(_30, _10);
+    _29 = f698_from_raw_parts(_30, _10);
     _33 = _29.f1;
     _31 = _29.f0;
     _28 = T211_RefSlice { f0: _31, f1: _33 };
@@ -29825,7 +29922,7 @@ pub unsafe fn f651_slots(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: 
 
 /// `core::slice::impl-RefSlice-a-T::split_at<core::slot::Slot<u64>>`
 #[inline]
-pub unsafe fn f652_split_at(mut _0: T191_RefSlice, mut _1: usize) -> T209_generated_5515cc7a453fbe40 {
+pub unsafe fn f655_split_at(mut _0: T191_RefSlice, mut _1: usize) -> T209_generated_5515cc7a453fbe40 {
     let mut _2: T209_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -29840,7 +29937,7 @@ pub unsafe fn f652_split_at(mut _0: T191_RefSlice, mut _1: usize) -> T209_genera
     let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
-    _5 = f696_element(_3, _1);
+    _5 = f699_element(_3, _1);
     _7 = T191_RefSlice { f0: _3, f1: _1 };
     _14 = _7.f1;
     _12 = _7.f0;
@@ -29857,7 +29954,7 @@ pub unsafe fn f652_split_at(mut _0: T191_RefSlice, mut _1: usize) -> T209_genera
 
 /// `core::slice::slots::values<u64>`
 #[inline]
-pub unsafe fn f653_values(mut _0: T191_RefSlice) -> T139_RefSlice {
+pub unsafe fn f656_values(mut _0: T191_RefSlice) -> T139_RefSlice {
     let mut _1: T139_RefSlice;
     let mut _2: T139_RefSlice;
     let mut _3: *mut u8;
@@ -29883,7 +29980,7 @@ pub unsafe fn f653_values(mut _0: T191_RefSlice) -> T139_RefSlice {
 
 /// `core::slice::element<u64>`
 #[inline]
-pub unsafe fn f654_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f657_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -29903,7 +30000,7 @@ pub unsafe fn f654_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 
 /// `core::slice::impl-RefSlice-a-T::split_at<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f655_split_at(mut _0: T211_RefSlice, mut _1: usize) -> T212_generated_5515cc7a453fbe40 {
+pub unsafe fn f658_split_at(mut _0: T211_RefSlice, mut _1: usize) -> T212_generated_5515cc7a453fbe40 {
     let mut _2: T212_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -29918,7 +30015,7 @@ pub unsafe fn f655_split_at(mut _0: T211_RefSlice, mut _1: usize) -> T212_genera
     let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
-    _5 = f697_element(_3, _1);
+    _5 = f700_element(_3, _1);
     _7 = T211_RefSlice { f0: _3, f1: _1 };
     _14 = _7.f1;
     _12 = _7.f0;
@@ -29935,7 +30032,7 @@ pub unsafe fn f655_split_at(mut _0: T211_RefSlice, mut _1: usize) -> T212_genera
 
 /// `core::slice::slots::values<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f656_values(mut _0: T211_RefSlice) -> T140_RefSlice {
+pub unsafe fn f659_values(mut _0: T211_RefSlice) -> T140_RefSlice {
     let mut _1: T140_RefSlice;
     let mut _2: T140_RefSlice;
     let mut _3: *mut u8;
@@ -29960,7 +30057,7 @@ pub unsafe fn f656_values(mut _0: T211_RefSlice) -> T140_RefSlice {
 }
 
 /// `std::collections::btree_map::key_range::at_key<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>`
-pub unsafe fn f657_at_key(mut _0: *mut u8) -> T168_Bound {
+pub unsafe fn f660_at_key(mut _0: *mut u8) -> T168_Bound {
     let mut _1: T168_Bound;
     let mut _2: *mut u8;
     let mut _3: *mut u8;
@@ -29971,12 +30068,12 @@ pub unsafe fn f657_at_key(mut _0: *mut u8) -> T168_Bound {
     match _9 as u32 {
         0 => {
             _2 = _0.wrapping_add(rt::pick(4, 8));
-            _3 = f698_key(_2);
+            _3 = f701_key(_2);
             _1 = T168_Bound::v0(_3);
         }
         1 => {
             _4 = _0.wrapping_add(rt::pick(4, 8));
-            _5 = f698_key(_4);
+            _5 = f701_key(_4);
             _1 = T168_Bound::v1(_5);
         }
         2 => {
@@ -29991,7 +30088,7 @@ pub unsafe fn f657_at_key(mut _0: *mut u8) -> T168_Bound {
 
 /// `core::cmp::scalars::impl-Ord-for-u64::cmp`
 #[inline]
-pub unsafe fn f658_cmp(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
+pub unsafe fn f661_cmp(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
     let mut _2: T213_Ordering;
     let mut _3: u64;
     let mut _4: u64;
@@ -30023,7 +30120,7 @@ pub unsafe fn f658_cmp(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
 
 /// `core::cmp::impl-Ordering::is_gt`
 #[inline]
-pub unsafe fn f659_is_gt(mut _0: T213_Ordering) -> bool {
+pub unsafe fn f662_is_gt(mut _0: T213_Ordering) -> bool {
     let mut _1: bool;
     let mut _5: u32;
     _5 = rt::Enum::variant_of(&_0);
@@ -30040,7 +30137,7 @@ pub unsafe fn f659_is_gt(mut _0: T213_Ordering) -> bool {
 
 /// `core::cmp::impl-Ordering::is_lt`
 #[inline]
-pub unsafe fn f660_is_lt(mut _0: T213_Ordering) -> bool {
+pub unsafe fn f663_is_lt(mut _0: T213_Ordering) -> bool {
     let mut _1: bool;
     let mut _5: u32;
     _5 = rt::Enum::variant_of(&_0);
@@ -30057,7 +30154,7 @@ pub unsafe fn f660_is_lt(mut _0: T213_Ordering) -> bool {
 
 /// `std::collections::btree_map::ranges::impl-Entries-a-K-V::new<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f661_new(mut _0: *mut u8) -> T137_Entries {
+pub unsafe fn f664_new(mut _0: *mut u8) -> T137_Entries {
     let mut _1: T137_Entries;
     let mut _2: T138_Run;
     let mut _3: T141_Position;
@@ -30066,20 +30163,20 @@ pub unsafe fn f661_new(mut _0: *mut u8) -> T137_Entries {
     let mut _6: T141_Position;
     let mut _7: T141_Position;
     let mut _8: T138_Run;
-    _4 = f605_end_run(_0, true);
+    _4 = f608_end_run(_0, true);
     _2 = _4.f0;
     _3 = _4.f1;
     _5 = _2;
     _6 = _3;
-    _7 = f604_last();
-    _8 = f492_empty();
-    _1 = f663_of_parts(_5, _0, _6, _7, _8);
+    _7 = f607_last();
+    _8 = f495_empty();
+    _1 = f666_of_parts(_5, _0, _6, _7, _8);
     return _1;
 }
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::span<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>`
 #[inline(always)]
-pub unsafe fn f662_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T214_Span {
+pub unsafe fn f665_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T214_Span {
     let mut _4: T214_Span;
     let mut _5: T141_Position;
     let mut _6: T141_Position;
@@ -30121,18 +30218,18 @@ pub unsafe fn f662_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
     {
         let mut storage = core::mem::MaybeUninit::<T214_Span>::uninit();
         _14 = (&raw mut storage).cast::<u8>();
-        _18 = f622_first();
-        _19 = f604_last();
+        _18 = f625_first();
+        _19 = f607_last();
         _17 = T219_generated_5515cc7a453fbe40 { f0: _18, f1: _19 };
         _5 = _17.f0;
         _6 = _17.f1;
-        _20 = f699_cut_of(_1, false);
-        _21 = f699_cut_of(_2, true);
-        _7 = f700_or(_20, _21);
-        _22 = f701_unwrap_unchecked(_7);
+        _20 = f702_cut_of(_1, false);
+        _21 = f702_cut_of(_2, true);
+        _7 = f703_or(_20, _21);
+        _22 = f704_unwrap_unchecked(_7);
         _8 = _22.f0;
         _9 = _22.f1;
-        _23 = f702_edge(_0, _8, _9, _3);
+        _23 = f705_edge(_0, _8, _9, _3);
         _10 = _23.f0;
         _11 = _23.f1;
         _12 = _23.f2;
@@ -30147,13 +30244,13 @@ pub unsafe fn f662_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
                     }
                 }
                 _25 = _5;
-                _26 = f665_first(_11);
+                _26 = f668_first(_11);
                 _24 = T214_Span { f0: _10, f1: 0usize, f2: _12, f3: _25, f4: _26 };
                 return _24;
             }
         }
-        _13 = f518_len(_10);
-        _27 = f539_last(_11);
+        _13 = f521_len(_10);
+        _27 = f542_last(_11);
         _28 = T214_Span { f0: _10, f1: _12, f2: _13, f3: _27, f4: _6 };
         _14.cast::<T214_Span>().write(_28);
         'b2: {
@@ -30161,7 +30258,7 @@ pub unsafe fn f662_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
                 {
                     let mut storage = core::mem::MaybeUninit::<T220_Option>::uninit();
                     _29 = (&raw mut storage).cast::<u8>();
-                    _30 = f699_cut_of(_2, true);
+                    _30 = f702_cut_of(_2, true);
                     _29.cast::<T220_Option>().write(_30);
                     _44 = <T220_Option as rt::Enum>::variant(_29, true);
                     match _44 as u32 {
@@ -30180,7 +30277,7 @@ pub unsafe fn f662_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
             return _31;
         }
         _33 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-        _32 = f703_count_before(_10, _33, _15, _16, _3);
+        _32 = f706_count_before(_10, _33, _15, _16, _3);
         _14.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_32);
         'b4: {
             'b5: {
@@ -30207,7 +30304,7 @@ pub unsafe fn f662_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
                 return _39;
             }
         }
-        _40 = f704_boundary_by(_0, _15, _16, _3);
+        _40 = f707_boundary_by(_0, _15, _16, _3);
         _14.wrapping_add(rt::pick(24, 32)).cast::<T141_Position>().write(_40);
         _4 = _14.cast::<T214_Span>().read();
     }
@@ -30216,7 +30313,7 @@ pub unsafe fn f662_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
 
 /// `std::collections::btree_map::ranges::impl-Entries-a-K-V::of_parts<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f663_of_parts(mut _0: T138_Run, mut _1: *mut u8, mut _2: T141_Position, mut _3: T141_Position, mut _4: T138_Run) -> T137_Entries {
+pub unsafe fn f666_of_parts(mut _0: T138_Run, mut _1: *mut u8, mut _2: T141_Position, mut _3: T141_Position, mut _4: T138_Run) -> T137_Entries {
     let mut _5: T137_Entries;
     _5 = T137_Entries { f0: _0, f1: _1, f2: _2, f3: _3, f4: _4, f5: false };
     return _5;
@@ -30224,19 +30321,19 @@ pub unsafe fn f663_of_parts(mut _0: T138_Run, mut _1: *mut u8, mut _2: T141_Posi
 
 /// `std::collections::btree_map::leaves::end_index<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f664_end_index(mut _0: *mut u8, mut _1: bool) -> usize {
+pub unsafe fn f667_end_index(mut _0: *mut u8, mut _1: bool) -> usize {
     let mut _2: usize;
     if _1 {
         _2 = 0usize;
     } else {
-        _2 = f518_len(_0);
+        _2 = f521_len(_0);
     }
     return _2;
 }
 
 /// `std::collections::btree_map::position::impl-Path::first`
 #[inline]
-pub unsafe fn f665_first(mut _0: T187_Path) -> T141_Position {
+pub unsafe fn f668_first(mut _0: T187_Path) -> T141_Position {
     let mut _1: T141_Position;
     let mut _2: u64;
     _2 = _0.f0;
@@ -30246,7 +30343,7 @@ pub unsafe fn f665_first(mut _0: T187_Path) -> T141_Position {
 
 /// `std::collections::btree_map::position::impl-Position::before`
 #[inline]
-pub unsafe fn f666_before(mut _0: T141_Position) -> T141_Position {
+pub unsafe fn f669_before(mut _0: T141_Position) -> T141_Position {
     let mut _1: T141_Position;
     let mut _2: u64;
     let mut _3: u64;
@@ -30258,23 +30355,23 @@ pub unsafe fn f666_before(mut _0: T141_Position) -> T141_Position {
 
 /// `std::collections::btree_map::search::search_along<u64, generated_5515cc7a453fbe40<u64, ()>, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f667_search_along(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, mut _3: T190_Query) -> T184_Result {
+pub unsafe fn f670_search_along(mut _0: *mut u8, mut _1: T68_Trend, mut _2: usize, mut _3: T190_Query) -> T184_Result {
     let mut _4: T184_Result;
     let mut _5: T139_RefSlice;
     let mut _6: T139_RefSlice;
     let mut _7: *mut u8;
     let mut _9: usize;
-    _6 = f592_keys(_0);
+    _6 = f595_keys(_0);
     _9 = _6.f1;
     _7 = _6.f0;
     _5 = T139_RefSlice { f0: _7, f1: _9 };
-    _4 = f705_follow(_5, _1, _2, _3);
+    _4 = f708_follow(_5, _1, _2, _3);
     return _4;
 }
 
 /// `std::collections::btree_map::room::close<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f668_close(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> () {
+pub unsafe fn f671_close(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> () {
     let mut _6: usize;
     let mut _7: T194_MutSlice;
     let mut _8: T195_MutSlice;
@@ -30308,11 +30405,11 @@ pub unsafe fn f668_close(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3
     _14 = _3.cast::<u16>().read();
     _13 = _14 as usize;
     _12 = _0;
-    _10 = f568_slots_mut_by(_12, _6, _2, _13);
+    _10 = f571_slots_mut_by(_12, _6, _2, _13);
     _7 = _10.f0;
     _8 = _10.f1;
     _17 = rt::Int::add(_4, 1usize);
-    _16 = f706_is_near_front(_5, _17);
+    _16 = f709_is_near_front(_5, _17);
     _15 = !_16;
     if _15 {
         _38 = _8.f1;
@@ -30321,7 +30418,7 @@ pub unsafe fn f668_close(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3
         _38 = _7.f1;
         _36 = _7.f0;
         _19 = T194_MutSlice { f0: _36, f1: _38 };
-        _21 = f707_close(_19, _20, _5, _4);
+        _21 = f710_close(_19, _20, _5, _4);
         return ();
     }
     _38 = _8.f1;
@@ -30330,23 +30427,23 @@ pub unsafe fn f668_close(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3
     _38 = _7.f1;
     _36 = _7.f0;
     _23 = T194_MutSlice { f0: _36, f1: _38 };
-    _25 = f708_raise(_23, _24, 0usize, 0usize, _5);
+    _25 = f711_raise(_23, _24, 0usize, 0usize, _5);
     _28 = rt::Int::add(_6, 1usize);
     _27 = _0;
-    _29 = f637_move_start(_27, _6, _28);
+    _29 = f640_move_start(_27, _6, _28);
     _30 = _1.cast::<u16>().read();
     _31 = rt::Int::add(_30, 1u16);
     _1.cast::<u16>().write(_31);
     _34 = _0;
     _35 = rt::Int::add(_6, 1usize);
-    _33 = f638_shortcut(_34, _35, _2);
+    _33 = f641_shortcut(_34, _35, _2);
     _32 = rt::exact!(_33, usize, u16);
     _3.cast::<u16>().write(_32);
     return ();
 }
 
 /// `std::collections::btree_map::editing::impl-Node-K-V::remove_at<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
-pub unsafe fn f669_remove_at(mut _0: *mut u8, mut _1: T141_Position) -> T181_generated_5515cc7a453fbe40 {
+pub unsafe fn f672_remove_at(mut _0: *mut u8, mut _1: T141_Position) -> T181_generated_5515cc7a453fbe40 {
     let mut _2: T181_generated_5515cc7a453fbe40;
     let mut _3: usize;
     let mut _4: T141_Position;
@@ -30376,83 +30473,83 @@ pub unsafe fn f669_remove_at(mut _0: *mut u8, mut _1: T141_Position) -> T181_gen
     let mut _28: ();
     let mut _29: *mut u8;
     let mut _31: usize;
-    _7 = f619_split(_1);
+    _7 = f622_split(_1);
     _3 = _7.f0;
     _4 = _7.f1;
     _10 = _0;
-    _9 = f518_len(_10);
+    _9 = f521_len(_10);
     _8 = _3 <= _9;
     if _8 {
     } else {
-        _11 = f416_abort();
+        _11 = f419_abort();
         rt::unreachable();
     }
     _13 = _4.f0;
     _12 = _13 != 0u64;
     if _12 {
         _17 = _0.wrapping_add(rt::pick(12, 16));
-        _16 = f709_as_mut_slice(_17);
+        _16 = f712_as_mut_slice(_17);
         _31 = _16.f1;
         _29 = _16.f0;
         _18 = T198_MutSlice { f0: _29, f1: _31 };
-        _15 = f710_checked_index_mut(_18, _3);
+        _15 = f713_checked_index_mut(_18, _3);
         _19 = _15;
-        _14 = f669_remove_at(_19, _4);
+        _14 = f672_remove_at(_19, _4);
         _20 = _0;
-        _21 = f711_mend(_20, _3);
+        _21 = f714_mend(_20, _3);
         _22 = _14;
         return _22;
     }
     _23 = 0usize < _3;
     if _23 {
     } else {
-        _24 = f416_abort();
+        _24 = f419_abort();
         rt::unreachable();
     }
     _5 = rt::Int::sub(_3, 1usize);
     _25 = _0;
     _26 = _0.wrapping_add(rt::pick(12, 16));
-    _6 = f712_take_own(_25, _26, _5);
+    _6 = f715_take_own(_25, _26, _5);
     _27 = _0;
-    _28 = f711_mend(_27, _5);
+    _28 = f714_mend(_27, _5);
     _2 = _6;
     return _2;
 }
 
 /// `std::collections::btree_map::raw::lose_one<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f670_lose_one(mut _0: *mut u8, mut _1: *mut u8) -> () {
+pub unsafe fn f673_lose_one(mut _0: *mut u8, mut _1: *mut u8) -> () {
     let mut _2: bool;
     let mut _3: *mut u8;
     let mut _4: usize;
     let mut _5: usize;
     _3 = _0;
-    _2 = f713_shrink(_3);
+    _2 = f716_shrink(_3);
     _5 = _1.cast::<usize>().read();
-    _4 = f609_one_fewer(_5);
+    _4 = f612_one_fewer(_5);
     _1.cast::<usize>().write(_4);
     return ();
 }
 
 /// `std::collections::btree_map::search::search_by<u64, generated_5515cc7a453fbe40<u64, ()>, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f671_search_by(mut _0: *mut u8, mut _1: usize, mut _2: T190_Query) -> T184_Result {
+pub unsafe fn f674_search_by(mut _0: *mut u8, mut _1: usize, mut _2: T190_Query) -> T184_Result {
     let mut _3: T184_Result;
     let mut _4: T139_RefSlice;
     let mut _5: T139_RefSlice;
     let mut _6: *mut u8;
     let mut _8: usize;
-    _5 = f592_keys(_0);
+    _5 = f595_keys(_0);
     _8 = _5.f1;
     _6 = _5.f0;
     _4 = T139_RefSlice { f0: _6, f1: _8 };
-    _3 = f714_search(_4, _1, _2);
+    _3 = f717_search(_4, _1, _2);
     return _3;
 }
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::at<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f672_at(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515cc7a453fbe40 {
+pub unsafe fn f675_at(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515cc7a453fbe40 {
     let mut _2: T157_generated_5515cc7a453fbe40;
     let mut _3: T191_RefSlice;
     let mut _4: T211_RefSlice;
@@ -30480,7 +30577,7 @@ pub unsafe fn f672_at(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515cc7a
     _8 = _11 as usize;
     _12 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _9 = _12 as usize;
-    _5 = f651_slots(_6, _7, _8, _9);
+    _5 = f654_slots(_6, _7, _8, _9);
     _3 = _5.f0;
     _4 = _5.f1;
     _15 = _1;
@@ -30490,7 +30587,7 @@ pub unsafe fn f672_at(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515cc7a
     _21 = rt::Int::sub(_21, 1usize);
     _25 = _19.cast::<T192_Slot>().wrapping_add(_15).cast::<u8>();
     _14 = _25;
-    _13 = f569_get(_14);
+    _13 = f572_get(_14);
     _18 = _1;
     _21 = _4.f1;
     _19 = _4.f0;
@@ -30498,14 +30595,14 @@ pub unsafe fn f672_at(mut _0: *mut u8, mut _1: usize) -> T157_generated_5515cc7a
     _21 = rt::Int::sub(_21, 1usize);
     _25 = _19.cast::<T193_Slot>().wrapping_add(_18).cast::<u8>();
     _17 = _25;
-    _16 = f715_get(_17);
+    _16 = f718_get(_17);
     _2 = T157_generated_5515cc7a453fbe40 { f0: _13, f1: _16 };
     return _2;
 }
 
 /// `std::collections::btree_map::search::probe<u64, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f673_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key) -> T213_Ordering {
+pub unsafe fn f676_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key) -> T213_Ordering {
     let mut _3: T213_Ordering;
     let mut _4: T183_Key;
     let mut _5: *mut u8;
@@ -30521,13 +30618,13 @@ pub unsafe fn f673_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key)
     _9 = rt::Int::sub(_9, 1usize);
     _13 = _7.cast::<u64>().wrapping_add(_6).cast::<u8>();
     _5 = _13;
-    _3 = f716_against(_4, _5);
+    _3 = f719_against(_4, _5);
     return _3;
 }
 
 /// `std::collections::btree_map::search::search<u64, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f674_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key) -> T184_Result {
+pub unsafe fn f677_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key) -> T184_Result {
     let mut _3: T184_Result;
     let mut _4: bool;
     let mut _5: T184_Result;
@@ -30555,32 +30652,32 @@ pub unsafe fn f674_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key
     let mut _27: *mut u8;
     let mut _29: usize;
     let mut _30: u32;
-    _4 = f717_is_like_number();
+    _4 = f720_is_like_number();
     if _4 {
         _29 = _0.f1;
         _27 = _0.f0;
         _6 = T139_RefSlice { f0: _27, f1: _29 };
-        _5 = f718_narrow(_6, _2);
+        _5 = f721_narrow(_6, _2);
         return _5;
     }
     'b0: {
         'b1: {
             'b2: {
                 'b3: {
-                    _7 = f719_is_like_text();
+                    _7 = f722_is_like_text();
                     if _7 {
                     } else {
                         break 'b3;
                     }
                     break 'b2;
                 }
-                _10 = f531_len(_0);
+                _10 = f534_len(_0);
                 _8 = _10 >= 16usize;
                 if _8 {
                 } else {
                     break 'b1;
                 }
-                _9 = f720_is_spread(_1);
+                _9 = f723_is_spread(_1);
                 if _9 {
                 } else {
                     break 'b1;
@@ -30589,18 +30686,18 @@ pub unsafe fn f674_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key
             _29 = _0.f1;
             _27 = _0.f0;
             _12 = T139_RefSlice { f0: _27, f1: _29 };
-            _11 = f721_scan(_12, _2);
+            _11 = f724_scan(_12, _2);
             return _11;
         }
     }
     'b4: {
         'b5: {
-            _13 = f722_is_plain();
+            _13 = f725_is_plain();
             if _13 {
             } else {
                 break 'b5;
             }
-            _16 = f531_len(_0);
+            _16 = f534_len(_0);
             _14 = _16 >= 16usize;
             if _14 {
             } else {
@@ -30609,8 +30706,8 @@ pub unsafe fn f674_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key
             _29 = _0.f1;
             _27 = _0.f0;
             _18 = T139_RefSlice { f0: _27, f1: _29 };
-            _17 = f673_probe(_18, 3usize, _2);
-            _15 = f660_is_lt(_17);
+            _17 = f676_probe(_18, 3usize, _2);
+            _15 = f663_is_lt(_17);
             if _15 {
             } else {
                 break 'b5;
@@ -30621,7 +30718,7 @@ pub unsafe fn f674_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key
                 _29 = _0.f1;
                 _27 = _0.f0;
                 _20 = T139_RefSlice { f0: _27, f1: _29 };
-                _21 = f723_stride(_20, 0usize, 3usize, 0usize, _2);
+                _21 = f726_stride(_20, 0usize, 3usize, 0usize, _2);
                 _19.cast::<T223_Result>().write(_21);
                 _30 = <T223_Result as rt::Enum>::variant(_19, true);
                 match _30 as u32 {
@@ -30645,13 +30742,13 @@ pub unsafe fn f674_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T183_Key
     _29 = _0.f1;
     _27 = _0.f0;
     _26 = T139_RefSlice { f0: _27, f1: _29 };
-    _3 = f724_halve(_26, _2);
+    _3 = f727_halve(_26, _2);
     return _3;
 }
 
 /// `std::collections::btree_map::block::has_shortcut`
 #[inline(always)]
-pub unsafe fn f675_has_shortcut(mut _0: usize, mut _1: usize) -> bool {
+pub unsafe fn f678_has_shortcut(mut _0: usize, mut _1: usize) -> bool {
     let mut _2: bool;
     let mut _3: bool;
     let mut _4: bool;
@@ -30689,7 +30786,7 @@ pub unsafe fn f675_has_shortcut(mut _0: usize, mut _1: usize) -> bool {
 
 /// `std::collections::btree_map::block::distance`
 #[inline(always)]
-pub unsafe fn f676_distance(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize) -> usize {
+pub unsafe fn f679_distance(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize) -> usize {
     let mut _5: usize;
     let mut _6: usize;
     let mut _7: bool;
@@ -30706,7 +30803,7 @@ pub unsafe fn f676_distance(mut _0: usize, mut _1: usize, mut _2: usize, mut _3:
     }
     _10 = rt::Int::sub(_1, _6);
     _9 = rt::Int::mul(_10, _2);
-    _11 = f725_padding(_1, _2, _4);
+    _11 = f728_padding(_1, _2, _4);
     _8 = rt::Int::add(_9, _11);
     _12 = rt::Int::mul(_6, _3);
     _5 = rt::Int::add(_8, _12);
@@ -30714,7 +30811,7 @@ pub unsafe fn f676_distance(mut _0: usize, mut _1: usize, mut _2: usize, mut _3:
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V::split<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f677_split(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T215_Option {
+pub unsafe fn f680_split(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T215_Option {
     let mut _3: T215_Option;
     let mut _4: usize;
     let mut _5: T64_Row;
@@ -30734,22 +30831,22 @@ pub unsafe fn f677_split(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T215_
     let mut _20: T181_generated_5515cc7a453fbe40;
     let mut _21: T63_Node;
     _10 = _0;
-    _9 = f518_len(_10);
+    _9 = f521_len(_10);
     _8 = _9 <= _1;
     if _8 {
         _11 = T215_Option::v0();
         return _11;
     }
     _4 = rt::Int::add(_2, 1usize);
-    _14 = f726_room_after(_2);
+    _14 = f729_room_after(_2);
     _13 = _0;
-    _5 = f727_split_off(_13, _4, _14);
+    _5 = f730_split_off(_13, _4, _14);
     _15 = _0.wrapping_add(rt::pick(12, 16));
     _16 = rt::Int::add(63usize, 2usize);
-    _6 = f728_tail(_15, _4, _16);
+    _6 = f731_tail(_15, _4, _16);
     _18 = _0;
-    _17 = f729_pop_last(_18);
-    _7 = f730_unwrap_unchecked(_17);
+    _17 = f732_pop_last(_18);
+    _7 = f733_unwrap_unchecked(_17);
     _20 = _7;
     _21 = T63_Node { f0: _5, f1: _6 };
     _19 = T216_generated_5515cc7a453fbe40 { f0: _20, f1: _21 };
@@ -30758,7 +30855,7 @@ pub unsafe fn f677_split(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T215_
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::insert<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f678_insert(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node, mut _3: T96_Location) -> () {
+pub unsafe fn f681_insert(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node, mut _3: T96_Location) -> () {
     let mut _4: bool;
     let mut _5: usize;
     let mut _6: *mut u8;
@@ -30770,24 +30867,24 @@ pub unsafe fn f678_insert(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node, mut 
     let mut _12: ();
     let mut _15: usize;
     _6 = _0;
-    _5 = f534_len(_6);
+    _5 = f537_len(_6);
     _4 = _5 < _1;
     if _4 {
         _8 = S23_string_0.get();
         _15 = 19usize;
         _9 = T0_RefSlice { f0: _8, f1: _15 };
         _7 = T103_RefStr { f0: _9 };
-        _10 = f297_abort(_7, _3);
+        _10 = f298_abort(_7, _3);
         rt::unreachable();
     }
     _11 = _0;
-    _12 = f731_insert_at(_11, _1, _2);
+    _12 = f734_insert_at(_11, _1, _2);
     return ();
 }
 
 /// `std::collections::btree_map::position::impl-Node-K-V::child<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f679_child(mut _0: *mut u8, mut _1: T187_Path, mut _2: usize) -> T217_Option {
+pub unsafe fn f682_child(mut _0: *mut u8, mut _1: T187_Path, mut _2: usize) -> T217_Option {
     let mut _3: T217_Option;
     let mut _4: bool;
     let mut _5: bool;
@@ -30804,7 +30901,7 @@ pub unsafe fn f679_child(mut _0: *mut u8, mut _1: T187_Path, mut _2: usize) -> T
             'b2: {
                 'b3: {
                     _7 = _0.wrapping_add(rt::pick(12, 16));
-                    _6 = f534_len(_7);
+                    _6 = f537_len(_7);
                     _4 = _2 >= _6;
                     if _4 {
                     } else {
@@ -30824,8 +30921,8 @@ pub unsafe fn f679_child(mut _0: *mut u8, mut _1: T187_Path, mut _2: usize) -> T
         }
     }
     _12 = _0.wrapping_add(rt::pick(12, 16));
-    _11 = f542_at(_12, _2);
-    _13 = f538_to_child(_1, _2);
+    _11 = f545_at(_12, _2);
+    _13 = f541_to_child(_1, _2);
     _10 = T206_generated_5515cc7a453fbe40 { f0: _11, f1: _13 };
     _3 = T217_Option::v1(_10);
     return _3;
@@ -30833,7 +30930,7 @@ pub unsafe fn f679_child(mut _0: *mut u8, mut _1: T187_Path, mut _2: usize) -> T
 
 /// `alloc::vec::buffer::grow_to<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f680_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
+pub unsafe fn f683_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: usize;
@@ -30855,7 +30952,7 @@ pub unsafe fn f680_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
         _7.cast::<T3_Global>().write(_10);
         _11 = _7;
         _12 = _1;
-        _8 = f333_resize_or_abort(_11, _12, _2, _3, _5, _6);
+        _8 = f336_resize_or_abort(_11, _12, _2, _3, _5, _6);
         _14 = _7.cast::<T3_Global>().read();
         _0.cast::<T3_Global>().write(_14);
         _13 = ();
@@ -30866,7 +30963,7 @@ pub unsafe fn f680_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 
 /// `core::mem::size_of<u64>`
 #[inline]
-pub unsafe fn f681_size_of() -> usize {
+pub unsafe fn f684_size_of() -> usize {
     let mut _0: usize;
     _0 = size_of::<u64>();
     return _0;
@@ -30874,7 +30971,7 @@ pub unsafe fn f681_size_of() -> usize {
 
 /// `core::mem::size_of<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f682_size_of() -> usize {
+pub unsafe fn f685_size_of() -> usize {
     let mut _0: usize;
     _0 = size_of::<T155_generated_5515cc7a453fbe40>();
     return _0;
@@ -30882,7 +30979,7 @@ pub unsafe fn f682_size_of() -> usize {
 
 /// `std::collections::btree_map::room::try_make_room<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f683_try_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize, mut _6: T218_Spare) -> bool {
+pub unsafe fn f686_try_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize, mut _6: T218_Spare) -> bool {
     let mut _7: bool;
     let mut _8: usize;
     let mut _9: usize;
@@ -30926,7 +31023,7 @@ pub unsafe fn f683_try_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut 
     let mut _48: *mut u8;
     let mut _51: u32;
     let mut _52: ();
-    _8 = f732_size_of();
+    _8 = f735_size_of();
     'b0: {
         'b1: {
             {
@@ -30959,8 +31056,8 @@ pub unsafe fn f683_try_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut 
                     let mut storage = core::mem::MaybeUninit::<T65_Block>::uninit();
                     _19 = (&raw mut storage).cast::<u8>();
                     _47 = false;
-                    _18 = f733_step_for(1usize, _8);
-                    _21 = f734_try_new(_18);
+                    _18 = f736_step_for(1usize, _8);
+                    _21 = f737_try_new(_18);
                     _22 = _21.f0;
                     _19.cast::<T65_Block>().write(_22);
                     _47 = true;
@@ -30969,19 +31066,19 @@ pub unsafe fn f683_try_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut 
                         _23 = _19.cast::<T65_Block>().read();
                         _47 = false;
                         _48 = _0;
-                        _52 = f639_drop(_48);
+                        _52 = f642_drop(_48);
                         _48.cast::<T65_Block>().write(_23);
                         _24 = rt::exact!(_18, usize, u16);
                         _2.cast::<u16>().write(_24);
                         _27 = _0;
-                        _26 = f638_shortcut(_27, 0usize, _18);
+                        _26 = f641_shortcut(_27, 0usize, _18);
                         _25 = rt::exact!(_26, usize, u16);
                         _3.cast::<u16>().write(_25);
                     }
                     _28 = _20;
                     if _47 {
                         _48 = _19;
-                        _52 = f639_drop(_48);
+                        _52 = f642_drop(_48);
                     }
                     _47 = false;
                     return _28;
@@ -30991,7 +31088,7 @@ pub unsafe fn f683_try_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut 
     }
     _29 = rt::Int::add(_4, _5);
     _30 = _2.cast::<u16>().read();
-    _9 = f735_capacity_for(_29, _30, _8);
+    _9 = f738_capacity_for(_29, _30, _8);
     _51 = rt::Enum::variant_of(&_6);
     match _51 as u32 {
         0 => {
@@ -31015,7 +31112,7 @@ pub unsafe fn f683_try_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut 
     _41 = _2.cast::<u16>().read();
     _39 = _41 as usize;
     _37 = _0;
-    _35 = f736_relocate(_37, _38, _39, _10, _9, _4);
+    _35 = f739_relocate(_37, _38, _39, _10, _9, _4);
     _34 = !_35;
     if _34 {
         return false;
@@ -31025,7 +31122,7 @@ pub unsafe fn f683_try_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut 
     _43 = rt::exact!(_9, usize, u16);
     _2.cast::<u16>().write(_43);
     _46 = _0;
-    _45 = f638_shortcut(_46, _10, _9);
+    _45 = f641_shortcut(_46, _10, _9);
     _44 = rt::exact!(_45, usize, u16);
     _3.cast::<u16>().write(_44);
     _7 = true;
@@ -31034,7 +31131,7 @@ pub unsafe fn f683_try_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut 
 
 /// `std::collections::btree_map::room::opens_front<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f684_opens_front(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize) -> bool {
+pub unsafe fn f687_opens_front(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize) -> bool {
     let mut _4: bool;
     let mut _5: bool;
     let mut _6: bool;
@@ -31053,11 +31150,11 @@ pub unsafe fn f684_opens_front(mut _0: usize, mut _1: usize, mut _2: usize, mut 
     let mut _19: bool;
     let mut _20: usize;
     let mut _21: bool;
-    _5 = f737_is_heavy();
+    _5 = f740_is_heavy();
     if _5 {
         'b0: {
             'b1: {
-                _10 = f621_wrapping_add(_2, _3);
+                _10 = f624_wrapping_add(_2, _3);
                 _6 = _10 < 4usize;
                 if _6 {
                 } else {
@@ -31089,18 +31186,18 @@ pub unsafe fn f684_opens_front(mut _0: usize, mut _1: usize, mut _2: usize, mut 
                 return _13;
             }
         }
-        _15 = f621_wrapping_add(_1, 1usize);
-        _14 = f706_is_near_front(_0, _15);
+        _15 = f624_wrapping_add(_1, 1usize);
+        _14 = f709_is_near_front(_0, _15);
         return _14;
     }
     'b4: {
         'b5: {
-            _16 = f686_is_two_sided(_1);
+            _16 = f689_is_two_sided(_1);
             if _16 {
             } else {
                 break 'b5;
             }
-            _20 = f621_wrapping_add(_2, _3);
+            _20 = f624_wrapping_add(_2, _3);
             _17 = _20 < 4usize;
             if _17 {
             } else {
@@ -31120,13 +31217,13 @@ pub unsafe fn f684_opens_front(mut _0: usize, mut _1: usize, mut _2: usize, mut 
             return _21;
         }
     }
-    _4 = f706_is_near_front(_0, _1);
+    _4 = f709_is_near_front(_0, _1);
     return _4;
 }
 
 /// `std::collections::btree_map::room::open_front<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f685_open_front(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> () {
+pub unsafe fn f688_open_front(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> () {
     let mut _6: T194_MutSlice;
     let mut _7: T195_MutSlice;
     let mut _8: u16;
@@ -31163,11 +31260,11 @@ pub unsafe fn f685_open_front(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, m
     _17 = _1.cast::<u16>().read();
     _14 = _17 as usize;
     _11 = _0;
-    _15 = f637_move_start(_11, _12, _14);
+    _15 = f640_move_start(_11, _12, _14);
     _20 = _0;
     _22 = _1.cast::<u16>().read();
     _21 = _22 as usize;
-    _19 = f638_shortcut(_20, _21, _2);
+    _19 = f641_shortcut(_20, _21, _2);
     _18 = rt::exact!(_19, usize, u16);
     _3.cast::<u16>().write(_18);
     _28 = _1.cast::<u16>().read();
@@ -31175,7 +31272,7 @@ pub unsafe fn f685_open_front(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, m
     _29 = _3.cast::<u16>().read();
     _27 = _29 as usize;
     _25 = _0;
-    _23 = f568_slots_mut_by(_25, _26, _2, _27);
+    _23 = f571_slots_mut_by(_25, _26, _2, _27);
     _6 = _23.f0;
     _7 = _23.f1;
     _36 = _7.f1;
@@ -31184,27 +31281,27 @@ pub unsafe fn f685_open_front(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, m
     _36 = _6.f1;
     _34 = _6.f0;
     _31 = T194_MutSlice { f0: _34, f1: _36 };
-    _33 = f738_lower(_31, _32, 0usize, 0usize, _5);
+    _33 = f741_lower(_31, _32, 0usize, 0usize, _5);
     return ();
 }
 
 /// `std::collections::btree_map::room::is_two_sided<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f686_is_two_sided(mut _0: usize) -> bool {
+pub unsafe fn f689_is_two_sided(mut _0: usize) -> bool {
     let mut _1: bool;
     let mut _2: bool;
     let mut _3: bool;
     let mut _4: bool;
     let mut _5: bool;
     let mut _6: bool;
-    _2 = f737_is_heavy();
+    _2 = f740_is_heavy();
     if _2 {
         _3 = _0 > 4usize;
         return _3;
     }
     'b0: {
         'b1: {
-            _6 = f630_is_light();
+            _6 = f633_is_light();
             _4 = !_6;
             if _4 {
             } else {
@@ -31225,7 +31322,7 @@ pub unsafe fn f686_is_two_sided(mut _0: usize) -> bool {
 
 /// `std::collections::btree_map::shifting::open<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f687_open(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: usize, mut _3: usize) -> () {
+pub unsafe fn f690_open(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: usize, mut _3: usize) -> () {
     let mut _4: bool;
     let mut _5: usize;
     let mut _6: bool;
@@ -31243,7 +31340,7 @@ pub unsafe fn f687_open(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: us
     let mut _19: ();
     let mut _20: *mut u8;
     let mut _22: usize;
-    _4 = f630_is_light();
+    _4 = f633_is_light();
     'b0: {
         'b1: {
             if _4 {
@@ -31258,7 +31355,7 @@ pub unsafe fn f687_open(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: us
             _22 = _0.f1;
             _20 = _0.f0;
             _10 = T191_RefSlice { f0: _20, f1: _22 };
-            _9 = f739_len(_10);
+            _9 = f742_len(_10);
             _8 = rt::Int::sub(_9, _2);
             _7 = _8 > 16usize;
             if _7 {
@@ -31268,11 +31365,11 @@ pub unsafe fn f687_open(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: us
             _22 = _0.f1;
             _20 = _0.f0;
             _11 = T194_MutSlice { f0: _20, f1: _22 };
-            _12 = f740_raise_chunks(_11, _2);
+            _12 = f743_raise_chunks(_11, _2);
             _22 = _1.f1;
             _20 = _1.f0;
             _13 = T195_MutSlice { f0: _20, f1: _22 };
-            _14 = f741_raise_chunks(_13, _2);
+            _14 = f744_raise_chunks(_13, _2);
             return ();
         }
     }
@@ -31298,35 +31395,35 @@ pub unsafe fn f687_open(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: us
     _22 = _0.f1;
     _20 = _0.f0;
     _17 = T194_MutSlice { f0: _20, f1: _22 };
-    _19 = f708_raise(_17, _18, _5, _2, _3);
+    _19 = f711_raise(_17, _18, _5, _2, _3);
     return ();
 }
 
 /// `std::collections::btree_map::block::shortcut`
 #[inline(always)]
-pub unsafe fn f688_shortcut(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize) -> usize {
+pub unsafe fn f691_shortcut(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize) -> usize {
     let mut _5: usize;
     let mut _6: bool;
     let mut _7: bool;
-    _7 = f675_has_shortcut(_2, _3);
+    _7 = f678_has_shortcut(_2, _3);
     _6 = !_7;
     if _6 {
         return 0usize;
     }
-    _5 = f676_distance(_0, _1, _2, _3, _4);
+    _5 = f679_distance(_0, _1, _2, _3, _4);
     return _5;
 }
 
 /// `std::collections::btree_map::block::block_size`
 #[inline(always)]
-pub unsafe fn f689_block_size(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize) -> usize {
+pub unsafe fn f692_block_size(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize) -> usize {
     let mut _4: usize;
     let mut _5: usize;
     let mut _6: usize;
     let mut _7: usize;
     let mut _8: usize;
     _6 = rt::Int::mul(_0, _1);
-    _7 = f725_padding(_0, _1, _3);
+    _7 = f728_padding(_0, _1, _3);
     _5 = rt::Int::add(_6, _7);
     _8 = rt::Int::mul(_0, _2);
     _4 = rt::Int::add(_5, _8);
@@ -31335,18 +31432,18 @@ pub unsafe fn f689_block_size(mut _0: usize, mut _1: usize, mut _2: usize, mut _
 
 /// `alloc::alloc::deallocate_bytes`
 #[inline]
-pub unsafe fn f690_deallocate_bytes(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> () {
+pub unsafe fn f693_deallocate_bytes(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: ();
     _4 = S15_LEDGER.get();
     _3 = _4;
-    _5 = f400_give_back(_0, _1, _2);
+    _5 = f403_give_back(_0, _1, _2);
     return ();
 }
 
 /// `std::collections::btree_map::key_range::at_key<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>`
-pub unsafe fn f691_at_key(mut _0: *mut u8) -> T168_Bound {
+pub unsafe fn f694_at_key(mut _0: *mut u8) -> T168_Bound {
     let mut _1: T168_Bound;
     let mut _2: *mut u8;
     let mut _3: *mut u8;
@@ -31357,12 +31454,12 @@ pub unsafe fn f691_at_key(mut _0: *mut u8) -> T168_Bound {
     match _9 as u32 {
         0 => {
             _2 = _0.wrapping_add(8);
-            _3 = f742_key(_2);
+            _3 = f745_key(_2);
             _1 = T168_Bound::v0(_3);
         }
         1 => {
             _4 = _0.wrapping_add(8);
-            _5 = f742_key(_4);
+            _5 = f745_key(_4);
             _1 = T168_Bound::v1(_5);
         }
         2 => {
@@ -31377,7 +31474,7 @@ pub unsafe fn f691_at_key(mut _0: *mut u8) -> T168_Bound {
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::span<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>`
 #[inline(always)]
-pub unsafe fn f692_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T214_Span {
+pub unsafe fn f695_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T214_Span {
     let mut _4: T214_Span;
     let mut _5: T141_Position;
     let mut _6: T141_Position;
@@ -31419,152 +31516,15 @@ pub unsafe fn f692_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
     {
         let mut storage = core::mem::MaybeUninit::<T214_Span>::uninit();
         _14 = (&raw mut storage).cast::<u8>();
-        _18 = f622_first();
-        _19 = f604_last();
+        _18 = f625_first();
+        _19 = f607_last();
         _17 = T219_generated_5515cc7a453fbe40 { f0: _18, f1: _19 };
         _5 = _17.f0;
         _6 = _17.f1;
-        _20 = f699_cut_of(_1, false);
-        _21 = f699_cut_of(_2, true);
-        _7 = f700_or(_20, _21);
-        _22 = f701_unwrap_unchecked(_7);
-        _8 = _22.f0;
-        _9 = _22.f1;
-        _23 = f743_edge(_0, _8, _9, _3);
-        _10 = _23.f0;
-        _11 = _23.f1;
-        _12 = _23.f2;
-        'b0: {
-            'b1: {
-                _44 = rt::Enum::variant_of(&_1);
-                match _44 as u32 {
-                    2 => {
-                    }
-                    _ => {
-                        break 'b1;
-                    }
-                }
-                _25 = _5;
-                _26 = f665_first(_11);
-                _24 = T214_Span { f0: _10, f1: 0usize, f2: _12, f3: _25, f4: _26 };
-                return _24;
-            }
-        }
-        _13 = f518_len(_10);
-        _27 = f539_last(_11);
-        _28 = T214_Span { f0: _10, f1: _12, f2: _13, f3: _27, f4: _6 };
-        _14.cast::<T214_Span>().write(_28);
-        'b2: {
-            'b3: {
-                {
-                    let mut storage = core::mem::MaybeUninit::<T220_Option>::uninit();
-                    _29 = (&raw mut storage).cast::<u8>();
-                    _30 = f699_cut_of(_2, true);
-                    _29.cast::<T220_Option>().write(_30);
-                    _44 = <T220_Option as rt::Enum>::variant(_29, true);
-                    match _44 as u32 {
-                        1 => {
-                        }
-                        _ => {
-                            break 'b3;
-                        }
-                    }
-                    _15 = rt::non_null(_29.cast::<*mut u8>().read());
-                    _16 = _29.wrapping_add(rt::pick(4, 8)).cast::<bool>().read();
-                }
-                break 'b2;
-            }
-            _31 = _14.cast::<T214_Span>().read();
-            return _31;
-        }
-        _33 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-        _32 = f744_count_before(_10, _33, _15, _16, _3);
-        _14.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_32);
-        'b4: {
-            'b5: {
-                'b6: {
-                    'b7: {
-                        _36 = _14.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-                        _34 = _36 < _13;
-                        if _34 {
-                        } else {
-                            break 'b7;
-                        }
-                        break 'b6;
-                    }
-                    _37 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-                    _35 = _13 == _37;
-                    if _35 {
-                    } else {
-                        break 'b5;
-                    }
-                }
-                _38 = _5;
-                _14.wrapping_add(rt::pick(24, 32)).cast::<T141_Position>().write(_38);
-                _39 = _14.cast::<T214_Span>().read();
-                return _39;
-            }
-        }
-        _40 = f745_boundary_by(_0, _15, _16, _3);
-        _14.wrapping_add(rt::pick(24, 32)).cast::<T141_Position>().write(_40);
-        _4 = _14.cast::<T214_Span>().read();
-    }
-    return _4;
-}
-
-/// `std::collections::btree_map::edges::impl-RawMap-K-V::span<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>`
-#[inline(always)]
-pub unsafe fn f693_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T214_Span {
-    let mut _4: T214_Span;
-    let mut _5: T141_Position;
-    let mut _6: T141_Position;
-    let mut _7: T220_Option;
-    let mut _8: *mut u8;
-    let mut _9: bool;
-    let mut _10: *mut u8;
-    let mut _11: T187_Path;
-    let mut _12: usize;
-    let mut _13: usize;
-    let mut _14: *mut u8;
-    let mut _15: *mut u8;
-    let mut _16: bool;
-    let mut _17: T219_generated_5515cc7a453fbe40;
-    let mut _18: T141_Position;
-    let mut _19: T141_Position;
-    let mut _20: T220_Option;
-    let mut _21: T220_Option;
-    let mut _22: T221_generated_5515cc7a453fbe40;
-    let mut _23: T222_generated_2ddfb47c19085556;
-    let mut _24: T214_Span;
-    let mut _25: T141_Position;
-    let mut _26: T141_Position;
-    let mut _27: T141_Position;
-    let mut _28: T214_Span;
-    let mut _29: *mut u8;
-    let mut _30: T220_Option;
-    let mut _31: T214_Span;
-    let mut _32: usize;
-    let mut _33: usize;
-    let mut _34: bool;
-    let mut _35: bool;
-    let mut _36: usize;
-    let mut _37: usize;
-    let mut _38: T141_Position;
-    let mut _39: T214_Span;
-    let mut _40: T141_Position;
-    let mut _44: u32;
-    {
-        let mut storage = core::mem::MaybeUninit::<T214_Span>::uninit();
-        _14 = (&raw mut storage).cast::<u8>();
-        _18 = f622_first();
-        _19 = f604_last();
-        _17 = T219_generated_5515cc7a453fbe40 { f0: _18, f1: _19 };
-        _5 = _17.f0;
-        _6 = _17.f1;
-        _20 = f699_cut_of(_1, false);
-        _21 = f699_cut_of(_2, true);
-        _7 = f700_or(_20, _21);
-        _22 = f701_unwrap_unchecked(_7);
+        _20 = f702_cut_of(_1, false);
+        _21 = f702_cut_of(_2, true);
+        _7 = f703_or(_20, _21);
+        _22 = f704_unwrap_unchecked(_7);
         _8 = _22.f0;
         _9 = _22.f1;
         _23 = f746_edge(_0, _8, _9, _3);
@@ -31582,13 +31542,13 @@ pub unsafe fn f693_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
                     }
                 }
                 _25 = _5;
-                _26 = f665_first(_11);
+                _26 = f668_first(_11);
                 _24 = T214_Span { f0: _10, f1: 0usize, f2: _12, f3: _25, f4: _26 };
                 return _24;
             }
         }
-        _13 = f518_len(_10);
-        _27 = f539_last(_11);
+        _13 = f521_len(_10);
+        _27 = f542_last(_11);
         _28 = T214_Span { f0: _10, f1: _12, f2: _13, f3: _27, f4: _6 };
         _14.cast::<T214_Span>().write(_28);
         'b2: {
@@ -31596,7 +31556,7 @@ pub unsafe fn f693_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
                 {
                     let mut storage = core::mem::MaybeUninit::<T220_Option>::uninit();
                     _29 = (&raw mut storage).cast::<u8>();
-                    _30 = f699_cut_of(_2, true);
+                    _30 = f702_cut_of(_2, true);
                     _29.cast::<T220_Option>().write(_30);
                     _44 = <T220_Option as rt::Enum>::variant(_29, true);
                     match _44 as u32 {
@@ -31649,9 +31609,146 @@ pub unsafe fn f693_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound,
     return _4;
 }
 
+/// `std::collections::btree_map::edges::impl-RawMap-K-V::span<u64, generated_5515cc7a453fbe40<u64, ()>, u64, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>`
+#[inline(always)]
+pub unsafe fn f696_span(mut _0: *mut u8, mut _1: T168_Bound, mut _2: T168_Bound, mut _3: *mut u8) -> T214_Span {
+    let mut _4: T214_Span;
+    let mut _5: T141_Position;
+    let mut _6: T141_Position;
+    let mut _7: T220_Option;
+    let mut _8: *mut u8;
+    let mut _9: bool;
+    let mut _10: *mut u8;
+    let mut _11: T187_Path;
+    let mut _12: usize;
+    let mut _13: usize;
+    let mut _14: *mut u8;
+    let mut _15: *mut u8;
+    let mut _16: bool;
+    let mut _17: T219_generated_5515cc7a453fbe40;
+    let mut _18: T141_Position;
+    let mut _19: T141_Position;
+    let mut _20: T220_Option;
+    let mut _21: T220_Option;
+    let mut _22: T221_generated_5515cc7a453fbe40;
+    let mut _23: T222_generated_2ddfb47c19085556;
+    let mut _24: T214_Span;
+    let mut _25: T141_Position;
+    let mut _26: T141_Position;
+    let mut _27: T141_Position;
+    let mut _28: T214_Span;
+    let mut _29: *mut u8;
+    let mut _30: T220_Option;
+    let mut _31: T214_Span;
+    let mut _32: usize;
+    let mut _33: usize;
+    let mut _34: bool;
+    let mut _35: bool;
+    let mut _36: usize;
+    let mut _37: usize;
+    let mut _38: T141_Position;
+    let mut _39: T214_Span;
+    let mut _40: T141_Position;
+    let mut _44: u32;
+    {
+        let mut storage = core::mem::MaybeUninit::<T214_Span>::uninit();
+        _14 = (&raw mut storage).cast::<u8>();
+        _18 = f625_first();
+        _19 = f607_last();
+        _17 = T219_generated_5515cc7a453fbe40 { f0: _18, f1: _19 };
+        _5 = _17.f0;
+        _6 = _17.f1;
+        _20 = f702_cut_of(_1, false);
+        _21 = f702_cut_of(_2, true);
+        _7 = f703_or(_20, _21);
+        _22 = f704_unwrap_unchecked(_7);
+        _8 = _22.f0;
+        _9 = _22.f1;
+        _23 = f749_edge(_0, _8, _9, _3);
+        _10 = _23.f0;
+        _11 = _23.f1;
+        _12 = _23.f2;
+        'b0: {
+            'b1: {
+                _44 = rt::Enum::variant_of(&_1);
+                match _44 as u32 {
+                    2 => {
+                    }
+                    _ => {
+                        break 'b1;
+                    }
+                }
+                _25 = _5;
+                _26 = f668_first(_11);
+                _24 = T214_Span { f0: _10, f1: 0usize, f2: _12, f3: _25, f4: _26 };
+                return _24;
+            }
+        }
+        _13 = f521_len(_10);
+        _27 = f542_last(_11);
+        _28 = T214_Span { f0: _10, f1: _12, f2: _13, f3: _27, f4: _6 };
+        _14.cast::<T214_Span>().write(_28);
+        'b2: {
+            'b3: {
+                {
+                    let mut storage = core::mem::MaybeUninit::<T220_Option>::uninit();
+                    _29 = (&raw mut storage).cast::<u8>();
+                    _30 = f702_cut_of(_2, true);
+                    _29.cast::<T220_Option>().write(_30);
+                    _44 = <T220_Option as rt::Enum>::variant(_29, true);
+                    match _44 as u32 {
+                        1 => {
+                        }
+                        _ => {
+                            break 'b3;
+                        }
+                    }
+                    _15 = rt::non_null(_29.cast::<*mut u8>().read());
+                    _16 = _29.wrapping_add(rt::pick(4, 8)).cast::<bool>().read();
+                }
+                break 'b2;
+            }
+            _31 = _14.cast::<T214_Span>().read();
+            return _31;
+        }
+        _33 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
+        _32 = f750_count_before(_10, _33, _15, _16, _3);
+        _14.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_32);
+        'b4: {
+            'b5: {
+                'b6: {
+                    'b7: {
+                        _36 = _14.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
+                        _34 = _36 < _13;
+                        if _34 {
+                        } else {
+                            break 'b7;
+                        }
+                        break 'b6;
+                    }
+                    _37 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
+                    _35 = _13 == _37;
+                    if _35 {
+                    } else {
+                        break 'b5;
+                    }
+                }
+                _38 = _5;
+                _14.wrapping_add(rt::pick(24, 32)).cast::<T141_Position>().write(_38);
+                _39 = _14.cast::<T214_Span>().read();
+                return _39;
+            }
+        }
+        _40 = f751_boundary_by(_0, _15, _16, _3);
+        _14.wrapping_add(rt::pick(24, 32)).cast::<T141_Position>().write(_40);
+        _4 = _14.cast::<T214_Span>().read();
+    }
+    return _4;
+}
+
 /// `core::slice::from_raw_parts<core::slot::Slot<u64>>`
 #[inline]
-pub unsafe fn f694_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T191_RefSlice {
+pub unsafe fn f697_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T191_RefSlice {
     let mut _2: T191_RefSlice;
     let mut _3: T191_RefSlice;
     let mut _4: T191_RefSlice;
@@ -31671,7 +31768,7 @@ pub unsafe fn f694_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T191_RefSli
 
 /// `core::slice::from_raw_parts<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f695_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T211_RefSlice {
+pub unsafe fn f698_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T211_RefSlice {
     let mut _2: T211_RefSlice;
     let mut _3: T211_RefSlice;
     let mut _4: T211_RefSlice;
@@ -31691,7 +31788,7 @@ pub unsafe fn f695_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T211_RefSli
 
 /// `core::slice::element<core::slot::Slot<u64>>`
 #[inline]
-pub unsafe fn f696_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f699_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -31711,7 +31808,7 @@ pub unsafe fn f696_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 
 /// `core::slice::element<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f697_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f700_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -31730,7 +31827,7 @@ pub unsafe fn f697_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `std::collections::btree_map::key_range::impl-End-K-for-K-2::key<u64>`
-pub unsafe fn f698_key(mut _0: *mut u8) -> *mut u8 {
+pub unsafe fn f701_key(mut _0: *mut u8) -> *mut u8 {
     let mut _1: *mut u8;
     _1 = rt::non_null(_0.cast::<*mut u8>().read());
     return _1;
@@ -31738,7 +31835,7 @@ pub unsafe fn f698_key(mut _0: *mut u8) -> *mut u8 {
 
 /// `std::collections::btree_map::edges::cut_of<u64>`
 #[inline(always)]
-pub unsafe fn f699_cut_of(mut _0: T168_Bound, mut _1: bool) -> T220_Option {
+pub unsafe fn f702_cut_of(mut _0: T168_Bound, mut _1: bool) -> T220_Option {
     let mut _2: T220_Option;
     let mut _3: *mut u8;
     let mut _4: T221_generated_5515cc7a453fbe40;
@@ -31771,7 +31868,7 @@ pub unsafe fn f699_cut_of(mut _0: T168_Bound, mut _1: bool) -> T220_Option {
 
 /// `core::option::impl-Option-T-4::or<generated_5515cc7a453fbe40<non_null, bool>, impl core::ops::impl-Drop-for-T<generated_5515cc7a453fbe40<non_null, bool>>>`
 #[inline]
-pub unsafe fn f700_or(mut _0: T220_Option, mut _1: T220_Option) -> T220_Option {
+pub unsafe fn f703_or(mut _0: T220_Option, mut _1: T220_Option) -> T220_Option {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: T220_Option;
@@ -31810,12 +31907,12 @@ pub unsafe fn f700_or(mut _0: T220_Option, mut _1: T220_Option) -> T220_Option {
             }
             if _6 {
                 _8 = _3;
-                _12 = f749_drop(_8);
+                _12 = f752_drop(_8);
             }
             _6 = false;
             if _7 {
                 _8 = _2;
-                _12 = f749_drop(_8);
+                _12 = f752_drop(_8);
             }
             _7 = false;
             return _4;
@@ -31826,7 +31923,7 @@ pub unsafe fn f700_or(mut _0: T220_Option, mut _1: T220_Option) -> T220_Option {
 
 /// `core::option::unchecked::impl-Option-T::unwrap_unchecked<generated_5515cc7a453fbe40<non_null, bool>>`
 #[inline]
-pub unsafe fn f701_unwrap_unchecked(mut _0: T220_Option) -> T221_generated_5515cc7a453fbe40 {
+pub unsafe fn f704_unwrap_unchecked(mut _0: T220_Option) -> T221_generated_5515cc7a453fbe40 {
     let mut _1: T221_generated_5515cc7a453fbe40;
     let mut _2: T221_generated_5515cc7a453fbe40;
     let mut _3: T126_generated_7f443bcd057b90f4;
@@ -31838,7 +31935,7 @@ pub unsafe fn f701_unwrap_unchecked(mut _0: T220_Option) -> T221_generated_5515c
             _1 = _2;
         }
         0 => {
-            _3 = f750_unreachable_unchecked();
+            _3 = f753_unreachable_unchecked();
             rt::unreachable();
         }
         _ => {
@@ -31850,7 +31947,7 @@ pub unsafe fn f701_unwrap_unchecked(mut _0: T220_Option) -> T221_generated_5515c
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::edge<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>`
 #[inline(always)]
-pub unsafe fn f702_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T222_generated_2ddfb47c19085556 {
+pub unsafe fn f705_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T222_generated_2ddfb47c19085556 {
     let mut _5: *mut u8;
     let mut _6: T187_Path;
     let mut _7: T206_generated_5515cc7a453fbe40;
@@ -31868,7 +31965,7 @@ pub unsafe fn f702_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
     let mut _19: *mut u8;
     let mut _20: T187_Path;
     _8 = _0;
-    _9 = f532_root();
+    _9 = f535_root();
     _7 = T206_generated_5515cc7a453fbe40 { f0: _8, f1: _9 };
     _5 = _7.f0;
     _6 = _7.f1;
@@ -31876,9 +31973,9 @@ pub unsafe fn f702_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
         'l1: loop {
             _11 = _5;
             _12 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-            _10 = f703_count_before(_11, _12, _1, _2, _3);
+            _10 = f706_count_before(_11, _12, _1, _2, _3);
             _15 = _5.wrapping_add(rt::pick(12, 16));
-            _14 = f534_len(_15);
+            _14 = f537_len(_15);
             _13 = _14 == 0usize;
             if _13 {
                 _17 = _5;
@@ -31886,9 +31983,9 @@ pub unsafe fn f702_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
                 return _16;
             }
             _19 = _5.wrapping_add(rt::pick(12, 16));
-            _18 = f542_at(_19, _10);
+            _18 = f545_at(_19, _10);
             _5 = _18;
-            _20 = f538_to_child(_6, _10);
+            _20 = f541_to_child(_6, _10);
             _6 = _20;
         }
     }
@@ -31897,7 +31994,7 @@ pub unsafe fn f702_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
 
 /// `std::collections::btree_map::edges::count_before<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>`
 #[inline(always)]
-pub unsafe fn f703_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8, mut _3: bool, mut _4: *mut u8) -> usize {
+pub unsafe fn f706_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8, mut _3: bool, mut _4: *mut u8) -> usize {
     let mut _5: usize;
     let mut _6: usize;
     let mut _7: T184_Result;
@@ -31907,14 +32004,14 @@ pub unsafe fn f703_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8,
     let mut _11: usize;
     let mut _12: usize;
     let mut _16: u32;
-    _6 = f518_len(_0);
+    _6 = f521_len(_0);
     {
         let mut storage = core::mem::MaybeUninit::<T226_closure_1>::uninit();
         _9 = (&raw mut storage).cast::<u8>();
         _10 = T226_closure_1 { f0: _4, f1: _2 };
         _9.cast::<T226_closure_1>().write(_10);
         _8 = _9;
-        _7 = f751_search_by(_0, _1, _8);
+        _7 = f754_search_by(_0, _1, _8);
         _16 = rt::Enum::variant_of(&_7);
         match _16 as u32 {
             0 => {
@@ -31938,21 +32035,21 @@ pub unsafe fn f703_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8,
 }
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::boundary_by<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>`
-pub unsafe fn f704_boundary_by(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T141_Position {
+pub unsafe fn f707_boundary_by(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T141_Position {
     let mut _4: T141_Position;
     let mut _5: T187_Path;
     let mut _6: usize;
     let mut _7: T222_generated_2ddfb47c19085556;
-    _7 = f702_edge(_0, _1, _2, _3);
+    _7 = f705_edge(_0, _1, _2, _3);
     _5 = _7.f1;
     _6 = _7.f2;
-    _4 = f566_after(_5, _6);
+    _4 = f569_after(_5, _6);
     return _4;
 }
 
 /// `std::collections::btree_map::search::follow<u64, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f705_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usize, mut _3: T190_Query) -> T184_Result {
+pub unsafe fn f708_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usize, mut _3: T190_Query) -> T184_Result {
     let mut _4: T184_Result;
     let mut _5: usize;
     let mut _6: bool;
@@ -31975,7 +32072,7 @@ pub unsafe fn f705_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usiz
     let mut _25: *mut u8;
     let mut _27: usize;
     let mut _28: u32;
-    _5 = f531_len(_0);
+    _5 = f534_len(_0);
     'b0: {
         'b1: {
             'b2: {
@@ -32010,7 +32107,7 @@ pub unsafe fn f705_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usiz
             _27 = _0.f1;
             _25 = _0.f0;
             _15 = T139_RefSlice { f0: _25, f1: _27 };
-            _14 = f752_probe(_15, _11, _3);
+            _14 = f755_probe(_15, _11, _3);
             'b4: {
                 _28 = rt::Enum::variant_of(&_14);
                 match _28 as u32 {
@@ -32056,20 +32153,20 @@ pub unsafe fn f705_follow(mut _0: T139_RefSlice, mut _1: T68_Trend, mut _2: usiz
     _27 = _0.f1;
     _25 = _0.f0;
     _24 = T139_RefSlice { f0: _25, f1: _27 };
-    _4 = f714_search(_24, _2, _3);
+    _4 = f717_search(_24, _2, _3);
     return _4;
 }
 
 /// `std::collections::btree_map::room::is_near_front<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f706_is_near_front(mut _0: usize, mut _1: usize) -> bool {
+pub unsafe fn f709_is_near_front(mut _0: usize, mut _1: usize) -> bool {
     let mut _2: bool;
     let mut _3: bool;
     let mut _4: bool;
     let mut _5: usize;
     let mut _6: bool;
     let mut _7: bool;
-    _3 = f686_is_two_sided(_1);
+    _3 = f689_is_two_sided(_1);
     if _3 {
         _5 = rt::Int::div(_1, 2usize);
         _4 = _0 < _5;
@@ -32097,7 +32194,7 @@ pub unsafe fn f706_is_near_front(mut _0: usize, mut _1: usize) -> bool {
 
 /// `std::collections::btree_map::shifting::close<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f707_close(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: usize, mut _3: usize) -> () {
+pub unsafe fn f710_close(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: usize, mut _3: usize) -> () {
     let mut _4: bool;
     let mut _5: usize;
     let mut _6: bool;
@@ -32120,7 +32217,7 @@ pub unsafe fn f707_close(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: u
     let mut _25: usize;
     'b0: {
         'b1: {
-            _6 = f630_is_light();
+            _6 = f633_is_light();
             if _6 {
             } else {
                 break 'b1;
@@ -32159,7 +32256,7 @@ pub unsafe fn f707_close(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: u
             _25 = _0.f1;
             _23 = _0.f0;
             _13 = T191_RefSlice { f0: _23, f1: _25 };
-            _12 = f739_len(_13);
+            _12 = f742_len(_13);
             _11 = rt::Int::sub(_12, _2);
             _10 = _11 > 16usize;
             if _10 {
@@ -32169,11 +32266,11 @@ pub unsafe fn f707_close(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: u
             _25 = _0.f1;
             _23 = _0.f0;
             _14 = T194_MutSlice { f0: _23, f1: _25 };
-            _15 = f753_lower_chunks(_14, _2);
+            _15 = f756_lower_chunks(_14, _2);
             _25 = _1.f1;
             _23 = _1.f0;
             _16 = T195_MutSlice { f0: _23, f1: _25 };
-            _17 = f754_lower_chunks(_16, _2);
+            _17 = f757_lower_chunks(_16, _2);
             return ();
         }
     }
@@ -32199,13 +32296,13 @@ pub unsafe fn f707_close(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: u
     _25 = _0.f1;
     _23 = _0.f0;
     _20 = T194_MutSlice { f0: _23, f1: _25 };
-    _22 = f738_lower(_20, _21, _5, _2, _3);
+    _22 = f741_lower(_20, _21, _5, _2, _3);
     return ();
 }
 
 /// `std::collections::btree_map::shifting::raise<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f708_raise(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: usize, mut _3: usize, mut _4: usize) -> () {
+pub unsafe fn f711_raise(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: usize, mut _3: usize, mut _4: usize) -> () {
     let mut _5: usize;
     let mut _6: bool;
     let mut _7: usize;
@@ -32233,12 +32330,12 @@ pub unsafe fn f708_raise(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: u
                 _21 = _0.f1;
                 _19 = _0.f0;
                 _12 = T194_MutSlice { f0: _19, f1: _21 };
-                _14 = f755_carry(_12, _7, _13, true);
+                _14 = f758_carry(_12, _7, _13, true);
                 _17 = _5;
                 _21 = _1.f1;
                 _19 = _1.f0;
                 _16 = T195_MutSlice { f0: _19, f1: _21 };
-                _18 = f756_carry(_16, _7, _17, true);
+                _18 = f759_carry(_16, _7, _17, true);
                 _5 = rt::Int::sub(_5, 1usize);
             } else {
                 break 'b0;
@@ -32250,7 +32347,7 @@ pub unsafe fn f708_raise(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: u
 
 /// `alloc::vec::impl-Vec-T-A-2::as_mut_slice<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f709_as_mut_slice(mut _0: *mut u8) -> T198_MutSlice {
+pub unsafe fn f712_as_mut_slice(mut _0: *mut u8) -> T198_MutSlice {
     let mut _1: T198_MutSlice;
     let mut _2: T198_MutSlice;
     let mut _3: T198_MutSlice;
@@ -32258,7 +32355,7 @@ pub unsafe fn f709_as_mut_slice(mut _0: *mut u8) -> T198_MutSlice {
     let mut _5: *mut u8;
     let mut _7: usize;
     _4 = _0;
-    _3 = f581_deref_mut(_4);
+    _3 = f584_deref_mut(_4);
     _7 = _3.f1;
     _5 = _3.f0;
     _2 = T198_MutSlice { f0: _5, f1: _7 };
@@ -32270,7 +32367,7 @@ pub unsafe fn f709_as_mut_slice(mut _0: *mut u8) -> T198_MutSlice {
 
 /// `core::slice::checked_index_mut<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f710_checked_index_mut(mut _0: T198_MutSlice, mut _1: usize) -> *mut u8 {
+pub unsafe fn f713_checked_index_mut(mut _0: T198_MutSlice, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: bool;
     let mut _4: usize;
@@ -32286,7 +32383,7 @@ pub unsafe fn f710_checked_index_mut(mut _0: T198_MutSlice, mut _1: usize) -> *m
     _14 = _0.f1;
     _12 = _0.f0;
     _5 = T197_RefSlice { f0: _12, f1: _14 };
-    _4 = f582_len(_5);
+    _4 = f585_len(_5);
     _3 = _1 >= _4;
     if _3 {
         _7 = S24_string_0.get();
@@ -32294,34 +32391,34 @@ pub unsafe fn f710_checked_index_mut(mut _0: T198_MutSlice, mut _1: usize) -> *m
         _8 = T0_RefSlice { f0: _7, f1: _14 };
         _6 = T103_RefStr { f0: _8 };
         _10 = T96_Location::v0();
-        _9 = f297_abort(_6, _10);
+        _9 = f298_abort(_6, _10);
         rt::unreachable();
     }
     _14 = _0.f1;
     _12 = _0.f0;
     _11 = T198_MutSlice { f0: _12, f1: _14 };
-    _2 = f757_index_mut(_11, _1);
+    _2 = f760_index_mut(_11, _1);
     return _2;
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V-2::mend<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f711_mend(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f714_mend(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: bool;
     let mut _3: *mut u8;
     let mut _4: usize;
     let mut _5: *mut u8;
     _3 = _0;
-    _2 = f758_is_sparse(_3, _1);
+    _2 = f761_is_sparse(_3, _1);
     if _2 {
         _5 = _0;
-        _4 = f759_refill(_5, _1);
+        _4 = f762_refill(_5, _1);
     }
     return ();
 }
 
 /// `std::collections::btree_map::node::take_own<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
-pub unsafe fn f712_take_own(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> T181_generated_5515cc7a453fbe40 {
+pub unsafe fn f715_take_own(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> T181_generated_5515cc7a453fbe40 {
     let mut _3: T181_generated_5515cc7a453fbe40;
     let mut _4: T181_generated_5515cc7a453fbe40;
     let mut _5: bool;
@@ -32335,26 +32432,26 @@ pub unsafe fn f712_take_own(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> 
     let mut _13: *mut u8;
     let mut _14: *mut u8;
     _7 = _1;
-    _6 = f534_len(_7);
+    _6 = f537_len(_7);
     _5 = _6 == 0usize;
     if _5 {
         _9 = _0;
-        _8 = f760_remove_seldom(_9, _2);
+        _8 = f763_remove_seldom(_9, _2);
         return _8;
     }
     _12 = _1;
-    _11 = f567_at_mut(_12, _2);
+    _11 = f570_at_mut(_12, _2);
     _13 = _11;
-    _10 = f761_pop_last(_13);
-    _4 = f730_unwrap_unchecked(_10);
+    _10 = f764_pop_last(_13);
+    _4 = f733_unwrap_unchecked(_10);
     _14 = _0;
-    _3 = f762_replace(_14, _2, _4);
+    _3 = f765_replace(_14, _2, _4);
     return _3;
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V-2::shrink<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f713_shrink(mut _0: *mut u8) -> bool {
+pub unsafe fn f716_shrink(mut _0: *mut u8) -> bool {
     let mut _1: bool;
     let mut _2: bool;
     let mut _3: bool;
@@ -32372,7 +32469,7 @@ pub unsafe fn f713_shrink(mut _0: *mut u8) -> bool {
             'b2: {
                 'b3: {
                     _5 = _0;
-                    _4 = f518_len(_5);
+                    _4 = f521_len(_5);
                     _2 = _4 > 0usize;
                     if _2 {
                     } else {
@@ -32381,7 +32478,7 @@ pub unsafe fn f713_shrink(mut _0: *mut u8) -> bool {
                     break 'b2;
                 }
                 _7 = _0.wrapping_add(rt::pick(12, 16));
-                _6 = f534_len(_7);
+                _6 = f537_len(_7);
                 _3 = _6 == 0usize;
                 if _3 {
                 } else {
@@ -32393,9 +32490,9 @@ pub unsafe fn f713_shrink(mut _0: *mut u8) -> bool {
     }
     _9 = _0.wrapping_add(rt::pick(12, 16));
     _10 = T96_Location::v0();
-    _8 = f763_swap_remove(_9, 0usize, _10);
+    _8 = f766_swap_remove(_9, 0usize, _10);
     _11 = _0;
-    _15 = f526_drop(_11);
+    _15 = f529_drop(_11);
     _11.cast::<T63_Node>().write(_8);
     _1 = true;
     return _1;
@@ -32403,7 +32500,7 @@ pub unsafe fn f713_shrink(mut _0: *mut u8) -> bool {
 
 /// `std::collections::btree_map::search::search<u64, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f714_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Query) -> T184_Result {
+pub unsafe fn f717_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Query) -> T184_Result {
     let mut _3: T184_Result;
     let mut _4: bool;
     let mut _5: T184_Result;
@@ -32431,32 +32528,32 @@ pub unsafe fn f714_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Que
     let mut _27: *mut u8;
     let mut _29: usize;
     let mut _30: u32;
-    _4 = f717_is_like_number();
+    _4 = f720_is_like_number();
     if _4 {
         _29 = _0.f1;
         _27 = _0.f0;
         _6 = T139_RefSlice { f0: _27, f1: _29 };
-        _5 = f764_narrow(_6, _2);
+        _5 = f767_narrow(_6, _2);
         return _5;
     }
     'b0: {
         'b1: {
             'b2: {
                 'b3: {
-                    _7 = f719_is_like_text();
+                    _7 = f722_is_like_text();
                     if _7 {
                     } else {
                         break 'b3;
                     }
                     break 'b2;
                 }
-                _10 = f531_len(_0);
+                _10 = f534_len(_0);
                 _8 = _10 >= 16usize;
                 if _8 {
                 } else {
                     break 'b1;
                 }
-                _9 = f720_is_spread(_1);
+                _9 = f723_is_spread(_1);
                 if _9 {
                 } else {
                     break 'b1;
@@ -32465,18 +32562,18 @@ pub unsafe fn f714_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Que
             _29 = _0.f1;
             _27 = _0.f0;
             _12 = T139_RefSlice { f0: _27, f1: _29 };
-            _11 = f765_scan(_12, _2);
+            _11 = f768_scan(_12, _2);
             return _11;
         }
     }
     'b4: {
         'b5: {
-            _13 = f722_is_plain();
+            _13 = f725_is_plain();
             if _13 {
             } else {
                 break 'b5;
             }
-            _16 = f531_len(_0);
+            _16 = f534_len(_0);
             _14 = _16 >= 16usize;
             if _14 {
             } else {
@@ -32485,8 +32582,8 @@ pub unsafe fn f714_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Que
             _29 = _0.f1;
             _27 = _0.f0;
             _18 = T139_RefSlice { f0: _27, f1: _29 };
-            _17 = f752_probe(_18, 3usize, _2);
-            _15 = f660_is_lt(_17);
+            _17 = f755_probe(_18, 3usize, _2);
+            _15 = f663_is_lt(_17);
             if _15 {
             } else {
                 break 'b5;
@@ -32497,7 +32594,7 @@ pub unsafe fn f714_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Que
                 _29 = _0.f1;
                 _27 = _0.f0;
                 _20 = T139_RefSlice { f0: _27, f1: _29 };
-                _21 = f766_stride(_20, 0usize, 3usize, 0usize, _2);
+                _21 = f769_stride(_20, 0usize, 3usize, 0usize, _2);
                 _19.cast::<T223_Result>().write(_21);
                 _30 = <T223_Result as rt::Enum>::variant(_19, true);
                 match _30 as u32 {
@@ -32521,13 +32618,13 @@ pub unsafe fn f714_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Que
     _29 = _0.f1;
     _27 = _0.f0;
     _26 = T139_RefSlice { f0: _27, f1: _29 };
-    _3 = f767_halve(_26, _2);
+    _3 = f770_halve(_26, _2);
     return _3;
 }
 
 /// `core::slot::impl-Slot-T::get<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f715_get(mut _0: *mut u8) -> *mut u8 {
+pub unsafe fn f718_get(mut _0: *mut u8) -> *mut u8 {
     let mut _1: *mut u8;
     _1 = _0;
     return _1;
@@ -32535,19 +32632,19 @@ pub unsafe fn f715_get(mut _0: *mut u8) -> *mut u8 {
 
 /// `std::collections::ord_key::impl-Sought-K-for-Key-K-O::against<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
 #[inline(always)]
-pub unsafe fn f716_against(mut _0: T183_Key, mut _1: *mut u8) -> T213_Ordering {
+pub unsafe fn f719_against(mut _0: T183_Key, mut _1: *mut u8) -> T213_Ordering {
     let mut _2: T213_Ordering;
     let mut _3: T170_ByOrd;
     let mut _4: *mut u8;
     _3 = _0.f1;
     _4 = _0.f0;
-    _2 = f768_compare(_3, _4, _1);
+    _2 = f771_compare(_3, _4, _1);
     return _2;
 }
 
 /// `std::collections::btree_map::search::is_like_number<u64>`
 #[inline(always)]
-pub unsafe fn f717_is_like_number() -> bool {
+pub unsafe fn f720_is_like_number() -> bool {
     let mut _0: bool;
     let mut _1: bool;
     let mut _2: bool;
@@ -32558,20 +32655,20 @@ pub unsafe fn f717_is_like_number() -> bool {
     let mut _7: bool;
     'b0: {
         'b1: {
-            _4 = f681_size_of();
+            _4 = f684_size_of();
             _1 = _4 <= 8usize;
             if _1 {
             } else {
                 break 'b1;
             }
-            _5 = f681_size_of();
-            _6 = f769_align_of();
+            _5 = f684_size_of();
+            _6 = f772_align_of();
             _2 = _5 == _6;
             if _2 {
             } else {
                 break 'b1;
             }
-            _7 = f770_has_pointer();
+            _7 = f773_has_pointer();
             _3 = !_7;
             if _3 {
             } else {
@@ -32587,7 +32684,7 @@ pub unsafe fn f717_is_like_number() -> bool {
 
 /// `std::collections::btree_map::search::narrow<u64, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f718_narrow(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result {
+pub unsafe fn f721_narrow(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: T146_generated_5515cc7a453fbe40;
@@ -32623,7 +32720,7 @@ pub unsafe fn f718_narrow(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Resul
     let mut _35: *mut u8;
     let mut _37: usize;
     let mut _38: u32;
-    _6 = f531_len(_0);
+    _6 = f534_len(_0);
     _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
     _3 = _5.f0;
     _4 = _5.f1;
@@ -32644,19 +32741,19 @@ pub unsafe fn f718_narrow(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Resul
             _11 = T139_RefSlice { f0: _35, f1: _37 };
             _13 = rt::Int::add(_4, 3usize);
             _12 = rt::Int::div(_13, 4usize);
-            _10 = f771_quarter(_11, 0usize, _12, _1);
+            _10 = f774_quarter(_11, 0usize, _12, _1);
             _14 = rt::Int::sub(_4, 16usize);
-            _9 = f548_min(_10, _14);
+            _9 = f551_min(_10, _14);
             _3 = _9;
             _37 = _0.f1;
             _35 = _0.f0;
             _16 = T139_RefSlice { f0: _35, f1: _37 };
-            _15 = f771_quarter(_16, _3, 4usize, _1);
+            _15 = f774_quarter(_16, _3, 4usize, _1);
             _3 = _15;
             _37 = _0.f1;
             _35 = _0.f0;
             _18 = T139_RefSlice { f0: _35, f1: _37 };
-            _17 = f771_quarter(_18, _3, 1usize, _1);
+            _17 = f774_quarter(_18, _3, 1usize, _1);
             _3 = _17;
             break 'b0;
         }
@@ -32676,7 +32773,7 @@ pub unsafe fn f718_narrow(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Resul
                         _26 = _3;
                         _27 = rt::Int::div(_4, 2usize);
                         _25 = rt::Int::add(_26, _27);
-                        _22 = f772_pick(_23, _24, _25, _1);
+                        _22 = f775_pick(_23, _24, _25, _1);
                         _3 = _22;
                         _28 = rt::Int::div(_4, 2usize);
                         _4 = rt::Int::sub(_4, _28);
@@ -32690,7 +32787,7 @@ pub unsafe fn f718_narrow(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Resul
     _37 = _0.f1;
     _35 = _0.f0;
     _30 = T139_RefSlice { f0: _35, f1: _37 };
-    _29 = f673_probe(_30, _3, _1);
+    _29 = f676_probe(_30, _3, _1);
     _38 = rt::Enum::variant_of(&_29);
     match _38 as u32 {
         0 => {
@@ -32715,7 +32812,7 @@ pub unsafe fn f718_narrow(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Resul
 
 /// `std::collections::btree_map::search::is_like_text<u64>`
 #[inline(always)]
-pub unsafe fn f719_is_like_text() -> bool {
+pub unsafe fn f722_is_like_text() -> bool {
     let mut _0: bool;
     let mut _1: bool;
     let mut _2: bool;
@@ -32724,19 +32821,19 @@ pub unsafe fn f719_is_like_text() -> bool {
     let mut _5: usize;
     'b0: {
         'b1: {
-            _4 = f681_size_of();
+            _4 = f684_size_of();
             _1 = 8usize < _4;
             if _1 {
             } else {
                 break 'b1;
             }
-            _5 = f681_size_of();
+            _5 = f684_size_of();
             _2 = _5 <= 24usize;
             if _2 {
             } else {
                 break 'b1;
             }
-            _3 = f770_has_pointer();
+            _3 = f773_has_pointer();
             if _3 {
             } else {
                 break 'b1;
@@ -32751,7 +32848,7 @@ pub unsafe fn f719_is_like_text() -> bool {
 
 /// `std::collections::btree_map::search::is_spread<u64>`
 #[inline(always)]
-pub unsafe fn f720_is_spread(mut _0: usize) -> bool {
+pub unsafe fn f723_is_spread(mut _0: usize) -> bool {
     let mut _1: bool;
     let mut _2: bool;
     let mut _3: bool;
@@ -32766,7 +32863,7 @@ pub unsafe fn f720_is_spread(mut _0: usize) -> bool {
             }
             'b2: {
                 'b3: {
-                    _5 = f681_size_of();
+                    _5 = f684_size_of();
                     _3 = _5 > 8usize;
                     if _3 {
                     } else {
@@ -32774,7 +32871,7 @@ pub unsafe fn f720_is_spread(mut _0: usize) -> bool {
                     }
                     break 'b2;
                 }
-                _4 = f770_has_pointer();
+                _4 = f773_has_pointer();
                 if _4 {
                 } else {
                     break 'b1;
@@ -32790,7 +32887,7 @@ pub unsafe fn f720_is_spread(mut _0: usize) -> bool {
 
 /// `std::collections::btree_map::search::scan<u64, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f721_scan(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result {
+pub unsafe fn f724_scan(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: usize;
@@ -32821,8 +32918,8 @@ pub unsafe fn f721_scan(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result 
     _29 = _0.f1;
     _27 = _0.f0;
     _9 = T139_RefSlice { f0: _27, f1: _29 };
-    _10 = f531_len(_0);
-    _8 = f723_stride(_9, 0usize, _10, 15usize, _1);
+    _10 = f534_len(_0);
+    _8 = f726_stride(_9, 0usize, _10, 15usize, _1);
     _30 = rt::Enum::variant_of(&_8);
     match _30 as u32 {
         0 => {
@@ -32843,7 +32940,7 @@ pub unsafe fn f721_scan(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result 
     _29 = _0.f1;
     _27 = _0.f0;
     _16 = T139_RefSlice { f0: _27, f1: _29 };
-    _15 = f723_stride(_16, _3, _4, 3usize, _1);
+    _15 = f726_stride(_16, _3, _4, 3usize, _1);
     _30 = rt::Enum::variant_of(&_15);
     match _30 as u32 {
         0 => {
@@ -32867,7 +32964,7 @@ pub unsafe fn f721_scan(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result 
         _29 = _0.f1;
         _27 = _0.f0;
         _21 = T139_RefSlice { f0: _27, f1: _29 };
-        _22 = f723_stride(_21, _5, _6, 0usize, _1);
+        _22 = f726_stride(_21, _5, _6, 0usize, _1);
         _20.cast::<T223_Result>().write(_22);
         _30 = <T223_Result as rt::Enum>::variant(_20, true);
         match _30 as u32 {
@@ -32891,7 +32988,7 @@ pub unsafe fn f721_scan(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result 
 
 /// `std::collections::btree_map::search::is_plain<u64>`
 #[inline(always)]
-pub unsafe fn f722_is_plain() -> bool {
+pub unsafe fn f725_is_plain() -> bool {
     let mut _0: bool;
     let mut _1: bool;
     let mut _2: bool;
@@ -32899,13 +32996,13 @@ pub unsafe fn f722_is_plain() -> bool {
     let mut _4: bool;
     'b0: {
         'b1: {
-            _3 = f681_size_of();
+            _3 = f684_size_of();
             _1 = _3 <= 24usize;
             if _1 {
             } else {
                 break 'b1;
             }
-            _4 = f770_has_pointer();
+            _4 = f773_has_pointer();
             _2 = !_4;
             if _2 {
             } else {
@@ -32921,7 +33018,7 @@ pub unsafe fn f722_is_plain() -> bool {
 
 /// `std::collections::btree_map::search::stride<u64, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f723_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: T183_Key) -> T223_Result {
+pub unsafe fn f726_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: T183_Key) -> T223_Result {
     let mut _5: T223_Result;
     let mut _6: bool;
     let mut _7: usize;
@@ -32946,11 +33043,11 @@ pub unsafe fn f723_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, m
                 _20 = _0.f1;
                 _18 = _0.f0;
                 _10 = T139_RefSlice { f0: _18, f1: _20 };
-                _9 = f673_probe(_10, _8, _4);
-                _12 = f659_is_gt(_9);
+                _9 = f676_probe(_10, _8, _4);
+                _12 = f662_is_gt(_9);
                 _11 = !_12;
                 if _11 {
-                    _13 = f773_is_eq(_9);
+                    _13 = f776_is_eq(_9);
                     if _13 {
                         _14 = T223_Result::v0(_8);
                         return _14;
@@ -32972,7 +33069,7 @@ pub unsafe fn f723_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, m
 
 /// `std::collections::btree_map::search::halve<u64, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f724_halve(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result {
+pub unsafe fn f727_halve(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result {
     let mut _2: T184_Result;
     let mut _3: usize;
     let mut _4: usize;
@@ -32993,7 +33090,7 @@ pub unsafe fn f724_halve(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result
     let mut _19: bool;
     let mut _20: *mut u8;
     let mut _22: usize;
-    _6 = f531_len(_0);
+    _6 = f534_len(_0);
     _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
     _3 = _5.f0;
     _4 = _5.f1;
@@ -33010,14 +33107,14 @@ pub unsafe fn f724_halve(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result
                 _20 = _0.f0;
                 _14 = T139_RefSlice { f0: _20, f1: _22 };
                 _15 = rt::Int::sub(_8, 1usize);
-                _9 = f673_probe(_14, _15, _1);
-                _16 = f773_is_eq(_9);
+                _9 = f676_probe(_14, _15, _1);
+                _16 = f776_is_eq(_9);
                 if _16 {
                     _18 = rt::Int::sub(_8, 1usize);
                     _17 = T184_Result::v0(_18);
                     return _17;
                 }
-                _19 = f659_is_gt(_9);
+                _19 = f662_is_gt(_9);
                 if _19 {
                     _3 = _8;
                 }
@@ -33033,7 +33130,7 @@ pub unsafe fn f724_halve(mut _0: T139_RefSlice, mut _1: T183_Key) -> T184_Result
 
 /// `std::collections::btree_map::block::padding`
 #[inline(always)]
-pub unsafe fn f725_padding(mut _0: usize, mut _1: usize, mut _2: usize) -> usize {
+pub unsafe fn f728_padding(mut _0: usize, mut _1: usize, mut _2: usize) -> usize {
     let mut _3: usize;
     let mut _4: bool;
     let mut _5: usize;
@@ -33054,7 +33151,7 @@ pub unsafe fn f725_padding(mut _0: usize, mut _1: usize, mut _2: usize) -> usize
 
 /// `std::collections::btree_map::node::room_after`
 #[inline]
-pub unsafe fn f726_room_after(mut _0: usize) -> usize {
+pub unsafe fn f729_room_after(mut _0: usize) -> usize {
     let mut _1: usize;
     let mut _2: bool;
     let mut _3: usize;
@@ -33069,7 +33166,7 @@ pub unsafe fn f726_room_after(mut _0: usize) -> usize {
 }
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::split_off<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f727_split_off(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T64_Row {
+pub unsafe fn f730_split_off(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T64_Row {
     let mut _3: T64_Row;
     let mut _4: *mut u8;
     let mut _5: T64_Row;
@@ -33079,18 +33176,18 @@ pub unsafe fn f727_split_off(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T
     {
         let mut storage = core::mem::MaybeUninit::<T64_Row>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
-        _5 = f774_with_capacity(_2);
+        _5 = f777_with_capacity(_2);
         _4.cast::<T64_Row>().write(_5);
         _8 = _4;
         _7 = _0;
-        _9 = f775_move_tail(_7, _1, _8);
+        _9 = f778_move_tail(_7, _1, _8);
         _3 = _4.cast::<T64_Row>().read();
     }
     return _3;
 }
 
 /// `std::collections::btree_map::node::tail<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
-pub unsafe fn f728_tail(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T66_Vec {
+pub unsafe fn f731_tail(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T66_Vec {
     let mut _3: T66_Vec;
     let mut _4: *mut u8;
     let mut _5: bool;
@@ -33105,17 +33202,17 @@ pub unsafe fn f728_tail(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T66_Ve
         let mut storage = core::mem::MaybeUninit::<T66_Vec>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
         _7 = _0;
-        _6 = f534_len(_7);
+        _6 = f537_len(_7);
         _5 = _6 <= _1;
         if _5 {
-            _8 = f509_new();
+            _8 = f512_new();
             return _8;
         }
-        _9 = f776_with_capacity(_2);
+        _9 = f779_with_capacity(_2);
         _4.cast::<T66_Vec>().write(_9);
         _12 = _4;
         _11 = _0;
-        _13 = f777_move_tail(_11, _1, _12);
+        _13 = f780_move_tail(_11, _1, _12);
         _3 = _4.cast::<T66_Vec>().read();
     }
     return _3;
@@ -33123,7 +33220,7 @@ pub unsafe fn f728_tail(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T66_Ve
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::pop_last<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f729_pop_last(mut _0: *mut u8) -> T182_Option {
+pub unsafe fn f732_pop_last(mut _0: *mut u8) -> T182_Option {
     let mut _1: T182_Option;
     let mut _2: usize;
     let mut _3: T194_MutSlice;
@@ -33170,7 +33267,7 @@ pub unsafe fn f729_pop_last(mut _0: *mut u8) -> T182_Option {
     _19 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _16 = _19 as usize;
     _13 = _0;
-    _11 = f568_slots_mut_by(_13, _14, _15, _16);
+    _11 = f571_slots_mut_by(_13, _14, _15, _16);
     _3 = _11.f0;
     _4 = _11.f1;
     _22 = _2;
@@ -33180,7 +33277,7 @@ pub unsafe fn f729_pop_last(mut _0: *mut u8) -> T182_Option {
     _29 = rt::Int::sub(_29, 1usize);
     _33 = _27.cast::<T192_Slot>().wrapping_add(_22).cast::<u8>();
     _23 = _33;
-    _21 = f635_take(_23);
+    _21 = f638_take(_23);
     _25 = _2;
     _29 = _4.f1;
     _27 = _4.f0;
@@ -33188,7 +33285,7 @@ pub unsafe fn f729_pop_last(mut _0: *mut u8) -> T182_Option {
     _29 = rt::Int::sub(_29, 1usize);
     _33 = _27.cast::<T193_Slot>().wrapping_add(_25).cast::<u8>();
     _26 = _33;
-    _24 = f636_take(_26);
+    _24 = f639_take(_26);
     _20 = T181_generated_5515cc7a453fbe40 { f0: _21, f1: _24 };
     _1 = T182_Option::v1(_20);
     return _1;
@@ -33196,7 +33293,7 @@ pub unsafe fn f729_pop_last(mut _0: *mut u8) -> T182_Option {
 
 /// `core::option::unchecked::impl-Option-T::unwrap_unchecked<generated_5515cc7a453fbe40<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f730_unwrap_unchecked(mut _0: T182_Option) -> T181_generated_5515cc7a453fbe40 {
+pub unsafe fn f733_unwrap_unchecked(mut _0: T182_Option) -> T181_generated_5515cc7a453fbe40 {
     let mut _1: T181_generated_5515cc7a453fbe40;
     let mut _2: T181_generated_5515cc7a453fbe40;
     let mut _3: T126_generated_7f443bcd057b90f4;
@@ -33208,7 +33305,7 @@ pub unsafe fn f730_unwrap_unchecked(mut _0: T182_Option) -> T181_generated_5515c
             _1 = _2;
         }
         0 => {
-            _3 = f750_unreachable_unchecked();
+            _3 = f753_unreachable_unchecked();
             rt::unreachable();
         }
         _ => {
@@ -33223,7 +33320,7 @@ pub static S23_string_0: rt::Static<[u8; 19]> = rt::Static::new(unsafe { *b"inde
 
 /// `alloc::vec::shifting::impl-Vec-T-A::insert_at<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f731_insert_at(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node) -> () {
+pub unsafe fn f734_insert_at(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: usize;
@@ -33242,16 +33339,16 @@ pub unsafe fn f731_insert_at(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node) -
     _4 = _0;
     _3 = _4;
     _7 = _0.wrapping_add(rt::pick(12, 24));
-    _8 = f778_make_room(_3, _7, 1usize);
+    _8 = f781_make_room(_3, _7, 1usize);
     _5 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _9 = rt::non_null(_3.cast::<*mut u8>().read());
-    _6 = f596_slot(_9, _1);
+    _6 = f599_slot(_9, _1);
     _10 = _6;
     _12 = rt::non_null(_3.cast::<*mut u8>().read());
     _13 = rt::Int::add(_1, 1usize);
-    _11 = f596_slot(_12, _13);
+    _11 = f599_slot(_12, _13);
     _14 = rt::Int::sub(_5, _1);
-    _15 = f779_copy(_10, _11, _14);
+    _15 = f782_copy(_10, _11, _14);
     _6.cast::<T63_Node>().write(_2);
     _16 = ();
     _17 = rt::Int::add(_5, 1usize);
@@ -33261,7 +33358,7 @@ pub unsafe fn f731_insert_at(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node) -
 
 /// `core::mem::size_of<generated_5515cc7a453fbe40<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f732_size_of() -> usize {
+pub unsafe fn f735_size_of() -> usize {
     let mut _0: usize;
     _0 = size_of::<T181_generated_5515cc7a453fbe40>();
     return _0;
@@ -33269,7 +33366,7 @@ pub unsafe fn f732_size_of() -> usize {
 
 /// `std::collections::btree_map::room::step_for`
 #[inline]
-pub unsafe fn f733_step_for(mut _0: usize, mut _1: usize) -> usize {
+pub unsafe fn f736_step_for(mut _0: usize, mut _1: usize) -> usize {
     let mut _2: usize;
     let mut _3: bool;
     let mut _5: bool;
@@ -33367,7 +33464,7 @@ pub unsafe fn f733_step_for(mut _0: usize, mut _1: usize) -> usize {
             break 'b0;
         }
         'b8: {
-            _2 = f780_rounded(_0, 16usize);
+            _2 = f783_rounded(_0, 16usize);
             break 'b0;
         }
     }
@@ -33376,7 +33473,7 @@ pub unsafe fn f733_step_for(mut _0: usize, mut _1: usize) -> usize {
 
 /// `std::collections::btree_map::block::impl-Block-K-V::try_new<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f734_try_new(mut _0: usize) -> T225_generated_5515cc7a453fbe40 {
+pub unsafe fn f737_try_new(mut _0: usize) -> T225_generated_5515cc7a453fbe40 {
     let mut _1: T225_generated_5515cc7a453fbe40;
     let mut _2: usize;
     let mut _3: *mut u8;
@@ -33407,26 +33504,26 @@ pub unsafe fn f734_try_new(mut _0: usize) -> T225_generated_5515cc7a453fbe40 {
     _9 = size_of::<u64>();
     _10 = size_of::<T155_generated_5515cc7a453fbe40>();
     _11 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _8 = f781_is_possible(_0, _9, _10, _11);
+    _8 = f784_is_possible(_0, _9, _10, _11);
     _7 = !_8;
     if _7 {
-        _13 = f556_empty();
+        _13 = f559_empty();
         _12 = T225_generated_5515cc7a453fbe40 { f0: _13, f1: false };
         return _12;
     }
     _14 = size_of::<u64>();
     _15 = size_of::<T155_generated_5515cc7a453fbe40>();
     _16 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _2 = f689_block_size(_0, _14, _15, _16);
+    _2 = f692_block_size(_0, _14, _15, _16);
     _18 = align_of::<u64>();
     _19 = align_of::<T155_generated_5515cc7a453fbe40>();
-    _17 = f614_alignment(_18, _19);
-    _3 = f782_try_allocate_bytes(_2, _17);
+    _17 = f617_alignment(_18, _19);
+    _3 = f785_try_allocate_bytes(_2, _17);
     _22 = _3;
     _21 = _22.addr();
     _20 = _21 == 0usize;
     if _20 {
-        _24 = f556_empty();
+        _24 = f559_empty();
         _23 = T225_generated_5515cc7a453fbe40 { f0: _24, f1: false };
         return _23;
     }
@@ -33438,7 +33535,7 @@ pub unsafe fn f734_try_new(mut _0: usize) -> T225_generated_5515cc7a453fbe40 {
 
 /// `std::collections::btree_map::room::capacity_for`
 #[inline]
-pub unsafe fn f735_capacity_for(mut _0: usize, mut _1: u16, mut _2: usize) -> usize {
+pub unsafe fn f738_capacity_for(mut _0: usize, mut _1: u16, mut _2: usize) -> usize {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: bool;
@@ -33490,13 +33587,13 @@ pub unsafe fn f735_capacity_for(mut _0: usize, mut _1: u16, mut _2: usize) -> us
         }
         _0 = rt::Int::add(_4, 1usize);
     }
-    _3 = f733_step_for(_0, _2);
+    _3 = f736_step_for(_0, _2);
     return _3;
 }
 
 /// `std::collections::btree_map::room::relocate<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f736_relocate(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> bool {
+pub unsafe fn f739_relocate(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> bool {
     let mut _6: bool;
     let mut _7: *mut u8;
     let mut _8: bool;
@@ -33543,7 +33640,7 @@ pub unsafe fn f736_relocate(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _
             _10 = _4 == _2;
             if _10 {
                 _11 = _0;
-                _12 = f783_slide(_11, _1, _3, _2, _5);
+                _12 = f786_slide(_11, _1, _3, _2, _5);
                 return true;
             }
             _14 = 65535u16 as usize;
@@ -33551,30 +33648,30 @@ pub unsafe fn f736_relocate(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _
             if _13 {
                 return false;
             }
-            _15 = f734_try_new(_4);
+            _15 = f737_try_new(_4);
             _16 = _15.f0;
             _7.cast::<T65_Block>().write(_16);
             _8 = _15.f1;
             _17 = !_8;
             if _17 {
                 _42 = _7;
-                _46 = f639_drop(_42);
+                _46 = f642_drop(_42);
                 return false;
             }
             _18 = _0;
             _19 = _7.cast::<T65_Block>().read();
-            _20 = f640_replace(_18, _19);
+            _20 = f643_replace(_18, _19);
             _9.cast::<T65_Block>().write(_20);
             _21 = _0;
-            _22 = f637_move_start(_21, 0usize, _3);
+            _22 = f640_move_start(_21, 0usize, _3);
             _23 = _5 > 0usize;
             if _23 {
                 _29 = _9;
-                _28 = f641_slots_mut(_29, _1, _2);
+                _28 = f644_slots_mut(_29, _1, _2);
                 _24 = _28.f0;
                 _25 = _28.f1;
                 _31 = _0;
-                _30 = f641_slots_mut(_31, _3, _4);
+                _30 = f644_slots_mut(_31, _3, _4);
                 _26 = _30.f0;
                 _27 = _30.f1;
                 _44 = _26.f1;
@@ -33583,17 +33680,17 @@ pub unsafe fn f736_relocate(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _
                 _44 = _24.f1;
                 _42 = _24.f0;
                 _33 = T194_MutSlice { f0: _42, f1: _44 };
-                _35 = f784_transfer(_33, 0usize, _34, 0usize, _5);
+                _35 = f787_transfer(_33, 0usize, _34, 0usize, _5);
                 _44 = _27.f1;
                 _42 = _27.f0;
                 _38 = T195_MutSlice { f0: _42, f1: _44 };
                 _44 = _25.f1;
                 _42 = _25.f0;
                 _37 = T195_MutSlice { f0: _42, f1: _44 };
-                _39 = f785_transfer(_37, 0usize, _38, 0usize, _5);
+                _39 = f788_transfer(_37, 0usize, _38, 0usize, _5);
             }
             _41 = _9.cast::<T65_Block>().read();
-            _40 = f644_free(_41, _1, _2);
+            _40 = f647_free(_41, _1, _2);
             _6 = true;
         }
     }
@@ -33602,17 +33699,17 @@ pub unsafe fn f736_relocate(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _
 
 /// `std::collections::btree_map::room::is_heavy<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f737_is_heavy() -> bool {
+pub unsafe fn f740_is_heavy() -> bool {
     let mut _0: bool;
     let mut _1: usize;
-    _1 = f732_size_of();
+    _1 = f735_size_of();
     _0 = _1 > 128usize;
     return _0;
 }
 
 /// `std::collections::btree_map::shifting::lower<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f738_lower(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: usize, mut _3: usize, mut _4: usize) -> () {
+pub unsafe fn f741_lower(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: usize, mut _3: usize, mut _4: usize) -> () {
     let mut _5: usize;
     let mut _6: bool;
     let mut _7: usize;
@@ -33640,12 +33737,12 @@ pub unsafe fn f738_lower(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: u
                 _21 = _0.f1;
                 _19 = _0.f0;
                 _12 = T194_MutSlice { f0: _19, f1: _21 };
-                _14 = f755_carry(_12, _7, _13, false);
+                _14 = f758_carry(_12, _7, _13, false);
                 _17 = _5;
                 _21 = _1.f1;
                 _19 = _1.f0;
                 _16 = T195_MutSlice { f0: _19, f1: _21 };
-                _18 = f756_carry(_16, _7, _17, false);
+                _18 = f759_carry(_16, _7, _17, false);
                 _5 = rt::Int::add(_5, 1usize);
             } else {
                 break 'b0;
@@ -33657,7 +33754,7 @@ pub unsafe fn f738_lower(mut _0: T194_MutSlice, mut _1: T195_MutSlice, mut _2: u
 
 /// `core::slice::impl-RefSlice-a-T-3::len<core::slot::Slot<u64>>`
 #[inline]
-pub unsafe fn f739_len(mut _0: T191_RefSlice) -> usize {
+pub unsafe fn f742_len(mut _0: T191_RefSlice) -> usize {
     let mut _1: usize;
     _1 = _0.f1;
     return _1;
@@ -33665,7 +33762,7 @@ pub unsafe fn f739_len(mut _0: T191_RefSlice) -> usize {
 
 /// `std::collections::btree_map::shifting::raise_chunks<u64>`
 #[inline(never)]
-pub unsafe fn f740_raise_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
+pub unsafe fn f743_raise_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
     let mut _2: usize;
     let mut _3: [T192_Slot; 16];
     let mut _4: T191_RefSlice;
@@ -33689,11 +33786,11 @@ pub unsafe fn f740_raise_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
     _24 = _0.f1;
     _22 = _0.f0;
     _4 = T191_RefSlice { f0: _22, f1: _24 };
-    _2 = f739_len(_4);
+    _2 = f742_len(_4);
     _24 = _0.f1;
     _22 = _0.f0;
     _5 = T194_MutSlice { f0: _22, f1: _24 };
-    _3 = f786_take(_5, _1);
+    _3 = f789_take(_5, _1);
     'b0: {
         'l1: loop {
             _7 = _2;
@@ -33707,11 +33804,11 @@ pub unsafe fn f740_raise_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
                 _24 = _0.f1;
                 _22 = _0.f0;
                 _10 = T194_MutSlice { f0: _22, f1: _24 };
-                _8 = f786_take(_10, _11);
+                _8 = f789_take(_10, _11);
                 _24 = _0.f1;
                 _22 = _0.f0;
                 _15 = T194_MutSlice { f0: _22, f1: _24 };
-                _16 = f787_put(_15, _2, _8);
+                _16 = f790_put(_15, _2, _8);
             } else {
                 break 'b0;
             }
@@ -33722,13 +33819,13 @@ pub unsafe fn f740_raise_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
     _24 = _0.f1;
     _22 = _0.f0;
     _18 = T194_MutSlice { f0: _22, f1: _24 };
-    _21 = f787_put(_18, _19, _20);
+    _21 = f790_put(_18, _19, _20);
     return ();
 }
 
 /// `std::collections::btree_map::shifting::raise_chunks<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f741_raise_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
+pub unsafe fn f744_raise_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
     let mut _2: usize;
     let mut _3: [T193_Slot; 16];
     let mut _4: T211_RefSlice;
@@ -33752,11 +33849,11 @@ pub unsafe fn f741_raise_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
     _24 = _0.f1;
     _22 = _0.f0;
     _4 = T211_RefSlice { f0: _22, f1: _24 };
-    _2 = f788_len(_4);
+    _2 = f791_len(_4);
     _24 = _0.f1;
     _22 = _0.f0;
     _5 = T195_MutSlice { f0: _22, f1: _24 };
-    _3 = f789_take(_5, _1);
+    _3 = f792_take(_5, _1);
     'b0: {
         'l1: loop {
             _7 = _2;
@@ -33770,11 +33867,11 @@ pub unsafe fn f741_raise_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
                 _24 = _0.f1;
                 _22 = _0.f0;
                 _10 = T195_MutSlice { f0: _22, f1: _24 };
-                _8 = f789_take(_10, _11);
+                _8 = f792_take(_10, _11);
                 _24 = _0.f1;
                 _22 = _0.f0;
                 _15 = T195_MutSlice { f0: _22, f1: _24 };
-                _16 = f790_put(_15, _2, _8);
+                _16 = f793_put(_15, _2, _8);
             } else {
                 break 'b0;
             }
@@ -33785,12 +33882,12 @@ pub unsafe fn f741_raise_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
     _24 = _0.f1;
     _22 = _0.f0;
     _18 = T195_MutSlice { f0: _22, f1: _24 };
-    _21 = f790_put(_18, _19, _20);
+    _21 = f793_put(_18, _19, _20);
     return ();
 }
 
 /// `std::collections::btree_map::key_range::impl-End-K-for-K::key<u64>`
-pub unsafe fn f742_key(mut _0: *mut u8) -> *mut u8 {
+pub unsafe fn f745_key(mut _0: *mut u8) -> *mut u8 {
     let mut _1: *mut u8;
     _1 = _0;
     return _1;
@@ -33798,7 +33895,7 @@ pub unsafe fn f742_key(mut _0: *mut u8) -> *mut u8 {
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::edge<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>`
 #[inline(always)]
-pub unsafe fn f743_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T222_generated_2ddfb47c19085556 {
+pub unsafe fn f746_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T222_generated_2ddfb47c19085556 {
     let mut _5: *mut u8;
     let mut _6: T187_Path;
     let mut _7: T206_generated_5515cc7a453fbe40;
@@ -33816,7 +33913,7 @@ pub unsafe fn f743_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
     let mut _19: *mut u8;
     let mut _20: T187_Path;
     _8 = _0;
-    _9 = f532_root();
+    _9 = f535_root();
     _7 = T206_generated_5515cc7a453fbe40 { f0: _8, f1: _9 };
     _5 = _7.f0;
     _6 = _7.f1;
@@ -33824,9 +33921,9 @@ pub unsafe fn f743_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
         'l1: loop {
             _11 = _5;
             _12 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-            _10 = f744_count_before(_11, _12, _1, _2, _3);
+            _10 = f747_count_before(_11, _12, _1, _2, _3);
             _15 = _5.wrapping_add(rt::pick(12, 16));
-            _14 = f534_len(_15);
+            _14 = f537_len(_15);
             _13 = _14 == 0usize;
             if _13 {
                 _17 = _5;
@@ -33834,9 +33931,9 @@ pub unsafe fn f743_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
                 return _16;
             }
             _19 = _5.wrapping_add(rt::pick(12, 16));
-            _18 = f542_at(_19, _10);
+            _18 = f545_at(_19, _10);
             _5 = _18;
-            _20 = f538_to_child(_6, _10);
+            _20 = f541_to_child(_6, _10);
             _6 = _20;
         }
     }
@@ -33845,7 +33942,7 @@ pub unsafe fn f743_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
 
 /// `std::collections::btree_map::edges::count_before<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>`
 #[inline(always)]
-pub unsafe fn f744_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8, mut _3: bool, mut _4: *mut u8) -> usize {
+pub unsafe fn f747_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8, mut _3: bool, mut _4: *mut u8) -> usize {
     let mut _5: usize;
     let mut _6: usize;
     let mut _7: T184_Result;
@@ -33855,14 +33952,14 @@ pub unsafe fn f744_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8,
     let mut _11: usize;
     let mut _12: usize;
     let mut _16: u32;
-    _6 = f518_len(_0);
+    _6 = f521_len(_0);
     {
         let mut storage = core::mem::MaybeUninit::<T227_closure_1>::uninit();
         _9 = (&raw mut storage).cast::<u8>();
         _10 = T227_closure_1 { f0: _4, f1: _2 };
         _9.cast::<T227_closure_1>().write(_10);
         _8 = _9;
-        _7 = f791_search_by(_0, _1, _8);
+        _7 = f794_search_by(_0, _1, _8);
         _16 = rt::Enum::variant_of(&_7);
         match _16 as u32 {
             0 => {
@@ -33886,21 +33983,21 @@ pub unsafe fn f744_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8,
 }
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::boundary_by<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>`
-pub unsafe fn f745_boundary_by(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T141_Position {
+pub unsafe fn f748_boundary_by(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T141_Position {
     let mut _4: T141_Position;
     let mut _5: T187_Path;
     let mut _6: usize;
     let mut _7: T222_generated_2ddfb47c19085556;
-    _7 = f743_edge(_0, _1, _2, _3);
+    _7 = f746_edge(_0, _1, _2, _3);
     _5 = _7.f1;
     _6 = _7.f2;
-    _4 = f566_after(_5, _6);
+    _4 = f569_after(_5, _6);
     return _4;
 }
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::edge<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>`
 #[inline(always)]
-pub unsafe fn f746_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T222_generated_2ddfb47c19085556 {
+pub unsafe fn f749_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T222_generated_2ddfb47c19085556 {
     let mut _5: *mut u8;
     let mut _6: T187_Path;
     let mut _7: T206_generated_5515cc7a453fbe40;
@@ -33918,7 +34015,7 @@ pub unsafe fn f746_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
     let mut _19: *mut u8;
     let mut _20: T187_Path;
     _8 = _0;
-    _9 = f532_root();
+    _9 = f535_root();
     _7 = T206_generated_5515cc7a453fbe40 { f0: _8, f1: _9 };
     _5 = _7.f0;
     _6 = _7.f1;
@@ -33926,9 +34023,9 @@ pub unsafe fn f746_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
         'l1: loop {
             _11 = _5;
             _12 = _0.wrapping_add(rt::pick(24, 40)).cast::<usize>().read();
-            _10 = f747_count_before(_11, _12, _1, _2, _3);
+            _10 = f750_count_before(_11, _12, _1, _2, _3);
             _15 = _5.wrapping_add(rt::pick(12, 16));
-            _14 = f534_len(_15);
+            _14 = f537_len(_15);
             _13 = _14 == 0usize;
             if _13 {
                 _17 = _5;
@@ -33936,9 +34033,9 @@ pub unsafe fn f746_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
                 return _16;
             }
             _19 = _5.wrapping_add(rt::pick(12, 16));
-            _18 = f542_at(_19, _10);
+            _18 = f545_at(_19, _10);
             _5 = _18;
-            _20 = f538_to_child(_6, _10);
+            _20 = f541_to_child(_6, _10);
             _6 = _20;
         }
     }
@@ -33947,7 +34044,7 @@ pub unsafe fn f746_edge(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: 
 
 /// `std::collections::btree_map::edges::count_before<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>`
 #[inline(always)]
-pub unsafe fn f747_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8, mut _3: bool, mut _4: *mut u8) -> usize {
+pub unsafe fn f750_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8, mut _3: bool, mut _4: *mut u8) -> usize {
     let mut _5: usize;
     let mut _6: usize;
     let mut _7: T184_Result;
@@ -33957,14 +34054,14 @@ pub unsafe fn f747_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8,
     let mut _11: usize;
     let mut _12: usize;
     let mut _16: u32;
-    _6 = f518_len(_0);
+    _6 = f521_len(_0);
     {
         let mut storage = core::mem::MaybeUninit::<T228_closure_1>::uninit();
         _9 = (&raw mut storage).cast::<u8>();
         _10 = T228_closure_1 { f0: _4, f1: _2 };
         _9.cast::<T228_closure_1>().write(_10);
         _8 = _9;
-        _7 = f792_search_by(_0, _1, _8);
+        _7 = f795_search_by(_0, _1, _8);
         _16 = rt::Enum::variant_of(&_7);
         match _16 as u32 {
             0 => {
@@ -33988,21 +34085,21 @@ pub unsafe fn f747_count_before(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8,
 }
 
 /// `std::collections::btree_map::edges::impl-RawMap-K-V::boundary_by<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>`
-pub unsafe fn f748_boundary_by(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T141_Position {
+pub unsafe fn f751_boundary_by(mut _0: *mut u8, mut _1: *mut u8, mut _2: bool, mut _3: *mut u8) -> T141_Position {
     let mut _4: T141_Position;
     let mut _5: T187_Path;
     let mut _6: usize;
     let mut _7: T222_generated_2ddfb47c19085556;
-    _7 = f746_edge(_0, _1, _2, _3);
+    _7 = f749_edge(_0, _1, _2, _3);
     _5 = _7.f1;
     _6 = _7.f2;
-    _4 = f566_after(_5, _6);
+    _4 = f569_after(_5, _6);
     return _4;
 }
 
 /// `core::option::Option::impl-Drop::drop<generated_5515cc7a453fbe40<non_null, bool>, impl core::ops::impl-Drop-for-T<generated_5515cc7a453fbe40<non_null, bool>>>`
 #[inline]
-pub unsafe fn f749_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f752_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _4: u32;
     let mut _5: ();
@@ -34013,7 +34110,7 @@ pub unsafe fn f749_drop(mut _0: *mut u8) -> () {
         }
         1 => {
             _1 = _0;
-            _5 = f793_drop(_1);
+            _5 = f796_drop(_1);
             return ();
         }
         _ => {
@@ -34025,7 +34122,7 @@ pub unsafe fn f749_drop(mut _0: *mut u8) -> () {
 
 /// `core::hint::unreachable_unchecked`
 #[inline]
-pub unsafe fn f750_unreachable_unchecked() -> T126_generated_7f443bcd057b90f4 {
+pub unsafe fn f753_unreachable_unchecked() -> T126_generated_7f443bcd057b90f4 {
     let mut _1: *mut u8;
     let mut _2: T126_generated_7f443bcd057b90f4;
     _1 = core::ptr::without_provenance_mut::<u8>(0usize);
@@ -34035,23 +34132,23 @@ pub unsafe fn f750_unreachable_unchecked() -> T126_generated_7f443bcd057b90f4 {
 
 /// `std::collections::btree_map::search::search_by<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f751_search_by(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> T184_Result {
+pub unsafe fn f754_search_by(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> T184_Result {
     let mut _3: T184_Result;
     let mut _4: T139_RefSlice;
     let mut _5: T139_RefSlice;
     let mut _6: *mut u8;
     let mut _8: usize;
-    _5 = f592_keys(_0);
+    _5 = f595_keys(_0);
     _8 = _5.f1;
     _6 = _5.f0;
     _4 = T139_RefSlice { f0: _6, f1: _8 };
-    _3 = f794_search(_4, _1, _2);
+    _3 = f797_search(_4, _1, _2);
     return _3;
 }
 
 /// `std::collections::btree_map::search::probe<u64, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f752_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Query) -> T213_Ordering {
+pub unsafe fn f755_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Query) -> T213_Ordering {
     let mut _3: T213_Ordering;
     let mut _4: T190_Query;
     let mut _5: *mut u8;
@@ -34067,13 +34164,13 @@ pub unsafe fn f752_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: T190_Quer
     _9 = rt::Int::sub(_9, 1usize);
     _13 = _7.cast::<u64>().wrapping_add(_6).cast::<u8>();
     _5 = _13;
-    _3 = f795_against(_4, _5);
+    _3 = f798_against(_4, _5);
     return _3;
 }
 
 /// `std::collections::btree_map::shifting::lower_chunks<u64>`
 #[inline(never)]
-pub unsafe fn f753_lower_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
+pub unsafe fn f756_lower_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
     let mut _2: usize;
     let mut _3: [T192_Slot; 16];
     let mut _4: usize;
@@ -34097,13 +34194,13 @@ pub unsafe fn f753_lower_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
     _24 = _0.f1;
     _22 = _0.f0;
     _6 = T191_RefSlice { f0: _22, f1: _24 };
-    _5 = f739_len(_6);
+    _5 = f742_len(_6);
     _2 = rt::Int::sub(_5, 1usize);
     _9 = rt::Int::add(_1, 1usize);
     _24 = _0.f1;
     _22 = _0.f0;
     _8 = T194_MutSlice { f0: _22, f1: _24 };
-    _3 = f786_take(_8, _9);
+    _3 = f789_take(_8, _9);
     _4 = rt::Int::rem(_2, 16usize);
     'b0: {
         'l1: loop {
@@ -34116,11 +34213,11 @@ pub unsafe fn f753_lower_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
                 _24 = _0.f1;
                 _22 = _0.f0;
                 _13 = T194_MutSlice { f0: _22, f1: _24 };
-                _11 = f786_take(_13, _14);
+                _11 = f789_take(_13, _14);
                 _24 = _0.f1;
                 _22 = _0.f0;
                 _18 = T194_MutSlice { f0: _22, f1: _24 };
-                _19 = f787_put(_18, _4, _11);
+                _19 = f790_put(_18, _4, _11);
                 _4 = rt::Int::add(_4, 16usize);
             } else {
                 break 'b0;
@@ -34130,13 +34227,13 @@ pub unsafe fn f753_lower_chunks(mut _0: T194_MutSlice, mut _1: usize) -> () {
     _24 = _0.f1;
     _22 = _0.f0;
     _20 = T194_MutSlice { f0: _22, f1: _24 };
-    _21 = f787_put(_20, _1, _3);
+    _21 = f790_put(_20, _1, _3);
     return ();
 }
 
 /// `std::collections::btree_map::shifting::lower_chunks<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f754_lower_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
+pub unsafe fn f757_lower_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
     let mut _2: usize;
     let mut _3: [T193_Slot; 16];
     let mut _4: usize;
@@ -34160,13 +34257,13 @@ pub unsafe fn f754_lower_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
     _24 = _0.f1;
     _22 = _0.f0;
     _6 = T211_RefSlice { f0: _22, f1: _24 };
-    _5 = f788_len(_6);
+    _5 = f791_len(_6);
     _2 = rt::Int::sub(_5, 1usize);
     _9 = rt::Int::add(_1, 1usize);
     _24 = _0.f1;
     _22 = _0.f0;
     _8 = T195_MutSlice { f0: _22, f1: _24 };
-    _3 = f789_take(_8, _9);
+    _3 = f792_take(_8, _9);
     _4 = rt::Int::rem(_2, 16usize);
     'b0: {
         'l1: loop {
@@ -34179,11 +34276,11 @@ pub unsafe fn f754_lower_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
                 _24 = _0.f1;
                 _22 = _0.f0;
                 _13 = T195_MutSlice { f0: _22, f1: _24 };
-                _11 = f789_take(_13, _14);
+                _11 = f792_take(_13, _14);
                 _24 = _0.f1;
                 _22 = _0.f0;
                 _18 = T195_MutSlice { f0: _22, f1: _24 };
-                _19 = f790_put(_18, _4, _11);
+                _19 = f793_put(_18, _4, _11);
                 _4 = rt::Int::add(_4, 16usize);
             } else {
                 break 'b0;
@@ -34193,13 +34290,13 @@ pub unsafe fn f754_lower_chunks(mut _0: T195_MutSlice, mut _1: usize) -> () {
     _24 = _0.f1;
     _22 = _0.f0;
     _20 = T195_MutSlice { f0: _22, f1: _24 };
-    _21 = f790_put(_20, _1, _3);
+    _21 = f793_put(_20, _1, _3);
     return ();
 }
 
 /// `std::collections::btree_map::shifting::carry<u64>`
 #[inline(always)]
-pub unsafe fn f755_carry(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mut _3: bool) -> () {
+pub unsafe fn f758_carry(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mut _3: bool) -> () {
     let mut _4: T194_MutSlice;
     let mut _5: T194_MutSlice;
     let mut _6: bool;
@@ -34223,17 +34320,17 @@ pub unsafe fn f755_carry(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mu
     let mut _26: ();
     let mut _27: *mut u8;
     let mut _29: usize;
-    _7 = f681_size_of();
+    _7 = f684_size_of();
     _6 = _7 <= 64usize;
     if _6 {
         _29 = _0.f1;
         _27 = _0.f0;
         _9 = T194_MutSlice { f0: _27, f1: _29 };
-        _8 = f796_take(_9, _1);
+        _8 = f799_take(_9, _1);
         _29 = _0.f1;
         _27 = _0.f0;
         _10 = T194_MutSlice { f0: _27, f1: _29 };
-        _11 = f797_put(_10, _2, _8);
+        _11 = f800_put(_10, _2, _8);
         return ();
     }
     _12 = _1 == _2;
@@ -34244,7 +34341,7 @@ pub unsafe fn f755_carry(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mu
         _29 = _0.f1;
         _27 = _0.f0;
         _16 = T194_MutSlice { f0: _27, f1: _29 };
-        _15 = f798_split_at_mut(_16, _2);
+        _15 = f801_split_at_mut(_16, _2);
         _13 = _15.f0;
         _14 = _15.f1;
         _29 = _14.f1;
@@ -34253,13 +34350,13 @@ pub unsafe fn f755_carry(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mu
         _29 = _13.f1;
         _27 = _13.f0;
         _18 = T194_MutSlice { f0: _27, f1: _29 };
-        _20 = f799_carry_across(_18, _1, _19, 0usize);
+        _20 = f802_carry_across(_18, _1, _19, 0usize);
         return ();
     }
     _29 = _0.f1;
     _27 = _0.f0;
     _22 = T194_MutSlice { f0: _27, f1: _29 };
-    _21 = f798_split_at_mut(_22, _1);
+    _21 = f801_split_at_mut(_22, _1);
     _4 = _21.f0;
     _5 = _21.f1;
     _29 = _4.f1;
@@ -34268,13 +34365,13 @@ pub unsafe fn f755_carry(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mu
     _29 = _5.f1;
     _27 = _5.f0;
     _24 = T194_MutSlice { f0: _27, f1: _29 };
-    _26 = f799_carry_across(_24, 0usize, _25, _2);
+    _26 = f802_carry_across(_24, 0usize, _25, _2);
     return ();
 }
 
 /// `std::collections::btree_map::shifting::carry<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f756_carry(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mut _3: bool) -> () {
+pub unsafe fn f759_carry(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mut _3: bool) -> () {
     let mut _4: T195_MutSlice;
     let mut _5: T195_MutSlice;
     let mut _6: bool;
@@ -34298,17 +34395,17 @@ pub unsafe fn f756_carry(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mu
     let mut _26: ();
     let mut _27: *mut u8;
     let mut _29: usize;
-    _7 = f682_size_of();
+    _7 = f685_size_of();
     _6 = _7 <= 64usize;
     if _6 {
         _29 = _0.f1;
         _27 = _0.f0;
         _9 = T195_MutSlice { f0: _27, f1: _29 };
-        _8 = f800_take(_9, _1);
+        _8 = f803_take(_9, _1);
         _29 = _0.f1;
         _27 = _0.f0;
         _10 = T195_MutSlice { f0: _27, f1: _29 };
-        _11 = f801_put(_10, _2, _8);
+        _11 = f804_put(_10, _2, _8);
         return ();
     }
     _12 = _1 == _2;
@@ -34319,7 +34416,7 @@ pub unsafe fn f756_carry(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mu
         _29 = _0.f1;
         _27 = _0.f0;
         _16 = T195_MutSlice { f0: _27, f1: _29 };
-        _15 = f802_split_at_mut(_16, _2);
+        _15 = f805_split_at_mut(_16, _2);
         _13 = _15.f0;
         _14 = _15.f1;
         _29 = _14.f1;
@@ -34328,13 +34425,13 @@ pub unsafe fn f756_carry(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mu
         _29 = _13.f1;
         _27 = _13.f0;
         _18 = T195_MutSlice { f0: _27, f1: _29 };
-        _20 = f803_carry_across(_18, _1, _19, 0usize);
+        _20 = f806_carry_across(_18, _1, _19, 0usize);
         return ();
     }
     _29 = _0.f1;
     _27 = _0.f0;
     _22 = T195_MutSlice { f0: _27, f1: _29 };
-    _21 = f802_split_at_mut(_22, _1);
+    _21 = f805_split_at_mut(_22, _1);
     _4 = _21.f0;
     _5 = _21.f1;
     _29 = _4.f1;
@@ -34343,7 +34440,7 @@ pub unsafe fn f756_carry(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mu
     _29 = _5.f1;
     _27 = _5.f0;
     _24 = T195_MutSlice { f0: _27, f1: _29 };
-    _26 = f803_carry_across(_24, 0usize, _25, _2);
+    _26 = f806_carry_across(_24, 0usize, _25, _2);
     return ();
 }
 
@@ -34352,19 +34449,19 @@ pub static S24_string_0: rt::Static<[u8; 19]> = rt::Static::new(unsafe { *b"inde
 
 /// `core::slice::impl-MutSlice-a-T-3::index_mut<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f757_index_mut(mut _0: T198_MutSlice, mut _1: usize) -> *mut u8 {
+pub unsafe fn f760_index_mut(mut _0: T198_MutSlice, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     _3 = _0.f0;
-    _4 = f804_element(_3, _1);
+    _4 = f807_element(_3, _1);
     _2 = _4;
     return _2;
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V-2::is_sparse<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline]
-pub unsafe fn f758_is_sparse(mut _0: *mut u8, mut _1: usize) -> bool {
+pub unsafe fn f761_is_sparse(mut _0: *mut u8, mut _1: usize) -> bool {
     let mut _2: bool;
     let mut _3: bool;
     let mut _4: bool;
@@ -34377,16 +34474,16 @@ pub unsafe fn f758_is_sparse(mut _0: *mut u8, mut _1: usize) -> bool {
     'b0: {
         'b1: {
             _6 = _0.wrapping_add(rt::pick(12, 16));
-            _5 = f534_len(_6);
+            _5 = f537_len(_6);
             _3 = _1 < _5;
             if _3 {
             } else {
                 break 'b1;
             }
             _10 = _0.wrapping_add(rt::pick(12, 16));
-            _9 = f542_at(_10, _1);
+            _9 = f545_at(_10, _1);
             _8 = _9;
-            _7 = f518_len(_8);
+            _7 = f521_len(_8);
             _4 = _7 < 15usize;
             if _4 {
             } else {
@@ -34402,7 +34499,7 @@ pub unsafe fn f758_is_sparse(mut _0: *mut u8, mut _1: usize) -> bool {
 
 /// `std::collections::btree_map::node::impl-Node-K-V-2::refill<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
 #[inline(never)]
-pub unsafe fn f759_refill(mut _0: *mut u8, mut _1: usize) -> usize {
+pub unsafe fn f762_refill(mut _0: *mut u8, mut _1: usize) -> usize {
     let mut _2: usize;
     let mut _3: bool;
     let mut _4: usize;
@@ -34421,7 +34518,7 @@ pub unsafe fn f759_refill(mut _0: *mut u8, mut _1: usize) -> usize {
     }
     _9 = rt::Int::sub(63usize, 15usize);
     _6 = _0;
-    _3 = f624_split_child(_6, _7, _9, 32usize);
+    _3 = f627_split_child(_6, _7, _9, 32usize);
     'b0: {
         'b1: {
             'b2: {
@@ -34444,23 +34541,23 @@ pub unsafe fn f759_refill(mut _0: *mut u8, mut _1: usize) -> usize {
         _4 = rt::Int::sub(_1, 1usize);
     }
     _11 = _0;
-    _12 = f805_merge_children(_11, _4);
+    _12 = f808_merge_children(_11, _4);
     _2 = _4;
     return _2;
 }
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::remove_seldom<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f760_remove_seldom(mut _0: *mut u8, mut _1: usize) -> T181_generated_5515cc7a453fbe40 {
+pub unsafe fn f763_remove_seldom(mut _0: *mut u8, mut _1: usize) -> T181_generated_5515cc7a453fbe40 {
     let mut _2: T181_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     _3 = _0;
-    _2 = f610_remove(_3, _1);
+    _2 = f613_remove(_3, _1);
     return _2;
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V-2::pop_last<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
-pub unsafe fn f761_pop_last(mut _0: *mut u8) -> T182_Option {
+pub unsafe fn f764_pop_last(mut _0: *mut u8) -> T182_Option {
     let mut _1: T182_Option;
     let mut _2: usize;
     let mut _3: T181_generated_5515cc7a453fbe40;
@@ -34481,19 +34578,19 @@ pub unsafe fn f761_pop_last(mut _0: *mut u8) -> T182_Option {
     let mut _18: ();
     let mut _22: u32;
     _6 = _0.wrapping_add(rt::pick(12, 16));
-    _5 = f534_len(_6);
+    _5 = f537_len(_6);
     _4 = _5 == 0usize;
     if _4 {
         _8 = _0;
-        _7 = f729_pop_last(_8);
+        _7 = f732_pop_last(_8);
         return _7;
     }
     _9 = _0;
-    _2 = f518_len(_9);
+    _2 = f521_len(_9);
     _12 = _0.wrapping_add(rt::pick(12, 16));
-    _11 = f567_at_mut(_12, _2);
+    _11 = f570_at_mut(_12, _2);
     _13 = _11;
-    _10 = f761_pop_last(_13);
+    _10 = f764_pop_last(_13);
     _22 = rt::Enum::variant_of(&_10);
     match _22 as u32 {
         1 => {
@@ -34511,7 +34608,7 @@ pub unsafe fn f761_pop_last(mut _0: *mut u8) -> T182_Option {
     _16 = _2 > 0usize;
     if _16 {
         _17 = _0;
-        _18 = f711_mend(_17, _2);
+        _18 = f714_mend(_17, _2);
     }
     _1 = T182_Option::v1(_3);
     return _1;
@@ -34519,7 +34616,7 @@ pub unsafe fn f761_pop_last(mut _0: *mut u8) -> T182_Option {
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::replace<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f762_replace(mut _0: *mut u8, mut _1: usize, mut _2: T181_generated_5515cc7a453fbe40) -> T181_generated_5515cc7a453fbe40 {
+pub unsafe fn f765_replace(mut _0: *mut u8, mut _1: usize, mut _2: T181_generated_5515cc7a453fbe40) -> T181_generated_5515cc7a453fbe40 {
     let mut _3: T181_generated_5515cc7a453fbe40;
     let mut _4: u64;
     let mut _5: T155_generated_5515cc7a453fbe40;
@@ -34553,7 +34650,7 @@ pub unsafe fn f762_replace(mut _0: *mut u8, mut _1: usize, mut _2: T181_generate
     _16 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _13 = _16 as usize;
     _10 = _0;
-    _8 = f568_slots_mut_by(_10, _11, _12, _13);
+    _8 = f571_slots_mut_by(_10, _11, _12, _13);
     _6 = _8.f0;
     _7 = _8.f1;
     _19 = _1;
@@ -34563,8 +34660,8 @@ pub unsafe fn f762_replace(mut _0: *mut u8, mut _1: usize, mut _2: T181_generate
     _27 = rt::Int::sub(_27, 1usize);
     _31 = _25.cast::<T192_Slot>().wrapping_add(_19).cast::<u8>();
     _20 = _31;
-    _18 = f806_get_mut(_20);
-    _17 = f807_replace(_18, _4);
+    _18 = f809_get_mut(_20);
+    _17 = f810_replace(_18, _4);
     _23 = _1;
     _27 = _7.f1;
     _25 = _7.f0;
@@ -34572,14 +34669,14 @@ pub unsafe fn f762_replace(mut _0: *mut u8, mut _1: usize, mut _2: T181_generate
     _27 = rt::Int::sub(_27, 1usize);
     _31 = _25.cast::<T193_Slot>().wrapping_add(_23).cast::<u8>();
     _24 = _31;
-    _22 = f570_get_mut(_24);
-    _21 = f517_replace(_22, _5);
+    _22 = f573_get_mut(_24);
+    _21 = f520_replace(_22, _5);
     _3 = T181_generated_5515cc7a453fbe40 { f0: _17, f1: _21 };
     return _3;
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::swap_remove<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f763_swap_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) -> T63_Node {
+pub unsafe fn f766_swap_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) -> T63_Node {
     let mut _3: T63_Node;
     let mut _4: usize;
     let mut _5: T63_Node;
@@ -34596,18 +34693,18 @@ pub unsafe fn f763_swap_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Locat
     let mut _16: *mut u8;
     let mut _19: usize;
     _6 = _0;
-    _4 = f534_len(_6);
+    _4 = f537_len(_6);
     _7 = _4 <= _1;
     if _7 {
         _9 = S25_string_0.get();
         _19 = 19usize;
         _10 = T0_RefSlice { f0: _9, f1: _19 };
         _8 = T103_RefStr { f0: _10 };
-        _11 = f297_abort(_8, _2);
+        _11 = f298_abort(_8, _2);
         rt::unreachable();
     }
     _12 = _0;
-    _5 = f808_remove_last(_12);
+    _5 = f811_remove_last(_12);
     _14 = rt::Int::sub(_4, 1usize);
     _13 = _1 == _14;
     if _13 {
@@ -34615,13 +34712,13 @@ pub unsafe fn f763_swap_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Locat
         return _15;
     }
     _16 = _0;
-    _3 = f809_replace(_16, _1, _5);
+    _3 = f812_replace(_16, _1, _5);
     return _3;
 }
 
 /// `std::collections::btree_map::search::narrow<u64, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f764_narrow(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Result {
+pub unsafe fn f767_narrow(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Result {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: T146_generated_5515cc7a453fbe40;
@@ -34657,7 +34754,7 @@ pub unsafe fn f764_narrow(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Res
     let mut _35: *mut u8;
     let mut _37: usize;
     let mut _38: u32;
-    _6 = f531_len(_0);
+    _6 = f534_len(_0);
     _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
     _3 = _5.f0;
     _4 = _5.f1;
@@ -34678,19 +34775,19 @@ pub unsafe fn f764_narrow(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Res
             _11 = T139_RefSlice { f0: _35, f1: _37 };
             _13 = rt::Int::add(_4, 3usize);
             _12 = rt::Int::div(_13, 4usize);
-            _10 = f810_quarter(_11, 0usize, _12, _1);
+            _10 = f813_quarter(_11, 0usize, _12, _1);
             _14 = rt::Int::sub(_4, 16usize);
-            _9 = f548_min(_10, _14);
+            _9 = f551_min(_10, _14);
             _3 = _9;
             _37 = _0.f1;
             _35 = _0.f0;
             _16 = T139_RefSlice { f0: _35, f1: _37 };
-            _15 = f810_quarter(_16, _3, 4usize, _1);
+            _15 = f813_quarter(_16, _3, 4usize, _1);
             _3 = _15;
             _37 = _0.f1;
             _35 = _0.f0;
             _18 = T139_RefSlice { f0: _35, f1: _37 };
-            _17 = f810_quarter(_18, _3, 1usize, _1);
+            _17 = f813_quarter(_18, _3, 1usize, _1);
             _3 = _17;
             break 'b0;
         }
@@ -34710,7 +34807,7 @@ pub unsafe fn f764_narrow(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Res
                         _26 = _3;
                         _27 = rt::Int::div(_4, 2usize);
                         _25 = rt::Int::add(_26, _27);
-                        _22 = f811_pick(_23, _24, _25, _1);
+                        _22 = f814_pick(_23, _24, _25, _1);
                         _3 = _22;
                         _28 = rt::Int::div(_4, 2usize);
                         _4 = rt::Int::sub(_4, _28);
@@ -34724,7 +34821,7 @@ pub unsafe fn f764_narrow(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Res
     _37 = _0.f1;
     _35 = _0.f0;
     _30 = T139_RefSlice { f0: _35, f1: _37 };
-    _29 = f752_probe(_30, _3, _1);
+    _29 = f755_probe(_30, _3, _1);
     _38 = rt::Enum::variant_of(&_29);
     match _38 as u32 {
         0 => {
@@ -34749,7 +34846,7 @@ pub unsafe fn f764_narrow(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Res
 
 /// `std::collections::btree_map::search::scan<u64, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f765_scan(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Result {
+pub unsafe fn f768_scan(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Result {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: usize;
@@ -34780,8 +34877,8 @@ pub unsafe fn f765_scan(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Resul
     _29 = _0.f1;
     _27 = _0.f0;
     _9 = T139_RefSlice { f0: _27, f1: _29 };
-    _10 = f531_len(_0);
-    _8 = f766_stride(_9, 0usize, _10, 15usize, _1);
+    _10 = f534_len(_0);
+    _8 = f769_stride(_9, 0usize, _10, 15usize, _1);
     _30 = rt::Enum::variant_of(&_8);
     match _30 as u32 {
         0 => {
@@ -34802,7 +34899,7 @@ pub unsafe fn f765_scan(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Resul
     _29 = _0.f1;
     _27 = _0.f0;
     _16 = T139_RefSlice { f0: _27, f1: _29 };
-    _15 = f766_stride(_16, _3, _4, 3usize, _1);
+    _15 = f769_stride(_16, _3, _4, 3usize, _1);
     _30 = rt::Enum::variant_of(&_15);
     match _30 as u32 {
         0 => {
@@ -34826,7 +34923,7 @@ pub unsafe fn f765_scan(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Resul
         _29 = _0.f1;
         _27 = _0.f0;
         _21 = T139_RefSlice { f0: _27, f1: _29 };
-        _22 = f766_stride(_21, _5, _6, 0usize, _1);
+        _22 = f769_stride(_21, _5, _6, 0usize, _1);
         _20.cast::<T223_Result>().write(_22);
         _30 = <T223_Result as rt::Enum>::variant(_20, true);
         match _30 as u32 {
@@ -34850,7 +34947,7 @@ pub unsafe fn f765_scan(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Resul
 
 /// `std::collections::btree_map::search::stride<u64, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f766_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: T190_Query) -> T223_Result {
+pub unsafe fn f769_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: T190_Query) -> T223_Result {
     let mut _5: T223_Result;
     let mut _6: bool;
     let mut _7: usize;
@@ -34875,11 +34972,11 @@ pub unsafe fn f766_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, m
                 _20 = _0.f1;
                 _18 = _0.f0;
                 _10 = T139_RefSlice { f0: _18, f1: _20 };
-                _9 = f752_probe(_10, _8, _4);
-                _12 = f659_is_gt(_9);
+                _9 = f755_probe(_10, _8, _4);
+                _12 = f662_is_gt(_9);
                 _11 = !_12;
                 if _11 {
-                    _13 = f773_is_eq(_9);
+                    _13 = f776_is_eq(_9);
                     if _13 {
                         _14 = T223_Result::v0(_8);
                         return _14;
@@ -34901,7 +34998,7 @@ pub unsafe fn f766_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, m
 
 /// `std::collections::btree_map::search::halve<u64, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f767_halve(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Result {
+pub unsafe fn f770_halve(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Result {
     let mut _2: T184_Result;
     let mut _3: usize;
     let mut _4: usize;
@@ -34922,7 +35019,7 @@ pub unsafe fn f767_halve(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Resu
     let mut _19: bool;
     let mut _20: *mut u8;
     let mut _22: usize;
-    _6 = f531_len(_0);
+    _6 = f534_len(_0);
     _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
     _3 = _5.f0;
     _4 = _5.f1;
@@ -34939,14 +35036,14 @@ pub unsafe fn f767_halve(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Resu
                 _20 = _0.f0;
                 _14 = T139_RefSlice { f0: _20, f1: _22 };
                 _15 = rt::Int::sub(_8, 1usize);
-                _9 = f752_probe(_14, _15, _1);
-                _16 = f773_is_eq(_9);
+                _9 = f755_probe(_14, _15, _1);
+                _16 = f776_is_eq(_9);
                 if _16 {
                     _18 = rt::Int::sub(_8, 1usize);
                     _17 = T184_Result::v0(_18);
                     return _17;
                 }
-                _19 = f659_is_gt(_9);
+                _19 = f662_is_gt(_9);
                 if _19 {
                     _3 = _8;
                 }
@@ -34962,15 +35059,15 @@ pub unsafe fn f767_halve(mut _0: T139_RefSlice, mut _1: T190_Query) -> T184_Resu
 
 /// `std::collections::ord_key::impl-Order-K-for-ByOrd::compare<u64, impl core::cmp::scalars::impl-Ord-for-u64>`
 #[inline(always)]
-pub unsafe fn f768_compare(mut _0: T170_ByOrd, mut _1: *mut u8, mut _2: *mut u8) -> T213_Ordering {
+pub unsafe fn f771_compare(mut _0: T170_ByOrd, mut _1: *mut u8, mut _2: *mut u8) -> T213_Ordering {
     let mut _3: T213_Ordering;
-    _3 = f658_cmp(_1, _2);
+    _3 = f661_cmp(_1, _2);
     return _3;
 }
 
 /// `core::mem::align_of<u64>`
 #[inline]
-pub unsafe fn f769_align_of() -> usize {
+pub unsafe fn f772_align_of() -> usize {
     let mut _0: usize;
     _0 = align_of::<u64>();
     return _0;
@@ -34978,7 +35075,7 @@ pub unsafe fn f769_align_of() -> usize {
 
 /// `std::collections::btree_map::search::has_pointer<u64>`
 #[inline(always)]
-pub unsafe fn f770_has_pointer() -> bool {
+pub unsafe fn f773_has_pointer() -> bool {
     let mut _0: bool;
     let mut _1: bool;
     let mut _2: bool;
@@ -34988,15 +35085,15 @@ pub unsafe fn f770_has_pointer() -> bool {
     let mut _6: usize;
     'b0: {
         'b1: {
-            _3 = f812_size_of();
-            _4 = f681_size_of();
+            _3 = f815_size_of();
+            _4 = f684_size_of();
             _1 = _3 == _4;
             if _1 {
             } else {
                 break 'b1;
             }
-            _5 = f813_size_of();
-            _6 = f681_size_of();
+            _5 = f816_size_of();
+            _6 = f684_size_of();
             _2 = _5 > _6;
             if _2 {
             } else {
@@ -35012,7 +35109,7 @@ pub unsafe fn f770_has_pointer() -> bool {
 
 /// `std::collections::btree_map::search::quarter<u64, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f771_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: T183_Key) -> usize {
+pub unsafe fn f774_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: T183_Key) -> usize {
     let mut _4: usize;
     let mut _5: usize;
     let mut _6: usize;
@@ -35030,25 +35127,25 @@ pub unsafe fn f771_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, 
     _15 = _0.f0;
     _7 = T139_RefSlice { f0: _15, f1: _17 };
     _8 = rt::Int::add(_1, _2);
-    _5 = f772_pick(_7, _1, _8, _3);
+    _5 = f775_pick(_7, _1, _8, _3);
     _17 = _0.f1;
     _15 = _0.f0;
     _9 = T139_RefSlice { f0: _15, f1: _17 };
     _11 = rt::Int::mul(2usize, _2);
     _10 = rt::Int::add(_1, _11);
-    _6 = f772_pick(_9, _5, _10, _3);
+    _6 = f775_pick(_9, _5, _10, _3);
     _17 = _0.f1;
     _15 = _0.f0;
     _12 = T139_RefSlice { f0: _15, f1: _17 };
     _14 = rt::Int::mul(3usize, _2);
     _13 = rt::Int::add(_1, _14);
-    _4 = f772_pick(_12, _6, _13, _3);
+    _4 = f775_pick(_12, _6, _13, _3);
     return _4;
 }
 
 /// `std::collections::btree_map::search::pick<u64, std::collections::ord_key::Key<non_null, std::collections::ord_key::ByOrd>, impl std::collections::ord_key::impl-Sought-K-for-Key-K-O<u64, std::collections::ord_key::ByOrd, impl std::collections::ord_key::impl-Order-K-for-ByOrd<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f772_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: T183_Key) -> usize {
+pub unsafe fn f775_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: T183_Key) -> usize {
     let mut _4: usize;
     let mut _5: bool;
     let mut _6: T213_Ordering;
@@ -35058,8 +35155,8 @@ pub unsafe fn f772_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut
     _10 = _0.f1;
     _8 = _0.f0;
     _7 = T139_RefSlice { f0: _8, f1: _10 };
-    _6 = f673_probe(_7, _2, _3);
-    _5 = f660_is_lt(_6);
+    _6 = f676_probe(_7, _2, _3);
+    _5 = f663_is_lt(_6);
     if _5 {
         _4 = _1;
     } else {
@@ -35070,7 +35167,7 @@ pub unsafe fn f772_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut
 
 /// `core::cmp::impl-Ordering::is_eq`
 #[inline]
-pub unsafe fn f773_is_eq(mut _0: T213_Ordering) -> bool {
+pub unsafe fn f776_is_eq(mut _0: T213_Ordering) -> bool {
     let mut _1: bool;
     let mut _5: u32;
     _5 = rt::Enum::variant_of(&_0);
@@ -35087,7 +35184,7 @@ pub unsafe fn f773_is_eq(mut _0: T213_Ordering) -> bool {
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::with_capacity<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f774_with_capacity(mut _0: usize) -> T64_Row {
+pub unsafe fn f777_with_capacity(mut _0: usize) -> T64_Row {
     let mut _1: T64_Row;
     let mut _2: u16;
     let mut _3: *mut u8;
@@ -35099,11 +35196,11 @@ pub unsafe fn f774_with_capacity(mut _0: usize) -> T64_Row {
     {
         let mut storage = core::mem::MaybeUninit::<T65_Block>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
-        _2 = f814_checked(_0);
-        _4 = f815_new(_0);
+        _2 = f817_checked(_0);
+        _4 = f818_new(_0);
         _3.cast::<T65_Block>().write(_4);
         _7 = _3;
-        _6 = f638_shortcut(_7, 0usize, _0);
+        _6 = f641_shortcut(_7, 0usize, _0);
         _5 = rt::exact!(_6, usize, u16);
         _8 = _3.cast::<T65_Block>().read();
         _1 = T64_Row { f0: _8, f1: 0u16, f2: 0u16, f3: _2, f4: _5 };
@@ -35113,7 +35210,7 @@ pub unsafe fn f774_with_capacity(mut _0: usize) -> T64_Row {
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::move_tail<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f775_move_tail(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> () {
+pub unsafe fn f778_move_tail(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: T194_MutSlice;
@@ -35170,7 +35267,7 @@ pub unsafe fn f775_move_tail(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) ->
     _16 = _2.wrapping_add(rt::pick(6, 10));
     _17 = _2.wrapping_add(rt::pick(8, 12));
     _18 = _2.wrapping_add(rt::pick(10, 14));
-    _19 = f816_reserve(_15, _16, _17, _18, _4, _3);
+    _19 = f819_reserve(_15, _16, _17, _18, _4, _3);
     _26 = _0.wrapping_add(rt::pick(6, 10)).cast::<u16>().read();
     _23 = _26 as usize;
     _27 = _0.wrapping_add(rt::pick(8, 12)).cast::<u16>().read();
@@ -35178,7 +35275,7 @@ pub unsafe fn f775_move_tail(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) ->
     _28 = _0.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _25 = _28 as usize;
     _22 = _0;
-    _20 = f568_slots_mut_by(_22, _23, _24, _25);
+    _20 = f571_slots_mut_by(_22, _23, _24, _25);
     _5 = _20.f0;
     _6 = _20.f1;
     _35 = _2.wrapping_add(rt::pick(6, 10)).cast::<u16>().read();
@@ -35188,7 +35285,7 @@ pub unsafe fn f775_move_tail(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) ->
     _37 = _2.wrapping_add(rt::pick(10, 14)).cast::<u16>().read();
     _34 = _37 as usize;
     _31 = _2;
-    _29 = f568_slots_mut_by(_31, _32, _33, _34);
+    _29 = f571_slots_mut_by(_31, _32, _33, _34);
     _7 = _29.f0;
     _8 = _29.f1;
     _51 = _7.f1;
@@ -35197,14 +35294,14 @@ pub unsafe fn f775_move_tail(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) ->
     _51 = _5.f1;
     _49 = _5.f0;
     _39 = T194_MutSlice { f0: _49, f1: _51 };
-    _41 = f784_transfer(_39, _1, _40, _4, _3);
+    _41 = f787_transfer(_39, _1, _40, _4, _3);
     _51 = _8.f1;
     _49 = _8.f0;
     _44 = T195_MutSlice { f0: _49, f1: _51 };
     _51 = _6.f1;
     _49 = _6.f0;
     _43 = T195_MutSlice { f0: _49, f1: _51 };
-    _45 = f785_transfer(_43, _1, _44, _4, _3);
+    _45 = f788_transfer(_43, _1, _44, _4, _3);
     _46 = rt::exact!(_1, usize, u16);
     _0.wrapping_add(rt::pick(4, 8)).cast::<u16>().write(_46);
     _48 = rt::Int::add(_4, _3);
@@ -35215,12 +35312,12 @@ pub unsafe fn f775_move_tail(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) ->
 
 /// `alloc::vec::impl-Vec-T::with_capacity<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f776_with_capacity(mut _0: usize) -> T66_Vec {
+pub unsafe fn f779_with_capacity(mut _0: usize) -> T66_Vec {
     let mut _1: T66_Vec;
     let mut _2: T67_Header;
     let mut _3: *mut u8;
     let mut _4: T3_Global;
-    _3 = f817_allocate(_0);
+    _3 = f820_allocate(_0);
     _2 = T67_Header { f0: _3, f1: _0, f2: 0usize };
     _4 = T3_Global {  };
     _1 = T66_Vec { f0: _2, f1: _4 };
@@ -35228,19 +35325,19 @@ pub unsafe fn f776_with_capacity(mut _0: usize) -> T66_Vec {
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::move_tail<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f777_move_tail(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> () {
+pub unsafe fn f780_move_tail(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> () {
     let mut _4: *mut u8;
     let mut _5: *mut u8;
     let mut _6: ();
     _5 = _2;
     _4 = _0;
-    _6 = f818_move_tail_to(_4, _1, _5);
+    _6 = f821_move_tail_to(_4, _1, _5);
     return ();
 }
 
 /// `alloc::vec::buffer::make_room<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f778_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f781_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: bool;
@@ -35255,9 +35352,9 @@ pub unsafe fn f778_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     _5 = _6 < _2;
     if _5 {
         _8 = size_of::<T63_Node>();
-        _7 = f410_larger_capacity(_3, _4, _2, _8);
+        _7 = f413_larger_capacity(_3, _4, _2, _8);
         _10 = rt::non_null(_0.cast::<*mut u8>().read());
-        _9 = f680_grow_to(_1, _10, _4, _7);
+        _9 = f683_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
@@ -35265,7 +35362,7 @@ pub unsafe fn f778_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 }
 
 /// `core::ptr::copy<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
-pub unsafe fn f779_copy(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f782_copy(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: ();
@@ -35277,7 +35374,7 @@ pub unsafe fn f779_copy(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
 
 /// `std::collections::btree_map::room::rounded`
 #[inline(always)]
-pub unsafe fn f780_rounded(mut _0: usize, mut _1: usize) -> usize {
+pub unsafe fn f783_rounded(mut _0: usize, mut _1: usize) -> usize {
     let mut _2: usize;
     let mut _3: usize;
     let mut _4: usize;
@@ -35293,7 +35390,7 @@ pub unsafe fn f780_rounded(mut _0: usize, mut _1: usize) -> usize {
 
 /// `std::collections::btree_map::block::is_possible`
 #[inline(always)]
-pub unsafe fn f781_is_possible(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize) -> bool {
+pub unsafe fn f784_is_possible(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize) -> bool {
     let mut _4: bool;
     let mut _5: usize;
     let mut _6: usize;
@@ -35317,8 +35414,8 @@ pub unsafe fn f781_is_possible(mut _0: usize, mut _1: usize, mut _2: usize, mut 
             {
                 let mut storage = core::mem::MaybeUninit::<T231_generated_5515cc7a453fbe40>::uninit();
                 _9 = (&raw mut storage).cast::<u8>();
-                _10 = f819_checked_mul(_0, _1);
-                _11 = f819_checked_mul(_0, _2);
+                _10 = f822_checked_mul(_0, _1);
+                _11 = f822_checked_mul(_0, _2);
                 _12 = T231_generated_5515cc7a453fbe40 { f0: _10, f1: _11 };
                 _9.cast::<T231_generated_5515cc7a453fbe40>().write(_12);
                 _24 = <T105_Option as rt::Enum>::variant(_9, true);
@@ -35344,14 +35441,14 @@ pub unsafe fn f781_is_possible(mut _0: usize, mut _1: usize, mut _2: usize, mut 
         }
         return false;
     }
-    _13 = f675_has_shortcut(_1, _2);
+    _13 = f678_has_shortcut(_1, _2);
     if _13 {
         _7 = 65535u16 as usize;
     } else {
         _14 = !0usize;
         _7 = rt::Int::div(_14, 2usize);
     }
-    _8 = f725_padding(_0, _1, _3);
+    _8 = f728_padding(_0, _1, _3);
     'b2: {
         'b3: {
             _15 = _5 <= _7;
@@ -35382,7 +35479,7 @@ pub unsafe fn f781_is_possible(mut _0: usize, mut _1: usize, mut _2: usize, mut 
 
 /// `alloc::alloc::try_allocate_bytes`
 #[inline]
-pub unsafe fn f782_try_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
+pub unsafe fn f785_try_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -35391,7 +35488,7 @@ pub unsafe fn f782_try_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
     let mut _10: u32;
     _4 = S15_LEDGER.get();
     _3 = _4;
-    _5 = f469_take(_0, _1);
+    _5 = f472_take(_0, _1);
     _10 = rt::Enum::variant_of(&_5);
     match _10 as u32 {
         0 => {
@@ -35410,7 +35507,7 @@ pub unsafe fn f782_try_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
 
 /// `std::collections::btree_map::room::slide<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f783_slide(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize) -> () {
+pub unsafe fn f786_slide(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: usize) -> () {
     let mut _5: T194_MutSlice;
     let mut _6: T195_MutSlice;
     let mut _7: *mut u8;
@@ -35426,27 +35523,27 @@ pub unsafe fn f783_slide(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: 
     let mut _17: *mut u8;
     let mut _19: usize;
     _7 = _0;
-    _8 = f637_move_start(_7, _1, 0usize);
+    _8 = f640_move_start(_7, _1, 0usize);
     _10 = _0;
-    _9 = f641_slots_mut(_10, 0usize, _3);
+    _9 = f644_slots_mut(_10, 0usize, _3);
     _5 = _9.f0;
     _6 = _9.f1;
     _19 = _5.f1;
     _17 = _5.f0;
     _11 = T194_MutSlice { f0: _17, f1: _19 };
-    _12 = f820_slide_column(_11, _1, _2, _4);
+    _12 = f823_slide_column(_11, _1, _2, _4);
     _19 = _6.f1;
     _17 = _6.f0;
     _13 = T195_MutSlice { f0: _17, f1: _19 };
-    _14 = f821_slide_column(_13, _1, _2, _4);
+    _14 = f824_slide_column(_13, _1, _2, _4);
     _15 = _0;
-    _16 = f637_move_start(_15, 0usize, _2);
+    _16 = f640_move_start(_15, 0usize, _2);
     return ();
 }
 
 /// `std::collections::btree_map::room::transfer<u64>`
 #[inline(always)]
-pub unsafe fn f784_transfer(mut _0: T194_MutSlice, mut _1: usize, mut _2: T194_MutSlice, mut _3: usize, mut _4: usize) -> () {
+pub unsafe fn f787_transfer(mut _0: T194_MutSlice, mut _1: usize, mut _2: T194_MutSlice, mut _3: usize, mut _4: usize) -> () {
     let mut _5: *mut u8;
     let mut _6: *mut u8;
     let mut _7: T194_MutSlice;
@@ -35479,22 +35576,22 @@ pub unsafe fn f784_transfer(mut _0: T194_MutSlice, mut _1: usize, mut _2: T194_M
                     _23 = _2.f1;
                     _21 = _2.f0;
                     _7 = T194_MutSlice { f0: _21, f1: _23 };
-                    _17 = f798_split_at_mut(_7, _3);
+                    _17 = f801_split_at_mut(_7, _3);
                     _6.cast::<T229_generated_5515cc7a453fbe40>().write(_17);
                     _23 = _6.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
                     _21 = rt::non_null(_6.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _8 = T194_MutSlice { f0: _21, f1: _23 };
-                    _18 = f798_split_at_mut(_8, _4);
+                    _18 = f801_split_at_mut(_8, _4);
                     _5.cast::<T229_generated_5515cc7a453fbe40>().write(_18);
                     _23 = _0.f1;
                     _21 = _0.f0;
                     _13 = T194_MutSlice { f0: _21, f1: _23 };
-                    _19 = f798_split_at_mut(_13, _1);
+                    _19 = f801_split_at_mut(_13, _1);
                     _12.cast::<T229_generated_5515cc7a453fbe40>().write(_19);
                     _23 = _12.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
                     _21 = rt::non_null(_12.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _14 = T194_MutSlice { f0: _21, f1: _23 };
-                    _20 = f798_split_at_mut(_14, _4);
+                    _20 = f801_split_at_mut(_14, _4);
                     _11.cast::<T229_generated_5515cc7a453fbe40>().write(_20);
                     _23 = _11.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
                     _21 = rt::non_null(_11.cast::<*mut u8>().read());
@@ -35502,7 +35599,7 @@ pub unsafe fn f784_transfer(mut _0: T194_MutSlice, mut _1: usize, mut _2: T194_M
                     _23 = _5.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
                     _21 = rt::non_null(_5.cast::<*mut u8>().read());
                     _10 = T194_MutSlice { f0: _21, f1: _23 };
-                    _16 = f822_move_column(_10, _15);
+                    _16 = f825_move_column(_10, _15);
                 }
             }
         }
@@ -35512,7 +35609,7 @@ pub unsafe fn f784_transfer(mut _0: T194_MutSlice, mut _1: usize, mut _2: T194_M
 
 /// `std::collections::btree_map::room::transfer<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f785_transfer(mut _0: T195_MutSlice, mut _1: usize, mut _2: T195_MutSlice, mut _3: usize, mut _4: usize) -> () {
+pub unsafe fn f788_transfer(mut _0: T195_MutSlice, mut _1: usize, mut _2: T195_MutSlice, mut _3: usize, mut _4: usize) -> () {
     let mut _5: *mut u8;
     let mut _6: *mut u8;
     let mut _7: T195_MutSlice;
@@ -35545,22 +35642,22 @@ pub unsafe fn f785_transfer(mut _0: T195_MutSlice, mut _1: usize, mut _2: T195_M
                     _23 = _2.f1;
                     _21 = _2.f0;
                     _7 = T195_MutSlice { f0: _21, f1: _23 };
-                    _17 = f802_split_at_mut(_7, _3);
+                    _17 = f805_split_at_mut(_7, _3);
                     _6.cast::<T230_generated_5515cc7a453fbe40>().write(_17);
                     _23 = _6.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
                     _21 = rt::non_null(_6.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _8 = T195_MutSlice { f0: _21, f1: _23 };
-                    _18 = f802_split_at_mut(_8, _4);
+                    _18 = f805_split_at_mut(_8, _4);
                     _5.cast::<T230_generated_5515cc7a453fbe40>().write(_18);
                     _23 = _0.f1;
                     _21 = _0.f0;
                     _13 = T195_MutSlice { f0: _21, f1: _23 };
-                    _19 = f802_split_at_mut(_13, _1);
+                    _19 = f805_split_at_mut(_13, _1);
                     _12.cast::<T230_generated_5515cc7a453fbe40>().write(_19);
                     _23 = _12.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
                     _21 = rt::non_null(_12.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _14 = T195_MutSlice { f0: _21, f1: _23 };
-                    _20 = f802_split_at_mut(_14, _4);
+                    _20 = f805_split_at_mut(_14, _4);
                     _11.cast::<T230_generated_5515cc7a453fbe40>().write(_20);
                     _23 = _11.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
                     _21 = rt::non_null(_11.cast::<*mut u8>().read());
@@ -35568,7 +35665,7 @@ pub unsafe fn f785_transfer(mut _0: T195_MutSlice, mut _1: usize, mut _2: T195_M
                     _23 = _5.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
                     _21 = rt::non_null(_5.cast::<*mut u8>().read());
                     _10 = T195_MutSlice { f0: _21, f1: _23 };
-                    _16 = f823_move_column(_10, _15);
+                    _16 = f826_move_column(_10, _15);
                 }
             }
         }
@@ -35578,7 +35675,7 @@ pub unsafe fn f785_transfer(mut _0: T195_MutSlice, mut _1: usize, mut _2: T195_M
 
 /// `std::collections::btree_map::shifting::take<u64, 16>`
 #[inline(always)]
-pub unsafe fn f786_take(mut _0: T194_MutSlice, mut _1: usize) -> [T192_Slot; 16] {
+pub unsafe fn f789_take(mut _0: T194_MutSlice, mut _1: usize) -> [T192_Slot; 16] {
     let mut _2: [T192_Slot; 16];
     let mut _3: *mut u8;
     let mut _4: T194_MutSlice;
@@ -35587,14 +35684,14 @@ pub unsafe fn f786_take(mut _0: T194_MutSlice, mut _1: usize) -> [T192_Slot; 16]
     _7 = _0.f1;
     _5 = _0.f0;
     _4 = T194_MutSlice { f0: _5, f1: _7 };
-    _3 = f824_chunk_at_mut(_4, _1);
-    _2 = f825_take_all(_3);
+    _3 = f827_chunk_at_mut(_4, _1);
+    _2 = f828_take_all(_3);
     return _2;
 }
 
 /// `std::collections::btree_map::shifting::put<u64, 16>`
 #[inline(always)]
-pub unsafe fn f787_put(mut _0: T194_MutSlice, mut _1: usize, mut _2: [T192_Slot; 16]) -> () {
+pub unsafe fn f790_put(mut _0: T194_MutSlice, mut _1: usize, mut _2: [T192_Slot; 16]) -> () {
     let mut _3: [T192_Slot; 16];
     let mut _4: *mut u8;
     let mut _5: T194_MutSlice;
@@ -35605,16 +35702,16 @@ pub unsafe fn f787_put(mut _0: T194_MutSlice, mut _1: usize, mut _2: [T192_Slot;
     _8 = _0.f1;
     _6 = _0.f0;
     _5 = T194_MutSlice { f0: _6, f1: _8 };
-    _4 = f824_chunk_at_mut(_5, _1);
+    _4 = f827_chunk_at_mut(_5, _1);
     _6 = _4;
-    _10 = f826_drop(_6);
+    _10 = f829_drop(_6);
     _6.cast::<[T192_Slot; 16]>().write(_3);
     return ();
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f788_len(mut _0: T211_RefSlice) -> usize {
+pub unsafe fn f791_len(mut _0: T211_RefSlice) -> usize {
     let mut _1: usize;
     _1 = _0.f1;
     return _1;
@@ -35622,7 +35719,7 @@ pub unsafe fn f788_len(mut _0: T211_RefSlice) -> usize {
 
 /// `std::collections::btree_map::shifting::take<generated_5515cc7a453fbe40<u64, ()>, 16>`
 #[inline(always)]
-pub unsafe fn f789_take(mut _0: T195_MutSlice, mut _1: usize) -> [T193_Slot; 16] {
+pub unsafe fn f792_take(mut _0: T195_MutSlice, mut _1: usize) -> [T193_Slot; 16] {
     let mut _2: [T193_Slot; 16];
     let mut _3: *mut u8;
     let mut _4: T195_MutSlice;
@@ -35631,14 +35728,14 @@ pub unsafe fn f789_take(mut _0: T195_MutSlice, mut _1: usize) -> [T193_Slot; 16]
     _7 = _0.f1;
     _5 = _0.f0;
     _4 = T195_MutSlice { f0: _5, f1: _7 };
-    _3 = f827_chunk_at_mut(_4, _1);
-    _2 = f828_take_all(_3);
+    _3 = f830_chunk_at_mut(_4, _1);
+    _2 = f831_take_all(_3);
     return _2;
 }
 
 /// `std::collections::btree_map::shifting::put<generated_5515cc7a453fbe40<u64, ()>, 16>`
 #[inline(always)]
-pub unsafe fn f790_put(mut _0: T195_MutSlice, mut _1: usize, mut _2: [T193_Slot; 16]) -> () {
+pub unsafe fn f793_put(mut _0: T195_MutSlice, mut _1: usize, mut _2: [T193_Slot; 16]) -> () {
     let mut _3: [T193_Slot; 16];
     let mut _4: *mut u8;
     let mut _5: T195_MutSlice;
@@ -35649,54 +35746,54 @@ pub unsafe fn f790_put(mut _0: T195_MutSlice, mut _1: usize, mut _2: [T193_Slot;
     _8 = _0.f1;
     _6 = _0.f0;
     _5 = T195_MutSlice { f0: _6, f1: _8 };
-    _4 = f827_chunk_at_mut(_5, _1);
+    _4 = f830_chunk_at_mut(_5, _1);
     _6 = _4;
-    _10 = f829_drop(_6);
+    _10 = f832_drop(_6);
     _6.cast::<[T193_Slot; 16]>().write(_3);
     return ();
 }
 
 /// `std::collections::btree_map::search::search_by<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f791_search_by(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> T184_Result {
+pub unsafe fn f794_search_by(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> T184_Result {
     let mut _3: T184_Result;
     let mut _4: T139_RefSlice;
     let mut _5: T139_RefSlice;
     let mut _6: *mut u8;
     let mut _8: usize;
-    _5 = f592_keys(_0);
+    _5 = f595_keys(_0);
     _8 = _5.f1;
     _6 = _5.f0;
     _4 = T139_RefSlice { f0: _6, f1: _8 };
-    _3 = f830_search(_4, _1, _2);
+    _3 = f833_search(_4, _1, _2);
     return _3;
 }
 
 /// `std::collections::btree_map::search::search_by<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
 #[inline(always)]
-pub unsafe fn f792_search_by(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> T184_Result {
+pub unsafe fn f795_search_by(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> T184_Result {
     let mut _3: T184_Result;
     let mut _4: T139_RefSlice;
     let mut _5: T139_RefSlice;
     let mut _6: *mut u8;
     let mut _8: usize;
-    _5 = f592_keys(_0);
+    _5 = f595_keys(_0);
     _8 = _5.f1;
     _6 = _5.f0;
     _4 = T139_RefSlice { f0: _6, f1: _8 };
-    _3 = f831_search(_4, _1, _2);
+    _3 = f834_search(_4, _1, _2);
     return _3;
 }
 
 /// `core::ops::impl-Drop-for-T::drop<generated_5515cc7a453fbe40<non_null, bool>>`
 #[inline]
-pub unsafe fn f793_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f796_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `std::collections::btree_map::search::search<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f794_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T184_Result {
+pub unsafe fn f797_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T184_Result {
     let mut _3: T184_Result;
     let mut _4: bool;
     let mut _5: T184_Result;
@@ -35724,32 +35821,32 @@ pub unsafe fn f794_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
     let mut _27: *mut u8;
     let mut _29: usize;
     let mut _30: u32;
-    _4 = f717_is_like_number();
+    _4 = f720_is_like_number();
     if _4 {
         _29 = _0.f1;
         _27 = _0.f0;
         _6 = T139_RefSlice { f0: _27, f1: _29 };
-        _5 = f832_narrow(_6, _2);
+        _5 = f835_narrow(_6, _2);
         return _5;
     }
     'b0: {
         'b1: {
             'b2: {
                 'b3: {
-                    _7 = f719_is_like_text();
+                    _7 = f722_is_like_text();
                     if _7 {
                     } else {
                         break 'b3;
                     }
                     break 'b2;
                 }
-                _10 = f531_len(_0);
+                _10 = f534_len(_0);
                 _8 = _10 >= 16usize;
                 if _8 {
                 } else {
                     break 'b1;
                 }
-                _9 = f720_is_spread(_1);
+                _9 = f723_is_spread(_1);
                 if _9 {
                 } else {
                     break 'b1;
@@ -35758,18 +35855,18 @@ pub unsafe fn f794_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
             _29 = _0.f1;
             _27 = _0.f0;
             _12 = T139_RefSlice { f0: _27, f1: _29 };
-            _11 = f833_scan(_12, _2);
+            _11 = f836_scan(_12, _2);
             return _11;
         }
     }
     'b4: {
         'b5: {
-            _13 = f722_is_plain();
+            _13 = f725_is_plain();
             if _13 {
             } else {
                 break 'b5;
             }
-            _16 = f531_len(_0);
+            _16 = f534_len(_0);
             _14 = _16 >= 16usize;
             if _14 {
             } else {
@@ -35778,8 +35875,8 @@ pub unsafe fn f794_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
             _29 = _0.f1;
             _27 = _0.f0;
             _18 = T139_RefSlice { f0: _27, f1: _29 };
-            _17 = f834_probe(_18, 3usize, _2);
-            _15 = f660_is_lt(_17);
+            _17 = f837_probe(_18, 3usize, _2);
+            _15 = f663_is_lt(_17);
             if _15 {
             } else {
                 break 'b5;
@@ -35790,7 +35887,7 @@ pub unsafe fn f794_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
                 _29 = _0.f1;
                 _27 = _0.f0;
                 _20 = T139_RefSlice { f0: _27, f1: _29 };
-                _21 = f835_stride(_20, 0usize, 3usize, 0usize, _2);
+                _21 = f838_stride(_20, 0usize, 3usize, 0usize, _2);
                 _19.cast::<T223_Result>().write(_21);
                 _30 = <T223_Result as rt::Enum>::variant(_19, true);
                 match _30 as u32 {
@@ -35814,23 +35911,23 @@ pub unsafe fn f794_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
     _29 = _0.f1;
     _27 = _0.f0;
     _26 = T139_RefSlice { f0: _27, f1: _29 };
-    _3 = f836_halve(_26, _2);
+    _3 = f839_halve(_26, _2);
     return _3;
 }
 
 /// `std::collections::ord_key::impl-Sought-K-for-Query-Q::against<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
 #[inline(always)]
-pub unsafe fn f795_against(mut _0: T190_Query, mut _1: *mut u8) -> T213_Ordering {
+pub unsafe fn f798_against(mut _0: T190_Query, mut _1: *mut u8) -> T213_Ordering {
     let mut _2: T213_Ordering;
     let mut _3: *mut u8;
     _3 = _0.f0;
-    _2 = f837_against(_3, _1);
+    _2 = f840_against(_3, _1);
     return _2;
 }
 
 /// `std::collections::btree_map::shifting::take<u64, 1>`
 #[inline(always)]
-pub unsafe fn f796_take(mut _0: T194_MutSlice, mut _1: usize) -> [T192_Slot; 1] {
+pub unsafe fn f799_take(mut _0: T194_MutSlice, mut _1: usize) -> [T192_Slot; 1] {
     let mut _2: [T192_Slot; 1];
     let mut _3: *mut u8;
     let mut _4: T194_MutSlice;
@@ -35839,14 +35936,14 @@ pub unsafe fn f796_take(mut _0: T194_MutSlice, mut _1: usize) -> [T192_Slot; 1] 
     _7 = _0.f1;
     _5 = _0.f0;
     _4 = T194_MutSlice { f0: _5, f1: _7 };
-    _3 = f838_chunk_at_mut(_4, _1);
-    _2 = f839_take_all(_3);
+    _3 = f841_chunk_at_mut(_4, _1);
+    _2 = f842_take_all(_3);
     return _2;
 }
 
 /// `std::collections::btree_map::shifting::put<u64, 1>`
 #[inline(always)]
-pub unsafe fn f797_put(mut _0: T194_MutSlice, mut _1: usize, mut _2: [T192_Slot; 1]) -> () {
+pub unsafe fn f800_put(mut _0: T194_MutSlice, mut _1: usize, mut _2: [T192_Slot; 1]) -> () {
     let mut _3: [T192_Slot; 1];
     let mut _4: *mut u8;
     let mut _5: T194_MutSlice;
@@ -35857,16 +35954,16 @@ pub unsafe fn f797_put(mut _0: T194_MutSlice, mut _1: usize, mut _2: [T192_Slot;
     _8 = _0.f1;
     _6 = _0.f0;
     _5 = T194_MutSlice { f0: _6, f1: _8 };
-    _4 = f838_chunk_at_mut(_5, _1);
+    _4 = f841_chunk_at_mut(_5, _1);
     _6 = _4;
-    _10 = f840_drop(_6);
+    _10 = f843_drop(_6);
     _6.cast::<[T192_Slot; 1]>().write(_3);
     return ();
 }
 
 /// `core::slice::impl-MutSlice-a-T::split_at_mut<core::slot::Slot<u64>>`
 #[inline]
-pub unsafe fn f798_split_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> T229_generated_5515cc7a453fbe40 {
+pub unsafe fn f801_split_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> T229_generated_5515cc7a453fbe40 {
     let mut _2: T229_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -35881,7 +35978,7 @@ pub unsafe fn f798_split_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> T229_ge
     let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
-    _5 = f696_element(_3, _1);
+    _5 = f699_element(_3, _1);
     _7 = T194_MutSlice { f0: _3, f1: _1 };
     _14 = _7.f1;
     _12 = _7.f0;
@@ -35898,7 +35995,7 @@ pub unsafe fn f798_split_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> T229_ge
 
 /// `std::collections::btree_map::shifting::carry_across<u64>`
 #[inline(always)]
-pub unsafe fn f799_carry_across(mut _0: T194_MutSlice, mut _1: usize, mut _2: T194_MutSlice, mut _3: usize) -> () {
+pub unsafe fn f802_carry_across(mut _0: T194_MutSlice, mut _1: usize, mut _2: T194_MutSlice, mut _3: usize) -> () {
     let mut _4: *mut u8;
     let mut _5: *mut u8;
     let mut _6: T194_MutSlice;
@@ -35931,22 +36028,22 @@ pub unsafe fn f799_carry_across(mut _0: T194_MutSlice, mut _1: usize, mut _2: T1
                     _22 = _2.f1;
                     _20 = _2.f0;
                     _6 = T194_MutSlice { f0: _20, f1: _22 };
-                    _16 = f798_split_at_mut(_6, _3);
+                    _16 = f801_split_at_mut(_6, _3);
                     _5.cast::<T229_generated_5515cc7a453fbe40>().write(_16);
                     _22 = _5.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
                     _20 = rt::non_null(_5.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _7 = T194_MutSlice { f0: _20, f1: _22 };
-                    _17 = f798_split_at_mut(_7, 1usize);
+                    _17 = f801_split_at_mut(_7, 1usize);
                     _4.cast::<T229_generated_5515cc7a453fbe40>().write(_17);
                     _22 = _0.f1;
                     _20 = _0.f0;
                     _12 = T194_MutSlice { f0: _20, f1: _22 };
-                    _18 = f798_split_at_mut(_12, _1);
+                    _18 = f801_split_at_mut(_12, _1);
                     _11.cast::<T229_generated_5515cc7a453fbe40>().write(_18);
                     _22 = _11.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
                     _20 = rt::non_null(_11.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _13 = T194_MutSlice { f0: _20, f1: _22 };
-                    _19 = f798_split_at_mut(_13, 1usize);
+                    _19 = f801_split_at_mut(_13, 1usize);
                     _10.cast::<T229_generated_5515cc7a453fbe40>().write(_19);
                     _22 = _10.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
                     _20 = rt::non_null(_10.cast::<*mut u8>().read());
@@ -35954,7 +36051,7 @@ pub unsafe fn f799_carry_across(mut _0: T194_MutSlice, mut _1: usize, mut _2: T1
                     _22 = _4.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
                     _20 = rt::non_null(_4.cast::<*mut u8>().read());
                     _9 = T194_MutSlice { f0: _20, f1: _22 };
-                    _15 = f841_move_from(_9, _14);
+                    _15 = f844_move_from(_9, _14);
                 }
             }
         }
@@ -35964,7 +36061,7 @@ pub unsafe fn f799_carry_across(mut _0: T194_MutSlice, mut _1: usize, mut _2: T1
 
 /// `std::collections::btree_map::shifting::take<generated_5515cc7a453fbe40<u64, ()>, 1>`
 #[inline(always)]
-pub unsafe fn f800_take(mut _0: T195_MutSlice, mut _1: usize) -> [T193_Slot; 1] {
+pub unsafe fn f803_take(mut _0: T195_MutSlice, mut _1: usize) -> [T193_Slot; 1] {
     let mut _2: [T193_Slot; 1];
     let mut _3: *mut u8;
     let mut _4: T195_MutSlice;
@@ -35973,14 +36070,14 @@ pub unsafe fn f800_take(mut _0: T195_MutSlice, mut _1: usize) -> [T193_Slot; 1] 
     _7 = _0.f1;
     _5 = _0.f0;
     _4 = T195_MutSlice { f0: _5, f1: _7 };
-    _3 = f842_chunk_at_mut(_4, _1);
-    _2 = f843_take_all(_3);
+    _3 = f845_chunk_at_mut(_4, _1);
+    _2 = f846_take_all(_3);
     return _2;
 }
 
 /// `std::collections::btree_map::shifting::put<generated_5515cc7a453fbe40<u64, ()>, 1>`
 #[inline(always)]
-pub unsafe fn f801_put(mut _0: T195_MutSlice, mut _1: usize, mut _2: [T193_Slot; 1]) -> () {
+pub unsafe fn f804_put(mut _0: T195_MutSlice, mut _1: usize, mut _2: [T193_Slot; 1]) -> () {
     let mut _3: [T193_Slot; 1];
     let mut _4: *mut u8;
     let mut _5: T195_MutSlice;
@@ -35991,16 +36088,16 @@ pub unsafe fn f801_put(mut _0: T195_MutSlice, mut _1: usize, mut _2: [T193_Slot;
     _8 = _0.f1;
     _6 = _0.f0;
     _5 = T195_MutSlice { f0: _6, f1: _8 };
-    _4 = f842_chunk_at_mut(_5, _1);
+    _4 = f845_chunk_at_mut(_5, _1);
     _6 = _4;
-    _10 = f844_drop(_6);
+    _10 = f847_drop(_6);
     _6.cast::<[T193_Slot; 1]>().write(_3);
     return ();
 }
 
 /// `core::slice::impl-MutSlice-a-T::split_at_mut<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f802_split_at_mut(mut _0: T195_MutSlice, mut _1: usize) -> T230_generated_5515cc7a453fbe40 {
+pub unsafe fn f805_split_at_mut(mut _0: T195_MutSlice, mut _1: usize) -> T230_generated_5515cc7a453fbe40 {
     let mut _2: T230_generated_5515cc7a453fbe40;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -36015,7 +36112,7 @@ pub unsafe fn f802_split_at_mut(mut _0: T195_MutSlice, mut _1: usize) -> T230_ge
     let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
-    _5 = f697_element(_3, _1);
+    _5 = f700_element(_3, _1);
     _7 = T195_MutSlice { f0: _3, f1: _1 };
     _14 = _7.f1;
     _12 = _7.f0;
@@ -36032,7 +36129,7 @@ pub unsafe fn f802_split_at_mut(mut _0: T195_MutSlice, mut _1: usize) -> T230_ge
 
 /// `std::collections::btree_map::shifting::carry_across<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f803_carry_across(mut _0: T195_MutSlice, mut _1: usize, mut _2: T195_MutSlice, mut _3: usize) -> () {
+pub unsafe fn f806_carry_across(mut _0: T195_MutSlice, mut _1: usize, mut _2: T195_MutSlice, mut _3: usize) -> () {
     let mut _4: *mut u8;
     let mut _5: *mut u8;
     let mut _6: T195_MutSlice;
@@ -36065,22 +36162,22 @@ pub unsafe fn f803_carry_across(mut _0: T195_MutSlice, mut _1: usize, mut _2: T1
                     _22 = _2.f1;
                     _20 = _2.f0;
                     _6 = T195_MutSlice { f0: _20, f1: _22 };
-                    _16 = f802_split_at_mut(_6, _3);
+                    _16 = f805_split_at_mut(_6, _3);
                     _5.cast::<T230_generated_5515cc7a453fbe40>().write(_16);
                     _22 = _5.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
                     _20 = rt::non_null(_5.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _7 = T195_MutSlice { f0: _20, f1: _22 };
-                    _17 = f802_split_at_mut(_7, 1usize);
+                    _17 = f805_split_at_mut(_7, 1usize);
                     _4.cast::<T230_generated_5515cc7a453fbe40>().write(_17);
                     _22 = _0.f1;
                     _20 = _0.f0;
                     _12 = T195_MutSlice { f0: _20, f1: _22 };
-                    _18 = f802_split_at_mut(_12, _1);
+                    _18 = f805_split_at_mut(_12, _1);
                     _11.cast::<T230_generated_5515cc7a453fbe40>().write(_18);
                     _22 = _11.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
                     _20 = rt::non_null(_11.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _13 = T195_MutSlice { f0: _20, f1: _22 };
-                    _19 = f802_split_at_mut(_13, 1usize);
+                    _19 = f805_split_at_mut(_13, 1usize);
                     _10.cast::<T230_generated_5515cc7a453fbe40>().write(_19);
                     _22 = _10.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
                     _20 = rt::non_null(_10.cast::<*mut u8>().read());
@@ -36088,7 +36185,7 @@ pub unsafe fn f803_carry_across(mut _0: T195_MutSlice, mut _1: usize, mut _2: T1
                     _22 = _4.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
                     _20 = rt::non_null(_4.cast::<*mut u8>().read());
                     _9 = T195_MutSlice { f0: _20, f1: _22 };
-                    _15 = f845_move_from(_9, _14);
+                    _15 = f848_move_from(_9, _14);
                 }
             }
         }
@@ -36098,7 +36195,7 @@ pub unsafe fn f803_carry_across(mut _0: T195_MutSlice, mut _1: usize, mut _2: T1
 
 /// `core::slice::element<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f804_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
+pub unsafe fn f807_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -36117,7 +36214,7 @@ pub unsafe fn f804_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V-2::merge_children<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
-pub unsafe fn f805_merge_children(mut _0: *mut u8, mut _1: usize) -> () {
+pub unsafe fn f808_merge_children(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _2: T181_generated_5515cc7a453fbe40;
     let mut _3: T63_Node;
     let mut _4: *mut u8;
@@ -36129,21 +36226,21 @@ pub unsafe fn f805_merge_children(mut _0: *mut u8, mut _1: usize) -> () {
     let mut _11: *mut u8;
     let mut _12: ();
     _4 = _0;
-    _2 = f760_remove_seldom(_4, _1);
+    _2 = f763_remove_seldom(_4, _1);
     _7 = rt::Int::add(_1, 1usize);
     _6 = _0.wrapping_add(rt::pick(12, 16));
     _8 = T96_Location::v0();
-    _3 = f846_remove(_6, _7, _8);
+    _3 = f849_remove(_6, _7, _8);
     _10 = _0.wrapping_add(rt::pick(12, 16));
-    _9 = f567_at_mut(_10, _1);
+    _9 = f570_at_mut(_10, _1);
     _11 = _9;
-    _12 = f847_merge(_11, _2, _3);
+    _12 = f850_merge(_11, _2, _3);
     return ();
 }
 
 /// `core::slot::impl-Slot-T::get_mut<u64>`
 #[inline]
-pub unsafe fn f806_get_mut(mut _0: *mut u8) -> *mut u8 {
+pub unsafe fn f809_get_mut(mut _0: *mut u8) -> *mut u8 {
     let mut _1: *mut u8;
     _1 = _0;
     return _1;
@@ -36151,7 +36248,7 @@ pub unsafe fn f806_get_mut(mut _0: *mut u8) -> *mut u8 {
 
 /// `core::mem::replace<u64>`
 #[inline]
-pub unsafe fn f807_replace(mut _0: *mut u8, mut _1: u64) -> u64 {
+pub unsafe fn f810_replace(mut _0: *mut u8, mut _1: u64) -> u64 {
     let mut _2: u64;
     let mut _3: *mut u8;
     let mut _4: u64;
@@ -36171,7 +36268,7 @@ pub static S25_string_0: rt::Static<[u8; 19]> = rt::Static::new(unsafe { *b"inde
 
 /// `alloc::vec::impl-Vec-T-A::remove_last<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f808_remove_last(mut _0: *mut u8) -> T63_Node {
+pub unsafe fn f811_remove_last(mut _0: *mut u8) -> T63_Node {
     let mut _1: T63_Node;
     let mut _2: *mut u8;
     let mut _3: *mut u8;
@@ -36188,7 +36285,7 @@ pub unsafe fn f808_remove_last(mut _0: *mut u8) -> T63_Node {
     _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_5);
     _8 = rt::non_null(_2.cast::<*mut u8>().read());
     _9 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _7 = f596_slot(_8, _9);
+    _7 = f599_slot(_8, _9);
     _6 = _7;
     _1 = _6.cast::<T63_Node>().read();
     return _1;
@@ -36196,7 +36293,7 @@ pub unsafe fn f808_remove_last(mut _0: *mut u8) -> T63_Node {
 
 /// `alloc::vec::impl-Vec-T-A::replace<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f809_replace(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node) -> T63_Node {
+pub unsafe fn f812_replace(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node) -> T63_Node {
     let mut _3: T63_Node;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
@@ -36208,7 +36305,7 @@ pub unsafe fn f809_replace(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node) -> 
     _5 = _0;
     _4 = _5;
     _8 = rt::non_null(_4.cast::<*mut u8>().read());
-    _6 = f596_slot(_8, _1);
+    _6 = f599_slot(_8, _1);
     _9 = _6;
     _7 = _9.cast::<T63_Node>().read();
     _6.cast::<T63_Node>().write(_2);
@@ -36219,7 +36316,7 @@ pub unsafe fn f809_replace(mut _0: *mut u8, mut _1: usize, mut _2: T63_Node) -> 
 
 /// `std::collections::btree_map::search::quarter<u64, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f810_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: T190_Query) -> usize {
+pub unsafe fn f813_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: T190_Query) -> usize {
     let mut _4: usize;
     let mut _5: usize;
     let mut _6: usize;
@@ -36237,25 +36334,25 @@ pub unsafe fn f810_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, 
     _15 = _0.f0;
     _7 = T139_RefSlice { f0: _15, f1: _17 };
     _8 = rt::Int::add(_1, _2);
-    _5 = f811_pick(_7, _1, _8, _3);
+    _5 = f814_pick(_7, _1, _8, _3);
     _17 = _0.f1;
     _15 = _0.f0;
     _9 = T139_RefSlice { f0: _15, f1: _17 };
     _11 = rt::Int::mul(2usize, _2);
     _10 = rt::Int::add(_1, _11);
-    _6 = f811_pick(_9, _5, _10, _3);
+    _6 = f814_pick(_9, _5, _10, _3);
     _17 = _0.f1;
     _15 = _0.f0;
     _12 = T139_RefSlice { f0: _15, f1: _17 };
     _14 = rt::Int::mul(3usize, _2);
     _13 = rt::Int::add(_1, _14);
-    _4 = f811_pick(_12, _6, _13, _3);
+    _4 = f814_pick(_12, _6, _13, _3);
     return _4;
 }
 
 /// `std::collections::btree_map::search::pick<u64, std::collections::ord_key::Query<non_null>, impl std::collections::ord_key::impl-Sought-K-for-Query-Q<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>>`
 #[inline(always)]
-pub unsafe fn f811_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: T190_Query) -> usize {
+pub unsafe fn f814_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: T190_Query) -> usize {
     let mut _4: usize;
     let mut _5: bool;
     let mut _6: T213_Ordering;
@@ -36265,8 +36362,8 @@ pub unsafe fn f811_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut
     _10 = _0.f1;
     _8 = _0.f0;
     _7 = T139_RefSlice { f0: _8, f1: _10 };
-    _6 = f752_probe(_7, _2, _3);
-    _5 = f660_is_lt(_6);
+    _6 = f755_probe(_7, _2, _3);
+    _5 = f663_is_lt(_6);
     if _5 {
         _4 = _1;
     } else {
@@ -36277,7 +36374,7 @@ pub unsafe fn f811_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut
 
 /// `core::mem::size_of<core::option::Option<u64>>`
 #[inline]
-pub unsafe fn f812_size_of() -> usize {
+pub unsafe fn f815_size_of() -> usize {
     let mut _0: usize;
     _0 = size_of::<T22_Option>();
     return _0;
@@ -36285,7 +36382,7 @@ pub unsafe fn f812_size_of() -> usize {
 
 /// `core::mem::size_of<core::option::Option<core::option::Option<u64>>>`
 #[inline]
-pub unsafe fn f813_size_of() -> usize {
+pub unsafe fn f816_size_of() -> usize {
     let mut _0: usize;
     _0 = size_of::<T232_Option>();
     return _0;
@@ -36293,7 +36390,7 @@ pub unsafe fn f813_size_of() -> usize {
 
 /// `std::collections::btree_map::room::checked`
 #[inline(always)]
-pub unsafe fn f814_checked(mut _0: usize) -> u16 {
+pub unsafe fn f817_checked(mut _0: usize) -> u16 {
     let mut _1: u16;
     let mut _2: bool;
     let mut _3: usize;
@@ -36301,7 +36398,7 @@ pub unsafe fn f814_checked(mut _0: usize) -> u16 {
     _3 = 65535u16 as usize;
     _2 = _0 > _3;
     if _2 {
-        _4 = f396_out_of_memory();
+        _4 = f399_out_of_memory();
         rt::unreachable();
     }
     _1 = rt::exact!(_0, usize, u16);
@@ -36310,19 +36407,19 @@ pub unsafe fn f814_checked(mut _0: usize) -> u16 {
 
 /// `std::collections::btree_map::block::impl-Block-K-V::new<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f815_new(mut _0: usize) -> T65_Block {
+pub unsafe fn f818_new(mut _0: usize) -> T65_Block {
     let mut _1: T65_Block;
     let mut _2: T65_Block;
     let mut _3: bool;
     let mut _4: T225_generated_5515cc7a453fbe40;
     let mut _5: bool;
     let mut _6: T126_generated_7f443bcd057b90f4;
-    _4 = f734_try_new(_0);
+    _4 = f737_try_new(_0);
     _2 = _4.f0;
     _3 = _4.f1;
     _5 = !_3;
     if _5 {
-        _6 = f396_out_of_memory();
+        _6 = f399_out_of_memory();
         rt::unreachable();
     }
     _1 = _2;
@@ -36331,7 +36428,7 @@ pub unsafe fn f815_new(mut _0: usize) -> T65_Block {
 
 /// `std::collections::btree_map::room::reserve<u64, generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(always)]
-pub unsafe fn f816_reserve(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> () {
+pub unsafe fn f819_reserve(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _3: *mut u8, mut _4: usize, mut _5: usize) -> () {
     let mut _6: bool;
     let mut _7: bool;
     let mut _9: *mut u8;
@@ -36343,30 +36440,30 @@ pub unsafe fn f816_reserve(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mu
     _9 = _0;
     _11 = _1;
     _13 = _2;
-    _7 = f631_try_reserve(_9, _11, _13, _14, _4, _5);
+    _7 = f634_try_reserve(_9, _11, _13, _14, _4, _5);
     _6 = !_7;
     if _6 {
-        _15 = f396_out_of_memory();
+        _15 = f399_out_of_memory();
         rt::unreachable();
     }
     return ();
 }
 
 /// `alloc::alloc::allocate<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
-pub unsafe fn f817_allocate(mut _0: usize) -> *mut u8 {
+pub unsafe fn f820_allocate(mut _0: usize) -> *mut u8 {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     let mut _3: usize;
     let mut _4: usize;
-    _3 = f848_checked_size(_0);
+    _3 = f851_checked_size(_0);
     _4 = align_of::<T63_Node>();
-    _2 = f849_allocate_bytes(_3, _4);
+    _2 = f852_allocate_bytes(_3, _4);
     _1 = _2;
     return _1;
 }
 
 /// `alloc::vec::shifting::impl-Vec-T-A::move_tail_to<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f818_move_tail_to(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> () {
+pub unsafe fn f821_move_tail_to(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
@@ -36390,14 +36487,14 @@ pub unsafe fn f818_move_tail_to(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8)
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _7 = rt::Int::sub(_9, _1);
     _10 = _2.wrapping_add(rt::pick(12, 24));
-    _11 = f778_make_room(_4, _10, _7);
+    _11 = f781_make_room(_4, _10, _7);
     _8 = _4.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _14 = rt::non_null(_3.cast::<*mut u8>().read());
-    _13 = f596_slot(_14, _1);
+    _13 = f599_slot(_14, _1);
     _12 = _13;
     _16 = rt::non_null(_4.cast::<*mut u8>().read());
-    _15 = f596_slot(_16, _8);
-    _17 = f850_copy_nonoverlapping(_12, _15, _7);
+    _15 = f599_slot(_16, _8);
+    _17 = f853_copy_nonoverlapping(_12, _15, _7);
     _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_1);
     _18 = rt::Int::add(_8, _7);
     _4.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_18);
@@ -36406,7 +36503,7 @@ pub unsafe fn f818_move_tail_to(mut _0: *mut u8, mut _1: usize, mut _2: *mut u8)
 
 /// `core::num::unsigned::arithmetic::impl-usize::checked_mul`
 #[inline]
-pub unsafe fn f819_checked_mul(mut _0: usize, mut _1: usize) -> T105_Option {
+pub unsafe fn f822_checked_mul(mut _0: usize, mut _1: usize) -> T105_Option {
     let mut _2: T105_Option;
     let mut _3: usize;
     let mut _4: bool;
@@ -36424,7 +36521,7 @@ pub unsafe fn f819_checked_mul(mut _0: usize, mut _1: usize) -> T105_Option {
 
 /// `std::collections::btree_map::room::slide_column<u64>`
 #[inline(never)]
-pub unsafe fn f820_slide_column(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mut _3: usize) -> () {
+pub unsafe fn f823_slide_column(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mut _3: usize) -> () {
     let mut _4: T194_MutSlice;
     let mut _5: ();
     let mut _6: *mut u8;
@@ -36432,13 +36529,13 @@ pub unsafe fn f820_slide_column(mut _0: T194_MutSlice, mut _1: usize, mut _2: us
     _8 = _0.f1;
     _6 = _0.f0;
     _4 = T194_MutSlice { f0: _6, f1: _8 };
-    _5 = f851_move_within(_4, _1, _2, _3);
+    _5 = f854_move_within(_4, _1, _2, _3);
     return ();
 }
 
 /// `std::collections::btree_map::room::slide_column<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f821_slide_column(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mut _3: usize) -> () {
+pub unsafe fn f824_slide_column(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mut _3: usize) -> () {
     let mut _4: T195_MutSlice;
     let mut _5: ();
     let mut _6: *mut u8;
@@ -36446,13 +36543,13 @@ pub unsafe fn f821_slide_column(mut _0: T195_MutSlice, mut _1: usize, mut _2: us
     _8 = _0.f1;
     _6 = _0.f0;
     _4 = T195_MutSlice { f0: _6, f1: _8 };
-    _5 = f852_move_within(_4, _1, _2, _3);
+    _5 = f855_move_within(_4, _1, _2, _3);
     return ();
 }
 
 /// `std::collections::btree_map::room::move_column<u64>`
 #[inline(never)]
-pub unsafe fn f822_move_column(mut _0: T194_MutSlice, mut _1: T194_MutSlice) -> () {
+pub unsafe fn f825_move_column(mut _0: T194_MutSlice, mut _1: T194_MutSlice) -> () {
     let mut _3: T194_MutSlice;
     let mut _4: T194_MutSlice;
     let mut _5: ();
@@ -36464,13 +36561,13 @@ pub unsafe fn f822_move_column(mut _0: T194_MutSlice, mut _1: T194_MutSlice) -> 
     _8 = _0.f1;
     _6 = _0.f0;
     _3 = T194_MutSlice { f0: _6, f1: _8 };
-    _5 = f841_move_from(_3, _4);
+    _5 = f844_move_from(_3, _4);
     return ();
 }
 
 /// `std::collections::btree_map::room::move_column<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline(never)]
-pub unsafe fn f823_move_column(mut _0: T195_MutSlice, mut _1: T195_MutSlice) -> () {
+pub unsafe fn f826_move_column(mut _0: T195_MutSlice, mut _1: T195_MutSlice) -> () {
     let mut _3: T195_MutSlice;
     let mut _4: T195_MutSlice;
     let mut _5: ();
@@ -36482,13 +36579,13 @@ pub unsafe fn f823_move_column(mut _0: T195_MutSlice, mut _1: T195_MutSlice) -> 
     _8 = _0.f1;
     _6 = _0.f0;
     _3 = T195_MutSlice { f0: _6, f1: _8 };
-    _5 = f845_move_from(_3, _4);
+    _5 = f848_move_from(_3, _4);
     return ();
 }
 
 /// `core::slice::arrays::chunk_at_mut<core::slot::Slot<u64>, 16>`
 #[inline]
-pub unsafe fn f824_chunk_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> *mut u8 {
+pub unsafe fn f827_chunk_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -36509,18 +36606,18 @@ pub unsafe fn f824_chunk_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> *mut u8
             _14 = _0.f1;
             _12 = _0.f0;
             _5 = T194_MutSlice { f0: _12, f1: _14 };
-            _10 = f798_split_at_mut(_5, _1);
+            _10 = f801_split_at_mut(_5, _1);
             _4.cast::<T229_generated_5515cc7a453fbe40>().write(_10);
             _8 = 16usize;
             _14 = _4.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
             _12 = rt::non_null(_4.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
             _7 = T194_MutSlice { f0: _12, f1: _14 };
-            _11 = f798_split_at_mut(_7, _8);
+            _11 = f801_split_at_mut(_7, _8);
             _3.cast::<T229_generated_5515cc7a453fbe40>().write(_11);
             _14 = _3.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
             _12 = rt::non_null(_3.cast::<*mut u8>().read());
             _9 = T194_MutSlice { f0: _12, f1: _14 };
-            _2 = f853_to_mut_array(_9);
+            _2 = f856_to_mut_array(_9);
         }
     }
     return _2;
@@ -36528,7 +36625,7 @@ pub unsafe fn f824_chunk_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> *mut u8
 
 /// `std::collections::btree_map::shifting::take_all<u64, 16>`
 #[inline(always)]
-pub unsafe fn f825_take_all(mut _0: *mut u8) -> [T192_Slot; 16] {
+pub unsafe fn f828_take_all(mut _0: *mut u8) -> [T192_Slot; 16] {
     let mut _1: [T192_Slot; 16];
     let mut _2: *mut u8;
     _2 = _0;
@@ -36537,102 +36634,6 @@ pub unsafe fn f825_take_all(mut _0: *mut u8) -> [T192_Slot; 16] {
 }
 
 /// `core::ops::impl-Drop-for-T-N::drop<core::slot::Slot<u64>, 16, impl core::slot::impl-Drop-for-Slot-T<u64>>`
-pub unsafe fn f826_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8;
-    let mut _2: *mut u8;
-    let mut _3: usize;
-    let mut _4: usize;
-    let mut _5: *mut u8;
-    let mut _6: bool;
-    let mut _7: bool;
-    let mut _8: ();
-    let mut _9: *mut u8;
-    let mut _10: *mut u8;
-    let mut _11: usize;
-    let mut _12: usize;
-    let mut _13: *mut u8;
-    let mut _14: *mut u8;
-    _1 = _0;
-    _5 = _1;
-    _2 = _5;
-    _3 = size_of::<T192_Slot>();
-    _4 = 16usize;
-    _6 = f854_drops_nothing();
-    if _6 {
-        return ();
-    }
-    'b0: {
-        'l1: loop {
-            _7 = _4 != 0usize;
-            if _7 {
-                _14 = _2;
-                _8 = f855_drop(_14);
-                _10 = _2;
-                _13 = _2;
-                _12 = _13.addr();
-                _11 = rt::Int::add(_12, _3);
-                _9 = _10.with_addr(_11);
-                _2 = _9;
-                _4 = rt::Int::sub(_4, 1usize);
-            } else {
-                break 'b0;
-            }
-        }
-    }
-    return ();
-}
-
-/// `core::slice::arrays::chunk_at_mut<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 16>`
-#[inline]
-pub unsafe fn f827_chunk_at_mut(mut _0: T195_MutSlice, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8;
-    let mut _3: *mut u8;
-    let mut _4: *mut u8;
-    let mut _5: T195_MutSlice;
-    let mut _7: T195_MutSlice;
-    let mut _8: usize;
-    let mut _9: T195_MutSlice;
-    let mut _10: T230_generated_5515cc7a453fbe40;
-    let mut _11: T230_generated_5515cc7a453fbe40;
-    let mut _12: *mut u8;
-    let mut _14: usize;
-    {
-        let mut storage = core::mem::MaybeUninit::<T230_generated_5515cc7a453fbe40>::uninit();
-        _3 = (&raw mut storage).cast::<u8>();
-        {
-            let mut storage = core::mem::MaybeUninit::<T230_generated_5515cc7a453fbe40>::uninit();
-            _4 = (&raw mut storage).cast::<u8>();
-            _14 = _0.f1;
-            _12 = _0.f0;
-            _5 = T195_MutSlice { f0: _12, f1: _14 };
-            _10 = f802_split_at_mut(_5, _1);
-            _4.cast::<T230_generated_5515cc7a453fbe40>().write(_10);
-            _8 = 16usize;
-            _14 = _4.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
-            _12 = rt::non_null(_4.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
-            _7 = T195_MutSlice { f0: _12, f1: _14 };
-            _11 = f802_split_at_mut(_7, _8);
-            _3.cast::<T230_generated_5515cc7a453fbe40>().write(_11);
-            _14 = _3.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-            _12 = rt::non_null(_3.cast::<*mut u8>().read());
-            _9 = T195_MutSlice { f0: _12, f1: _14 };
-            _2 = f856_to_mut_array(_9);
-        }
-    }
-    return _2;
-}
-
-/// `std::collections::btree_map::shifting::take_all<generated_5515cc7a453fbe40<u64, ()>, 16>`
-#[inline(always)]
-pub unsafe fn f828_take_all(mut _0: *mut u8) -> [T193_Slot; 16] {
-    let mut _1: [T193_Slot; 16];
-    let mut _2: *mut u8;
-    _2 = _0;
-    _1 = _2.cast::<[T193_Slot; 16]>().read();
-    return _1;
-}
-
-/// `core::ops::impl-Drop-for-T-N::drop<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 16, impl core::slot::impl-Drop-for-Slot-T<generated_5515cc7a453fbe40<u64, ()>>>`
 pub unsafe fn f829_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
@@ -36651,7 +36652,7 @@ pub unsafe fn f829_drop(mut _0: *mut u8) -> () {
     _1 = _0;
     _5 = _1;
     _2 = _5;
-    _3 = size_of::<T193_Slot>();
+    _3 = size_of::<T192_Slot>();
     _4 = 16usize;
     _6 = f857_drops_nothing();
     if _6 {
@@ -36678,9 +36679,105 @@ pub unsafe fn f829_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
+/// `core::slice::arrays::chunk_at_mut<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 16>`
+#[inline]
+pub unsafe fn f830_chunk_at_mut(mut _0: T195_MutSlice, mut _1: usize) -> *mut u8 {
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T195_MutSlice;
+    let mut _7: T195_MutSlice;
+    let mut _8: usize;
+    let mut _9: T195_MutSlice;
+    let mut _10: T230_generated_5515cc7a453fbe40;
+    let mut _11: T230_generated_5515cc7a453fbe40;
+    let mut _12: *mut u8;
+    let mut _14: usize;
+    {
+        let mut storage = core::mem::MaybeUninit::<T230_generated_5515cc7a453fbe40>::uninit();
+        _3 = (&raw mut storage).cast::<u8>();
+        {
+            let mut storage = core::mem::MaybeUninit::<T230_generated_5515cc7a453fbe40>::uninit();
+            _4 = (&raw mut storage).cast::<u8>();
+            _14 = _0.f1;
+            _12 = _0.f0;
+            _5 = T195_MutSlice { f0: _12, f1: _14 };
+            _10 = f805_split_at_mut(_5, _1);
+            _4.cast::<T230_generated_5515cc7a453fbe40>().write(_10);
+            _8 = 16usize;
+            _14 = _4.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
+            _12 = rt::non_null(_4.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
+            _7 = T195_MutSlice { f0: _12, f1: _14 };
+            _11 = f805_split_at_mut(_7, _8);
+            _3.cast::<T230_generated_5515cc7a453fbe40>().write(_11);
+            _14 = _3.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
+            _12 = rt::non_null(_3.cast::<*mut u8>().read());
+            _9 = T195_MutSlice { f0: _12, f1: _14 };
+            _2 = f859_to_mut_array(_9);
+        }
+    }
+    return _2;
+}
+
+/// `std::collections::btree_map::shifting::take_all<generated_5515cc7a453fbe40<u64, ()>, 16>`
+#[inline(always)]
+pub unsafe fn f831_take_all(mut _0: *mut u8) -> [T193_Slot; 16] {
+    let mut _1: [T193_Slot; 16];
+    let mut _2: *mut u8;
+    _2 = _0;
+    _1 = _2.cast::<[T193_Slot; 16]>().read();
+    return _1;
+}
+
+/// `core::ops::impl-Drop-for-T-N::drop<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 16, impl core::slot::impl-Drop-for-Slot-T<generated_5515cc7a453fbe40<u64, ()>>>`
+pub unsafe fn f832_drop(mut _0: *mut u8) -> () {
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: bool;
+    let mut _7: bool;
+    let mut _8: ();
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: usize;
+    let mut _12: usize;
+    let mut _13: *mut u8;
+    let mut _14: *mut u8;
+    _1 = _0;
+    _5 = _1;
+    _2 = _5;
+    _3 = size_of::<T193_Slot>();
+    _4 = 16usize;
+    _6 = f860_drops_nothing();
+    if _6 {
+        return ();
+    }
+    'b0: {
+        'l1: loop {
+            _7 = _4 != 0usize;
+            if _7 {
+                _14 = _2;
+                _8 = f861_drop(_14);
+                _10 = _2;
+                _13 = _2;
+                _12 = _13.addr();
+                _11 = rt::Int::add(_12, _3);
+                _9 = _10.with_addr(_11);
+                _2 = _9;
+                _4 = rt::Int::sub(_4, 1usize);
+            } else {
+                break 'b0;
+            }
+        }
+    }
+    return ();
+}
+
 /// `std::collections::btree_map::search::search<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f830_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T184_Result {
+pub unsafe fn f833_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T184_Result {
     let mut _3: T184_Result;
     let mut _4: bool;
     let mut _5: T184_Result;
@@ -36708,32 +36805,32 @@ pub unsafe fn f830_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
     let mut _27: *mut u8;
     let mut _29: usize;
     let mut _30: u32;
-    _4 = f717_is_like_number();
+    _4 = f720_is_like_number();
     if _4 {
         _29 = _0.f1;
         _27 = _0.f0;
         _6 = T139_RefSlice { f0: _27, f1: _29 };
-        _5 = f859_narrow(_6, _2);
+        _5 = f862_narrow(_6, _2);
         return _5;
     }
     'b0: {
         'b1: {
             'b2: {
                 'b3: {
-                    _7 = f719_is_like_text();
+                    _7 = f722_is_like_text();
                     if _7 {
                     } else {
                         break 'b3;
                     }
                     break 'b2;
                 }
-                _10 = f531_len(_0);
+                _10 = f534_len(_0);
                 _8 = _10 >= 16usize;
                 if _8 {
                 } else {
                     break 'b1;
                 }
-                _9 = f720_is_spread(_1);
+                _9 = f723_is_spread(_1);
                 if _9 {
                 } else {
                     break 'b1;
@@ -36742,18 +36839,18 @@ pub unsafe fn f830_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
             _29 = _0.f1;
             _27 = _0.f0;
             _12 = T139_RefSlice { f0: _27, f1: _29 };
-            _11 = f860_scan(_12, _2);
+            _11 = f863_scan(_12, _2);
             return _11;
         }
     }
     'b4: {
         'b5: {
-            _13 = f722_is_plain();
+            _13 = f725_is_plain();
             if _13 {
             } else {
                 break 'b5;
             }
-            _16 = f531_len(_0);
+            _16 = f534_len(_0);
             _14 = _16 >= 16usize;
             if _14 {
             } else {
@@ -36762,8 +36859,8 @@ pub unsafe fn f830_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
             _29 = _0.f1;
             _27 = _0.f0;
             _18 = T139_RefSlice { f0: _27, f1: _29 };
-            _17 = f861_probe(_18, 3usize, _2);
-            _15 = f660_is_lt(_17);
+            _17 = f864_probe(_18, 3usize, _2);
+            _15 = f663_is_lt(_17);
             if _15 {
             } else {
                 break 'b5;
@@ -36774,7 +36871,7 @@ pub unsafe fn f830_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
                 _29 = _0.f1;
                 _27 = _0.f0;
                 _20 = T139_RefSlice { f0: _27, f1: _29 };
-                _21 = f862_stride(_20, 0usize, 3usize, 0usize, _2);
+                _21 = f865_stride(_20, 0usize, 3usize, 0usize, _2);
                 _19.cast::<T223_Result>().write(_21);
                 _30 = <T223_Result as rt::Enum>::variant(_19, true);
                 match _30 as u32 {
@@ -36798,13 +36895,13 @@ pub unsafe fn f830_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
     _29 = _0.f1;
     _27 = _0.f0;
     _26 = T139_RefSlice { f0: _27, f1: _29 };
-    _3 = f863_halve(_26, _2);
+    _3 = f866_halve(_26, _2);
     return _3;
 }
 
 /// `std::collections::btree_map::search::search<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
 #[inline(always)]
-pub unsafe fn f831_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T184_Result {
+pub unsafe fn f834_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T184_Result {
     let mut _3: T184_Result;
     let mut _4: bool;
     let mut _5: T184_Result;
@@ -36832,32 +36929,32 @@ pub unsafe fn f831_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
     let mut _27: *mut u8;
     let mut _29: usize;
     let mut _30: u32;
-    _4 = f717_is_like_number();
+    _4 = f720_is_like_number();
     if _4 {
         _29 = _0.f1;
         _27 = _0.f0;
         _6 = T139_RefSlice { f0: _27, f1: _29 };
-        _5 = f864_narrow(_6, _2);
+        _5 = f867_narrow(_6, _2);
         return _5;
     }
     'b0: {
         'b1: {
             'b2: {
                 'b3: {
-                    _7 = f719_is_like_text();
+                    _7 = f722_is_like_text();
                     if _7 {
                     } else {
                         break 'b3;
                     }
                     break 'b2;
                 }
-                _10 = f531_len(_0);
+                _10 = f534_len(_0);
                 _8 = _10 >= 16usize;
                 if _8 {
                 } else {
                     break 'b1;
                 }
-                _9 = f720_is_spread(_1);
+                _9 = f723_is_spread(_1);
                 if _9 {
                 } else {
                     break 'b1;
@@ -36866,18 +36963,18 @@ pub unsafe fn f831_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
             _29 = _0.f1;
             _27 = _0.f0;
             _12 = T139_RefSlice { f0: _27, f1: _29 };
-            _11 = f865_scan(_12, _2);
+            _11 = f868_scan(_12, _2);
             return _11;
         }
     }
     'b4: {
         'b5: {
-            _13 = f722_is_plain();
+            _13 = f725_is_plain();
             if _13 {
             } else {
                 break 'b5;
             }
-            _16 = f531_len(_0);
+            _16 = f534_len(_0);
             _14 = _16 >= 16usize;
             if _14 {
             } else {
@@ -36886,8 +36983,8 @@ pub unsafe fn f831_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
             _29 = _0.f1;
             _27 = _0.f0;
             _18 = T139_RefSlice { f0: _27, f1: _29 };
-            _17 = f866_probe(_18, 3usize, _2);
-            _15 = f660_is_lt(_17);
+            _17 = f869_probe(_18, 3usize, _2);
+            _15 = f663_is_lt(_17);
             if _15 {
             } else {
                 break 'b5;
@@ -36898,7 +36995,7 @@ pub unsafe fn f831_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
                 _29 = _0.f1;
                 _27 = _0.f0;
                 _20 = T139_RefSlice { f0: _27, f1: _29 };
-                _21 = f867_stride(_20, 0usize, 3usize, 0usize, _2);
+                _21 = f870_stride(_20, 0usize, 3usize, 0usize, _2);
                 _19.cast::<T223_Result>().write(_21);
                 _30 = <T223_Result as rt::Enum>::variant(_19, true);
                 match _30 as u32 {
@@ -36922,13 +37019,13 @@ pub unsafe fn f831_search(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8)
     _29 = _0.f1;
     _27 = _0.f0;
     _26 = T139_RefSlice { f0: _27, f1: _29 };
-    _3 = f868_halve(_26, _2);
+    _3 = f871_halve(_26, _2);
     return _3;
 }
 
 /// `std::collections::btree_map::search::narrow<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f832_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
+pub unsafe fn f835_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: T146_generated_5515cc7a453fbe40;
@@ -36964,7 +37061,7 @@ pub unsafe fn f832_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result
     let mut _35: *mut u8;
     let mut _37: usize;
     let mut _38: u32;
-    _6 = f531_len(_0);
+    _6 = f534_len(_0);
     _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
     _3 = _5.f0;
     _4 = _5.f1;
@@ -36985,19 +37082,19 @@ pub unsafe fn f832_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result
             _11 = T139_RefSlice { f0: _35, f1: _37 };
             _13 = rt::Int::add(_4, 3usize);
             _12 = rt::Int::div(_13, 4usize);
-            _10 = f869_quarter(_11, 0usize, _12, _1);
+            _10 = f872_quarter(_11, 0usize, _12, _1);
             _14 = rt::Int::sub(_4, 16usize);
-            _9 = f548_min(_10, _14);
+            _9 = f551_min(_10, _14);
             _3 = _9;
             _37 = _0.f1;
             _35 = _0.f0;
             _16 = T139_RefSlice { f0: _35, f1: _37 };
-            _15 = f869_quarter(_16, _3, 4usize, _1);
+            _15 = f872_quarter(_16, _3, 4usize, _1);
             _3 = _15;
             _37 = _0.f1;
             _35 = _0.f0;
             _18 = T139_RefSlice { f0: _35, f1: _37 };
-            _17 = f869_quarter(_18, _3, 1usize, _1);
+            _17 = f872_quarter(_18, _3, 1usize, _1);
             _3 = _17;
             break 'b0;
         }
@@ -37017,7 +37114,7 @@ pub unsafe fn f832_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result
                         _26 = _3;
                         _27 = rt::Int::div(_4, 2usize);
                         _25 = rt::Int::add(_26, _27);
-                        _22 = f870_pick(_23, _24, _25, _1);
+                        _22 = f873_pick(_23, _24, _25, _1);
                         _3 = _22;
                         _28 = rt::Int::div(_4, 2usize);
                         _4 = rt::Int::sub(_4, _28);
@@ -37031,7 +37128,7 @@ pub unsafe fn f832_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result
     _37 = _0.f1;
     _35 = _0.f0;
     _30 = T139_RefSlice { f0: _35, f1: _37 };
-    _29 = f834_probe(_30, _3, _1);
+    _29 = f837_probe(_30, _3, _1);
     _38 = rt::Enum::variant_of(&_29);
     match _38 as u32 {
         0 => {
@@ -37056,7 +37153,7 @@ pub unsafe fn f832_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result
 
 /// `std::collections::btree_map::search::scan<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f833_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
+pub unsafe fn f836_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: usize;
@@ -37087,8 +37184,8 @@ pub unsafe fn f833_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     _29 = _0.f1;
     _27 = _0.f0;
     _9 = T139_RefSlice { f0: _27, f1: _29 };
-    _10 = f531_len(_0);
-    _8 = f835_stride(_9, 0usize, _10, 15usize, _1);
+    _10 = f534_len(_0);
+    _8 = f838_stride(_9, 0usize, _10, 15usize, _1);
     _30 = rt::Enum::variant_of(&_8);
     match _30 as u32 {
         0 => {
@@ -37109,7 +37206,7 @@ pub unsafe fn f833_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     _29 = _0.f1;
     _27 = _0.f0;
     _16 = T139_RefSlice { f0: _27, f1: _29 };
-    _15 = f835_stride(_16, _3, _4, 3usize, _1);
+    _15 = f838_stride(_16, _3, _4, 3usize, _1);
     _30 = rt::Enum::variant_of(&_15);
     match _30 as u32 {
         0 => {
@@ -37133,7 +37230,7 @@ pub unsafe fn f833_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
         _29 = _0.f1;
         _27 = _0.f0;
         _21 = T139_RefSlice { f0: _27, f1: _29 };
-        _22 = f835_stride(_21, _5, _6, 0usize, _1);
+        _22 = f838_stride(_21, _5, _6, 0usize, _1);
         _20.cast::<T223_Result>().write(_22);
         _30 = <T223_Result as rt::Enum>::variant(_20, true);
         match _30 as u32 {
@@ -37157,7 +37254,7 @@ pub unsafe fn f833_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
 
 /// `std::collections::btree_map::search::probe<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f834_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T213_Ordering {
+pub unsafe fn f837_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T213_Ordering {
     let mut _3: T213_Ordering;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
@@ -37173,13 +37270,13 @@ pub unsafe fn f834_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) 
     _9 = rt::Int::sub(_9, 1usize);
     _13 = _7.cast::<u64>().wrapping_add(_6).cast::<u8>();
     _5 = _13;
-    _3 = f871_against(_4, _5);
+    _3 = f874_against(_4, _5);
     return _3;
 }
 
 /// `std::collections::btree_map::search::stride<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f835_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: *mut u8) -> T223_Result {
+pub unsafe fn f838_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: *mut u8) -> T223_Result {
     let mut _5: T223_Result;
     let mut _6: bool;
     let mut _7: usize;
@@ -37204,11 +37301,11 @@ pub unsafe fn f835_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, m
                 _20 = _0.f1;
                 _18 = _0.f0;
                 _10 = T139_RefSlice { f0: _18, f1: _20 };
-                _9 = f834_probe(_10, _8, _4);
-                _12 = f659_is_gt(_9);
+                _9 = f837_probe(_10, _8, _4);
+                _12 = f662_is_gt(_9);
                 _11 = !_12;
                 if _11 {
-                    _13 = f773_is_eq(_9);
+                    _13 = f776_is_eq(_9);
                     if _13 {
                         _14 = T223_Result::v0(_8);
                         return _14;
@@ -37230,7 +37327,7 @@ pub unsafe fn f835_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, m
 
 /// `std::collections::btree_map::search::halve<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f836_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
+pub unsafe fn f839_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     let mut _2: T184_Result;
     let mut _3: usize;
     let mut _4: usize;
@@ -37251,7 +37348,7 @@ pub unsafe fn f836_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result 
     let mut _19: bool;
     let mut _20: *mut u8;
     let mut _22: usize;
-    _6 = f531_len(_0);
+    _6 = f534_len(_0);
     _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
     _3 = _5.f0;
     _4 = _5.f1;
@@ -37268,14 +37365,14 @@ pub unsafe fn f836_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result 
                 _20 = _0.f0;
                 _14 = T139_RefSlice { f0: _20, f1: _22 };
                 _15 = rt::Int::sub(_8, 1usize);
-                _9 = f834_probe(_14, _15, _1);
-                _16 = f773_is_eq(_9);
+                _9 = f837_probe(_14, _15, _1);
+                _16 = f776_is_eq(_9);
                 if _16 {
                     _18 = rt::Int::sub(_8, 1usize);
                     _17 = T184_Result::v0(_18);
                     return _17;
                 }
-                _19 = f659_is_gt(_9);
+                _19 = f662_is_gt(_9);
                 if _19 {
                     _3 = _8;
                 }
@@ -37291,19 +37388,19 @@ pub unsafe fn f836_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result 
 
 /// `std::collections::ord_key::against<u64, non_null, impl std::collections::ord_key::impl-OrdQuery-for-q-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>, impl std::collections::ord_key::impl-OrdKey-q-T-for-T<u64, impl core::cmp::scalars::impl-Ord-for-u64>>`
 #[inline]
-pub unsafe fn f837_against(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
+pub unsafe fn f840_against(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
     let mut _2: T213_Ordering;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     _3 = _0;
-    _4 = f872_borrow(_1);
-    _2 = f873_cmp_at(_3, _4);
+    _4 = f875_borrow(_1);
+    _2 = f876_cmp_at(_3, _4);
     return _2;
 }
 
 /// `core::slice::arrays::chunk_at_mut<core::slot::Slot<u64>, 1>`
 #[inline]
-pub unsafe fn f838_chunk_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> *mut u8 {
+pub unsafe fn f841_chunk_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -37324,18 +37421,18 @@ pub unsafe fn f838_chunk_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> *mut u8
             _14 = _0.f1;
             _12 = _0.f0;
             _5 = T194_MutSlice { f0: _12, f1: _14 };
-            _10 = f798_split_at_mut(_5, _1);
+            _10 = f801_split_at_mut(_5, _1);
             _4.cast::<T229_generated_5515cc7a453fbe40>().write(_10);
             _8 = 1usize;
             _14 = _4.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
             _12 = rt::non_null(_4.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
             _7 = T194_MutSlice { f0: _12, f1: _14 };
-            _11 = f798_split_at_mut(_7, _8);
+            _11 = f801_split_at_mut(_7, _8);
             _3.cast::<T229_generated_5515cc7a453fbe40>().write(_11);
             _14 = _3.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
             _12 = rt::non_null(_3.cast::<*mut u8>().read());
             _9 = T194_MutSlice { f0: _12, f1: _14 };
-            _2 = f874_to_mut_array(_9);
+            _2 = f877_to_mut_array(_9);
         }
     }
     return _2;
@@ -37343,7 +37440,7 @@ pub unsafe fn f838_chunk_at_mut(mut _0: T194_MutSlice, mut _1: usize) -> *mut u8
 
 /// `std::collections::btree_map::shifting::take_all<u64, 1>`
 #[inline(always)]
-pub unsafe fn f839_take_all(mut _0: *mut u8) -> [T192_Slot; 1] {
+pub unsafe fn f842_take_all(mut _0: *mut u8) -> [T192_Slot; 1] {
     let mut _1: [T192_Slot; 1];
     let mut _2: *mut u8;
     _2 = _0;
@@ -37352,7 +37449,7 @@ pub unsafe fn f839_take_all(mut _0: *mut u8) -> [T192_Slot; 1] {
 }
 
 /// `core::ops::impl-Drop-for-T-N::drop<core::slot::Slot<u64>, 1, impl core::slot::impl-Drop-for-Slot-T<u64>>`
-pub unsafe fn f840_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f843_drop(mut _0: *mut u8) -> () {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     let mut _3: usize;
@@ -37371,124 +37468,6 @@ pub unsafe fn f840_drop(mut _0: *mut u8) -> () {
     _5 = _1;
     _2 = _5;
     _3 = size_of::<T192_Slot>();
-    _4 = 1usize;
-    _6 = f854_drops_nothing();
-    if _6 {
-        return ();
-    }
-    'b0: {
-        'l1: loop {
-            _7 = _4 != 0usize;
-            if _7 {
-                _14 = _2;
-                _8 = f855_drop(_14);
-                _10 = _2;
-                _13 = _2;
-                _12 = _13.addr();
-                _11 = rt::Int::add(_12, _3);
-                _9 = _10.with_addr(_11);
-                _2 = _9;
-                _4 = rt::Int::sub(_4, 1usize);
-            } else {
-                break 'b0;
-            }
-        }
-    }
-    return ();
-}
-
-/// `core::slice::slots::move_from<u64>`
-#[inline]
-pub unsafe fn f841_move_from(mut _0: T194_MutSlice, mut _1: T194_MutSlice) -> () {
-    let mut _2: *mut u8;
-    let mut _3: *mut u8;
-    let mut _4: usize;
-    let mut _5: *mut u8;
-    let mut _6: *mut u8;
-    let mut _7: usize;
-    let mut _8: usize;
-    let mut _9: ();
-    _2 = _0.f0;
-    _3 = _1.f0;
-    _4 = _1.f1;
-    _5 = _2;
-    _6 = _3;
-    _8 = size_of::<T192_Slot>();
-    _7 = rt::Int::mul(_4, _8);
-    _9 = core::ptr::copy_nonoverlapping::<u8>(_6, _5, _7);
-    return ();
-}
-
-/// `core::slice::arrays::chunk_at_mut<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 1>`
-#[inline]
-pub unsafe fn f842_chunk_at_mut(mut _0: T195_MutSlice, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8;
-    let mut _3: *mut u8;
-    let mut _4: *mut u8;
-    let mut _5: T195_MutSlice;
-    let mut _7: T195_MutSlice;
-    let mut _8: usize;
-    let mut _9: T195_MutSlice;
-    let mut _10: T230_generated_5515cc7a453fbe40;
-    let mut _11: T230_generated_5515cc7a453fbe40;
-    let mut _12: *mut u8;
-    let mut _14: usize;
-    {
-        let mut storage = core::mem::MaybeUninit::<T230_generated_5515cc7a453fbe40>::uninit();
-        _3 = (&raw mut storage).cast::<u8>();
-        {
-            let mut storage = core::mem::MaybeUninit::<T230_generated_5515cc7a453fbe40>::uninit();
-            _4 = (&raw mut storage).cast::<u8>();
-            _14 = _0.f1;
-            _12 = _0.f0;
-            _5 = T195_MutSlice { f0: _12, f1: _14 };
-            _10 = f802_split_at_mut(_5, _1);
-            _4.cast::<T230_generated_5515cc7a453fbe40>().write(_10);
-            _8 = 1usize;
-            _14 = _4.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
-            _12 = rt::non_null(_4.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
-            _7 = T195_MutSlice { f0: _12, f1: _14 };
-            _11 = f802_split_at_mut(_7, _8);
-            _3.cast::<T230_generated_5515cc7a453fbe40>().write(_11);
-            _14 = _3.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-            _12 = rt::non_null(_3.cast::<*mut u8>().read());
-            _9 = T195_MutSlice { f0: _12, f1: _14 };
-            _2 = f875_to_mut_array(_9);
-        }
-    }
-    return _2;
-}
-
-/// `std::collections::btree_map::shifting::take_all<generated_5515cc7a453fbe40<u64, ()>, 1>`
-#[inline(always)]
-pub unsafe fn f843_take_all(mut _0: *mut u8) -> [T193_Slot; 1] {
-    let mut _1: [T193_Slot; 1];
-    let mut _2: *mut u8;
-    _2 = _0;
-    _1 = _2.cast::<[T193_Slot; 1]>().read();
-    return _1;
-}
-
-/// `core::ops::impl-Drop-for-T-N::drop<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 1, impl core::slot::impl-Drop-for-Slot-T<generated_5515cc7a453fbe40<u64, ()>>>`
-pub unsafe fn f844_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8;
-    let mut _2: *mut u8;
-    let mut _3: usize;
-    let mut _4: usize;
-    let mut _5: *mut u8;
-    let mut _6: bool;
-    let mut _7: bool;
-    let mut _8: ();
-    let mut _9: *mut u8;
-    let mut _10: *mut u8;
-    let mut _11: usize;
-    let mut _12: usize;
-    let mut _13: *mut u8;
-    let mut _14: *mut u8;
-    _1 = _0;
-    _5 = _1;
-    _2 = _5;
-    _3 = size_of::<T193_Slot>();
     _4 = 1usize;
     _6 = f857_drops_nothing();
     if _6 {
@@ -37515,9 +37494,127 @@ pub unsafe fn f844_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
+/// `core::slice::slots::move_from<u64>`
+#[inline]
+pub unsafe fn f844_move_from(mut _0: T194_MutSlice, mut _1: T194_MutSlice) -> () {
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: ();
+    _2 = _0.f0;
+    _3 = _1.f0;
+    _4 = _1.f1;
+    _5 = _2;
+    _6 = _3;
+    _8 = size_of::<T192_Slot>();
+    _7 = rt::Int::mul(_4, _8);
+    _9 = core::ptr::copy_nonoverlapping::<u8>(_6, _5, _7);
+    return ();
+}
+
+/// `core::slice::arrays::chunk_at_mut<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 1>`
+#[inline]
+pub unsafe fn f845_chunk_at_mut(mut _0: T195_MutSlice, mut _1: usize) -> *mut u8 {
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T195_MutSlice;
+    let mut _7: T195_MutSlice;
+    let mut _8: usize;
+    let mut _9: T195_MutSlice;
+    let mut _10: T230_generated_5515cc7a453fbe40;
+    let mut _11: T230_generated_5515cc7a453fbe40;
+    let mut _12: *mut u8;
+    let mut _14: usize;
+    {
+        let mut storage = core::mem::MaybeUninit::<T230_generated_5515cc7a453fbe40>::uninit();
+        _3 = (&raw mut storage).cast::<u8>();
+        {
+            let mut storage = core::mem::MaybeUninit::<T230_generated_5515cc7a453fbe40>::uninit();
+            _4 = (&raw mut storage).cast::<u8>();
+            _14 = _0.f1;
+            _12 = _0.f0;
+            _5 = T195_MutSlice { f0: _12, f1: _14 };
+            _10 = f805_split_at_mut(_5, _1);
+            _4.cast::<T230_generated_5515cc7a453fbe40>().write(_10);
+            _8 = 1usize;
+            _14 = _4.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
+            _12 = rt::non_null(_4.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
+            _7 = T195_MutSlice { f0: _12, f1: _14 };
+            _11 = f805_split_at_mut(_7, _8);
+            _3.cast::<T230_generated_5515cc7a453fbe40>().write(_11);
+            _14 = _3.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
+            _12 = rt::non_null(_3.cast::<*mut u8>().read());
+            _9 = T195_MutSlice { f0: _12, f1: _14 };
+            _2 = f878_to_mut_array(_9);
+        }
+    }
+    return _2;
+}
+
+/// `std::collections::btree_map::shifting::take_all<generated_5515cc7a453fbe40<u64, ()>, 1>`
+#[inline(always)]
+pub unsafe fn f846_take_all(mut _0: *mut u8) -> [T193_Slot; 1] {
+    let mut _1: [T193_Slot; 1];
+    let mut _2: *mut u8;
+    _2 = _0;
+    _1 = _2.cast::<[T193_Slot; 1]>().read();
+    return _1;
+}
+
+/// `core::ops::impl-Drop-for-T-N::drop<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 1, impl core::slot::impl-Drop-for-Slot-T<generated_5515cc7a453fbe40<u64, ()>>>`
+pub unsafe fn f847_drop(mut _0: *mut u8) -> () {
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: bool;
+    let mut _7: bool;
+    let mut _8: ();
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: usize;
+    let mut _12: usize;
+    let mut _13: *mut u8;
+    let mut _14: *mut u8;
+    _1 = _0;
+    _5 = _1;
+    _2 = _5;
+    _3 = size_of::<T193_Slot>();
+    _4 = 1usize;
+    _6 = f860_drops_nothing();
+    if _6 {
+        return ();
+    }
+    'b0: {
+        'l1: loop {
+            _7 = _4 != 0usize;
+            if _7 {
+                _14 = _2;
+                _8 = f861_drop(_14);
+                _10 = _2;
+                _13 = _2;
+                _12 = _13.addr();
+                _11 = rt::Int::add(_12, _3);
+                _9 = _10.with_addr(_11);
+                _2 = _9;
+                _4 = rt::Int::sub(_4, 1usize);
+            } else {
+                break 'b0;
+            }
+        }
+    }
+    return ();
+}
+
 /// `core::slice::slots::move_from<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f845_move_from(mut _0: T195_MutSlice, mut _1: T195_MutSlice) -> () {
+pub unsafe fn f848_move_from(mut _0: T195_MutSlice, mut _1: T195_MutSlice) -> () {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: usize;
@@ -37538,7 +37635,7 @@ pub unsafe fn f845_move_from(mut _0: T195_MutSlice, mut _1: T195_MutSlice) -> ()
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::remove<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f846_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) -> T63_Node {
+pub unsafe fn f849_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) -> T63_Node {
     let mut _3: T63_Node;
     let mut _4: bool;
     let mut _5: usize;
@@ -37550,23 +37647,23 @@ pub unsafe fn f846_remove(mut _0: *mut u8, mut _1: usize, mut _2: T96_Location) 
     let mut _11: *mut u8;
     let mut _14: usize;
     _6 = _0;
-    _5 = f534_len(_6);
+    _5 = f537_len(_6);
     _4 = _5 <= _1;
     if _4 {
         _8 = S8_string_0.get();
         _14 = 19usize;
         _9 = T0_RefSlice { f0: _8, f1: _14 };
         _7 = T103_RefStr { f0: _9 };
-        _10 = f297_abort(_7, _2);
+        _10 = f298_abort(_7, _2);
         rt::unreachable();
     }
     _11 = _0;
-    _3 = f876_remove_at(_11, _1);
+    _3 = f879_remove_at(_11, _1);
     return _3;
 }
 
 /// `std::collections::btree_map::node::impl-Node-K-V-2::merge<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-A-B<u64, (), impl core::ops::impl-Drop-for-T<u64>, impl core::ops::impl-Drop-for-T<()>>>`
-pub unsafe fn f847_merge(mut _0: *mut u8, mut _1: T181_generated_5515cc7a453fbe40, mut _2: T63_Node) -> () {
+pub unsafe fn f850_merge(mut _0: *mut u8, mut _1: T181_generated_5515cc7a453fbe40, mut _2: T63_Node) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: T64_Row;
@@ -37595,36 +37692,36 @@ pub unsafe fn f847_merge(mut _0: *mut u8, mut _1: T181_generated_5515cc7a453fbe4
             _6 = _2.f1;
             _4.cast::<T66_Vec>().write(_6);
             _10 = _0;
-            _9 = f518_len(_10);
+            _9 = f521_len(_10);
             _11 = _1;
             _8 = _0;
-            _12 = f620_insert_seldom(_8, _9, _11);
+            _12 = f623_insert_seldom(_8, _9, _11);
             _15 = _3;
             _14 = _0;
-            _16 = f877_append(_14, _15);
+            _16 = f880_append(_14, _15);
             _19 = _4;
             _18 = _0.wrapping_add(rt::pick(12, 16));
-            _20 = f878_append(_18, _19);
+            _20 = f881_append(_18, _19);
             _21 = _4;
-            _25 = f587_drop(_21);
+            _25 = f590_drop(_21);
             _21 = _3;
-            _25 = f585_drop(_21);
+            _25 = f588_drop(_21);
         }
     }
     return ();
 }
 
 /// `alloc::alloc::checked_size<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
-pub unsafe fn f848_checked_size(mut _0: usize) -> usize {
+pub unsafe fn f851_checked_size(mut _0: usize) -> usize {
     let mut _1: usize;
     let mut _2: bool;
     let mut _3: usize;
     let mut _4: T126_generated_7f443bcd057b90f4;
     let mut _5: usize;
-    _3 = f879_max_count();
+    _3 = f882_max_count();
     _2 = _0 > _3;
     if _2 {
-        _4 = f396_out_of_memory();
+        _4 = f399_out_of_memory();
         rt::unreachable();
     }
     _5 = size_of::<T63_Node>();
@@ -37634,7 +37731,7 @@ pub unsafe fn f848_checked_size(mut _0: usize) -> usize {
 
 /// `alloc::alloc::allocate_bytes`
 #[inline]
-pub unsafe fn f849_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
+pub unsafe fn f852_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -37644,7 +37741,7 @@ pub unsafe fn f849_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
     let mut _11: u32;
     _4 = S15_LEDGER.get();
     _3 = _4;
-    _5 = f469_take(_0, _1);
+    _5 = f472_take(_0, _1);
     _11 = rt::Enum::variant_of(&_5);
     match _11 as u32 {
         0 => {
@@ -37652,7 +37749,7 @@ pub unsafe fn f849_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
             _2 = _6;
         }
         1 => {
-            _7 = f396_out_of_memory();
+            _7 = f399_out_of_memory();
             rt::unreachable();
         }
         _ => {
@@ -37664,7 +37761,7 @@ pub unsafe fn f849_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
 
 /// `core::ptr::copy_nonoverlapping<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f850_copy_nonoverlapping(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
+pub unsafe fn f853_copy_nonoverlapping(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: ();
@@ -37676,7 +37773,7 @@ pub unsafe fn f850_copy_nonoverlapping(mut _0: *mut u8, mut _1: *mut u8, mut _2:
 
 /// `core::slice::slots::move_within<u64>`
 #[inline]
-pub unsafe fn f851_move_within(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mut _3: usize) -> () {
+pub unsafe fn f854_move_within(mut _0: T194_MutSlice, mut _1: usize, mut _2: usize, mut _3: usize) -> () {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: *mut u8;
@@ -37708,7 +37805,7 @@ pub unsafe fn f851_move_within(mut _0: T194_MutSlice, mut _1: usize, mut _2: usi
 
 /// `core::slice::slots::move_within<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f852_move_within(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mut _3: usize) -> () {
+pub unsafe fn f855_move_within(mut _0: T195_MutSlice, mut _1: usize, mut _2: usize, mut _3: usize) -> () {
     let mut _4: *mut u8;
     let mut _5: usize;
     let mut _6: *mut u8;
@@ -37740,7 +37837,7 @@ pub unsafe fn f852_move_within(mut _0: T195_MutSlice, mut _1: usize, mut _2: usi
 
 /// `core::slice::views::to_mut_array<core::slot::Slot<u64>, 16>`
 #[inline]
-pub unsafe fn f853_to_mut_array(mut _0: T194_MutSlice) -> *mut u8 {
+pub unsafe fn f856_to_mut_array(mut _0: T194_MutSlice) -> *mut u8 {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     _2 = _0.f0;
@@ -37750,7 +37847,7 @@ pub unsafe fn f853_to_mut_array(mut _0: T194_MutSlice) -> *mut u8 {
 
 /// `core::slot::impl-Drop-for-Slot-T::drops_nothing<u64>`
 #[inline]
-pub unsafe fn f854_drops_nothing() -> bool {
+pub unsafe fn f857_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = true;
     return _0;
@@ -37758,13 +37855,13 @@ pub unsafe fn f854_drops_nothing() -> bool {
 
 /// `core::slot::impl-Drop-for-Slot-T::drop<u64>`
 #[inline]
-pub unsafe fn f855_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f858_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::slice::views::to_mut_array<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 16>`
 #[inline]
-pub unsafe fn f856_to_mut_array(mut _0: T195_MutSlice) -> *mut u8 {
+pub unsafe fn f859_to_mut_array(mut _0: T195_MutSlice) -> *mut u8 {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     _2 = _0.f0;
@@ -37774,7 +37871,7 @@ pub unsafe fn f856_to_mut_array(mut _0: T195_MutSlice) -> *mut u8 {
 
 /// `core::slot::impl-Drop-for-Slot-T::drops_nothing<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f857_drops_nothing() -> bool {
+pub unsafe fn f860_drops_nothing() -> bool {
     let mut _0: bool;
     _0 = true;
     return _0;
@@ -37782,13 +37879,13 @@ pub unsafe fn f857_drops_nothing() -> bool {
 
 /// `core::slot::impl-Drop-for-Slot-T::drop<generated_5515cc7a453fbe40<u64, ()>>`
 #[inline]
-pub unsafe fn f858_drop(mut _0: *mut u8) -> () {
+pub unsafe fn f861_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `std::collections::btree_map::search::narrow<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f859_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
+pub unsafe fn f862_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: T146_generated_5515cc7a453fbe40;
@@ -37824,370 +37921,7 @@ pub unsafe fn f859_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result
     let mut _35: *mut u8;
     let mut _37: usize;
     let mut _38: u32;
-    _6 = f531_len(_0);
-    _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
-    _3 = _5.f0;
-    _4 = _5.f1;
-    'b0: {
-        'b1: {
-            _7 = 16usize <= _4;
-            if _7 {
-            } else {
-                break 'b1;
-            }
-            _8 = _4 <= 64usize;
-            if _8 {
-            } else {
-                break 'b1;
-            }
-            _37 = _0.f1;
-            _35 = _0.f0;
-            _11 = T139_RefSlice { f0: _35, f1: _37 };
-            _13 = rt::Int::add(_4, 3usize);
-            _12 = rt::Int::div(_13, 4usize);
-            _10 = f880_quarter(_11, 0usize, _12, _1);
-            _14 = rt::Int::sub(_4, 16usize);
-            _9 = f548_min(_10, _14);
-            _3 = _9;
-            _37 = _0.f1;
-            _35 = _0.f0;
-            _16 = T139_RefSlice { f0: _35, f1: _37 };
-            _15 = f880_quarter(_16, _3, 4usize, _1);
-            _3 = _15;
-            _37 = _0.f1;
-            _35 = _0.f0;
-            _18 = T139_RefSlice { f0: _35, f1: _37 };
-            _17 = f880_quarter(_18, _3, 1usize, _1);
-            _3 = _17;
-            break 'b0;
-        }
-        _19 = _4 == 0usize;
-        if _19 {
-            _20 = T184_Result::v1(0usize);
-            return _20;
-        } else {
-            'b2: {
-                'l3: loop {
-                    _21 = _4 > 1usize;
-                    if _21 {
-                        _37 = _0.f1;
-                        _35 = _0.f0;
-                        _23 = T139_RefSlice { f0: _35, f1: _37 };
-                        _24 = _3;
-                        _26 = _3;
-                        _27 = rt::Int::div(_4, 2usize);
-                        _25 = rt::Int::add(_26, _27);
-                        _22 = f881_pick(_23, _24, _25, _1);
-                        _3 = _22;
-                        _28 = rt::Int::div(_4, 2usize);
-                        _4 = rt::Int::sub(_4, _28);
-                    } else {
-                        break 'b2;
-                    }
-                }
-            }
-        }
-    }
-    _37 = _0.f1;
-    _35 = _0.f0;
-    _30 = T139_RefSlice { f0: _35, f1: _37 };
-    _29 = f861_probe(_30, _3, _1);
-    _38 = rt::Enum::variant_of(&_29);
-    match _38 as u32 {
-        0 => {
-            _31 = T184_Result::v1(_3);
-            return _31;
-        }
-        1 => {
-            _32 = T184_Result::v0(_3);
-            return _32;
-        }
-        2 => {
-            _34 = rt::Int::add(_3, 1usize);
-            _33 = T184_Result::v1(_34);
-            return _33;
-        }
-        _ => {
-            rt::unreachable();
-        }
-    }
-    rt::unreachable()
-}
-
-/// `std::collections::btree_map::search::scan<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
-#[inline(always)]
-pub unsafe fn f860_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
-    let mut _3: usize;
-    let mut _4: usize;
-    let mut _5: usize;
-    let mut _6: usize;
-    let mut _7: T146_generated_5515cc7a453fbe40;
-    let mut _8: T223_Result;
-    let mut _9: T139_RefSlice;
-    let mut _10: usize;
-    let mut _11: usize;
-    let mut _12: T184_Result;
-    let mut _13: T146_generated_5515cc7a453fbe40;
-    let mut _14: T146_generated_5515cc7a453fbe40;
-    let mut _15: T223_Result;
-    let mut _16: T139_RefSlice;
-    let mut _17: usize;
-    let mut _18: T184_Result;
-    let mut _19: T146_generated_5515cc7a453fbe40;
-    let mut _20: *mut u8;
-    let mut _21: T139_RefSlice;
-    let mut _22: T223_Result;
-    let mut _23: usize;
-    let mut _24: T184_Result;
-    let mut _25: usize;
-    let mut _26: T184_Result;
-    let mut _27: *mut u8;
-    let mut _29: usize;
-    let mut _30: u32;
-    _29 = _0.f1;
-    _27 = _0.f0;
-    _9 = T139_RefSlice { f0: _27, f1: _29 };
-    _10 = f531_len(_0);
-    _8 = f862_stride(_9, 0usize, _10, 15usize, _1);
-    _30 = rt::Enum::variant_of(&_8);
-    match _30 as u32 {
-        0 => {
-            _11 = rt::field::<_, usize>(&_8, 0, rt::pick(4, 8));
-            _12 = T184_Result::v0(_11);
-            return _12;
-        }
-        1 => {
-            _13 = rt::field::<_, T146_generated_5515cc7a453fbe40>(&_8, 1, rt::pick(4, 8));
-            _7 = _13;
-        }
-        _ => {
-            rt::unreachable();
-        }
-    }
-    _3 = _7.f0;
-    _4 = _7.f1;
-    _29 = _0.f1;
-    _27 = _0.f0;
-    _16 = T139_RefSlice { f0: _27, f1: _29 };
-    _15 = f862_stride(_16, _3, _4, 3usize, _1);
-    _30 = rt::Enum::variant_of(&_15);
-    match _30 as u32 {
-        0 => {
-            _17 = rt::field::<_, usize>(&_15, 0, rt::pick(4, 8));
-            _18 = T184_Result::v0(_17);
-            return _18;
-        }
-        1 => {
-            _19 = rt::field::<_, T146_generated_5515cc7a453fbe40>(&_15, 1, rt::pick(4, 8));
-            _14 = _19;
-        }
-        _ => {
-            rt::unreachable();
-        }
-    }
-    _5 = _14.f0;
-    _6 = _14.f1;
-    {
-        let mut storage = core::mem::MaybeUninit::<T223_Result>::uninit();
-        _20 = (&raw mut storage).cast::<u8>();
-        _29 = _0.f1;
-        _27 = _0.f0;
-        _21 = T139_RefSlice { f0: _27, f1: _29 };
-        _22 = f862_stride(_21, _5, _6, 0usize, _1);
-        _20.cast::<T223_Result>().write(_22);
-        _30 = <T223_Result as rt::Enum>::variant(_20, true);
-        match _30 as u32 {
-            0 => {
-                _23 = _20.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-                _24 = T184_Result::v0(_23);
-                return _24;
-            }
-            1 => {
-                _25 = _20.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-                _26 = T184_Result::v1(_25);
-                return _26;
-            }
-            _ => {
-                rt::unreachable();
-            }
-        }
-    }
-    rt::unreachable()
-}
-
-/// `std::collections::btree_map::search::probe<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
-#[inline(always)]
-pub unsafe fn f861_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T213_Ordering {
-    let mut _3: T213_Ordering;
-    let mut _4: *mut u8;
-    let mut _5: *mut u8;
-    let mut _6: usize;
-    let mut _7: *mut u8;
-    let mut _9: usize;
-    let mut _13: *mut u8;
-    _4 = _2;
-    _6 = _1;
-    _9 = _0.f1;
-    _7 = _0.f0;
-    _9 = rt::Int::sub(_9, _6);
-    _9 = rt::Int::sub(_9, 1usize);
-    _13 = _7.cast::<u64>().wrapping_add(_6).cast::<u8>();
-    _5 = _13;
-    _3 = f882_against(_4, _5);
-    return _3;
-}
-
-/// `std::collections::btree_map::search::stride<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
-#[inline(always)]
-pub unsafe fn f862_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: *mut u8) -> T223_Result {
-    let mut _5: T223_Result;
-    let mut _6: bool;
-    let mut _7: usize;
-    let mut _8: usize;
-    let mut _9: T213_Ordering;
-    let mut _10: T139_RefSlice;
-    let mut _11: bool;
-    let mut _12: bool;
-    let mut _13: bool;
-    let mut _14: T223_Result;
-    let mut _15: T223_Result;
-    let mut _16: T146_generated_5515cc7a453fbe40;
-    let mut _17: T146_generated_5515cc7a453fbe40;
-    let mut _18: *mut u8;
-    let mut _20: usize;
-    'b0: {
-        'l1: loop {
-            _7 = rt::Int::sub(_2, _1);
-            _6 = _3 < _7;
-            if _6 {
-                _8 = rt::Int::add(_1, _3);
-                _20 = _0.f1;
-                _18 = _0.f0;
-                _10 = T139_RefSlice { f0: _18, f1: _20 };
-                _9 = f861_probe(_10, _8, _4);
-                _12 = f659_is_gt(_9);
-                _11 = !_12;
-                if _11 {
-                    _13 = f773_is_eq(_9);
-                    if _13 {
-                        _14 = T223_Result::v0(_8);
-                        return _14;
-                    }
-                    _16 = T146_generated_5515cc7a453fbe40 { f0: _1, f1: _8 };
-                    _15 = T223_Result::v1(_16);
-                    return _15;
-                }
-                _1 = rt::Int::add(_8, 1usize);
-            } else {
-                break 'b0;
-            }
-        }
-    }
-    _17 = T146_generated_5515cc7a453fbe40 { f0: _1, f1: _2 };
-    _5 = T223_Result::v1(_17);
-    return _5;
-}
-
-/// `std::collections::btree_map::search::halve<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
-#[inline(always)]
-pub unsafe fn f863_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
-    let mut _2: T184_Result;
-    let mut _3: usize;
-    let mut _4: usize;
-    let mut _5: T146_generated_5515cc7a453fbe40;
-    let mut _6: usize;
-    let mut _7: bool;
-    let mut _8: usize;
-    let mut _9: T213_Ordering;
-    let mut _10: usize;
-    let mut _11: usize;
-    let mut _12: usize;
-    let mut _13: usize;
-    let mut _14: T139_RefSlice;
-    let mut _15: usize;
-    let mut _16: bool;
-    let mut _17: T184_Result;
-    let mut _18: usize;
-    let mut _19: bool;
-    let mut _20: *mut u8;
-    let mut _22: usize;
-    _6 = f531_len(_0);
-    _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
-    _3 = _5.f0;
-    _4 = _5.f1;
-    'b0: {
-        'l1: loop {
-            _7 = _4 > 0usize;
-            if _7 {
-                _10 = _3;
-                _12 = _4;
-                _13 = rt::Int::div(_4, 2usize);
-                _11 = rt::Int::sub(_12, _13);
-                _8 = rt::Int::add(_10, _11);
-                _22 = _0.f1;
-                _20 = _0.f0;
-                _14 = T139_RefSlice { f0: _20, f1: _22 };
-                _15 = rt::Int::sub(_8, 1usize);
-                _9 = f861_probe(_14, _15, _1);
-                _16 = f773_is_eq(_9);
-                if _16 {
-                    _18 = rt::Int::sub(_8, 1usize);
-                    _17 = T184_Result::v0(_18);
-                    return _17;
-                }
-                _19 = f659_is_gt(_9);
-                if _19 {
-                    _3 = _8;
-                }
-                _4 = rt::Int::div(_4, 2usize);
-            } else {
-                break 'b0;
-            }
-        }
-    }
-    _2 = T184_Result::v1(_3);
-    return _2;
-}
-
-/// `std::collections::btree_map::search::narrow<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
-#[inline(always)]
-pub unsafe fn f864_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
-    let mut _3: usize;
-    let mut _4: usize;
-    let mut _5: T146_generated_5515cc7a453fbe40;
-    let mut _6: usize;
-    let mut _7: bool;
-    let mut _8: bool;
-    let mut _9: usize;
-    let mut _10: usize;
-    let mut _11: T139_RefSlice;
-    let mut _12: usize;
-    let mut _13: usize;
-    let mut _14: usize;
-    let mut _15: usize;
-    let mut _16: T139_RefSlice;
-    let mut _17: usize;
-    let mut _18: T139_RefSlice;
-    let mut _19: bool;
-    let mut _20: T184_Result;
-    let mut _21: bool;
-    let mut _22: usize;
-    let mut _23: T139_RefSlice;
-    let mut _24: usize;
-    let mut _25: usize;
-    let mut _26: usize;
-    let mut _27: usize;
-    let mut _28: usize;
-    let mut _29: T213_Ordering;
-    let mut _30: T139_RefSlice;
-    let mut _31: T184_Result;
-    let mut _32: T184_Result;
-    let mut _33: T184_Result;
-    let mut _34: usize;
-    let mut _35: *mut u8;
-    let mut _37: usize;
-    let mut _38: u32;
-    _6 = f531_len(_0);
+    _6 = f534_len(_0);
     _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
     _3 = _5.f0;
     _4 = _5.f1;
@@ -38210,7 +37944,7 @@ pub unsafe fn f864_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result
             _12 = rt::Int::div(_13, 4usize);
             _10 = f883_quarter(_11, 0usize, _12, _1);
             _14 = rt::Int::sub(_4, 16usize);
-            _9 = f548_min(_10, _14);
+            _9 = f551_min(_10, _14);
             _3 = _9;
             _37 = _0.f1;
             _35 = _0.f0;
@@ -38254,7 +37988,7 @@ pub unsafe fn f864_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result
     _37 = _0.f1;
     _35 = _0.f0;
     _30 = T139_RefSlice { f0: _35, f1: _37 };
-    _29 = f866_probe(_30, _3, _1);
+    _29 = f864_probe(_30, _3, _1);
     _38 = rt::Enum::variant_of(&_29);
     match _38 as u32 {
         0 => {
@@ -38277,9 +38011,9 @@ pub unsafe fn f864_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result
     rt::unreachable()
 }
 
-/// `std::collections::btree_map::search::scan<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+/// `std::collections::btree_map::search::scan<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f865_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
+pub unsafe fn f863_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     let mut _3: usize;
     let mut _4: usize;
     let mut _5: usize;
@@ -38310,8 +38044,8 @@ pub unsafe fn f865_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     _29 = _0.f1;
     _27 = _0.f0;
     _9 = T139_RefSlice { f0: _27, f1: _29 };
-    _10 = f531_len(_0);
-    _8 = f867_stride(_9, 0usize, _10, 15usize, _1);
+    _10 = f534_len(_0);
+    _8 = f865_stride(_9, 0usize, _10, 15usize, _1);
     _30 = rt::Enum::variant_of(&_8);
     match _30 as u32 {
         0 => {
@@ -38332,7 +38066,7 @@ pub unsafe fn f865_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     _29 = _0.f1;
     _27 = _0.f0;
     _16 = T139_RefSlice { f0: _27, f1: _29 };
-    _15 = f867_stride(_16, _3, _4, 3usize, _1);
+    _15 = f865_stride(_16, _3, _4, 3usize, _1);
     _30 = rt::Enum::variant_of(&_15);
     match _30 as u32 {
         0 => {
@@ -38356,7 +38090,7 @@ pub unsafe fn f865_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
         _29 = _0.f1;
         _27 = _0.f0;
         _21 = T139_RefSlice { f0: _27, f1: _29 };
-        _22 = f867_stride(_21, _5, _6, 0usize, _1);
+        _22 = f865_stride(_21, _5, _6, 0usize, _1);
         _20.cast::<T223_Result>().write(_22);
         _30 = <T223_Result as rt::Enum>::variant(_20, true);
         match _30 as u32 {
@@ -38378,9 +38112,9 @@ pub unsafe fn f865_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     rt::unreachable()
 }
 
-/// `std::collections::btree_map::search::probe<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+/// `std::collections::btree_map::search::probe<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f866_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T213_Ordering {
+pub unsafe fn f864_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T213_Ordering {
     let mut _3: T213_Ordering;
     let mut _4: *mut u8;
     let mut _5: *mut u8;
@@ -38400,9 +38134,9 @@ pub unsafe fn f866_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) 
     return _3;
 }
 
-/// `std::collections::btree_map::search::stride<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+/// `std::collections::btree_map::search::stride<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f867_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: *mut u8) -> T223_Result {
+pub unsafe fn f865_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: *mut u8) -> T223_Result {
     let mut _5: T223_Result;
     let mut _6: bool;
     let mut _7: usize;
@@ -38427,11 +38161,374 @@ pub unsafe fn f867_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, m
                 _20 = _0.f1;
                 _18 = _0.f0;
                 _10 = T139_RefSlice { f0: _18, f1: _20 };
-                _9 = f866_probe(_10, _8, _4);
-                _12 = f659_is_gt(_9);
+                _9 = f864_probe(_10, _8, _4);
+                _12 = f662_is_gt(_9);
                 _11 = !_12;
                 if _11 {
-                    _13 = f773_is_eq(_9);
+                    _13 = f776_is_eq(_9);
+                    if _13 {
+                        _14 = T223_Result::v0(_8);
+                        return _14;
+                    }
+                    _16 = T146_generated_5515cc7a453fbe40 { f0: _1, f1: _8 };
+                    _15 = T223_Result::v1(_16);
+                    return _15;
+                }
+                _1 = rt::Int::add(_8, 1usize);
+            } else {
+                break 'b0;
+            }
+        }
+    }
+    _17 = T146_generated_5515cc7a453fbe40 { f0: _1, f1: _2 };
+    _5 = T223_Result::v1(_17);
+    return _5;
+}
+
+/// `std::collections::btree_map::search::halve<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
+#[inline(always)]
+pub unsafe fn f866_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
+    let mut _2: T184_Result;
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: T146_generated_5515cc7a453fbe40;
+    let mut _6: usize;
+    let mut _7: bool;
+    let mut _8: usize;
+    let mut _9: T213_Ordering;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: usize;
+    let mut _13: usize;
+    let mut _14: T139_RefSlice;
+    let mut _15: usize;
+    let mut _16: bool;
+    let mut _17: T184_Result;
+    let mut _18: usize;
+    let mut _19: bool;
+    let mut _20: *mut u8;
+    let mut _22: usize;
+    _6 = f534_len(_0);
+    _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
+    _3 = _5.f0;
+    _4 = _5.f1;
+    'b0: {
+        'l1: loop {
+            _7 = _4 > 0usize;
+            if _7 {
+                _10 = _3;
+                _12 = _4;
+                _13 = rt::Int::div(_4, 2usize);
+                _11 = rt::Int::sub(_12, _13);
+                _8 = rt::Int::add(_10, _11);
+                _22 = _0.f1;
+                _20 = _0.f0;
+                _14 = T139_RefSlice { f0: _20, f1: _22 };
+                _15 = rt::Int::sub(_8, 1usize);
+                _9 = f864_probe(_14, _15, _1);
+                _16 = f776_is_eq(_9);
+                if _16 {
+                    _18 = rt::Int::sub(_8, 1usize);
+                    _17 = T184_Result::v0(_18);
+                    return _17;
+                }
+                _19 = f662_is_gt(_9);
+                if _19 {
+                    _3 = _8;
+                }
+                _4 = rt::Int::div(_4, 2usize);
+            } else {
+                break 'b0;
+            }
+        }
+    }
+    _2 = T184_Result::v1(_3);
+    return _2;
+}
+
+/// `std::collections::btree_map::search::narrow<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+#[inline(always)]
+pub unsafe fn f867_narrow(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: T146_generated_5515cc7a453fbe40;
+    let mut _6: usize;
+    let mut _7: bool;
+    let mut _8: bool;
+    let mut _9: usize;
+    let mut _10: usize;
+    let mut _11: T139_RefSlice;
+    let mut _12: usize;
+    let mut _13: usize;
+    let mut _14: usize;
+    let mut _15: usize;
+    let mut _16: T139_RefSlice;
+    let mut _17: usize;
+    let mut _18: T139_RefSlice;
+    let mut _19: bool;
+    let mut _20: T184_Result;
+    let mut _21: bool;
+    let mut _22: usize;
+    let mut _23: T139_RefSlice;
+    let mut _24: usize;
+    let mut _25: usize;
+    let mut _26: usize;
+    let mut _27: usize;
+    let mut _28: usize;
+    let mut _29: T213_Ordering;
+    let mut _30: T139_RefSlice;
+    let mut _31: T184_Result;
+    let mut _32: T184_Result;
+    let mut _33: T184_Result;
+    let mut _34: usize;
+    let mut _35: *mut u8;
+    let mut _37: usize;
+    let mut _38: u32;
+    _6 = f534_len(_0);
+    _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
+    _3 = _5.f0;
+    _4 = _5.f1;
+    'b0: {
+        'b1: {
+            _7 = 16usize <= _4;
+            if _7 {
+            } else {
+                break 'b1;
+            }
+            _8 = _4 <= 64usize;
+            if _8 {
+            } else {
+                break 'b1;
+            }
+            _37 = _0.f1;
+            _35 = _0.f0;
+            _11 = T139_RefSlice { f0: _35, f1: _37 };
+            _13 = rt::Int::add(_4, 3usize);
+            _12 = rt::Int::div(_13, 4usize);
+            _10 = f886_quarter(_11, 0usize, _12, _1);
+            _14 = rt::Int::sub(_4, 16usize);
+            _9 = f551_min(_10, _14);
+            _3 = _9;
+            _37 = _0.f1;
+            _35 = _0.f0;
+            _16 = T139_RefSlice { f0: _35, f1: _37 };
+            _15 = f886_quarter(_16, _3, 4usize, _1);
+            _3 = _15;
+            _37 = _0.f1;
+            _35 = _0.f0;
+            _18 = T139_RefSlice { f0: _35, f1: _37 };
+            _17 = f886_quarter(_18, _3, 1usize, _1);
+            _3 = _17;
+            break 'b0;
+        }
+        _19 = _4 == 0usize;
+        if _19 {
+            _20 = T184_Result::v1(0usize);
+            return _20;
+        } else {
+            'b2: {
+                'l3: loop {
+                    _21 = _4 > 1usize;
+                    if _21 {
+                        _37 = _0.f1;
+                        _35 = _0.f0;
+                        _23 = T139_RefSlice { f0: _35, f1: _37 };
+                        _24 = _3;
+                        _26 = _3;
+                        _27 = rt::Int::div(_4, 2usize);
+                        _25 = rt::Int::add(_26, _27);
+                        _22 = f887_pick(_23, _24, _25, _1);
+                        _3 = _22;
+                        _28 = rt::Int::div(_4, 2usize);
+                        _4 = rt::Int::sub(_4, _28);
+                    } else {
+                        break 'b2;
+                    }
+                }
+            }
+        }
+    }
+    _37 = _0.f1;
+    _35 = _0.f0;
+    _30 = T139_RefSlice { f0: _35, f1: _37 };
+    _29 = f869_probe(_30, _3, _1);
+    _38 = rt::Enum::variant_of(&_29);
+    match _38 as u32 {
+        0 => {
+            _31 = T184_Result::v1(_3);
+            return _31;
+        }
+        1 => {
+            _32 = T184_Result::v0(_3);
+            return _32;
+        }
+        2 => {
+            _34 = rt::Int::add(_3, 1usize);
+            _33 = T184_Result::v1(_34);
+            return _33;
+        }
+        _ => {
+            rt::unreachable();
+        }
+    }
+    rt::unreachable()
+}
+
+/// `std::collections::btree_map::search::scan<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+#[inline(always)]
+pub unsafe fn f868_scan(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: T146_generated_5515cc7a453fbe40;
+    let mut _8: T223_Result;
+    let mut _9: T139_RefSlice;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: T184_Result;
+    let mut _13: T146_generated_5515cc7a453fbe40;
+    let mut _14: T146_generated_5515cc7a453fbe40;
+    let mut _15: T223_Result;
+    let mut _16: T139_RefSlice;
+    let mut _17: usize;
+    let mut _18: T184_Result;
+    let mut _19: T146_generated_5515cc7a453fbe40;
+    let mut _20: *mut u8;
+    let mut _21: T139_RefSlice;
+    let mut _22: T223_Result;
+    let mut _23: usize;
+    let mut _24: T184_Result;
+    let mut _25: usize;
+    let mut _26: T184_Result;
+    let mut _27: *mut u8;
+    let mut _29: usize;
+    let mut _30: u32;
+    _29 = _0.f1;
+    _27 = _0.f0;
+    _9 = T139_RefSlice { f0: _27, f1: _29 };
+    _10 = f534_len(_0);
+    _8 = f870_stride(_9, 0usize, _10, 15usize, _1);
+    _30 = rt::Enum::variant_of(&_8);
+    match _30 as u32 {
+        0 => {
+            _11 = rt::field::<_, usize>(&_8, 0, rt::pick(4, 8));
+            _12 = T184_Result::v0(_11);
+            return _12;
+        }
+        1 => {
+            _13 = rt::field::<_, T146_generated_5515cc7a453fbe40>(&_8, 1, rt::pick(4, 8));
+            _7 = _13;
+        }
+        _ => {
+            rt::unreachable();
+        }
+    }
+    _3 = _7.f0;
+    _4 = _7.f1;
+    _29 = _0.f1;
+    _27 = _0.f0;
+    _16 = T139_RefSlice { f0: _27, f1: _29 };
+    _15 = f870_stride(_16, _3, _4, 3usize, _1);
+    _30 = rt::Enum::variant_of(&_15);
+    match _30 as u32 {
+        0 => {
+            _17 = rt::field::<_, usize>(&_15, 0, rt::pick(4, 8));
+            _18 = T184_Result::v0(_17);
+            return _18;
+        }
+        1 => {
+            _19 = rt::field::<_, T146_generated_5515cc7a453fbe40>(&_15, 1, rt::pick(4, 8));
+            _14 = _19;
+        }
+        _ => {
+            rt::unreachable();
+        }
+    }
+    _5 = _14.f0;
+    _6 = _14.f1;
+    {
+        let mut storage = core::mem::MaybeUninit::<T223_Result>::uninit();
+        _20 = (&raw mut storage).cast::<u8>();
+        _29 = _0.f1;
+        _27 = _0.f0;
+        _21 = T139_RefSlice { f0: _27, f1: _29 };
+        _22 = f870_stride(_21, _5, _6, 0usize, _1);
+        _20.cast::<T223_Result>().write(_22);
+        _30 = <T223_Result as rt::Enum>::variant(_20, true);
+        match _30 as u32 {
+            0 => {
+                _23 = _20.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
+                _24 = T184_Result::v0(_23);
+                return _24;
+            }
+            1 => {
+                _25 = _20.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
+                _26 = T184_Result::v1(_25);
+                return _26;
+            }
+            _ => {
+                rt::unreachable();
+            }
+        }
+    }
+    rt::unreachable()
+}
+
+/// `std::collections::btree_map::search::probe<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+#[inline(always)]
+pub unsafe fn f869_probe(mut _0: T139_RefSlice, mut _1: usize, mut _2: *mut u8) -> T213_Ordering {
+    let mut _3: T213_Ordering;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _9: usize;
+    let mut _13: *mut u8;
+    _4 = _2;
+    _6 = _1;
+    _9 = _0.f1;
+    _7 = _0.f0;
+    _9 = rt::Int::sub(_9, _6);
+    _9 = rt::Int::sub(_9, 1usize);
+    _13 = _7.cast::<u64>().wrapping_add(_6).cast::<u8>();
+    _5 = _13;
+    _3 = f888_against(_4, _5);
+    return _3;
+}
+
+/// `std::collections::btree_map::search::stride<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+#[inline(always)]
+pub unsafe fn f870_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: usize, mut _4: *mut u8) -> T223_Result {
+    let mut _5: T223_Result;
+    let mut _6: bool;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: T213_Ordering;
+    let mut _10: T139_RefSlice;
+    let mut _11: bool;
+    let mut _12: bool;
+    let mut _13: bool;
+    let mut _14: T223_Result;
+    let mut _15: T223_Result;
+    let mut _16: T146_generated_5515cc7a453fbe40;
+    let mut _17: T146_generated_5515cc7a453fbe40;
+    let mut _18: *mut u8;
+    let mut _20: usize;
+    'b0: {
+        'l1: loop {
+            _7 = rt::Int::sub(_2, _1);
+            _6 = _3 < _7;
+            if _6 {
+                _8 = rt::Int::add(_1, _3);
+                _20 = _0.f1;
+                _18 = _0.f0;
+                _10 = T139_RefSlice { f0: _18, f1: _20 };
+                _9 = f869_probe(_10, _8, _4);
+                _12 = f662_is_gt(_9);
+                _11 = !_12;
+                if _11 {
+                    _13 = f776_is_eq(_9);
                     if _13 {
                         _14 = T223_Result::v0(_8);
                         return _14;
@@ -38453,7 +38550,7 @@ pub unsafe fn f867_stride(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, m
 
 /// `std::collections::btree_map::search::halve<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
 #[inline(always)]
-pub unsafe fn f868_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
+pub unsafe fn f871_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result {
     let mut _2: T184_Result;
     let mut _3: usize;
     let mut _4: usize;
@@ -38474,7 +38571,7 @@ pub unsafe fn f868_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result 
     let mut _19: bool;
     let mut _20: *mut u8;
     let mut _22: usize;
-    _6 = f531_len(_0);
+    _6 = f534_len(_0);
     _5 = T146_generated_5515cc7a453fbe40 { f0: 0usize, f1: _6 };
     _3 = _5.f0;
     _4 = _5.f1;
@@ -38491,14 +38588,14 @@ pub unsafe fn f868_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result 
                 _20 = _0.f0;
                 _14 = T139_RefSlice { f0: _20, f1: _22 };
                 _15 = rt::Int::sub(_8, 1usize);
-                _9 = f866_probe(_14, _15, _1);
-                _16 = f773_is_eq(_9);
+                _9 = f869_probe(_14, _15, _1);
+                _16 = f776_is_eq(_9);
                 if _16 {
                     _18 = rt::Int::sub(_8, 1usize);
                     _17 = T184_Result::v0(_18);
                     return _17;
                 }
-                _19 = f659_is_gt(_9);
+                _19 = f662_is_gt(_9);
                 if _19 {
                     _3 = _8;
                 }
@@ -38514,7 +38611,7 @@ pub unsafe fn f868_halve(mut _0: T139_RefSlice, mut _1: *mut u8) -> T184_Result 
 
 /// `std::collections::btree_map::search::quarter<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f869_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
+pub unsafe fn f872_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
     let mut _4: usize;
     let mut _5: usize;
     let mut _6: usize;
@@ -38532,25 +38629,25 @@ pub unsafe fn f869_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, 
     _15 = _0.f0;
     _7 = T139_RefSlice { f0: _15, f1: _17 };
     _8 = rt::Int::add(_1, _2);
-    _5 = f870_pick(_7, _1, _8, _3);
+    _5 = f873_pick(_7, _1, _8, _3);
     _17 = _0.f1;
     _15 = _0.f0;
     _9 = T139_RefSlice { f0: _15, f1: _17 };
     _11 = rt::Int::mul(2usize, _2);
     _10 = rt::Int::add(_1, _11);
-    _6 = f870_pick(_9, _5, _10, _3);
+    _6 = f873_pick(_9, _5, _10, _3);
     _17 = _0.f1;
     _15 = _0.f0;
     _12 = T139_RefSlice { f0: _15, f1: _17 };
     _14 = rt::Int::mul(3usize, _2);
     _13 = rt::Int::add(_1, _14);
-    _4 = f870_pick(_12, _6, _13, _3);
+    _4 = f873_pick(_12, _6, _13, _3);
     return _4;
 }
 
 /// `std::collections::btree_map::search::pick<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>>`
 #[inline(always)]
-pub unsafe fn f870_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
+pub unsafe fn f873_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
     let mut _4: usize;
     let mut _5: bool;
     let mut _6: T213_Ordering;
@@ -38560,8 +38657,8 @@ pub unsafe fn f870_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut
     _10 = _0.f1;
     _8 = _0.f0;
     _7 = T139_RefSlice { f0: _8, f1: _10 };
-    _6 = f834_probe(_7, _2, _3);
-    _5 = f660_is_lt(_6);
+    _6 = f837_probe(_7, _2, _3);
+    _5 = f663_is_lt(_6);
     if _5 {
         _4 = _1;
     } else {
@@ -38572,19 +38669,19 @@ pub unsafe fn f870_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut
 
 /// `std::collections::ord_key::impl-Sought-K-for-F::against<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>>`
 #[inline(always)]
-pub unsafe fn f871_against(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
+pub unsafe fn f874_against(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
     let mut _2: T213_Ordering;
     let mut _3: *mut u8;
     let mut _4: T233_generated_f8fa5e1c5000811a;
     _3 = _0;
     _4 = T233_generated_f8fa5e1c5000811a { f0: _1 };
-    _2 = f886_call(_3, _4);
+    _2 = f889_call(_3, _4);
     return _2;
 }
 
 /// `std::borrow::impl-Borrow-q-T-for-T::borrow<u64>`
 #[inline]
-pub unsafe fn f872_borrow(mut _0: *mut u8) -> *mut u8 {
+pub unsafe fn f875_borrow(mut _0: *mut u8) -> *mut u8 {
     let mut _1: *mut u8;
     _1 = _0;
     return _1;
@@ -38592,15 +38689,15 @@ pub unsafe fn f872_borrow(mut _0: *mut u8) -> *mut u8 {
 
 /// `std::collections::ord_key::impl-OrdQuery-for-q-T::cmp_at<u64, impl core::cmp::scalars::impl-Ord-for-u64>`
 #[inline]
-pub unsafe fn f873_cmp_at(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
+pub unsafe fn f876_cmp_at(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
     let mut _2: T213_Ordering;
-    _2 = f658_cmp(_0, _1);
+    _2 = f661_cmp(_0, _1);
     return _2;
 }
 
 /// `core::slice::views::to_mut_array<core::slot::Slot<u64>, 1>`
 #[inline]
-pub unsafe fn f874_to_mut_array(mut _0: T194_MutSlice) -> *mut u8 {
+pub unsafe fn f877_to_mut_array(mut _0: T194_MutSlice) -> *mut u8 {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     _2 = _0.f0;
@@ -38610,7 +38707,7 @@ pub unsafe fn f874_to_mut_array(mut _0: T194_MutSlice) -> *mut u8 {
 
 /// `core::slice::views::to_mut_array<core::slot::Slot<generated_5515cc7a453fbe40<u64, ()>>, 1>`
 #[inline]
-pub unsafe fn f875_to_mut_array(mut _0: T195_MutSlice) -> *mut u8 {
+pub unsafe fn f878_to_mut_array(mut _0: T195_MutSlice) -> *mut u8 {
     let mut _1: *mut u8;
     let mut _2: *mut u8;
     _2 = _0.f0;
@@ -38620,7 +38717,7 @@ pub unsafe fn f875_to_mut_array(mut _0: T195_MutSlice) -> *mut u8 {
 
 /// `alloc::vec::shifting::impl-Vec-T-A::remove_at<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 #[inline]
-pub unsafe fn f876_remove_at(mut _0: *mut u8, mut _1: usize) -> T63_Node {
+pub unsafe fn f879_remove_at(mut _0: *mut u8, mut _1: usize) -> T63_Node {
     let mut _2: T63_Node;
     let mut _3: *mut u8;
     let mut _4: *mut u8;
@@ -38641,45 +38738,45 @@ pub unsafe fn f876_remove_at(mut _0: *mut u8, mut _1: usize) -> T63_Node {
     _8 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _5 = rt::Int::sub(_8, 1usize);
     _9 = rt::non_null(_3.cast::<*mut u8>().read());
-    _6 = f596_slot(_9, _1);
+    _6 = f599_slot(_9, _1);
     _10 = _6;
     _7 = _10.cast::<T63_Node>().read();
     _13 = rt::non_null(_3.cast::<*mut u8>().read());
     _14 = rt::Int::add(_1, 1usize);
-    _12 = f596_slot(_13, _14);
+    _12 = f599_slot(_13, _14);
     _11 = _12;
     _15 = rt::Int::sub(_5, _1);
-    _16 = f779_copy(_11, _6, _15);
+    _16 = f782_copy(_11, _6, _15);
     _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_5);
     _2 = _7;
     return _2;
 }
 
 /// `std::collections::btree_map::row::impl-Row-K-V-2::append<u64, generated_5515cc7a453fbe40<u64, ()>>`
-pub unsafe fn f877_append(mut _0: *mut u8, mut _1: *mut u8) -> () {
+pub unsafe fn f880_append(mut _0: *mut u8, mut _1: *mut u8) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: ();
     _4 = _0;
     _3 = _1;
-    _5 = f775_move_tail(_3, 0usize, _4);
+    _5 = f778_move_tail(_3, 0usize, _4);
     return ();
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::append<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
-pub unsafe fn f878_append(mut _0: *mut u8, mut _1: *mut u8) -> () {
+pub unsafe fn f881_append(mut _0: *mut u8, mut _1: *mut u8) -> () {
     let mut _3: *mut u8;
     let mut _4: *mut u8;
     let mut _5: ();
     _4 = _0;
     _3 = _1;
-    _5 = f777_move_tail(_3, 0usize, _4);
+    _5 = f780_move_tail(_3, 0usize, _4);
     return ();
 }
 
 /// `alloc::alloc::max_count<std::collections::btree_map::node::Node<u64, generated_5515cc7a453fbe40<u64, ()>>>`
 #[inline]
-pub unsafe fn f879_max_count() -> usize {
+pub unsafe fn f882_max_count() -> usize {
     let mut _0: usize;
     let mut _1: usize;
     let mut _2: usize;
@@ -38698,76 +38795,6 @@ pub unsafe fn f879_max_count() -> usize {
 }
 
 /// `std::collections::btree_map::search::quarter<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
-#[inline(always)]
-pub unsafe fn f880_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
-    let mut _4: usize;
-    let mut _5: usize;
-    let mut _6: usize;
-    let mut _7: T139_RefSlice;
-    let mut _8: usize;
-    let mut _9: T139_RefSlice;
-    let mut _10: usize;
-    let mut _11: usize;
-    let mut _12: T139_RefSlice;
-    let mut _13: usize;
-    let mut _14: usize;
-    let mut _15: *mut u8;
-    let mut _17: usize;
-    _17 = _0.f1;
-    _15 = _0.f0;
-    _7 = T139_RefSlice { f0: _15, f1: _17 };
-    _8 = rt::Int::add(_1, _2);
-    _5 = f881_pick(_7, _1, _8, _3);
-    _17 = _0.f1;
-    _15 = _0.f0;
-    _9 = T139_RefSlice { f0: _15, f1: _17 };
-    _11 = rt::Int::mul(2usize, _2);
-    _10 = rt::Int::add(_1, _11);
-    _6 = f881_pick(_9, _5, _10, _3);
-    _17 = _0.f1;
-    _15 = _0.f0;
-    _12 = T139_RefSlice { f0: _15, f1: _17 };
-    _14 = rt::Int::mul(3usize, _2);
-    _13 = rt::Int::add(_1, _14);
-    _4 = f881_pick(_12, _6, _13, _3);
-    return _4;
-}
-
-/// `std::collections::btree_map::search::pick<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
-#[inline(always)]
-pub unsafe fn f881_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
-    let mut _4: usize;
-    let mut _5: bool;
-    let mut _6: T213_Ordering;
-    let mut _7: T139_RefSlice;
-    let mut _8: *mut u8;
-    let mut _10: usize;
-    _10 = _0.f1;
-    _8 = _0.f0;
-    _7 = T139_RefSlice { f0: _8, f1: _10 };
-    _6 = f861_probe(_7, _2, _3);
-    _5 = f660_is_lt(_6);
-    if _5 {
-        _4 = _1;
-    } else {
-        _4 = _2;
-    }
-    return _4;
-}
-
-/// `std::collections::ord_key::impl-Sought-K-for-F::against<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>`
-#[inline(always)]
-pub unsafe fn f882_against(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
-    let mut _2: T213_Ordering;
-    let mut _3: *mut u8;
-    let mut _4: T233_generated_f8fa5e1c5000811a;
-    _3 = _0;
-    _4 = T233_generated_f8fa5e1c5000811a { f0: _1 };
-    _2 = f887_call(_3, _4);
-    return _2;
-}
-
-/// `std::collections::btree_map::search::quarter<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
 #[inline(always)]
 pub unsafe fn f883_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
     let mut _4: usize;
@@ -38803,7 +38830,7 @@ pub unsafe fn f883_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, 
     return _4;
 }
 
-/// `std::collections::btree_map::search::pick<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+/// `std::collections::btree_map::search::pick<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>>`
 #[inline(always)]
 pub unsafe fn f884_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
     let mut _4: usize;
@@ -38815,8 +38842,78 @@ pub unsafe fn f884_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut
     _10 = _0.f1;
     _8 = _0.f0;
     _7 = T139_RefSlice { f0: _8, f1: _10 };
-    _6 = f866_probe(_7, _2, _3);
-    _5 = f660_is_lt(_6);
+    _6 = f864_probe(_7, _2, _3);
+    _5 = f663_is_lt(_6);
+    if _5 {
+        _4 = _1;
+    } else {
+        _4 = _2;
+    }
+    return _4;
+}
+
+/// `std::collections::ord_key::impl-Sought-K-for-F::against<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>>`
+#[inline(always)]
+pub unsafe fn f885_against(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
+    let mut _2: T213_Ordering;
+    let mut _3: *mut u8;
+    let mut _4: T233_generated_f8fa5e1c5000811a;
+    _3 = _0;
+    _4 = T233_generated_f8fa5e1c5000811a { f0: _1 };
+    _2 = f890_call(_3, _4);
+    return _2;
+}
+
+/// `std::collections::btree_map::search::quarter<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+#[inline(always)]
+pub unsafe fn f886_quarter(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: T139_RefSlice;
+    let mut _8: usize;
+    let mut _9: T139_RefSlice;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: T139_RefSlice;
+    let mut _13: usize;
+    let mut _14: usize;
+    let mut _15: *mut u8;
+    let mut _17: usize;
+    _17 = _0.f1;
+    _15 = _0.f0;
+    _7 = T139_RefSlice { f0: _15, f1: _17 };
+    _8 = rt::Int::add(_1, _2);
+    _5 = f887_pick(_7, _1, _8, _3);
+    _17 = _0.f1;
+    _15 = _0.f0;
+    _9 = T139_RefSlice { f0: _15, f1: _17 };
+    _11 = rt::Int::mul(2usize, _2);
+    _10 = rt::Int::add(_1, _11);
+    _6 = f887_pick(_9, _5, _10, _3);
+    _17 = _0.f1;
+    _15 = _0.f0;
+    _12 = T139_RefSlice { f0: _15, f1: _17 };
+    _14 = rt::Int::mul(3usize, _2);
+    _13 = rt::Int::add(_1, _14);
+    _4 = f887_pick(_12, _6, _13, _3);
+    return _4;
+}
+
+/// `std::collections::btree_map::search::pick<u64, non_null, impl std::collections::ord_key::impl-Sought-K-for-F<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>>`
+#[inline(always)]
+pub unsafe fn f887_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut _3: *mut u8) -> usize {
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: T213_Ordering;
+    let mut _7: T139_RefSlice;
+    let mut _8: *mut u8;
+    let mut _10: usize;
+    _10 = _0.f1;
+    _8 = _0.f0;
+    _7 = T139_RefSlice { f0: _8, f1: _10 };
+    _6 = f869_probe(_7, _2, _3);
+    _5 = f663_is_lt(_6);
     if _5 {
         _4 = _1;
     } else {
@@ -38827,19 +38924,19 @@ pub unsafe fn f884_pick(mut _0: T139_RefSlice, mut _1: usize, mut _2: usize, mut
 
 /// `std::collections::ord_key::impl-Sought-K-for-F::against<u64, std::collections::btree_map::edges::count_before::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, non_null, non_null>, impl std::collections::btree_map::edges::count_before::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>>`
 #[inline(always)]
-pub unsafe fn f885_against(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
+pub unsafe fn f888_against(mut _0: *mut u8, mut _1: *mut u8) -> T213_Ordering {
     let mut _2: T213_Ordering;
     let mut _3: *mut u8;
     let mut _4: T233_generated_f8fa5e1c5000811a;
     _3 = _0;
     _4 = T233_generated_f8fa5e1c5000811a { f0: _1 };
-    _2 = f888_call(_3, _4);
+    _2 = f891_call(_3, _4);
     return _2;
 }
 
 /// `std::collections::btree_map::edges::count_before::closure-1::Fn::call<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>>`
 #[inline]
-pub unsafe fn f886_call(mut _0: *mut u8, mut _1: T233_generated_f8fa5e1c5000811a) -> T213_Ordering {
+pub unsafe fn f889_call(mut _0: *mut u8, mut _1: T233_generated_f8fa5e1c5000811a) -> T213_Ordering {
     let mut _2: *mut u8;
     let mut _3: T213_Ordering;
     let mut _4: *mut u8;
@@ -38851,13 +38948,13 @@ pub unsafe fn f886_call(mut _0: *mut u8, mut _1: T233_generated_f8fa5e1c5000811a
     _4 = _7;
     _6 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _5 = T157_generated_5515cc7a453fbe40 { f0: _6, f1: _2 };
-    _3 = f889_call(_4, _5);
+    _3 = f892_call(_4, _5);
     return _3;
 }
 
 /// `std::collections::btree_map::edges::count_before::closure-1::Fn::call<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>>`
 #[inline]
-pub unsafe fn f887_call(mut _0: *mut u8, mut _1: T233_generated_f8fa5e1c5000811a) -> T213_Ordering {
+pub unsafe fn f890_call(mut _0: *mut u8, mut _1: T233_generated_f8fa5e1c5000811a) -> T213_Ordering {
     let mut _2: *mut u8;
     let mut _3: T213_Ordering;
     let mut _4: *mut u8;
@@ -38869,13 +38966,13 @@ pub unsafe fn f887_call(mut _0: *mut u8, mut _1: T233_generated_f8fa5e1c5000811a
     _4 = _7;
     _6 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _5 = T157_generated_5515cc7a453fbe40 { f0: _6, f1: _2 };
-    _3 = f890_call(_4, _5);
+    _3 = f893_call(_4, _5);
     return _3;
 }
 
 /// `std::collections::btree_map::edges::count_before::closure-1::Fn::call<u64, generated_5515cc7a453fbe40<u64, ()>, non_null, std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>, impl std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>>`
 #[inline]
-pub unsafe fn f888_call(mut _0: *mut u8, mut _1: T233_generated_f8fa5e1c5000811a) -> T213_Ordering {
+pub unsafe fn f891_call(mut _0: *mut u8, mut _1: T233_generated_f8fa5e1c5000811a) -> T213_Ordering {
     let mut _2: *mut u8;
     let mut _3: T213_Ordering;
     let mut _4: *mut u8;
@@ -38887,43 +38984,43 @@ pub unsafe fn f888_call(mut _0: *mut u8, mut _1: T233_generated_f8fa5e1c5000811a
     _4 = _7;
     _6 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _5 = T157_generated_5515cc7a453fbe40 { f0: _6, f1: _2 };
-    _3 = f891_call(_4, _5);
+    _3 = f894_call(_4, _5);
     return _3;
 }
 
 /// `std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn::call<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<non_null>, core::ops::bounds::Bound<non_null>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, non_null, impl std::collections::btree_map::key_range::impl-End-K-for-K-2<u64>>>`
 #[inline]
-pub unsafe fn f889_call(mut _0: *mut u8, mut _1: T157_generated_5515cc7a453fbe40) -> T213_Ordering {
+pub unsafe fn f892_call(mut _0: *mut u8, mut _1: T157_generated_5515cc7a453fbe40) -> T213_Ordering {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: T213_Ordering;
     _2 = _1.f0;
     _3 = _1.f1;
-    _4 = f658_cmp(_2, _3);
+    _4 = f661_cmp(_2, _3);
     return _4;
 }
 
 /// `std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn::call<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, generated_5515cc7a453fbe40<core::ops::bounds::Bound<u64>, core::ops::bounds::Bound<u64>>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E<u64, u64, impl std::collections::btree_map::key_range::impl-End-K-for-K<u64>>>`
 #[inline]
-pub unsafe fn f890_call(mut _0: *mut u8, mut _1: T157_generated_5515cc7a453fbe40) -> T213_Ordering {
+pub unsafe fn f893_call(mut _0: *mut u8, mut _1: T157_generated_5515cc7a453fbe40) -> T213_Ordering {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: T213_Ordering;
     _2 = _1.f0;
     _3 = _1.f1;
-    _4 = f658_cmp(_2, _3);
+    _4 = f661_cmp(_2, _3);
     return _4;
 }
 
 /// `std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn::call<u64, generated_5515cc7a453fbe40<u64, ()>, impl core::cmp::scalars::impl-Ord-for-u64, core::ops::range::RangeTo<u64>, impl std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K<u64>>`
 #[inline]
-pub unsafe fn f891_call(mut _0: *mut u8, mut _1: T157_generated_5515cc7a453fbe40) -> T213_Ordering {
+pub unsafe fn f894_call(mut _0: *mut u8, mut _1: T157_generated_5515cc7a453fbe40) -> T213_Ordering {
     let mut _2: *mut u8;
     let mut _3: *mut u8;
     let mut _4: T213_Ordering;
     _2 = _1.f0;
     _3 = _1.f1;
-    _4 = f658_cmp(_2, _3);
+    _4 = f661_cmp(_2, _3);
     return _4;
 }
 

@@ -6258,176 +6258,183 @@ fn moq_archive::cases::loads_cases(_0: t1) -> u64 {
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = moq_archive::loader::Loader
-    term t3 = const 3
-    term t4 = [t0; t3]
-    term t5 = core::slice::iter::Iter<t4>
-    term t6 = core::slice::RefSlice<t4>
-    term t7 = generated_5515cc7a453fbe40<t6, t1>
-    term t8 = core::panicking::Location
-    term t9 = non_null
-    term t10 = core::option::Option<t9>
-    term t11 = moq_archive::key::Start
+    term t3 = moq_archive::key::Start
+    term t4 = core::option::Option<t3>
+    term t5 = const 3
+    term t6 = [t0; t5]
+    term t7 = core::slice::iter::Iter<t6>
+    term t8 = core::slice::RefSlice<t6>
+    term t9 = generated_5515cc7a453fbe40<t8, t1>
+    term t10 = core::panicking::Location
+    term t11 = non_null
     term t12 = core::option::Option<t11>
     term t13 = moq_archive::loader::Ask
     term t14 = moq_archive::loader::Next
-    term t15 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t4>
-    term t16 = impl "core::slice::iter::Iter::impl-Drop"<t4>
+    term t15 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t6>
+    term t16 = impl "core::slice::iter::Iter::impl-Drop"<t6>
     term t17 = impl "moq_archive::loader::Loader::impl-Drop"
+    term t18 = impl "moq_archive::key::Start::impl-Drop"
     let _1: u64
     let _2: non_null
     let _3: u64
-    let _4: t2
-    let _5: t5
+    let _4: t4
+    let _5: t2
     let _6: t7
-    let _7: t8
-    let _8: t6
-    let _9: non_null
-    let _10: t10
-    let _11: non_null
+    let _7: t9
+    let _8: t10
+    let _9: t8
+    let _10: non_null
+    let _11: t12
     let _12: non_null
-    let _13: u8
+    let _13: non_null
     let _14: u8
     let _15: u8
-    let _16: t11
-    let _17: u64
-    let _18: usize
+    let _16: u8
+    let _17: t3
+    let _18: u64
     let _19: usize
     let _20: usize
     let _21: usize
     let _22: usize
     let _23: usize
-    let _24: t12
-    let _25: u8
+    let _24: usize
+    let _25: t4
     let _26: u8
-    let _27: u64
-    let _28: u8
+    let _27: u8
+    let _28: u64
     let _29: u8
-    let _30: t13
-    let _31: non_null
+    let _30: u8
+    let _31: t13
     let _32: non_null
-    let _33: t11
-    let _34: u64
+    let _33: non_null
+    let _34: t3
     let _35: u64
     let _36: u64
-    let _37: u8
-    let _38: bool
-    let _39: t14
-    let _40: non_null
+    let _37: u64
+    let _38: u8
+    let _39: bool
+    let _40: t14
     let _41: non_null
-    let _42: t11
-    let _43: u64
-    let _44: non_null
+    let _42: non_null
+    let _43: t3
+    let _44: u64
     let _45: non_null
-    let _46: t11
-    let _47: u64
-    let _48: non_null
-    let _49: u64
-    let _50: bool
+    let _46: non_null
+    let _47: t3
+    let _48: t4
+    let _49: t3
+    let _50: u64
     let _51: non_null
-    let _52: non_null
-    let _53: unit
+    let _52: t3
+    let _53: bool
     let _54: u64
-    let _55: t12
+    let _55: bool
     let _56: non_null
-    let _57: u64
-    let _58: u64
+    let _57: non_null
+    let _58: unit
     let _59: u64
-    let _60: u64
-    let _61: u64
-    let _62: usize
-    let _63: non_null
+    let _60: t4
+    let _61: non_null
+    let _62: u64
+    let _63: u64
     let _64: u64
-    let _65: non_null
+    let _65: u64
     let _66: u64
-    let _67: non_null
+    let _67: usize
     let _68: non_null
-    let _69: non_null
-    let _70: usize
-    let _71: u32
-    let _72: unit
-    let _73: raw_pointer
+    let _69: u64
+    let _70: non_null
+    let _71: u64
+    let _72: non_null
+    let _73: non_null
     let _74: non_null
-    let _75: non_null
+    let _75: usize
+    let _76: u32
+    let _77: unit
+    let _78: raw_pointer
+    let _79: non_null
+    let _80: non_null
     with_storage _2: t2 {
-        _4 = call "moq_archive::loader::impl-Loader::new"(2:u32, 100:u64, 6:usize)
-        store *(_2: t2) = _4
+        _5 = call "moq_archive::loader::impl-Loader::new"(2:u32, 100:u64, 6:usize)
+        store *(_2: t2) = _5
         _3 = 14695981039346656037:u64
-        _7 = construct t8.0()
-        _6 = call "core::slice::nested::impl-RefSlice-a-T::as_chunks"<t0, t3>(_0, _7)
-        _8 = extract _6.0.0
-        _5 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t4>(_8)
+        _4 = construct t4.0()
+        _8 = construct t10.0()
+        _7 = call "core::slice::nested::impl-RefSlice-a-T::as_chunks"<t0, t5>(_0, _8)
+        _9 = extract _7.0.0
+        _6 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t6>(_9)
         block {
             block {
-                with_storage _9: t5 {
-                    store *(_9: t5) = _5
+                with_storage _10: t7 {
+                    store *(_10: t7) = _6
                     block {
                         loop {
-                            _11 = address_of *(_9: t5)
-                            _10 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t4>(_11)
-                            _71 = variant_of _10
-                            switch _71 {
+                            _12 = address_of *(_10: t7)
+                            _11 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t6>(_12)
+                            _76 = variant_of _11
+                            switch _76 {
                                 1 => {
-                                    _12 = extract _10.1.0
-                                    _18 = 0:usize
-                                    _19 = 1:usize
-                                    _20 = 2:usize
-                                    _21 = 0:usize
-                                    _74 = address_of *(_12: t4)[_21]
-                                    _13 = load *(_74: u8)
-                                    _22 = 1:usize
-                                    _74 = address_of *(_12: t4)[_22]
-                                    _14 = load *(_74: u8)
-                                    _23 = 2:usize
-                                    _74 = address_of *(_12: t4)[_23]
-                                    _15 = load *(_74: u8)
+                                    _13 = extract _11.1.0
+                                    _19 = 0:usize
+                                    _20 = 1:usize
+                                    _21 = 2:usize
+                                    _22 = 0:usize
+                                    _79 = address_of *(_13: t6)[_22]
+                                    _14 = load *(_79: u8)
+                                    _23 = 1:usize
+                                    _79 = address_of *(_13: t6)[_23]
+                                    _15 = load *(_79: u8)
+                                    _24 = 2:usize
+                                    _79 = address_of *(_13: t6)[_24]
+                                    _16 = load *(_79: u8)
                                     block {
                                         block {
-                                            _25 = rem.strict u8 _14, 16:u8
-                                            _24 = call moq_archive::cases::small_start(_25)
-                                            _71 = variant_of _24
-                                            switch _71 {
+                                            _26 = rem.strict u8 _15, 16:u8
+                                            _25 = call moq_archive::cases::small_start(_26)
+                                            _76 = variant_of _25
+                                            switch _76 {
                                                 1 => {
                                                 }
                                                 otherwise => {
                                                     exit 0
                                                 }
                                             }
-                                            _16 = extract _24.1.0
+                                            _17 = extract _25.1.0
                                             exit 1
                                         }
-                                        _68 = address_of *(_9: t5)
-                                        _72 = call "core::slice::iter::Iter::impl-Drop::drop"<t4>(_68)
-                                        _68 = address_of *(_2: t2)
-                                        _72 = call "moq_archive::loader::Loader::impl-Drop::drop"(_68)
+                                        _73 = address_of *(_10: t7)
+                                        _77 = call "core::slice::iter::Iter::impl-Drop::drop"<t6>(_73)
+                                        _73 = address_of *(_2: t2)
+                                        _77 = call "moq_archive::loader::Loader::impl-Drop::drop"(_73)
                                         return 0:u64
                                     }
-                                    _26 = rem.strict u8 _15, 64:u8
-                                    _17 = cast u8 -> u64 _26
-                                    _28 = rem.strict u8 _13, 8:u8
-                                    _29 = _28
-                                    switch _29 {
+                                    _27 = rem.strict u8 _16, 64:u8
+                                    _18 = cast u8 -> u64 _27
+                                    _29 = rem.strict u8 _14, 8:u8
+                                    _30 = _29
+                                    switch _30 {
                                         0, 1, 2 => {
-                                            _33 = _16
-                                            _37 = div.strict u8 _13, 64:u8
-                                            _36 = cast u8 -> u64 _37
-                                            _35 = mul.strict u64 _36, 20:u64
-                                            _34 = add.strict u64 _17, _35
-                                            _38 = ge u8 _13, 128:u8
-                                            _32 = address_of *(_2: t2)
-                                            _30 = call "moq_archive::loader::impl-Loader::ask"(_32, _33, _34, _38)
-                                            _71 = variant_of _30
-                                            switch _71 {
+                                            _34 = _17
+                                            _38 = div.strict u8 _14, 64:u8
+                                            _37 = cast u8 -> u64 _38
+                                            _36 = mul.strict u64 _37, 20:u64
+                                            _35 = add.strict u64 _18, _36
+                                            _39 = ge u8 _14, 128:u8
+                                            _33 = address_of *(_2: t2)
+                                            _31 = call "moq_archive::loader::impl-Loader::ask"(_33, _34, _35, _39)
+                                            _76 = variant_of _31
+                                            switch _76 {
                                                 0 => {
-                                                    _27 = call moq_archive::cases::fold(_3, 1:u64)
+                                                    _28 = call moq_archive::cases::fold(_3, 1:u64)
                                                 }
                                                 1 => {
-                                                    _27 = call moq_archive::cases::fold(_3, 2:u64)
+                                                    _28 = call moq_archive::cases::fold(_3, 2:u64)
                                                 }
                                                 2 => {
-                                                    _27 = call moq_archive::cases::fold(_3, 3:u64)
+                                                    _28 = call moq_archive::cases::fold(_3, 3:u64)
                                                 }
                                                 3 => {
-                                                    _27 = call moq_archive::cases::fold(_3, 4:u64)
+                                                    _28 = call moq_archive::cases::fold(_3, 4:u64)
                                                 }
                                                 otherwise => {
                                                     unreachable
@@ -6435,29 +6442,32 @@ fn moq_archive::cases::loads_cases(_0: t1) -> u64 {
                                             }
                                         }
                                         3, 4 => {
-                                            _40 = address_of *(_2: t2)
-                                            _39 = call "moq_archive::loader::impl-Loader::next"(_40)
-                                            _71 = variant_of _39
-                                            switch _71 {
+                                            _41 = address_of *(_2: t2)
+                                            _40 = call "moq_archive::loader::impl-Loader::next"(_41)
+                                            _76 = variant_of _40
+                                            switch _76 {
                                                 0 => {
-                                                    _27 = call moq_archive::cases::fold(_3, 5:u64)
+                                                    _28 = call moq_archive::cases::fold(_3, 5:u64)
                                                 }
                                                 1 => {
-                                                    with_storage _41: t11 {
-                                                        _42 = extract _39.1.0
-                                                        store *(_41: t11) = _42
-                                                        _43 = call moq_archive::cases::fold(_3, 6:u64)
-                                                        _44 = address_of *(_41: t11)
-                                                        _27 = call moq_archive::cases::fold_start(_43, _44)
+                                                    with_storage _42: t3 {
+                                                        _43 = extract _40.1.0
+                                                        store *(_42: t3) = _43
+                                                        _44 = call moq_archive::cases::fold(_3, 6:u64)
+                                                        _45 = address_of *(_42: t3)
+                                                        _28 = call moq_archive::cases::fold_start(_44, _45)
                                                     }
                                                 }
                                                 2 => {
-                                                    with_storage _45: t11 {
-                                                        _46 = extract _39.2.0
-                                                        store *(_45: t11) = _46
-                                                        _47 = call moq_archive::cases::fold(_3, 7:u64)
-                                                        _48 = address_of *(_45: t11)
-                                                        _27 = call moq_archive::cases::fold_start(_47, _48)
+                                                    with_storage _46: t3 {
+                                                        _47 = extract _40.2.0
+                                                        store *(_46: t3) = _47
+                                                        _49 = load *(_46: t3)
+                                                        _48 = construct t4.1(_49)
+                                                        _4 = _48
+                                                        _50 = call moq_archive::cases::fold(_3, 7:u64)
+                                                        _51 = address_of *(_46: t3)
+                                                        _28 = call moq_archive::cases::fold_start(_50, _51)
                                                     }
                                                 }
                                                 otherwise => {
@@ -6466,36 +6476,42 @@ fn moq_archive::cases::loads_cases(_0: t1) -> u64 {
                                             }
                                         }
                                         5 => {
-                                            _49 = _3
-                                            _51 = address_of *(_2: t2)
-                                            _50 = call "moq_archive::loader::impl-Loader::loaded"(_51, _16, _17)
-                                            _27 = call moq_archive::cases::fold_flag(_49, _50)
-                                        }
-                                        6 => {
-                                            _52 = address_of *(_2: t2)
-                                            _53 = call "moq_archive::loader::impl-Loader::forget"(_52, _16)
-                                            _27 = _3
-                                        }
-                                        otherwise => {
+                                            _53 = ge u8 _14, 64:u8
+                                            cond _53 {
+                                                _52 = call "core::option::impl-Option-T-2::unwrap_or"<t3, t18>(_4, _17)
+                                            } else {
+                                                _52 = _17
+                                            }
                                             _54 = _3
                                             _56 = address_of *(_2: t2)
-                                            _55 = call "moq_archive::loader::impl-Loader::evict"(_56)
-                                            _27 = call moq_archive::cases::fold_place(_54, _55)
+                                            _55 = call "moq_archive::loader::impl-Loader::loaded"(_56, _52, _18)
+                                            _28 = call moq_archive::cases::fold_flag(_54, _55)
+                                        }
+                                        6 => {
+                                            _57 = address_of *(_2: t2)
+                                            _58 = call "moq_archive::loader::impl-Loader::forget"(_57, _17)
+                                            _28 = _3
+                                        }
+                                        otherwise => {
+                                            _59 = _3
+                                            _61 = address_of *(_2: t2)
+                                            _60 = call "moq_archive::loader::impl-Loader::evict"(_61)
+                                            _28 = call moq_archive::cases::fold_place(_59, _60)
                                         }
                                     }
-                                    _3 = _27
-                                    _60 = _3
-                                    _63 = address_of *(_2: t2)
-                                    _62 = call "moq_archive::loader::impl-Loader::len"(_63)
-                                    _61 = cast usize -> u64 _62
-                                    _59 = call moq_archive::cases::fold(_60, _61)
-                                    _65 = address_of *(_2: t2)
-                                    _64 = call "moq_archive::loader::impl-Loader::loading"(_65)
-                                    _58 = call moq_archive::cases::fold(_59, _64)
-                                    _67 = address_of *(_2: t2)
-                                    _66 = call "moq_archive::loader::impl-Loader::used"(_67)
-                                    _57 = call moq_archive::cases::fold(_58, _66)
-                                    _3 = _57
+                                    _3 = _28
+                                    _65 = _3
+                                    _68 = address_of *(_2: t2)
+                                    _67 = call "moq_archive::loader::impl-Loader::len"(_68)
+                                    _66 = cast usize -> u64 _67
+                                    _64 = call moq_archive::cases::fold(_65, _66)
+                                    _70 = address_of *(_2: t2)
+                                    _69 = call "moq_archive::loader::impl-Loader::loading"(_70)
+                                    _63 = call moq_archive::cases::fold(_64, _69)
+                                    _72 = address_of *(_2: t2)
+                                    _71 = call "moq_archive::loader::impl-Loader::used"(_72)
+                                    _62 = call moq_archive::cases::fold(_63, _71)
+                                    _3 = _62
                                 }
                                 0 => {
                                     exit 1
@@ -6506,15 +6522,15 @@ fn moq_archive::cases::loads_cases(_0: t1) -> u64 {
                             }
                         }
                     }
-                    _68 = address_of *(_9: t5)
-                    _72 = call "core::slice::iter::Iter::impl-Drop::drop"<t4>(_68)
+                    _73 = address_of *(_10: t7)
+                    _77 = call "core::slice::iter::Iter::impl-Drop::drop"<t6>(_73)
                 }
                 exit 1
             }
         }
         _1 = _3
-        _68 = address_of *(_2: t2)
-        _72 = call "moq_archive::loader::Loader::impl-Drop::drop"(_68)
+        _73 = address_of *(_2: t2)
+        _77 = call "moq_archive::loader::Loader::impl-Drop::drop"(_73)
     }
     return _1
 }

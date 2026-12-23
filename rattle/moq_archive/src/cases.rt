@@ -328,6 +328,7 @@ pub fn writes_cases(bytes: &[u8]) -> u64 {
 pub fn loads_cases(bytes: &[u8]) -> u64 {
     let mut loader = Loader::new(2, 100, 6);
     let mut hash = SEED;
+    let mut reading = None;
     for it in bytes.as_chunks::<3>().0.iter() {
         let [operation, key, size] = *it;
         let Some(key) = small_start(key % 16) else { return 0 };
@@ -342,9 +343,16 @@ pub fn loads_cases(bytes: &[u8]) -> u64 {
             3 | 4 => match loader.next() {
                 Next::Idle => fold(hash, 5),
                 Next::Evict(key) => fold_start(fold(hash, 6), &key),
-                Next::Read(key) => fold_start(fold(hash, 7), &key),
+                Next::Read(key) => {
+                    reading = Some(key);
+                    fold_start(fold(hash, 7), &key)
+                }
             },
-            5 => fold_flag(hash, loader.loaded(key, size)),
+            5 => {
+                // Mostly the last read that started, or few would ever end.
+                let key = if operation >= 64 { reading.unwrap_or(key) } else { key };
+                fold_flag(hash, loader.loaded(key, size))
+            }
             6 => {
                 loader.forget(key);
                 hash

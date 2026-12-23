@@ -9,17 +9,18 @@ from Rattle.rangemap.crate.needs use
     runs-carve-returns-then-start-first-clause-cuts-goal, runs-carve-returns-then-start-first-clause-kept-goal,
     runs-carve-runs-preserved-goal, runs-carve-take_out-value-requires-clause-there-goal,
     runs-impl-Runs-V-2-insert-invariant_of-self-goal,
-    runs-impl-Runs-V-2-insert-returns-clause-kept-goal, runs-impl-Runs-V-2-insert-returns-clause-puts-goal,
-    runs-impl-Runs-V-get-returns-clause-holds-goal,
+    runs-impl-Runs-V-2-insert-returns-clause-apart-goal, runs-impl-Runs-V-2-insert-returns-clause-kept-goal, runs-impl-Runs-V-2-insert-returns-clause-puts-goal,
+    runs-impl-Runs-V-3-pop_first-invariant_of-self-goal, runs-impl-Runs-V-3-pop_first-returns-clause-apart-goal,
+    runs-impl-Runs-V-3-pop_first-returns-clause-kept-goal, runs-impl-Runs-V-get-returns-clause-holds-goal,
     runs-impl-Runs-V-get-returns-in_err-first-clause-holds-goal, runs-join_after-returns-clause-joins-goal,
     runs-join_after-returns-clause-kept-goal, runs-join_before-returns-clause-joins-goal,
     runs-join_before-returns-clause-kept-goal, runs-take_out-returns-clause-leaves-goal
 from Rattle.rangemap.specs.Lemmas.Ranges use
     at_has, at_none, clear_of_none, cut_fewer, cut_keeps, fewer_non_adjacent, joined_after, joined_before, joins_before,
-    joins_clear, joins_ordered, joins_same, put_keeps, put_non_adjacent, put_puts
+    joins_clear, joins_ordered, joins_same, popped, put_keeps, put_non_adjacent, put_puts
 from Rattle.rangemap.specs.Lemmas.Trim use rest_none, rest_some, stops, trims, trims_cuts, trims_kept, trims_non_adjacent
 from Rattle.rangemap.specs.OneSided use IsAtOrBefore
-from Rattle.rangemap.specs.Ranges use Has, Kept, Rest, Runs, Same, at, within
+from Rattle.rangemap.specs.Ranges use Has, Kept, NonAdjacent, Rest, Runs, Same, at, within
 from Rattle.std.specs.Collections.BTree use altered
 from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
 from RattleGenerated.Prelude use
@@ -260,6 +261,51 @@ mod _ {𝓁} ⦃the-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
       let fits = known.join_after-last.range in
       let all = put_keeps right start end known.args.value ordered fits kept.0 clear new alters.0.1.ascends alters.1 in
       subst (λ (runs : Runs generics.V.Value). Kept runs) (sym known.end-self) all
+
+  pub runs-impl-Runs-V-2-insert-returns-clause-apart : runs-impl-Runs-V-2-insert-returns-clause-apart-goal {𝓁}
+  runs-impl-Runs-V-2-insert-returns-clause-apart generics known =
+      let eq = generics.V-PartialEq.eq in
+      let start = known.join_before-first.result in
+      let end = known.join_after-last.result in
+      let before = known.join_before-first.ensures.joins in
+      let after = known.join_after-last.ensures.joins in
+      let old = known.fields_of-self.map in
+      let right = known.borrow-join_after.new in
+      let new = known.borrow-insert.new in
+      let kept = known.join_after-last.ensures.kept in
+      let alters = known.insert.ensures.value.1 in
+      let ordered = joins_ordered eq generics.V-Eq.laws old known.borrow-carve.new known.borrow-join_before.new right
+        known.args.first known.args.last start end known.args.value known.requires.ordered known.carve.ensures.cuts before after in
+      let clear = clear_of_none right start end ordered kept.0 (joins_clear eq generics.V-Eq.laws old known.borrow-carve.new known.borrow-join_before.new right
+        known.args.first known.args.last start end known.args.value known.requires.ordered known.carve.ensures.cuts before after) in
+      let fits = known.join_after-last.range in
+      subst (λ (runs : Runs generics.V.Value). NonAdjacent eq runs) (sym known.end-self)
+        (put_non_adjacent right start end known.args.value ordered fits kept.0 clear new alters.0.1.ascends alters.1
+          eq kept.1 (joins_before eq generics.V-Eq.laws old known.borrow-carve.new known.borrow-join_before.new right
+        known.args.first known.args.last start end known.args.value known.requires.ordered known.carve.ensures.cuts before after) after.apart)
+
+  pub runs-impl-Runs-V-3-pop_first-invariant_of-self : runs-impl-Runs-V-3-pop_first-invariant_of-self-goal {𝓁}
+  runs-impl-Runs-V-3-pop_first-invariant_of-self generics known =
+      let inv = known.invariant_of-self in
+      let left = popped generics.V-PartialEq.eq known.fields_of-self.map known.borrow-pop_first.new known.pop_first.result
+        (inv.sorted, inv.disjoint, inv.bounded) inv.non_adjacent known.pop_first.ensures.value in
+      record { sorted = left.0.0; disjoint = left.0.1; bounded = left.0.2; non_adjacent = left.1; }
+
+  pub runs-impl-Runs-V-3-pop_first-returns-clause-kept : runs-impl-Runs-V-3-pop_first-returns-clause-kept-goal {𝓁}
+  runs-impl-Runs-V-3-pop_first-returns-clause-kept generics known =
+      let inv = known.invariant_of-self in
+      let was : Kept known.fields_of-self.map = (inv.sorted, inv.disjoint, inv.bounded) in
+      let left = popped generics.V-PartialEq.eq known.fields_of-self.map known.borrow-pop_first.new known.pop_first.result
+        was inv.non_adjacent known.pop_first.ensures.value in
+      (subst (λ (runs : Runs generics.V.Value). Kept runs) (sym known.fields_of-self.is) was,
+        subst (λ (runs : Runs generics.V.Value). Kept runs) (sym known.end-self) left.0)
+
+  pub runs-impl-Runs-V-3-pop_first-returns-clause-apart : runs-impl-Runs-V-3-pop_first-returns-clause-apart-goal {𝓁}
+  runs-impl-Runs-V-3-pop_first-returns-clause-apart generics known =
+      let inv = known.invariant_of-self in
+      let left = popped generics.V-PartialEq.eq known.fields_of-self.map known.borrow-pop_first.new known.pop_first.result
+        (inv.sorted, inv.disjoint, inv.bounded) inv.non_adjacent known.pop_first.ensures.value in
+      subst (λ (runs : Runs generics.V.Value). NonAdjacent generics.V-PartialEq.eq runs) (sym known.end-self) left.1
 
   pub runs-impl-Runs-V-2-insert-returns-clause-puts : runs-impl-Runs-V-2-insert-returns-clause-puts-goal {𝓁}
   runs-impl-Runs-V-2-insert-returns-clause-puts generics known =

@@ -1,0 +1,60 @@
+public_type moq_route::Trace {
+    derive "Drop"
+    field "bytes" "Vec<u8>" private
+    send
+    sync
+    drop "moq_route::Trace::impl-Drop::drop"
+}
+public_fn "moq_route::impl-Trace::bytes" {
+    on "Trace" "moq_route::Trace"
+    receiver "&self" "moq_route::Trace"
+    result "&[u8]"
+}
+public_fn moq_route::mesh {
+    parameter "&[u8]"
+    result "Trace" "moq_route::Trace"
+}
+public_fn moq_route::hub {
+    parameter "&[u8]"
+    result "Trace" "moq_route::Trace"
+}
+public_fn moq_route::drain {
+    parameter "&[u8]"
+    result "Trace" "moq_route::Trace"
+}
+public_fn moq_route::tree {
+    parameter "&[u8]"
+    result "Trace" "moq_route::Trace"
+}
+public_fn moq_route::moved {
+    parameter "&[u8]"
+    result "Trace" "moq_route::Trace"
+}
+public_fn moq_route::mesh_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_route::hub_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_route::drain_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_route::tree_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_route::moved_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+crate kio
+crate paths
+crate kixel_net
+crate kixel_route
+crate kixel_relay
+crate kixel_node
+crate moq_coding
+crate moq_net

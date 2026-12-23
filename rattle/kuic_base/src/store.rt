@@ -1,0 +1,124 @@
+//! Room for ranges: the first two need no heap, as in `tinyvec`'s `TinyVec`.
+
+use std::marker::Model;
+use std::vec::Vec;
+
+/// How many ranges need no heap. `kuic` picked 2 to keep `SentFrame` below 128 bytes.
+pub const INLINE: usize = 2;
+
+/// Ranges, each a pair of its start and its end. Once on the heap, they stay there until they are cloned.
+#[derive(Drop)]
+pub enum Store {
+    Inline { len: usize, ranges: [(u64, u64); INLINE], ghost fits: { len ≤ 2 } },
+    Heap(Vec<(u64, u64)>),
+}
+
+impl Model for Store {
+    ghost Value = { List (ℕ × ℕ) };
+    ghost Inline = { λ len ranges. take len ranges };
+    ghost Heap = { λ ranges. ranges };
+}
+
+impl Store {
+    #[total]
+    pub fn new() -> Store
+        ensures { result ≡ [] }
+    {
+        Store::Inline { len: 0, ranges: [(0, 0); INLINE] }
+    }
+
+    #[total]
+    pub fn as_slice(&self) -> &[(u64, u64)]
+        ensures { result.now ≡ self.now }
+    {
+        match self {
+            Store::Inline { len, ranges } => &ranges[..*len],
+            Store::Heap(ranges) => ranges.as_slice(),
+        }
+    }
+
+    #[total]
+    pub fn as_mut_slice(&mut self) -> &mut [(u64, u64)]
+        ensures now { result.old ≡ self.old }
+        ensures later { length result.new ≡ length result.old → self.new ≡ result.new }
+    {
+        match self {
+            Store::Inline { len, ranges } => &mut ranges[..*len],
+            Store::Heap(ranges) => ranges.as_mut_slice(),
+        }
+    }
+
+    /// Puts a range before the one at `at`, or at the end.
+    #[total]
+    pub fn insert(&mut self, at: usize, range: (u64, u64))
+        requires { at ≤ length self.old }
+        ensures puts { self.new ≡ take at self.old ++ range ∷ drop at self.old }
+        ensures fits { length self.new < 2 ^ usize_bits }
+    {
+        match self {
+            Store::Inline { len, ranges } => {
+                if *len < INLINE {
+                    if at < *len {
+                        ranges[1] = ranges[0];
+                    }
+                    ranges[at] = range;
+                    *len += 1;
+                } else {
+                    let mut heap = Vec::with_capacity(2 * INLINE);
+                    heap.extend_from_copies(&ranges[..]);
+                    heap.insert(at, range);
+                    *self = Store::Heap(heap);
+                }
+            }
+            Store::Heap(ranges) => ranges.insert(at, range),
+        }
+    }
+
+    /// Takes out the ranges from `start` to `end`.
+    #[total]
+    pub fn cut(&mut self, start: usize, end: usize)
+        requires ordered { start ≤ end }
+        requires within { end ≤ length self.old }
+        ensures { self.new ≡ take start self.old ++ drop end self.old }
+    {
+        if start == end {
+            return;
+        }
+        match self {
+            Store::Inline { len, ranges } => {
+                if end < *len {
+                    ranges[0] = ranges[1];
+                }
+                *len -= end - start;
+            }
+            Store::Heap(ranges) => {
+                ranges.copy_within(end.., start);
+                ranges.truncate(ranges.len() - (end - start));
+            }
+        }
+    }
+}
+
+impl Clone for Store {
+    ghost is_clone = { specs.Equal };
+
+    /// Goes back to no heap if it can: a clone, as in a `SentFrame`, rarely changes.
+    #[total]
+    fn clone(&self) -> Store {
+        let from = self.as_slice();
+        if from.len() <= INLINE {
+            let mut ranges = [(0, 0); INLINE];
+            if from.len() >= 1 {
+                ranges[0] = from[0];
+            }
+            if from.len() >= 2 {
+                ranges[1] = from[1];
+            }
+            Store::Inline { len: from.len(), ranges }
+        } else {
+            let mut ranges = Vec::with_capacity(from.len());
+            ranges.extend_from_copies(from);
+            Store::Heap(ranges)
+        }
+    }
+}

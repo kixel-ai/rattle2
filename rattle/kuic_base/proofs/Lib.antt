@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Array
+pub mod Decode
+pub mod Rest
+pub mod Searches
+pub mod Tree
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_base.specs.Lemmas.Trees use trees
+
+pub ruleset default_tactic = (auto, trees)

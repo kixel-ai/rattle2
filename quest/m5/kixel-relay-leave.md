@@ -15,9 +15,9 @@ Update `rattle/kixel_relay` to match `moq`'s session-leave support (`moq` commit
 
 - https://github.com/kixel-ai/rattle2/issues/36
 
-## Required
+## Related
 
-- [Port and prove Stage 3 kixel-net-route in native Rattle](/quest/m3/kixel-net-route.md)
+- [Prove the route layer's other prefix lookups, and each step of its router](/quest/m3/kixel-net-route.md)
 
 ## Hosts
 

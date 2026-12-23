@@ -1,0 +1,312 @@
+-- The array of ranges: its goals follow from lemmas on lists that the searches cut in three.
+from RattleGenerated.Prelude use ThisTarget
+mod Array ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.kuic_base.crate.needs use
+    array_range_set-impl-ArrayRangeSet-contains-returns-goal, array_range_set-impl-ArrayRangeSet-max-overflow_sub-result-goal,
+    array_range_set-impl-ArrayRangeSet-max-returns-goal,  array_range_set-insert-returns-goal, array_range_set-insert-returns-then-end-first_end-goal,
+    array_range_set-insert-returns-then-low-high-goal,
+    array_range_set-insert-starting_before-requires-goal, array_range_set-place-returns-clause-back-goal,
+    array_range_set-place-returns-clause-front-goal,  array_range_set-remove-returns-goal, array_range_set-remove-returns-then-low-high-goal,
+    array_range_set-remove-starting_before-requires-goal
+from Rattle.kuic_base.specs.Lemmas.Ranges use
+    Meets, Shares, apart_split, drop_twice, end_at, finds, get_drop, had, head_at, inserted, kept, put_back, put_front, removed,
+    set_front, top
+from Rattle.kuic_base.specs.Sets use All, Apart, Inserts, Intervals, Removes, covers, end_of, passes, some_range, start_of
+from RattleGenerated.Prelude use
+    Some, [], drop, false, inl, inr, length, max, min, take, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use drop-set_of_lt, get_elem?, set, take-append-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+apart_drop : (list : Intervals) (at : ℕ) → Apart list → Apart (drop at list)
+apart_drop list at apart = (apart_split (take at list) (drop at list) (subst Apart (sym (take-append-drop at list)) apart)).1
+
+one_step : (at : ℕ) → suc at ≡ at + 1
+one_step at = omega
+
+-- ---- Answers
+
+pub array_range_set-impl-ArrayRangeSet-contains-returns {𝓁} : array_range_set-impl-ArrayRangeSet-contains-returns-goal {𝓁}
+array_range_set-impl-ArrayRangeSet-contains-returns known =
+    let list = known.fields_of-self.ranges in
+    let same : known.as_slice-ranges.result.now ≡ list = known.as_slice-ranges.ensures.value in
+    let at = known.ending_before-at in
+    let found = finds list at.result known.args.x known.invariant_of-self.apart
+      (subst (λ it. All (λ (it : ℕ × ℕ). passes true it.1 known.args.x ≡ true) (take at.result it)) same at.ensures.front)
+      (subst (λ it. All (λ (it : ℕ × ℕ). passes true it.1 known.args.x ≡ false) (drop at.result it)) same at.ensures.rest) in
+    elim known.after-if-at-len.branch [
+      inl way ↦
+        let has = found.1 way.element-ranges.value (grind_qf only (way.element-ranges.is, same)) in
+        grind only (has, way.if-ranges-x.is, way.value-is, known.fields_of-self.is)
+      | inr way ↦ elim way.not-then-at-len.branch [
+          inl past ↦
+            let none_there = found.0 (grind_qf only (past.if-at-len.is, known.len.ensures.value, same)) in
+            grind_qf only (none_there, way.value-is, known.fields_of-self.is)
+          | inr later ↦
+              let has = found.1 later.element-ranges.value (grind_qf only (later.element-ranges.is, same)) in
+              grind only (has, later.if-ranges-x.is, way.value-is, known.fields_of-self.is)
+        ]
+    ]
+
+pub array_range_set-impl-ArrayRangeSet-max-overflow_sub-result {𝓁} : array_range_set-impl-ArrayRangeSet-max-overflow_sub-result-goal {𝓁}
+array_range_set-impl-ArrayRangeSet-max-overflow_sub-result known =
+    let list = known.fields_of-self.ranges in
+    let it = known.in_ok-end.field-0.now in
+    let found : (0 < length list) × (get_elem? list (length list - 1) ≡ Some it) =
+      grind_qf only (known.as_slice.ensures.value, known.last-end.ensures.value, known.in_ok-end.is) in
+    let has = top list (length list - 1) it known.invariant_of-self.apart found.1 (omega found.0) in
+    omega (has.0)
+
+pub array_range_set-impl-ArrayRangeSet-max-returns {𝓁} : array_range_set-impl-ArrayRangeSet-max-returns-goal {𝓁}
+array_range_set-impl-ArrayRangeSet-max-returns known =
+    let list = known.fields_of-self.ranges in
+    let it = known.in_ok-end.field-0.now in
+    let found : (0 < length list) × (get_elem? list (length list - 1) ≡ Some it) =
+      grind_qf only (known.as_slice.ensures.value, known.last-end.ensures.value, known.in_ok-end.is) in
+    let has = top list (length list - 1) it known.invariant_of-self.apart found.1 (omega found.0) in
+    subst (λ (all : Intervals). (covers all (it.1 - 1) ≡ true) × ((key : ℕ) → covers all key ≡ true → key ≤ it.1 - 1))
+      (sym known.fields_of-self.is) (has.1, λ key there. let less = has.2 key there in omega less)
+
+-- ---- `place`
+
+pub array_range_set-place-returns-clause-front {𝓁} : array_range_set-place-returns-clause-front-goal {𝓁}
+array_range_set-place-returns-clause-front known =
+    let old = known.args.ranges.old in
+    let at = known.args.at in
+    let range = known.args.range in
+    subst (λ n. take n known.args.ranges.new ≡ take at old ++ [ range ]) (one_step at) (elim known.if-at-high.branch [
+      inl way ↦
+        let is : known.args.ranges.new ≡ set old at range = grind_qf only (way.as_mut_slice.ensures, way.end-value, way.as_mut_slice.range-last_length) in
+        ap (take (suc at)) is ∙ set_front old at way.element-value.value range (grind_qf only (way.element-value.is, way.as_mut_slice.ensures.now))
+      | inr way ↦ ap (take (suc at)) way.insert.ensures.puts
+          ∙ put_front old (drop at old) at range (omega (known.requires.ordered, known.requires.within))
+    ])
+
+pub array_range_set-place-returns-clause-back {𝓁} : array_range_set-place-returns-clause-back-goal {𝓁}
+array_range_set-place-returns-clause-back known =
+    let old = known.args.ranges.old in
+    let at = known.args.at in
+    let range = known.args.range in
+    elim known.if-at-high.branch [
+      inl way ↦
+        let is : known.args.ranges.new ≡ set old at range = grind_qf only (way.as_mut_slice.ensures, way.end-value, way.as_mut_slice.range-last_length) in
+        ap (λ n. drop n known.args.ranges.new) way.value-is ∙ ap (drop known.args.high) is
+        ∙ drop-set_of_lt known.args.high old at range way.if-at-high.is
+      | inr way ↦
+        let same : at ≡ known.args.high = omega (known.requires.ordered, way.if-at-high.is) in
+        let next : known.if-at-high.value ≡ suc at = omega (way.value-is, same) in
+        ap (λ n. drop n known.args.ranges.new) next ∙ ap (drop (suc at)) way.insert.ensures.puts
+        ∙ put_back old (drop at old) at range (omega (known.requires.ordered, known.requires.within)) ∙ ap (λ n. drop n old) same
+    ]
+
+-- ---- `insert`
+
+pub array_range_set-insert-starting_before-requires {𝓁} : array_range_set-insert-starting_before-requires-goal {𝓁}
+array_range_set-insert-starting_before-requires known =
+    subst Apart (let is : drop known.ending_before-low.result known.args.ranges.old ≡ known.index.result.now =
+      grind_qf only (known.index.ensures.value, known.as_slice-all.ensures.value) in is)
+      (apart_drop known.args.ranges.old known.ending_before-low.result known.requires.apart)
+
+pub array_range_set-remove-starting_before-requires {𝓁} : array_range_set-remove-starting_before-requires-goal {𝓁}
+array_range_set-remove-starting_before-requires known =
+    subst Apart (let is : drop known.ending_before-low.result known.args.ranges.old ≡ known.index.result.now =
+      grind_qf only (known.index.ensures.value, known.as_slice-all.ensures.value) in is)
+      (apart_drop known.args.ranges.old known.ending_before-low.result known.requires.apart)
+
+insert_meets : (list all rest : Intervals) (start end low count : ℕ) → all ≡ list → rest ≡ drop low list
+    → All (λ (it : ℕ × ℕ). passes false it.1 start ≡ true) (take low all)
+    → All (λ (it : ℕ × ℕ). passes false it.1 start ≡ false) (drop low all)
+    → All (λ (it : ℕ × ℕ). passes true it.0 end ≡ true) (take count rest)
+    → All (λ (it : ℕ × ℕ). passes true it.0 end ≡ false) (drop count rest)
+    → (ordered : start < end) (apart : Apart list)
+    → Meets list start end low count ordered apart
+insert_meets list all rest start end low count all_is rest_is a b c d ordered apart = record {
+  below = subst (λ it. All (λ (it : ℕ × ℕ). passes false it.1 start ≡ true) (take low it)) all_is a;
+  low_ends = subst (λ it. All (λ (it : ℕ × ℕ). passes false it.1 start ≡ false) (drop low it)) all_is b;
+  high_starts = subst (λ it. All (λ (it : ℕ × ℕ). passes true it.0 end ≡ true) (take count it)) rest_is c;
+  above = subst (λ it. All (λ (it : ℕ × ℕ). passes true it.0 end ≡ false) (drop count it)) rest_is d;
+}
+
+remove_shares : (list all rest : Intervals) (start end low count : ℕ) → all ≡ list → rest ≡ drop low list
+    → All (λ (it : ℕ × ℕ). passes true it.1 start ≡ true) (take low all)
+    → All (λ (it : ℕ × ℕ). passes true it.1 start ≡ false) (drop low all)
+    → All (λ (it : ℕ × ℕ). passes false it.0 end ≡ true) (take count rest)
+    → All (λ (it : ℕ × ℕ). passes false it.0 end ≡ false) (drop count rest)
+    → (ordered : start < end) (apart : Apart list)
+    → Shares list start end low count ordered apart
+remove_shares list all rest start end low count all_is rest_is a b c d ordered apart = record {
+  below = subst (λ it. All (λ (it : ℕ × ℕ). passes true it.1 start ≡ true) (take low it)) all_is a;
+  low_ends = subst (λ it. All (λ (it : ℕ × ℕ). passes true it.1 start ≡ false) (drop low it)) all_is b;
+  high_starts = subst (λ it. All (λ (it : ℕ × ℕ). passes false it.0 end ≡ true) (take count it)) rest_is c;
+  above = subst (λ it. All (λ (it : ℕ × ℕ). passes false it.0 end ≡ false) (drop count it)) rest_is d;
+}
+
+-- The first and the last of the ranges that a search found.
+first_last : (list : Intervals) (low count high : ℕ) (first last : ℕ × ℕ) → high ≡ low + count → low ≢ high
+    → get_elem? list low ≡ Some first → get_elem? list (high - 1) ≡ Some last
+    → (rest : Intervals) × (take count (drop low list) ≡ first ∷ rest)
+      × ((default : ℕ) → end_of (take count (drop low list)) default ≡ last.1)
+first_last list low zero high first last is more _ _ = absurd (more (omega is))
+first_last list low (suc count) high first last is _ has_first has_last =
+    (take count (drop (suc low) list), head_at list low count first has_first,
+      λ default. end_at (drop low list) count last default
+        (get_drop list low count ∙ ap (get_elem? list) (let same : low + count ≡ high - 1 = omega is in same) ∙ has_last))
+
+pub array_range_set-insert-returns-then-low-high {𝓁} : array_range_set-insert-returns-then-low-high-goal {𝓁}
+array_range_set-insert-returns-then-low-high known =
+    let list = known.args.ranges.old in
+    let low = known.ending_before-low in
+    let count = known.starting_before in
+    let start = known.args.start in
+    let end = known.args.end in
+    let ordered = known.requires.ordered in
+    let all_is : known.as_slice-all.result.now ≡ list = known.as_slice-all.ensures.value in
+    let rest_is : known.index.result.now ≡ drop low.result list = grind_qf only (known.index.ensures.value, all_is) in
+    let meets = insert_meets list _ _ start end low.result count.result all_is rest_is low.ensures.front low.ensures.rest
+      count.ensures.front count.ensures.rest ordered known.requires.apart in
+    let none_there : count.result ≡ 0 = omega (known.high.is, known.if-low-high.is) in
+    let empty : take count.result (drop low.result list) ≡ [] = ap (λ n. take n (drop low.result list)) none_there in
+    let new : known.args.ranges.new ≡ take low.result list ++ ((start, end) ∷ drop count.result (drop low.result list)) =
+      known.insert.ensures.puts ∙ ap (λ n. take low.result list ++ ((start, end) ∷ drop n (drop low.result list))) (sym none_there) in
+    inserted list start end low.result count.result ordered known.requires.apart known.args.ranges.new start end meets
+      (let is : start ≡ min start start = grind in is ∙ ap (λ (it : Intervals). min start (start_of it start)) (sym empty))
+      (let is : end ≡ max end end = grind in is ∙ ap (λ (it : Intervals). max end (end_of it end)) (sym empty))
+      new (λ range rest starts _ _. grind_qf only (starts, empty))
+
+pub array_range_set-insert-returns-then-end-first_end {𝓁} : array_range_set-insert-returns-then-end-first_end-goal {𝓁}
+array_range_set-insert-returns-then-end-first_end known =
+    let list = known.args.ranges.old in
+    let all_is : known.as_slice-all.result.now ≡ list = known.as_slice-all.ensures.value in
+    let has = had list known.args.start known.args.end known.ending_before-low.result known.element-all.value
+      (grind_qf only (known.element-all.is, all_is)) known.if-first-start.is known.if-end-first_end.is in
+    subst (λ (new : Intervals). Inserts (known.args.start, known.args.end) list new false × Apart new) (sym known.end-ranges)
+      (has, known.requires.apart)
+
+pub array_range_set-insert-returns {𝓁} : array_range_set-insert-returns-goal {𝓁}
+array_range_set-insert-returns known =
+    let list = known.args.ranges.old in
+    let low = known.ending_before-low in
+    let count = known.starting_before in
+    let start = known.args.start in
+    let end = known.args.end in
+    let ordered = known.requires.ordered in
+    let first = known.element-all.value in
+    let last = known.element-all-2.value in
+    let all_is : known.as_slice-all.result.now ≡ list = known.as_slice-all.ensures.value in
+    let rest_is : known.index.result.now ≡ drop low.result list = grind_qf only (known.index.ensures.value, all_is) in
+    let meets = insert_meets list _ _ start end low.result count.result all_is rest_is low.ensures.front low.ensures.rest
+      count.ensures.front count.ensures.rest ordered known.requires.apart in
+    let has_first : get_elem? list low.result ≡ Some first = grind_qf only (known.element-all.is, all_is) in
+    let has_last : get_elem? list (known.high.result - 1) ≡ Some last = grind_qf only (known.element-all-2.is, all_is) in
+    let (rest, starts, ends) = first_last list low.result count.result known.high.result first last known.high.is
+      known.if-low-high.is has_first has_last in
+    let one : ℕ × ℕ = (known.min.result, known.max.result) in
+    let written : known.borrow-as_mut_slice.new ≡ set list low.result one =
+      grind_qf only (known.as_mut_slice.ensures, known.end-value, known.as_mut_slice.range-last_length) in
+    let front : take (low.result + 1) known.borrow-as_mut_slice.new ≡ take low.result list ++ [ one ] =
+      ap (λ n. take n known.borrow-as_mut_slice.new) (sym (one_step low.result)) ∙ ap (take (suc low.result)) written
+      ∙ set_front list low.result first one has_first in
+    let back : drop known.high.result known.borrow-as_mut_slice.new ≡ drop count.result (drop low.result list) =
+      ap (drop known.high.result) written
+      ∙ drop-set_of_lt known.high.result list low.result one (omega (known.high.is, known.if-low-high.is))
+      ∙ ap (λ n. drop n list) known.high.is ∙ sym (drop_twice list low.result count.result) in
+    let new : known.args.ranges.new ≡ take low.result list ++ (one ∷ drop count.result (drop low.result list)) =
+      known.cut.ensures.value ∙ ap (λ (it : Intervals). it ++ drop known.high.result known.borrow-as_mut_slice.new) front
+      ∙ ap (λ (it : Intervals). (take low.result list ++ [ one ]) ++ it) back
+      ∙ append_assoc (take low.result list) [ one ] (drop count.result (drop low.result list)) in
+    inserted list start end low.result count.result ordered known.requires.apart known.args.ranges.new one.0 one.1 meets
+      (known.min.ensures.value ∙ ap (λ (it : Intervals). min start (start_of it start)) (sym starts))
+      (known.max.ensures.value ∙ ap (max end) (sym (ends end)))
+      new (λ range others same from upto.
+        let is : range ≡ first = grind_qf only (same, starts) in
+        elim known.not-then-first-start.branch [
+          inl way ↦ grind_qf only (way.if-first-start.is, is, from)
+          | inr way ↦ grind_qf only (way.if-end-first_end.is, is, upto)
+        ])
+
+-- ---- `remove`
+
+pub array_range_set-remove-returns-then-low-high {𝓁} : array_range_set-remove-returns-then-low-high-goal {𝓁}
+array_range_set-remove-returns-then-low-high known =
+    let list = known.args.ranges.old in
+    let low = known.ending_before-low in
+    let count = known.starting_before in
+    let start = known.args.start in
+    let end = known.args.end in
+    let ordered = known.requires.ordered in
+    let all_is : known.as_slice-all.result.now ≡ list = known.as_slice-all.ensures.value in
+    let rest_is : known.index.result.now ≡ drop low.result list = grind_qf only (known.index.ensures.value, all_is) in
+    let shares = remove_shares list _ _ start end low.result count.result all_is rest_is low.ensures.front low.ensures.rest
+      count.ensures.front count.ensures.rest ordered known.requires.apart in
+    let all = kept list start end low.result count.result ordered known.requires.apart shares
+      (omega (known.high.is, known.if-low-high.is)) in
+    subst (λ (new : Intervals). Removes (start, end) list new false × Apart new) (sym known.end-ranges)
+      (all, known.requires.apart)
+
+pub array_range_set-remove-returns {𝓁} : array_range_set-remove-returns-goal {𝓁}
+array_range_set-remove-returns known =
+    let list = known.args.ranges.old in
+    let low = known.ending_before-low in
+    let count = known.starting_before in
+    let start = known.args.start in
+    let end = known.args.end in
+    let ordered = known.requires.ordered in
+    let first = known.element-all.value in
+    let last = known.element-all-2.value in
+    let all_is : known.as_slice-all.result.now ≡ list = known.as_slice-all.ensures.value in
+    let rest_is : known.index.result.now ≡ drop low.result list = grind_qf only (known.index.ensures.value, all_is) in
+    let shares = remove_shares list _ _ start end low.result count.result all_is rest_is low.ensures.front low.ensures.rest
+      count.ensures.front count.ensures.rest ordered known.requires.apart in
+    let has_first : get_elem? list low.result ≡ Some first = grind_qf only (known.element-all.is, all_is) in
+    let has_last : get_elem? list (known.high.result - 1) ≡ Some last = grind_qf only (known.element-all-2.is, all_is) in
+    let (rest, starts, ends) = first_last list low.result count.result known.high.result first last known.high.is
+      known.if-low-high.is has_first has_last in
+    let front = take low.result list in
+    let one = known.if-first-start in
+    let two = known.if-end-last_end in
+    let left : take one.at one.ranges ≡ front ++ some_range first.0 start = elim one.branch [
+        inl way ↦ ap (λ n. take n one.ranges) (way.at-is ∙ way.at.is) ∙ ap (take (low.result + 1)) way.ranges-is
+          ∙ way.place-high.ensures.front ∙ ap (λ (it : Intervals). front ++ it) (some_is first.0 start way.if-first-start.is)
+        | inr way ↦ ap (λ n. take n one.ranges) way.at-is ∙ ap (take low.result) way.ranges-is
+          ∙ sym (append-nil front) ∙ ap (λ (it : Intervals). front ++ it) (none_is first.0 start way.if-first-start.is)
+      ] in
+    let left_rest : drop one.high one.ranges ≡ drop known.high.result list = elim one.branch [
+        inl way ↦ ap (λ n. drop n one.ranges) way.high-is ∙ ap (drop way.place-high.result) way.ranges-is ∙ way.place-high.ensures.back
+        | inr way ↦ ap (λ n. drop n one.ranges) way.high-is ∙ ap (drop known.high.result) way.ranges-is
+      ] in
+    let right : take two.at two.ranges ≡ take one.at one.ranges ++ some_range end last.1 = elim two.branch [
+        inl way ↦ ap (λ n. take n two.ranges) (way.at-is ∙ way.at.is) ∙ ap (take (one.at + 1)) way.ranges-is
+          ∙ way.place-high-then-end-last_end.ensures.front
+          ∙ ap (λ (it : Intervals). take one.at one.ranges ++ it) (some_is end last.1 way.if-end-last_end.is)
+        | inr way ↦ ap (λ n. take n two.ranges) way.at-is ∙ ap (take one.at) way.ranges-is
+          ∙ sym (append-nil (take one.at one.ranges))
+          ∙ ap (λ (it : Intervals). take one.at one.ranges ++ it) (none_is end last.1 way.if-end-last_end.is)
+      ] in
+    let right_rest : drop two.high two.ranges ≡ drop one.high one.ranges = elim two.branch [
+        inl way ↦ ap (λ n. drop n two.ranges) way.high-is ∙ ap (drop way.place-high-then-end-last_end.result) way.ranges-is
+          ∙ way.place-high-then-end-last_end.ensures.back
+        | inr way ↦ ap (λ n. drop n two.ranges) way.high-is ∙ ap (drop one.high) way.ranges-is
+      ] in
+    let back : drop two.high two.ranges ≡ drop count.result (drop low.result list) =
+      right_rest ∙ left_rest ∙ ap (λ n. drop n list) known.high.is ∙ sym (drop_twice list low.result count.result) in
+    let l = some_range first.0 start in
+    let r = some_range end last.1 in
+    let tail = drop count.result (drop low.result list) in
+    let new : known.args.ranges.new ≡ front ++ (l ++ (r ++ tail)) =
+      known.cut.ensures.value ∙ ap (λ (it : Intervals). it ++ drop two.high two.ranges) (right ∙ ap (λ (it : Intervals). it ++ r) left)
+      ∙ ap (λ (it : Intervals). ((front ++ l) ++ r) ++ it) back ∙ append_assoc (front ++ l) r tail ∙ append_assoc front l (r ++ tail) in
+    let as_found : front ++ (l ++ (r ++ tail))
+        ≡ front ++ (some_range (start_of (take count.result (drop low.result list)) start) start
+          ++ (some_range end (end_of (take count.result (drop low.result list)) end) ++ tail)) =
+      ap (λ (it : Intervals). front ++ (some_range (start_of it start) start ++ (r ++ tail))) (sym starts)
+      ∙ ap (λ at. front ++ (some_range (start_of (take count.result (drop low.result list)) start) start ++ (some_range end at ++ tail)))
+        (sym (ends end)) in
+    removed list start end low.result count.result ordered known.requires.apart known.args.ranges.new shares (new ∙ as_found)
+      first rest starts
+  where
+    some_is : (start end : ℕ) → start < end → [ (start, end) ] ≡ some_range start end
+    some_is start end less = grind_qf only less
+    none_is : (start end : ℕ) → end ≤ start → [] ≡ some_range start end
+    none_is start end less = grind_qf only less

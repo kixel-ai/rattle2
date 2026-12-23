@@ -1,0 +1,479 @@
+//! Sessions opening, closing, draining and going stale, and what each side asks the other for.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use kixel_net::Path;
+use kixel_route::prefix::reshaped;
+use kixel_route::{Broadcast, Change, Clear, Edit, Error, Hop, Key, Metric, Msg, NodeName, Offer, Port, Queued, Role};
+
+use crate::index::{copied, file, remove_region, unfile};
+use crate::peer::{Peer, broadcasts_in};
+use crate::router::Router;
+
+/// What this node asks a neighbour for as its session opens: of a scoped one, only what its grant covers, the wider of
+/// two nested.
+fn first_ask(role: &Role) -> BTreeSet<Path> {
+    let mut ask: BTreeSet<Path> = BTreeSet::new();
+    match role {
+        Role::Scoped(regions) => {
+            let mut all: BTreeSet<Path> = BTreeSet::new();
+            for region in regions.iter() {
+                all.insert(region.clone());
+            }
+            for region in all.iter() {
+                let mut is_nested = false;
+                for head in region.heads() {
+                    if head.len() < region.len() && all.contains(head) {
+                        is_nested = true;
+                    }
+                }
+                if !is_nested {
+                    ask.insert(region.clone());
+                }
+            }
+        }
+        Role::Routing(_) | Role::Endpoint => {
+            ask.insert(Path::empty());
+        }
+    }
+    ask
+}
+
+impl Router {
+    /// A session to `peer` opened. This node asks it at once, and answers nothing until it asks in turn.
+    pub fn connect(&mut self, peer: Key, port: Port) -> Result<(), Error> {
+        self.connect_tagged(peer, port, None)
+    }
+
+    /// [`Router::connect`], for one of the streams of the transport session `tag`.
+    pub fn connect_tagged(&mut self, peer: Key, port: Port, tag: Option<u64>) -> Result<(), Error> {
+        // An endpoint forwards nothing, so nothing loops through a free link to one.
+        if port.cost == 0 && !port.is_endpoint() {
+            return Err(Error::ZeroCost);
+        }
+        if self.peers.contains_key(&peer) {
+            return Err(Error::Duplicate);
+        }
+        self.sessions = self.sessions.saturating_add(1);
+        let ask = first_ask(&port.role);
+        let mut add = Vec::with_capacity(ask.len());
+        for prefix in ask.iter() {
+            add.push(prefix.clone());
+        }
+        let edit = Edit { remove: Vec::new(), add };
+        let mut asking = VecDeque::new();
+        // A scoped neighbour whose grant covers nothing is asked for nothing.
+        let asks_nothing = ask.is_empty();
+        if !asks_nothing {
+            asking.push_back(edit.clone());
+        }
+        self.peers.insert(
+            peer,
+            Peer {
+                port,
+                session: self.sessions,
+                tag,
+                draining: false,
+                stale: false,
+                answering: false,
+                asked: BTreeMap::new(),
+                asking,
+                projected: ask,
+                asks: BTreeSet::new(),
+                offers: BTreeSet::new(),
+                sent: BTreeMap::new(),
+                given: BTreeMap::new(),
+                told: BTreeMap::new(),
+            },
+        );
+        if !asks_nothing {
+            self.send(peer, Msg::Ask(edit));
+        }
+        Ok(())
+    }
+
+    /// Edit what this node asks `peer` for, an endpoint or scoped neighbour: a node that never forwards asks only for
+    /// what its readers want. The edit takes effect at the neighbour's marker, where this node drops what the removed
+    /// prefixes covered.
+    pub fn ask(&mut self, peer: Key, edit: Edit) -> Result<(), Error> {
+        let Some(state) = self.peers.get_mut(&peer) else { return Err(Error::UnknownNeighbor) };
+        if state.routing().is_some() {
+            return Err(Error::Partial);
+        }
+        edit.apply(&mut state.projected, false)?;
+        state.asking.push_back(edit.clone());
+        self.send(peer, Msg::Ask(edit));
+        Ok(())
+    }
+
+    /// What this node asks `peer` for, once the neighbour answers every edit.
+    pub fn asking(&self, peer: Key) -> BTreeSet<Path> {
+        match self.peers.get(&peer) {
+            Some(state) => state.projected.clone(),
+            None => BTreeSet::new(),
+        }
+    }
+
+    /// Whether `peer` has answered every edit of what this node asks it for.
+    pub fn answered(&self, peer: Key) -> bool {
+        match self.peers.get(&peer) {
+            Some(state) => state.asking.is_empty(),
+            None => false,
+        }
+    }
+
+    /// Price `peer`'s link at `cost` before it answers anything, for a session that asks before it learns what its link
+    /// costs. What arrives from then on is charged `cost`.
+    pub fn price(&mut self, peer: Key, cost: Metric) -> Result<(), Error> {
+        let Some(state) = self.peers.get_mut(&peer) else { return Err(Error::UnknownNeighbor) };
+        if cost == 0 && !state.port.is_endpoint() {
+            return Err(Error::ZeroCost);
+        }
+        state.port.cost = cost;
+        Ok(())
+    }
+
+    /// How `peer`'s link is configured.
+    pub fn port(&self, peer: Key) -> Option<Port> {
+        match self.peers.get(&peer) {
+            Some(state) => Some(state.port.clone()),
+            None => None,
+        }
+    }
+
+    /// How many routes and claims `peer` holds of what this node sent it: what a neighbour that lost everything would be
+    /// sent again.
+    pub fn held(&self, peer: Key) -> usize {
+        let Some(state) = self.peers.get(&peer) else { return 0 };
+        let mut held: usize = 0;
+        for origin in state.sent.keys() {
+            held = held.saturating_add(1);
+            if let Some(known) = self.known.get(origin) {
+                held = held.saturating_add(known.items.len());
+            }
+        }
+        for told in state.told.values() {
+            held = held.saturating_add(told.len());
+        }
+        held
+    }
+
+    /// Forget each route sent to `peer`, which holds none any more.
+    fn unsend_all(&mut self, peer: Key, sent: BTreeMap<NodeName, Option<Offer>>) {
+        for (origin, offer) in sent {
+            self.unsend(peer, origin, offer);
+            unfile(&mut self.sent_to, &origin, &peer);
+        }
+    }
+
+    /// Select a route to each node again.
+    fn reselect_all(&mut self, touched: BTreeSet<NodeName>) {
+        for origin in touched {
+            self.reselect(origin);
+        }
+    }
+
+    /// The session to `peer` closed: everything learned or sent on it goes, and a routing neighbour's session is named to
+    /// the neighbours this node sent a route through it.
+    pub fn disconnect(&mut self, peer: Key) {
+        let Some(gone) = self.peers.remove(&peer) else { return };
+        self.routing.remove(&peer);
+        self.fresh.remove(&peer);
+        // Nothing still unsent goes to a session that closed.
+        for (to, queued) in std::mem::take(&mut self.out) {
+            if to != peer {
+                self.out.push((to, queued));
+            }
+        }
+        let given = gone.broadcasts();
+        let role = gone.routing();
+        self.unsend_all(peer, gone.sent);
+        let mut touched: BTreeSet<NodeName> = BTreeSet::new();
+        for origin in gone.offers.iter() {
+            self.unhear(*origin, peer);
+            touched.insert(*origin);
+        }
+        if role.is_none() {
+            for prefix in gone.asks.iter() {
+                self.unask(prefix, peer);
+            }
+        }
+        let mut lost: Vec<(Broadcast, Change)> = Vec::with_capacity(given.len());
+        for broadcast in given {
+            self.ungive(&broadcast, peer);
+            lost.push((broadcast, Change::Lost));
+        }
+        self.restate_batch(lost);
+        // The session is named before any route it carried is withdrawn: a neighbour that hears only the withdrawal still
+        // takes the routes others offer through it. A floor covers every session of its pair at or below it, so a session
+        // closing while an older one to the same relay lives is never named: its floor would cover the older, live one,
+        // and every route still crossing it. Its routes go by replacement.
+        if let Some(far) = role {
+            let mut has_older = false;
+            for other in self.peers.values() {
+                if other.session < gone.session {
+                    if let Some(node) = other.routing() {
+                        if node.relay == far.relay {
+                            has_older = true;
+                        }
+                    }
+                }
+            }
+            if !has_older {
+                self.close_hop(Hop { node: self.me, session: gone.session }, far, None, &mut touched);
+            }
+        }
+        self.forget();
+        for origin in gone.offers {
+            self.unheard(origin);
+        }
+        self.reselect_all(touched);
+        self.refresh();
+    }
+
+    /// `peer` sent GOAWAY: every route through it ranks as draining, and so does every claim it gave.
+    pub fn goaway(&mut self, peer: Key) {
+        let Some(state) = self.peers.get_mut(&peer) else { return };
+        if state.draining {
+            return;
+        }
+        state.draining = true;
+        match state.routing() {
+            None => {
+                // The claims it gave this node now lead through a draining neighbour.
+                let mut given = Vec::new();
+                for broadcast in state.broadcasts() {
+                    given.push((broadcast, Change::Lost));
+                }
+                self.restate_batch(given);
+            }
+            Some(node) => {
+                let mut touched: BTreeSet<NodeName> = BTreeSet::new();
+                self.drains(node, None, &mut touched);
+                self.reselect_all(touched);
+            }
+        }
+        self.refresh();
+    }
+
+    /// `peer`'s transport reports it `stale`, or live again. While stale, every route through it ranks as draining, here
+    /// and at every node this node's routes reach, and so does every claim it gave. Unlike a GOAWAY it names nothing
+    /// draining to the mesh, so being live again restores every route at once.
+    pub fn stale(&mut self, peer: Key, stale: bool) {
+        let Some(state) = self.peers.get_mut(&peer) else { return };
+        if state.stale == stale {
+            return;
+        }
+        state.stale = stale;
+        let origins = copied(&state.offers);
+        let mut given = Vec::new();
+        for broadcast in state.broadcasts() {
+            given.push((broadcast, Change::Lost));
+        }
+        for origin in origins {
+            self.reselect(origin);
+        }
+        self.restate_batch(given);
+        self.refresh();
+    }
+
+    /// `peer` edited what it asks this node for. The edit takes effect behind the marker this node sends first: both
+    /// sides drop what the removed prefixes covered there, and what the added prefixes cover follows, closed by SYNCED
+    /// for each. A routing neighbour asks for the whole tree or nothing, since it forwards for every node behind it.
+    pub fn edit(&mut self, peer: Key, edit: Edit) -> Result<(), Error> {
+        let Some(state) = self.peers.get_mut(&peer) else { return Err(Error::UnknownNeighbor) };
+        let is_routing = state.routing().is_some();
+        let was_empty = state.asks.is_empty();
+        edit.apply(&mut state.asks, is_routing)?;
+        let is_empty = state.asks.is_empty();
+        let mut edited = Queued::new(Msg::Edited);
+        if is_routing {
+            if !was_empty && is_empty {
+                edited.clear = Clear::Routes;
+                // Both sides drop the routes at the marker.
+                let sent = std::mem::take(&mut state.sent);
+                self.routing.remove(&peer);
+                self.fresh.remove(&peer);
+                self.unsend_all(peer, sent);
+            }
+            self.out.push((peer, edited));
+            if was_empty && !is_empty {
+                self.routing.insert(peer);
+                self.fresh.insert(peer);
+            }
+            self.refresh();
+            return Ok(());
+        }
+        // As the edit names them, not as the sets differ: a prefix removed and added again is another prefix to the peer,
+        // which dropped what the first one covered.
+        for prefix in edit.remove.iter() {
+            // Both sides drop what it covered at the marker.
+            if let Some(state) = self.peers.get_mut(&peer) {
+                remove_region(&mut state.told, prefix);
+            }
+            self.unask(prefix, peer);
+        }
+        if !edit.remove.is_empty() {
+            edited.clear = Clear::Prefixes(edit.remove);
+        }
+        self.out.push((peer, edited));
+        // The peer dropped what the removed prefixes covered, so an added one reads all of its own.
+        let fresh: BTreeSet<Path> = BTreeSet::new();
+        for prefix in edit.add.iter() {
+            if self.file_asker(prefix, peer) {
+                self.rewatch(prefix, &fresh);
+            }
+            self.tell(peer, prefix, &fresh);
+        }
+        for prefix in edit.add {
+            self.send(peer, Msg::Synced(prefix));
+        }
+        self.refresh();
+        Ok(())
+    }
+
+    /// `peer` asks for `prefix`. Whether it is the only one.
+    fn file_asker(&mut self, prefix: &Path, peer: Key) -> bool {
+        file(&mut self.askers, prefix.clone(), peer);
+        match self.askers.get(prefix) {
+            Some(askers) => askers.len() == 1,
+            None => false,
+        }
+    }
+
+    /// Edit in place what `peer` asks this node for, as the node reading for it does when what it may be shown changes.
+    /// Unlike [`Router::edit`], neither side drops anything: what the removed and added prefixes both show stays told,
+    /// and `peer` is told only what reads otherwise, behind an `Edited` where it takes effect, then `Synced` for each
+    /// added prefix. The work grows with what changed and the claims at its boundaries, never with what both sides show.
+    pub fn reshape(&mut self, peer: Key, edit: Edit) -> Result<(), Error> {
+        let Some(state) = self.peers.get_mut(&peer) else { return Err(Error::UnknownNeighbor) };
+        if state.routing().is_some() {
+            return Err(Error::Partial);
+        }
+        edit.apply(&mut state.asks, false)?;
+        // Of what it asked for before, only a removed prefix can overlap an added one, and the reverse, so what both sides
+        // read alike lies strictly below the other side's edit.
+        let mut removed: BTreeSet<Path> = BTreeSet::new();
+        for prefix in edit.remove.iter() {
+            removed.insert(prefix.clone());
+        }
+        let mut added: BTreeSet<Path> = BTreeSet::new();
+        for prefix in edit.add.iter() {
+            added.insert(prefix.clone());
+        }
+        self.out.push((peer, Queued::new(Msg::Edited)));
+        let mut unasked: Vec<&Path> = Vec::new();
+        for prefix in edit.remove.iter() {
+            if unfile(&mut self.askers, prefix, &peer) {
+                unasked.push(prefix);
+            }
+        }
+        let mut asked: Vec<&Path> = Vec::new();
+        for prefix in edit.add.iter() {
+            if self.file_asker(prefix, peer) {
+                asked.push(prefix);
+            }
+        }
+        for prefix in unasked {
+            self.rewatch(prefix, &added);
+        }
+        for prefix in asked {
+            self.rewatch(prefix, &removed);
+        }
+        // What it is no longer shown goes first, so a peer at its cap has room for what arrives.
+        let mut held: Vec<Broadcast> = Vec::new();
+        if let Some(state) = self.peers.get(&peer) {
+            for prefix in edit.remove.iter() {
+                for broadcast in broadcasts_in(reshaped(&state.told, prefix, &added)) {
+                    held.push(broadcast);
+                }
+            }
+        }
+        for (path, identity) in held {
+            self.export(peer, &path, &identity);
+        }
+        for prefix in edit.add.iter() {
+            self.tell(peer, prefix, &removed);
+        }
+        for prefix in edit.add {
+            self.send(peer, Msg::Synced(prefix));
+        }
+        self.refresh();
+        Ok(())
+    }
+
+    /// Its oldest edit took effect at `from`, for both sides.
+    fn edited(&mut self, from: Key) -> Result<(), Error> {
+        let Some(peer) = self.peers.get_mut(&from) else { return Err(Error::UnknownNeighbor) };
+        // Removed first, as the peer applies it: a prefix removed and added again is asked for afresh.
+        let Some(edit) = peer.asking.pop_front() else { return Err(Error::Unasked) };
+        peer.answering = true;
+        let mut lost: Vec<Broadcast> = Vec::new();
+        for prefix in edit.remove {
+            peer.asked.remove(&prefix);
+            for (path, claims) in remove_region(&mut peer.given, &prefix) {
+                for id in claims.keys() {
+                    lost.push((path.clone(), id.clone()));
+                }
+            }
+        }
+        for prefix in edit.add {
+            peer.asked.insert(prefix, false);
+        }
+        let mut restated = Vec::with_capacity(lost.len());
+        for broadcast in lost {
+            self.ungive(&broadcast, from);
+            restated.push((broadcast, Change::Lost));
+        }
+        self.restate_batch(restated);
+        self.refresh();
+        Ok(())
+    }
+
+    /// Take in a message `from` sent. An error is a message the rule never sends, which closes the session; nothing of it
+    /// is applied.
+    pub fn recv(&mut self, from: Key, msg: Msg) -> Result<(), Error> {
+        let Some(peer) = self.peers.get_mut(&from) else { return Err(Error::UnknownNeighbor) };
+        let is_routing = peer.routing().is_some();
+        let is_answering = peer.answering;
+        match msg {
+            Msg::Ask(edit) => return self.edit(from, edit),
+            Msg::Edited => return self.edited(from),
+            Msg::Synced(prefix) => {
+                if !is_answering {
+                    return Err(Error::Unasked);
+                }
+                let Some(synced) = peer.asked.get_mut(&prefix) else { return Err(Error::Unasked) };
+                *synced = true;
+                return Ok(());
+            }
+            _ if !is_answering => return Err(Error::Unasked),
+            Msg::Announce { changes } => {
+                if is_routing {
+                    return Err(Error::Role);
+                }
+                self.adopt(from, changes)?;
+            }
+            _ if !is_routing => return Err(Error::Role),
+            Msg::Route { origin, offer } => self.route(from, origin, offer)?,
+            Msg::Claims { origin, changes, floor } => self.claims(from, origin, changes, floor)?,
+            Msg::Dead { hop, far } => {
+                self.check_dead(from, hop, far)?;
+                let mut touched: BTreeSet<NodeName> = BTreeSet::new();
+                self.close_hop(hop, far, Some(from), &mut touched);
+                self.reselect_all(touched);
+            }
+            Msg::Drain { node } => {
+                // It names a node only on a live route it offered.
+                if !self.names_live(from, node) {
+                    return Err(Error::Unrouted);
+                }
+                let mut touched: BTreeSet<NodeName> = BTreeSet::new();
+                self.drains(node, Some(from), &mut touched);
+                self.reselect_all(touched);
+            }
+        }
+        self.refresh();
+        Ok(())
+    }
+}

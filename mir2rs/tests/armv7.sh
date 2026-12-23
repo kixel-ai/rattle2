@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # armv7.sh [CARGO_ARGUMENTS...]
 #
-# Runs the tests of `boundary`, `comb`, `rangemap`, `slab`, `wait`, `hls`, `kongest`, `moq_wire`, `kodecs_rtmp_wire` and
-# `kodecs_h265` on 32-bit ARM, in QEMU, and checks that it refuses `spike`, which Rattle proved only for x86-64. With arguments, it only runs cargo for that target.
+# Runs the tests of `boundary`, `comb`, `rangemap`, `slab`, `wait`, `hls`, `kongest`, `moq_wire`, `moq_route`, `kuic_base`,
+# `kodecs_rtmp_wire`, `kodecs_h265` and the runtime on 32-bit ARM, in QEMU, and checks that it refuses `spike`, which Rattle proved only for x86-64. With arguments, it only
+# runs cargo for that target.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -17,7 +18,7 @@ ulimit -c 0
 if [ $# -gt 0 ]; then exec cargo "$@" --target "$target"; fi
 
 # Rust's `rangemap`, which ours is compared with, has the same name.
-crates=(boundary comb rangemap@0.0.0 slab rattle-slab wait rattle-wait hls kongest moq_wire kodecs_rtmp_wire kodecs_h265)
+crates=(boundary comb rangemap@0.0.0 slab rattle-slab wait rattle-wait hls kongest moq_wire moq_route kuic_base kodecs_rtmp_wire kodecs_h265)
 packages=("${crates[@]/#/-p}")
 cargo build "${packages[@]}" --target armv7-unknown-linux-gnueabihf
 if output=$(cargo build -p spike --target "$target" 2>&1); then
@@ -26,11 +27,14 @@ if output=$(cargo build -p spike --target "$target" 2>&1); then
 fi
 grep -F "Rattle proved \`spike\` only for x86_64-linux, which has 64 bits" <<<"$output"
 cargo test "${packages[@]}" --tests --target "$target" --no-run
+cargo test -p mir2rs --lib --target "$target" --no-run
 if [ "$(uname)" != Linux ]; then
 	echo "QEMU runs Linux programs only on Linux, so this only built the tests"
 	exit
 fi
-jobs=()
+# The runtime's own tests, such as those of the futex.
+cargo test -p mir2rs --lib --target "$target" &
+jobs=("$!")
 for crate in "${crates[@]}"; do
 	cargo test -p "$crate" --tests --target "$target" &
 	jobs+=("$!")

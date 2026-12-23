@@ -1,0 +1,65 @@
+mod other;
+pub fn taken<T: Drop>(t: T) {}
+
+pub fn numbers(a: &[u8]) -> impl Iterator<Item = &u8> + Drop + '_ {
+    a.iter()
+}
+pub fn local(a: &[u8]) -> bool {
+    let mut it = numbers(a).skip(1);
+    it.next().is_some()
+}
+pub fn elsewhere() {
+    for _ in other::ones() {}
+}
+pub struct Set {
+    a: u8,
+}
+impl Set {
+    pub fn all<'a>(&'a self, b: &'a [u8]) -> impl Iterator<Item = &'a u8> + Drop {
+        b.iter()
+    }
+    pub fn any(&self, b: &[u8]) -> bool {
+        self.all(b).next().is_some()
+    }
+}
+pub fn passed() {
+    taken(other::twos())
+}
+
+pub fn first<I: IntoIterator<Item = u8>>(all: I) -> bool where I::IntoIter: Drop {
+    let mut it = all.into_iter();
+    it.next().is_some()
+}
+pub fn with_where<I, J>(all: I, more: J) -> bool
+where
+    I: IntoIterator<Item = u8>,
+    J: Drop, I::IntoIter: Drop,
+{
+    for it in all {
+        if it == 1 {
+            return true;
+        }
+    }
+    false
+}
+pub fn argument(all: impl IntoIterator<Item = u8, IntoIter: Drop>) {
+    for _ in all {}
+}
+pub fn iterator<T>(all: impl Iterator<Item = u8> + Drop, t: T) -> T {
+    for _ in all {}
+    t
+}
+pub fn given<I: IntoIterator<Item = u8>>(all: I) where I::IntoIter: Drop {
+    taken(all.into_iter())
+}
+pub fn given_argument(all: impl IntoIterator<Item = u8, IntoIter: Drop>) {
+    taken(all.into_iter())
+}
+pub fn item<I: Iterator>(mut all: I) -> I where I::Item: Drop {
+    taken(all.next());
+    all
+}
+pub fn two(a: impl IntoIterator<Item = u8>, b: impl IntoIterator<Item = u8>) {
+    taken(a.into_iter());
+    for _ in b {}
+}

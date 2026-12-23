@@ -1,6 +1,6 @@
 // Written by mir2rs. Don't edit it.
 #![allow(clippy::all, dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
-#![allow(unreachable_code, unused_assignments, unused_braces, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
+#![allow(unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
 
 use crate::rt;
 

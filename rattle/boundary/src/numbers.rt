@@ -1,0 +1,224 @@
+//! Only tests the translator: it has an operator of each kind, on each type of number.
+
+#![dialect(Rust)]
+
+use std::num::MaybeNan;
+use std::simd::{cmp::*, num::*, prelude::*};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+
+struct Hash(u64);
+
+impl Hash {
+    fn add(&mut self, value: u64) {
+        self.0 = (self.0 ^ value).wrapping_mul(0x100000001b3).rotate_left(5);
+    }
+
+    fn some(&mut self, value: Option<u64>) {
+        match value {
+            Some(it) => self.add(it),
+            None => self.add(0x5bd1e995),
+        }
+    }
+}
+
+macro_rules! integers {
+    ($($name:ident $T:ident)*) => {$(
+        fn $name(hash: &mut Hash, x: u128, y: u128) {
+            let a = x as $T;
+            let b = y as $T;
+            let amount = (y >> 64) as u32;
+            for it in [
+                a.wrapping_add(b),
+                a.wrapping_sub(b),
+                a.wrapping_mul(b),
+                a.wrapping_neg(),
+                a.saturating_add(b),
+                a.saturating_sub(b),
+                a.saturating_mul(b),
+                a.wrapping_shl(amount),
+                a.wrapping_shr(amount),
+                a.rotate_left(amount),
+                a.rotate_right(amount),
+                a.swap_bytes(),
+                a.reverse_bits(),
+                a & b,
+                a | b,
+                a ^ b,
+                !a,
+                a.min(b),
+                a.max(b),
+            ] {
+                hash.add(it as u64);
+                hash.add((it as u128 >> 64) as u64);
+            }
+            for it in [
+                a.checked_add(b),
+                a.checked_sub(b),
+                a.checked_mul(b),
+                a.checked_div(b),
+                a.checked_rem(b),
+                a.checked_neg(),
+                a.checked_shl(amount % 200),
+                a.checked_shr(amount % 200),
+            ] {
+                hash.some(it.map(|it| it as u64));
+            }
+            for (it, overflows) in [a.overflowing_add(b), a.overflowing_sub(b), a.overflowing_mul(b)] {
+                hash.add(it as u64);
+                hash.add(overflows as u64);
+            }
+            for it in [a.leading_zeros(), a.trailing_zeros(), a.count_ones()] {
+                hash.add(it as u64);
+            }
+            for it in [a < b, a <= b, a == b, a > b, a >= b, a != b] {
+                hash.add(it as u64);
+            }
+            hash.add(a.cmp(&b) as i8 as u64);
+            // Each width of cast, with a sign and without.
+            hash.add(a as u8 as u64);
+            hash.add(a as i8 as u64);
+            hash.add(a as u16 as u64);
+            hash.add(a as i16 as u64);
+            hash.add(a as u32 as u64);
+            hash.add(a as i32 as u64);
+            hash.add(a as i64 as u64);
+            hash.add((a as i128 >> 100) as u64);
+            hash.add((a as f32).to_bits() as u64);
+            hash.add((a as f64).to_bits());
+        }
+    )*};
+}
+integers! {
+    u8s u8  u16s u16  u32s u32  u64s u64  u128s u128  i8s i8  i16s i16  i32s i32  i64s i64  i128s i128
+}
+
+macro_rules! floats {
+    ($($name:ident $T:ident $Bits:ident)*) => {$(
+        fn $name(hash: &mut Hash, x: u128, y: u128) {
+            let p = <$T>::from_bits(x as $Bits);
+            let q = <$T>::from_bits(y as $Bits);
+            // These keep a NaN's bits.
+            for it in [p, p.abs(), p.copysign(q), p.min(q), p.max(q)] {
+                hash.add(it.to_bits() as u64);
+            }
+            for it in [p.round_ties_even(), p.mul_add(q, p)] {
+                hash.add(if it.is_nan() { 1 } else { it.to_bits() as u64 });
+            }
+            let a = MaybeNan::<$T>::new(p);
+            let b = MaybeNan::<$T>::new(q);
+            // These two are near enough to each other for a sum to round.
+            let c = MaybeNan::<$T>::new((x as i32) as $T);
+            let d = MaybeNan::<$T>::new((y as i16) as $T);
+            for (a, b) in [(a, b), (c, d), (a, d), (d, c)] {
+                for it in [
+                    a + b,
+                    a - b,
+                    a * b,
+                    a / b,
+                    a % b,
+                    -a,
+                    a.abs(),
+                    a.sqrt(),
+                    a.min(b),
+                    a.max(b),
+                    (a / b).floor(),
+                    (a / b).ceil(),
+                    (a / b).trunc(),
+                    (a / b).round(),
+                ] {
+                    // Which NaN it is may differ from run to run.
+                    hash.add(if it.is_nan() { 1 } else { it.to_bits() as u64 });
+                }
+                for it in [a < b, a <= b, a == b, a > b, a >= b, a != b] {
+                    hash.add(it as u64);
+                }
+            }
+        }
+    )*};
+}
+floats! { f32s f32 u32  f64s f64 u64 }
+
+fn vectors(hash: &mut Hash, x: u128, y: u128) {
+    let a = u8x16::from_array(x.to_le_bytes());
+    let b = u8x16::from_array(y.to_le_bytes());
+    for it in [a + b, a - b, a & b, a | b, a ^ b, !a, a.simd_min(b), a.simd_max(b), a.saturating_add(b)] {
+        hash.add(u128::from_le_bytes(it.to_array()) as u64);
+        hash.add((u128::from_le_bytes(it.to_array()) >> 64) as u64);
+    }
+    hash.add(a.simd_lt(b).to_bitmask());
+    hash.add(a.simd_eq(b).to_bitmask());
+    let c = i32x4::from_array([x as i32, (x >> 32) as i32, (x >> 64) as i32, (x >> 96) as i32]);
+    let d = i32x4::from_array([y as i32, (y >> 32) as i32, (y >> 64) as i32, (y >> 96) as i32]);
+    for it in [c + d, c - d, c * d, c >> d, c << d] {
+        for lane in it.to_array() {
+            hash.add(lane as u64);
+        }
+    }
+    hash.add(c.simd_gt(d).to_bitmask());
+}
+
+fn atomics(hash: &mut Hash, x: u128, y: u128) {
+    let wide = AtomicU64::new(x as u64);
+    hash.add(wide.fetch_add(y as u64, Ordering::Relaxed));
+    hash.add(wide.fetch_sub((y >> 9) as u64, Ordering::AcqRel));
+    hash.add(wide.fetch_xor((y >> 7) as u64, Ordering::SeqCst));
+    hash.add(wide.fetch_and(!(y >> 3) as u64, Ordering::Acquire));
+    hash.add(wide.fetch_or((y >> 5) as u64, Ordering::Release));
+    hash.add(wide.swap((y >> 1) as u64, Ordering::Relaxed));
+    let expected = if y % 2 == 0 { (y >> 1) as u64 } else { 7 };
+    match wide.compare_exchange(expected, 9, Ordering::Relaxed, Ordering::Relaxed) {
+        Ok(it) => hash.add(it),
+        Err(it) => hash.add(!it),
+    }
+    hash.add(wide.load(Ordering::Relaxed));
+
+    let byte = AtomicU8::new(x as u8);
+    hash.add(byte.fetch_max(y as u8, Ordering::Relaxed) as u64);
+    hash.add(byte.fetch_nand((y >> 8) as u8, Ordering::Relaxed) as u64);
+    hash.add(byte.into_inner() as u64);
+    let signed = AtomicI32::new(x as i32);
+    hash.add(signed.fetch_min(y as i32, Ordering::Relaxed) as u64);
+    signed.store(y as i32, Ordering::Release);
+    hash.add(signed.load(Ordering::SeqCst) as u64);
+    let word = AtomicUsize::new(x as u16 as usize);
+    hash.add(word.fetch_add(y as u16 as usize, Ordering::Relaxed) as u64);
+    hash.add(word.into_inner() as u64);
+    let flag = AtomicBool::new(x % 2 == 0);
+    hash.add(flag.fetch_xor(y % 3 == 0, Ordering::Relaxed) as u64);
+    hash.add(flag.into_inner() as u64);
+}
+
+/// 16 bytes, or 0 for those past the end.
+fn number(bytes: &[u8], start: usize) -> u128 {
+    let mut number: u128 = 0;
+    for it in bytes.iter().skip(start).take(16) {
+        number = number << 8 | *it as u128;
+    }
+    number
+}
+
+pub fn numbers(bytes: &[u8]) -> u64 {
+    let mut hash = Hash(bytes.len() as u64);
+    // Small ones too, so that some are equal, and some don't overflow.
+    let mut start = 0;
+    while start < 3 {
+        let x = number(bytes, start) >> (start * 60);
+        let y = number(bytes, start + 7) >> (start * 62);
+        u8s(&mut hash, x, y);
+        u16s(&mut hash, x, y);
+        u32s(&mut hash, x, y);
+        u64s(&mut hash, x, y);
+        u128s(&mut hash, x, y);
+        i8s(&mut hash, x, y);
+        i16s(&mut hash, x, y);
+        i32s(&mut hash, x, y);
+        i64s(&mut hash, x, y);
+        i128s(&mut hash, x, y);
+        f32s(&mut hash, x, y);
+        f64s(&mut hash, x, y);
+        vectors(&mut hash, x, y);
+        atomics(&mut hash, x, y);
+        start += 1;
+    }
+    hash.0
+}

@@ -1,6 +1,8 @@
 //! What safe Rust can call, and the parts of MIR that `spike` doesn't have. It isn't for one target, so `mir2rs` also
 //! translates it for wasm32.
 
+mod numbers;
+
 use std::num::MaybeNan;
 use std::sync::Mutex;
 
@@ -178,6 +180,11 @@ pub fn zoo(bytes: &[u8]) -> u64 {
     hash
 }
 
+/// The operators, each on random numbers.
+pub fn operators(bytes: &[u8]) -> u64 {
+    numbers::numbers(bytes)
+}
+
 /// Each takes its numbers from bytes, for the interpreter to run too.
 pub fn remaining_cases(bytes: &[u8]) -> u64 {
     remaining(number(bytes, 0), number(bytes, 8), number(bytes, 16))
@@ -238,6 +245,6 @@ fn main() -> u8 {
     let column = Column::try_from(3).map_or(0, |it| u32::from(it) ^ mask(it) as u32);
     let sum = remaining(1, 2, 3) ^ deposit(4) ^ count_if(&bytes, &mut |it: u8| it == 2) as u64 ^ digit as u64;
     let cases = count_cases(&bytes) ^ deposit_cases(&bytes) ^ digit_cases(&bytes) ^ reverse_cases(&bytes);
-    let tested = zoo(&bytes) ^ remaining_cases(&bytes) ^ mask_cases(&bytes) ^ cases;
+    let tested = zoo(&bytes) ^ remaining_cases(&bytes) ^ mask_cases(&bytes) ^ operators(&bytes) ^ cases;
     if sum ^ column as u64 ^ tested == 0 { 1 } else { 0 }
 }

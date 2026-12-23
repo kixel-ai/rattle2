@@ -7,6 +7,10 @@ fn agrees(answers: &str, function: fn(&[u8]) -> u64) {
     assert_eq!(cases.lines().count(), 203);
     assert_eq!(answers.lines().count(), 203);
     for (case, answer) in cases.lines().zip(answers.lines()) {
+        // Miri would take an hour for the long ones.
+        if cfg!(miri) && case.len() > 2 * 24 {
+            continue;
+        }
         let bytes: Box<[u8]> = (0..case.len() / 2)
             .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
             .collect();
@@ -25,4 +29,4 @@ macro_rules! agree {
 }
 
 // The interpreter runs `rattle/clock` for `remaining_cases`, and this runs `kio`.
-agree! { count_cases deposit_cases digit_cases mask_cases remaining_cases reverse_cases zoo }
+agree! { count_cases deposit_cases digit_cases mask_cases operators remaining_cases reverse_cases zoo }

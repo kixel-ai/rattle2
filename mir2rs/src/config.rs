@@ -72,7 +72,9 @@ pub fn generate(config: &Path) -> Result<Vec<(PathBuf, String)>> {
 
     let library = format!(
         "//! `{name}`, which `mir2rs` translated from MIR that Rattle proved. Only tests check the translation.\n\n\
-         #[rustfmt::skip]\nmod api;\n#[rustfmt::skip]\nmod mir;\nmod rt;\n\npub use api::*;\n"
+         #[rustfmt::skip]\nmod api;\n#[rustfmt::skip]\nmod mir;\n\
+         #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = \"no crate needs all of it\")]\n\
+         #[rustfmt::skip]\nmod rt;\n\npub use api::*;\n"
     );
     let api = format!(
         "// Written by mir2rs. Don't edit it.\n{LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",

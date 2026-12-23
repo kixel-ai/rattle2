@@ -8,6 +8,7 @@ publish = false
 
 [workspace.dependencies]
 boundary = { path = "generated/boundary" }
+getrandom = "0.4"
 kio = "0.7.3"
 mir2rs = { path = "mir2rs" }
 serde = { version = "1", features = ["derive"] }

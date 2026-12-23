@@ -60,6 +60,7 @@ fn time_stops_at_the_ends_of_the_clock() {
 
 /// The lock and its `Vec` are Rattle's own, and every thread here is Rust's.
 #[test]
+#[cfg_attr(target_family = "wasm", ignore = "it has no threads")]
 fn threads_share_a_lock() {
     const THREADS: u64 = 8;
     let deposits: u64 = if cfg!(miri) { 5 } else { 300 };

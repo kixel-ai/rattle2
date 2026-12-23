@@ -1,5 +1,5 @@
 //! That a callback's panic ends the program, as MIR has no destructors that could unwind.
-#![cfg(not(miri))]
+#![cfg(not(any(miri, target_family = "wasm")))]
 
 use std::process::Command;
 

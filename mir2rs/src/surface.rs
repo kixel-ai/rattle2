@@ -12,8 +12,9 @@ type Result<T> = std::result::Result<T, String>;
 pub enum Surface {
     Unit,
     Scalar(String),
-    /// Rattle's own `f32` is never a NaN. Rust's may be, so only a result can be one.
+    /// It can be any NaN, as Rust's can.
     Float(Format),
+    /// Rattle's own code doesn't see which NaN it is, and Rust's may.
     MaybeNan(Format),
     Slice {
         lifetime: Option<String>,
@@ -244,7 +245,7 @@ impl Parser {
             let element = self.surface()?;
             self.expect("]")?;
             // Others would need a copy.
-            let (Surface::Scalar(_) | Surface::MaybeNan(_)) = element else {
+            let (Surface::Scalar(_) | Surface::Float(_) | Surface::MaybeNan(_)) = element else {
                 return Err("a slice's elements have to be numbers or `bool`".into());
             };
             return Ok(Surface::Slice {
@@ -391,12 +392,8 @@ impl Emitter<'_, '_> {
         self.check(surface, id)?;
         let ty = self.ty(id)?;
         Ok(match surface {
-            Surface::Unit | Surface::Scalar(_) | Surface::MaybeNan(_) => place.to_string(),
-            Surface::Float(_) => {
-                return Err(format!(
-                    "`{}` is never a NaN in Rattle, so what safe Rust gives has to be a `MaybeNan`",
-                    surface.rust()
-                ));
+            Surface::Unit | Surface::Scalar(_) | Surface::Float(_) | Surface::MaybeNan(_) => {
+                place.to_string()
             }
             // The length comes first, since a use of a `&mut` ends the pointer from it.
             Surface::Slice { is_mut: true, .. } => {

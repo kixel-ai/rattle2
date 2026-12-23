@@ -3111,6 +3111,7 @@ pub unsafe fn f27_extend(mut _0: *mut u8, mut _1: *mut u8, mut _2: T1_RefSlice) 
 }
 
 /// `slab::store::impl-StreamSlab::get`
+#[inline]
 pub unsafe fn f28_get(mut _0: *mut u8, mut _1: *mut u8) -> T4_Option {
     let mut _2: T4_Option;
     let mut _3: *mut u8;
@@ -3319,6 +3320,7 @@ pub unsafe fn f30_publish(mut _0: *mut u8, mut _1: u32) -> T22_Option {
 }
 
 /// `slab::store::impl-StreamSlab::release`
+#[inline]
 pub unsafe fn f31_release(mut _0: *mut u8, mut _1: T23_SliceRef) -> () {
     let mut _2: u32;
     let mut _3: *mut u8;
@@ -3414,6 +3416,7 @@ pub unsafe fn f31_release(mut _0: *mut u8, mut _1: T23_SliceRef) -> () {
 }
 
 /// `slab::store::impl-StreamSlab::slice`
+#[inline]
 pub unsafe fn f32_slice(mut _0: *mut u8, mut _1: *mut u8, mut _2: u32, mut _3: u32) -> T22_Option {
     let mut _4: T22_Option;
     let mut _5: *mut u8;

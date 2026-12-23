@@ -162,6 +162,7 @@ impl StreamSlab {
     }
 
     /// The bytes. `None` only for a piece of another store.
+    #[inline]
     #[total]
     pub fn get(&self, piece: &SliceRef) -> Option<&[u8]>
         ensures {
@@ -181,6 +182,7 @@ impl StreamSlab {
     }
 
     /// One more reader of a part of a piece. `None` if the piece has no such part, or if there are 2^32 readers.
+    #[inline]
     #[total]
     pub fn slice(&mut self, piece: &SliceRef, start: u32, len: u32) -> Option<SliceRef>
         ensures keeps {
@@ -203,6 +205,7 @@ impl StreamSlab {
     }
 
     /// Gives a piece back. The slab's last one makes all of it writable again.
+    #[inline]
     #[total]
     pub fn release(&mut self, piece: SliceRef)
         ensures keeps {

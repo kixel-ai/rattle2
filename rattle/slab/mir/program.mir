@@ -2030,6 +2030,7 @@ fn "slab::store::impl-StreamSlab::extend"(_0: non_null, _1: non_null, _2: t1) ->
 }
 
 fn "slab::store::impl-StreamSlab::get"(_0: non_null, _1: non_null) -> t2 {
+    hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = core::option::Option<t1>
@@ -2293,6 +2294,7 @@ fn "slab::store::impl-StreamSlab::publish"(_0: non_null, _1: u32) -> t1 {
 }
 
 fn "slab::store::impl-StreamSlab::release"(_0: non_null, _1: t0) -> unit {
+    hint inline
     term t0 = slab::store::SliceRef
     term t1 = non_null
     term t2 = core::option::Option<t1>
@@ -2407,6 +2409,7 @@ fn "slab::store::impl-StreamSlab::release"(_0: non_null, _1: t0) -> unit {
 }
 
 fn "slab::store::impl-StreamSlab::slice"(_0: non_null, _1: non_null, _2: u32, _3: u32) -> t1 {
+    hint inline
     term t0 = slab::store::SliceRef
     term t1 = core::option::Option<t0>
     term t2 = non_null

@@ -437,24 +437,22 @@ Rattle refuses [seven planted bugs](rattle/slab/bugs.py), each for its own reaso
 
 **What isn't ported.** moq's cache also has budgets for each session, floors and holds of its readers, encoders, wakers, and dropping the front of a group that still grows. Those work on the state of tracks and groups, which is [a later stage](rattle/PORTING.md#5-recommended-bottom-up-port-order). A pin here also outlasts expiry, unlike in moq, since the kernel may still send from the group. And moq has no slabs to run out of, so evicting for one is ours, and only [tested](slab/tests/cache.rs).
 
-`just slab-bench` compares the store with moq's two ways to share a growing frame: [`segment.rs`](slab/benches/moq/segment.rs), which has `unsafe`, and [`safe.rs`](slab/benches/moq/safe.rs), which copies for each reader. Both are moq's code, only formatted. moq also takes a lock around each call, which isn't counted. On a shared Xeon 6973P-C, in 64 KiB slabs:
+`just slab-bench` compares the store with moq's two ways to share a growing frame: [`segment.rs`](slab/benches/moq/segment.rs), which has `unsafe`, and [`safe.rs`](slab/benches/moq/safe.rs), which copies for each reader. Both are moq's code, only formatted. moq also takes a lock around each call, which isn't counted. On a shared Xeon 6973P-C, in 64 KiB slabs, the median of three runs, without LTO:
 
-| | moq, `unsafe` | moq, safe | `StreamSlab` | with thin LTO: `unsafe` | `StreamSlab` |
-|---|---|---|---|---|---|
-| 50 chunks of 1,200 bytes, 1 reader | 4.5 µs | 2.5 µs | 2.4 µs | 3.8 µs | 1.7 µs |
-| 8 readers | 11 µs | 14 µs | 6.0 µs | 10 µs | 4.0 µs |
-| 64 readers | 67 µs | 181 µs | 41 µs | 62 µs | 13 µs |
-| Instructions, 1 reader | 23k | 40k | 20k | 22k | 16k |
-| Instructions, 64 readers | 297k | 1,894k | 546k | 296k | 306k |
+| 50 chunks of 1,200 bytes | moq, `unsafe` | moq, safe | `StreamSlab` |
+|---|---|---|---|
+| 1 reader | 5.2 µs, 26k instructions | 3.5 µs, 41k | **2.1 µs**, 16k |
+| 8 readers | 14 µs, 66k | 18 µs, 246k | **3.8 µs**, 48k |
+| 64 readers | 82 µs, 391k | 196 µs, 1,908k | **20 µs**, 306k |
 
 | 32 whole frames | moq, a copy each | `StreamSlab` |
 |---|---|---|
-| of 160 bytes | 0.77 to 1.15 µs, 12.5k instructions | 0.47 µs, 7.8k |
-| of 1,200 bytes | 1.7 to 2.1 µs, 18.8k instructions | 1.3 to 1.4 µs, 11.6k |
+| of 160 bytes | 0.97 µs, 12.5k instructions | **0.49 µs**, 5.3k |
+| of 1,200 bytes | 2.1 µs, 18.8k instructions | **1.5 µs**, 9.1k |
 
-- **Memory.** Each writes the 60 KB of a frame once, so all miss the cache about as often. `safe.rs` writes them again for each reader, 3.9 MB for 64. `segment.rs` allocates 53 times for a frame, and moq's small frames once each. The slabs never do once they are warm.
-- **Instructions.** `mir2rs` doesn't mark its functions `#[inline]`, so each of the three calls for a reader is a real one, and the slabs run 1.8 times as many instructions as `segment.rs` for 64 readers. With thin LTO (`CARGO_PROFILE_BENCH_LTO=thin`) both run about the same.
-- **Time.** They still win, since a `SliceRef` counts with a plain add and a `Bytes` with a locked one. We didn't measure that difference apart: this machine has no performance counters.
+- **Memory.** Each writes the 60 KB of a frame once. `safe.rs` writes them again for each reader, 3.9 MB for 64. `segment.rs` allocates 53 times for a frame, and moq's small frames once each. The slabs never do once they are warm. For 64 readers they also do 0.7 times as many loads as `segment.rs`, and 0.3 times as many stores.
+- **Instructions.** What runs for each reader is `slice`, `get` and `release`. They are `#[inline]`, which took a fifth to two fifths off, so thin LTO only saves a sixth more.
+- **Time.** At 64 readers the slabs run 0.8 times as many instructions as `segment.rs` in a quarter of the time. We think that is the locked add with which a `Bytes` counts its readers, where a `SliceRef` has a plain one, but this machine has no performance counters to show it.
 
 ## kongest
 

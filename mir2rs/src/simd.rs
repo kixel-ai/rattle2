@@ -89,6 +89,8 @@ pub enum Op {
 
 /// A register of the target, as the bytes that memory would have.
 trait Register: Copy {
+    /// Whether the target has it. If not, it has no instructions at all.
+    const EXISTS: bool;
     const BYTES: usize;
 
     /// # Safety
@@ -134,6 +136,7 @@ mod arch {
         ($Register:ident $bytes:literal) => {
             // SAFETY of each block: the target has these instructions, by the `cfg`s.
             impl Register for $Register {
+                const EXISTS: bool = true;
                 const BYTES: usize = $bytes;
 
                 #[inline(always)]
@@ -458,6 +461,7 @@ mod arch {
 
     // SAFETY of each block: the target has NEON, by the `cfg`, and a register's bits are a value of each type of register.
     impl Register for uint8x16_t {
+        const EXISTS: bool = true;
         const BYTES: usize = 16;
 
         #[inline(always)]
@@ -680,6 +684,7 @@ mod arch {
     pub type Wide = Narrow;
 
     impl Register for v128 {
+        const EXISTS: bool = true;
         const BYTES: usize = 16;
 
         #[inline(always)]
@@ -839,6 +844,7 @@ mod arch {
     pub type Wide = Narrow;
 
     impl Register for Narrow {
+        const EXISTS: bool = false;
         const BYTES: usize = 16;
 
         #[inline(always)]
@@ -1075,15 +1081,20 @@ pub fn abs<T: Lane, const N: usize>(a: [T; N], in_lane: impl Fn(T) -> T) -> [T; 
 /// Keeps the low bits of each lane, or extends it by its sign or by zeros.
 #[inline(always)]
 pub fn cast<T: Lane, U: Lane, const N: usize>(a: [T; N], in_lane: impl Fn(T) -> U) -> [U; N] {
+    // Known before any loop is unrolled. LLVM would otherwise split the vectors into the lanes that the other way writes.
+    if const { !Narrow::EXISTS || is_float(T::KIND) || is_float(U::KIND) } {
+        return core::array::from_fn(|i| in_lane(a[i]));
+    }
     let found = if size_of::<U>() < size_of::<T>() {
         build::<Narrow, U, N>(|at| narrowed(&a, at / size_of::<U>(), size_of::<U>()))
     } else {
         build::<Narrow, U, N>(|at| widened(&a, at / size_of::<U>(), size_of::<U>()))
     };
-    match found {
-        Some(it) => it,
-        None => core::array::from_fn(|i| in_lane(a[i])),
-    }
+    found.expect("every register can cast integers")
+}
+
+const fn is_float(kind: Kind) -> bool {
+    matches!(kind, F32 | F64)
 }
 
 /// An integer of this kind's sign, with twice its size.
@@ -1123,8 +1134,7 @@ fn widened<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> Op
         within = within % 8 * 2;
         (kind, own) = (double(kind), own * 2);
     }
-    // One of the same size takes no instruction, but this has to be `None` where there are none.
-    has_registers().then_some(lanes)
+    Some(lanes)
 }
 
 /// A register of lanes from the one with this number, each cut to `size` bytes.
@@ -1151,8 +1161,8 @@ fn narrowed<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> O
 
 /// Whether this target has the instructions.
 #[inline(always)]
-pub fn has_registers() -> bool {
-    zip_registers::<u8, u8, 16>(Op::And, &[0; 16], &[0; 16]).is_some()
+pub const fn has_registers() -> bool {
+    Narrow::EXISTS
 }
 
 /// Each lane of `a` where the mask has its top bit, and of `b` elsewhere.

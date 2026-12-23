@@ -1,0 +1,214 @@
+-- The set in a tree has the same ranges as one in a list would.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Traits.Iterator use YieldsFirst
+from Rattle.kuic_base.specs.Sets use All, Apart, Inserts, Intervals, Removes, covers, within
+from Rattle.kuic_base.specs.Trees use Tree, halves, meeting
+from Rattle.rangemap.specs.Lemmas.Queries use all_fit, overlapping_none, overlapping_some
+from Rattle.rangemap.specs.Lemmas.Ranges use at_has, at_none, at_some, in_rest, one_has, rest_kept
+from Rattle.rangemap.specs.Queries use AllFit, overlapping
+use Rattle.rangemap.specs.Ranges as runs
+from Rattle.rangemap.specs.Ranges use Bounded, Has, IsCut, Kept, NonAdjacent, Runs, Same, Sorted, at
+from Rattle.std.specs.Collections.BTree use is_some
+from RattleGenerated.Prelude use max, min
+from native.Bool use leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+
+pub covers_halves : (runs : Runs (Unit {0})) (key : ℕ) → covers (halves runs) key ≡ is_some (at runs key)
+covers_halves [] _ = refl
+covers_halves (run ∷ rest) key = grind_qf only (covers_halves rest key)
+
+pub length_halves : (runs : Runs (Unit {0})) → length (halves runs) ≡ length runs
+length_halves [] = refl
+length_halves (run ∷ rest) = ap suc (length_halves rest)
+
+pub halves_join : (front rest : Runs (Unit {0})) → halves (front ++ rest) ≡ halves front ++ halves rest
+halves_join [] _ = refl
+halves_join (run ∷ front) rest = ap (λ (it : Intervals). (run.0, run.1.0 + 1) ∷ it) (halves_join front rest)
+
+pub halves_meeting : (start end : ℕ) (runs : Runs (Unit {0})) → start < end
+    → halves (overlapping start (end - 1) runs) ≡ meeting (start, end) (halves runs)
+halves_meeting _ _ [] _ = refl
+halves_meeting start end (run ∷ rest) ordered = grind_qf only (halves_meeting start end rest ordered, ordered)
+
+all_halves : (P : ℕ × ℕ → Type 0) (runs : Runs (Unit {0})) → Sorted runs
+    → ((first : ℕ) (run : ℕ × Unit {0}) → Has runs first run → P (first, run.0 + 1))
+    → All P (halves runs)
+all_halves _ [] _ _ = _
+all_halves P (run ∷ rest) sorted each =
+    (each run.0 run.1 (one_has run rest), all_halves P rest sorted.1 λ first other has. each first other (in_rest run rest first other sorted has).1)
+
+pub apart_halves : (runs : Runs (Unit {0})) → Kept runs → NonAdjacent (λ _ _. true) runs → Apart (halves runs)
+apart_halves [] _ _ = _
+apart_halves (run ∷ rest) kept apart =
+    let here = kept.1 run.0 run.1 (one_has run rest) in
+    (grind_qf only (here.0),
+      all_halves (λ (later : ℕ × ℕ). run.1.0 + 1 < later.0) rest kept.0.1
+        (λ first other has.
+          let there = in_rest run rest first other kept.0 has in
+          let after = here.1 first other there.1 there.0 in
+          by_bool (ltb (run.1.0 + 1) first) (λ gap. grind_qf only gap)
+            (λ near. absurd (grind_qf only (apart run.0 run.1 first other (one_has run rest) there.1 (grind_qf only (near, after)))))),
+      apart_halves rest (rest_kept run rest kept) λ first one later other has also is.
+        apart first one later other (in_rest run rest first one kept.0 has).1 (in_rest run rest later other kept.0 also).1 is)
+
+-- What a tree keeps, if it doesn't have the last number.
+pub made : (runs : Runs (Unit {0})) → Kept runs → NonAdjacent (λ _ _. true) runs
+    → covers (halves runs) (2 ^ 64 - 1) ≡ false
+    → Tree runs × Apart (halves runs)
+made runs kept apart last =
+    let fits : Bounded (2 ^ 64 - 1) runs = λ first run has.
+      by_bool (ltb run.0 (2 ^ 64 - 1)) (λ low. grind_qf only low)
+        (λ high.
+          let is : run.0 ≡ 2 ^ 64 - 1 = grind_qf only (high, kept.2 first run has) in
+          let there = at_has runs first run run.0 kept has (grind_qf only ((kept.1 first run has).0)) in
+          absurd (grind_qf only (there, is, last, covers_halves runs (2 ^ 64 - 1)))) in
+    ((kept, apart, fits), apart_halves runs kept apart)
+
+pub no_last : (runs : Runs (Unit {0})) → Tree runs → covers (halves runs) (2 ^ 64 - 1) ≡ false
+no_last runs keeps =
+    covers_halves runs (2 ^ 64 - 1)
+    ∙ ap is_some (at_none runs (2 ^ 64 - 1) keeps.0.0 λ first run has. grind_qf only (keeps.2 first run has))
+
+same_there : (one other : Option (Unit {0})) → Same (λ _ _. true) one other → is_some one ≡ is_some other
+same_there none none _ = refl
+same_there none (some _) same = absurd same
+same_there (some _) none same = absurd same
+same_there (some _) (some _) _ = refl
+
+-- `rangemap`'s insert and remove, as this crate says it.
+pub put_covers : (start end : ℕ) (old new : Runs (Unit {0})) → start < end
+    → ((key : ℕ) → Same (λ _ _. true) (at new key) (cond (runs.within start (end - 1) key) (some _) (at old key)))
+    → (key : ℕ) → covers (halves new) key ≡ within (start, end) key || covers (halves old) key
+put_covers start end old new ordered puts key =
+    grind_qf only (same_there _ _ (puts key), covers_halves new key, covers_halves old key, ordered)
+
+pub cut_covers : (start end : ℕ) (old new : Runs (Unit {0})) → start < end
+    → IsCut start (end - 1) old new
+    → (key : ℕ) → covers (halves new) key ≡ not (within (start, end) key) && covers (halves old) key
+cut_covers start end old new ordered cuts key =
+    grind_qf only (cuts key, covers_halves new key, covers_halves old key, ordered)
+
+-- Right after a run is a gap.
+gap_after : (runs : Runs (Unit {0})) (first : ℕ) (run : ℕ × Unit {0}) → Kept runs → NonAdjacent (λ _ _. true) runs
+    → Has runs first run
+    → at runs (run.0 + 1) ≡ none
+gap_after runs first run kept apart has =
+    at_none runs (run.0 + 1) kept.0 λ later other also.
+      by_bool (ltb first later)
+        (λ after. by_bool (ltb (run.0 + 1) later) (λ far. grind_qf only far)
+          (λ near. absurd (grind_qf only (apart first run later other has also
+            (grind_qf only (near, (kept.1 first run has).1 later other also (grind_qf only after)))))))
+        (λ before. by_bool (ltb later first)
+          (λ less. grind_qf only ((kept.1 later other also).1 first run has (grind_qf only less), (kept.1 first run has).0))
+          (λ same. grind_qf only (same, before, has, also)))
+
+-- A run that has the first number of a range either has all others or shows one that the set lacks.
+pub held : (runs : Runs (Unit {0})) (first : ℕ) (run : ℕ × Unit {0}) (start end : ℕ) → Kept runs
+    → Has runs first run
+    → first ≤ start
+    → end - 1 ≤ run.0
+    → (key : ℕ) → covers (halves runs) key ≡ within (start, end) key || covers (halves runs) key
+held runs first run start end kept has below above key = by_bool (within (start, end) key)
+    (λ inside. grind_qf only (inside, covers_halves runs key,
+      at_has runs first run key kept has (grind_qf only (inside, below, above))))
+    (λ outside. grind_qf only outside)
+
+pub lacks : (runs : Runs (Unit {0})) (first : ℕ) (run : ℕ × Unit {0}) (start end : ℕ) → Kept runs → NonAdjacent (λ _ _. true) runs
+    → Has runs first run
+    → start ≤ run.0
+    → run.0 < end - 1
+    → (key : ℕ) × (within (start, end) key ≡ true) × (covers (halves runs) key ≡ false)
+lacks runs first run start end kept apart has below above =
+    (run.0 + 1, grind_qf only (below, above),
+      covers_halves runs (run.0 + 1) ∙ ap is_some (gap_after runs first run kept apart has))
+
+pub lacks_first : (runs : Runs (Unit {0})) (start end : ℕ) → start < end → at runs start ≡ none
+    → (key : ℕ) × (within (start, end) key ≡ true) × (covers (halves runs) key ≡ false)
+lacks_first runs start end ordered gone = (start, grind_qf only ordered, covers_halves runs start ∙ ap is_some gone)
+
+-- Whether a run shares a number with a range.
+pub misses : (runs : Runs (Unit {0})) (start end : ℕ) → start < end → overlapping start (end - 1) runs ≡ []
+    → (key : ℕ) → covers (halves runs) key ≡ not (within (start, end) key) && covers (halves runs) key
+misses runs start end ordered is key = by_bool (within (start, end) key)
+    (λ inside. grind_qf only (inside, covers_halves runs key, overlapping_none start (end - 1) runs key is (grind_qf only inside)))
+    (λ outside. grind_qf only outside)
+
+pub shares : (runs others : Runs (Unit {0})) (one : ℕ × (ℕ × Unit {0})) (start end : ℕ) → start < end → Tree runs
+    → overlapping start (end - 1) runs ≡ one ∷ others
+    → (key : ℕ) × (within (start, end) key ≡ true) × (covers (halves runs) key ≡ true)
+shares runs others one start end ordered keeps is =
+    let (key, inside, there) = overlapping_some start (end - 1) runs one others (grind_qf only ordered)
+      (all_fit (2 ^ 64) runs keeps.0 keeps.0.2) is in
+    (key, grind_qf only (inside, ordered), covers_halves runs key ∙ there)
+
+-- The first run out of a tree.
+pub popped : (old new : Runs (Unit {0})) (first : ℕ × (ℕ × Unit {0})) → Tree old → Apart (halves old) → old ≡ first ∷ new
+    → Kept new
+    → NonAdjacent (λ _ _. true) new
+    → (first.1.0 + 1 < 2 ^ 64) × Tree new × Apart (halves new) × (halves old ≡ (first.0, first.1.0 + 1) ∷ halves new)
+      × (first.0 < first.1.0 + 1)
+popped old new first keeps apart is kept gaps =
+    let has : Has old first.0 first.1 = subst (λ (it : Runs (Unit {0})). Has it first.0 first.1) (sym is) (one_has first new) in
+    let whole : Apart (halves (first ∷ new)) = subst (λ (it : Runs (Unit {0})). Apart (halves it)) is apart in
+    let sorted : Sorted (first ∷ new) = subst Sorted is keeps.0.0 in
+    let fits : Bounded (2 ^ 64 - 1) new = λ start run its.
+      keeps.2 start run (subst (λ (it : Runs (Unit {0})). Has it start run) (sym is) (in_rest first new start run sorted its).1) in
+    (grind_qf only (keeps.2 first.0 first.1 has), (kept, gaps, fits), whole.2, ap halves is, whole.0)
+
+-- A tree that two ranges were put in.
+pub pair : (a b : ℕ × ℕ) (clear one two : Runs (Unit {0})) → clear ≡ []
+    → (a.0 < a.1) × (b.0 < b.1)
+    → ((key : ℕ) → Same (λ _ _. true) (at one key) (cond (runs.within a.0 (a.1 - 1) key) (some _) (at clear key)))
+    → ((key : ℕ) → Same (λ _ _. true) (at two key) (cond (runs.within b.0 (b.1 - 1) key) (some _) (at one key)))
+    → Kept two
+    → NonAdjacent (λ _ _. true) two
+    → a.1 < 2 ^ 64
+    → b.1 < 2 ^ 64
+    → Tree two × Apart (halves two)
+pair a b clear one two empty ordered first second kept apart fits also =
+    let last = 2 ^ 64 - 1 in
+    let nothing : covers (halves clear) last ≡ false = ap (λ (it : Runs (Unit {0})). covers (halves it) last) empty in
+    made two kept apart
+      (grind_qf only (put_covers a.0 a.1 clear one ordered.0 first last, put_covers b.0 b.1 one two ordered.1 second last,
+        nothing, fits, also))
+
+-- ---- A set of one range
+
+pub moved : {A : Type 0} {P : A → A → Type 0} {old new was is : A} → old ≡ was → new ≡ is → P was is → P old new
+moved {P} {new} {was} from to holds = subst (λ it. P it new) (sym from) (subst (P was) (sym to) holds)
+
+pub grows : (first last start end low high : ℕ) → start < end → start ≤ last → first ≤ end
+    → (start < first) ⊎ (last < end)
+    → first < last
+    → low ≡ min start first
+    → high ≡ max end last
+    → Inserts (start, end) [ (first, last) ] [ (low, high) ] true
+grows first last start end low high ordered near also more full is_low is_high =
+    (λ key. grind_qf only (ordered, near, also, full, is_low, is_high),
+      elim more [
+        inl before ↦ (start, grind_qf only ordered, grind_qf only before)
+        | inr after ↦ (last, grind_qf only (after, near), grind_qf)
+      ])
+
+pub becomes_two : (first last start end : ℕ) (new : Intervals) → start < end
+    → (last < start) ⊎ (end < first)
+    → ((key : ℕ) → covers new key ≡ within (first, last) key || within (start, end) key)
+    → Inserts (start, end) [ (first, last) ] new true
+becomes_two first last start end new ordered far is =
+    (λ key. grind_qf only (is key), (start, grind_qf only ordered, grind_qf only (far, ordered)))
+
+-- What is left of one range has the numbers of both sides.
+pub shrinks : (first last start end : ℕ) (new : Intervals) → start < end → start < last → first < end → first < last
+    → ((key : ℕ) → covers new key ≡ not (within (start, end) key) && within (first, last) key)
+    → Removes (start, end) [ (first, last) ] new true
+shrinks first last start end new ordered low high full is =
+    (λ key. grind_qf only (is key), (max start first, grind_qf only (ordered, high, full), grind_qf only (low, full, ordered)))
+
+pub ruleset trees = (covers_halves, length_halves, halves_join)

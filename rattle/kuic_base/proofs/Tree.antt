@@ -1,0 +1,250 @@
+-- The goals of the set that is kept in a tree.
+from RattleGenerated.Prelude use ThisTarget
+mod Tree ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Iterator use YieldsFirst, YieldsFirstBy, YieldsLastBy
+from Rattle.kuic_base.crate.needs use
+    range_set-impl-DoubleEndedIterator-for-Overlapping-a-next_back-invariant_of-self-goal,
+    range_set-impl-DoubleEndedIterator-for-Overlapping-a-next_back-overflow_add-result-goal,
+    range_set-impl-RangeSet-insert-returns-goal,
+    range_set-impl-RangeSet-overlapping-invariant_of-result-in-Tree-goal, range_set-impl-RangeSet-overlapping-returns-goal,
+    range_set-impl-RangeSet-pop_min-invariant_of-self-goal, range_set-impl-RangeSet-pop_min-overflow_add-result-goal,
+    range_set-impl-RangeSet-remove-returns-goal, range_set-insert-returns-clause-keeps-goal, range_set-insert-returns-goal,
+    range_set-insert-returns-then-run-end-goal, range_set-remove-returns-clause-keeps-goal, range_set-remove-returns-goal,
+    range_set-remove-returns-then-is_none-goal, range_set-two-invariant_of-result-goal, range_set-two-returns-clause-apart-goal
+from Rattle.kuic_base.specs.Lemmas.Trees use
+    apart_halves, covers_halves, becomes_two, cut_covers, grows, halves_join, halves_meeting, held, lacks, lacks_first, length_halves, made, misses, moved, no_last,
+    pair, popped, put_covers, shares, shrinks, trees
+from Rattle.kuic_base.specs.Sets use Apart, Inserts, Intervals, Removes, covers, within
+from Rattle.kuic_base.specs.Trees use Tree, halves, meeting
+from Rattle.rangemap.specs.Lemmas.Queries use all_fit, fit_last, overlapping_fit
+from Rattle.rangemap.specs.Queries use AllFit, overlapping
+from Rattle.rangemap.specs.Ranges use Has, Runs, at
+use Rattle.rangemap.specs.Ranges as runs
+from RattleOwnership.References use RefValue
+from Rattle.std.specs.Collections.BTree use both_now
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, false, inl, inr, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌^◌
+from native.Bool use eqb
+from native.List use length
+from std.Bool use not, ◌&&◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- What `Runs::get` found.
+abbrev Holds : (set : Runs Unit) (key : ℕ) → Option (ℕ × RefValue (ℕ × Unit)) → Type 0
+Holds set key it = elim it [
+    Some it ↦ Has set it.0 it.1.now × (runs.within it.0 it.1.now.0 key ≡ true) × (at set key ≡ Some it.1.now.1)
+    | None ↦ at set key ≡ None
+  ]
+
+pub range_set-insert-returns-then-run-end {𝓁} : range_set-insert-returns-then-run-end-goal {𝓁}
+range_set-insert-returns-then-run-end known =
+    let it = known.in-Some.field-0 in
+    let old = known.args.runs.old in
+    let keeps = known.requires.keeps.0 in
+    let holds = subst (Holds old known.args.start) known.in-Some.is known.get.ensures.holds in
+    let whole = held old it.0 it.1.now known.args.start known.args.end keeps.0 holds.0 (grind_qf only (holds.1)) known.if-run-end.is in
+    (λ key. ap (λ (it : Runs Unit). covers (halves it) key) known.end-runs ∙ whole key, ap halves known.end-runs)
+
+pub range_set-insert-returns {𝓁} : range_set-insert-returns-goal {𝓁}
+range_set-insert-returns known =
+    let old = known.args.runs.old in
+    let start = known.args.start in
+    let end = known.args.end in
+    let keeps = known.requires.keeps.0 in
+    (put_covers start end old known.args.runs.new known.if-end-start.is known.insert.ensures.puts,
+      elim known.not-in-Some.branch [
+        inl way ↦ lacks_first old start end known.if-end-start.is (subst (Holds old start) way.in-None.is known.get.ensures.holds)
+        | inr way ↦
+          let it = way.in-Some.field-0 in
+          let holds = subst (Holds old start) way.in-Some.is known.get.ensures.holds in
+          lacks old it.0 it.1.now start end keeps.0 keeps.1 holds.0 (grind_qf only (holds.1)) way.if-run-end.is
+      ])
+
+pub range_set-insert-returns-clause-keeps {𝓁} : range_set-insert-returns-clause-keeps-goal {𝓁}
+range_set-insert-returns-clause-keeps known =
+    let old = known.args.runs.old in
+    let new = known.args.runs.new in
+    made new known.insert.ensures.kept known.insert.ensures.apart
+      (grind_qf only (put_covers known.args.start known.args.end old new known.if-end-start.is known.insert.ensures.puts (2 ^ 64 - 1),
+        no_last old known.requires.keeps.0, known.ranges.end))
+
+pub range_set-remove-returns-then-is_none {𝓁} : range_set-remove-returns-then-is_none-goal {𝓁}
+range_set-remove-returns-then-is_none known =
+    let start = known.args.start in
+    let end = known.args.end in
+    let old = known.args.runs.old in
+    let gives : YieldsFirstBy both_now known.overlapping.result known.next.result known.borrow-next.new = known.next.ensures.value.lower in
+    let nothing : known.next.result ≡ None = grind_qf only (known.is_none.ensures.value, known.if-is_none.is) in
+    let empty : overlapping start (end - 1) old ≡ [] =
+      sym known.overlapping.ensures.all ∙ (subst (λ it. YieldsFirstBy both_now known.overlapping.result it known.borrow-next.new) nothing gives).0 in
+    (λ key. ap (λ (it : Runs Unit). covers (halves it) key) known.end-runs ∙ misses old start end known.if-end-start.is empty key,
+      ap halves known.end-runs)
+
+-- Something overlaps if there is a first run that does.
+meets : (runs found left : Runs Unit) (start end : ℕ) → start < end → Tree runs
+    → found ≡ overlapping start (end - 1) runs
+    → (it : Option (RefValue ℕ × RefValue (ℕ × Unit)))
+    → YieldsFirstBy both_now found it left
+    → elim it [ Some _ ↦ false | None ↦ true ] ≡ false
+    → (key : ℕ) × (within (start, end) key ≡ true) × (covers (halves runs) key ≡ true)
+meets _ _ _ _ _ _ _ _ None _ is = absurd (grind_qf only is)
+meets runs found left start end ordered keeps is (Some it) gives _ = shares runs left (both_now it) start end ordered keeps (sym is ∙ gives)
+
+pub range_set-remove-returns {𝓁} : range_set-remove-returns-goal {𝓁}
+range_set-remove-returns known =
+    (cut_covers known.args.start known.args.end known.args.runs.old known.args.runs.new known.if-end-start.is known.remove.ensures.cuts,
+      meets known.args.runs.old known.overlapping.result known.borrow-next.new known.args.start known.args.end known.if-end-start.is
+        known.requires.keeps.0 known.overlapping.ensures.all known.next.result known.next.ensures.value.lower
+        (sym known.is_none.ensures.value ∙ known.if-is_none.is))
+
+pub range_set-remove-returns-clause-keeps {𝓁} : range_set-remove-returns-clause-keeps-goal {𝓁}
+range_set-remove-returns-clause-keeps known =
+    let old = known.args.runs.old in
+    let new = known.args.runs.new in
+    made new known.remove.ensures.kept known.remove.ensures.apart
+      (grind_qf only (cut_covers known.args.start known.args.end old new known.if-end-start.is known.remove.ensures.cuts (2 ^ 64 - 1),
+        no_last old known.requires.keeps.0, known.ranges.end))
+
+
+pub range_set-two-invariant_of-result {𝓁} : range_set-two-invariant_of-result-goal {𝓁}
+range_set-two-invariant_of-result known =
+    let all = pair known.args.a known.args.b known.new-runs.result known.borrow-insert.new known.borrow-insert-2.new
+      known.new-runs.ensures.value known.requires.ordered known.insert.ensures.puts known.insert-2.ensures.puts
+      known.insert-2.ensures.kept known.insert-2.ensures.apart known.ranges.a-field-1 known.ranges.b-field-1 in
+    record { keeps = all.0; apart = all.1; }
+
+pub range_set-two-returns-clause-apart {𝓁} : range_set-two-returns-clause-apart-goal {𝓁}
+range_set-two-returns-clause-apart known = apart_halves known.borrow-insert-2.new known.insert-2.ensures.kept known.insert-2.ensures.apart
+
+pub range_set-impl-RangeSet-pop_min-invariant_of-self {𝓁} : range_set-impl-RangeSet-pop_min-invariant_of-self-goal {𝓁}
+range_set-impl-RangeSet-pop_min-invariant_of-self known =
+    let first = known.pop_first-start in
+    let it = known.in_ok-start.field-0 in
+    let gives = subst (λ it. YieldsFirst known.in-Tree.runs it known.borrow-pop_first.new) known.in_ok-start.is first.ensures.value in
+    let left = popped known.in-Tree.runs known.borrow-pop_first.new it known.invariant_of-self.keeps known.invariant_of-self.apart gives
+      first.ensures.kept.1 first.ensures.apart in
+    record {
+      keeps = subst Tree (sym known.end-runs) left.1;
+      apart = subst (λ (it : Runs Unit). Apart (halves it)) (sym known.end-runs) left.2;
+    }
+
+pub range_set-impl-RangeSet-pop_min-overflow_add-result {𝓁} : range_set-impl-RangeSet-pop_min-overflow_add-result-goal {𝓁}
+range_set-impl-RangeSet-pop_min-overflow_add-result known =
+    let first = known.pop_first-start in
+    let gives = subst (λ it. YieldsFirst known.in-Tree.runs it known.borrow-pop_first.new) known.in_ok-start.is first.ensures.value in
+    (popped known.in-Tree.runs known.borrow-pop_first.new known.in_ok-start.field-0 known.invariant_of-self.keeps
+      known.invariant_of-self.apart gives first.ensures.kept.1 first.ensures.apart).0
+
+pub range_set-impl-RangeSet-overlapping-invariant_of-result-in-Tree {𝓁} : range_set-impl-RangeSet-overlapping-invariant_of-result-in-Tree-goal {𝓁}
+range_set-impl-RangeSet-overlapping-invariant_of-result-in-Tree known =
+    let runs = known.in-Tree.runs in
+    let keeps = known.invariant_of-self.keeps in
+    record { fits = subst (AllFit (2 ^ 64 - 1)) (sym known.overlapping.ensures.all)
+      (overlapping_fit (2 ^ 64 - 1) known.args.x.start (known.args.x.end - 1) runs (all_fit (2 ^ 64 - 1) runs keeps.0 keeps.2)) }
+
+pub range_set-impl-RangeSet-overlapping-returns {𝓁} : range_set-impl-RangeSet-overlapping-returns-goal {𝓁}
+range_set-impl-RangeSet-overlapping-returns known =
+    let start = known.args.x.start in
+    let end = known.args.x.end in
+    let ordered = known.if-end-start.is in
+    elim known.match-self.branch [
+      inl way ↦ grind_qf only (way.value-is, way.in-Empty.is)
+      | inr (inl way) ↦ elim way.after-if-first-end.branch [
+        inl next ↦ grind_qf only (way.value-is, way.in-One.is, next.value-is, next.if-first-end.is, next.if-start-last.is, ordered)
+        | inr next ↦ elim next.not-then-first-end.branch [
+          inl last ↦ grind_qf only (way.value-is, way.in-One.is, next.value-is, last.if-first-end.is, ordered)
+          | inr last ↦ grind_qf only (way.value-is, way.in-One.is, next.value-is, last.if-start-last.is, ordered)
+        ]
+      ]
+      | inr (inr way) ↦
+        let is : known.match-self.value ≡ meeting (start, end) known.args.self.now =
+          way.value-is ∙ ap halves way.overlapping.ensures.all ∙ halves_meeting start end way.in-Tree.runs ordered
+          ∙ ap (meeting (start, end)) (sym way.in-Tree.is) in
+        grind_qf only (is, ordered)
+    ]
+
+pub range_set-impl-DoubleEndedIterator-for-Overlapping-a-next_back-overflow_add-result {𝓁} : range_set-impl-DoubleEndedIterator-for-Overlapping-a-next_back-overflow_add-result-goal {𝓁}
+range_set-impl-DoubleEndedIterator-for-Overlapping-a-next_back-overflow_add-result known =
+    let gives = subst (λ it. YieldsLastBy both_now known.in-Many.runs it known.borrow-runs.new) known.in_ok-start-2.is
+      known.next_back-start.ensures.value.lower in
+    let fits = fit_last (2 ^ 64 - 1) known.borrow-runs.new (both_now known.in_ok-start-2.field-0)
+      (subst (AllFit (2 ^ 64 - 1)) gives known.invariant_of-self.fits) in
+    grind_qf only (fits.2)
+
+pub range_set-impl-DoubleEndedIterator-for-Overlapping-a-next_back-invariant_of-self {𝓁} : range_set-impl-DoubleEndedIterator-for-Overlapping-a-next_back-invariant_of-self-goal {𝓁}
+range_set-impl-DoubleEndedIterator-for-Overlapping-a-next_back-invariant_of-self known =
+    let gives = subst (λ it. YieldsLastBy both_now known.in-Many.runs it known.borrow-runs.new) known.in_ok-start-2.is
+      known.next_back-start.ensures.value.lower in
+    let fits = fit_last (2 ^ 64 - 1) known.borrow-runs.new (both_now known.in_ok-start-2.field-0)
+      (subst (AllFit (2 ^ 64 - 1)) gives known.invariant_of-self.fits) in
+    record { fits = fits.0 }
+
+-- What the arms for one range leave.
+pub range_set-impl-RangeSet-insert-returns {𝓁} : range_set-impl-RangeSet-insert-returns-goal {𝓁}
+range_set-impl-RangeSet-insert-returns known =
+    let start = known.args.x.start in
+    let end = known.args.x.end in
+    let Changes : Intervals → Intervals → Type 0 = λ old new. Inserts (start, end) old new true in
+    elim known.match-self.branch [
+      inl way ↦ moved {P = Changes} way.in-Empty.is (known.end-self ∙ way.self-is)
+        (λ key. grind_qf, (start, grind_qf only (way.if-end-start.is), refl))
+      | inr way ↦
+        let first = way.in-One.start in
+        let last = way.in-One.end in
+        let ordered = way.if-end-start-in-One.is in
+        elim way.after-if-start-last.branch [
+          inl next ↦ moved {P = Changes} way.in-One.is (known.end-self ∙ way.self-is ∙ next.self-is)
+            (grows first last start end next.min.result next.max.result ordered next.if-start-last.is next.if-first-end.is
+              (elim way.not-then-first-start.branch [ inl it ↦ inl it.if-first-start.is | inr it ↦ inr it.if-end-last.is ])
+              way.invariant_of-self.ordered next.min.ensures.value next.max.ensures.value)
+          | inr next ↦ moved {P = Changes} way.in-One.is (known.end-self ∙ way.self-is ∙ next.self-is)
+            (becomes_two first last start end next.two-self.result ordered
+              (elim next.not-then-start-last.branch [ inl it ↦ inl it.if-start-last.is | inr it ↦ inr it.if-first-end.is ])
+              next.two-self.ensures.value)
+        ]
+    ]
+
+pub range_set-impl-RangeSet-remove-returns {𝓁} : range_set-impl-RangeSet-remove-returns-goal {𝓁}
+range_set-impl-RangeSet-remove-returns known =
+    let start = known.args.x.start in
+    let end = known.args.x.end in
+    let Changes : Intervals → Intervals → Type 0 = λ old new. Removes (start, end) old new true in
+    elim known.match-self.branch [
+      inl way ↦
+        let first = way.in-One.start in
+        let last = way.in-One.end in
+        let facts : (start < end) × (start < last) × (first < end) × (first < last) = (way.if-end-start.is, way.if-last-start.is, way.if-end-first.is, way.invariant_of-self.ordered) in
+        let left = way.after-if-first-start.value in
+        let is : (key : ℕ) → covers left key ≡ not (within (start, end) key) && within (first, last) key =
+          λ key. elim way.after-if-first-start.branch [
+            inl next ↦ ap (λ (it : Intervals). covers it key) next.value-is ∙ next.two-self.ensures.value key
+              ∙ grind_qf only (facts, next.if-first-start.is, next.if-end-last.is)
+            | inr next ↦ ap (λ (it : Intervals). covers it key) next.value-is ∙ elim next.if-first-start-else-first-start.branch [
+              inl it ↦ ap (λ (it : Intervals). covers it key) it.value-is ∙ elim next.not-then-first-start.branch [
+                inl never ↦ grind_qf only (never.if-first-start.is, it.if-first-start-else-first-start.is)
+                | inr last ↦ grind_qf only (facts, last.if-first-start.is, last.if-end-last.is)
+              ]
+              | inr it ↦ ap (λ (it : Intervals). covers it key) it.value-is ∙ elim it.if-end-last-else-first-start.branch [
+                inl more ↦ ap (λ (it : Intervals). covers it key) more.value-is
+                  ∙ grind_qf only (facts, it.if-first-start-else-first-start.is, more.if-end-last-else-first-start.is)
+                | inr rest ↦ ap (λ (it : Intervals). covers it key) rest.value-is
+                  ∙ grind_qf only (facts, it.if-first-start-else-first-start.is, rest.if-end-last-else-first-start.is)
+              ]
+            ]
+          ] in
+        moved {P = Changes} way.in-One.is (known.end-self ∙ way.self-is)
+          (shrinks first last start end left facts.0 facts.1 facts.2 facts.3 is)
+      | inr way ↦
+        let new = way.borrow-remove.new in
+        let left : way.if-is_empty.self ≡ halves new = elim way.if-is_empty.branch [
+          inl gone ↦ gone.self-is ∙ sym (ap halves (nothing_in new (sym way.is_empty.ensures.value ∙ gone.if-is_empty.is)))
+          | inr it ↦ it.self-is ∙ ap halves way.end-runs
+        ] in
+        moved {P = Changes} way.in-Tree.is (known.end-self ∙ way.self-is ∙ left)
+          (subst (λ changed. Removes (start, end) (halves way.in-Tree.runs) (halves new) changed) way.if-not-remove.is way.remove.ensures.value)
+    ]
+  where
+    nothing_in : (runs : Runs Unit) → eqb (length runs) 0 ≡ true → runs ≡ []
+    nothing_in [] _ = refl
+    nothing_in (_ ∷ _) is = absurd (grind_qf only is)

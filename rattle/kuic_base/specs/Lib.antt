@@ -1,8 +1,13 @@
 -- The names that the crate's clauses use.
 pub mod Lemmas
 pub mod Sets
+pub mod Trees
 pub mod Varints
 pub from Sets use *
+pub from Trees use *
 pub from Varints use *
 pub from Rattle.core.specs.Numbers.Bits use big_endian
 pub from Rattle.core.specs.Traits.Clone use Equal
+pub from Rattle.core.specs.Traits.Iterator use Lifted, YieldsFirstBy, YieldsLastBy
+pub from Rattle.core.specs.Traits.Iterator.Remaining use from_first, from_last
+pub from Rattle.rangemap.specs.Queries use AllFit

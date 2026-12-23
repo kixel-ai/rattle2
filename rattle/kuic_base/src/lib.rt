@@ -3,5 +3,6 @@
 
 pub mod array_range_set;
 pub mod coding;
+pub mod range_set;
 pub mod store;
 pub mod varint;

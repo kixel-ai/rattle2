@@ -147,6 +147,12 @@ impl Engine {
             it.next = key.saturating_add(1);
             return Step::Dropped(key);
         };
+        // The reader's track may have let go of the group, though another one still has it.
+        let Some(shown) = cached.shown_in(it.track) else {
+            let key = it.next;
+            self.leave(reader);
+            return Step::Dropped(key);
+        };
         match cached.group.at(it.position) {
             Found::Chunk(chunk) => {
                 let step = Step::Chunk { len: chunk.piece().len(), last: chunk.is_last() };
@@ -163,11 +169,7 @@ impl Engine {
                 step
             }
             Found::Pending => {
-                // A track that let go of the group asks it for nobody's deadline, though another one still has it.
-                let until = match cached.shown_in(it.track) {
-                    Some(shown) => shown.passed.saturating_add(it.budget),
-                    None => 0,
-                };
+                let until = shown.passed.saturating_add(it.budget);
                 if until <= self.now {
                     let key = it.next;
                     self.leave(reader);

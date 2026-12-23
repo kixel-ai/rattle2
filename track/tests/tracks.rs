@@ -421,3 +421,59 @@ fn a_pin_ends_with_its_track() {
     commands.resize(0);
     assert_eq!(commands.group_size(track, 1), 0);
 }
+
+#[test]
+fn a_track_shows_a_group_once() {
+    let (mut tracks, [_, second], group, [_, mut viewer]) = shared();
+    // It isn't the one that the group is billed to.
+    assert!(!tracks.commands().share(second, 1, group));
+    // So nothing came after it, and it has no deadline.
+    tracks.commands().advance(100);
+    assert_eq!(viewer.read(&mut tracks), []);
+}
+
+#[test]
+fn a_closed_track_gives_no_more_of_a_shared_group() {
+    for index in 0..2 {
+        let (mut tracks, ids, group, mut viewers) = shared();
+        // It is there before the reader looks again.
+        tracks.commands().write(group, b"0", true);
+        tracks.commands().close_track(ids[index]);
+        let steps = viewers[index].read(&mut tracks);
+        assert_eq!(steps, [Step::Dropped(0), Step::End]);
+        let (len, last) = (1, true);
+        let steps = viewers[1 - index].read(&mut tracks);
+        assert_eq!(steps, [Step::Chunk { len, last }]);
+    }
+}
+
+/// What tracks remember of other groups is billed too, and what has no room isn't remembered.
+#[test]
+fn gaps_never_cost_more_than_the_limit() {
+    let config = Config::new(1 << 20).with_max(512).with_grace(1000);
+    let (mut tracks, track) = open(config);
+    for key in 0..50 {
+        let group = tracks.commands().begin(track, 2 * key).expect("room");
+        tracks.commands().abort(group);
+        // The group costs 256 and each gap 64, so four of them stay at most.
+        assert_eq!(tracks.engine().used(), 64 * key.min(4));
+    }
+    // The reader of a gap that was given up goes on, and that of one that is left waits.
+    let mut early = Viewer::new(&mut tracks, track, Some(1), u64::MAX);
+    assert!(matches!(early.poll(&mut tracks), Some(Step::Skipped(_))));
+    let mut late = Viewer::new(&mut tracks, track, Some(97), u64::MAX);
+    assert_eq!(late.poll(&mut tracks), None);
+}
+
+/// Without a group that could pay, what is remembered would take all the room for good.
+#[test]
+fn what_is_remembered_makes_room() {
+    let config = Config::new(1 << 20).with_max(4096).with_grace(1000);
+    let (mut tracks, track) = open(config);
+    for key in 0..100 {
+        publish(&mut tracks, track, key, b"0");
+        // Evicts all but the newest group, and no write pays for what that leaves on record.
+        tracks.commands().resize(0);
+        tracks.commands().resize(1 << 20);
+    }
+}

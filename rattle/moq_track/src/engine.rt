@@ -447,7 +447,8 @@ impl Engine {
         }
     }
 
-    /// Shows a group of one track in another too, as its newest if the key says so. It is billed once, to the first.
+    /// Shows a group of one track in another too, as its newest if the key says so. It is billed once, to the first. False
+    /// if that track shows it already, or can't.
     #[total]
     pub fn share(&mut self, track: Id, key: u64, group: Id) -> bool {
         let Some(it) = self.tracks.get(track) else { return false };
@@ -455,7 +456,8 @@ impl Engine {
             return false;
         }
         let Some(cached) = self.groups.get_mut(group) else { return false };
-        if cached.owner.track == track {
+        // Each track shows it once, since a reader asks for it by its track.
+        if cached.shown_in(track).is_some() {
             return false;
         }
         cached.others.push(Owner { track, key, passed: u64::MAX });

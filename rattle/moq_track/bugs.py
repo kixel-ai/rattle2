@@ -24,6 +24,9 @@ BUGS = {
         # Drops bytes that stay on the group's count.
         ("group.rt", "        self.bytes -= bytes;\n        let Chunk { piece, last: _ } = chunk;", "        let Chunk { piece, last: _ } = chunk;",
          "group-impl-Group-pop", "invariant_of-self-2", "cache"),
+        # Puts a value where a table that was cut and grew again has another.
+        ("table.rt", "                if place.is_none() {", "                if place.is_none() || true {",
+         "table-impl-Table-insert", "unreachable", None),
         # Gives a bill back, and not what it held: the budget leaks.
         ("ledger.rt", "        self.used = rest + new.bytes;", "        self.used = self.used.max(rest + new.bytes);",
          "ledger-impl-Ledger-change", "invariant_of-self", "cache"),

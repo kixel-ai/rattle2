@@ -6,7 +6,7 @@ fn moq_net_agrees() {
     assert!(recorded.lines().count() > 100);
     for (index, line) in recorded.lines().enumerate() {
         // Miri would take hours for all.
-        if cfg!(miri) && (index % 24 != 0 || line.len() > 100) {
+        if cfg!(miri) && index % 24 != 0 {
             continue;
         }
         let ["cache", hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {

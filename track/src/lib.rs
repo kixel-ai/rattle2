@@ -33,7 +33,7 @@
 )]
 
 pub use moq_track::{Config, Engine, Event, Group, Pin, Session, Taken, Track};
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::task::{Context, Poll, Waker};
 
 /// A reader of one track. Give it back with [`Tracks::close_reader`], also once its track is closed. If it is only dropped,
@@ -172,6 +172,14 @@ impl Drop for Tracks {
 }
 
 /// The engine to change. Whoever has to look again is woken when this is dropped.
+///
+/// Nobody can put another engine in its place, whose readers would never hear of it:
+///
+/// ```compile_fail,E0594
+/// # use rattle_track::{Config, Engine, Tracks};
+/// let mut tracks = Tracks::new(Config::new(16 << 20));
+/// *tracks.commands() = Engine::new(Config::new(16 << 20));
+/// ```
 pub struct Commands<'a> {
     tracks: &'a mut Tracks,
 }
@@ -184,9 +192,122 @@ impl Deref for Commands<'_> {
     }
 }
 
-impl DerefMut for Commands<'_> {
-    fn deref_mut(&mut self) -> &mut Engine {
-        &mut self.tracks.engine
+/// The engine's commands, but for a reference to it, which could replace it along with everyone who waits.
+impl Commands<'_> {
+    /// Ends every track, group and reader, and frees them all. No other command does anything from now on.
+    pub fn end(&mut self) {
+        self.tracks.engine.end()
+    }
+
+    /// What else there is to do.
+    pub fn pop_event(&mut self) -> Option<Event> {
+        self.tracks.engine.pop_event()
+    }
+
+    /// Starts a session, whose tracks' live edges and floors may hold `limit` bytes together. `floors` says that it
+    /// publishes from this process, so its tracks keep some of the past.
+    pub fn open_session(&mut self, limit: Option<u64>, floors: bool) -> Option<Session> {
+        self.tracks.engine.open_session(limit, floors)
+    }
+
+    /// Ends a session, after its tracks are closed.
+    pub fn close_session(&mut self, session: Session) {
+        self.tracks.engine.close_session(session)
+    }
+
+    /// Opens a track, of which those with a lower rank lose their live edges first. `fills` says that the source can be
+    /// asked for groups that were evicted.
+    pub fn open_track(
+        &mut self,
+        session: Option<Session>,
+        rank: u64,
+        fills: bool,
+    ) -> Option<Track> {
+        self.tracks.engine.open_track(session, rank, fills)
+    }
+
+    /// Changes which live edges are shed first.
+    pub fn set_rank(&mut self, track: Track, rank: u64) {
+        self.tracks.engine.set_rank(track, rank)
+    }
+
+    /// No more groups come. What is there stays until it is evicted or expires, also the newest.
+    pub fn finish_track(&mut self, track: Track) {
+        self.tracks.engine.finish_track(track)
+    }
+
+    /// Drops a track with all of its groups. Its readers find that it is gone.
+    pub fn close_track(&mut self, track: Track) {
+        self.tracks.engine.close_track(track)
+    }
+
+    /// Starts a group, or answers a `Fetch` for it. `None` if it is there, if the track takes no more, or if there is no
+    /// room for it.
+    pub fn begin(&mut self, track: Track, key: u64) -> Option<Group> {
+        self.tracks.engine.begin(track, key)
+    }
+
+    /// Shows a group of one track in another too. It is billed once, to the first. False if that track shows it already, or
+    /// can't.
+    pub fn share(&mut self, track: Track, key: u64, group: Group) -> bool {
+        self.tracks.engine.share(track, key, group)
+    }
+
+    /// Nobody has the group that a `Fetch` asked for.
+    pub fn refuse(&mut self, track: Track, key: u64) {
+        self.tracks.engine.refuse(track, key)
+    }
+
+    /// Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
+    pub fn write(&mut self, group: Group, bytes: &[u8], last: bool) -> Option<Taken> {
+        self.tracks.engine.write(group, bytes, last)
+    }
+
+    /// Ends a group. Its last frame has to be whole, or the group is dropped.
+    pub fn finish(&mut self, group: Group) -> bool {
+        self.tracks.engine.finish(group)
+    }
+
+    /// Drops a group, which nobody can ask for again.
+    pub fn abort(&mut self, group: Group) {
+        self.tracks.engine.abort(group)
+    }
+
+    /// Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires,
+    /// and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may.
+    pub fn pin(&mut self, track: Track, first: u64, last: u64) -> Option<Pin> {
+        self.tracks.engine.pin(track, first, last)
+    }
+
+    /// Lets a pin's groups go.
+    pub fn unpin(&mut self, pin: Pin) {
+        self.tracks.engine.unpin(pin)
+    }
+
+    /// Keeps an encoder of so many bytes for whoever needs one next. False if there are enough, and it has to go.
+    pub fn park_encoder(&mut self, bytes: u64) -> bool {
+        self.tracks.engine.park_encoder(bytes)
+    }
+
+    /// Takes an unused encoder. False if there is none.
+    pub fn take_encoder(&mut self) -> bool {
+        self.tracks.engine.take_encoder()
+    }
+
+    /// Changes the capacity, and evicts down to it at once. What is remembered of late and evicted groups stays until a write
+    /// pays for it.
+    pub fn resize(&mut self, capacity: u64) {
+        self.tracks.engine.resize(capacity)
+    }
+
+    /// The time. It never goes back. Wakes the readers that waited for long enough.
+    pub fn advance(&mut self, now: u64) {
+        self.tracks.engine.advance(now)
+    }
+
+    /// Evicts what nobody used for long. Call it twice in each [`Config::with_expiry`].
+    pub fn sweep(&mut self) {
+        self.tracks.engine.sweep()
     }
 }
 

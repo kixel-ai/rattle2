@@ -44,17 +44,21 @@ impl<T> Table<T> {
 
     /// Gives a value back if there is no room: 2^32 are there, or 2^64 were.
     #[total]
-    pub fn insert(&mut self, value: T) -> Result<Id, T> {
+    pub fn insert(&mut self, value: T) -> Result<Id, T>
+        ensures { elim result [ Ok _ ↦ ⊤ | Err it ↦ it ≡ value ] }
+    {
         let serial = self.serial;
         let Some(next) = serial.checked_add(1) else { return Err(value) };
         self.serial = next;
         if let Some(slot) = self.free.pop() {
+            // `pop` may have cut the table below it, and another value may be there since.
             if let Some(place) = self.places.get_mut(slot as usize) {
-                return match std::mem::replace(place, Some(Place { serial, value })) {
-                    None => Ok(Id { slot, serial }),
-                    // No free place has one, but if it had, it wouldn't be lost.
-                    Some(Place { serial: _, value }) => Err(value),
-                };
+                if place.is_none() {
+                    return match std::mem::replace(place, Some(Place { serial, value })) {
+                        None => Ok(Id { slot, serial }),
+                        Some(_place) => unreachable!(),
+                    };
+                }
             }
         }
         let Ok(slot) = u32::try_from(self.places.len()) else { return Err(value) };

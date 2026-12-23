@@ -258,8 +258,9 @@ impl Engine {
         }
     }
 
-    /// Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires.
-    /// `None` if pins would hold more than they may. It keeps those that are there now, and no later ones.
+    /// Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires,
+    /// and a live edge still loses frames to its session's own limit, as in moq-net. `None` if pins would hold more than
+    /// they may. It keeps those that are there now, and no later ones.
     #[total]
     pub fn pin(&mut self, track: Id, first: u64, last: u64) -> Option<Id> {
         let it = self.tracks.get(track)?;

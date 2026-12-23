@@ -289,7 +289,8 @@ impl Group {
     {
         let before = self.cost();
         let mut freed: u64 = 0;
-        'frames: while freed < shed.cap {
+        // Without a look at the front if that can't go, for its frame may have many chunks and still grow.
+        'frames: while freed < shed.cap && self.base < shed.end {
             let Some((count, bytes)) = self.front() else { break };
             if self.base.saturating_add(count as u64) > shed.end {
                 break;

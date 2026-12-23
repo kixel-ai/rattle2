@@ -211,10 +211,11 @@ impl Engine {
         if let Some(it) = self.tracks.get_mut(track) {
             it.line.remove(owner.key);
         }
+        self.let_go(track, owner.key, id);
+        // Afterwards, so that what the group cost has room for it.
         if lose {
             self.lose(track, owner.key);
         }
-        self.let_go(track, owner.key, id);
     }
 
     #[total]
@@ -258,18 +259,36 @@ impl Engine {
         self.bill_lost(track);
     }
 
+    /// Bills a track for the evicted groups that it remembers. It forgets the oldest if there is no room for them.
     #[total]
     fn bill_lost(&mut self, track: Id) {
-        let Some(it) = self.tracks.get(track) else { return };
-        let bytes = (it.losses.len() as u64).saturating_mul(self.config.lost);
-        self.ledger.change(&it.lost_bill, Entry::new(bytes, FREE, 0));
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        'losses: while let Some(first) = it.losses.front() {
+            let key = first.key;
+            let bytes = (it.losses.len() as u64).saturating_mul(self.config.lost);
+            if self.ledger.change(&it.lost_bill, Entry::new(bytes, FREE, 0)) {
+                return;
+            }
+            it.losses.pop_front();
+            it.lost.remove(&(key..=key));
+        }
+        self.ledger.change(&it.lost_bill, Entry::new(0, FREE, 0));
     }
 
+    /// Bills a track for its gaps. It gives up on the oldest if there is no room for them.
     #[total]
     pub(crate) fn bill_gaps(&mut self, track: Id) {
-        let Some(it) = self.tracks.get(track) else { return };
-        let bytes = (it.line.gaps() as u64).saturating_mul(self.config.gap);
-        self.ledger.change(&it.gaps_bill, Entry::new(bytes, FREE, 0));
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        'gaps: while it.line.gaps() > 0 {
+            let bytes = (it.line.gaps() as u64).saturating_mul(self.config.gap);
+            if self.ledger.change(&it.gaps_bill, Entry::new(bytes, FREE, 0)) {
+                return;
+            }
+            if !it.line.pop_gap(&mut self.woken) {
+                break;
+            }
+        }
+        self.ledger.change(&it.gaps_bill, Entry::new(0, FREE, 0));
     }
 
     /// Gives up on the groups that were late first, as if their time had passed.
@@ -360,7 +379,8 @@ impl Engine {
         bytes
     }
 
-    /// Changes the capacity, and evicts down to it at once, for no later write may come.
+    /// Changes the capacity, and evicts down to it at once, for no later write may come. As in moq-net, what tracks
+    /// remember of late and evicted groups stays until a write pays for it.
     #[total]
     pub fn resize(&mut self, capacity: u64) {
         self.config.capacity = capacity;
@@ -404,8 +424,24 @@ impl Engine {
         let used = self.ledger.used();
         self.config.capacity = used.saturating_sub(self.reclaimable() / 8).saturating_sub(self.config.entry).min(capacity);
         self.shrink();
+        self.shed_records();
         self.config.capacity = capacity;
         self.store.trim();
+    }
+
+    /// If no group can pay for a write, what the tracks remember of others does. Else that could take all the room for good.
+    #[total]
+    fn shed_records(&mut self) {
+        'tracks: for slot in 0..self.tracks.slots() {
+            let debt = self.excess();
+            if debt == 0 {
+                return;
+            }
+            let Some(track) = self.tracks.at(slot) else { continue };
+            let mut now = Payment { debt, paid: 0, swept: true, blocked: false };
+            self.shed_gaps(track, &mut now, u64::MAX);
+            self.shed_lost(track, &mut now, u64::MAX);
+        }
     }
 
     /// Looks at a few of a track's groups, and evicts those that nobody used for long.

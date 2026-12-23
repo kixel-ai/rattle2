@@ -276,11 +276,11 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](genera
 
 | | `sum`, `tally` | `boundary`, with and without owned types | `kongest` | Wire codecs | Rattle's first programs |
 |---|---|---|---|---|---|
-| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 2,246 inputs | 26 |
-| In release | 203 inputs | 203 inputs | 180 | 2,246 | 26 |
-| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 2,246 | 26 |
+| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 2,486 inputs | 26 |
+| In release | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
+| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
 | Miri, also for leaks | 203 inputs | those of up to 12 bytes | the 57 shortest | every 24th | |
-| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 2,246, in wasmtime | 26, only compiled |
+| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 2,486, in wasmtime | 26, only compiled |
 | aarch64 Linux, by hand, in debug | | 203 inputs | 180 | | |
 
 `just ci` runs all columns but the last, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.

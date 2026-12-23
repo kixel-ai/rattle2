@@ -123,18 +123,3 @@ pub fn decode<'a, M: Message<'a> + Drop>(r: &mut Decoder<'a>, version: Version) 
         Err(err) => Err(err.complete()),
     }
 }
-
-/// Reads a body on its own. One with too many bytes for the message is [`DecodeError::TrailingBytes`].
-pub fn decode_body<'a, M: Message<'a> + Drop>(bytes: &'a [u8], version: Version) -> Result<M, DecodeError> {
-    let mut body = Decoder::new(bytes, version.form());
-    match M::decode_msg(&mut body, version) {
-        Ok(msg) => {
-            if body.is_empty() {
-                Ok(msg)
-            } else {
-                Err(DecodeError::TrailingBytes)
-            }
-        }
-        Err(err) => Err(err.complete()),
-    }
-}

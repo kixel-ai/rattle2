@@ -243,17 +243,17 @@ Some of its rules guard against Rust's own undefined behavior:
 
 What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes, by `just size`:
 
-| | Before | Now | Now, gzipped | What it ports, and gzipped |
-|---|---|---|---|---|
-| [`moq_wire`](#wire-codecs) | 448,794 | 405,458 | 143,192 | 1,079,124 and 273,510 |
-| [`rangemap`](#ranges) | 88,794 | 47,095 | 15,839 | 68,954 and 19,348 |
-| [`wait`](#waiting-in-rust), with a channel | 7,936 | 7,876 | 3,622 | 15,989 and 6,044 |
-| [`slab`](#slabs), its store | 6,647 | 6,508 | 2,965 | 2,909 and 1,280 |
+| | Before, and gzipped | Now, and gzipped | What it ports, and gzipped |
+|---|---|---|---|
+| [`moq_wire`](#wire-codecs) | 448,795 and 157,113 | 405,458 and 143,192 | 1,079,124 and 273,510 |
+| [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,839 | 68,954 and 19,348 |
+| [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,593 | 7,876 and 3,622 | 15,989 and 6,044 |
+| [`slab`](#slabs), its store | 6,647 and 3,012 | 6,508 and 2,965 | 2,909 and 1,280 |
 
-moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be.
+At `"s"`, `moq_wire` went from 501,250 to 463,524, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be.
 
 - **Types and functions that differ only in names are written once**, at any level. LLVM merges such functions too, but not if their types have other names.
-- **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, and there `swole` counts the same instructions as before, within 0.3%.
+- **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, also for one crate by `[profile.release.package.NAME]`, and there `swole` counts the same instructions as before, within 0.3%.
 
 A `BTreeMap` still has code of its own for each size of key and value. Checking arithmetic, which Rattle proved only for 64 bits, is another sixth of `moq_wire`.
 
@@ -723,6 +723,7 @@ just mir                        # prove what we ship as Rust again, and rewrite 
 just wire                       # compare the wire codecs with moq's own crates on random inputs
 just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
 just wire-sim                   # compare the wire codecs' instructions with moq's
+just size                       # compare how many bytes the translated crates and those they port add to a wasm32 program
 just wire-record                # record moq's answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap

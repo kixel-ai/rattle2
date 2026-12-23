@@ -257,6 +257,65 @@ impl Ledger {
     }
 }
 
+/// What something costs now, which its bill doesn't say yet. It is linear, so whoever changes a cost has to
+/// [`bill`](Unbilled::bill) it.
+pub struct Unbilled {
+    cost: u64,
+    /// How much less it costs than before.
+    freed: u64,
+}
+
+impl Unbilled {
+    #[inline]
+    #[total]
+    pub(crate) fn new(before: u64, cost: u64) -> Unbilled
+        ensures { result.cost ≡ cost }
+    {
+        Unbilled { cost, freed: before.saturating_sub(cost) }
+    }
+
+    #[inline]
+    #[total]
+    pub fn cost(&self) -> u64
+        ensures { result ≡ self.now.cost }
+    {
+        self.cost
+    }
+
+    #[inline]
+    #[total]
+    pub fn freed(&self) -> u64 {
+        self.freed
+    }
+
+    /// It changed once more, and only the last cost counts.
+    #[total]
+    pub fn then(self, last: Unbilled) -> Unbilled
+        ensures { result.cost ≡ last.cost }
+    {
+        let Unbilled { cost: _, freed } = self;
+        let Unbilled { cost, freed: more } = last;
+        Unbilled { cost, freed: freed.saturating_add(more) }
+    }
+
+    /// Bills it, which is the only way to be rid of one. False if the budget has no room, so the thing has to go.
+    #[inline]
+    #[total]
+    pub fn bill(self, ledger: &mut Ledger, bill: &Bill, entry: Entry) -> bool
+        requires { entry.bytes ≡ self.cost }
+        ensures {
+            cond result
+              ((old : _) × (get_elem? ledger.old.entries bill.now.slot ≡ Some old)
+                  × (ledger.new.entries ≡ set ledger.old.entries bill.now.slot entry)
+                  × (ledger.new.used + old.bytes ≡ ledger.old.used + self.cost))
+              (ledger.new ≡ ledger.old)
+        }
+    {
+        let Unbilled { cost: _, freed: _ } = self;
+        ledger.change(bill, entry)
+    }
+}
+
 #[inline]
 #[total]
 fn take(sums: &mut [u64], account: u32, bytes: u64)

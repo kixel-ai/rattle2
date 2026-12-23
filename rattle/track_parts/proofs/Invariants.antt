@@ -2,9 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_parts.crate.given use
-    group-impl-Group-close-given, group-impl-Group-cool-given, group-impl-Group-shed-given, owed-due-given,
-    owed-settle_all-given, table-impl-Table-T-pop-given, tail-cancel-given
-from Rattle.track_parts.specs use AllAfter, SameWait, Weighed, wakers
+    group-impl-Group-close-given, group-impl-Group-drop_head-given, group-impl-Group-shed-given, owed-due-given,
+    owed-settle_all-given, table-impl-Table-T-pop-given, tail-cancel-given, timeline-impl-Timeline-cancel_late-given,
+    timeline-impl-Timeline-close_gap-given, timeline-impl-Timeline-expire-given, timeline-impl-Timeline-find-given,
+    timeline-impl-Timeline-finish-given, timeline-impl-Timeline-park_late-given
+from Rattle.track_parts.specs use AllAfter, GapsBelow, KeysBelow, KeysOutside, Outside, SameWait, Weighed, wakers
 from RattleGenerated.Prelude use [], length, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 abbrev pub owed-settle_all {𝓁} : (generics : _) → owed-settle_all-given {𝓁, _} generics
@@ -29,8 +31,8 @@ owed-due = record {
   owed = λ now. (time : ℕ) → time < now.due → AllAfter time now.owed-iterator → AllAfter time now.owed.now;
 }
 
-abbrev pub group-impl-Group-cool {𝓁} : group-impl-Group-cool-given {𝓁, _}
-group-impl-Group-cool = record {
+abbrev pub group-impl-Group-drop_head {𝓁} : group-impl-Group-drop_head-given {𝓁, _}
+group-impl-Group-drop_head = record {
   head = λ now. record {
     same : SameWait now.args.self.old now.self.old;
     chunks : now.self.old.chunks ≡ now.args.self.old.chunks;
@@ -58,3 +60,71 @@ group-impl-Group-shed = record {
 
 abbrev pub table-impl-Table-T-pop {𝓁} : (generics : _) → table-impl-Table-T-pop-given {𝓁, _} generics
 table-impl-Table-T-pop generics = record { places = λ _. 0 ≤ 0; places-measure = λ now. length now.self.places; }
+
+-- Each gap that is left, and each that is kept, is behind the newest group and has none that is here.
+abbrev pub timeline-impl-Timeline-close_gap {𝓁} : timeline-impl-Timeline-close_gap-given {𝓁, _}
+timeline-impl-Timeline-close_gap = record {
+  gaps = λ now. record {
+    groups : now.self.old.groups ≡ now.args.self.old.groups;
+    tail : now.self.old.tail ≡ now.args.self.old.tail;
+    behind : GapsBelow now.self.old.tail.next now.self.old.gaps;
+    apart : KeysOutside now.self.old.gaps now.self.old.groups;
+    kept_behind : GapsBelow now.self.old.tail.next now.kept;
+    kept_apart : KeysOutside now.kept now.self.old.groups;
+    out : Outside now.key now.kept;
+  };
+  gaps-measure = λ now. length now.self.gaps;
+}
+
+abbrev pub timeline-impl-Timeline-expire {𝓁} : timeline-impl-Timeline-expire-given {𝓁, _}
+timeline-impl-Timeline-expire = record {
+  gaps = λ now. record {
+    groups : now.self.old.groups ≡ now.args.self.old.groups;
+    tail : now.self.old.tail ≡ now.args.self.old.tail;
+    behind : GapsBelow now.self.old.tail.next now.self.old.gaps;
+    apart : KeysOutside now.self.old.gaps now.self.old.groups;
+    kept_behind : GapsBelow now.self.old.tail.next now.kept;
+    kept_apart : KeysOutside now.kept now.self.old.groups;
+  };
+  gaps-measure = λ now. length now.self.gaps;
+}
+
+abbrev pub timeline-impl-Timeline-park_late {𝓁} : timeline-impl-Timeline-park_late-given {𝓁, _}
+timeline-impl-Timeline-park_late = record {
+  gaps = λ now. record {
+    groups : now.self.old.groups ≡ now.args.self.old.groups;
+    tail : now.self.old.tail ≡ now.args.self.old.tail;
+    behind : GapsBelow now.self.old.tail.next now.self.old.gaps;
+    apart : KeysOutside now.self.old.gaps now.self.old.groups;
+    kept_behind : GapsBelow now.self.old.tail.next now.kept;
+    kept_apart : KeysOutside now.kept now.self.old.groups;
+  };
+  gaps-measure = λ now. length now.self.gaps;
+}
+
+abbrev pub timeline-impl-Timeline-cancel_late {𝓁} : timeline-impl-Timeline-cancel_late-given {𝓁, _}
+timeline-impl-Timeline-cancel_late = record {
+  gaps = λ now. record {
+    groups : now.self.old.groups ≡ now.args.self.old.groups;
+    tail : now.self.old.tail ≡ now.args.self.old.tail;
+    behind : GapsBelow now.self.old.tail.next now.self.old.gaps;
+    apart : KeysOutside now.self.old.gaps now.self.old.groups;
+    kept_behind : GapsBelow now.self.old.tail.next now.kept;
+    kept_apart : KeysOutside now.kept now.self.old.groups;
+  };
+  gaps-measure = λ now. length now.self.gaps;
+}
+
+abbrev pub timeline-impl-Timeline-finish {𝓁} : timeline-impl-Timeline-finish-given {𝓁, _}
+timeline-impl-Timeline-finish = record {
+  gaps = λ now. record {
+    none : now.self.old.tail.waiters ≡ [];
+    landed : KeysBelow now.self.old.tail.next now.self.old.groups;
+    behind : GapsBelow now.self.old.tail.next now.self.old.gaps;
+    apart : KeysOutside now.self.old.gaps now.self.old.groups;
+  };
+  gaps-measure = λ now. length now.self.gaps;
+}
+
+abbrev pub timeline-impl-Timeline-find {𝓁} : timeline-impl-Timeline-find-given {𝓁, _}
+timeline-impl-Timeline-find = record { gaps = λ _. 0 ≤ 0; }

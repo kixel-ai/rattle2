@@ -4,8 +4,8 @@ mod Waits ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_parts.crate.needs use
     group-impl-Group-cancel-invariant_of-self-goal,
-    group-impl-Group-cool-head-preserved-goal,
-    group-impl-Group-cool-overflow_sub-bytes-goal,
+    group-impl-Group-drop_head-head-preserved-goal,
+    group-impl-Group-drop_head-overflow_sub-bytes-goal,
     group-impl-Group-park-invariant_of-self-goal,
     group-impl-Group-pop-invariant_of-self-then-is_head-goal,
     group-impl-Group-wake-returns-clause-woken-goal,
@@ -14,6 +14,7 @@ from Rattle.track_parts.crate.needs use
     owed-settle_all-returns-clause-woken-goal,
     tail-cancel-returns-then-reader-reader-clause-keeps-goal,
     tail-impl-Gap-park-invariant_of-self-goal,
+    tail-impl-Gap-park-returns-goal,
     tail-impl-Tail-cancel-invariant_of-self-goal,
     tail-impl-Tail-park-invariant_of-self-goal
 from Rattle.track_parts.crate.proofs.Owing use
@@ -83,6 +84,14 @@ tail-impl-Gap-park-invariant_of-self known =
       parked = all_in_push gap.first gap.last gap.waiters _ known.ranges.self-invariant.parked inside.0 inside.1;
     })
 
+pub tail-impl-Gap-park-returns {𝓁} : tail-impl-Gap-park-returns-goal {𝓁}
+tail-impl-Gap-park-returns known =
+    let gap = known.args.self.old in
+    let inside : (gap.first ≤ known.args.key) × (known.args.key ≤ gap.last) =
+      grind only (known.contains.ensures.value, known.if-not-contains.is) in
+    rw known.end-self (refl, refl, subst (AllIn gap.first gap.last) (sym known.push.ensures.value)
+      (all_in_push gap.first gap.last gap.waiters _ known.ranges.self-invariant.parked inside.0 inside.1))
+
 -- ---- `Group`
 
 pub group-impl-Group-wake-returns-clause-woken {𝓁} : group-impl-Group-wake-returns-clause-woken-goal {𝓁}
@@ -130,14 +139,14 @@ group-impl-Group-pop-invariant_of-self-then-is_head known =
       settled = held.settled;
     })
 
-pub group-impl-Group-cool-overflow_sub-bytes {𝓁} : group-impl-Group-cool-overflow_sub-bytes-goal {𝓁}
-group-impl-Group-cool-overflow_sub-bytes known =
+pub group-impl-Group-drop_head-overflow_sub-bytes {𝓁} : group-impl-Group-drop_head-overflow_sub-bytes-goal {𝓁}
+group-impl-Group-drop_head-overflow_sub-bytes known =
     let one = known.in-Some.field-0 in
     omega (size_popped known.head.self-head one (sym known.pop.ensures.last ∙ known.in-Some.is), known.len.ensures.value,
       known.head.invariant.weighed.1)
 
-pub group-impl-Group-cool-head-preserved {𝓁} : group-impl-Group-cool-head-preserved-goal {𝓁}
-group-impl-Group-cool-head-preserved known =
+pub group-impl-Group-drop_head-head-preserved {𝓁} : group-impl-Group-drop_head-head-preserved-goal {𝓁}
+group-impl-Group-drop_head-head-preserved known =
     let one = known.in-Some.field-0 in
     let held = known.head.invariant in
     let less = size_popped known.head.self-head one (sym known.pop.ensures.last ∙ known.in-Some.is) in

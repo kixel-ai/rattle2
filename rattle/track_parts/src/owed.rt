@@ -25,6 +25,31 @@ impl<T: Drop> Owed<T> {
     }
 }
 
+/// Says that somebody parked. Only what keeps an [`Owed`] makes one, so nobody can be told to wait without it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Ticket {
+    epoch: u64,
+}
+
+impl Ticket {
+    #[inline]
+    #[total]
+    pub(crate) fn new(epoch: u64) -> Ticket
+        ensures { result.epoch ≡ epoch }
+    {
+        Ticket { epoch }
+    }
+
+    /// The place's epoch at that time. Once it has another one, the reader was woken.
+    #[inline]
+    #[total]
+    pub fn epoch(&self) -> u64
+        ensures { result ≡ self.now.epoch }
+    {
+        self.epoch
+    }
+}
+
 /// Wakes all of them, the last that parked first.
 #[inline]
 #[total]

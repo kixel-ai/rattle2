@@ -1,6 +1,7 @@
 //! One group: its chunks, and the readers that wait at its end.
 
-use crate::owed::{Owed, due, settle_all};
+use crate::ledger::Unbilled;
+use crate::owed::{Owed, Ticket, due, settle_all};
 use crate::slots::{Price, Slots};
 use crate::tail::cancel;
 use slab::store::{SliceRef, StreamSlab};
@@ -142,7 +143,9 @@ impl Group {
     /// Its bytes, and what its slots cost.
     #[inline]
     #[total]
-    pub fn cost(&self) -> u64 {
+    pub fn cost(&self) -> u64
+        ensures { result ≡ specs.cost_of self.now }
+    {
         self.bytes.saturating_add(self.slots_cost)
     }
 
@@ -164,10 +167,10 @@ impl Group {
     /// `bytes`. `None` if the group takes no more, or if there is no slab.
     #[inline]
     #[total]
-    pub fn write(&mut self, store: &mut StreamSlab, bytes: &[u8], last: bool, woken: &mut Vec<u64>) -> Option<u32>
+    pub fn write(&mut self, store: &mut StreamSlab, bytes: &[u8], last: bool, woken: &mut Vec<u64>) -> Option<(u32, Unbilled)>
         ensures {
             elim result [
-                | Some _ ↦ (self.new.end ≡ self.old.end + 1) × (self.new.waiters ≡ [])
+                | Some it ↦ (it.1.cost ≡ specs.cost_of self.new) × (self.new.end ≡ self.old.end + 1) × (self.new.waiters ≡ [])
                     × (woken.new ≡ woken.old ++ specs.wakers self.old.waiters)
                 | None ↦ (self.new ≡ self.old) × (woken.new ≡ woken.old)
             ]
@@ -176,6 +179,7 @@ impl Group {
         if !self.grows || self.end == u64::MAX || self.bytes > u64::MAX - u32::MAX as u64 {
             return None;
         }
+        let before = self.cost();
         let piece = store.append(bytes)?;
         let count = piece.len();
         let last = last && count as usize == bytes.len();
@@ -191,7 +195,7 @@ impl Group {
             self.newest = self.partial;
             self.partial = self.end;
         }
-        Some(count)
+        Some((count, Unbilled::new(before, self.cost())))
     }
 
     /// Wakes all.
@@ -219,21 +223,23 @@ impl Group {
         self.grows = false;
     }
 
-    /// Waits for the next chunk. False if none comes.
+    /// Waits for the next chunk. `None` if none comes.
     #[inline]
     #[total]
-    pub fn park(&mut self, reader: u32, waker: u64, until: u64) -> bool
+    pub fn park(&mut self, reader: u32, waker: u64, until: u64) -> Option<Ticket>
         ensures {
-            cond result
-              (self.new.waiters ≡ self.old.waiters ++ [ record { of = self.old.end; reader = reader; waker = waker; until = until } ])
-              ((self.new ≡ self.old) × (self.old.grows ≡ false))
+            elim result [
+                | Some _ ↦
+                    self.new.waiters ≡ self.old.waiters ++ [ record { of = self.old.end; reader = reader; waker = waker; until = until } ]
+                | None ↦ (self.new ≡ self.old) × (self.old.grows ≡ false)
+            ]
         }
     {
         if !self.grows {
-            return false;
+            return None;
         }
         self.waiters.push(Owed { of: self.end, reader, waker, until });
-        true
+        Some(Ticket::new(self.epoch))
     }
 
     /// The reader waits no more. It is woken too, which does no harm.
@@ -273,10 +279,10 @@ impl Group {
     }
 
     /// Drops whole frames from the front. A group that still grows keeps its newest one unless `Shed::end` says that it
-    /// was read, for the reader that is about to take it. The first `warm` bytes stay as its head. Gives how much less it
-    /// costs.
+    /// was read, for the reader that is about to take it. The first `warm` bytes stay as its head.
     #[total]
-    pub fn shed(&mut self, store: &mut StreamSlab, shed: Shed, warm: u64) -> u64
+    pub fn shed(&mut self, store: &mut StreamSlab, shed: Shed, warm: u64) -> Unbilled
+        ensures cost { result.cost ≡ specs.cost_of self.new }
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
     {
         let before = self.cost();
@@ -301,7 +307,7 @@ impl Group {
             self.slots = Slots::new(self.end);
         }
         self.slots_cost = self.slots.cost(self.base, self.price);
-        before.saturating_sub(self.cost())
+        Unbilled::new(before, self.cost())
     }
 
     /// How far a debt may go: a group that grows keeps its newest frame.
@@ -346,20 +352,29 @@ impl Group {
         store.release(piece);
     }
 
-    /// Drops the head. Gives how much less the group costs.
+    /// Drops the head.
     #[total]
-    pub fn cool(&mut self, store: &mut StreamSlab) -> u64
+    pub fn cool(&mut self, store: &mut StreamSlab) -> Unbilled
+        ensures cost { result.cost ≡ specs.cost_of self.new }
         ensures cold { self.new.head ≡ [] }
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
     {
-        let before = self.bytes;
+        let before = self.cost();
+        self.drop_head(store);
+        Unbilled::new(before, self.cost())
+    }
+
+    #[total]
+    fn drop_head(&mut self, store: &mut StreamSlab)
+        ensures cold { self.new.head ≡ [] }
+        ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
+    {
         'head: while let Some(chunk) = self.head.pop() {
             self.bytes -= chunk.piece.len() as u64;
             let Chunk { piece, last: _ } = chunk;
             store.release(piece);
         }
         self.head_bytes = 0;
-        before - self.bytes
     }
 
     /// Gives all bytes back, and wakes whoever waited. No more chunks come.
@@ -370,7 +385,7 @@ impl Group {
         ensures ended { self.new.grows ≡ false }
     {
         self.finish(woken);
-        self.cool(store);
+        self.drop_head(store);
         'chunks: while !self.chunks.is_empty() {
             self.pop(store, false);
         }

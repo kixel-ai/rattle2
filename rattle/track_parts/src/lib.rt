@@ -1,7 +1,9 @@
-//! What moq-net's track engine is made of: the duty to wake a reader, the bytes that everything costs, and one group.
+//! What moq-net's track engine is made of: the duty to wake a reader, the bytes that everything costs, one group, and one
+//! track's groups.
 //!
-//! Three types are linear, so losing one doesn't compile: [`owed::Owed`] is a parked reader, [`ledger::Bill`] is bytes of
-//! the budget, and [`group::Chunk`] is bytes of a slab. All three go only where they are paid.
+//! Four types are linear, so losing one doesn't compile: [`owed::Owed`] is a parked reader, [`ledger::Bill`] is bytes of
+//! the budget, [`ledger::Unbilled`] is a cost that changed, and [`group::Chunk`] is bytes of a slab. Each goes only where it
+//! is paid. A reader that has to wait gets an [`owed::Ticket`], which only parking makes.
 #![never_panics]
 
 pub mod group;
@@ -10,3 +12,4 @@ pub mod owed;
 pub mod slots;
 pub mod table;
 pub mod tail;
+pub mod timeline;

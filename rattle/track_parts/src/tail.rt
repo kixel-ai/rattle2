@@ -1,6 +1,6 @@
 //! Where a track's readers wait when there is no group to wait in: for the next group, or for one that is late.
 
-use crate::owed::{Owed, due, settle_all};
+use crate::owed::{Owed, Ticket, due, settle_all};
 
 /// Readers that wait for a group that nobody has yet.
 ///
@@ -59,6 +59,7 @@ impl Tail {
     /// No more groups come.
     #[total]
     pub fn finish(&mut self, woken: &mut Vec<u64>)
+        ensures next { self.new.next ≡ self.old.next }
         ensures none { self.new.waiters ≡ [] }
         ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
     {
@@ -67,26 +68,29 @@ impl Tail {
         self.grows = false;
     }
 
-    /// Waits for this group. False if it may be here, or if none comes.
+    /// Waits for this group. `None` if it may be here, or if none comes.
     #[total]
-    pub fn park(&mut self, key: u64, reader: u32, waker: u64) -> bool
+    pub fn park(&mut self, key: u64, reader: u32, waker: u64) -> Option<Ticket>
         ensures {
-            cond result
-              (self.new.waiters
-                ≡ self.old.waiters ++ [ record { of = key; reader = reader; waker = waker; until = 2 ^ 64 - 1 } ])
-              (self.new ≡ self.old)
+            elim result [
+                | Some _ ↦ (self.new.next ≡ self.old.next) × (self.new.waiters
+                    ≡ self.old.waiters ++ [ record { of = key; reader = reader; waker = waker; until = 2 ^ 64 - 1 } ])
+                | None ↦ self.new ≡ self.old
+            ]
         }
     {
         if !self.grows || key < self.next {
-            return false;
+            return None;
         }
         self.waiters.push(Owed { of: key, reader, waker, until: u64::MAX });
-        true
+        Some(Ticket::new(self.epoch))
     }
 
     /// The reader waits no more. It is woken too, which does no harm.
     #[total]
-    pub fn cancel(&mut self, reader: u32, woken: &mut Vec<u64>) {
+    pub fn cancel(&mut self, reader: u32, woken: &mut Vec<u64>)
+        ensures { self.new.next ≡ self.old.next }
+    {
         cancel(&mut self.waiters, reader, woken);
     }
 
@@ -162,25 +166,30 @@ impl Gap {
         self.first <= key && key <= self.last
     }
 
-    /// Waits for a group of the gap. False if it isn't one.
+    /// Waits for a group of the gap. `None` if it isn't one.
     #[total]
-    pub fn park(&mut self, key: u64, reader: u32, waker: u64, until: u64) -> bool {
+    pub fn park(&mut self, key: u64, reader: u32, waker: u64, until: u64) -> Option<Ticket>
+        ensures { specs.SameEnds self.old self.new }
+    {
         if !self.contains(key) {
-            return false;
+            return None;
         }
         self.waiters.push(Owed { of: key, reader, waker, until });
-        true
+        Some(Ticket::new(0))
     }
 
     #[total]
-    pub fn cancel(&mut self, reader: u32, woken: &mut Vec<u64>) {
+    pub fn cancel(&mut self, reader: u32, woken: &mut Vec<u64>)
+        ensures { specs.SameEnds self.old self.new }
+    {
         cancel(&mut self.waiters, reader, woken);
     }
 
     /// Wakes all if one of them waited until now. Gives when to call this next.
     #[total]
     pub fn expire(&mut self, now: u64, woken: &mut Vec<u64>) -> u64
-        ensures { specs.AllAfter now self.new.waiters }
+        ensures ends { specs.SameEnds self.old self.new }
+        ensures due { specs.AllAfter now self.new.waiters }
     {
         let due = due(&self.waiters);
         if due > now {

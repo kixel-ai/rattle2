@@ -1,0 +1,268 @@
+//! A track's groups by key, and the readers that wait for one that isn't here.
+//!
+//! Its invariants are why no reader misses a group: whoever waits here waits for a key that has none. To show a group,
+//! [`Timeline::land`] has to wake whoever waited for it first.
+
+use crate::owed::Ticket;
+use crate::table::Id;
+use crate::tail::{Gap, Tail};
+use rangemap::one_sided::at_or_after;
+use std::collections::{BTreeMap, VecDeque};
+
+/// What a track has for a key.
+#[derive(Clone, Copy)]
+pub enum Spot {
+    /// The group itself.
+    Here(Id),
+    /// It is late, since a later one landed at this time. So are all others until `last`.
+    Late { opened: u64, last: u64 },
+    /// The track isn't there yet.
+    Next,
+    /// It won't come by itself, and neither will any before this key.
+    Gone(u64),
+}
+
+/// How a group came.
+#[derive(Clone, Copy)]
+pub enum Landed {
+    /// It is the newest. It leaves a gap if some before it are missing.
+    Newest { leaves_gap: bool },
+    Late,
+    /// There is one, or it can't have such a key.
+    Refused,
+}
+
+pub struct Timeline {
+    groups: BTreeMap<u64, Id>,
+    tail: Tail,
+    /// The oldest first.
+    gaps: VecDeque<Gap>,
+    ghost landed: { specs.KeysBelow tail.next groups },
+    ghost behind: { specs.GapsBelow tail.next gaps },
+    ghost apart: { specs.KeysOutside gaps groups },
+}
+
+impl Timeline {
+    #[total]
+    pub fn new() -> Timeline {
+        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new() }
+    }
+
+    #[inline]
+    #[total]
+    pub fn groups(&self) -> &BTreeMap<u64, Id> {
+        &self.groups
+    }
+
+    #[inline]
+    #[total]
+    pub fn get(&self, key: u64) -> Option<Id> {
+        self.groups.get(&key).copied()
+    }
+
+    /// The newest key that it had, plus one.
+    #[inline]
+    #[total]
+    pub fn next(&self) -> u64 {
+        self.tail.next()
+    }
+
+    #[inline]
+    #[total]
+    pub fn is_open(&self) -> bool {
+        self.tail.is_open()
+    }
+
+    #[inline]
+    #[total]
+    pub fn gaps(&self) -> usize {
+        self.gaps.len()
+    }
+
+    /// Shows a group, after it woke whoever waited for it or for one before it.
+    #[total]
+    pub fn land(&mut self, key: u64, id: Id, now: u64, woken: &mut Vec<u64>) -> Landed
+        ensures { result ≢ types.Refused → specs.NoneWaits key self.new }
+    {
+        if key == u64::MAX || self.groups.contains_key(&key) {
+            return Landed::Refused;
+        }
+        let next = self.tail.next();
+        if key < next {
+            self.close_gap(key, woken);
+            self.groups.insert(key, id);
+            return Landed::Late;
+        }
+        self.tail.land(key + 1, woken);
+        let mut leaves_gap = false;
+        if next > 0 && key > next {
+            if let Some(gap) = Gap::new(next, key - 1, now) {
+                self.gaps.push_back(gap);
+                leaves_gap = true;
+            }
+        }
+        prove! { specs.Fine (key + 1) key self.old.groups self.old.gaps };
+        self.groups.insert(key, id);
+        Landed::Newest { leaves_gap }
+    }
+
+    /// A late group comes: its gap is two, or none.
+    #[total]
+    fn close_gap(&mut self, key: u64, woken: &mut Vec<u64>)
+        ensures out { specs.Outside key self.new.gaps }
+        ensures same { (self.new.groups ≡ self.old.groups) × (self.new.tail ≡ self.old.tail) }
+    {
+        let mut kept = VecDeque::new();
+        'gaps: while let Some(gap) = self.gaps.pop_front() {
+            if !gap.contains(key) {
+                kept.push_back(gap);
+                continue;
+            }
+            let opened = gap.opened();
+            let (first, last) = gap.close(woken);
+            if key > first {
+                if let Some(below) = Gap::new(first, key - 1, opened) {
+                    kept.push_back(below);
+                }
+            }
+            if key < last {
+                if let Some(above) = Gap::new(key + 1, last, opened) {
+                    kept.push_back(above);
+                }
+            }
+        }
+        std::mem::replace(&mut self.gaps, kept).destroy_empty();
+    }
+
+    /// Doesn't show a group any more.
+    #[total]
+    pub fn remove(&mut self, key: u64) -> Option<Id> {
+        self.groups.remove(&key)
+    }
+
+    /// Doesn't show any of them any more, and gives them.
+    #[total]
+    pub fn take(&mut self) -> BTreeMap<u64, Id> {
+        std::mem::replace(&mut self.groups, BTreeMap::new())
+    }
+
+    /// No more groups come, also not the late ones.
+    #[total]
+    pub fn finish(&mut self, woken: &mut Vec<u64>)
+        ensures { (self.new.gaps ≡ []) × (self.new.tail.waiters ≡ []) }
+    {
+        self.tail.finish(woken);
+        'gaps: while self.pop_gap(woken) {}
+    }
+
+    /// Gives up on the gap that is there for the longest.
+    #[total]
+    pub fn pop_gap(&mut self, woken: &mut Vec<u64>) -> bool
+        ensures count { cond result (length self.old.gaps ≡ length self.new.gaps + 1) (self.old.gaps ≡ []) }
+        ensures tail { (self.new.tail ≡ self.old.tail) × (result ≡ false → self.new.gaps ≡ []) }
+    {
+        match self.gaps.pop_front() {
+            Some(gap) => {
+                gap.close(woken);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Wakes the readers of late groups whose time is up, and gives up on the gaps that are older than `grace`. Gives when
+    /// to call this next.
+    #[total]
+    pub fn expire(&mut self, now: u64, grace: u64, woken: &mut Vec<u64>) -> u64 {
+        let mut due = u64::MAX;
+        let mut kept = VecDeque::new();
+        'gaps: while let Some(gap) = self.gaps.pop_front() {
+            let mut gap = gap;
+            let end = gap.opened().saturating_add(grace);
+            if end <= now {
+                gap.close(woken);
+                continue;
+            }
+            due = due.min(end).min(gap.expire(now, woken));
+            kept.push_back(gap);
+        }
+        std::mem::replace(&mut self.gaps, kept).destroy_empty();
+        due
+    }
+
+    #[total]
+    pub fn find(&self, key: u64) -> Spot {
+        if key >= self.tail.next() {
+            return Spot::Next;
+        }
+        let mut found = self.tail.next();
+        if let Some((first, group)) = at_or_after(&self.groups, &key) {
+            if *first == key {
+                return Spot::Here(*group);
+            }
+            found = found.min(*first);
+        }
+        'gaps: for gap in self.gaps.iter() {
+            if gap.contains(key) {
+                return Spot::Late { opened: gap.opened(), last: gap.last() };
+            }
+            if gap.first() > key {
+                found = found.min(gap.first());
+            }
+        }
+        Spot::Gone(found)
+    }
+
+    /// Waits for a group that the track isn't at yet. `None` if it is, or if none comes.
+    #[total]
+    pub fn park(&mut self, key: u64, reader: u32, waker: u64) -> Option<Ticket> {
+        self.tail.park(key, reader, waker)
+    }
+
+    /// Waits for a late group. `None` if it isn't one.
+    #[total]
+    pub fn park_late(&mut self, key: u64, reader: u32, waker: u64, until: u64) -> Option<Ticket> {
+        let mut parked = None;
+        let mut kept = VecDeque::new();
+        'gaps: while let Some(gap) = self.gaps.pop_front() {
+            let mut gap = gap;
+            if parked.is_none() {
+                parked = gap.park(key, reader, waker, until);
+            }
+            kept.push_back(gap);
+        }
+        std::mem::replace(&mut self.gaps, kept).destroy_empty();
+        parked
+    }
+
+    /// The reader waits no more for a group that the track isn't at, if nothing woke it since it got its ticket.
+    #[total]
+    pub fn cancel(&mut self, ticket: Ticket, reader: u32, woken: &mut Vec<u64>) {
+        if self.tail.epoch() == ticket.epoch() {
+            self.tail.cancel(reader, woken);
+        }
+    }
+
+    /// The reader waits no more for a late group.
+    #[total]
+    pub fn cancel_late(&mut self, key: u64, reader: u32, woken: &mut Vec<u64>) {
+        let mut kept = VecDeque::new();
+        'gaps: while let Some(gap) = self.gaps.pop_front() {
+            let mut gap = gap;
+            if gap.contains(key) {
+                gap.cancel(reader, woken);
+            }
+            kept.push_back(gap);
+        }
+        std::mem::replace(&mut self.gaps, kept).destroy_empty();
+    }
+
+    /// Wakes whoever waits.
+    #[total]
+    pub fn end_of(mut self, woken: &mut Vec<u64>) {
+        self.finish(woken);
+        let Timeline { groups: _, tail, gaps } = self;
+        tail.end_of(woken);
+        gaps.destroy_empty();
+    }
+}

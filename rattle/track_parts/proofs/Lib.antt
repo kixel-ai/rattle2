@@ -3,7 +3,9 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Ledgers
 pub mod Owing
+pub mod Spans
 pub mod Sums
+pub mod Timelines
 pub mod Waits
 pub mod Words
 

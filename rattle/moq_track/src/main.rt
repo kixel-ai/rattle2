@@ -9,6 +9,7 @@ pub mod engine;
 mod parts;
 mod policy;
 mod read;
+pub mod script;
 mod sessions;
 
 /// 0 if the cases find nothing wrong. In `bugs.py` it compares them with the interpreter's answers instead.

@@ -289,7 +289,7 @@ impl Group {
             if self.base.saturating_add(count as u64) > shed.end {
                 break;
             }
-            let is_head = self.base == self.head.len() as u64 && bytes <= warm.saturating_sub(self.head_bytes);
+            let is_head = warm > 0 && self.base == self.head.len() as u64 && bytes <= warm.saturating_sub(self.head_bytes);
             if !is_head && bytes > shed.debt.saturating_sub(freed) {
                 break;
             }

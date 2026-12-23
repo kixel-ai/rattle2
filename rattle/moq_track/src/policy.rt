@@ -139,7 +139,9 @@ impl Engine {
         let mut fresh = Vec::new();
         let mut now = self.pay_cold(track, debt, cap, is_shrink, &mut fresh);
         if is_shrink {
-            now.paid = now.paid.saturating_add(self.cool_edge(track, u64::MAX));
+            let warm = if now.debt > 0 { self.cool_edge(track, u64::MAX) } else { 0 };
+            now.debt = now.debt.saturating_sub(warm);
+            now.paid = now.paid.saturating_add(warm);
             return now;
         }
         if now.blocked {
@@ -389,8 +391,13 @@ impl Engine {
                     return;
                 }
                 let debt = owed.min(self.reclaimable());
-                if self.pay(track, debt, owed, true).paid > 0 {
+                let now = self.pay(track, debt, owed, true);
+                if now.paid > 0 {
                     payers = payers.saturating_add(1);
+                }
+                // What the track owed from before is less by as much.
+                if let Some(it) = self.tracks.get_mut(track) {
+                    it.debt = it.debt.saturating_sub(debt.saturating_sub(now.debt));
                 }
             }
         }
@@ -433,6 +440,18 @@ impl Engine {
             }
         }
         self.store.trim();
+    }
+
+    /// Notes that what was used since the last time was used now.
+    #[total]
+    pub(crate) fn date(&mut self) {
+        let now = self.now;
+        'groups: for slot in 0..self.groups.slots() {
+            let Some(id) = self.groups.at(slot) else { continue };
+            if let Some(cached) = self.groups.get_mut(id) {
+                cached.dated = cached.dated.min(now);
+            }
+        }
     }
 
     #[total]

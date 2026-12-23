@@ -256,6 +256,7 @@ impl Engine {
                 }
             }
         }
+        self.touch(id);
     }
 
     /// Finds the reader's next group.

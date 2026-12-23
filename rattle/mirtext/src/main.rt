@@ -24,7 +24,7 @@ type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
 /// `program` also prints what the functions call.
 const USAGE: &str = "usage: mirtext list FILE | (print | program) FILE FUNCTION... | run FILE FUNCTION SEED < CASES \
-    | interface CRATE ROOT EXPANSION INTERFACE";
+    | interface CRATE ROOT EXPANSION INTERFACE | library CRATE ROOT";
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -45,6 +45,12 @@ fn main() -> ExitCode {
 fn execute(words: &[String]) -> Result<String, String> {
     if words.len() < 2 {
         return Err(String::from(USAGE));
+    }
+    if words[0] == "library" {
+        return match words.len() {
+            3 => interface::library(&words[1], &words[2]),
+            _ => Err(String::from(USAGE)),
+        };
     }
     if words[0] == "interface" {
         return match words.len() {

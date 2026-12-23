@@ -2,8 +2,8 @@
 
 use crate::engine::Engine;
 use crate::parts::{Pinned, turn};
+use rangemap::one_sided::at_or_after;
 use std::collections::VecDeque;
-use std::ops::Bound::{Excluded, Unbounded};
 use track_parts::group::Shed;
 use track_parts::ledger::PINS;
 use track_parts::table::Id;
@@ -94,7 +94,7 @@ impl Engine {
             let Some(it) = self.sessions.get_mut(session) else { break };
             let next = match &before {
                 None => it.order.first_key_value(),
-                Some(before) => it.order.range((Excluded(before), Unbounded)).next(),
+                Some(before) => at_or_after(&it.order, &before.saturating_add(1)),
             };
             let Some((key, track)) = next else { break };
             let (key, track) = (*key, *track);

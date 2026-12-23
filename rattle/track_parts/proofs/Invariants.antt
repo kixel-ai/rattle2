@@ -59,7 +59,7 @@ group-impl-Group-shed = record {
 }
 
 abbrev pub table-impl-Table-T-pop {𝓁} : (generics : _) → table-impl-Table-T-pop-given {𝓁, _} generics
-table-impl-Table-T-pop generics = record { places = λ _. 0 ≤ 0; places-measure = λ now. length now.self.places; }
+table-impl-Table-T-pop generics = record { places = λ now. length now.self.old.places ≤ length now.args.self.old.places; places-measure = λ now. length now.self.places; }
 
 -- Each gap that is left, and each that is kept, is behind the newest group and has none that is here.
 abbrev pub timeline-impl-Timeline-close_gap {𝓁} : timeline-impl-Timeline-close_gap-given {𝓁, _}

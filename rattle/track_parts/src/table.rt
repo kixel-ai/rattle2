@@ -2,6 +2,7 @@
 
 /// One value, until it is taken out. No later value has the same id.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
 pub struct Id {
     slot: u32,
     serial: u64,
@@ -113,7 +114,8 @@ impl<T> Table<T> {
     /// Takes any value out, to be rid of the table.
     #[total]
     pub fn pop(&mut self) -> Option<T>
-        ensures { result ≡ None → self.new.places ≡ [] }
+        ensures none { result ≡ None → self.new.places ≡ [] }
+        ensures some { result ≢ None → length self.new.places < length self.old.places }
     {
         'places: while let Some(place) = self.places.pop() {
             if let Some(Place { serial: _, value }) = place {

@@ -41,7 +41,7 @@ fn at(bytes: &[u8], index: usize) -> u64 {
 pub fn cache_trace(bytes: &[u8]) -> Vec<u8> {
     let mut words = Vec::new();
     let shape = at(bytes, 0);
-    let capacity = at(bytes, 1) * 256;
+    let capacity = at(bytes, 1) % 256 * 256;
     let floor = if shape % 2 == 0 { 0 } else { 10 };
     let config = Config::new(capacity)
         .with_max(1 << 40)
@@ -61,22 +61,22 @@ pub fn cache_trace(bytes: &[u8]) -> Vec<u8> {
 
 #[total]
 fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
-    let limit = if shape / 4 % 2 == 0 { Some(6000 + shape / 8 * 1000) } else { None };
+    let limit = if shape / 4 % 2 == 0 { Some(6000 + shape % 256 / 8 * 1000) } else { None };
     let Some(local) = engine.open_session(limit, true) else { return };
     let Some(other) = engine.open_session(None, true) else { return };
     let mut tracks = Vec::new();
-    'open: for index in 0..3 {
+    'opens: for index in 0..3 {
         let session = if index < 2 { local } else { other };
         let Some(track) = engine.open_track(Some(session), index, false) else { return };
         tracks.push(Written { track, group: None, next: 0 });
     }
     let mut pins: Vec<Id> = Vec::new();
-    let mut now = 0;
+    let mut now: u64 = 0;
     let mut step = 2;
     'steps: while step < bytes.len() {
-        let op = at(bytes, step);
-        let more = at(bytes, step + 1);
-        step += 2;
+        let op = at(bytes, step) % 256;
+        let more = at(bytes, step.saturating_add(1)) % 256;
+        step = step.saturating_add(2);
         let index = (op / 16 % 3) as usize;
         let Some(it) = tracks.get(index).copied() else { return };
         let size = more * 16;
@@ -93,7 +93,8 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
                 if !is_open {
                     engine.finish(group);
                 }
-                tracks[index] = Written { track: it.track, group: if is_open { Some(group) } else { None }, next: it.next + 1 };
+                let now = Written { track: it.track, group: if is_open { Some(group) } else { None }, next: it.next.saturating_add(1) };
+                put(&mut tracks, index, now);
                 1
             }
             6 | 7 | 8 => match it.group {
@@ -105,15 +106,15 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
             },
             9 => match it.group {
                 Some(group) => {
-                    tracks[index] = Written { track: it.track, group: None, next: it.next };
-                    engine.finish(group) as u64 + 3
+                    put(&mut tracks, index, Written { track: it.track, group: None, next: it.next });
+                    if engine.finish(group) { 4 } else { 3 }
                 }
                 None => 5,
             },
             10 => read(engine, it.track, it.next.saturating_sub(more % NAMED + 1)),
             11 => {
                 let first = it.next.saturating_sub(more % NAMED + 1);
-                match engine.pin(it.track, first, first + more / 64) {
+                match engine.pin(it.track, first, first.saturating_add(more / 64)) {
                     Some(pin) => {
                         pins.push(pin);
                         6
@@ -122,15 +123,17 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
                 }
             }
             12 => {
-                if !pins.is_empty() {
-                    engine.unpin(pins.swap_remove(more as usize % pins.len()));
+                let len = pins.len();
+                if len > 0 {
+                    let at = more as usize % len;
+                    engine.unpin(pins.swap_remove(at));
                 }
                 8
             }
             13 => {
                 // moq-net's test clock notes at each step what was used since the last.
                 engine.date();
-                now += more % 16 * (if more > 240 { 40 } else { 1 });
+                now = now.saturating_add(more % 16 * (if more > 240 { 40 } else { 1 }));
                 engine.advance(now);
                 9
             }
@@ -154,16 +157,23 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
         tell(words, engine.ledger().average().unwrap_or(0));
         'tracks: for it in tracks.iter() {
             'keys: for back in 0..NAMED.min(it.next) {
-                tell(words, engine.group_size(it.track, it.next - 1 - back));
+                tell(words, engine.group_size(it.track, it.next.saturating_sub(1).saturating_sub(back)));
             }
         }
     }
 }
 
 #[total]
+fn put(tracks: &mut Vec<Written>, index: usize, now: Written) {
+    if let Some(it) = tracks.get_mut(index) {
+        *it = now;
+    }
+}
+
+#[total]
 fn write(engine: &mut Engine, group: Id, size: u64) {
     let mut bytes = Vec::new();
-    bytes.resize_with_copies(size as usize, 0);
+    bytes.resize_with_copies((size % 65536) as usize, 0);
     engine.write(group, bytes.as_slice(), true);
 }
 
@@ -174,15 +184,15 @@ fn read(engine: &mut Engine, track: Id, key: u64) -> u64 {
     if engine.group_size(track, key) == 0 {
         return 12;
     }
-    let Some(reader) = engine.open_reader(track, Some(key), key + 1, u64::MAX) else { return 13 };
+    let Some(reader) = engine.open_reader(track, Some(key), key.saturating_add(1), u64::MAX) else { return 13 };
     engine.poll(reader, 0);
-    let mut count = 0;
+    let mut count: u64 = 0;
     'frames: while count < 200 {
         match engine.poll(reader, 0) {
-            Step::Chunk { .. } => count += 1,
+            Step::Chunk { .. } => count = count.saturating_add(1),
             _ => break,
         }
     }
     engine.close_reader(reader);
-    100 + count
+    count.saturating_add(100)
 }

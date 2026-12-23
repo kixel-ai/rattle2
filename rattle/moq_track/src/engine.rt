@@ -216,7 +216,9 @@ impl Engine {
 
     /// Whoever waits for the track's next group is woken, and nothing of it is billed any more.
     #[total]
-    fn end_track(&mut self, track: Track) {
+    fn end_track(&mut self, track: Track)
+        ensures { specs.SameTables self.old self.new }
+    {
         let Track {
             session: _,
             tab: _,
@@ -370,7 +372,9 @@ impl Engine {
 
     /// Whoever waits for the group is woken, and nothing of it is billed any more.
     #[total]
-    pub(crate) fn end_group(&mut self, cached: Cached) {
+    pub(crate) fn end_group(&mut self, cached: Cached)
+        ensures { specs.SameTables self.old self.new }
+    {
         let Cached {
             group,
             fixed,
@@ -725,7 +729,11 @@ impl Engine {
 
     /// Takes an unused encoder. False if there is none.
     #[total]
-    pub fn take_encoder(&mut self) -> bool {
+    pub fn take_encoder(&mut self) -> bool
+        ensures same { specs.SameTables self.old self.new }
+        ensures taken { result ≡ true → length self.new.spares < length self.old.spares }
+        ensures last { result ≡ false → self.new.spares ≡ [] }
+    {
         match self.spares.pop() {
             Some(bill) => {
                 self.ledger.close(bill);

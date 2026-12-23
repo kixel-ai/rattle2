@@ -9,6 +9,8 @@ use track_parts::slots::Price;
 use track_parts::table::Id;
 use track_parts::timeline::Timeline;
 
+ghost { from Rattle.track_parts.specs use cost_of };
+
 /// How much is kept, and for how long. Times are in the caller's ticks, of which moq-net has ten a second.
 #[derive(Clone, Copy)]
 pub struct Config {
@@ -185,7 +187,7 @@ impl Cached {
     /// What its content counts for. A live edge that still grows can lose its front, so only a finished one is spared.
     #[total]
     pub fn content_entry(&self) -> Entry
-        ensures { result.bytes ≡ track_parts.specs.cost_of self.now.group }
+        ensures { result.bytes ≡ cost_of self.now.group }
     {
         let edge = self.edges > 0;
         let tab = if self.floor || edge { self.tab } else { FREE };

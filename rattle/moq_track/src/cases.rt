@@ -12,6 +12,7 @@ struct Script<'a> {
 }
 
 impl<'a> Drop for Script<'a> {
+    #[total]
     fn drop(&mut self);
 }
 
@@ -52,7 +53,7 @@ struct Writer {
 /// What the byte at a position of a group has to be.
 #[total]
 fn wanted(track: usize, key: u64) -> u8 {
-    ((track as u64 * 57 + key % 251 * 7) % 251) as u8
+    ((track as u64 % 3 * 57 + key % 251 * 7) % 251) as u8
 }
 
 /// A reader, and whether its waker came out since it last waited.
@@ -69,8 +70,8 @@ struct Watcher {
 #[total]
 pub fn engine_cases(bytes: &[u8]) -> u64 {
     let mut script = Script { rest: bytes };
-    let shape = script.byte();
-    let config = Config::new(400 + script.byte() * 20)
+    let shape = script.byte() % 256;
+    let config = Config::new(400 + script.byte() % 256 * 20)
         .with_max(6000 + shape * 40)
         .with_slabs(256, 24)
         .with_expiry(40)
@@ -88,30 +89,31 @@ pub fn engine_cases(bytes: &[u8]) -> u64 {
 
 #[total]
 fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
+    let shape = shape % 256;
     let limit = if shape % 8 < 6 { Some(300 + shape * 3) } else { None };
     let Some(session) = engine.open_session(limit, true) else { return 0 };
     let mut writers = Vec::new();
-    'open: for at in 0..3 {
+    'opens: for at in 0..3 {
         let of = if at < 2 { Some(session) } else { None };
         let Some(track) = engine.open_track(of, at, shape % 2 == 0) else { return 0 };
         writers.push(Writer { track, group: None, key: 0, count: 0 });
     }
     let mut watchers: Vec<Watcher> = Vec::new();
     let mut pins: Vec<Id> = Vec::new();
-    let mut now = 0;
+    let mut now: u64 = 0;
     let mut hash = START;
     let mut left = script.rest.len();
     'steps: while left > 0 {
         left -= 1;
         let Some(op) = script.next() else { break };
         let at = (op / 16 % 3) as usize;
-        let more = script.byte();
+        let more = script.byte() % 256;
         let Some(writer) = writers.get(at).copied() else { return 0 };
         let answer = match op % 16 {
-            0 | 1 | 2 => start(engine, &mut writers, at, writer.key + if more < 20 { 2 } else { 1 }),
+            0 | 1 | 2 => start(engine, &mut writers, at, writer.key.saturating_add(if more < 20 { 2 } else { 1 })),
             3 | 4 | 5 | 6 => match writer.group {
                 Some(group) => frame(engine, group, at, writer.key, more * 2, op % 2 == 0),
-                None => start(engine, &mut writers, at, writer.key + 1),
+                None => start(engine, &mut writers, at, writer.key.saturating_add(1)),
             },
             7 => match writer.group {
                 Some(group) => {
@@ -125,7 +127,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
             8 | 9 => {
                 let from = if more % 2 == 0 { Some(writer.key.saturating_sub(more / 32)) } else { None };
                 let budget = if more % 8 < 4 { u64::MAX } else { more % 8 };
-                match engine.open_reader(writer.track, from, writer.key + 40, budget) {
+                match engine.open_reader(writer.track, from, writer.key.saturating_add(40), budget) {
                     Some(id) => {
                         watchers.push(Watcher { id, track: at, key: 0, is_waiting: false });
                         3
@@ -147,7 +149,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 7
             }
             12 => {
-                now += more % 16;
+                now = now.saturating_add(more % 16);
                 engine.advance(now);
                 8
             }
@@ -231,7 +233,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
 /// Whether a reader that waits at the end of its track only waits for a group that nobody finished.
 #[total]
 fn ends(engine: &mut Engine, reader: Id) -> bool {
-    let mut left = 200;
+    let mut left: u32 = 200;
     'polls: while left > 0 {
         left -= 1;
         match engine.poll(reader, 1 << 40) {
@@ -277,7 +279,7 @@ fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, last: bo
             if count < bytes.len() {
                 engine.abort(group);
             }
-            30 + count as u64
+            30u64.saturating_add(count as u64)
         }
         None => 31,
     }
@@ -287,13 +289,13 @@ fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, last: bo
 #[total]
 fn answer_all(engine: &mut Engine, writers: &Vec<Writer>, hash: u64, more: u64) -> u64 {
     let mut hash = hash;
-    let mut left = 1000;
+    let mut left: u32 = 1000;
     'events: while left > 0 {
         left -= 1;
         let Some(event) = engine.pop_event() else { break };
         match event {
             Event::Fetch { track, key } => {
-                hash = fold(hash, 40 + key);
+                hash = fold(hash, key.saturating_add(40));
                 let mut at = 0;
                 'find: while at < writers.len() {
                     if writers[at].track == track {
@@ -308,8 +310,8 @@ fn answer_all(engine: &mut Engine, writers: &Vec<Writer>, hash: u64, more: u64) 
                     engine.finish(group);
                 }
             }
-            Event::Evicted { track: _, key } => hash = fold(hash, 50 + key),
-            Event::Fold { track: _, bytes } => hash = fold(hash, 60 + bytes),
+            Event::Evicted { track: _, key } => hash = fold(hash, key.saturating_add(50)),
+            Event::Fold { track: _, bytes } => hash = fold(hash, bytes.saturating_add(60)),
         }
     }
     hash
@@ -320,7 +322,7 @@ fn answer_all(engine: &mut Engine, writers: &Vec<Writer>, hash: u64, more: u64) 
 fn read_all(engine: &mut Engine, watchers: &mut Vec<Watcher>, hash: u64, asks: bool) -> u64 {
     let mut hash = hash;
     let mut woken = Vec::new();
-    let mut left = 100000;
+    let mut left: u32 = 100000;
     'woken: while left > 0 {
         left -= 1;
         match engine.pop_woken() {
@@ -339,7 +341,7 @@ fn read_all(engine: &mut Engine, watchers: &mut Vec<Watcher>, hash: u64, asks: b
         } else {
             let it = read_one(engine, it, at as u64);
             let Some(it) = it else { return 0 };
-            hash = fold(hash, it.key * 2 + it.is_waiting as u64);
+            hash = fold(hash, it.key.saturating_mul(2).saturating_add(it.is_waiting as u64));
             watchers[at] = it;
         }
         at += 1;
@@ -359,24 +361,26 @@ fn is_billed(engine: &Engine) -> bool {
         if !is_right || (it.asked && it.holders != holders(engine, id)) {
             return false;
         }
-        all += it.group.cost() + engine.config.entry;
+        all = all.saturating_add(it.group.cost()).saturating_add(engine.config.entry);
     }
     'tracks: for slot in 0..engine.tracks.slots() {
         let Some(id) = engine.tracks.at(slot) else { continue };
         let Some(it) = engine.tracks.get(id) else { continue };
-        all += it.losses.len() as u64 * engine.config.lost + it.line.gaps() as u64 * engine.config.gap;
+        let gone = (it.losses.len() as u64).saturating_mul(engine.config.lost);
+        let late = (it.line.gaps() as u64).saturating_mul(engine.config.gap);
+        all = all.saturating_add(gone).saturating_add(late);
     }
-    all + engine.ledger.sum(RECORDED) + engine.spares() * 64 == engine.ledger.used()
+    all.saturating_add(engine.ledger.sum(RECORDED)).saturating_add(engine.spares().saturating_mul(64)) == engine.ledger.used()
 }
 
 #[total]
 fn holders(engine: &Engine, group: Id) -> u32 {
-    let mut count = 0;
+    let mut count: u32 = 0;
     'readers: for slot in 0..engine.readers.slots() {
         let Some(id) = engine.readers.at(slot) else { continue };
         let Some(it) = engine.readers.get(id) else { continue };
         if it.group == Some(group) {
-            count += 1;
+            count = count.saturating_add(1);
         }
     }
     count
@@ -401,7 +405,7 @@ fn has(woken: &Vec<u64>, waker: u64) -> bool {
 #[total]
 fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher> {
     let mut it = watcher;
-    let mut left = 400;
+    let mut left: u32 = 400;
     'polls: while left > 0 {
         left -= 1;
         it.is_waiting = false;

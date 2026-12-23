@@ -54,7 +54,9 @@ impl Engine {
     }
 
     #[total]
-    pub(crate) fn end_reader(&mut self, reader: Reader) {
+    pub(crate) fn end_reader(&mut self, reader: Reader)
+        ensures { specs.SameTables self.old self.new }
+    {
         let Reader { track: _, next: _, end: _, budget: _, group: _, position: _, parked: _, record } = reader;
         self.ledger.close(record);
     }

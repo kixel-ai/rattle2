@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.moq_track.types use engine-Engine
+
+-- What ends one thing leaves the others where they are, so that a table that was emptied stays empty.
+abbrev pub SameTables : (old new : engine-Engine) → Type 0
+SameTables old new =
+    (new.groups.places ≡ old.groups.places) × (new.tracks.places ≡ old.tracks.places)
+        × (new.readers.places ≡ old.readers.places)

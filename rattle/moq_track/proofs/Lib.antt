@@ -1,4 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub from Rattle.std.specs.Lemmas.Lookups use with_maps as default_tactic
+pub mod Words
+
+from Rattle.moq_track.crate.proofs.Words use narrow, wide
+from Rattle.std.specs.Lemmas.Lookups use with_maps
+
+pub ruleset default_tactic = (with_maps, narrow, wide)

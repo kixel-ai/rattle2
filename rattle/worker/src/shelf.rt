@@ -1,0 +1,147 @@
+//! Every reference to bytes that a worker has, in one table: the groups in its logs, and what its readers hold while they
+//! send. So one invariant says that none is lost or given back twice.
+
+use slab::store::{SliceRef, StreamSlab};
+
+/// A place for one group. The tag is its number.
+#[derive(Drop)]
+pub(crate) struct Cell {
+    tag: u64,
+    piece: Option<SliceRef>,
+}
+
+#[derive(Drop)]
+pub(crate) struct Shelf {
+    store: StreamSlab,
+    cells: Vec<Cell>,
+    ghost accounted: { specs.AllOut store.slabs cells },
+}
+
+impl Shelf {
+    #[total]
+    pub fn new(slab: u32, slabs: u32) -> Shelf
+        ensures { result.cells ≡ [] }
+    {
+        Shelf { store: StreamSlab::new(slab, slabs), cells: Vec::new() }
+    }
+
+    #[total]
+    pub fn allocated(&self) -> u64 {
+        self.store.allocated()
+    }
+
+    /// One more empty cell, at the end.
+    #[total]
+    pub fn grow(&mut self) -> usize
+        ensures { (index : ℕ) → specs.reads self.new.store.slabs self.new.cells index ≡ specs.reads self.old.store.slabs self.old.cells index }
+    {
+        let index = self.cells.len();
+        self.cells.push(Cell { tag: 0, piece: None });
+        index
+    }
+
+    /// Copies a group in, in place of what was there. False if there is no room, and then the cell is empty.
+    #[total]
+    pub fn put(&mut self, index: usize, tag: u64, bytes: &[u8]) -> bool
+        ensures wrote {
+            result ≡ true → specs.reads self.new.store.slabs self.new.cells index ≡ Some (tag, bytes.now)
+        }
+        ensures others {
+            (other : ℕ) → other ≢ index
+            → specs.reads self.new.store.slabs self.new.cells other ≡ specs.reads self.old.store.slabs self.old.cells other
+        }
+    {
+        if index >= self.cells.len() {
+            return false;
+        }
+        let piece = self.store.append_whole(bytes);
+        let is_whole = piece.is_some();
+        place(&mut self.store, &mut self.cells, index, Cell { tag, piece });
+        is_whole
+    }
+
+    /// One more reader of the group in `from`, with no copy, in place of what was in `to`. False, and nothing changes, if
+    /// another group is there by now.
+    #[total]
+    pub fn share(&mut self, from: usize, tag: u64, to: usize) -> bool
+        ensures shares {
+            result ≡ true
+            → (specs.reads self.new.store.slabs self.new.cells to ≡ specs.reads self.old.store.slabs self.old.cells from)
+                × ((bytes : _) → specs.reads self.old.store.slabs self.old.cells from ≡ Some bytes → bytes.0 ≡ tag)
+        }
+        ensures others {
+            (other : ℕ) → other ≢ to
+            → specs.reads self.new.store.slabs self.new.cells other ≡ specs.reads self.old.store.slabs self.old.cells other
+        }
+    {
+        if to >= self.cells.len() {
+            return false;
+        }
+        let Some(source) = self.cells.get(from) else { return false };
+        if source.tag != tag {
+            return false;
+        }
+        let Some(piece) = &source.piece else { return false };
+        let Some(piece) = self.store.slice(piece, 0, piece.len()) else { return false };
+        place(&mut self.store, &mut self.cells, to, Cell { tag, piece: Some(piece) });
+        true
+    }
+
+    /// Gives back what is in a cell.
+    #[total]
+    pub fn clear(&mut self, index: usize)
+        ensures others {
+            (other : ℕ) → other ≢ index
+            → specs.reads self.new.store.slabs self.new.cells other ≡ specs.reads self.old.store.slabs self.old.cells other
+        }
+    {
+        if index < self.cells.len() {
+            place(&mut self.store, &mut self.cells, index, Cell { tag: 0, piece: None });
+        }
+    }
+
+    /// The bytes of this group, if it is still there.
+    #[inline]
+    #[total]
+    pub fn get(&self, index: usize, tag: u64) -> Option<&[u8]>
+        ensures {
+            (bytes : _) → result ≡ Some bytes
+            → specs.reads self.now.store.slabs self.now.cells index ≡ Some (tag, bytes.now)
+        }
+    {
+        let cell = self.cells.get(index)?;
+        if cell.tag != tag {
+            return None;
+        }
+        let Some(piece) = &cell.piece else { return None };
+        self.store.get(piece)
+    }
+
+    #[inline]
+    #[total]
+    pub fn has(&self, index: usize, tag: u64) -> bool {
+        match self.cells.get(index) {
+            Some(cell) => cell.tag == tag && cell.piece.is_some(),
+            None => false,
+        }
+    }
+}
+
+/// Puts a new cell in place of an old one, whose piece goes back to the store.
+#[total]
+fn place(store: &mut StreamSlab, cells: &mut Vec<Cell>, index: usize, cell: Cell)
+    requires inside { index < length cells.old }
+    requires held { specs.Out store.old.slabs (specs.owned cell ++ specs.pieces_of cells.old) }
+    ensures accounts { specs.AllOut store.new.slabs cells.new }
+    ensures here { specs.reads store.new.slabs cells.new index ≡ specs.read store.old.slabs cell }
+    ensures others {
+        (other : ℕ) → other ≢ index
+        → specs.reads store.new.slabs cells.new other ≡ specs.reads store.old.slabs cells.old other
+    }
+{
+    let Cell { tag: _, piece } = std::mem::replace(&mut cells[index], cell);
+    match piece {
+        Some(piece) => store.release(piece),
+        None => {}
+    }
+}

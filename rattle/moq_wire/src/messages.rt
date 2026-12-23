@@ -1,0 +1,197 @@
+//! Messages of moq-lite as values, so that any language can make one and take one apart.
+//!
+//! `mir2rs` hands over no type of another crate, nor one that borrows, so each has a type of its own here. The bytes are
+//! those of [`lite`](crate::lite).
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_lite::{self as wire, message};
+
+/// A version of moq-lite.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Version {
+    Lite01,
+    Lite02,
+    Lite03,
+    Lite04,
+    Lite05,
+    Lite06,
+    Lite07,
+}
+
+fn wire_version(version: Version) -> wire::Version {
+    match version {
+        Version::Lite01 => wire::Version::Lite01,
+        Version::Lite02 => wire::Version::Lite02,
+        Version::Lite03 => wire::Version::Lite03,
+        Version::Lite04 => wire::Version::Lite04,
+        Version::Lite05 => wire::Version::Lite05,
+        Version::Lite06 => wire::Version::Lite06,
+        Version::Lite07 => wire::Version::Lite07,
+    }
+}
+
+/// Which message to read. The stream it comes on says so, and not its bytes.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Kind {
+    Group,
+    Probe,
+    Datagram,
+    AuthError,
+}
+
+/// GROUP: which group of which subscription a stream has.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Group {
+    pub subscribe: u64,
+    /// The group's key, which since lite-07 is when it starts.
+    pub key: u64,
+    /// The first frame that the stream has, since lite-06.
+    pub frame_start: u64,
+}
+
+/// PROBE: what the sender knows of the connection.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Probe {
+    /// Bits per second.
+    pub bitrate: Option<u64>,
+    /// The round-trip time in milliseconds, since lite-04. Not written for older versions.
+    pub rtt: Option<u64>,
+}
+
+/// The body of a QUIC datagram.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Datagram {
+    /// The subscription that it is for.
+    pub subscribe: u64,
+    /// Its group, which lite-05 and lite-06 need. Not written for later versions, which have none.
+    pub sequence: Option<u64>,
+    /// Its time, in the track's timescale.
+    pub timestamp: u64,
+    pub payload: Vec<u8>,
+}
+
+/// AUTH_ERROR: why a token was refused.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct AuthError {
+    pub code: u64,
+    pub reason: String,
+}
+
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum Message {
+    Group(Group),
+    Probe(Probe),
+    Datagram(Datagram),
+    AuthError(AuthError),
+}
+
+/// A message, and how many bytes it had.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Read {
+    pub message: Message,
+    pub consumed: usize,
+}
+
+/// Why bytes aren't a message.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum ReadError {
+    /// More bytes have to arrive first. Never for a datagram, which has all of its own.
+    Short,
+    /// The version has no such message.
+    Version,
+    /// The peer declared more bytes than `max`, which is all that the message may have. How many isn't here, since 32 bits
+    /// cut it off.
+    TooLarge { max: u64 },
+    Invalid,
+}
+
+/// Why a message has no bytes.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum WriteError {
+    /// A number is above what a varint of the version can hold.
+    OutOfRange,
+    /// The version has no such message, can't start a group at `frame_start`, or needs a `sequence`.
+    Version,
+    TooLarge,
+    Invalid,
+}
+
+fn read_error(error: DecodeError) -> ReadError {
+    match error {
+        DecodeError::Short => ReadError::Short,
+        DecodeError::Version => ReadError::Version,
+        DecodeError::MessageTooLarge { size: _, max } => ReadError::TooLarge { max: max as u64 },
+        _ => ReadError::Invalid,
+    }
+}
+
+fn write_error(error: EncodeError) -> WriteError {
+    match error {
+        EncodeError::BoundsExceeded => WriteError::OutOfRange,
+        EncodeError::Version => WriteError::Version,
+        EncodeError::TooLarge => WriteError::TooLarge,
+        _ => WriteError::Invalid,
+    }
+}
+
+fn decode(version: wire::Version, kind: Kind, bytes: &[u8]) -> Result<Read, DecodeError> {
+    let mut r = Decoder::new(bytes, version.form());
+    let message = match kind {
+        Kind::Group => {
+            let it = message::decode::<wire::Group>(&mut r, version)?;
+            Message::Group(Group { subscribe: it.subscribe, key: it.key, frame_start: it.frame_start })
+        }
+        Kind::Probe => {
+            let it = message::decode::<wire::Probe>(&mut r, version)?;
+            Message::Probe(Probe { bitrate: it.bitrate, rtt: it.rtt })
+        }
+        Kind::Datagram => {
+            let it = wire::Datagram::decode(&mut r, version).map_err(DecodeError::complete)?;
+            Message::Datagram(Datagram {
+                subscribe: it.subscribe,
+                sequence: it.sequence,
+                timestamp: it.timestamp,
+                payload: it.payload.to_vec(),
+            })
+        }
+        Kind::AuthError => {
+            let it = message::decode::<wire::AuthError>(&mut r, version)?;
+            Message::AuthError(AuthError { code: it.code, reason: String::from(it.reason) })
+        }
+    };
+    Ok(Read { message, consumed: r.position() })
+}
+
+fn encode(version: wire::Version, message: &Message) -> Result<Vec<u8>, EncodeError> {
+    let mut w = Encoder::new(Vec::new(), version.form());
+    match message {
+        Message::Group(it) => {
+            let it = wire::Group { subscribe: it.subscribe, key: it.key, frame_start: it.frame_start };
+            message::encode(&it, &mut w, version)?
+        }
+        Message::Probe(it) => message::encode(&wire::Probe { bitrate: it.bitrate, rtt: it.rtt }, &mut w, version)?,
+        Message::Datagram(it) => {
+            let it = wire::Datagram {
+                subscribe: it.subscribe,
+                sequence: it.sequence,
+                timestamp: it.timestamp,
+                payload: it.payload.as_slice(),
+            };
+            it.encode(&mut w, version)?
+        }
+        Message::AuthError(it) => {
+            message::encode(&wire::AuthError { code: it.code, reason: it.reason.as_str() }, &mut w, version)?
+        }
+    }
+    Ok(w.finish())
+}
+
+/// Reads the message that `bytes` start with. A datagram has all of them.
+pub fn read(version: Version, kind: Kind, bytes: &[u8]) -> Result<Read, ReadError> {
+    decode(wire_version(version), kind, bytes).map_err(read_error)
+}
+
+/// Writes a message, as [`read`] takes it.
+pub fn write(version: Version, message: &Message) -> Result<Vec<u8>, WriteError> {
+    encode(wire_version(version), message).map_err(write_error)
+}

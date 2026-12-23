@@ -1,0 +1,231 @@
+//! What Rust gets: a publisher, a log to join, and a subscription, each for any thread.
+
+#[cfg(test)]
+mod test;
+
+use crate::bell::Bell;
+use crate::entry::{Entry, Name};
+use crate::home::Home;
+use crate::reader::{Next, Reader};
+use crate::writer::{Refused, Writer};
+use std::num::NonZero;
+use std::sync::Arc;
+
+/// The one that adds to a log. End it with `close`. Just dropping it also closes the log, but evicts what readers have yet
+/// to read, and wakes nobody.
+#[derive(Drop)]
+pub struct Publisher {
+    writer: Writer,
+}
+
+impl Publisher {
+    /// It keeps up to `capacity` messages, each for as long as `max_age`. It is `None` for a capacity of 0.
+    pub fn new(capacity: usize, max_age: u64) -> Option<Publisher>
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        match NonZero::new(capacity) {
+            Some(capacity) => Some(Publisher { writer: Writer::new(capacity, max_age) }),
+            None => None,
+        }
+    }
+
+    /// Adds a message and wakes each worker that has yet to hear of one. It returns the message's position, which is one
+    /// more than the last one's.
+    pub fn publish(
+        &mut self,
+        route: u64,
+        group: u64,
+        now: u64,
+        payload: Vec<u8>,
+        wake: &mut (dyn FnMut(u64) + Unconditional + Drop),
+    ) -> Result<u64, Refused>
+        panics_only_if { ⊤ }
+    {
+        let seq = self.writer.publish(route, group, now, payload)?;
+        self.writer.ring(wake);
+        Ok(seq)
+    }
+
+    /// The route whose messages are welcome.
+    #[total]
+    pub fn route(&self) -> u64 {
+        self.writer.route()
+    }
+
+    /// Hands the log to another route, and returns it. Whatever the old one still sends is refused, and readers just read
+    /// on. The new one's groups may start over. It is `None` if there were 2^64.
+    #[total]
+    pub fn switch(&mut self) -> Option<u64> {
+        self.writer.switch().ok()
+    }
+
+    /// Evicts what is too old by now. An idle log needs this, or it keeps its last messages.
+    pub fn expire(&mut self, now: u64)
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.writer.expire(now)
+    }
+
+    /// Refuses further messages, and wakes everyone. Readers take what is left first, also once this is dropped. It is freed
+    /// with the last of them and of the `Log`s, and `expire` no longer evicts it.
+    pub fn close(&mut self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop))
+        panics_only_if { ⊤ }
+    {
+        self.writer.close();
+        self.writer.ring(wake);
+    }
+
+    #[total]
+    pub fn log(&self) -> Log {
+        Log { home: self.writer.home(), name: self.writer.name(), max_age: self.writer.max_age() }
+    }
+}
+
+/// Where readers join.
+#[derive(Drop)]
+pub struct Log {
+    home: Arc<Home>,
+    name: Arc<Name>,
+    max_age: u64,
+}
+
+impl Log {
+    /// The same log, for another thread.
+    #[total]
+    pub fn share(&self) -> Log {
+        Log { home: self.home.clone(), name: self.name.clone(), max_age: self.max_age }
+    }
+
+    /// Reads from the oldest message that is still kept.
+    pub fn subscribe(&self) -> Subscription
+        panics_only_if { ⊥ }
+    {
+        Subscription { reader: Reader::from_oldest(self.home.clone(), self.name.clone(), self.max_age) }
+    }
+
+    /// Reads what is published from now on.
+    pub fn subscribe_live(&self) -> Subscription
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        Subscription { reader: Reader::from_now(self.home.clone(), self.name.clone(), self.max_age) }
+    }
+
+    /// The bell of a worker, whose number `publish` then gives to `wake`. All of its readers share it. There is one for
+    /// each number that ever asked.
+    pub fn alarm(&self, worker: u64) -> Alarm
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        Alarm { bell: self.home.bell(worker) }
+    }
+}
+
+/// Whether a worker was woken for something that its readers have yet to look for.
+#[derive(Drop)]
+pub struct Alarm {
+    bell: Arc<Bell>,
+}
+
+impl Alarm {
+    /// Call this first, then `poll` each reader until it is `Empty`, and only then sleep.
+    #[inline]
+    #[total]
+    pub fn take(&self) -> bool {
+        self.bell.take()
+    }
+}
+
+/// A reader's place in a log.
+#[derive(Drop)]
+pub struct Subscription {
+    reader: Reader,
+}
+
+#[derive(Drop)]
+pub enum Polled {
+    Message(Message),
+    /// Everything so far was read, or missed.
+    Empty,
+    /// The publisher is gone, and everything was read, or missed.
+    Closed,
+}
+
+impl Subscription {
+    /// The next message that is still kept, and not too old at `now`.
+    #[inline]
+    pub fn poll(&mut self, now: u64) -> Polled
+        panics_only_if { ⊥ }
+    {
+        match self.reader.next(now) {
+            Next::Item(entry) => Polled::Message(Message { entry }),
+            Next::Empty => Polled::Empty,
+            Next::Closed => Polled::Closed,
+        }
+    }
+
+    /// How many messages were evicted before it came to them.
+    #[inline]
+    #[total]
+    pub fn missed(&self) -> u64 {
+        self.reader.missed()
+    }
+
+    /// How many messages were too old when it came to them.
+    #[inline]
+    #[total]
+    pub fn expired(&self) -> u64 {
+        self.reader.expired()
+    }
+}
+
+/// A message, which stays as it is for as long as someone has it, also after it was evicted.
+#[derive(Drop)]
+pub struct Message {
+    entry: Arc<Entry>,
+}
+
+impl Message {
+    #[inline]
+    #[total]
+    pub fn payload(&self) -> &[u8]
+        ensures { result.now ≡ self.now.entry.payload }
+    {
+        self.entry.payload()
+    }
+
+    /// Its position in the log.
+    #[inline]
+    #[total]
+    pub fn seq(&self) -> u64
+        ensures { result ≡ self.now.entry.stamp.seq }
+    {
+        self.entry.stamp().seq
+    }
+
+    #[inline]
+    #[total]
+    pub fn group(&self) -> u64
+        ensures { result ≡ self.now.entry.stamp.group }
+    {
+        self.entry.stamp().group
+    }
+
+    #[inline]
+    #[total]
+    pub fn route(&self) -> u64
+        ensures { result ≡ self.now.entry.stamp.route }
+    {
+        self.entry.stamp().route
+    }
+
+    #[inline]
+    #[total]
+    pub fn time(&self) -> u64
+        ensures { result ≡ self.now.entry.stamp.time }
+    {
+        self.entry.stamp().time
+    }
+}

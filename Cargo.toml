@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "ffi",
   "generated/*",
   "migrate",
   "mir2rs",
@@ -11,6 +12,7 @@ members = [
   "stand-ins",
   "track",
   "wait",
+  "worker",
 ]
 resolver = "3"
 

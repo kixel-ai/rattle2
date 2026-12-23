@@ -25,10 +25,14 @@ wait-leak|wait|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ =
 hls-order|hls|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 hls-leak|hls|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 hls-race|hls|threads|tsan|body.rs|Order::AcquireRelease => weakest|Order::AcquireRelease => "Relaxed"|data race
+fanout-saturating|fanout|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
+fanout-leak|fanout|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+fanout-race|fanout|threads|tsan|body.rs|Order::AcquireRelease => weakest|Order::AcquireRelease => "Relaxed"|data race
 slab-saturating|slab|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
 slab-precondition|slab|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 slab-bounds|slab|interpreter|debug|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|unsafe precondition
 slab-leak|slab|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+worker-saturating|worker|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
 comb-float|comb|interpreter|debug|ops.rs|format!("{a} - {b}")|format!("{b} - {a}")|left == right
 comb-precondition|comb|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 comb-bounds|comb|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
@@ -82,6 +86,7 @@ owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them
 owned-sync|boundary|owned|debug|boundary.rs|("Sync", shape.is_sync)|("Sync", true)|as Rattle has them
 enum-variant|boundary|crossing|debug|boundary.rs|{index} => {},", whole(&rust, outgoing)|{} => {},", index ^ 1, whole(&rust, outgoing)|unreachable_unchecked
+wire-variant|moq_wire|moq values_cross|debug|boundary.rs|{index} => {},", whole(&rust, outgoing)|{} => {},", index ^ 1, whole(&rust, outgoing)|unreachable_unchecked
 enum-field|boundary|crossing a_vec_crosses|debug|surface.rs|number(narrow.offsets[variant][field], wide.offsets[variant][field])|number(narrow.offsets[variant][0], wide.offsets[variant][0])|misaligned pointer
 enum-invariant|mir2rs|refuse|debug|boundary.rs|variant.ghosts.first()|variant.ghosts.get(1)|real_types_that_safe_rust_cannot_have
 enum-drop|mir2rs|refuse|debug|boundary.rs|if *it == format!("{path}::impl-Drop::drop")|if !it.is_empty()|real_types_that_safe_rust_cannot_have

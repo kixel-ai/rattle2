@@ -1,0 +1,70 @@
+-- Append-only lists of which one owner has the whole, and any number of others a prefix.
+from Prim.Native.Nat use zero, ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Composition, Owned, composing, invalid
+pub from RattleOwnership.Model use Model
+from RattleOwnership.Model use listed, number, pair, unlisted
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+pub data Part : Type 0 where
+  broken : Part
+  whole : List Model → Part
+  prefix : List Model → Part
+
+-- Whether two items are the same.
+abbrev pub same : Model → Model → Bool
+same (number a) (number b) = eqb a b
+same (pair a b) (pair c d) = same a c && same b d
+same _ _ = false
+
+abbrev pub starts : List Model → List Model → Bool
+starts [] _ = true
+starts (_ ∷ _) [] = false
+starts (a ∷ s) (b ∷ t) = same a b && starts s t
+
+abbrev pub join : Part → Part → Part
+join broken _ = broken
+join (whole _) broken = broken
+join (whole _) (whole _) = broken
+join (whole t) (prefix s) = cond (starts s t) (whole t) broken
+join (prefix _) broken = broken
+join (prefix s) (whole t) = cond (starts s t) (whole t) broken
+join (prefix s) (prefix t) = cond (starts s t) (prefix t) (cond (starts t s) (prefix s) broken)
+
+-- ---- As models, which are trees of numbers
+
+abbrev pub encode : Part → Model
+encode broken = invalid
+encode (whole items) = pair (number 0) (listed items)
+encode (prefix items) = pair (number 1) (listed items)
+
+abbrev pub decode : Model → Part
+decode (pair (number zero) items) = whole (unlisted items)
+decode (pair (number _) items) = prefix (unlisted items)
+decode _ = broken
+
+abbrev pub composition : Composition
+composition = composing λ a b. encode (join (decode a) (decode b))
+
+-- ---- What contracts see
+
+abbrev pub owner : List Model → Model
+owner items = encode (whole items)
+
+abbrev pub seen : List Model → Model
+seen items = encode (prefix items)
+
+abbrev pub listed_in : Model → List Model
+listed_in (pair _ items) = unlisted items
+listed_in _ = []
+
+pub record Log : Type 0 where
+  pub name : ℕ
+  pub items : List Model
+
+abbrev pub log_of : Owned → Log
+log_of it = record { name = it.name; items = listed_in it.part }
+
+abbrev pub appended : Log → Model → Log
+appended log next = record { name = log.name; items = log.items ++ [ next ] }

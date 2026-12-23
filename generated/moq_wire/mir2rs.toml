@@ -5,6 +5,8 @@ mir = "../../rattle/moq_wire/mir"
 exports = [
   "moq_wire::lite",
   "moq_wire::ietf",
+  "moq_wire::messages::read",
+  "moq_wire::messages::write",
   "moq_wire::clock",
   "moq_wire::ledger",
   "moq_wire::paths",
@@ -19,6 +21,7 @@ exports = [
   "moq_wire::announces",
   "moq_wire::lite_cases",
   "moq_wire::ietf_cases",
+  "moq_wire::message_cases",
   "moq_wire::clock_cases",
   "moq_wire::ledger_cases",
   "moq_wire::paths_cases",
@@ -40,6 +43,7 @@ exports = [
 interpreted = [
   "moq_wire::lite_cases",
   "moq_wire::ietf_cases",
+  "moq_wire::message_cases",
   "moq_wire::clock_cases",
   "moq_wire::ledger_cases",
   "moq_wire::paths_cases",

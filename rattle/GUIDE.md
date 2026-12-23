@@ -85,7 +85,7 @@ All of it takes no room and does nothing at run time.
 |---|---|
 | `std::cell::Seen<T>` | A snapshot. After `Seen::of(&x)`, its `.1` is what `x` was, also in an invariant. |
 | `std::algebra::Half` | Two halves that agree on a number. Keep one under a lock and one outside, and the outside knows a fact about the locked value. |
-| `std::algebra::{Algebra, Element}` | The same for an algebra of your own, such as a log and its prefixes: [`wait/src/history.rt`](wait/src/history.rt) |
+| `std::algebra::{Algebra, Element}` | The same for an algebra of your own, such as a log and its prefixes, which [`history`](history/src/lib.rt) has for any item |
 
 A contract sees nothing in a `Cell`, a `RefCell` or a plain `Mutex`. `KeyedCell<T>` and `KeyedMutex<T>` keep a `HasKey` key of their value the same, which a contract does see. `KeyedMutex` has only `with`, and no level.
 

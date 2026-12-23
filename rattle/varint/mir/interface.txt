@@ -1,0 +1,20 @@
+public_fn varint::value {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn varint::rest {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn varint::size {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn varint::written {
+    parameter "&[u8]"
+    result "u64"
+}
+crate kio
+crate paths
+crate kixel_net
+crate moq_coding

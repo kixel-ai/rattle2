@@ -1,0 +1,17 @@
+//! The same crate as `lib.rt`, as a program: Rattle gives only a program a verdict, and only a verdict has the MIR that
+//! `mir2rs` translates to `generated/worker`.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+#![never_panics]
+
+pub mod cursor;
+pub mod engine;
+pub mod owed;
+pub mod shelf;
+pub mod cases;
+
+/// 0 if the cases find no wrong byte.
+fn main() -> u8 {
+    let bytes = &[0, 8, 1, 9, 2, 80, 3, 91, 2, 12, 5, 36, 2, 28, 7, 100, 4, 254, 6, 9, 2, 83, 3, 33];
+    if cases::worker_cases(bytes) == 0 { 1 } else { 0 }
+}

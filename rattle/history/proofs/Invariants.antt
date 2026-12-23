@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.history.crate.given use
+    impl-Ledger-append-given, impl-Ledger-new-given, impl-Ledger-witness-given
+from Rattle.history.specs use listed_in, owner, seen
+from std.List use [], ◌++◌, ◌∷◌
+
+abbrev pub impl-Ledger-new {𝓁} : impl-Ledger-new-given {𝓁}
+impl-Ledger-new = record { new-ghosts = record { part = owner [] } }
+
+abbrev pub impl-Ledger-append {𝓁} : (ghosts : _) → impl-Ledger-append-given {𝓁} ghosts
+impl-Ledger-append ghosts = record {
+  new-spare-ghosts = record { part = owner [] };
+  split-whole-ghosts = record {
+    parts = λ old. let items = listed_in old ++ [ ghosts.next ] in (owner items, seen items);
+  };
+}
+
+abbrev pub impl-Ledger-witness {𝓁} : impl-Ledger-witness-given {𝓁}
+impl-Ledger-witness = record {
+  new-spare-ghosts = record { part = owner [] };
+  split-whole-ghosts = record { parts = λ old. (owner (listed_in old), seen (listed_in old)) };
+}

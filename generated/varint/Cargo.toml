@@ -1,0 +1,11 @@
+[package]
+name = "varint"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+mir2rs = { workspace = true }
+
+[lints]
+workspace = true

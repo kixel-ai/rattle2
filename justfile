@@ -5,6 +5,7 @@ default:
     @just --list
 
 # Run every gate test in quest.toml, each skipped when a pass for the same files is cached.
+[env("MBX_LEARNED_INCREMENTAL", "false")] # So that mbx caches a crate that changes often, for all checkouts.
 ci *args:
     quest test --tier gate --all {{ args }}
 

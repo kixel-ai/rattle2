@@ -1,0 +1,8 @@
+//! What moq-net's wire messages are made of: varints, the encoder and the decoder.
+
+#![total]
+
+pub mod coding;
+mod error;
+
+pub use error::{Error, Retry, SessionError, StreamError};

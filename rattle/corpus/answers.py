@@ -261,6 +261,20 @@ def programs():
 STANDARD = Target("rattle_library", "tests", "standard", {"deps": ["//library/std"]})
 
 
+def without(lines, wrong):
+    """The lines without these. A block goes with the line that opens it, and a line that closes others leaves its braces."""
+    lines = lines.copy()
+    for number in wrong:
+        at = number - 1
+        depth = lines[at].count("{") - lines[at].count("}")
+        lines[at] = "}" * -depth
+        while depth > 0 and at + 1 < len(lines):
+            at += 1
+            depth += lines[at].count("{") - lines[at].count("}")
+            lines[at] = "}" * -depth
+    return lines
+
+
 def pruned(root, crate):
     """Blanks the lines that Rattle refuses until it accepts the rest, as tests/random/README.md says, and gives the MIR."""
     mir = root.with_suffix(".mir")
@@ -273,7 +287,10 @@ def pruned(root, crate):
         lines = root.read_text().split("\n")
         if not wrong or any(re.search(r"\bmod (part|case|support)|fn main", lines[it - 1]) for it in wrong):
             raise Refused("no line can go")
-        root.write_text("\n".join("" if number in wrong else line for number, line in enumerate(lines, 1)))
+        left = without(lines, sorted(wrong))
+        if left == lines:
+            raise Refused("no line can go")
+        root.write_text("\n".join(left))
     raise Refused("it takes too many rounds")
 
 

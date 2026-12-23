@@ -139,11 +139,11 @@ def run(folder):
 
 
 def compare(record, found):
-    right, source = expected(record)
+    right, judge = expected(record)
     if right is None:
-        return {"result": "unknown", "why": source}
+        return {"result": "unknown", "why": judge}
     if not isinstance(found["ended"], int):
-        return {"result": "WRONG", "why": found["ended"], "source": source}
+        return {"result": "WRONG", "why": found["ended"], "judge": judge}
     own = (found["ended"], data(found["stdout"]), data(found["stderr"]))
     wrong = []
     for name, ours, theirs in zip(("status", "stdout", "stderr"), own, right):
@@ -151,7 +151,7 @@ def compare(record, found):
             wrong.append(f"{name} is {ours!r:.1500}, and not {theirs!r:.1500}")
     if wrong and own[2]:
         wrong.append(f"stderr: {own[2]!r:.1500}")
-    return {"result": "WRONG" if wrong else "passed", "why": "\n".join(wrong), "source": source}
+    return {"result": "WRONG" if wrong else "passed", "why": "\n".join(wrong), "judge": judge}
 
 
 def main():
@@ -176,7 +176,7 @@ def main():
             it |= {"result": "skipped", "why": it["skipped"]}
         elif "result" not in it:
             it |= compare(it, ended[it["file"]])
-        report.append({key: it[key] for key in ("name", "kind", "result", "why", "source", "sources") if key in it})
+        report.append({key: it[key] for key in ("name", "kind", "result", "why", "judge", "source", "sources") if key in it})
     (WORK / ("report.json" if not sys.argv[1:] else "part.json")).write_text(json.dumps(report, indent=1))
 
     for it in report:

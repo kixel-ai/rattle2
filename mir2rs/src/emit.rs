@@ -4,6 +4,7 @@
 //! known, so a call through a `dyn` picks one of the functions that its tables can lead to.
 
 use crate::body;
+use crate::fold::{self, Item as Written};
 use crate::interface::Interface;
 use crate::layout::{Layout, Width};
 use crate::ops::{self, Scalar};
@@ -96,8 +97,18 @@ pub struct Emitter<'t, 'p> {
     thread_locals: Names<String>,
     queue: VecDeque<Item>,
     pub crates: BTreeSet<String>,
-    definitions: String,
-    items: String,
+    definitions: Vec<Written>,
+    items: Vec<Written>,
+    goal: Goal,
+}
+
+/// What rustc optimizes the translation for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Goal {
+    /// It inlines all that the Rattle source says to always inline.
+    Speed,
+    /// It takes that for a hint, and may refuse. Many callers would each have a copy.
+    Size,
 }
 
 /// What to translate.
@@ -108,6 +119,7 @@ pub struct Request<'t> {
     pub exports: &'t [String],
     /// What only unsafe Rust can.
     pub entries: &'t [String],
+    pub goal: Goal,
 }
 
 /// The safe functions, and the module `mir` that they call.
@@ -139,26 +151,31 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             thread_locals: Names(HashMap::new()),
             queue: VecDeque::new(),
             crates: BTreeSet::new(),
-            definitions: String::new(),
-            items: String::new(),
+            definitions: Vec::new(),
+            items: Vec::new(),
+            goal: request.goal,
         };
         let mut library = emitter.library(request.exports)?;
         for path in request.entries {
             emitter.function(path, &[])?;
         }
         while let Some(item) = emitter.queue.pop_front() {
-            let text = emitter.item(item)?;
-            emitter.items += &text;
-            emitter.items += "\n";
+            let item = emitter.item(item)?;
+            emitter.items.push(item);
         }
         let check = match request.exports {
             [] => String::new(),
             _ => emitter.target_check()?,
         };
         library.extend(emitter.callers.values().map(String::as_str));
-        let mir = check + &emitter.definitions + &emitter.items;
+        let mut items = std::mem::take(&mut emitter.definitions);
+        items.append(&mut emitter.items);
         if tables.len() == before {
-            return Ok(Output { library, mir });
+            let folded = fold::fold(&items)?;
+            return Ok(Output {
+                library: folded.text(&library)?,
+                mir: check + &folded.items,
+            });
         }
     }
 }
@@ -172,23 +189,29 @@ pub fn short(path: &str) -> String {
 }
 
 impl Emitter<'_, '_> {
-    fn item(&mut self, item: Item) -> Result<String> {
-        match item {
+    fn item(&mut self, item: Item) -> Result<Written> {
+        Ok(match item {
             Item::Function(number, (path, arguments)) => {
                 let name = self.function_name(number, &path);
                 let own = format!("{path}{}", self.types.names(&arguments));
-                self.function_text(&name, &path, &arguments)
-                    .map(|text| format!("/// `{own}`\n{}{text}", self.attributes(&path)))
-                    .map_err(|error| format!("in {own}: {error}"))
+                let text = self
+                    .function_text(&name, &path, &arguments)
+                    .map_err(|error| format!("in {own}: {error}"))?;
+                Written {
+                    text: self.attributes(&path) + &text,
+                    // Unsafe Rust calls an entry by its own name.
+                    name: (!self.is_entry(&path)).then_some(name),
+                    doc: format!("/// `{own}`\n"),
+                }
             }
-            Item::Dispatch(number, dispatch) => self.dispatch_text(number, &dispatch),
+            Item::Dispatch(number, dispatch) => self.dispatch_text(number, &dispatch)?,
             Item::Static(path) => self
                 .static_text(&path)
-                .map_err(|error| format!("in the static {path}: {error}")),
+                .map_err(|error| format!("in the static {path}: {error}"))?,
             Item::ThreadLocal(path) => self
                 .thread_local_text(&path)
-                .map_err(|error| format!("in the thread local {path}: {error}")),
-        }
+                .map_err(|error| format!("in the thread local {path}: {error}"))?,
+        })
     }
 
     // ---- Functions
@@ -198,17 +221,21 @@ impl Emitter<'_, '_> {
         let hint = self.types.program.functions[path].hint;
         let inline = match hint.inline {
             None => "",
-            Some(Inline::Hint) => "#[inline]\n",
-            Some(Inline::Always) => "#[inline(always)]\n",
+            Some(Inline::Always) if self.goal == Goal::Speed => "#[inline(always)]\n",
+            Some(Inline::Hint | Inline::Always) => "#[inline]\n",
             Some(Inline::Never) => "#[inline(never)]\n",
         };
         format!("{inline}{}", if hint.is_cold { "#[cold]\n" } else { "" })
     }
 
+    fn is_entry(&self, path: &str) -> bool {
+        self.entries.iter().any(|it| it == path)
+    }
+
     fn function_name(&self, number: usize, path: &str) -> String {
-        match self.entries.iter().any(|it| it == path) {
+        match self.is_entry(path) {
             true => short(path),
-            false => format!("f{number}_{}", short(path)),
+            false => fold::name(&format!("f{number}_{}", short(path))),
         }
     }
 
@@ -382,10 +409,10 @@ impl Emitter<'_, '_> {
         if is_new {
             self.queue.push_back(Item::Dispatch(number, dispatch));
         }
-        format!("dyn{number}")
+        fold::name(&format!("dyn{number}"))
     }
 
-    fn dispatch_text(&mut self, number: usize, dispatch: &Dispatch) -> Result<String> {
+    fn dispatch_text(&mut self, number: usize, dispatch: &Dispatch) -> Result<Written> {
         let mut arms = self.external_arms(dispatch)?;
         for (table, witness) in self.candidates(&dispatch.trait_name, dispatch.part)? {
             let value = match &dispatch.purpose {
@@ -443,11 +470,18 @@ impl Emitter<'_, '_> {
             ),
             Purpose::Constant(index, ty) => (format!("constant {index}"), self.ty(*ty)?),
         };
-        Ok(format!(
-            "/// The {kind} of a `dyn` of the trait `{}`\npub unsafe fn dyn{number}({parameters}) -> {result} {{\n    \
-             match rt::table(table).id {{\n{arms}        _ => rt::abort(),\n    }}\n}}\n",
-            dispatch.trait_name
-        ))
+        let name = fold::name(&format!("dyn{number}"));
+        Ok(Written {
+            text: format!(
+                "pub unsafe fn {name}({parameters}) -> {result} {{\n    \
+                 match rt::table(table).id {{\n{arms}        _ => rt::abort(),\n    }}\n}}\n"
+            ),
+            name: Some(name),
+            doc: format!(
+                "/// The {kind} of a `dyn` of the trait `{}`\n",
+                dispatch.trait_name
+            ),
+        })
     }
 
     /// `is_same` compares tables. That is wrong if two of `Any` are for types that Rattle takes for one.
@@ -521,7 +555,7 @@ impl Emitter<'_, '_> {
         environment
     }
 
-    fn static_text(&mut self, path: &str) -> Result<String> {
+    fn static_text(&mut self, path: &str) -> Result<Written> {
         let item = &self.types.program.statics[path];
         let name = self.static_name(path)?;
         let environment = self.static_environment(&item.terms);
@@ -531,20 +565,30 @@ impl Emitter<'_, '_> {
             initial = format!("rt::Aligned16({initial})");
         }
         let ty = self.stored(ty)?;
-        Ok(format!(
-            "/// `{path}`\npub static {name}: rt::Static<{ty}> = rt::Static::new(unsafe {{ {initial} }});\n"
-        ))
+        // Each static is a place of its own.
+        Ok(Written {
+            name: None,
+            doc: format!("/// `{path}`\n"),
+            text: format!(
+                "pub static {name}: rt::Static<{ty}> = rt::Static::new(unsafe {{ {initial} }});\n"
+            ),
+        })
     }
 
-    fn thread_local_text(&mut self, path: &str) -> Result<String> {
+    fn thread_local_text(&mut self, path: &str) -> Result<Written> {
         let item = &self.types.program.thread_locals[path];
         let name = self.thread_local_name(path)?;
         let environment = self.static_environment(&item.terms);
         let ty = self.types.resolve(item.ty, &environment)?;
         let ty = self.stored(ty)?;
-        Ok(format!(
+        let text = format!(
             "std::thread_local! {{\n    /// `{path}`\n    pub static {name}: rt::Static<{ty}> = const {{ rt::Static::new(unsafe {{ rt::zeroed() }}) }};\n}}\n"
-        ))
+        );
+        Ok(Written {
+            name: None,
+            doc: String::new(),
+            text,
+        })
     }
 
     fn initial(&mut self, constant: &Constant, environment: &Environment) -> Result<String> {
@@ -636,6 +680,7 @@ impl Emitter<'_, '_> {
 
     pub fn construct(&mut self, ty: Id, variant: usize, fields: &[String]) -> Result<String> {
         let name = self.ty(ty)?;
+        let own = self.types.name(ty);
         let mut wide = Vec::new();
         let expected = match self.types.get(ty).clone() {
             Type::Array(_, len) | Type::Simd(_, len) if variant == 0 => len,
@@ -643,14 +688,14 @@ impl Emitter<'_, '_> {
                 let variants = self.types.variants(&path, &arguments)?;
                 let types = variants
                     .get(variant)
-                    .ok_or(format!("{name} has no variant {variant}"))?;
+                    .ok_or(format!("{own} has no variant {variant}"))?;
                 wide.extend(types.iter().map(|&it| self.is_wide(it)));
                 types.len() as u64
             }
-            _ => return Err(format!("{name} has no variant {variant}")),
+            _ => return Err(format!("{own} has no variant {variant}")),
         };
         if fields.len() as u64 != expected {
-            return Err(format!("{name} has another number of fields"));
+            return Err(format!("{own} has another number of fields"));
         }
         let list = fields.join(", ");
         Ok(match self.types.get(ty) {
@@ -769,11 +814,16 @@ impl Emitter<'_, '_> {
                     Type::Named(path, _) => format!("T{number}_{}", short(path)),
                     _ => format!("V{number}"),
                 };
+                let name = fold::name(&name);
                 if is_new {
                     let text = self
                         .definition(&name, id)
                         .map_err(|error| format!("in the type {own}: {error}"))?;
-                    let _ = writeln!(self.definitions, "/// `{own}`\n{text}");
+                    self.definitions.push(Written {
+                        name: Some(name.clone()),
+                        doc: format!("/// `{own}`\n"),
+                        text,
+                    });
                 }
                 name
             }

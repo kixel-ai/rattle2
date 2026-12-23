@@ -1,0 +1,63 @@
+//! What runs cost, and the budget that they are paid from.
+
+/// Bytes in use, never more than there are.
+#[derive(Drop)]
+pub struct Account {
+    used: u64,
+    max: u64,
+    ghost within: { used ≤ max },
+}
+
+impl Account {
+    pub fn new(max: u64) -> Account
+        ensures { (result.used ≡ 0) × (result.max ≡ max) }
+    {
+        Account { used: 0, max }
+    }
+
+    pub fn used(&self) -> u64
+        ensures { (result ≡ self.now.used) × (result ≤ self.now.max) }
+    {
+        self.used
+    }
+
+    pub fn max(&self) -> u64
+        ensures { result ≡ self.now.max }
+    {
+        self.max
+    }
+
+    /// Takes bytes, all or none.
+    pub fn charge(&mut self, bytes: u64) -> bool
+        ensures {
+            cond result
+              ((self.new.used ≡ self.old.used + bytes) × (self.new.max ≡ self.old.max))
+              ((self.new ≡ self.old) × (self.old.max < self.old.used + bytes))
+        }
+    {
+        if bytes > self.max - self.used {
+            return false;
+        }
+        self.used += bytes;
+        true
+    }
+
+    /// Gives bytes back.
+    pub fn release(&mut self, bytes: u64)
+        ensures { (self.new.used ≡ self.old.used - bytes) × (self.new.max ≡ self.old.max) }
+    {
+        self.used = self.used.saturating_sub(bytes);
+    }
+}
+
+/// The debt that a write takes on in a pool that uses more than its target, so that it drains: what was written, times how
+/// far the pool is over. `None` if it isn't over.
+pub fn accrue(written: u64, used: u64, target: u64) -> Option<u64>
+    ensures { elim result [ Some it ↦ (target < used) × (min written (2 ^ 64 - 1) ≤ it) | None ↦ used ≤ target ] }
+{
+    if used <= target {
+        return None;
+    }
+    let debt = written as u128 * used as u128 / target.max(1) as u128;
+    Some(if debt > u64::MAX as u128 { u64::MAX } else { debt as u64 })
+}

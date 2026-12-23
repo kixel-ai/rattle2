@@ -67,6 +67,7 @@ impl<V: Eq> Runs<V> {
     pub fn overlapping(&self, first: u64, last: u64) -> btree_map::Range<'_, u64, (u64, V)>
         requires ordered { first ≤ last }
         ensures all { result ≡ specs.overlapping first last self.now }
+        ensures ends { length result < 2 ^ 64 }
     {
         let begin = match at_or_before(&self.map, &first) {
             Some((start, run)) if run.0 >= first => *start,
@@ -79,6 +80,7 @@ impl<V: Eq> Runs<V> {
     #[total]
     pub fn iter(&self) -> btree_map::Range<'_, u64, (u64, V)>
         ensures all { result ≡ self.now }
+        ensures ends { length result < 2 ^ 64 }
     {
         self.map.range(..)
     }
@@ -87,6 +89,7 @@ impl<V: Eq> Runs<V> {
     #[total]
     pub fn nothing(&self) -> btree_map::Range<'_, u64, (u64, V)>
         ensures all { result ≡ [] }
+        ensures ends { length result < 2 ^ 64 }
     {
         self.map.range(..0)
     }
@@ -217,6 +220,7 @@ impl<V: Eq + Clone + ExactClone> Clone for Runs<V> {
 impl<V: Eq> PartialEq for Runs<V> {
     ghost eq = { specs.runs_eq V-PartialEq.eq };
 
+    #[total]
     fn eq(&self, other: &Runs<V>) -> bool {
         self.map == other.map
     }

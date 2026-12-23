@@ -1,0 +1,826 @@
+//! What one reader did with each group key, as runs: handed out, skipped as stale, given up, and what its wire was told.
+//! This is moq-net's `model/record.rs`.
+//!
+//! Each loop here that steps through keys passes one key or more each time, so the 2^64 steps that it is given never run out.
+
+use crate::budget::Budget;
+use crate::cover::{Cover, above, clip, first, minus, sooner};
+use crate::delivered::Delivered;
+use crate::hole::Hole;
+use crate::skipped::Skipped;
+use rangemap::map::RangeMap;
+use rangemap::set::RangeSet;
+use std::ops::Range;
+use std::time::Duration;
+
+/// What moq-net bills for a run on a 64-bit target: twice its largest entry, since the nodes of a B-tree may be half full.
+/// So a peer that breaks up what a reader settles pays what the cache would.
+pub const RUN_OVERHEAD: u64 = 112;
+
+/// The runs that a record may have before it folds what can never change, also while it owes nothing.
+const FOLD_RUNS: u64 = 64;
+
+/// A run that a reader has yet to report.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Pending {
+    pub hole: Hole,
+    /// It is a copy of one of the track's. The next scan finds it again, unless the track forgot it.
+    pub received: bool,
+}
+
+impl Pending {
+    /// What this reader decided itself.
+    pub fn own(hole: Hole) -> Pending {
+        Pending { hole, received: false }
+    }
+}
+
+/// How a reader reported a run.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Report {
+    /// Served, skipped or dropped on the wire, or returned as a gap. This stays.
+    Final,
+    /// Judged stale under this budget, but not sent or returned yet, so a wider budget can take it back.
+    Stale(Duration),
+}
+
+impl Report {
+    fn is_stale(self) -> bool {
+        match self {
+            Report::Stale(_) => true,
+            Report::Final => false,
+        }
+    }
+}
+
+/// Where a reader stands, on which it depends what a fold may settle.
+#[derive(Clone, Copy, Drop)]
+pub struct Standing<'a> {
+    /// The lowest key that its ranges name.
+    pub from: u64,
+    /// The group that this read hands out. The wire wasn't told yet.
+    pub handed: Option<u64>,
+    /// A group that was handed out before, and that its publisher may still give back unread.
+    pub held: Option<u64>,
+    /// The groups that its ranges hold, once each range has its place.
+    pub ranges: Option<&'a Cover>,
+    /// It tells its wire what it gives up. Then that is settled once it was told, and never by a debt.
+    pub reports: bool,
+}
+
+/// Which keys were declared skipped.
+pub trait Skipping {
+    /// Where the declared run that has the key ends.
+    fn skip_end(&self, key: u64) -> Option<u64>;
+}
+
+/// Runs that a reader keeps next to its record, and that are billed and folded with it: the groups that it misses.
+pub trait Beside {
+    fn runs(&self) -> u64;
+
+    /// Where the run that has the key ends, if the reader gave it up for good.
+    fn given_up_end(&self, key: u64) -> Option<u64>;
+
+    /// The lowest key from this one on that it gave up, or still asks for.
+    fn next_held(&self, key: u64) -> Option<u64>;
+
+    /// The same, but without what it gave up for good.
+    fn next_open(&self, key: u64) -> Option<u64> {
+        self.next_held(key)
+    }
+
+    /// Where the run that `next_open` finds at this key ends, if that is known.
+    fn open_end(&self, key: u64) -> Option<u64> {
+        self.given_up_end(key)
+    }
+
+    /// Forgets these, which the record folded or forgot.
+    fn forget(&mut self, folded: &Range<u64>);
+}
+
+/// The account that a record is billed to.
+pub trait Bill {
+    /// The record costs this much now. Gives whether the reader owes something, which a bill that grows may cause.
+    fn set(&mut self, bytes: u64) -> bool;
+}
+
+/// Keys in a row that a fold may settle.
+#[derive(Drop)]
+struct Stretch {
+    end: u64,
+    /// How many runs it goes over.
+    runs: usize,
+    /// Where each gap in it starts that the ranges left behind.
+    gaps: Vec<u64>,
+}
+
+/// The gaps that the ranges left behind, and the runs that were forgotten with them.
+#[derive(Drop)]
+struct Walk {
+    gaps: Vec<u64>,
+    forgot: Vec<Range<u64>>,
+}
+
+/// Which keys a fold may settle.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+enum Fold {
+    /// While the reader owes something: each final key, also a stale one, which a wider budget then won't offer again.
+    Debt,
+    /// After its ranges moved: only what was handed out or reported, and the gaps outside the ranges that start below this
+    /// key. That is then forgotten, and not settled.
+    Retire { below: u64 },
+    /// While it owes nothing: only what nothing can offer again.
+    Immutable,
+}
+
+/// What one reader did with each key, as runs.
+#[derive(Drop)]
+pub struct Record {
+    /// The groups that were handed out, so that none is a second time.
+    pub delivered: Delivered,
+    /// The groups that were stale, which a wider budget owes again.
+    pub skipped: Skipped,
+    /// The stale groups that a window counts as handed out, until a wider budget owes them again.
+    pub written_off: RangeSet,
+    /// The keys that were given up and not reported yet, and why.
+    pub pending: RangeMap<Pending>,
+    /// The keys that were reported, and how.
+    pub reported: RangeMap<Report>,
+    /// A fold forgot the runs that it copied from the track, so the next scan has to look at all of them.
+    pub rescan: bool,
+    /// Everything below was settled for good and folded away.
+    floor: u64,
+    /// It has had a run, and so a bill.
+    billed: bool,
+    /// The ranges that the gaps were last judged against.
+    retired: Option<Cover>,
+    /// How many runs a reader that doesn't report has before it next joins runs over skips.
+    compact_at: usize,
+    /// How many runs a reader that reports has before it next folds without a debt.
+    fold_at: u64,
+    /// `reported` may have a stale one.
+    stale_reports: bool,
+}
+
+/// The end of what a report covers first, and what is left.
+fn covered_end(run: Option<(Range<u64>, &Report)>) -> Option<u64> {
+    Some(run?.0.end)
+}
+
+impl Record {
+    pub fn new() -> Record {
+        Record {
+            delivered: Delivered::new(),
+            skipped: Skipped::new(),
+            written_off: RangeSet::new(),
+            pending: RangeMap::new(),
+            reported: RangeMap::new(),
+            rescan: false,
+            floor: 0,
+            billed: false,
+            retired: None,
+            compact_at: 0,
+            fold_at: 0,
+            stale_reports: false,
+        }
+    }
+
+    /// Everything below this was settled for good.
+    pub fn floor(&self) -> u64 {
+        self.floor
+    }
+
+    fn above_floor(&self, range: &Range<u64>) -> Range<u64> {
+        range.start.max(self.floor)..range.end
+    }
+
+    // ---- What was reported
+
+    /// Reports the first part of these that wasn't yet, and gives it. With `withdrawable`, a stale one can be taken back:
+    /// the reader goes by key order and hasn't returned it.
+    pub fn report(&mut self, range: &Range<u64>, hole: Hole, withdrawable: bool) -> Option<Range<u64>> {
+        let gap = self.first_untold(range)?;
+        let report = match hole.stale_budget() {
+            Some(budget) if withdrawable => Report::Stale(budget),
+            _ => Report::Final,
+        };
+        self.stale_reports = self.stale_reports || report.is_stale();
+        self.reported.insert(&gap, report);
+        Some(gap)
+    }
+
+    /// Reports the first part of the lowest pending run that wasn't yet, and gives it. The rest waits for its turn.
+    pub fn next_pending(&mut self, withdrawable: bool) -> Option<(Range<u64>, Hole)> {
+        for _ in 0..self.pending.len() {
+            let (range, pending) = self.pending.first_range_value()?;
+            let pending = *pending;
+            self.pending.remove(&range);
+            if let Some(gap) = self.report(&range, pending.hole, withdrawable) {
+                self.pending.insert(&(gap.end..range.end), pending);
+                return Some((gap, pending.hole));
+            }
+        }
+        None
+    }
+
+    /// Whether the wire was told of the key.
+    pub fn told(&self, key: u64) -> bool {
+        key < self.floor || self.reported.contains_key(key)
+    }
+
+    /// Whether the key was folded away, so that it stays told.
+    pub fn folded(&self, key: u64) -> bool {
+        key < self.floor
+    }
+
+    /// The parts of these that the wire wasn't told of.
+    pub fn untold(&self, range: &Range<u64>) -> RangeSet {
+        let mut untold = RangeSet::new();
+        for gap in self.reported.gaps(&self.above_floor(range)) {
+            untold.insert(&gap);
+        }
+        untold
+    }
+
+    /// The first part of these that the wire wasn't told of.
+    pub fn first_untold(&self, range: &Range<u64>) -> Option<Range<u64>> {
+        self.reported.gaps(&self.above_floor(range)).next()
+    }
+
+    /// The wire was told this.
+    pub fn tell(&mut self, range: &Range<u64>, report: Report) {
+        let range = self.above_floor(range);
+        if !range.is_empty() {
+            self.stale_reports = self.stale_reports || report.is_stale();
+            self.reported.insert(&range, report);
+        }
+    }
+
+    /// The wire wasn't told after all.
+    pub fn untell(&mut self, range: &Range<u64>) {
+        self.reported.remove(range);
+    }
+
+    /// Whether there may be a stale run that a wider budget owes again.
+    pub fn has_stale(&self, withdrawable: bool) -> bool {
+        !self.pending.is_empty() || (withdrawable && self.stale_reports)
+    }
+
+    /// Takes back each stale run that was judged under a narrower budget and wasn't told yet, and gives what is owed again.
+    pub fn rejudge(&mut self, budget: &Budget, withdrawable: bool) -> RangeSet {
+        let mut reopened = RangeSet::new();
+        if withdrawable && self.stale_reports {
+            let mut stale = false;
+            for (range, report) in self.reported.iter() {
+                if let Report::Stale(judged) = *report {
+                    for (part, now) in budget.runs(&range) {
+                        if now > judged {
+                            reopened.insert(&part);
+                        } else {
+                            stale = true;
+                        }
+                    }
+                }
+            }
+            self.stale_reports = stale;
+            for range in reopened.iter() {
+                self.reported.remove(&range);
+            }
+        }
+        let mut withdrawn = Vec::new();
+        for (range, pending) in self.pending.iter() {
+            if let (false, Some(judged)) = (pending.received, pending.hole.stale_budget()) {
+                for (part, now) in budget.runs(&range) {
+                    if now > judged {
+                        withdrawn.push(part);
+                    }
+                }
+            }
+        }
+        for range in withdrawn {
+            self.pending.remove(&range);
+            for untold in self.reported.gaps(&self.above_floor(&range)) {
+                reopened.insert(&untold);
+            }
+        }
+        reopened
+    }
+
+    // ---- What it costs
+
+    /// How many runs it is billed for. The one from 0 on is free.
+    pub fn runs(&self) -> u64 {
+        (self.delivered.runs().saturating_sub(1) as u64)
+            .saturating_add(self.skipped.runs() as u64)
+            .saturating_add(self.written_off.len() as u64)
+            .saturating_add(self.pending.len() as u64)
+            .saturating_add(self.reported.len() as u64)
+    }
+
+    fn cost<B: Beside>(&self, beside: &B) -> u64 {
+        self.runs().saturating_add(beside.runs()).saturating_mul(RUN_OVERHEAD)
+    }
+
+    /// Bills the record. If the reader's ranges moved, it retires the gaps that they left behind. If the reader owes
+    /// something, it pays by folding what is settled. If not, a long record folds what can never change.
+    ///
+    /// What is left after that is owed for a moment, or lies in the reader's ranges. So this never ends its reader.
+    ///
+    /// `skips` is there for a reader that doesn't report. It then also joins the runs that were handed out over the groups
+    /// that were declared skipped.
+    pub fn settle<A: Bill, B: Beside, S: Skipping>(
+        &mut self,
+        bill: &mut A,
+        beside: &mut B,
+        reader: Standing<'_>,
+        skips: Option<&S>,
+    ) {
+        let mut moved = false;
+        if let Some(ranges) = reader.ranges {
+            moved = match &self.retired {
+                Some(retired) => *retired != *ranges,
+                None => true,
+            };
+            if moved {
+                self.retired = Some(ranges.clone());
+                // A fold counted these as handed out when no range held them. Now one does.
+                self.delivered.reopen(ranges);
+            }
+        }
+        let cost = self.cost(beside);
+        if !self.billed && cost == 0 {
+            return;
+        }
+        self.billed = true;
+        let owes = bill.set(cost);
+        let silent = skips.is_some() && self.reported.is_empty() && self.pending.is_empty();
+        let compacts = silent && self.delivered.runs() >= self.compact_at.max(if owes { 2 } else { 16 });
+        let joins = silent && !compacts && reader.handed.is_some() && self.delivered.runs() >= 2;
+        let immutable = !owes && !self.reported.is_empty() && self.runs() >= self.fold_at.max(FOLD_RUNS);
+        if !owes && !moved && !compacts && !joins && !immutable {
+            return;
+        }
+        let mut folded = Vec::new();
+        if moved {
+            folded = self.retire(&reader, beside);
+        }
+        if owes {
+            self.fold(&reader, beside, Fold::Debt, &mut folded);
+        } else if immutable {
+            self.fold(&reader, beside, Fold::Immutable, &mut folded);
+            self.fold_at = self.runs().saturating_mul(2);
+        }
+        if let Some(skips) = skips {
+            // A fold may have reported something.
+            if self.reported.is_empty() && self.pending.is_empty() {
+                if compacts {
+                    self.compact(skips, &mut folded);
+                    self.compact_at = self.delivered.runs().saturating_mul(2).max(16);
+                } else if let (true, Some(handed)) = (joins, reader.handed) {
+                    let below = self.delivered.gap_before(handed);
+                    let next = self.delivered.gap_after(handed);
+                    if let Some(gap) = below {
+                        self.compact_gap(&gap, skips, &mut folded);
+                    }
+                    if let Some(gap) = next {
+                        self.compact_gap(&gap, skips, &mut folded);
+                    }
+                }
+            }
+        }
+        for run in folded.iter() {
+            beside.forget(run);
+        }
+        // The next fold without a debt waits for twice as much as is left, whatever made it less.
+        self.fold_at = self.fold_at.min(self.runs().saturating_mul(2));
+        bill.set(self.cost(beside));
+    }
+
+    // ---- What the ranges left behind
+
+    /// Forgets gaps that the ranges left behind. Such a gap is between keys that were settled, no range holds it any more,
+    /// and nothing owes it for a moment. A record keeps as many as its ranges have runs, so that a reader that goes back
+    /// still gets what it passed. Above that, the lowest go.
+    ///
+    /// Settling such a gap would be wrong: a range that is added over it would wait for a key that never comes. So the
+    /// whole stretch around it is forgotten, and a later range asks for all of it again. That may hand a group out twice,
+    /// which does no harm as it is the same group.
+    fn retire<B: Beside>(&mut self, reader: &Standing<'_>, beside: &B) -> Vec<Range<u64>> {
+        let Some(ranges) = reader.ranges else { return Vec::new() };
+        let gaps = self.walk(reader, beside, u64::MAX, false).gaps;
+        let excess = gaps.len().saturating_sub(ranges.len());
+        if excess == 0 {
+            return Vec::new();
+        }
+        let below = match gaps.get(excess) {
+            Some(gap) => *gap,
+            None => u64::MAX,
+        };
+        self.walk(reader, beside, below, true).forgot
+    }
+
+    /// Finds each stretch through gaps that start below `below`, and forgets it if `forgets` says so.
+    fn walk<B: Beside>(&mut self, reader: &Standing<'_>, beside: &B, below: u64, forgets: bool) -> Walk {
+        let mut walk = Walk { gaps: Vec::new(), forgot: Vec::new() };
+        let mut start = Some(self.floor);
+        let mut on_floor = true;
+        for _ in 0..u64::MAX {
+            let Some(key) = start else { break };
+            let mut stretch = self.final_end(key, reader, beside, Fold::Retire { below });
+            if forgets && !stretch.gaps.is_empty() {
+                self.forget_outside(&(key..stretch.end), reader, &mut walk.forgot);
+            }
+            walk.gaps.append(&mut stretch.gaps);
+            let next = if on_floor { stretch.end.max(self.floor) } else { self.after_stretch(key, stretch.end) };
+            on_floor = false;
+            start = self.next_told(next);
+        }
+        walk
+    }
+
+    /// The next key to look at, after the stretch from `start` ended at `end`. If that is empty, this goes over a whole
+    /// stale or pending run at once, but stops at a report in a pending one.
+    fn after_stretch(&self, start: u64, end: u64) -> u64 {
+        if end > start {
+            return end;
+        }
+        let past = start.saturating_add(1);
+        if let Some((run, report)) = self.reported.get_key_value(start) {
+            return if report.is_stale() { run.end.max(past) } else { past };
+        }
+        if let Some((run, _)) = self.pending.get_key_value(start) {
+            return match self.reported.overlapping(&(start..run.end)).next() {
+                Some((report, _)) => report.start.max(past),
+                None => run.end.max(past),
+            };
+        }
+        past
+    }
+
+    /// Forgets what the record has of a stretch outside the reader's ranges. The run from 0 on stays, as it costs nothing.
+    fn forget_outside(&mut self, stretch: &Range<u64>, reader: &Standing<'_>, forgot: &mut Vec<Range<u64>>) {
+        let Some(ranges) = reader.ranges else { return };
+        let above = stretch.start.max(self.delivered.floor())..stretch.end;
+        for run in minus(&above, ranges) {
+            self.delivered.remove(&run);
+            self.reported.remove(&run);
+            forgot.push(run);
+        }
+    }
+
+    // ---- Folding
+
+    /// Settles what is final, and forgets it: from the floor up to the first run that isn't, and then each stretch above
+    /// that. A reader that starts above its floor never settles what is below its start, so that stays owed.
+    ///
+    /// `folded` gets the runs.
+    fn fold<B: Beside>(&mut self, reader: &Standing<'_>, beside: &B, fold: Fold, folded: &mut Vec<Range<u64>>) {
+        if fold == Fold::Debt {
+            self.forget_owed(folded);
+        }
+        let floor = self.final_end(self.floor, reader, beside, fold).end;
+        if floor > self.floor {
+            self.raise(floor);
+            folded.push(0..floor);
+        }
+        let above = self.lowest_settled(self.after_stretch(self.floor, self.floor)).unwrap_or(0);
+        let mut from = Some(reader.from.max(above));
+        for _ in 0..u64::MAX {
+            let Some(start) = from else { break };
+            if start <= self.floor {
+                break;
+            }
+            let stretch = self.final_end(start, reader, beside, fold);
+            // It costs two runs once it is folded.
+            if stretch.runs > 2 {
+                let run = start..stretch.end;
+                self.settle_stretch(&run);
+                folded.push(run);
+            }
+            let mut next = self.after_stretch(start, stretch.end);
+            if fold == Fold::Immutable && stretch.end == start {
+                next = next.max(self.reofferable_end(start, beside));
+            }
+            from = sooner(self.delivered.next_settled_from(next), self.next_reported(next));
+        }
+    }
+
+    /// Forgets what the record has only until it is told or offered again: the runs that were copied from the track, and
+    /// the stale ones that a budget has closed since.
+    fn forget_owed(&mut self, folded: &mut Vec<Range<u64>>) {
+        let mut received = Vec::new();
+        for (run, pending) in self.pending.iter() {
+            if pending.received {
+                received.push(run);
+            }
+        }
+        // The next scan finds those again that the track still has.
+        self.rescan = self.rescan || !received.is_empty();
+        for run in received {
+            self.pending.remove(&run);
+        }
+        let unreported = self.delivered.unreported();
+        let span = unreported.start..self.delivered.floor().min(unreported.end);
+        // What a wider budget can still take back stays.
+        let mut kept = RangeSet::new();
+        for (run, report) in self.reported.overlapping(&span) {
+            if report.is_stale() {
+                kept.insert(&run);
+            }
+        }
+        for (run, pending) in self.pending.overlapping(&span) {
+            if pending.hole.stale_budget().is_some() {
+                kept.insert(&run);
+            }
+        }
+        for run in kept.gaps(&span) {
+            self.written_off.remove(&run);
+            folded.push(run);
+        }
+    }
+
+    /// Settles everything below for good.
+    fn raise(&mut self, floor: u64) {
+        let below = 0..floor;
+        self.floor = floor;
+        self.delivered.settle_below(floor);
+        self.skipped.forget(&below);
+        self.written_off.remove(&below);
+        self.pending.remove(&below);
+        self.reported.remove(&below);
+    }
+
+    /// Settles these as one run that was handed out and reported.
+    fn settle_stretch(&mut self, stretch: &Range<u64>) {
+        self.delivered.insert_run(stretch);
+        self.skipped.forget(stretch);
+        self.written_off.remove(stretch);
+        self.reported.insert(stretch, Report::Final);
+    }
+
+    // ---- Joining runs over skips
+
+    /// Joins two runs over the gap between them, if all of it was declared skipped.
+    fn compact_gap<S: Skipping>(&mut self, gap: &Range<u64>, skips: &S, folded: &mut Vec<Range<u64>>) {
+        let mut at = gap.start;
+        for _ in 0..u64::MAX {
+            if at >= gap.end {
+                break;
+            }
+            match skips.skip_end(at) {
+                Some(next) if next > at => at = next,
+                _ => return,
+            }
+        }
+        self.join_over(gap, folded);
+    }
+
+    fn join_over(&mut self, gap: &Range<u64>, folded: &mut Vec<Range<u64>>) {
+        self.delivered.compact_skip(gap);
+        self.skipped.forget(gap);
+        self.written_off.remove(gap);
+        folded.push(gap.start..gap.end);
+    }
+
+    /// Joins all runs above the one from 0 that only skips are between.
+    fn compact<S: Skipping>(&mut self, skips: &S, folded: &mut Vec<Range<u64>>) {
+        let mut from = self.delivered.above_gap();
+        for _ in 0..u64::MAX {
+            let Some(start) = from else { break };
+            let mut end = start;
+            // The skips since the last run. They are joined once there is another run.
+            let mut skipped = Vec::new();
+            for _ in 0..u64::MAX {
+                if let Some(run_end) = self.delivered.run_end(end) {
+                    end = run_end;
+                    for gap in skipped.iter() {
+                        self.join_over(gap, folded);
+                    }
+                    skipped.clear();
+                } else {
+                    match skips.skip_end(end) {
+                        Some(next) if next > end => {
+                            skipped.push(end..next);
+                            end = next;
+                        }
+                        _ => break,
+                    }
+                }
+            }
+            from = self.delivered.next_from(end.max(start.saturating_add(1)));
+        }
+    }
+
+    // ---- Looking for the next key
+
+    fn next_reported(&self, key: u64) -> Option<u64> {
+        Some(self.reported.overlapping(&above(key)).next()?.0.start.max(key))
+    }
+
+    fn next_waiting(&self, key: u64) -> Option<u64> {
+        Some(self.pending.overlapping(&above(key)).next()?.0.start.max(key))
+    }
+
+    fn next_written_off(&self, key: u64) -> Option<u64> {
+        Some(self.written_off.overlapping(&above(key)).next()?.start.max(key))
+    }
+
+    /// The lowest key from this one on that was handed out or reported.
+    fn next_told(&self, key: u64) -> Option<u64> {
+        sooner(self.delivered.next_from(key), self.next_reported(key))
+    }
+
+    /// The lowest key from this one on that the record has anything of.
+    fn next_held(&self, key: u64) -> Option<u64> {
+        let given_up = sooner(self.next_waiting(key), self.next_written_off(key));
+        sooner(sooner(self.next_told(key), given_up), self.skipped.next_from(key))
+    }
+
+    /// The lowest key from this one on that was settled in any way.
+    fn lowest_settled(&self, key: u64) -> Option<u64> {
+        let stale = sooner(self.skipped.next_from(key), self.next_written_off(key));
+        sooner(sooner(self.delivered.next_settled_from(key), self.next_reported(key)), stale)
+    }
+
+    /// The lowest of these that a wider budget or range can still offer again. Only a debt folds one.
+    fn reofferable<B: Beside>(&self, span: &Range<u64>, beside: &B) -> Option<u64> {
+        let from = span.start;
+        let stale = sooner(self.skipped.next_from(from), self.next_written_off(from));
+        let unjudged = match self.delivered.next_unjudged(from) {
+            Some(run) => Some(run.start),
+            None => None,
+        };
+        let owed = sooner(sooner(self.next_waiting(from), unjudged), beside.next_open(from));
+        let key = sooner(stale, owed)?;
+        if key < span.end { Some(key) } else { None }
+    }
+
+    /// Where the run that `reofferable` found at this key ends, or the next key if that isn't known.
+    fn reofferable_end<B: Beside>(&self, key: u64, beside: &B) -> u64 {
+        let mut end = key.saturating_add(1);
+        if let Some(run_end) = self.skipped.run_end(key) {
+            end = end.max(run_end);
+        }
+        if let Some(run) = self.written_off.get(key) {
+            end = end.max(run.end);
+        }
+        if let Some((run, _)) = self.pending.get_key_value(key) {
+            end = end.max(run.end);
+        }
+        if let Some(run) = self.delivered.next_unjudged(key) {
+            if run.start == key {
+                end = end.max(run.end);
+            }
+        }
+        if let Some(run_end) = beside.open_end(key) {
+            end = end.max(run_end);
+        }
+        end
+    }
+
+    /// Where the gap at this key ends that the ranges left behind, if one starts here, below `below`. `start` is where the
+    /// walk started.
+    fn retirable<B: Beside>(
+        &self,
+        key: u64,
+        start: u64,
+        reader: &Standing<'_>,
+        beside: &B,
+        below: u64,
+    ) -> Option<u64> {
+        let ranges = reader.ranges?;
+        // It has to be between two settled keys. The walk passed one, or starts on a floor.
+        if key >= below || (key == start && (key != self.floor || self.floor == 0)) {
+            return None;
+        }
+        // Above everything that was settled, there is no gap.
+        let reported = covered_end(self.reported.last_range_value());
+        let past = match (self.delivered.end(), reported) {
+            (Some(delivered), Some(reported)) => delivered.max(reported),
+            (Some(end), None) | (None, Some(end)) => end,
+            (None, None) => return None,
+        };
+        let held = sooner(self.next_held(key), beside.next_held(key));
+        let end = sooner(sooner(Some(past), first(ranges, key)), held)?;
+        if end > key { Some(end) } else { None }
+    }
+
+    // ---- What is final
+
+    /// How many runs a report has in it that a fold would forget, up to 2.
+    fn runs_within<B: Beside>(&self, span: &Range<u64>, beside: &B, fold: Fold) -> usize {
+        let mut count = self.delivered.count_runs_in(span, 2);
+        if fold != Fold::Debt {
+            return count;
+        }
+        let mut written_off = self.written_off.overlapping(span);
+        for _ in count..2 {
+            if written_off.next().is_some() {
+                count = count.saturating_add(1);
+            }
+        }
+        count = count.saturating_add(self.skipped.count_runs_in(span, 2_usize.saturating_sub(count)));
+        let mut at = span.start;
+        for _ in count..2 {
+            match beside.next_held(at) {
+                Some(start) if start < span.end => {
+                    count = count.saturating_add(1);
+                    let past = start.saturating_add(1);
+                    at = beside.given_up_end(start).unwrap_or(past).max(past);
+                }
+                _ => break,
+            }
+        }
+        count
+    }
+
+    /// Where the run ends that isn't reported and that has this key, as far as the fold may settle it.
+    fn local_end<B: Beside>(&self, key: u64, reader: &Standing<'_>, beside: &B, fold: Fold) -> Option<u64> {
+        let end = match fold {
+            Fold::Retire { .. } => return self.delivered.run_end(key),
+            Fold::Immutable => return self.delivered.settled_run_end(key),
+            Fold::Debt => self.delivered.settled_run_end(key),
+        };
+        let written_off = match self.written_off.get(key) {
+            Some(run) => Some(run.end),
+            None => None,
+        };
+        // If the reader reports, its wire has to hear of what it gave up.
+        let given_up = if reader.reports { None } else { beside.given_up_end(key) };
+        later(later(end, written_off), later(self.skipped.run_end(key), given_up))
+    }
+
+    /// The final keys from `start` on. There are none if that key isn't final, or if this read hands it out. To retire,
+    /// a gap that the ranges left behind counts as final too.
+    fn final_end<B: Beside>(&self, start: u64, reader: &Standing<'_>, beside: &B, fold: Fold) -> Stretch {
+        let mut stretch = Stretch { end: start, runs: 0, gaps: Vec::new() };
+        for _ in 0..u64::MAX {
+            let end = stretch.end;
+            let (mut next, step) = if let Some((run, report)) = self.reported.get_key_value(end) {
+                if report.is_stale() {
+                    break;
+                }
+                let mut span = end..run.end;
+                if fold == Fold::Immutable {
+                    if let Some(stop) = self.reofferable(&span, beside) {
+                        span.end = stop;
+                    }
+                }
+                (span.end, self.runs_within(&span, beside, fold).saturating_add(1))
+            } else if self.pending.contains_key(end) {
+                break;
+            } else if let Some(run_end) = self.local_end(end, reader, beside, fold) {
+                let mut span = end..run_end;
+                if fold == Fold::Immutable {
+                    if let Some(stop) = self.reofferable(&span, beside) {
+                        span.end = stop;
+                    }
+                }
+                // A report or a pending run in it is judged for itself.
+                for (run, _) in self.reported.overlapping(&span) {
+                    span.end = run.start.max(end);
+                    break;
+                }
+                for (run, _) in self.pending.overlapping(&span) {
+                    span.end = run.start.max(end);
+                    break;
+                }
+                (span.end, 1)
+            } else {
+                let Fold::Retire { below } = fold else { break };
+                let Some(next) = self.retirable(end, start, reader, beside, below) else { break };
+                stretch.gaps.push(end);
+                stretch.end = next;
+                stretch.runs = stretch.runs.saturating_add(1);
+                continue;
+            };
+            // The wire has yet to be told of the group that this read hands out, and may take back one that it holds. Below
+            // the floor, they would count as told.
+            next = stops_at(next, end, reader.handed);
+            next = stops_at(next, end, reader.held);
+            if next <= end {
+                break;
+            }
+            stretch.end = next;
+            stretch.runs = stretch.runs.saturating_add(step);
+        }
+        stretch
+    }
+}
+
+/// The later of two keys that may not be there.
+fn later(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, b) => b,
+    }
+}
+
+/// `next`, or the key if that is before it and not below `end`.
+fn stops_at(next: u64, end: u64, key: Option<u64>) -> u64 {
+    match key {
+        Some(key) if end <= key && key < next => key,
+        _ => next,
+    }
+}

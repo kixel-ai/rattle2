@@ -1,0 +1,52 @@
+//! How long each group stays worth delivering once newer ones are there: the answers of moq-net's
+//! `model/subscription/window.rs` that a record asks for.
+
+use rangemap::map::RangeInclusiveMap;
+use std::ops::{Range, RangeInclusive};
+use std::time::Duration;
+
+/// A budget for each group. A group that no range covers has the widest.
+#[derive(Drop)]
+pub struct Budget {
+    /// Has every key. Runs that touch have different budgets.
+    runs: RangeInclusiveMap<Duration>,
+    widest: Duration,
+}
+
+impl Budget {
+    /// The same for each group.
+    pub fn uniform(budget: Duration) -> Budget {
+        let mut runs = RangeInclusiveMap::new();
+        runs.insert(&(0..=u64::MAX), budget);
+        Budget { runs, widest: budget }
+    }
+
+    /// Gives these groups this budget, which is no wider than the widest.
+    pub fn set(&mut self, groups: RangeInclusive<u64>, budget: Duration) {
+        self.runs.insert(&groups, budget.min(self.widest));
+    }
+
+    pub fn widest(&self) -> Duration {
+        self.widest
+    }
+
+    pub fn at(&self, key: u64) -> Duration {
+        match self.runs.get(key) {
+            Some(budget) => *budget,
+            None => self.widest,
+        }
+    }
+
+    /// The keys, cut where the budget changes, lowest first.
+    pub fn runs(&self, keys: &Range<u64>) -> Vec<(Range<u64>, Duration)> {
+        let mut cut = Vec::new();
+        if let Some(last) = keys.end.checked_sub(1) {
+            for (run, budget) in self.runs.overlapping(&(keys.start..=last)) {
+                let start = (*run.start()).max(keys.start);
+                let end = run.end().saturating_add(1).min(keys.end);
+                cut.push((start..end, *budget));
+            }
+        }
+        cut
+    }
+}

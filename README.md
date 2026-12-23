@@ -37,7 +37,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`slab`](#slabs), a store for moq's frames, never uses memory again that someone still reads, and never changes what they read | **Proven** by Rattle, about its MIR, [as below](#slabs) |
 
-**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does.
+**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 36 functions of `core`, and that Rattle has no 32-bit host.
 
 `tally` and [`boundary`](rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
 
@@ -350,7 +350,7 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 | The Rust that we translate it to does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 24 bytes in Miri |
 | It answers as Rust's `rangemap` 1.10 does | **Tested** on the same inputs and on [3,000 random ones](generated/rangemap/tests/cases.rs) of up to 200 operations each, 200 of them in debug |
 
-The goals hold for a 32-bit and a 64-bit `usize`, but `alloc`'s proof is only about 64 bits. Rattle refuses [16 planted bugs](rattle/rangemap/bugs.py) in what is joined, where a range ends and which entry is next to a key.
+The goals hold for a 32-bit and a 64-bit `usize`, but `core`'s proof is only about 64 bits. Rattle refuses [16 planted bugs](rattle/rangemap/bugs.py) in what is joined, where a range ends and which entry is next to a key.
 
 It differs from Rust's `rangemap` in what it does with an empty range, which has no keys: Rust's panics. It gives ranges by value, and has no `union`, `intersection` or `into_iter`, which moq doesn't use. Rattle crates use it directly. `mir2rs` exports no type parameters, so [`generated/rangemap`](generated/rangemap) has only the test cases for Rust to call, and a Rust user would need a concrete wrapper first.
 
@@ -648,6 +648,7 @@ just first-programs             # translate Rattle's first programs, and compare
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes
+just stdlib32                   # see what fails of it for pointers of 32 bits
 just bootstrap                  # build the compiler from source instead, which takes hours
 just on azure-x64 bootstrap     # run one on a copy on another host, where its results stay
 ```

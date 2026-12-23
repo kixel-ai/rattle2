@@ -54,6 +54,10 @@ stdlib:
     mkdir -p .tmp
     quest gate rattle/stdlib.sh .tmp/stdlib.tar.zst
 
+# Try to prove the standard library for pointers of 32 bits, and rewrite rattle/stdlib32/catalog.txt with what fails. Takes about 25 minutes.
+stdlib32: toolchain
+    quest gate --timeout 2h rattle/stdlib32/run.sh
+
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 on host +recipe:
     rattle/on.sh {{ host }} just {{ recipe }}

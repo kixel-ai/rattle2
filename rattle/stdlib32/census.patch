@@ -1,0 +1,94 @@
+--- a/rattle/compiler/proving/goals/src/plan/host.rt
++++ b/rattle/compiler/proving/goals/src/plan/host.rt
+@@ -10,6 +10,8 @@
+ #[derive(Clone, Default, Drop)]
+ pub struct OfTheHost {
+     pub has_wide_word: bool,
++    /// Why, for a census.
++    pub why: Vec<&'static str>,
+     maps_pages: bool,
+     uses_threads: bool,
+     reads_inputs: bool,
+@@ -77,6 +79,10 @@
+ 
+     let (mut maps_pages, mut uses_threads) = (false, false);
+     let mut has_wide_word = mentions::has_wide_word(mir.get());
++    let mut why = Vec::new();
++    if has_wide_word {
++        why.push("word");
++    }
+     let mut system_calls = Vec::new();
+     for intrinsic in intrinsics {
+         match intrinsic {
+@@ -90,13 +96,18 @@
+             | Intrinsic::AtomicStore(_, ty)
+             | Intrinsic::Swap(_, ty)
+             | Intrinsic::CompareExchange(_, ty)
+-            | Intrinsic::Fetch(_, _, ty) => has_wide_word |=
+-                matches!(ty, Ty::Int(IntTy::U64 | IntTy::I64)),
++            | Intrinsic::Fetch(_, _, ty) => if matches!(ty, Ty::Int(IntTy::U64 | IntTy::I64)) {
++                has_wide_word = true;
++                if !why.contains(&"atomic") {
++                    why.push("atomic");
++                }
++            },
+             _ => {}
+         }
+     }
+     OfTheHost {
+         has_wide_word,
++        why,
+         maps_pages,
+         uses_threads,
+         reads_inputs: mentioned.contains(&ItemId::input_bounds()),
+--- a/rattle/compiler/proving/goals/src/plan/ranking.rt
++++ b/rattle/compiler/proving/goals/src/plan/ranking.rt
+@@ -29,6 +29,7 @@
+         for mut function in planned {
+             if matches!(self.opaque_id_of(function.id), Some(ty) if wide.contains(&ty)) {
+                 function.of_the_host.has_wide_word = true;
++                function.of_the_host.why.push("async");
+             }
+             calls.insert(function.id, ranked_callees(function.uses()));
+             self.functions.insert(function.id, function);
+@@ -39,6 +40,16 @@
+         }
+     }
+ 
++    /// Prints each function with whether it is proved only at 64 bits, and why.
++    #[unconfined]
++    pub fn census(&self) {
++        for function in self.functions.values() {
++            let host = &function.of_the_host;
++            let why = if host.has_wide_word { host.why.join("+") } else { String::from("any") };
++            println!("{} {}::{}", why, self.krate, function.name);
++        }
++    }
++
+     /// A function that passes on an impl may call its methods, through whatever it passes the impl to.
+     fn with_uses(&self, function: &Added) -> Planned {
+         // A destructor has to end, even if its accessor needn't.
+@@ -72,9 +83,10 @@
+             || reached.iter().any(|id| self.is_changing_closure(*id));
+         let thread_locals = self.own_thread_locals(&reached);
+         let mut of_the_host = function.of_the_host.clone();
+-        of_the_host.has_wide_word |= reached
+-            .iter()
+-            .any(|id| self.with_negative_words.contains(id));
++        if reached.iter().any(|id| self.with_negative_words.contains(id)) {
++            of_the_host.has_wide_word = true;
++            of_the_host.why.push("static");
++        }
+ 
+         let mut planned = Planned {
+             id: function.id,
+--- a/rattle/compiler/proving/prover/src/theorem/planning.rt
++++ b/rattle/compiler/proving/prover/src/theorem/planning.rt
+@@ -128,5 +128,6 @@
+         }
+     }
+     plan.finish();
+-    Ok(plan)
++    plan.census();
++    std::process::exit(1)
+ }

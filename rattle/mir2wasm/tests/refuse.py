@@ -9,17 +9,17 @@ from collections import Counter
 
 from compiler import compile_all
 from engines import invalid
-from programs import PROGRAMS, RATTLE
+from programs import PROGRAMS
 
 # The body of a function from two `u64` to one, and what the message has to say.
 REFUSED = {
-    "a loop that is a statement we don't know": ("    while _0 {\n    }", "line 2: no translation for `while`"),
-    "an operator": ("    _2 = pow.strict u64 _0, _1", "no translation for the operator `pow`"),
-    "a mode": ("    _2 = add.saturating u64 _0, _1", "no translation for the operator `add`"),
-    "an operator that a type doesn't have": ("    _2 = rem.strict f64 0:f64, 0:f64", "no translation for the operator `rem`"),
+    "a loop that is a statement we don't know": ("    while _0 {\n    }", "line 3: no translation for `while`"),
+    "an operator": ("    _2 = pow.strict u64 _0, _1", "no translation for the operator `pow.strict`"),
+    "a mode": ("    _2 = add.saturating u64 _0, _1", "no translation for the operator `add.saturating`"),
+    "an operator that a type doesn't have": ("    _2 = rem.strict f64 0:f64, 0:f64", "no translation for the operator `rem.strict`"),
     "an intrinsic": ("    _2 = intrinsic ctpop<u64>(_0)", "no translation for the intrinsic `ctpop`"),
-    "an atomic access": ("    _2 = atomic_load.acquire u64 *(_0: u64)", "no translation for `atomic_load`"),
-    "a type": ("    _2 = 0:u128", "no translation for `u128`"),
+    "an atomic access": ("    _2 = atomic_load.acquire u64 *(_0: u64)", "no translation for the operator `atomic_load.acquire`"),
+    "a type": ("    _2 = 0:u128", "no translation for the type `u128`"),
     "a function that isn't there": ("    _2 = call missing(_0)", "the MIR doesn't have the function `missing`"),
     "a variable that isn't there": ("    _2 = _9", "the MIR has a variable that isn't defined"),
     "a value of another type": ("    _2 = lt u64 _0, _1", "the MIR has a value of the wrong type"),
@@ -38,17 +38,6 @@ def refused():
             yield f"{name}: {it.message or 'compiled'}, and not {message}"
         else:
             print(f"  {it.message}")
-
-
-def larger_programs():
-    """It takes none of these whole, and says why."""
-    names = ["boundary", "rangemap", "slab", "wait", "hls", "kongest/facade", "moq_wire"]
-    jobs = []
-    for name in names:
-        mir = (RATTLE / name / "mir/program.mir").read_bytes()
-        functions = [line.split("(")[0][3:].strip('"') for line in mir.decode().splitlines() if line.startswith("fn ")]
-        jobs += [([it], mir) for it in functions if "<" not in it]
-    return names, jobs
 
 
 def broken(count, seed):

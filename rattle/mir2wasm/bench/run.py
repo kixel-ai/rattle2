@@ -24,7 +24,7 @@ RUNS = 3
 
 def cargo(program, profile):
     command = ["cargo", "build", "-q", "--manifest-path", HERE / "Cargo.toml", "--target", "wasm32-wasip1", "--locked"]
-    command += ["--profile", profile, "--features", program]
+    command += ["--profile", profile, *(["--features", program] if program else [])]
     # No cache, so that this times the compiler. What isn't ours stays built.
     cached = ("RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER")
     env = {name: it for name, it in os.environ.items() if name not in cached}
@@ -53,6 +53,8 @@ def rust(program, profile):
 def main():
     print("load average", *os.getloadavg())
     ours = dict(zip([it.name for it in PROGRAMS], compile_programs(PROGRAMS, runs=20)))
+    for profile in ("release", "small"):
+        print(f"nothing at all, from rustc, {profile}: {cargo(None, profile).stat().st_size} bytes")
     for program in PROGRAMS:
         it = ours[program.name]
         assert it.module == program.module.read_bytes(), "run `just mir2wasm` first"

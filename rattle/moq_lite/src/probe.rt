@@ -51,7 +51,10 @@ impl<'a> Message<'a> for Probe {
             return Err(EncodeError::Version);
         }
         w.varint(estimate(self.bitrate))?;
-        if version.has_probe_rtt() { w.varint(estimate(self.rtt)) } else { Ok(()) }
+        if version.has_probe_rtt() {
+            return w.varint(estimate(self.rtt));
+        }
+        Ok(())
     }
 
     fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Probe, DecodeError> {

@@ -7,7 +7,7 @@ from Rattle.moq_coding.specs use
     varint, hop_id
 from Rattle.moq_coding.types use lite-Version as Version
 from Rattle.moq_lite.specs.Fields use
-    priority_byte, IsPriority, or_zero, IsSet, estimate, scale, pin, PinFits, KeepsPin, node, NodeFits,
+    priority_byte, IsPriority, or_zero, IsSet, estimate, scale, IsScale, pin, PinFits, KeepsPin, node, NodeFits,
     KeepsNode, frames, IsAfter, FramesFit, frame_start, FrameStartFits, edge, EdgeFits, groups, IsGroups,
     has_excluded, IsExcluded
 from Rattle.moq_lite.types use
@@ -127,11 +127,16 @@ IsTracks it version form =
 -- ---- Datagrams
 
 -- Since lite-07 a datagram has a type in place of a sequence.
+abbrev pub datagram_type : Version → Option ℕ
+datagram_type version = cond (since_7 version) (some 0) none
+
+abbrev pub sent_sequence : Version → Option ℕ → Option ℕ
+sent_sequence version sequence = cond (since_7 version) none sequence
+
 abbrev pub datagram : Version → Form → Datagram → List ℕ
 datagram version form it =
-    cond (since_7 version)
-      (varint form 0 ++ (varint form it.subscribe ++ (varint form it.timestamp ++ it.payload.now)))
-      (varint form it.subscribe ++ (optional form it.sequence ++ (varint form it.timestamp ++ it.payload.now)))
+    optional form (datagram_type version) ++ (varint form it.subscribe ++ (optional form (sent_sequence version it.sequence)
+      ++ (varint form it.timestamp ++ it.payload.now)))
 
 abbrev pub KeepsDatagram : Datagram → Version → Type 0
 KeepsDatagram it version = (since_7 version ≡ true) → it.sequence ≡ none
@@ -166,8 +171,11 @@ IsDatagramsUpdate it version _ = (since_7 version ≡ true) × IsPriority it.pri
 abbrev pub datagrams_info : DatagramsInfo → Version → Form → List ℕ
 datagrams_info it _ form = priority_byte it.priority ∷ varint form (scale it.timescale)
 
+abbrev pub KeepsDatagramsInfo : DatagramsInfo → Version → Type 0
+KeepsDatagramsInfo it _ = IsScale it.timescale
+
 abbrev pub IsDatagramsInfo : DatagramsInfo → Version → Form → Type 0
-IsDatagramsInfo it version _ = (since_7 version ≡ true) × IsPriority it.priority
+IsDatagramsInfo it version _ = (since_7 version ≡ true) × IsPriority it.priority × IsScale it.timescale
 
 -- ---- Subscriptions
 

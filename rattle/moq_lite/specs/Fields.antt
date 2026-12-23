@@ -49,6 +49,10 @@ abbrev pub scale : Option Timescale → ℕ
 scale none = 0
 scale (some it) = it.units
 
+abbrev pub IsScale : Option Timescale → Type 0
+IsScale none = Unit {0}
+IsScale (some it) = (1 ≤ it.units) × (it.units < 0x4000000000000000)
+
 -- ---- Identities and nodes
 
 abbrev pub pin : Version → Form → Option Identity → List ℕ
@@ -57,11 +61,12 @@ pin version form (some it) = cond (since_7 version) (prefixed form it.text ++ (f
 
 abbrev pub PinFits : Version → Form → Option Identity → Type 0
 PinFits version form none = Unit {0}
-PinFits version form (some it) = (since_7 version ≡ true) × IsText form it.text
+PinFits version form (some it) =
+    (since_7 version ≡ true) × IsText form it.text × (1 ≤ length it.text) × (length it.text ≤ 256)
 
 abbrev pub KeepsPin : Version → Option Identity → Type 0
 KeepsPin version none = Unit {0}
-KeepsPin version (some _) = since_7 version ≡ true
+KeepsPin version (some it) = (since_7 version ≡ true) × (1 ≤ length it.text) × (length it.text ≤ 256)
 
 abbrev pub node : Version → Form → Option NodeName → List ℕ
 node version form none = cond (since_7 version) (varint form 0) []
@@ -69,11 +74,11 @@ node version form (some it) = cond (since_7 version) (varint form it.relay.id ++
 
 abbrev pub NodeFits : Version → Form → Option NodeName → Type 0
 NodeFits version form none = Unit {0}
-NodeFits version form (some it) = (since_7 version ≡ true) × Fits form it.relay.id
+NodeFits version form (some it) = (since_7 version ≡ true) × Fits form it.relay.id × (1 ≤ it.relay.id)
 
 abbrev pub KeepsNode : Version → Option NodeName → Type 0
 KeepsNode version none = Unit {0}
-KeepsNode version (some _) = since_7 version ≡ true
+KeepsNode version (some it) = (since_7 version ≡ true) × (1 ≤ it.relay.id)
 
 -- ---- What starts a stream
 

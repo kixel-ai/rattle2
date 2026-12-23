@@ -43,16 +43,13 @@ impl<'a> Datagram<'a> {
         if !version.has_datagrams() {
             return Err(EncodeError::Version);
         }
-        if version.has_datagram_tracks() {
-            w.varint(0)?;
+        let typed = version.has_datagram_tracks();
+        if !typed && self.sequence.is_none() {
+            return Err(EncodeError::Version);
         }
+        w.varint_if(if typed { Some(0) } else { None })?;
         w.varint(self.subscribe)?;
-        if !version.has_datagram_tracks() {
-            match self.sequence {
-                Some(sequence) => w.varint(sequence)?,
-                None => return Err(EncodeError::Version),
-            }
-        }
+        w.varint_if(if typed { None } else { self.sequence })?;
         w.varint(self.timestamp)?;
         // Payload runs to the datagram boundary: written raw, no length prefix.
         w.slice(self.payload);
@@ -173,6 +170,7 @@ pub struct DatagramsInfo {
 impl<'a> Message<'a> for DatagramsInfo {
     ghost Proven = { Unit {0} };
     ghost wire = { specs.datagrams_info };
+    ghost Keeps = { specs.KeepsDatagramsInfo };
     ghost Carries = { specs.IsDatagramsInfo };
 
     fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {

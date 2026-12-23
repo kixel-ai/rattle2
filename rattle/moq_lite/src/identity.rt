@@ -108,7 +108,8 @@ fn encode(w: &mut Encoder, identity: &Identity) -> Result<(), EncodeError>
 
 fn decode(bytes: &[u8], minted: bool) -> Result<Identity, DecodeError>
     ensures inverse {
-        (it : _) → bytes.now ≡ it.text → specs.IsUtf8 it.text → minted ≡ it.minted → result ≡ Ok it
+        (it : _) → bytes.now ≡ it.text → specs.IsUtf8 it.text → 1 ≤ length it.text → length it.text ≤ 256
+        → minted ≡ it.minted → result ≡ Ok it
     }
 {
     let Ok(text) = str::from_utf8(bytes) else { return Err(DecodeError::InvalidValue) };

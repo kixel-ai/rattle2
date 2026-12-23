@@ -62,12 +62,12 @@ impl<'a> Message<'a> for Fetch<'a> {
         w.varint(self.group)?;
         if version.has_frame_bounds() {
             w.varint(self.start_frame)?;
-            w.varint_opt(self.end_frame)
-        } else if self.start_frame != 0 || self.end_frame.is_some() {
-            Err(EncodeError::Version)
-        } else {
-            Ok(())
+            return w.varint_opt(self.end_frame);
         }
+        if self.start_frame != 0 || self.end_frame.is_some() {
+            return Err(EncodeError::Version);
+        }
+        Ok(())
     }
 
     fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Fetch<'a>, DecodeError> {

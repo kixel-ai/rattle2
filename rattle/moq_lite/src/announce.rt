@@ -695,7 +695,10 @@ impl<'a> Message<'a> for AnnounceRequest {
             return Err(EncodeError::Version);
         }
         encode_path(w, &self.prefix)?;
-        if version.has_exclude_hop() { w.varint(self.exclude_hop.wire_id(w.form())) } else { Ok(()) }
+        if version.has_exclude_hop() {
+            return w.varint(self.exclude_hop.wire_id(w.form()));
+        }
+        Ok(())
     }
 
     fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<AnnounceRequest, DecodeError> {

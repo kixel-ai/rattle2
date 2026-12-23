@@ -35,6 +35,22 @@ fn decode_frame_start(r: &mut Decoder<'_>, version: Version) -> Result<u64, Deco
     r.varint()
 }
 
+/// What the `delta` from `prev` reaches, zigzag unless `unsigned`; `None` when it falls outside 64 bits.
+fn undelta(unsigned: bool, prev: u64, delta: u64) -> Option<u64>
+    ensures inverse {
+        (to : ℕ) → to < 0x10000000000000000 → (unsigned ≡ true → prev ≤ to)
+        → delta ≡ specs.time_delta unsigned prev to → result ≡ Some to
+    }
+{
+    if unsigned {
+        return prev.checked_add(delta);
+    }
+    if delta % 2 == 0 {
+        return prev.checked_add(delta / 2);
+    }
+    prev.checked_sub(delta / 2 + 1)
+}
+
 impl<'a> Message<'a> for Group {
     // Every field at its longest varint, so a header still arriving holds few bytes. Versions before lite-07 carry fewer
     // fields, in a shorter varint form.
@@ -48,12 +64,12 @@ impl<'a> Message<'a> for Group {
         w.varint(self.subscribe)?;
         w.varint(self.key)?;
         if version.has_frame_bounds() {
-            w.varint(self.frame_start)
-        } else if self.frame_start != 0 {
-            Err(EncodeError::Version)
-        } else {
-            Ok(())
+            return w.varint(self.frame_start);
         }
+        if self.frame_start != 0 {
+            return Err(EncodeError::Version);
+        }
+        Ok(())
     }
 
     fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Group, DecodeError> {
@@ -150,16 +166,11 @@ impl Clock {
     pub fn decode_delta(&mut self, delta: u64) -> Option<u64>
         ensures inverse {
             (timestamp : ℕ) → timestamp < 0x10000000000000000
+            → (self.old.unsigned ≡ true → self.old.prev ≤ timestamp)
             → delta ≡ specs.time_delta self.old.unsigned self.old.prev timestamp → result ≡ Some timestamp
         }
     {
-        let timestamp = if self.unsigned {
-            self.prev.checked_add(delta)?
-        } else if delta % 2 == 0 {
-            self.prev.checked_add(delta / 2)?
-        } else {
-            self.prev.checked_sub(delta / 2 + 1)?
-        };
+        let timestamp = undelta(self.unsigned, self.prev, delta)?;
         self.prev = timestamp;
         self.implicit = false;
         Some(timestamp)

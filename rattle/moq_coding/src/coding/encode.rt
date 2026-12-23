@@ -82,6 +82,17 @@ impl Encoder {
         }
     }
 
+    /// Writes a varint, if there is one.
+    pub fn varint_if(&mut self, value: Option<u64>) -> Result<(), EncodeError>
+        ensures wrote { specs.Encoded self result (specs.optional self.old.form value) }
+        ensures fits { result ≡ Ok tt → specs.OptionFits self.old.form value }
+    {
+        match value {
+            Some(value) => self.varint(value),
+            None => Ok(()),
+        }
+    }
+
     /// Writes an optional varint: `None` as 0, and `Some(n)` as `n + 1`.
     pub fn varint_opt(&mut self, value: Option<u64>) -> Result<(), EncodeError>
         ensures wrote { specs.Encoded self result (specs.varint self.old.form (specs.from_option value)) }

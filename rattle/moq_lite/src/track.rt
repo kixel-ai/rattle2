@@ -123,7 +123,8 @@ fn decode_limit(r: &mut Decoder<'_>) -> Result<Option<Duration>, DecodeError> {
 /// Reads a timescale, where 0 says that there is none.
 pub fn decode_timescale(r: &mut Decoder<'_>) -> Result<Option<Timescale>, DecodeError>
     ensures inverse {
-        (it : _) → r.old.buf.now ≡ coding.varint r.old.form (specs.scale it) → coding.Gives r result it []
+        (it : _) → r.old.buf.now ≡ coding.varint r.old.form (specs.scale it) → specs.IsScale it
+        → coding.Gives r result it []
     }
 {
     let units = r.varint()?;

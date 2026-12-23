@@ -290,10 +290,13 @@ impl<'a> Message<'a> for SubscribeStart {
             w.varint_opt(self.start)?;
             return encode_edge(w, self.largest);
         }
-        match (self.start, self.largest) {
-            (Some(group), Edge::Unknown) if self.id == 0 => w.varint(group),
-            _ => Err(EncodeError::InvalidState),
+        // An older version has only the first group.
+        let Some(group) = self.start else { return Err(EncodeError::InvalidState) };
+        let Edge::Unknown = self.largest else { return Err(EncodeError::InvalidState) };
+        if self.id != 0 {
+            return Err(EncodeError::InvalidState);
         }
+        w.varint(group)
     }
 
     fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeStart, DecodeError> {
@@ -301,11 +304,13 @@ impl<'a> Message<'a> for SubscribeStart {
             return Err(DecodeError::Version);
         }
         if !version.has_ranges() {
-            return Ok(SubscribeStart { id: 0, start: Some(r.varint()?), largest: Edge::Unknown });
+            let group = r.varint()?;
+            return Ok(SubscribeStart { id: 0, start: Some(group), largest: Edge::Unknown });
         }
         let id = r.varint()?;
         let start = r.varint_opt()?;
-        Ok(SubscribeStart { id, start, largest: decode_edge(r)? })
+        let largest = decode_edge(r)?;
+        Ok(SubscribeStart { id, start, largest })
     }
 }
 

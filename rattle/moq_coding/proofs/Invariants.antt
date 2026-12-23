@@ -3,11 +3,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.moq_coding.crate.given use
     coding-version-impl-Versions-decode-given, coding-version-impl-Versions-encode-given,
-    path-decode_prefixes-given, path-encode_prefixes-given, path-wire_depth-given
-from Rattle.moq_coding.specs use AllFit, Every, Fits, Kept, Reading, counted, each, slashes, varint
+    hop-has-given, hop-impl-Hops-decode-given, hop-impl-Hops-encode_each-given, path-decode_prefixes-given, path-encode_prefixes-given, path-wire_depth-given
+from Rattle.moq_coding.specs use AllFit, Every, Fits, IsHops, Kept, Reading, counted, among, each, hop, hops, slashes, varint
+from Rattle.moq_coding.types use hop-Hop as Hop
 from native.List use length
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
@@ -45,4 +46,26 @@ coding-version-impl-Versions-encode = record {
           ≡ now.args.w.old.buf ++ counted now.args.w.old.form now.args.self.now.codes)
       × Fits now.args.w.old.form (length now.args.self.now.codes)
       × (AllFit now.args.w.old.form now.code-iterator → AllFit now.args.w.old.form now.args.self.now.codes);
+}
+
+abbrev pub hop-has {𝓁} : hop-has-given {𝓁, _}
+hop-has = record { loop-hop = λ now. among now.args.id now.hop-iterator ≡ among now.args.id now.args.hops.now; }
+
+abbrev pub hop-impl-Hops-encode_each {𝓁} : hop-impl-Hops-encode_each-given {𝓁, _}
+hop-impl-Hops-encode_each = record {
+  loop-hop = λ now. (now.w.old.form ≡ now.args.w.old.form)
+      × (length now.args.w.old.buf ≤ length now.w.old.buf)
+      × (now.w.old.buf ++ each (hop now.args.w.old.form) now.hop-iterator
+          ≡ now.args.w.old.buf ++ each (hop now.args.w.old.form) now.args.self.now.hops);
+}
+
+abbrev pub hop-impl-Hops-decode {𝓁} : hop-impl-Hops-decode-given {𝓁, _}
+hop-impl-Hops-decode = record {
+  loop-r = λ now. (now.r.old.form ≡ now.args.r.old.form)
+      × (length now.r.old.buf.now < length now.args.r.old.buf.now)
+      × (now.for-counter ≤ now.for-end)
+      × ((all : List Hop) (rest : List ℕ) → now.args.r.old.buf.now ≡ hops now.args.r.old.form all ++ rest
+         → IsHops now.args.r.old.form all
+         → Reading (hop now.args.r.old.form) (λ it. Fits now.args.r.old.form it.id) all rest
+             now.chain.hops now.r.old.buf.now (now.for-end - now.for-counter));
 }

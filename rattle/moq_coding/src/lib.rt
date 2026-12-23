@@ -5,6 +5,7 @@
 
 pub mod coding;
 mod error;
+mod hop;
 pub mod ietf;
 pub mod ledger;
 pub mod lite;
@@ -14,6 +15,7 @@ mod time;
 mod version;
 
 pub use error::{Error, Retry, SessionError, StreamError};
+pub use hop::{Hop, Hops, InvalidHop, MAX_HOPS};
 pub use kixel_net::{Identity, NodeId, Path, Prefix, Prefixes};
 pub use time::{TimeOverflow, Timescale, Timestamp};
 pub use version::{UnknownVersion, Version, Versions};

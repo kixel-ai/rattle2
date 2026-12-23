@@ -1,0 +1,31 @@
+-- What a peer has promised, which is what the decoder charges it for.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.kodecs_rtmp_wire.types use chunk-Assembly, chunk-Decoder, chunk-Stage, chunk-Stream
+pub from Rattle.kodecs_rtmp_wire.types use Next, Poisoned, Reading, Waiting
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub promise : Option chunk-Assembly → ℕ
+promise none = 0
+promise (some assembly) = assembly.header.length
+
+abbrev pub promised : List chunk-Stream → ℕ
+promised [] = 0
+promised (stream ∷ rest) = promise stream.assembly + promised rest
+
+-- 1 if a header was read and its data wasn't.
+abbrev pub turn : chunk-Stage → ℕ
+turn Reading = 1
+turn _ = 0
+
+-- The invariants of a `Decoder`, which its loop has to keep.
+abbrev pub Sound : chunk-Decoder → Type 0
+Sound it =
+    ((1 ≤ it.max_chunk) × (it.max_chunk < 2 ^ 31))
+    × (length it.streams ≤ 256)
+    × (it.stage ≡ Reading → it.current < length it.streams)
+    × (it.charged ≡ promised it.streams)
+    × (it.charged ≤ 67108864)
+    × ((it.start ≤ length it.input) × (length it.input ≤ it.start + 67108864))

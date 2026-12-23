@@ -1,0 +1,29 @@
+/// Why a NAL unit isn't valid, as `kodecs-h265` names it.
+#[derive(Clone, Copy, Drop)]
+pub enum ParseError {
+    /// It ends inside a value.
+    Eof,
+    /// An Exp-Golomb code of more than 32 bits.
+    Golomb,
+    /// A value isn't in its range: the value, the least and the most.
+    Range(i64, i64, i64),
+    /// A value is too large for its field.
+    Fit(i64),
+    /// This field is wrong.
+    Invalid(&'static str),
+    Unsupported(&'static str),
+    /// Of another type than the caller asked for.
+    NalType(u8),
+    MissingSps(u8),
+    MissingPps(u8),
+    /// It is longer than the caller allows, or than [`crate::bits::MAX_BYTES`].
+    Budget,
+    /// The picture is larger than its level allows.
+    Level,
+}
+
+pub fn ensure(valid: bool, field: &'static str) -> Result<(), ParseError>
+    ensures { result ≡ Ok _ → valid ≡ true }
+{
+    if valid { Ok(()) } else { Err(ParseError::Invalid(field)) }
+}

@@ -1,0 +1,363 @@
+//! Runs each part on any bytes and gives all that it answered, for tests to compare. `parity/kodecs` has the same over
+//! the real `kodecs-rtmp`, whose answers have to be the same bytes.
+
+use crate::amf0::{self, Amf0Error, EncodeError, Properties, Value, Values, MAX_DEPTH};
+use crate::chunk::{ChunkError, Decoder};
+use crate::handshake::{Handshake, HandshakeError, Side, RANDOM};
+use crate::serializer::{Encoder, Options, Outgoing};
+
+/// What a part answered.
+#[derive(Drop)]
+pub struct Trace {
+    bytes: Vec<u8>,
+}
+
+impl Trace {
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_slice()
+    }
+}
+
+fn put(out: &mut Vec<u8>, number: u32) {
+    out.extend_from_slice(&number.to_le_bytes());
+}
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    put(out, u32::try_from(bytes.len()).unwrap_or(u32::MAX));
+    out.extend_from_slice(bytes);
+}
+
+/// Where a peer's bytes are split, which is what the network decides.
+#[derive(Drop)]
+struct Pieces<'a> {
+    rest: &'a [u8],
+    /// 0 to split nowhere.
+    seed: u32,
+}
+
+impl<'a> Pieces<'a> {
+    fn next(&mut self) -> &'a [u8]
+        ensures shorter { 0 < length self.old.rest.now → length self.new.rest.now < length self.old.rest.now }
+        ensures same { self.old.rest.now ≡ [] → self.new.rest.now ≡ [] }
+    {
+        let mut count = self.rest.len();
+        if self.seed != 0 {
+            self.seed = self.seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            // A quarter of the pieces are a few bytes.
+            let most = if self.seed >> 30 == 0 { 8 } else { 2048 };
+            count = count.min(1 + ((self.seed >> 8) % most) as usize);
+        }
+        let (piece, rest) = self.rest.split_at(count);
+        self.rest = rest;
+        piece
+    }
+}
+
+fn split_byte(bytes: &[u8]) -> (u8, &[u8])
+    ensures { length result.1.now ≤ length bytes.now }
+{
+    match bytes {
+        &[first, ref rest @ ..] => (first, rest),
+        &[] => (0, bytes),
+    }
+}
+
+// ---- AMF0
+
+pub fn amf0(bytes: &[u8]) -> Trace {
+    let mut out = Vec::new();
+    match Values::decode(bytes) {
+        Ok(values) => {
+            out.push(1);
+            put_values(values, 0, &mut out);
+        }
+        Err(error) => put_error(error, &mut out),
+    }
+    Trace { bytes: out }
+}
+
+/// The bytes of all values, written again.
+pub fn amf0_encoded(bytes: &[u8]) -> Option<Trace> {
+    let mut rest = Values::decode(bytes).ok()?;
+    let mut out = Vec::new();
+    'values: loop {
+        match rest.next() {
+            Ok(Some(value)) => match amf0::encode(value, 0, &mut out) {
+                Ok(()) => {}
+                Err(EncodeError::StringTooLong | EncodeError::Invalid(_)) => return None,
+            },
+            Ok(None) => return Some(Trace { bytes: out }),
+            Err(_) => return None,
+        }
+    }
+}
+
+fn put_error(error: Amf0Error, out: &mut Vec<u8>) {
+    match error {
+        Amf0Error::MaxDepthExceeded => out.push(200),
+        Amf0Error::UnknownMarker(marker) => out.extend_from_slice(&[201, marker]),
+        Amf0Error::UnexpectedEof => out.push(202),
+        Amf0Error::InvalidString => out.push(203),
+    }
+}
+
+fn put_values(values: Values<'_>, depth: usize, out: &mut Vec<u8>)
+    requires { depth ≤ 64 }
+{
+    put(out, u32::try_from(values.len()).unwrap_or(u32::MAX));
+    let mut rest = values;
+    'values: loop {
+        match rest.next() {
+            Ok(Some(value)) => put_value(value, depth, out),
+            Ok(None) => return,
+            Err(error) => return put_error(error, out),
+        }
+    }
+}
+
+fn put_properties(properties: Properties<'_>, depth: usize, out: &mut Vec<u8>)
+    requires { depth ≤ 64 }
+{
+    let mut rest = properties;
+    let mut first = None;
+    'properties: loop {
+        match rest.next() {
+            Ok(Some(property)) => {
+                let (name, value) = (property.name(), property.value());
+                out.push(1);
+                put_bytes(out, name.as_bytes());
+                put_value(value, depth, out);
+                if first.is_none() {
+                    first = Some(name);
+                }
+            }
+            Ok(None) => break,
+            Err(error) => return put_error(error, out),
+        }
+    }
+    out.push(0);
+    if let Some(name) = first {
+        // Another one of this name may follow it.
+        match properties.get(name) {
+            Ok(Some(value)) => out.push(tag(value)),
+            Ok(None) => out.push(255),
+            Err(error) => put_error(error, out),
+        }
+    }
+}
+
+fn tag(value: Value<'_>) -> u8 {
+    match value {
+        Value::Number(_) => 0,
+        Value::Boolean(false) => 1,
+        Value::Boolean(true) => 2,
+        Value::Utf8String(_) => 3,
+        Value::Object(_) => 4,
+        Value::StrictArray(_) => 5,
+        Value::Null => 6,
+        Value::Undefined => 7,
+    }
+}
+
+fn put_value(value: Value<'_>, depth: usize, out: &mut Vec<u8>) {
+    out.push(tag(value));
+    match value {
+        Value::Number(bits) => out.extend_from_slice(&bits.to_le_bytes()),
+        Value::Utf8String(text) => put_bytes(out, text.as_bytes()),
+        Value::Object(properties) => {
+            // `decode` gave no deeper one.
+            if depth < MAX_DEPTH {
+                put_properties(properties, depth + 1, out);
+            }
+        }
+        Value::StrictArray(values) => {
+            if depth < MAX_DEPTH {
+                put_values(values, depth + 1, out);
+            }
+        }
+        Value::Boolean(_) | Value::Null | Value::Undefined => {}
+    }
+}
+
+// ---- The handshake
+
+/// Byte 0 has our side and whether we begin, and byte 1 how to split what the peer sends. Then come the seed that gives
+/// `kodecs-rtmp` its random bytes, those bytes, and the peer's.
+pub fn handshake(bytes: &[u8]) -> Option<Trace> {
+    let (flags, rest) = split_byte(bytes);
+    let (seed, rest) = split_byte(rest);
+    let (_, rest) = rest.split_at_checked(8)?;
+    let (random, rest) = rest.split_at_checked(RANDOM)?;
+    let side = if flags % 2 == 0 { Side::Server } else { Side::Client };
+    let mut handshake = Handshake::new(side, random)?;
+    let mut out = Vec::new();
+    if flags / 2 % 2 == 1 {
+        handshake.start(&mut out);
+    }
+    let mut pieces = Pieces { rest, seed: seed as u32 };
+    'pieces: loop {
+        let piece = pieces.next();
+        match handshake.process(piece, &mut out) {
+            Ok(true) => {
+                out.push(1);
+                put_bytes(&mut out, handshake.remaining());
+                break;
+            }
+            Ok(false) => out.push(0),
+            Err(HandshakeError::BadVersion | HandshakeError::Finished) => {
+                out.push(2);
+                break;
+            }
+        }
+        if pieces.rest.is_empty() {
+            break;
+        }
+    }
+    Some(Trace { bytes: out })
+}
+
+// ---- Chunks
+
+/// Byte 0 says how to split what the peer sends, which is the rest.
+pub fn chunks(bytes: &[u8]) -> Trace {
+    let (seed, rest) = split_byte(bytes);
+    let mut out = Vec::new();
+    decode_chunks(rest, seed, &mut out);
+    Trace { bytes: out }
+}
+
+fn decode_chunks(bytes: &[u8], seed: u8, out: &mut Vec<u8>) {
+    let mut decoder = Decoder::new();
+    let mut pieces = Pieces { rest: bytes, seed: seed as u32 };
+    'pieces: loop {
+        let mut piece = pieces.next();
+        // Each message has a header, so there are fewer than bytes.
+        'messages: for _ in 0..bytes.len() {
+            match decoder.next(piece) {
+                Ok(Some(message)) => {
+                    out.push(1);
+                    put(out, message.timestamp());
+                    put(out, message.stream());
+                    out.push(message.kind());
+                    put_bytes(out, message.data());
+                    follow(&mut decoder, message.kind(), message.data(), out);
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    put_chunk_error(error, out);
+                    // From here on there is only this error.
+                    if let Err(error) = decoder.next(&[]) {
+                        put_chunk_error(error, out);
+                    }
+                    return;
+                }
+            }
+            piece = &[];
+        }
+        if pieces.rest.is_empty() {
+            break;
+        }
+    }
+    put(out, decoder.max_chunk() as u32);
+}
+
+/// Does what a session does for `SetChunkSize` and `Abort`.
+fn follow(decoder: &mut Decoder, kind: u8, data: &[u8], out: &mut Vec<u8>) {
+    if let &[a, b, c, d] = data {
+        let number = u32::from_be_bytes([a, b, c, d]);
+        if kind == 1 {
+            out.push(if decoder.set_max_chunk(number as usize) { 1 } else { 0 });
+        } else if kind == 2 {
+            decoder.abort(number);
+        }
+    }
+}
+
+fn put_chunk_error(error: ChunkError, out: &mut Vec<u8>) {
+    match error {
+        ChunkError::NoPreviousChunk(csid) => {
+            out.push(200);
+            put(out, csid);
+        }
+        ChunkError::ChunkStreamLimit => out.push(201),
+        ChunkError::AssemblyLimit => out.push(202),
+        ChunkError::InputLimit => out.push(203),
+        ChunkError::InconsistentMessage(csid) => {
+            out.push(204);
+            put(out, csid);
+        }
+        ChunkError::Poisoned => out.push(205),
+    }
+}
+
+/// Each 8 bytes are a message, or a new size of our chunks. Gives the chunks, and what the decoder makes of them.
+pub fn serializer(bytes: &[u8]) -> Trace {
+    let mut out = Vec::new();
+    let mut wire = Vec::new();
+    let mut encoder = Encoder::new();
+    let mut timestamp: u32 = 0;
+    let mut rest = bytes;
+    'steps: while let &[what, options, stream, low, high, time, scale, fill, ref after @ ..] = rest {
+        rest = after;
+        // Most differences are small and equal, some need 32 bits, and some go back.
+        timestamp = timestamp.wrapping_add((time as u32).rotate_right((scale % 32) as u32));
+        let size = low as u32 + high as u32 * 256;
+        if what % 16 == 0 {
+            // Its highest bit makes some sizes wrong, as 0 is.
+            let size = size | (options as u32 / 128) << 31;
+            out.push(if encoder.set_max_chunk(size, timestamp, &mut wire) { 1 } else { 0 });
+            continue;
+        }
+        let kind = match what / 16 {
+            0 | 1 | 2 | 3 => 9,
+            4 | 5 | 6 | 7 => 8,
+            8 | 9 => 20,
+            10 => 18,
+            11 => 5,
+            kind => kind + 1,
+        };
+        let mut data = Vec::new();
+        'fill: for i in 0..size % 1024 {
+            data.push(((fill as u32 + i * 7) % 256) as u8);
+        }
+        let message = Outgoing::new(timestamp, kind, (stream % 3) as u32, &data);
+        let options = Options::new(options % 8 == 0, options / 8 % 4 == 0);
+        out.push(if encoder.encode(message, options, &mut wire) { 1 } else { 0 });
+    }
+    put_bytes(&mut out, &wire);
+    decode_chunks(&wire, 0, &mut out);
+    Trace { bytes: out }
+}
+
+// ---- For Rattle's interpreter, whose answers are numbers
+
+fn hash(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash = (hash ^ *byte as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    hash
+}
+
+pub fn amf0_cases(bytes: &[u8]) -> u64 {
+    let encoded = match amf0_encoded(bytes) {
+        Some(it) => hash(it.bytes()),
+        None => 0,
+    };
+    hash(amf0(bytes).bytes()) ^ encoded.rotate_left(1)
+}
+
+pub fn handshake_cases(bytes: &[u8]) -> u64 {
+    match handshake(bytes) {
+        Some(it) => hash(it.bytes()),
+        None => 0,
+    }
+}
+
+pub fn chunks_cases(bytes: &[u8]) -> u64 {
+    hash(chunks(bytes).bytes())
+}
+
+pub fn serializer_cases(bytes: &[u8]) -> u64 {
+    hash(serializer(bytes).bytes())
+}

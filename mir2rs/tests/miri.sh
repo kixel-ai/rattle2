@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 PATH=$(tr ':' '\n' <<<"$PATH" | grep -v mbx | paste -sd:)
 export PATH MIRIFLAGS=-Zmiri-strict-provenance CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}/miri
 unset RUSTC_WRAPPER
-cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive --no-run
+cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 --no-run
 cargo miri test -p mir2rs --lib --no-run
 tests=("$@")
 if [ $# = 0 ]; then
@@ -34,6 +34,8 @@ if [ $# = 0 ]; then
 	tests+=(mesh_cases hub_cases drain_cases tree_cases moved_cases real_routes_agree routers_settle)
 	tests+=(hashed_cases sorted_cases delivered_cases skips_cases record_cases expiry_cases pace_cases waking_cases flate_cases peer_cases moq_net_agrees)
 	tests+=(frames_come_back a_reset_forgets another_size what_is_not_deflate keeps_the_order takes_any_bytes)
+	tests+=(amf0_cases handshake_cases chunks_cases serializer_cases stream_cases real_rtmp_agrees real_h265_agrees)
+	tests+=(h265_sets_come a_unit_over)
 fi
 # The runtime's own, where the futex is the one of targets that aren't tested.
 if [ $# = 0 ]; then cargo miri test -p mir2rs --lib; fi
@@ -42,5 +44,5 @@ if [ $# = 0 ]; then RUSTFLAGS="--cfg mir2rs_scalar" cargo miri test -p h264_tran
 # Each is a program of its own, and Miri runs on one core.
 # shellcheck disable=SC2016 # The inner Bash expands it.
 printf '%s\n' "${tests[@]}" | xargs -P 12 -I{} bash -c '
-	output=$(cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive --tests {} 2>&1) || { echo "$output"; exit 1; }
+	output=$(cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 --tests {} 2>&1) || { echo "$output"; exit 1; }
 	grep "^test .*ok$" <<<"$output"'

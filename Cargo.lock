@@ -266,6 +266,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs_h265"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "kodecs_rtmp_wire"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "kongest"
 version = "0.0.0"
 dependencies = [

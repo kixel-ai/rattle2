@@ -1,0 +1,206 @@
+//! Where a track's readers wait when there is no group to wait in: for the next group, or for one that is late.
+
+use crate::owed::{Owed, settle_all};
+
+/// Readers that wait for a group that nobody has yet.
+///
+/// Whoever waits here waits for `next` or a later group, and nobody does once the track ended. So a group that lands has
+/// to wake them, or these invariants don't hold.
+pub struct Tail {
+    waiters: Vec<Owed<u64>>,
+    epoch: u64,
+    /// The first group that is still to come. All below landed, or are in a gap.
+    next: u64,
+    grows: bool,
+    ghost parked: { specs.AllFrom next waiters },
+    ghost settled: { grows ≡ false → waiters ≡ [] },
+}
+
+impl Tail {
+    #[total]
+    pub fn new() -> Tail {
+        Tail { waiters: Vec::new(), epoch: 0, next: 0, grows: true }
+    }
+
+    #[inline]
+    #[total]
+    pub fn next(&self) -> u64
+        ensures { result ≡ self.now.next }
+    {
+        self.next
+    }
+
+    #[inline]
+    #[total]
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    #[inline]
+    #[total]
+    pub fn is_open(&self) -> bool
+        ensures { result ≡ self.now.grows }
+    {
+        self.grows
+    }
+
+    /// A group landed, so all below `next` are here or late. That never goes back.
+    #[total]
+    pub fn land(&mut self, next: u64, woken: &mut Vec<u64>)
+        ensures next { self.new.next ≡ max self.old.next next }
+        ensures none { self.new.waiters ≡ [] }
+        ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
+    {
+        self.epoch = self.epoch.wrapping_add(1);
+        settle_all(&mut self.waiters, woken);
+        self.next = self.next.max(next);
+    }
+
+    /// No more groups come.
+    #[total]
+    pub fn finish(&mut self, woken: &mut Vec<u64>)
+        ensures none { self.new.waiters ≡ [] }
+        ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
+    {
+        self.epoch = self.epoch.wrapping_add(1);
+        settle_all(&mut self.waiters, woken);
+        self.grows = false;
+    }
+
+    /// Waits for this group. False if it may be here, or if none comes.
+    #[total]
+    pub fn park(&mut self, key: u64, reader: u32, waker: u64) -> bool
+        ensures {
+            cond result
+              (self.new.waiters
+                ≡ self.old.waiters ++ [ record { of = key; reader = reader; waker = waker; until = 2 ^ 64 - 1 } ])
+              (self.new ≡ self.old)
+        }
+    {
+        if !self.grows || key < self.next {
+            return false;
+        }
+        self.waiters.push(Owed { of: key, reader, waker, until: u64::MAX });
+        true
+    }
+
+    /// The reader waits no more. It is woken too, which does no harm.
+    #[total]
+    pub fn cancel(&mut self, reader: u32, woken: &mut Vec<u64>) {
+        cancel(&mut self.waiters, reader, woken);
+    }
+
+    #[total]
+    pub fn end_of(mut self, woken: &mut Vec<u64>)
+        ensures { woken.new ≡ woken.old ++ specs.wakers self.waiters }
+    {
+        settle_all(&mut self.waiters, woken);
+        let Tail { waiters, epoch: _, next: _, grows: _ } = self;
+        waiters.destroy_empty();
+    }
+}
+
+/// Takes one reader's token out, and settles it.
+#[total]
+pub fn cancel(waiters: &mut Vec<Owed<u64>>, reader: u32, woken: &mut Vec<u64>)
+    ensures keeps { (first last : ℕ) → specs.AllIn first last waiters.old → specs.AllIn first last waiters.new }
+    ensures counted { length woken.new + length waiters.new ≡ length woken.old + length waiters.old }
+{
+    let mut at = 0;
+    'waiters: while at < waiters.len() {
+        if waiters[at].reader == reader {
+            waiters.swap_remove(at).settle(woken);
+            return;
+        }
+        at += 1;
+    }
+}
+
+/// Groups that didn't come in order, and may still come. Its readers wait for one of them.
+pub struct Gap {
+    first: u64,
+    last: u64,
+    /// When a later group landed.
+    opened: u64,
+    waiters: Vec<Owed<u64>>,
+    ghost ordered: { first ≤ last },
+    ghost parked: { specs.AllIn first last waiters },
+}
+
+impl Gap {
+    #[total]
+    pub fn new(first: u64, last: u64, opened: u64) -> Option<Gap>
+        ensures { elim result [ Some it ↦ (it.first ≡ first) × (it.last ≡ last) × (it.waiters ≡ []) | None ↦ last < first ] }
+    {
+        if last < first { None } else { Some(Gap { first, last, opened, waiters: Vec::new() }) }
+    }
+
+    #[total]
+    pub fn first(&self) -> u64
+        ensures { result ≡ self.now.first }
+    {
+        self.first
+    }
+
+    #[total]
+    pub fn last(&self) -> u64
+        ensures { result ≡ self.now.last }
+    {
+        self.last
+    }
+
+    #[total]
+    pub fn opened(&self) -> u64 {
+        self.opened
+    }
+
+    #[total]
+    pub fn contains(&self, key: u64) -> bool
+        ensures { result ≡ leb self.now.first key && leb key self.now.last }
+    {
+        self.first <= key && key <= self.last
+    }
+
+    /// Waits for a group of the gap. False if it isn't one.
+    #[total]
+    pub fn park(&mut self, key: u64, reader: u32, waker: u64, until: u64) -> bool {
+        if !self.contains(key) {
+            return false;
+        }
+        self.waiters.push(Owed { of: key, reader, waker, until });
+        true
+    }
+
+    #[total]
+    pub fn cancel(&mut self, reader: u32, woken: &mut Vec<u64>) {
+        cancel(&mut self.waiters, reader, woken);
+    }
+
+    /// Wakes all if one of them waited until now. Gives when to call this next.
+    #[total]
+    pub fn expire(&mut self, now: u64, woken: &mut Vec<u64>) -> u64
+        ensures { specs.AllAfter now self.new.waiters }
+    {
+        let mut due = u64::MAX;
+        'waiters: for owed in self.waiters.iter() {
+            due = due.min(owed.until);
+        }
+        if due > now {
+            return due;
+        }
+        settle_all(&mut self.waiters, woken);
+        u64::MAX
+    }
+
+    /// The gap is no more: one of its groups came, or none will. Gives its two ends.
+    #[total]
+    pub fn close(mut self, woken: &mut Vec<u64>) -> (u64, u64)
+        ensures ends { (result.0 ≡ self.first) × (result.1 ≡ self.last) }
+        ensures woken { woken.new ≡ woken.old ++ specs.wakers self.waiters }
+    {
+        settle_all(&mut self.waiters, woken);
+        let Gap { first, last, opened: _, waiters } = self;
+        waiters.destroy_empty();
+        (first, last)
+    }
+}

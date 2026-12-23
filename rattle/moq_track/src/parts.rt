@@ -1,0 +1,302 @@
+//! What the engine keeps for each group, track, reader and session.
+
+use rangemap::set::RangeInclusiveSet;
+use std::collections::{BTreeMap, VecDeque};
+use track_parts::group::Group;
+use track_parts::ledger::{Bill, Entry, FLOATING, FREE, HELD, PINNED, PINS};
+use track_parts::slots::Price;
+use track_parts::table::Id;
+use track_parts::tail::{Gap, Tail};
+
+/// How much is kept, and for how long. Times are in the caller's ticks, of which moq-net has ten a second.
+#[derive(Clone, Copy)]
+pub struct Config {
+    /// What the groups should cost at most, which eviction works towards.
+    pub(crate) capacity: u64,
+    /// What everything costs at most. A write that doesn't fit takes less, and none is ever lost.
+    pub(crate) max: u64,
+    /// The slabs that frames are in: their size, and how many may be in use.
+    pub(crate) slab: u32,
+    pub(crate) slabs: u32,
+    /// How long an unused group stays.
+    pub(crate) expiry: u64,
+    /// How much of the past stays behind the live edge of a session's own tracks.
+    pub(crate) floor: u64,
+    /// How long a late group is waited for.
+    pub(crate) grace: u64,
+    /// What pins may hold.
+    pub(crate) pins: u64,
+    /// The largest that a group's content gets while it grows. More drops its front.
+    pub(crate) tail: u64,
+    /// How much of a live edge's start stays for new readers when its front goes.
+    pub(crate) warm: u64,
+    /// What a group costs beside its content.
+    pub(crate) entry: u64,
+    /// What a remembered eviction costs, and a gap.
+    pub(crate) lost: u64,
+    pub(crate) gap: u64,
+    pub(crate) price: Price,
+    /// The most that one chunk's slot can cost.
+    pub(crate) segment: u64,
+}
+
+impl Config {
+    /// Slabs of 64 KiB for four times the capacity, no pins or floors, and 30 seconds until an unused group goes.
+    #[total]
+    pub fn new(capacity: u64) -> Config {
+        let slabs = u32::try_from(capacity / (64 * 1024)).unwrap_or(u32::MAX).saturating_mul(4).max(256);
+        Config {
+            capacity,
+            max: capacity.saturating_mul(4).max(1 << 24),
+            slab: 64 * 1024,
+            slabs,
+            expiry: 300,
+            floor: 0,
+            grace: 10,
+            pins: u64::MAX,
+            tail: 32 << 20,
+            warm: 0,
+            entry: 256,
+            lost: 64,
+            gap: 64,
+            price: Price::new(32, 0),
+            segment: 64 * 32,
+        }
+    }
+
+    #[total]
+    pub fn with_max(self, max: u64) -> Config {
+        Config { max, ..self }
+    }
+
+    #[total]
+    pub fn with_slabs(self, size: u32, count: u32) -> Config {
+        Config { slab: size.max(1), slabs: count, ..self }
+    }
+
+    #[total]
+    pub fn with_expiry(self, ticks: u64) -> Config {
+        Config { expiry: ticks, ..self }
+    }
+
+    #[total]
+    pub fn with_floor(self, ticks: u64) -> Config {
+        Config { floor: ticks, ..self }
+    }
+
+    #[total]
+    pub fn with_grace(self, ticks: u64) -> Config {
+        Config { grace: ticks, ..self }
+    }
+
+    #[total]
+    pub fn with_pins(self, bytes: u64) -> Config {
+        Config { pins: bytes, ..self }
+    }
+
+    #[total]
+    pub fn with_tail(self, bytes: u64) -> Config {
+        Config { tail: bytes, ..self }
+    }
+
+    #[total]
+    pub fn with_warm(self, bytes: u64) -> Config {
+        Config { warm: bytes, ..self }
+    }
+
+    /// What bookkeeping costs: for each group, each remembered eviction, each gap, each slot of a chunk and each
+    /// segment of slots.
+    #[total]
+    pub fn with_costs(self, entry: u64, lost: u64, gap: u64, slot: u64, segment: u64) -> Config {
+        let most = slot.saturating_mul(64).saturating_add(segment);
+        Config { entry, lost, gap, price: Price::new(slot, segment), segment: most, ..self }
+    }
+}
+
+/// A track that has a group, and under which key.
+#[derive(Clone, Copy)]
+pub(crate) struct Owner {
+    pub track: Id,
+    pub key: u64,
+}
+
+/// One group, with what decides when it goes.
+pub(crate) struct Cached {
+    pub group: Group,
+    /// What it costs beside its content, and its content.
+    pub fixed: Bill,
+    pub content: Bill,
+    /// The track that pays for it, and others that show the same group.
+    pub owner: Owner,
+    pub others: Vec<Owner>,
+    /// How many tracks have it as their newest.
+    pub edges: u32,
+    pub pins: u32,
+    pub floor: bool,
+    /// It was asked for, and so many readers are here for the answer.
+    pub asked: bool,
+    pub holders: u32,
+    /// The account of the owner's session, and whether that has a budget.
+    pub tab: u32,
+    pub bounded: bool,
+    pub stamp: u64,
+    /// When it was used last, once somebody looked. `u64::MAX` until then.
+    pub dated: u64,
+    pub arrived: u64,
+    /// When a later group landed, or `u64::MAX`.
+    pub passed: u64,
+    /// How far its fastest reader is.
+    pub taken: u64,
+}
+
+impl Cached {
+    #[inline]
+    #[total]
+    fn is_pinned(&self) -> bool {
+        self.pins > 0 || (self.floor && self.bounded)
+    }
+
+    #[total]
+    fn class(&self, edge: bool) -> u32 {
+        if edge || self.is_pinned() {
+            PINNED
+        } else if self.floor {
+            FLOATING
+        } else if self.holders > 0 {
+            HELD
+        } else {
+            FREE
+        }
+    }
+
+    #[total]
+    fn pin(&self) -> u32 {
+        if self.pins > 0 { PINS } else { FREE }
+    }
+
+    /// What its bookkeeping counts for. A session pays for that only in a floor.
+    #[total]
+    pub fn fixed_entry(&self, bytes: u64) -> Entry {
+        let tab = if self.floor { self.tab } else { FREE };
+        Entry { bytes, class: self.class(self.edges > 0), tab, pin: self.pin(), stamp: 0, sampled: false }
+    }
+
+    /// What its content counts for. A live edge that still grows can lose its front, so only a finished one is spared.
+    #[total]
+    pub fn content_entry(&self) -> Entry {
+        let edge = self.edges > 0;
+        let tab = if self.floor || edge { self.tab } else { FREE };
+        Entry {
+            bytes: self.group.cost(),
+            class: self.class(edge && !self.group.is_open()),
+            tab,
+            pin: self.pin(),
+            stamp: self.stamp,
+            sampled: !edge && !self.is_pinned(),
+        }
+    }
+}
+
+/// An evicted group that a reader can ask for again.
+#[derive(Clone, Copy)]
+pub(crate) struct Lost {
+    pub key: u64,
+    pub at: u64,
+}
+
+pub(crate) struct Track {
+    pub session: Option<Id>,
+    /// The session's account, and how much it may hold.
+    pub tab: u32,
+    pub limit: u64,
+    /// Tracks of a lower rank lose their live edges first.
+    pub rank: u64,
+    /// When its live edge moved last, among all of the session's.
+    pub seq: u64,
+    /// Whether the session's `order` and `listed` have it.
+    pub queued: bool,
+    pub listed: bool,
+    /// Whether evicted groups can be asked for again.
+    pub fills: bool,
+    pub groups: BTreeMap<u64, Id>,
+    pub latest: Option<Id>,
+    pub tail: Tail,
+    /// Late groups, the oldest gap first.
+    pub gaps: VecDeque<Gap>,
+    pub gaps_bill: Bill,
+    pub lost: RangeInclusiveSet,
+    pub losses: VecDeque<Lost>,
+    pub lost_bill: Bill,
+    /// What to evict, in this order. Each entry is only a hint, and may be of a group that is gone.
+    pub order: VecDeque<Id>,
+    pub longest: usize,
+    /// The groups behind the live edge that the floor keeps, the oldest first.
+    pub floor: VecDeque<Id>,
+    pub debt: u64,
+    pub written: u64,
+    pub next_expiry: u64,
+    pub cursor: usize,
+    /// When some waiter's time is up, or earlier.
+    pub due: u64,
+    /// What its readers have on record, and how much of that they were asked to fold.
+    pub recorded: u64,
+    pub folding: u64,
+}
+
+/// Where a reader waits.
+#[derive(Clone, Copy)]
+pub(crate) enum Place {
+    Tail,
+    Gap(u64),
+    Group(Id),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Parked {
+    pub place: Place,
+    /// The place's epoch then. Another one now says that it was woken.
+    pub epoch: u64,
+    pub waker: u64,
+}
+
+/// A reader of a track's groups from `next` to before `end`, in order.
+pub(crate) struct Reader {
+    pub track: Id,
+    pub next: u64,
+    pub end: u64,
+    /// How long it stays with a group once there is a later one.
+    pub budget: u64,
+    pub group: Option<Id>,
+    pub position: u64,
+    pub parked: Option<Parked>,
+    /// What it has on record elsewhere.
+    pub record: Bill,
+}
+
+/// What the tracks of one connection share: a budget for their live edges.
+#[derive(Drop)]
+pub(crate) struct Session {
+    pub tab: u32,
+    pub limit: u64,
+    pub bounded: bool,
+    /// Whether its tracks keep a floor: only what this process publishes does.
+    pub floors: bool,
+    pub seq: u64,
+    /// The live edges in the order in which they are shed: by rank, then by when they moved last.
+    pub order: BTreeMap<u128, Id>,
+    /// Those of them of which a reader took something.
+    pub listed: BTreeMap<u128, Id>,
+    /// The tracks with a floor, by when they were opened.
+    pub floored: BTreeMap<u64, Id>,
+}
+
+/// Groups that a consumer keeps.
+#[derive(Drop)]
+pub(crate) struct Pinned {
+    pub groups: Vec<Id>,
+}
+
+#[total]
+pub(crate) fn turn(rank: u64, seq: u64) -> u128 {
+    (rank as u128) << 64 | seq as u128
+}

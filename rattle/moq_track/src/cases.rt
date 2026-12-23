@@ -1,0 +1,428 @@
+//! What Rattle's interpreter and the translation both run, to compare them. Each says 0 as soon as something is wrong.
+
+use crate::engine::{Engine, Event};
+use crate::parts::Config;
+use crate::read::Step;
+use track_parts::ledger::{Entry, RECORDED};
+use track_parts::table::Id;
+
+/// Bytes that say what to do.
+struct Script<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Drop for Script<'a> {
+    fn drop(&mut self);
+}
+
+impl<'a> Script<'a> {
+    #[total]
+    fn next(&mut self) -> Option<u8> {
+        let (first, rest) = self.rest.split_first()?;
+        self.rest = rest;
+        Some(*first)
+    }
+
+    /// 0 at the end.
+    #[total]
+    fn byte(&mut self) -> u64 {
+        match self.next() {
+            Some(it) => it as u64,
+            None => 0,
+        }
+    }
+}
+
+#[total]
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+const START: u64 = 0xcbf29ce484222325;
+
+/// Tracks, each with the group that is being written and what it has so far.
+#[derive(Clone, Copy)]
+struct Writer {
+    track: Id,
+    group: Option<Id>,
+    key: u64,
+    count: u64,
+}
+
+/// What the byte at a position of a group has to be.
+#[total]
+fn wanted(track: usize, key: u64) -> u8 {
+    ((track as u64 * 57 + key % 251 * 7) % 251) as u8
+}
+
+/// A reader, and whether its waker came out since it last waited.
+#[derive(Clone, Copy)]
+struct Watcher {
+    id: Id,
+    track: usize,
+    key: u64,
+    is_waiting: bool,
+}
+
+/// Does what the bytes say to three tracks, with readers that come and go. After each step it asks every reader that
+/// waits and wasn't woken once more, and there has to be nothing for it. At the end nothing may be billed.
+#[total]
+pub fn engine_cases(bytes: &[u8]) -> u64 {
+    let mut script = Script { rest: bytes };
+    let shape = script.byte();
+    let config = Config::new(400 + script.byte() * 20)
+        .with_max(6000 + shape * 40)
+        .with_slabs(256, 24)
+        .with_expiry(40)
+        .with_floor(shape % 4 * 3)
+        .with_grace(3)
+        .with_pins(600)
+        .with_tail(700)
+        .with_warm(shape / 4 % 3 * 40)
+        .with_costs(40, 8, 8, 4, 2);
+    let mut engine = Engine::new(config);
+    let hash = run(&mut engine, &mut script, shape);
+    engine.close();
+    hash
+}
+
+#[total]
+fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
+    let limit = if shape % 8 < 6 { Some(300 + shape * 3) } else { None };
+    let Some(session) = engine.open_session(limit, true) else { return 0 };
+    let mut writers = Vec::new();
+    'open: for at in 0..3 {
+        let of = if at < 2 { Some(session) } else { None };
+        let Some(track) = engine.open_track(of, at, shape % 2 == 0) else { return 0 };
+        writers.push(Writer { track, group: None, key: 0, count: 0 });
+    }
+    let mut watchers: Vec<Watcher> = Vec::new();
+    let mut pins: Vec<Id> = Vec::new();
+    let mut now = 0;
+    let mut hash = START;
+    let mut left = script.rest.len();
+    'steps: while left > 0 {
+        left -= 1;
+        let Some(op) = script.next() else { break };
+        let at = (op / 16 % 3) as usize;
+        let more = script.byte();
+        let Some(writer) = writers.get(at).copied() else { return 0 };
+        let answer = match op % 16 {
+            0 | 1 | 2 => start(engine, &mut writers, at, writer.key + if more < 20 { 2 } else { 1 }),
+            3 | 4 | 5 | 6 => match writer.group {
+                Some(group) => frame(engine, group, at, writer.key, more * 2, op % 2 == 0),
+                None => start(engine, &mut writers, at, writer.key + 1),
+            },
+            7 => match writer.group {
+                Some(group) => {
+                    if let Some(it) = writers.get_mut(at) {
+                        it.group = None;
+                    }
+                    engine.finish(group) as u64
+                }
+                None => 2,
+            },
+            8 | 9 => {
+                let from = if more % 2 == 0 { Some(writer.key.saturating_sub(more / 32)) } else { None };
+                let budget = if more % 8 < 4 { u64::MAX } else { more % 8 };
+                match engine.open_reader(writer.track, from, writer.key + 40, budget) {
+                    Some(id) => {
+                        watchers.push(Watcher { id, track: at, key: 0, is_waiting: false });
+                        3
+                    }
+                    None => 4,
+                }
+            }
+            10 => match engine.pin(writer.track, writer.key.saturating_sub(more % 4), writer.key) {
+                Some(pin) => {
+                    pins.push(pin);
+                    5
+                }
+                None => 6,
+            },
+            11 => {
+                if let Some(pin) = pins.pop() {
+                    engine.unpin(pin);
+                }
+                7
+            }
+            12 => {
+                now += more % 16;
+                engine.advance(now);
+                8
+            }
+            13 => {
+                if more % 4 == 0 {
+                    engine.sweep();
+                } else {
+                    engine.resize(more * 12);
+                }
+                9
+            }
+            14 => {
+                if let Some(it) = watchers.pop() {
+                    if more % 2 == 0 {
+                        engine.close_reader(it.id);
+                    } else {
+                        engine.record(it.id, more);
+                        watchers.push(it);
+                    }
+                }
+                10
+            }
+            // A late group, an encoder, or a group of one track in another.
+            _ => match more % 4 {
+                0 => {
+                    let key = writer.key.saturating_sub(1);
+                    match engine.begin(writer.track, key) {
+                        Some(group) => {
+                            frame(engine, group, at, key, 20, true);
+                            engine.finish(group) as u64
+                        }
+                        None => 11,
+                    }
+                }
+                1 => engine.park_encoder(64) as u64,
+                2 => engine.take_encoder() as u64,
+                _ => {
+                    engine.set_rank(writer.track, more);
+                    12
+                }
+            },
+        };
+        hash = fold(hash, answer);
+        if engine.ledger().used() > 6000 + shape * 40 {
+            return 0;
+        }
+        hash = fold(hash, engine.ledger().used());
+        hash = fold(hash, engine.pinned());
+        hash = answer_all(engine, &writers, hash, more);
+        // Asking also makes a reader wait anew, which would hide that it wasn't woken, so most steps don't.
+        hash = read_all(engine, &mut watchers, hash, more % 8 == 0);
+        if hash == 0 || !is_billed(engine) {
+            return 0;
+        }
+    }
+    // Nobody is left waiting by the end of a track, and nothing is left on the bill.
+    'finish: for it in writers.iter() {
+        engine.finish_track(it.track);
+    }
+    hash = read_all(engine, &mut watchers, hash, true);
+    if hash == 0 {
+        return 0;
+    }
+    'ended: for it in watchers.iter() {
+        if it.is_waiting && !ends(engine, it.id) {
+            return 0;
+        }
+        engine.close_reader(it.id);
+    }
+    'close: for it in writers.iter() {
+        engine.close_track(it.track);
+    }
+    'spares: while engine.take_encoder() {}
+    engine.close_session(session);
+    if engine.ledger().used() != 0 || engine.pinned() != 0 || engine.ledger().average().is_some() {
+        return 0;
+    }
+    hash.max(1)
+}
+
+/// Whether a reader that waits at the end of its track only waits for a group that nobody finished.
+#[total]
+fn ends(engine: &mut Engine, reader: Id) -> bool {
+    let mut left = 200;
+    'polls: while left > 0 {
+        left -= 1;
+        match engine.poll(reader, 1 << 40) {
+            Step::End | Step::Wait => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+#[total]
+fn start(engine: &mut Engine, writers: &mut Vec<Writer>, at: usize, key: u64) -> u64 {
+    let Some(it) = writers.get_mut(at) else { return 0 };
+    if let Some(group) = it.group {
+        // Others stay open, and their readers wait for as long as they like.
+        if key % 3 != 0 {
+            engine.finish(group);
+        }
+    }
+    it.group = engine.begin(it.track, key);
+    it.key = key;
+    if it.group.is_some() { 20 } else { 21 }
+}
+
+#[total]
+fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, last: bool) -> u64 {
+    let byte = wanted(at, key);
+    let mut bytes = Vec::new();
+    'fill: for _ in 0..len.min(600) {
+        bytes.push(byte);
+    }
+    match engine.write(group, bytes.as_slice(), last) {
+        Some(count) => {
+            // The rest finds no room, so the frame has to be cut here for the script.
+            if count < bytes.len() {
+                engine.abort(group);
+            }
+            30 + count as u64
+        }
+        None => 31,
+    }
+}
+
+/// Answers what was asked for, and folds what has to be folded.
+#[total]
+fn answer_all(engine: &mut Engine, writers: &Vec<Writer>, hash: u64, more: u64) -> u64 {
+    let mut hash = hash;
+    let mut left = 1000;
+    'events: while left > 0 {
+        left -= 1;
+        let Some(event) = engine.pop_event() else { break };
+        match event {
+            Event::Fetch { track, key } => {
+                hash = fold(hash, 40 + key);
+                let mut at = 0;
+                'find: while at < writers.len() {
+                    if writers[at].track == track {
+                        break;
+                    }
+                    at += 1;
+                }
+                if more % 3 == 0 {
+                    engine.refuse(track, key);
+                } else if let Some(group) = engine.begin(track, key) {
+                    frame(engine, group, at, key, 30, true);
+                    engine.finish(group);
+                }
+            }
+            Event::Evicted { track: _, key } => hash = fold(hash, 50 + key),
+            Event::Fold { track: _, bytes } => hash = fold(hash, 60 + bytes),
+        }
+    }
+    hash
+}
+
+/// Lets every reader read until it waits. 0 if one gets a wrong byte, or if one that nobody woke has something to read.
+#[total]
+fn read_all(engine: &mut Engine, watchers: &mut Vec<Watcher>, hash: u64, asks: bool) -> u64 {
+    let mut hash = hash;
+    let mut woken = Vec::new();
+    let mut left = 100000;
+    'woken: while left > 0 {
+        left -= 1;
+        match engine.pop_woken() {
+            Some(waker) => woken.push(waker),
+            None => break,
+        }
+    }
+    let mut at = 0;
+    'watchers: while at < watchers.len() {
+        let it = watchers[at];
+        if it.is_waiting && !has(&woken, at as u64) {
+            // Another task has to find nothing either, or it was stranded.
+            if asks && (engine.poll(it.id, 1000) != Step::Wait || engine.poll(it.id, at as u64) != Step::Wait) {
+                return 0;
+            }
+        } else {
+            let it = read_one(engine, it, at as u64);
+            let Some(it) = it else { return 0 };
+            hash = fold(hash, it.key * 2 + it.is_waiting as u64);
+            watchers[at] = it;
+        }
+        at += 1;
+    }
+    hash
+}
+
+/// Whether each group is billed for what it is, and the total is all of them, and what the tracks and readers have.
+#[total]
+fn is_billed(engine: &Engine) -> bool {
+    let mut all: u64 = 0;
+    'groups: for slot in 0..engine.groups.slots() {
+        let Some(id) = engine.groups.at(slot) else { continue };
+        let Some(it) = engine.groups.get(id) else { continue };
+        let is_right = same(engine.ledger.entry(&it.fixed), it.fixed_entry(engine.config.entry))
+            && same(engine.ledger.entry(&it.content), it.content_entry());
+        if !is_right || (it.asked && it.holders != holders(engine, id)) {
+            return false;
+        }
+        all += it.group.cost() + engine.config.entry;
+    }
+    'tracks: for slot in 0..engine.tracks.slots() {
+        let Some(id) = engine.tracks.at(slot) else { continue };
+        let Some(it) = engine.tracks.get(id) else { continue };
+        all += it.losses.len() as u64 * engine.config.lost + it.gaps.len() as u64 * engine.config.gap;
+    }
+    all + engine.ledger.sum(RECORDED) + engine.spares() * 64 == engine.ledger.used()
+}
+
+#[total]
+fn holders(engine: &Engine, group: Id) -> u32 {
+    let mut count = 0;
+    'readers: for slot in 0..engine.readers.slots() {
+        let Some(id) = engine.readers.at(slot) else { continue };
+        let Some(it) = engine.readers.get(id) else { continue };
+        if it.group == Some(group) {
+            count += 1;
+        }
+    }
+    count
+}
+
+#[total]
+fn same(a: Entry, b: Entry) -> bool {
+    a.bytes == b.bytes && a.class == b.class && a.tab == b.tab && a.pin == b.pin && a.sampled == b.sampled
+        && (!a.sampled || a.stamp == b.stamp)
+}
+
+#[total]
+fn has(woken: &Vec<u64>, waker: u64) -> bool {
+    'woken: for it in woken.iter() {
+        if *it == waker {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher> {
+    let mut it = watcher;
+    let mut left = 400;
+    'polls: while left > 0 {
+        left -= 1;
+        it.is_waiting = false;
+        match engine.poll(it.id, waker) {
+            Step::Wait => {
+                it.is_waiting = true;
+                return Some(it);
+            }
+            Step::Chunk { len, last: _ } => {
+                let bytes = engine.bytes(it.id)?;
+                if bytes.len() != len as usize {
+                    return None;
+                }
+                let byte = wanted(it.track, it.key);
+                'bytes: for found in bytes.iter() {
+                    if *found != byte {
+                        return None;
+                    }
+                }
+            }
+            Step::Group(key) => {
+                if key < it.key {
+                    return None;
+                }
+                it.key = key;
+            }
+            Step::End => return Some(it),
+            _ => {}
+        }
+    }
+    None
+}

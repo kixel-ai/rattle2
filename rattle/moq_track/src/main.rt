@@ -1,0 +1,18 @@
+//! moq-net's tracks, groups, readers and cache for one owner: commands in, effects out, and no lock.
+//!
+//! It is a program because Rattle gives only a program a verdict, and only a verdict has the MIR that `mir2rs` translates
+//! to `generated/moq_track`.
+#![never_panics]
+
+pub mod cases;
+pub mod engine;
+mod parts;
+mod policy;
+mod read;
+mod sessions;
+
+/// 0 if the cases find nothing wrong. In `bugs.py` it compares them with the interpreter's answers instead.
+fn main() -> u8 {
+    let bytes = &[80, 72, 91, 45, 12, 200, 36, 71, 28, 7, 100, 14, 254, 246, 9, 16, 83, 3, 33];
+    if cases::engine_cases(bytes) == 0 { 1 } else { 0 }
+}

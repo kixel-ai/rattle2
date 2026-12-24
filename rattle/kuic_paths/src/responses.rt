@@ -27,6 +27,10 @@ pub struct Response {
     pub local: Option<IpAddr>,
     /// How many bytes its datagram may be padded to.
     pub pad: u16,
+    /// How many bytes came with challenges from there.
+    pub heard: u64,
+    /// The path left this address after it was validated.
+    pub is_validated: bool,
 }
 
 #[derive(Drop)]
@@ -35,7 +39,8 @@ pub struct PathResponses {
     ghost few: { length pending ≤ 16 },
 }
 
-fn canonical(ip: IpAddr) -> IpAddr {
+/// An address without that an IPv4 one may be said as IPv6.
+pub fn canonical(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V4(_) => ip,
         IpAddr::V6(it) => it.to_canonical(),
@@ -90,6 +95,7 @@ impl PathResponses {
     /// that may have no bytes is dropped.
     pub fn pop_off_path(&mut self, remote: SocketAddr, local: Option<IpAddr>, validated: Option<(SocketAddr, Option<IpAddr>)>) -> Option<Response>
         ensures { elim result [ Some it ↦ (0 < it.pad) × (it.pad ≤ 1200) | None ↦ ⊤ ] }
+        ensures limit { elim result [ Some it ↦ it.is_validated ≡ false → it.pad ≤ 3 * it.heard | None ↦ ⊤ ] }
     {
         'addresses: while let Some(at) = self.first_off(remote, local) {
             let mut newest = self.pending.remove(at);
@@ -110,7 +116,8 @@ impl PathResponses {
             };
             let pad = if is_validated { MIN_INITIAL_SIZE } else { newest.heard.saturating_mul(3).min(MIN_INITIAL_SIZE as u64) as u16 };
             if pad > 0 {
-                return Some(Response { token: newest.token, remote: newest.remote, local: newest.local, pad });
+                let Pending { token, remote, local, heard, .. } = newest;
+                return Some(Response { token, remote, local, pad, heard, is_validated });
             }
         }
         None
@@ -163,6 +170,16 @@ impl PathResponses {
     }
 
     #[inline]
+    /// Whether one waits for another address, for [`pop_off_path`](Self::pop_off_path).
+    pub fn has_off_path(&self, remote: SocketAddr, local: Option<IpAddr>) -> bool {
+        self.first_off(remote, local).is_some()
+    }
+
+    /// Whether one waits for this address, for [`pop_on_path`](Self::pop_on_path).
+    pub fn has_on_path(&self, remote: SocketAddr, local: Option<IpAddr>) -> bool {
+        self.first_on(remote, local, 0).is_some()
+    }
+
     pub fn is_empty(&self) -> bool
         ensures { result ≡ eqb (length self.now.pending) 0 }
     {

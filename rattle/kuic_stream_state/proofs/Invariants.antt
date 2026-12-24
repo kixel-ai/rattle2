@@ -4,30 +4,30 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kuic_stream_state.crate.given use control-impl-StreamsState-write_resets-given, control-impl-StreamsState-write_stops-given,
   control-impl-StreamsState-write_stream_blocked-given, control-impl-StreamsState-write_stream_limits-given
+from Rattle.kuic_frame.specs.Rooms use Stays
 from Rattle.std.specs.Collections.BTree use entries
-from RattleGenerated.Prelude use ⊤
 from native.List use length
 
 abbrev pub control-impl-StreamsState-write_resets {𝓁} : control-impl-StreamsState-write_resets-given {𝓁, _}
 control-impl-StreamsState-write_resets = record {
-  resets = λ _. ⊤;
+  resets = λ now. Stays now.end now.args.out.old now.out.old;
   resets-measure = λ now. length (entries now.pending.reset_stream);
 }
 
 abbrev pub control-impl-StreamsState-write_stops {𝓁} : control-impl-StreamsState-write_stops-given {𝓁, _}
 control-impl-StreamsState-write_stops = record {
-  stops = λ _. ⊤;
+  stops = λ now. Stays now.end now.args.out.old now.out.old;
   stops-measure = λ now. length now.pending.stop_sending;
 }
 
 abbrev pub control-impl-StreamsState-write_stream_blocked {𝓁} : control-impl-StreamsState-write_stream_blocked-given {𝓁, _}
 control-impl-StreamsState-write_stream_blocked = record {
-  blocked = λ _. ⊤;
+  blocked = λ now. Stays now.end now.args.out.old now.out.old;
   blocked-measure = λ now. length (entries now.pending.stream_data_blocked);
 }
 
 abbrev pub control-impl-StreamsState-write_stream_limits {𝓁} : control-impl-StreamsState-write_stream_limits-given {𝓁, _}
 control-impl-StreamsState-write_stream_limits = record {
-  limits = λ _. ⊤;
+  limits = λ now. Stays now.end now.args.out.old now.out.old;
   limits-measure = λ now. length (entries now.pending.max_stream_data);
 }

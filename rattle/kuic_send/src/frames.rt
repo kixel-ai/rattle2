@@ -14,7 +14,9 @@ const STREAM_SIZE: usize = 25;
 const DATAGRAM_LIMIT: usize = 1 << 20;
 
 /// The room for a stream's bytes with their offset and length, if a packet of `end` bytes has `len` already.
-fn space(end: usize, len: usize, id: StreamId) -> usize {
+fn space(end: usize, len: usize, id: StreamId) -> usize
+    ensures { result ≡ end - len - (1 + length (specs.varint id.field-0)) }
+{
     end.saturating_sub(len).saturating_sub(1 + id.0.size())
 }
 
@@ -31,7 +33,9 @@ impl Outbound {
     ///
     /// Adds each STREAM frame to `written`, as it is sent again if the packet is lost. Says how many datagrams it wrote, which
     /// aren't.
-    pub fn write_frames(&mut self, out: &mut Vec<u8>, start: usize, end: usize, fair: bool, written: &mut Vec<StreamMeta>, waits: &mut Waits) -> u64 {
+    pub fn write_frames(&mut self, out: &mut Vec<u8>, start: usize, end: usize, fair: bool, written: &mut Vec<StreamMeta>, waits: &mut Waits) -> u64
+        ensures { specs.Stays end out.old out.new }
+    {
         let most = end.saturating_sub(start);
         let mut datagrams = 0u64;
         let mut freed = false;
@@ -47,7 +51,11 @@ impl Outbound {
                     }
                     let Some(bytes) = self.order.take_datagram(group) else { break };
                     if bytes.len() < DATAGRAM_LIMIT {
-                        Datagram { bytes: &bytes }.write(out);
+                        let whole = Datagram { bytes: &bytes };
+                        // It always does, as the order knows its size.
+                        if whole.size() <= end - out.len() {
+                            whole.write(out);
+                        }
                     }
                     datagrams = datagrams.saturating_add(1);
                 }
@@ -71,7 +79,10 @@ impl Outbound {
     }
 
     /// Writes a frame of the stream that goes next.
-    fn write_stream(&mut self, key: u64, out: &mut Vec<u8>, end: usize, fair: bool, written: &mut Vec<StreamMeta>) {
+    fn write_stream(&mut self, key: u64, out: &mut Vec<u8>, end: usize, fair: bool, written: &mut Vec<StreamMeta>)
+        requires { length out.old + 25 < end }
+        ensures { specs.Stays end out.old out.new }
+    {
         let Ok(id) = VarInt::from_u64(key) else { return };
         let id = StreamId(id);
         let before = out.len();
@@ -95,7 +106,9 @@ impl Outbound {
     }
 
     /// Fills a packet of up to `end` bytes with what of these frames wasn't acknowledged, and adds that to `written`.
-    pub fn write_duplicates(&self, out: &mut Vec<u8>, end: usize, frames: &[StreamMeta], written: &mut Vec<StreamMeta>) {
+    pub fn write_duplicates(&self, out: &mut Vec<u8>, end: usize, frames: &[StreamMeta], written: &mut Vec<StreamMeta>)
+        ensures { specs.Stays end out.old out.new }
+    {
         'frames: for frame in frames {
             if out.len().saturating_add(STREAM_SIZE) >= end {
                 return;

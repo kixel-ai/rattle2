@@ -1,0 +1,51 @@
+-- Which number each space sends next.
+mod Numbers where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_spaces.specs.Spaces use Lends, SameNumbers, next_of, numbers_at
+from Rattle.kuic_spaces.types use numbers-NumberSpace, spaces-Spaces
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, refl, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleOwnership.References use MutValue
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub same_numbers_refl : (it : spaces-Spaces) → SameNumbers it it
+unfolding SameNumbers
+same_numbers_refl it = λ space. refl
+
+pub same_numbers_then : (one two three : spaces-Spaces) → SameNumbers one two → SameNumbers two three → SameNumbers one three
+unfolding SameNumbers
+same_numbers_then one two three first second = λ space. second space ∙ first space
+
+pub same_numbers_at : (old new : spaces-Spaces) (space : SpaceId) → SameNumbers old new → next_of new space ≡ next_of old space
+unfolding SameNumbers
+same_numbers_at old new space same = same space
+
+same : (a b : SpaceId) → (a ≡ b) ⊎ (a ≢ b)
+same a b = grind_qf
+
+abbrev next : Option numbers-NumberSpace → ℕ
+next it = elim it [ Some numbers ↦ numbers.sent.next | None ↦ 0 ]
+
+-- Only the counter of the space that is lent may be another.
+pub lends_next : (old new : spaces-Spaces) (space : SpaceId) (it : MutValue numbers-NumberSpace) → Lends old new space (Some it)
+    → (next_of old space ≡ it.old.sent.next) × (next_of new space ≡ it.new.sent.next)
+      × ((other : SpaceId) → other ≢ space → next_of new other ≡ next_of old other)
+lends_next old new space it (was, is, others) = (ap next was, ap next is, λ other apart. ap next (others other apart))
+
+pub lends_numbers : (old new : spaces-Spaces) (space : SpaceId) (it : MutValue numbers-NumberSpace) → Lends old new space (Some it)
+    → it.new.sent.next ≡ it.old.sent.next → SameNumbers old new
+unfolding SameNumbers
+lends_numbers old new space it (was, is, others) kept = λ any. elim (same any space) [
+    inl here ↦ subst (λ at. next_of new at ≡ next_of old at) (sym here) (ap next is ∙ kept ∙ sym (ap next was))
+    | inr other ↦ ap next (others any other)
+  ]
+
+-- Something else of 1-RTT changed.
+pub same_numbers_data : (old new : spaces-Spaces) → new.handshake ≡ old.handshake → new.data.sent.next ≡ old.data.sent.next → SameNumbers old new
+unfolding SameNumbers
+same_numbers_data old new handshake data_ = elim [
+    SpaceId.Data ↦ data_
+    | SpaceId.Initial ↦ ap (λ it. next (elim it [ Some both ↦ Some both.initial | None ↦ None ])) handshake
+    | SpaceId.Handshake ↦ ap (λ it. next (elim it [ Some both ↦ Some both.handshake | None ↦ None ])) handshake
+  ]

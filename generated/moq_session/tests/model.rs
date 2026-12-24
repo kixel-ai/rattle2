@@ -470,7 +470,7 @@ impl End {
 fn group(end: &mut Endpoint, track: Track, key: u64, size: u64) {
     let group = end.begin(track, key).expect("room");
     let bytes = frame(key, size);
-    assert_eq!(end.write(group, &bytes, true), Some(bytes.len()));
+    assert_eq!(end.write(group, &bytes, 0), Some(bytes.len()));
     assert!(end.finish(group));
 }
 

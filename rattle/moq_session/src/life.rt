@@ -162,7 +162,7 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
             0 | 16 | 17 => {
                 if let Some(it) = pair.end(0) {
                     if let Some(group) = it.begin(source, key) {
-                        write(it, group, key, 0, more as u64 % 90, true);
+                        write(it, group, key, 0, more as u64 % 90, 0);
                         it.finish(group);
                     }
                     key = key.saturating_add(1);

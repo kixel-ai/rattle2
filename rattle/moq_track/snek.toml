@@ -32,6 +32,7 @@ exports = [
   "moq_track::edge::impl-Engine::group_size",
   "moq_track::edge::impl-Engine::hold",
   "moq_track::edge::impl-Engine::new",
+  "moq_track::edge::impl-Engine::newest",
   "moq_track::edge::impl-Engine::next_key",
   "moq_track::edge::impl-Engine::open_reader",
   "moq_track::edge::impl-Engine::open_session",

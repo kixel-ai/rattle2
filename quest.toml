@@ -522,6 +522,7 @@ paths = [
   "rattle/moq_wire/mir/**",
   "rattle/moq_wire/moq.txt",
   "rattle/slab/mir/**",
+  "record/**",
   "rust-toolchain.toml",
 ]
 after = ["mir"]

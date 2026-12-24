@@ -33,7 +33,7 @@ pub fn small(rest: &mut &[u8], end: u8) -> u8 {
 }
 
 /// Takes 8 bytes, with 0 for those that are missing.
-fn word(rest: &mut &[u8]) -> u64 {
+pub fn word(rest: &mut &[u8]) -> u64 {
     let mut bytes = [0; 8];
     for at in 0..8 {
         bytes[at] = byte(rest);
@@ -66,7 +66,7 @@ fn flip(bytes: &mut Vec<u8>, at: usize, bits: u8) {
 }
 
 /// So many bytes, with 0 for those that are missing.
-fn bytes_of(rest: &mut &[u8], len: usize) -> Vec<u8> {
+pub fn bytes_of(rest: &mut &[u8], len: usize) -> Vec<u8> {
     let mut out = Vec::new();
     for _ in 0..len {
         out.push(byte(rest));
@@ -299,97 +299,91 @@ fn sealed(space: u8, phase: bool, odd: u8, len: u8, secret: u8, path: u32, numbe
     packet
 }
 
-/// Packets are sealed on several paths, while keys change and paths come and go.
-pub fn seal_cases(bytes: &[u8]) -> u64 {
-    let mut log = Vec::new();
-    let mut rest = bytes;
-    let first = byte(&mut rest);
-    let mut sealing = api::Sealing::new(first, word(&mut rest));
-    'steps: while !rest.is_empty() {
-        let kind = byte(&mut rest);
-        let path = byte(&mut rest) as usize % 6;
-        match kind {
-            0..=23 => sealing.open(word(&mut rest)),
-            24..=31 => sealing.close(path),
-            32..=55 => sealing.update(kind),
-            56..=79 => {
-                for _ in 0..kind {
-                    let _ = sealing.begin(path, kind as u64 * 0x0101_0101_0101_0101);
-                }
-            }
-            _ => {
-                let payload = bytes_of(&mut rest, kind as usize % 24);
-                let distance = number(&mut rest);
-                sealing.seal(path, distance, distance, &payload, &mut log);
-            }
-        }
-    }
-    sealing.finish();
-    fold(&log)
-}
-
-/// Packets are opened while keys change.
+/// Keys come and go while a connection seals and opens packets on several paths, and either side starts key phases.
 pub fn key_cases(bytes: &[u8]) -> u64 {
     let mut log = Vec::new();
     let mut rest = bytes;
-    let mut phase = false;
-    let mut newest = 0u64;
-    // The secrets of the phase before, of this one and of the next.
-    let mut secrets = (0u8, 1u8, 2u8);
-    let mut keys = api::Keyring::new();
-    keys.install(2, 1);
-    keys.update(0, 2, Some((0, 0)), false);
-    keys.update(0, 2, Some((0, 0)), false);
-    keys.forget();
+    let mut now = START;
+    // About where the peer's numbers are, by path.
+    let mut newest = [20u64; 4];
+    let how = byte(&mut rest);
+    let seals = match how % 4 {
+        0 => 1 + small(&mut rest, 30) as u64,
+        1 => 10_000 + small(&mut rest, 30) as u64,
+        _ => 0x0fff_ffff_ffff_ffff,
+    };
+    let failures = if how / 4 % 4 == 0 { below(&mut rest, 6) } else { 0x0fff_ffff_ffff_ffff };
+    let first = below(&mut rest, 12);
+    let mut keys = api::Sealing::new(first, seals, failures, word(&mut rest));
+    // Most of the time, the handshake is over.
+    if how / 16 % 4 == 0 {
+        keys.install(0, 0);
+        keys.install(1, 1);
+    } else {
+        keys.open(byte(&mut rest) as u64);
+        keys.install(2, how);
+        keys.confirm();
+    }
     'steps: while !rest.is_empty() {
         let kind = byte(&mut rest);
+        let path = kind as usize % 4;
         match kind {
-            0..=15 => keys.install(kind, if kind % 3 == 2 { secrets.1 } else { kind }),
-            16..=19 => keys.discard(kind),
-            20..=21 => keys.end_handshake(),
-            22..=63 => {
-                let end = if kind % 4 == 0 { None } else { Some((kind as u32 % 3, newest.saturating_sub(below(&mut rest, 4)))) };
-                secrets = (secrets.1, secrets.2, secrets.2.wrapping_add(1));
-                phase = !phase;
-                keys.install(2, secrets.1);
-                keys.update(secrets.0, secrets.2, end, kind % 8 == 7);
+            0..=7 => keys.install(kind, if kind % 3 == 2 { byte(&mut rest) } else { kind % 3 }),
+            8 => keys.discard_initial(),
+            9 => keys.confirm(),
+            10..=13 => keys.open(word(&mut rest)),
+            14..=15 => keys.close(small(&mut rest, 4) as usize),
+            16..=19 => {
+                let draw = word(&mut rest);
+                for _ in 0..below(&mut rest, 60) {
+                    keys.skip(kind, small(&mut rest, 4) as usize, draw);
+                }
             }
-            64..=71 => keys.forget(),
-            72..=87 => {
-                newest = newest.saturating_add(below(&mut rest, 40)).min(0x3fff_ffff_ffff_ffff);
-                keys.receive(kind, newest);
+            20..=43 => keys.update(&mut log),
+            44..=83 => {
+                let space = if kind < 52 { kind } else { 2 };
+                let payload = bytes_of(&mut rest, kind as usize / 4 % 8);
+                let distance = number(&mut rest);
+                keys.seal(space, if space == 2 { path } else { 0 }, distance, distance, &payload, &mut log);
+            }
+            84..=115 => keys.acked(path, below(&mut rest, 8).saturating_sub(4)),
+            116..=127 => {
+                now = now.saturating_add(byte(&mut rest) as u64 * 3_000_000);
+                keys.advance(now);
             }
             _ => {
                 let how = byte(&mut rest);
-                let path = how as u32 % 3;
-                let space = if kind < 112 { kind % 2 } else { 2 };
-                let number = newest.saturating_add(5).saturating_sub(below(&mut rest, 10));
-                // The phase of now, before or next, and the secret that goes with it, or not.
-                let is_other = how % 4 == 3;
-                let secret = match how / 32 {
-                    0 => secrets.0,
-                    1 => secrets.2,
-                    2 => how,
-                    _ => if !is_other { secrets.1 } else if how % 8 == 3 { secrets.0 } else { secrets.2 },
+                let path = how as usize % 4;
+                let space = if kind < 136 { kind % 2 } else { 2 };
+                let number = newest[path].saturating_add(4).saturating_sub(below(&mut rest, 8));
+                newest[path] = newest[path].max(number);
+                let (phase, secret) = keys.phase();
+                // The phase of now, before or next, with the secret that goes with it, or not.
+                let (is_other, secret) = match kind / 2 % 8 {
+                    0 => (true, secret.wrapping_sub(1)),
+                    1 | 2 => (true, secret.wrapping_add(1)),
+                    3 => (how / 4 % 2 == 0, how),
+                    _ => (false, secret),
                 };
-                let odd = if kind % 16 == 0 { how } else { 0 };
-                let len = 4 + byte(&mut rest) as usize % 24;
+                let odd = if how / 4 % 16 == 0 { how } else { 0 };
+                let len = 4 + how as usize / 16 % 8;
                 let payload = bytes_of(&mut rest, len);
-                let mut packet = sealed(space, phase != is_other, odd, kind, if space == 2 { secret } else { space }, path, number, &payload);
-                if kind % 32 == 1 {
+                let mut packet = sealed(space, phase != is_other, odd, kind, if space == 2 { secret } else { space }, path as u32, number, &payload);
+                if how / 4 % 16 == 1 {
                     let len = packet.len();
                     flip(&mut packet, how as usize % len.max(1), 1 << (how % 8));
                 }
                 // The peer lost all, and says so.
-                let token = if kind % 16 == 2 { Some(how) } else { None };
-                if kind % 32 == 2 {
+                let token = if how / 4 % 16 == 2 { Some(how) } else { None };
+                if how / 4 % 32 == 2 {
                     packet.extend_from_slice(&[how; 16]);
                 }
-                let start = if how < 128 { None } else { Some(newest.saturating_sub(below(&mut rest, 4))) };
-                keys.open(&packet, path, token, start, &mut log);
+                keys.receive(&packet, path, token, now, &mut log);
             }
         }
+        keys.note(&mut log);
     }
+    keys.finish();
     fold(&log)
 }
 

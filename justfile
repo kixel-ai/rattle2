@@ -139,7 +139,7 @@ test *args:
 # Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
@@ -232,6 +232,10 @@ ffi-measure:
 # Check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant.
 ffi-bugs:
     quest gate ffi/planted.sh
+
+# Check that the tests of `snek ffi` see each mistake planted in it, or these.
+snek-ffi-bugs *mistakes:
+    quest gate snek-ffi/planted.sh {{ mistakes }}
 
 # Compare the same calls with moq's own TypeScript, and list how that differs. It gets moq from GitHub and zod from npm.
 ffi-js:

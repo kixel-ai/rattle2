@@ -21,7 +21,7 @@
 
 **Checks**
 
-- Compare each exported function with the interpreter's answers, and with what [`ffi/test.py`](/ffi/test.py) and [`python/test.sh`](/python/test.sh) check. Then those two use `snek ffi`.
+- Compare each exported function with the interpreter's answers, and with what [`ffi/test.py`](/ffi/test.py) and [`python/test.sh`](/python/test.sh) check. Then `python/test.sh` uses `snek ffi`. `ffi/test.py` does too once [`ffi` is one library of several crates](/quest/m13/rattle-ir-and-ffi-core.md), so whichever of the two quests lands second moves it.
 - Call from many threads while others close the same handles, on a CPython with a GIL, on one without, on HotSpot, and on ART in an emulator.
 - Test `suspend` and `Flow` on `moq_track`, with a cancelled reader and one that is woken before it waits.
 - Plant a kept GIL around a call that waits, a `@FastNative` on one with a loop, a handle freed twice, a `memoryview` that outlives its owner, and a lost wake. See each caught.

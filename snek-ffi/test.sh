@@ -13,7 +13,7 @@ mkdir -p .tmp
 out=$(mktemp -d "$PWD/.tmp/snek-ffi.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
-mir2rs/tests/asan.sh build --lib --message-format=json-render-diagnostics -p ffi-replay "$@" >"$out/built.json"
+rattle/snek.sh test --target asan -- build --lib --message-format=json-render-diagnostics -p ffi-replay "$@" >"$out/built.json"
 library=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "ffi_replay") | .filenames[] | select(test("\\.(so|dylib)$"))] | last' "$out/built.json")
 # Its build script put the headers there.
 headers=$(jq -ers '[.[] | select(.reason == "build-script-executed" and (.package_id | contains("ffi-replay"))) | .out_dir] | last' "$out/built.json")
@@ -22,14 +22,17 @@ includes=()
 for it in "${crates[@]}" lent; do includes+=(-I "$headers/$it/include"); done
 
 runtime=$(rustc --print target-libdir)
-flags=(-std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -fsanitize=address,undefined "${includes[@]}" -I snek-ffi/replay)
+flags=(-std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror "-fsanitize=address,undefined" "${includes[@]}" -I snek-ffi/replay)
 # Rust's own runtime, for C and Rust alike. A trap needs none.
 if [ "$(uname)" = Darwin ]; then
 	flags+=(-fsanitize-trap=undefined)
 	link=("$runtime/librustc-stable_rt.asan.dylib" "-Wl,-rpath,$runtime")
+	# There it doesn't look into the thread-locals of a thread that still runs, as those that keep values which aren't `Send` do.
+	echo 'leak:dyld::ThreadLocalVariables' >"$out/reachable"
+	export LSAN_OPTIONS=suppressions=$out/reachable:print_suppressions=0
 else
 	flags+=(-fsanitize-undefined-trap-on-error)
-	link=(-rdynamic -Wl,--whole-archive "$runtime/librustc-stable_rt.asan.a" -Wl,--no-whole-archive -lm -lpthread -ldl)
+	link=(-rdynamic "-Wl,--whole-archive" "$runtime/librustc-stable_rt.asan.a" "-Wl,--no-whole-archive" -lm -lpthread -ldl)
 fi
 export ASAN_OPTIONS=detect_leaks=1
 
@@ -42,9 +45,10 @@ replay() {
 	"$writer" "rattle/$1" >"$out/$1.c"
 	program "$1" "$out/$1.c"
 	local mode
-	for mode in $(sed -n 's/^static void replay_\(.*\)(const char \*folder) {$/\1/p' "$out/$1.c"); do
+	sed -n 's/^static void replay_\(.*\)(const char \*folder) {$/\1/p' "$out/$1.c" >"$out/$1.modes"
+	while read -r mode; do
 		"$out/$1" "$mode" "rattle/$1/mir"
-	done
+	done <"$out/$1.modes"
 }
 # Handles, borrows and threads, as no recorded call has them. It ignores what refused calls return.
 handles() {
@@ -80,7 +84,8 @@ for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 [ -z "${PROGRAMS:-}" ] || exit 0
 
 # Every function of the library that no program has called.
-nm -u "$out"/*.o | sed -n 's/^ *U _\{0,1\}//p' | sort -u >"$out/called"
+# Apple's lists only names, and each with one more `_`.
+nm -u "$out"/*.o | sed -nE 's/^ *(U )?_?([a-z][A-Za-z0-9_]*)$/\2/p' | sort -u >"$out/called"
 nm -g "$library" | sed -n 's/^[0-9a-f]* T _\{0,1\}//p' | grep -E "^($(IFS='|' && echo "${crates[*]}")|lent)_" | sort -u >"$out/exported"
 if ! comm -13 "$out/called" "$out/exported" >"$out/uncalled" || [ -s "$out/uncalled" ]; then
 	echo "no test calls:" >&2

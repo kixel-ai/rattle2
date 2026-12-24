@@ -22,7 +22,7 @@ Not in scope: other languages, and exporting a Rust crate.
 
 **Checks**
 
-- Have [`ffi-replay`](/snek-ffi/replay) write C++ too, so that it makes each recorded call of `moq_wire`, `slab` and `boundary`. Keep what [`ffi/test.c`](/ffi/test.c) checks.
+- Have [the writer of the C replay](/snek-ffi/examples/replay) write C++ too, so that it makes each recorded call of `moq_wire`, `slab` and `boundary`. Keep what [`ffi/test.c`](/ffi/test.c) checks.
 - Compare calls, copies and bytes across the boundary with rust2's C++.
 - Run C++ under ASan, with leaked and doubly freed handles among the cases, and see it fail for a swapped argument, a wrong discriminant and a missing free, as [`planted.sh`](/snek-ffi/planted.sh) does for C.
 

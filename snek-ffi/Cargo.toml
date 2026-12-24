@@ -6,7 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
-# The mistakes of tests/planted.py, which the environment picks from. Only that test turns it on.
+# The mistakes of planted.sh, which the environment picks from. Only that test turns it on.
 planted = ["mir2rs/planted", "rattle-ir/planted"]
 
 [dependencies]

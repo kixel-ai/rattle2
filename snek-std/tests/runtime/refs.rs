@@ -1282,7 +1282,7 @@ impl Sent {
 
 /// A `(Cell<u32>, u32)` of `(3, 7)` that outlives every thread.
 fn pair() -> Sent {
-    Sent(std::ptr::from_ref(Box::leak(Box::new((Cell::new(3u32), 7u32)))).cast())
+    Sent(std::ptr::from_mut(Box::leak(Box::new((Cell::new(3u32), 7u32)))).cast())
 }
 
 /// Scans the pool, many times over, by making and ending `RefMut`s of a value of its own.

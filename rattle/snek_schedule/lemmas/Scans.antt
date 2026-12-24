@@ -11,7 +11,7 @@ from Rattle.snek_ledger.types use
 use Rattle.snek_ledger.types as ledger
 from Rattle.snek_schedule.specs.Lemmas.Stories use gave_up, goes_on, same_keeps
 from Rattle.snek_schedule.specs.Marks use
-    HasCause, IsIdle, IsIdleAt, IsOrdered, IsOver, IsReady, IsSound, Marked, Reads, Sound, Starts, Told, gives_up, how_many_run, is_gone, is_looking,
+    HasCause, IsIdle, IsIdleAt, IsOrdered, IsOver, IsReady, IsSame, IsSound, Marked, Reads, Sound, Starts, Told, gives_up, how_many_run, is_gone, is_looking,
     is_open, is_over, is_running, is_there, moved, to_come
 from Rattle.snek_schedule.specs.Story use Event, Held, Keeps, What, event, fits, last, looked, may_follow, started
 from Rattle.snek_schedule.types use Looking, Missing, Running, Waiting, schedule-Mark as Mark, schedule-Policy as Policy,
@@ -25,7 +25,7 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 -- After it came to step `id`, if `best` is the best of those that could start.
 pub record Scanned (old new : Schedule) (best : Option ℕ) (id : ℕ) : Type 0 where
   pub sound : Sound new
-  pub steps : new.ledger.steps ≡ old.ledger.steps
+  pub kept : IsSame old new
   pub grounded : (h : List Run) → Grounded h old.ledger → Grounded h new.ledger
   pub held : (h : List Event) → Held h old → Held h new
   pub starts : (one : ℕ) → best ≡ Some one → (one < id) × Starts new one
@@ -38,7 +38,7 @@ pub goes_by : (old new : Schedule) (best now : Option ℕ) (id next : ℕ) → n
     → (now ≡ None → (best ≡ None) × IsIdleAt new.ledger.steps new.marks id)
     → Scanned old new now next
 goes_by old new best now id next is scanned starts idle = record {
-  sound = scanned.sound; steps = scanned.steps; grounded = scanned.grounded; held = scanned.held; starts = starts;
+  sound = scanned.sound; kept = scanned.kept; grounded = scanned.grounded; held = scanned.held; starts = starts;
   idle = λ none one below. elim (same_or_not one id) [
     | inl same ↦ subst (IsIdleAt new.ledger.steps new.marks) (sym same) (idle none).1
     | inr other ↦ scanned.idle (idle none).0 one (omega (is, below, other))
@@ -91,7 +91,7 @@ pub settles : (old it : Schedule) (best : Option ℕ) (id next : ℕ) (from to :
     → at it.marks id ≡ Some from → is_open from ≡ true → gives_up to ≡ true → (to ≡ Missing → IsReady it id) → Told id it.ledger book
     → Sound (moved (record it { ledger = book }) id to) → Scanned old (moved (record it { ledger = book }) id to) best next
 settles old it best id next from to book is scanned there waits gives whole told sound = record {
-  sound = sound; steps = told.steps ∙ scanned.steps; grounded = λ h grounded. told.grounded h (scanned.grounded h grounded);
+  sound = sound; kept = (told.toolchain ∙ scanned.kept.0, told.steps ∙ scanned.kept.1, scanned.kept.2, scanned.kept.3, scanned.kept.4); grounded = λ h grounded. told.grounded h (scanned.grounded h grounded);
   held = λ h held.
     same_keeps h told.steps refl
       (gave_up h it.ledger.steps it.marks id from to (scanned.held h held) there waits gives (λ missing. (whole missing).all));

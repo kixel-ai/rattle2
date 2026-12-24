@@ -150,6 +150,12 @@ pub record IsSound (it : Ledger) (marks : List Mark) (policy : Policy) (jobs run
 abbrev pub Sound : Schedule → Type 0
 Sound it = IsSound it.ledger it.marks it.policy it.jobs it.running
 
+-- What no call changes.
+abbrev pub IsSame : Schedule → Schedule → Type 0
+IsSame old new =
+    (new.ledger.toolchain ≡ old.ledger.toolchain) × (new.ledger.steps ≡ old.ledger.steps) × (new.kinds ≡ old.kinds)
+    × (new.policy ≡ old.policy) × (new.jobs ≡ old.jobs)
+
 abbrev pub now_running : Bool → Option Mark → ℕ → ℕ
 now_running true _ running = running + 1
 now_running false (Some Running) running = running - 1

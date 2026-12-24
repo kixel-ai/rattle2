@@ -115,7 +115,11 @@ impl Schedule {
     pub fn new(toolchain: Toolchain, steps: Vec<Step>, kinds: Vec<Kind>, policy: Policy, jobs: usize) -> Option<Self>
         ensures story { (it : _) → result ≡ Some it → specs.Held [] it }
         ensures ledger { (it : _) → result ≡ Some it → (h : List specs.Run) → specs.Grounded h it.ledger }
-        ensures kinds { (it : _) → result ≡ Some it → length it.kinds ≡ length steps }
+        ensures plan {
+            (it : _) → result ≡ Some it
+            → (it.ledger.toolchain ≡ toolchain) × (it.ledger.steps ≡ steps) × (it.kinds ≡ kinds) × (it.policy ≡ policy) × (it.jobs ≡ jobs)
+        }
+        ensures kinds { (it : _) → result ≡ Some it → length kinds ≡ length steps }
     {
         if jobs == 0 || kinds.len() != steps.len() || !is_ordered(&steps) {
             return None;
@@ -132,6 +136,7 @@ impl Schedule {
         ensures story { (h : List specs.Event) → specs.Held h self.old → specs.Held (specs.ordered result h) self.new }
         ensures asked { (id : ℕ) → specs.is_for result id ≡ true → (r : specs.Request) × (specs.asked self.new.ledger id ≡ Some r) }
         ensures over { result ≡ None → specs.IsIdle self.new.marks → specs.IsOver self.new.marks }
+        ensures kept { specs.IsSame self.old self.new }
         ensures ledger { (h : List specs.Run) → specs.Grounded h self.old.ledger → specs.Grounded h self.new.ledger }
     {
         let mut best: Option<usize> = None;
@@ -164,12 +169,20 @@ impl Schedule {
             → ((r : specs.Request) → specs.asked self.old.ledger id ≡ Some r → specs.IsKeptIf h r found)
             → specs.Grounded h self.new.ledger
         }
+        ensures says { (mark : _) → result ≡ Some mark → specs.says_found found mark ≡ true }
+        ensures done { result ≡ Some types.Reused → specs.is_done (specs.at self.new.ledger.states id) ≡ true }
+        ensures takes { specs.at self.old.marks id ≡ Some types.Looking → result ≡ None → ⊥ }
+        ensures unasked { result ≡ None → self.new ≡ self.old }
+        ensures kept { specs.IsSame self.old self.new }
     {
         if id >= self.marks.len() || !is_looking(self.marks[id]) {
             return None;
         }
         let is_there = match found {
-            Found::Whole(files) => self.ledger.found(id, files),
+            Found::Whole(files) => {
+                self.ledger.found(id, files);
+                is_done(&self.ledger.states, id)
+            }
             Found::Nothing => false,
         };
         let mark = if is_there { Mark::Reused } else { Mark::Lacking };
@@ -187,6 +200,9 @@ impl Schedule {
         }
         ensures says { (mark : _) → result ≡ Some mark → specs.says ended mark ≡ true }
         ensures done { result ≡ Some types.Passed → specs.is_done (specs.at self.new.ledger.states id) ≡ true }
+        ensures takes { specs.at self.old.marks id ≡ Some types.Running → result ≡ None → ⊥ }
+        ensures unasked { result ≡ None → self.new ≡ self.old }
+        ensures kept { specs.IsSame self.old self.new }
     {
         if id >= self.marks.len() || !is_running(self.marks[id]) {
             return None;

@@ -141,6 +141,13 @@ says types.Refused Refused = true
 says types.Broken Broken = true
 says _ _ = false
 
+-- And what may be said of one that was looked up. What is there may lack an output, and then it has to run.
+abbrev pub says_found : Found → Mark → Bool
+says_found (types.Whole _) Reused = true
+says_found (types.Whole _) Lacking = true
+says_found types.Nothing Lacking = true
+says_found _ _ = false
+
 -- Whether the ledger has a step's outputs.
 abbrev pub is_done : Option State → Bool
 is_done (Some (ledger.Done _)) = true

@@ -47,6 +47,33 @@ schedule-impl-Schedule-ended-returns-clause-story known h held =
     same_keeps _ (ap (λ it. it.ledger.steps) now ∙ steps) (ap (λ it. it.marks) now)
       (answered h old.ledger.steps old.marks id from to held there goes_there.0 goes_there.1)
 
+true_isnt_false : true ≡ false → ⊥
+true_isnt_false is = grind_qf
+
+-- It refuses no answer that it waited for.
+pub schedule-impl-Schedule-found-returns-then-not-is_looking-clause-takes {𝓁} :
+    needs.schedule-impl-Schedule-found-returns-then-not-is_looking-clause-takes-goal {𝓁}
+schedule-impl-Schedule-found-returns-then-not-is_looking-clause-takes known waited _ =
+    let marks = known.args.self.old.marks in let id = known.args.id in
+    elim known.after-if-id-len-2.branch [
+    | inl way ↦ omega (at_bound marks id waited, way.if-id-len.is, known.len.ensures.value)
+    | inr way ↦
+      let there : at marks id ≡ Some way.element-value.value = ap (λ it. at it id) (sym way.deref.ensures.value) ∙ way.element-value.is in
+      true_isnt_false (ap is_looking (same_some (sym waited ∙ there)) ∙ sym way.is_looking.ensures.value ∙ way.if-not-is_looking.is)
+    ]
+
+-- It refuses no answer that it waited for.
+pub schedule-impl-Schedule-ended-returns-then-not-is_running-clause-takes {𝓁} :
+    needs.schedule-impl-Schedule-ended-returns-then-not-is_running-clause-takes-goal {𝓁}
+schedule-impl-Schedule-ended-returns-then-not-is_running-clause-takes known waited _ =
+    let marks = known.args.self.old.marks in let id = known.args.id in
+    elim known.after-if-id-len-2.branch [
+    | inl way ↦ omega (at_bound marks id waited, way.if-id-len.is, known.len.ensures.value)
+    | inr way ↦
+      let there : at marks id ≡ Some way.element-value.value = ap (λ it. at it id) (sym way.deref.ensures.value) ∙ way.element-value.is in
+      true_isnt_false (ap is_running (same_some (sym waited ∙ there)) ∙ sym way.is_running.ensures.value ∙ way.if-not-is_running.is)
+    ]
+
 on_its_way : (mark : Mark) → (is_looking mark ≡ true) ⊎ (is_running mark ≡ true) → is_over mark ≡ false
 on_its_way mark (inl looks) = grind_qf
 on_its_way mark (inr runs) = grind_qf
@@ -60,7 +87,7 @@ schedule-impl-Schedule-found-invariant_of-self known =
       sound = hears old.ledger known.match-found.self-ledger old.marks old.policy old.jobs old.running id from
         known.ranges.self-invariant.sound there looks grind_qf
         (elim known.match-found.branch [
-          | inl way ↦ λ k other. ap (λ it. at it.states k) way.self-ledger-is ∙ way.found-is_there.ensures.others k other
+          | inl way ↦ λ k other. ap (λ it. at it.states k) way.self-ledger-is ∙ way.found.ensures.others k other
           | inr way ↦ λ k other. ap (λ it. at it.states k) way.self-ledger-is
         ])
     }

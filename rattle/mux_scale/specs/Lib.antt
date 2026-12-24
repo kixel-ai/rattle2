@@ -1,0 +1,11 @@
+-- When a scale can say how long a frame lasts.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Numbers.Int.Duration use nanos
+
+-- A frame of this many nanoseconds lasts, to a nanosecond, a number of ticks that 32 bits hold.
+pub record Fits (nanos scale : ℕ) : Type 0 where
+  pub ticks : ℕ
+  pub some_scale : 0 < scale
+  pub small : ticks ≤ 0xffffffff
+  pub least : nanos * scale ≤ ticks * 1000000000 + scale
+  pub most : ticks * 1000000000 ≤ nanos * scale + scale

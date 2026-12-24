@@ -1,0 +1,51 @@
+-- What a decoder says of a frame.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.common.types use Error
+from Rattle.flate_flush.specs.Flush use frame
+from Rattle.flate_flush.specs.Keeps use Keeps
+from Rattle.flate_inflate.types use Decoder, Refused
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use length, take
+from std.Bool use cond
+from std.List use List, ◌++◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+pub from Rattle.common.specs.Reading use Reads, position, unread
+pub from Rattle.flate_flush.specs.Flush use flush, tail
+pub from Rattle.flate_flush.specs.Keeps use Keeps
+pub from Rattle.format.specs.Bits use bits
+pub from Rattle.inflate.specs.Entries use BothKept
+pub from Rattle.lemmas.specs.Chained.Deflate use block
+
+-- What a decoder keeps of what the group had, or none once a frame was refused.
+abbrev pub kept : Decoder → Option (List ℕ)
+kept d = cond d.is_lost none (some (take d.end d.window))
+
+mod _ (sent : List ℕ) (size : ℕ) where
+  abbrev pub Gives : (w w' out : List ℕ) → Type 0
+  Gives w w' out = (past : List ℕ)
+      → Keeps past w
+      → (frame sent past ≡ some (past ++ out)) × Keeps (past ++ out) w'
+
+  -- The error is right. The number of bytes in memory is less than half of `limit`.
+  abbrev pub Wrong : (limit : ℕ) (past : List ℕ) → Refused → Type 0
+  Wrong limit past Refused.Malformed = frame sent past ≡ none
+  Wrong limit past Refused.WrongSize = (out : List ℕ)
+      → frame sent past ≡ some (past ++ out)
+      → (length out ≢ size) ⊎ (limit ≤ 2 * size)
+
+  -- What a frame that says it has `size` bytes gives, and what is kept after it.
+  unfoldable pub Answers : (limit : ℕ) (before after : Option (List ℕ)) → Result (List ℕ) Refused → Type 0
+  Answers limit none after (Ok out) = ⊥
+  Answers limit none after (Err e) = after ≡ none
+  Answers limit (some w) after (Ok out) =
+      (length out ≡ size) × (w' : List ℕ) × (after ≡ some w') × Gives w w' out
+  Answers limit (some w) after (Err e) =
+      (after ≡ none) × ((past : List ℕ) → Keeps past w → Wrong limit past e)
+
+-- What the blocks give, where d is what they should.
+abbrev pub Flushes : (d : Option (List ℕ)) (window : List ℕ) → Result ℕ Error → Type 0
+Flushes d window (Ok end) = (end ≤ length window) × (d ≡ some (take end window))
+Flushes d window (Err Error.Invalid) = d ≡ none
+Flushes d window (Err Error.TooSmall) = (out : List ℕ) → d ≡ some out → length window < length out

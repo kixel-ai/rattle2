@@ -1,0 +1,328 @@
+//! The tracks of one stream, in the order that their fragments are written.
+//!
+//! Each pass starts with `begin`. Then every track that `wants` more is given what it has, and `next` says what is written.
+
+use crate::lane::{Event, Kind, Lane};
+use mux_cut::export::Cut;
+use mux_timing::timing::MuxError;
+use std::collections::VecDeque;
+
+/// How many bytes of each track moq-mux reads before the init segment is written.
+pub const INIT_SHARE: u64 = 33_554_432;
+
+/// What is next.
+#[derive(Drop)]
+pub enum Step {
+    /// Start another pass.
+    Again,
+    /// Write the init segment, of all tracks.
+    Init,
+    /// Write this fragment of a track.
+    Fragment(usize, Cut),
+    /// Wait for more of any track.
+    Wait,
+    /// All is written.
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Refusal {
+    Mux(MuxError),
+    /// There is no such track.
+    NoTrack,
+    /// The tracks ended before each was described.
+    Undescribed,
+}
+
+/// Whether more tracks may come.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+enum Catalog {
+    Live,
+    Ended,
+    Stopped,
+}
+
+/// A fragment that waits for the init segment.
+#[derive(Drop)]
+struct Queued {
+    track: usize,
+    cut: Cut,
+}
+
+/// A track that could be next: when it starts, and whether it is video, which leads if both start at once.
+#[derive(Clone, Copy, Drop)]
+struct Candidate {
+    track: usize,
+    start: u128,
+    is_video: bool,
+}
+
+#[derive(Drop)]
+pub struct Order {
+    lanes: Vec<Lane>,
+    /// How long a fragment lasts, in nanoseconds, within a group. 0 writes each frame by itself.
+    cap: Option<u64>,
+    share: u64,
+    /// The number of the next fragment. The tracks share it.
+    sequence: u32,
+    is_written: bool,
+    queued: VecDeque<Queued>,
+    catalog: Catalog,
+}
+
+/// The one that starts first. Of two that start at once, video leads, and then the first one.
+fn first(best: Option<Candidate>, start: Option<u128>, is_video: bool, track: usize) -> Option<Candidate>
+    ensures { (it : _) → result ≡ Some it → (best ≡ Some it) ⊎ (it.track ≡ track) }
+{
+    let Some(start) = start else { return best };
+    let is_better = match best {
+        Some(best) => start < best.start || (start == best.start && is_video && !best.is_video),
+        None => true,
+    };
+    if is_better { Some(Candidate { track, start, is_video }) } else { best }
+}
+
+impl Order {
+    /// No track reads more than `share` before the init segment is written.
+    pub fn new(cap: Option<u64>, share: u64) -> Order
+        ensures { (result.lanes ≡ []) × (result.queued ≡ []) }
+    {
+        Order { lanes: Vec::new(), cap, share, sequence: 1, is_written: false, queued: VecDeque::new(), catalog: Catalog::Live }
+    }
+
+    /// One whose fragments count from `sequence`, and that needs no init segment.
+    pub fn bare(cap: Option<u64>, sequence: u32) -> Order
+        ensures { (result.lanes ≡ []) × (result.queued ≡ []) }
+    {
+        Order { sequence, is_written: true, ..Order::new(cap, INIT_SHARE) }
+    }
+
+    /// Adds a track, whose number here is how many there were.
+    pub fn add(&mut self, kind: Kind)
+        ensures kept { specs.Keeps self.old self.new }
+        ensures queue { self.new.queued ≡ self.old.queued }
+        ensures added { self.old.queued ≡ [] → specs.Left self.new (length self.old.lanes) kind.muxer [] [] }
+    {
+        self.lanes.push(Lane::new(kind));
+    }
+
+    /// No other track comes.
+    pub fn end(&mut self)
+        ensures { specs.Keeps self.old self.new }
+    {
+        if self.catalog == Catalog::Live {
+            self.catalog = Catalog::Ended;
+        }
+    }
+
+    /// Reads no more, and writes what was read if the init segment was written.
+    pub fn stop(&mut self)
+        ensures { specs.Keeps self.old self.new }
+    {
+        self.catalog = Catalog::Stopped;
+        let mut track = 0;
+        'lanes: while track < self.lanes.len() {
+            self.lanes[track].stop();
+            track += 1;
+        }
+    }
+
+    pub fn begin(&mut self) -> Result<(), Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Keeps self.old self.new }
+    {
+        let share = if self.is_written { None } else { Some(self.share) };
+        let mut track = 0;
+        'lanes: while track < self.lanes.len() {
+            self.lanes[track].begin(share).map_err(Refusal::Mux)?;
+            track += 1;
+        }
+        Ok(())
+    }
+
+    /// Whether a track reads on in this pass.
+    pub fn wants(&self, track: usize) -> bool {
+        match self.lanes.get(track) {
+            Some(lane) => lane.wants(),
+            None => false,
+        }
+    }
+
+    /// Takes what a track has next. False for a frame that came before anything described the track, which isn't written.
+    pub fn push(&mut self, track: usize, event: Event<'_>) -> Result<bool, Refusal>
+        ensures taken { result ≡ Ok true → specs.Gets self.old track event self.new }
+        ensures left { result ≡ Ok false → specs.Keeps self.old self.new }
+    {
+        if track >= self.lanes.len() {
+            return Err(Refusal::NoTrack);
+        }
+        self.lanes[track].push(event, self.cap == Some(0), !self.is_written).map_err(Refusal::Mux)
+    }
+
+    fn all_described(&self) -> bool {
+        let mut all = !self.lanes.is_empty();
+        'lanes: for it in self.lanes.iter() {
+            all = all && it.is_described();
+        }
+        all
+    }
+
+    fn all_finished(&self) -> bool {
+        let mut all = true;
+        'lanes: for it in self.lanes.iter() {
+            all = all && it.is_finished();
+        }
+        all
+    }
+
+    fn all_drained(&self) -> bool
+        ensures { result ≡ true → specs.Drained self.now.lanes }
+    {
+        let mut all = true;
+        'lanes: for it in self.lanes.iter() {
+            all = all && it.is_drained();
+        }
+        all
+    }
+
+    /// The run that ended, if no track has anything earlier.
+    fn completed(&self) -> Option<usize>
+        ensures { (it : ℕ) → result ≡ Some it → it < length self.now.lanes }
+    {
+        let mut earliest = None;
+        let mut best = None;
+        let mut track = 0;
+        'lanes: while track < self.lanes.len() {
+            let lane = &self.lanes[track];
+            let start = lane.run_start();
+            earliest = first(earliest, start.or(lane.pending_start()), lane.is_video(), track);
+            if lane.is_complete(self.cap == Some(0)) {
+                best = first(best, start, lane.is_video(), track);
+            }
+            track += 1;
+        }
+        match (best, earliest) {
+            (Some(best), Some(earliest)) if best.start <= earliest.start => Some(best.track),
+            _ => None,
+        }
+    }
+
+    /// The track whose pending frame is first.
+    fn pending(&self) -> Option<usize>
+        ensures { (it : ℕ) → result ≡ Some it → it < length self.now.lanes }
+    {
+        let mut best = None;
+        let mut track = 0;
+        'lanes: while track < self.lanes.len() {
+            let lane = &self.lanes[track];
+            best = first(best, lane.pending_start(), lane.is_video(), track);
+            track += 1;
+        }
+        match best {
+            Some(best) => Some(best.track),
+            None => None,
+        }
+    }
+
+    /// The first run that ended, whatever other tracks have.
+    fn ended(&self) -> Option<usize>
+        ensures { (it : ℕ) → result ≡ Some it → it < length self.now.lanes }
+    {
+        let mut best = None;
+        let mut track = 0;
+        'lanes: while track < self.lanes.len() {
+            let lane = &self.lanes[track];
+            if lane.is_ended() {
+                best = first(best, lane.run_start(), lane.is_video(), track);
+            }
+            track += 1;
+        }
+        match best {
+            Some(best) => Some(best.track),
+            None => None,
+        }
+    }
+
+    /// Gives a fragment, or keeps it until the init segment is written.
+    fn deliver(&mut self, track: usize, cut: Cut) -> Step
+        ensures {
+            (self.new.lanes ≡ self.old.lanes) × (self.new.is_written ≡ self.old.is_written)
+              × (((result ≡ types.Fragment track cut) × (self.old.is_written ≡ true) × (self.new.queued ≡ self.old.queued))
+                  ⊎ ((result ≡ types.Again) × (self.new.queued ≡ self.old.queued ++ [ record { track = track; cut = cut; } ])))
+        }
+    {
+        self.sequence = self.sequence.wrapping_add(1);
+        if self.is_written {
+            return Step::Fragment(track, cut);
+        }
+        self.queued.push_back(Queued { track, cut });
+        Step::Again
+    }
+
+    /// What is next, after each track was given what it has.
+    pub fn next(&mut self) -> Result<Step, Refusal>
+        ensures fragment { (track : ℕ) (cut : _) → result ≡ Ok (types.Fragment track cut) → specs.Gives self.old track cut self.new }
+        ensures again { result ≡ Ok types.Again → specs.Keeps self.old self.new }
+        ensures init { result ≡ Ok types.Init → specs.Keeps self.old self.new }
+        ensures wait { result ≡ Ok types.Wait → specs.Keeps self.old self.new }
+        ensures done { result ≡ Ok types.Done → self.new.is_written ≡ true → specs.Over self.old }
+    {
+        if self.is_written {
+            if let Some(it) = self.queued.pop_front() {
+                return Ok(Step::Fragment(it.track, it.cut));
+            }
+        } else {
+            if self.all_described() {
+                self.is_written = true;
+                return Ok(Step::Init);
+            }
+            if self.catalog != Catalog::Live && self.all_finished() {
+                if !self.queued.is_empty() && self.catalog != Catalog::Stopped {
+                    return Err(Refusal::Undescribed);
+                }
+                return Ok(Step::Done);
+            }
+        }
+        self.choose()
+    }
+
+    /// What is next, once no fragment waits for the init segment that is written.
+    fn choose(&mut self) -> Result<Step, Refusal>
+        requires { self.old.is_written ≡ true → self.old.queued ≡ [] }
+        ensures fragment { (track : ℕ) (cut : _) → result ≡ Ok (types.Fragment track cut) → specs.Gives self.old track cut self.new }
+        ensures again { result ≡ Ok types.Again → specs.Keeps self.old self.new }
+        ensures init { result ≡ Ok types.Init → specs.Keeps self.old self.new }
+        ensures wait { result ≡ Ok types.Wait → specs.Keeps self.old self.new }
+        ensures done { result ≡ Ok types.Done → self.new.is_written ≡ true → specs.Over self.old }
+    {
+        // First a run that ended, once no other track has anything earlier.
+        if let Some(track) = self.completed() {
+            return self.advance(track, true);
+        }
+        if let Some(track) = self.pending() {
+            return self.advance(track, false);
+        }
+        // What is left waits for a track that may never go on.
+        if let Some(track) = self.ended() {
+            return self.advance(track, true);
+        }
+        if self.is_written && self.catalog != Catalog::Live && self.all_finished() {
+            // A track that ended is released as a pass begins.
+            return if self.all_drained() { Ok(Step::Done) } else { Err(Refusal::Mux(MuxError::Undrained)) };
+        }
+        Ok(Step::Wait)
+    }
+
+    /// Writes a track's run if it ended, and else goes on with its first pending frame.
+    fn advance(&mut self, track: usize, is_ended: bool) -> Result<Step, Refusal>
+        requires { track < length self.old.lanes }
+        requires { self.old.is_written ≡ true → self.old.queued ≡ [] }
+        ensures fragment { (track : ℕ) (cut : _) → result ≡ Ok (types.Fragment track cut) → specs.Gives self.old track cut self.new }
+        ensures again { result ≡ Ok types.Again → specs.Keeps self.old self.new }
+        ensures step { (it : _) → result ≡ Ok it → (it ≡ types.Again) ⊎ ((track : ℕ) × (cut : _) × (it ≡ types.Fragment track cut)) }
+    {
+        match self.lanes[track].advance(is_ended, self.cap, self.sequence).map_err(Refusal::Mux)? {
+            Some(cut) => Ok(self.deliver(track, cut)),
+            None => Ok(Step::Again),
+        }
+    }
+}

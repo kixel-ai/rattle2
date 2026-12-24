@@ -1,0 +1,31 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
+
+-- Tokens as numbers.
+
+from Rattle.flate_blocks.specs.Tokens use Fits, IsAt, Item, Stands, copy, item, one, token, width
+from Rattle.lemmas.specs.Base use
+    List, ap, no_ltb, refl, subst, sym, yes_ltb, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.TableLaws use distance_bounds
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+
+item-token : (i : Item) → Fits i → item (token i) ≡ i
+unfolding item
+item-token (one a) fits = pick_yes _ _ _ (yes_ltb fits)
+item-token (copy len k d) fits =
+    let t = token (copy len k d) in
+    let bounds = distance_bounds k fits.2 in
+    let x : t % 512 - 253 ≡ len = omega in
+    let y : t / 2 ^ 24 - 1 ≡ k = omega in
+    let z : t / 512 % 32768 + 1 ≡ d = omega in
+    pick_no _ _ _ (no_ltb {a = t} {b = 256} omega) ∙ λ j. copy (x j) (y j) (z j)
+
+pub stands : (input : List ℕ) (from t : ℕ) (i : Item)
+    → t ≡ token i
+    → Fits i
+    → IsAt input from i
+    → Stands input from t (width i)
+stands input from t i is fits there =
+    subst (λ j. (Fits j × (token j ≡ t)) × IsAt input from j × (width j ≡ width i))
+      (sym (ap item is ∙ item-token i fits)) ((fits, sym is), there, refl)

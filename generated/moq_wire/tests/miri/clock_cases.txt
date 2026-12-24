@@ -1,0 +1,13 @@
+# `just miri-cases moq_wire clock_cases` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases moq_wire clock_cases
+recorded ab86125962beba71
+cases 2486
+104 23472 2071
+190 30544 3789
+394 63432 7925
+528 75500 10663
+699 86721 13669
+957 103567 18838
+997 104807 19529
+1440 170462 28482
+1992 253542 39726

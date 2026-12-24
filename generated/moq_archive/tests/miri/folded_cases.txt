@@ -1,0 +1,9 @@
+# `just miri-cases moq_archive folded_cases` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases moq_archive folded_cases
+recorded 3f3ad224e48df392
+cases 3253
+630 53586 12825
+687 56689 13984
+768 61696 15635
+2086 193562 42483
+2136 195594 43510

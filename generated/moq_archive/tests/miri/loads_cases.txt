@@ -1,0 +1,14 @@
+# `just miri-cases moq_archive loads_cases` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases moq_archive loads_cases
+recorded 60a0398eee9eec37
+cases 3253
+260 28404 5307
+450 45046 9184
+768 61696 15648
+1051 92205 21411
+1053 92355 21453
+1158 98322 23602
+2136 195594 43573
+2198 198400 44841
+2829 218759 57706
+3131 253159 63867

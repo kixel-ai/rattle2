@@ -1,0 +1,17 @@
+# `just miri-cases kongest kongest_cases` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases kongest kongest_cases
+recorded bea7dad38ae6d268
+cases 180
+0 0 0
+31 3247 632
+43 4431 876
+63 6831 1276
+85 9185 1720
+112 12104 2276
+121 12957 2462
+124 13188 2524
+126 13402 2565
+139 14683 2828
+156 16612 3175
+158 16746 3216
+179 18723 3642

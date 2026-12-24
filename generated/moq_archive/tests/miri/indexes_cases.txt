@@ -1,0 +1,17 @@
+# `just miri-cases moq_archive indexes_cases` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases moq_archive indexes_cases
+recorded 8a81d50a8859cdcd
+cases 3253
+768 61696 15713
+1137 97115 23253
+1140 97284 23314
+1178 99456 24089
+1214 101168 24822
+1347 108649 27542
+1400 111674 28620
+1527 119809 31213
+1551 121703 31703
+2136 195594 43668
+2427 207051 49626
+2688 214702 54994
+2757 216785 56407

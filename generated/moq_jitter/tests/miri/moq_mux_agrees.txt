@@ -1,0 +1,29 @@
+# `just miri-cases moq_jitter moq_mux_agrees` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases moq_jitter moq_mux_agrees
+recorded e8d201c5f223bcc4
+cases 1280
+5 547
+16 1780
+112 12058
+133 14442
+182 20575
+227 25418
+288 32720
+328 37312
+360 40655
+464 53861
+481 55646
+557 65491
+709 85002
+722 86275
+744 88622
+785 93402
+872 102759
+877 103426
+921 108793
+967 114481
+970 114854
+1031 122673
+1181 142606
+1196 144696
+1229 149442

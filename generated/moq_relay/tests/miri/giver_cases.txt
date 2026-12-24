@@ -1,0 +1,14 @@
+# `just miri-cases moq_relay giver_cases` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases moq_relay giver_cases
+recorded fd30047f6da4ef44
+cases 1986
+24 588 488
+39 939 793
+98 2260 1988
+164 3714 3313
+373 7249 7576
+640 12548 12971
+892 18116 18098
+1065 22205 21617
+1664 36660 33790
+1872 41494 38022

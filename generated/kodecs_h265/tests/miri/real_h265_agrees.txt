@@ -1,0 +1,18 @@
+# `just miri-cases kodecs_h265 real_h265_agrees` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases kodecs_h265 real_h265_agrees
+recorded eebb26882356daf6
+cases 163
+12 66541
+20 67576
+28 68264
+44 80874
+52 88387
+60 92555
+68 99024
+76 103432
+92 117840
+100 125677
+124 150928
+132 156082
+148 169219
+156 176089

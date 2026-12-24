@@ -1,0 +1,15 @@
+# `just miri-cases moq_wire times_cases` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases moq_wire times_cases
+recorded 27fcda030f535612
+cases 2486
+6 472 122
+52 20336 983
+241 50847 4557
+325 57689 6262
+528 75500 10404
+668 84292 13116
+670 84340 13142
+763 90741 14923
+807 93263 15822
+1513 181211 30215
+1992 253542 39975

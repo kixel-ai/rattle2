@@ -1,0 +1,8 @@
+# `just miri-cases kodecs_h264 real_h264_agrees` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases kodecs_h264 real_h264_agrees
+recorded 2d6bebd36b80f5de
+cases 301
+52 124768
+148 160738
+196 177311
+292 219550

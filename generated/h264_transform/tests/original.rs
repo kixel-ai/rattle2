@@ -91,21 +91,20 @@ fn blocks_match_kodecs() {
 #[test]
 fn the_largest_coefficients_match_kodecs() {
     const CORE: [[i32; 4]; 4] = [[1, 1, 1, 1], [2, 1, -1, -2], [1, -1, -1, 1], [1, -2, 2, -1]];
-    for place in 0..16 {
-        for flip in [false, true] {
-            let above = |it: usize| (CORE[place / 4][it / 4] * CORE[place % 4][it % 4] > 0) != flip;
-            let src: [u8; 16] = std::array::from_fn(|it| if above(it) { 255 } else { 0 });
-            let pred = src.map(|it| 255 - it);
-            assert_eq!(
-                satd4x4(&src, 4, &pred, 4),
-                Some(kodecs::satd4x4(&src, 4, &pred, 4))
-            );
-            let ours = forward4x4(&src, 4, &pred, 4).expect("a block");
-            let want = kodecs::forward4x4(&residual(&src, 4, &pred, 4));
-            assert_eq!(widened(ours.raster()), want);
-            for qp in 0..52 {
-                compare_levels(&ours, qp, false);
-            }
-        }
+    // Each quantizer of each block.
+    let all = (0..16 * 2 * 52).map(|it| (it / 104, it / 52 % 2 == 1, (it % 52) as u8));
+    let list = include_str!("miri/the_largest_coefficients_match_kodecs.txt");
+    for (place, flip, qp) in chosen::made(list, all, |it| it.2.into()) {
+        let above = |it: usize| (CORE[place / 4][it / 4] * CORE[place % 4][it % 4] > 0) != flip;
+        let src: [u8; 16] = std::array::from_fn(|it| if above(it) { 255 } else { 0 });
+        let pred = src.map(|it| 255 - it);
+        assert_eq!(
+            satd4x4(&src, 4, &pred, 4),
+            Some(kodecs::satd4x4(&src, 4, &pred, 4))
+        );
+        let ours = forward4x4(&src, 4, &pred, 4).expect("a block");
+        let want = kodecs::forward4x4(&residual(&src, 4, &pred, 4));
+        assert_eq!(widened(ours.raster()), want);
+        compare_levels(&ours, qp, false);
     }
 }

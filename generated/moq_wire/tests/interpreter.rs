@@ -2,15 +2,9 @@
 
 /// On each case, in a block of its own so that a sanitizer sees a read past the end.
 #[track_caller]
-fn agrees(answers: &str, function: fn(&[u8]) -> u64) {
+fn agrees(answers: &'static str, list: &str, function: fn(&[u8]) -> u64) {
     let cases = include_str!("../../../rattle/moq_wire/mir/cases.txt");
-    assert_eq!(cases.lines().count(), answers.lines().count());
-    assert!(answers.lines().count() > 1000);
-    for (index, (case, answer)) in cases.lines().zip(answers.lines()).enumerate() {
-        // Miri would take hours for all.
-        if cfg!(miri) && (index % 24 != 0 || case.len() > 2 * 60) {
-            continue;
-        }
+    for [case, answer] in chosen::lines(list, &[[cases, answers]], |it| ("", it[0].len())) {
         let bytes: Box<[u8]> = (0..case.len() / 2)
             .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
             .collect();
@@ -23,7 +17,8 @@ macro_rules! agree {
         #[test]
         fn $name() {
             let answers = include_str!(concat!("../../../rattle/moq_wire/mir/", stringify!($name), ".txt"));
-            agrees(answers, moq_wire::$name);
+            let list = include_str!(concat!("miri/", stringify!($name), ".txt"));
+            agrees(answers, list, moq_wire::$name);
         }
     )*};
 }

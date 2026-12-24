@@ -16,20 +16,16 @@ Not in scope: the subscriptions, and where a new one starts in its track (`Expor
 - **Any packager's init segment:** an MSF catalog can carry one that `moq-mux` didn't write, so full parity needs them. `moq-mux` only uses `ftyp`, the one `trak` and its `trex`. So `mux_carry` skips what `moq-mux` drops, such as `free`, `pssh` and `udta` in `moov`, writes the usual `trex` where there is no `mvex`, and reads sizes of 64 bits. What `moq-mux` refuses, and any other box that it would change, stays refused.
 - **Move the pin** to a commit with [moq#13291](https://github.com/moq-dev/moq/pull/13291), which writes the display aspect as `pasp`, and port that.
 - **Prove**, besides `#![never_panics]` and `#![total]`:
-  - A track's number is never given to another track, and each fragment after the init segment has a number that this declared. `moq-mux`'s own mode for late tracks (`with_late_tracks`) is the one exception.
+  - No two declared tracks share a number, and a number only goes on to another track by the rule for replacements below. Each fragment after the init segment has a number that this declared. `moq-mux`'s own mode for late tracks (`with_late_tracks`) is the one exception.
   - What a declared track has read is written before it is put aside, and `mux_order` still loses no frame and writes none twice.
   - A track is replaced only by one of its kind, only after it failed or left, and by one at a time.
   - The time limit is set once, and never moves.
 - **Compare** with `moq-mux` in `just mux`: random catalogs that change, tracks that fail, return and move, and init segments with these boxes added, left out and in 64 bits. Add real ones that other packagers wrote. Test the translation as for the fragments.
 - **Plant** a returning track with a changed sample entry, a number that is given twice, and a replacement of the other kind.
 
-## Required
-
-- [The rest of the fMP4 writer](/quest/m11/moq-media-packaging/fmp4-and-jitter.md) - has `mux_order`, `mux_init` and `mux_carry`
-
 ## Related
 
-- [Sizes from codec records](/quest/m11/moq-media-packaging/codec-dimensions.md) - finishes [the issue](https://github.com/kixel-ai/rattle2/issues/190) that this starts
+- [Describe a video by its own bytes](/quest/m11/moq-media-packaging/codec-records.md) - finishes [the issue](https://github.com/kixel-ai/rattle2/issues/190) that this starts
 
 ## Hosts
 

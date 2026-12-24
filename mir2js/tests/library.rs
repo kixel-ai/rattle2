@@ -111,6 +111,47 @@ fn in_chromium() {
     }
 }
 
+/// A function of the library is right for the numbers that only another package gives it.
+#[test]
+fn a_function_with_a_caller_elsewhere() {
+    let source = |name: &str, function: &str, body: &str, interface: &str| {
+        Source {
+        name: name.into(),
+        mir: format!(
+            "fn js_std::more(_0: u64) -> u64 {{ let _1: u64 _1 = add.wrapping u64 _0, 5:u64 return _1 }}
+             fn {name}::{function}(_0: u64) -> u64 {{ let _1: u64 {body} return _1 }}"
+        ),
+        interface: format!(
+            "crate {name} \"x86_64-linux\"\n{interface}public_fn {name}::{function} {{\n\
+             parameter x \"u64\"\nresult \"u64\"\n}}\n"
+        ),
+        exports: Exports {
+            plain: vec![format!("{name}::{function}")],
+            ..Exports::default()
+        },
+    }
+    };
+    let object = "public_type js_std::Object {\nfield \"number\" \"u32\" private\n}\n";
+    let library = source("js_std", "seven", "_1 = call js_std::more(7:u64)", object);
+    let own = source("c", "most", "_1 = call js_std::more(_0)", "");
+
+    let folder = tempfile::tempdir().expect("a folder");
+    let output = generate(&library, Some(&own), false).expect("TypeScript");
+    run::write_all(folder.path(), &output);
+    let calls: String = [
+        (0, 5),
+        (9007199254740991, 9007199254740996),
+        (u64::MAX, 4u64),
+    ]
+    .iter()
+    .map(|(x, all)| format!("{{\"call\":\"most\",\"args\":[\"{x}\"],\"result\":\"{all}\"}}\n"))
+    .collect();
+    let crate_ = folder.path().join("crate");
+    run::write(&crate_, &[("mir/calls.txt".into(), calls)]);
+    let left = run::replays(&folder.path().join("c"), &crate_, &[]);
+    assert_eq!(left, run::Left::default());
+}
+
 /// Two crates have to have been proven with the same library, and their packages written with the same one.
 #[test]
 fn another_library_is_refused() {
@@ -151,7 +192,7 @@ fn a_vec_that_nobody_has() {
     let error = generate(run::library(), Some(&own), false).map(|_| ());
     let error = error.expect_err("nobody has a `Vec` of these");
     assert_eq!(
-        error,
-        "in boundary::aliases::logged: no package has the functions of a `Vec<(u16, bool)>`"
+        error, "in boundary::aliases::logged: no package has the functions of a `Vec<(u16, bool)>`",
+        "a `Vec` that nobody has"
     );
 }

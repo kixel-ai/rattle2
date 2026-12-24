@@ -197,7 +197,10 @@ impl<'t, 'p> Emitter<'t, 'p> {
                     field.ok_or_else(|| format!("a place has no field {variant}.{index}"))?;
                 ty = field.ty;
                 let count = self.form(ty)?.parts.len();
-                lengths = lengths[field.part..field.part + count].to_vec();
+                lengths = plant!(
+                    lengths[field.part..field.part + count].to_vec(),
+                    "js-length-of-a-field" => vec![true; count]
+                );
             }
         }
         Ok(lengths)
@@ -356,7 +359,15 @@ impl<'t, 'p> Emitter<'t, 'p> {
     pub fn function(&mut self, instance: &Instance, vars: &[Var]) -> Result<(String, Rc<Known>)> {
         if let Some(shared) = &self.shared {
             let key = (instance.clone(), self.vars.key(vars));
-            if let Some(name) = shared.functions.get(&key) {
+            let found = plant!(
+                shared.functions.get(&key),
+                // One for memory of another type, which is an array of numbers for TypeScript all the same.
+                "js-other-memory" => {
+                    let other = (key.0.clone(), key.1.replace("U8", "I8"));
+                    shared.functions.get(&other).or(shared.functions.get(&key))
+                }
+            );
+            if let Some(name) = found {
                 self.taken.insert(name.clone());
                 return Ok((name.clone(), shared.known[instance].clone()));
             }
@@ -420,7 +431,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let instances: Vec<Instance> = exports.iter().map(|it| it.instance.clone()).collect();
         // Another module can call all that the library shares, with any numbers.
         let is_library = self.is_library;
-        let is_any = |path: &str| is_library && is_shared(path);
+        let is_any = |path: &str| plant!(is_library && is_shared(path), "js-own-callers" => false);
         self.known = bounds::find(self, &instances, is_any)
             .map_err(|error| format!("in the ranges of integers: {error}"))?;
         let mut names = Vec::new();

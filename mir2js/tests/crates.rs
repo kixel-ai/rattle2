@@ -300,6 +300,14 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
 /// Each export that a `[js]` refuses is refused, for the reason above.
 #[test]
 fn what_is_refused() {
+    // None of them depends on what the library exports, which would be written once for each.
+    let library = run::library();
+    let library = Source {
+        name: library.name.clone(),
+        mir: library.mir.clone(),
+        interface: library.interface.clone(),
+        exports: Exports::default(),
+    };
     for name in ["boundary", "comb", "kuic_base", "spike", "varint"] {
         let mut own = Source::read(&source(name)).expect("its proof");
         let refused: BTreeSet<String> = own.exports.refused.drain(..).collect();
@@ -317,7 +325,7 @@ fn what_is_refused() {
                 plain: vec![path.clone()],
                 ..Exports::default()
             };
-            let error = mir2js::generate(run::library(), Some(&own), false);
+            let error = mir2js::generate(&library, Some(&own), false);
             let error = error.map(|_| ()).expect_err(&path);
             assert!(error.contains(why), "{path}: {error}");
         }

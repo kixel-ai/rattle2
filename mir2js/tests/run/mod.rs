@@ -43,13 +43,17 @@ pub fn library() -> &'static Source {
 #[track_caller]
 pub fn packages(own: Option<&Source>, is_debug: bool, folder: &Path) -> Output {
     let output = generate(library(), own, is_debug).expect("TypeScript");
+    write_all(folder, &output);
+    output
+}
+
+pub fn write_all(folder: &Path, output: &Output) {
     for it in &output.packages {
         write(&folder.join(&it.name), &it.files);
     }
     let types = serde_json::to_string(&output.description).expect("JSON");
     let last = output.packages.last().expect("a package");
     std::fs::write(folder.join(&last.name).join("types.json"), types).expect("a file");
-    output
 }
 
 /// What `replay.mjs` didn't compare.

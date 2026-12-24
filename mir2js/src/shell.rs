@@ -76,7 +76,7 @@ pub struct Elements {
 impl Elements {
     /// Refuses a `Vec` that nobody has the functions of.
     fn check(&mut self, emitter: &Emitter, id: Id, surface: &Surface) -> Result<()> {
-        if self.library.contains(&id) {
+        if plant!(self.library.contains(&id), "js-any-vec" => true) {
             return Ok(());
         }
         match emitter.types.get(id) {

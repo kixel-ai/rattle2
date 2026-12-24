@@ -112,6 +112,34 @@ fn stored(_0: u64, _1: bool) -> u64 {
 
 type B::Pair { variant(u64, u64) }
 
+type B::Held { term t0 = u8 term t1 = core::slice::RefSlice<t0> variant(t1, u64) }
+
+fn held(_0: non_null) -> u64 {
+    term t0 = B::Held
+    let _1: u64 let _2: usize let _3: bool
+    _1 = load *(_0: t0).0.1
+    _2 = load *(_0: t0).0.0.0.1
+    _1 = add.wrapping u64 _1, 3:u64
+    _3 = eq usize _2, 1:usize
+    cond _3 { _1 = add.wrapping u64 _1, 3:u64 }
+    return _1
+}
+
+fn beside(_0: u64) -> u64 {
+    term t0 = B::Held term t1 = u8 term t2 = core::slice::RefSlice<t1>
+    let _1: non_null let _2: t2 let _3: t0 let _4: non_null let _5: u64
+    with_storage _1: t1 {
+        store *(_1: t1) = 9:u8
+        _2 = construct t2.0(_1, 1:usize)
+        _3 = construct t0.0(_2, _0)
+        with_storage _4: t0 {
+            store *(_4: t0) = _3
+            _5 = call held(_4)
+            return _5
+        }
+    }
+}
+
 fn ordered(_0: u64, _1: u64, _2: u64) -> u64 {
     let _3: bool let _4: bool let _5: u64
     _3 = le u64 _0, _1

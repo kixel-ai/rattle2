@@ -640,6 +640,7 @@ fn ranges_of_wide_integers() {
             let is_set = random.next() % 2 == 0;
             println!("units {} {}", (a as usize).shown(), mir::units(a as usize).shown());
             println!("called {} {}", a.shown(), mir::called(a).shown());
+            println!("beside {} {}", a.shown(), mir::beside(a).shown());
             println!("capped {} {}", a.shown(), mir::capped(a).shown());
             if a.checked_add(b).is_some() {
                 println!("both {} {} {}", a.shown(), b.shown(), mir::both(a, b).shown());
@@ -655,7 +656,7 @@ fn ranges_of_wide_integers() {
         include_str!("run/bounds.mir"),
         &[
             "units", "tripled", "called", "capped", "both", "swapped", "counted", "stored",
-            "ordered",
+            "ordered", "beside",
         ],
         main,
     );

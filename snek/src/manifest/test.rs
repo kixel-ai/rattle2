@@ -115,14 +115,14 @@ fn a_library_for_c_is_kept_beside_the_packages() {
 #[test]
 fn a_library_for_javascript_is_kept_too() {
     let js = "[js]\nexports = { \"b::f\" = \"f\" }\ncalls = \"b::calls\"\n\
-              [js.vec]\nany = [\"b::push\"]\ncopy = [\"b::get\"]\ncopied = [\"u8\"]\nmoved = [\"b::T\"]";
+              [js.vec]\nany = [\"b::push\"]\ncopy = [\"b::get\"]\nother = [\"b::at\"]\ncopied = [\"u8\"]\nmoved = [\"b::T\"]";
     let both = "[rs]\nexports = []\n[js]\nrefused = [\"d::f\"]";
     let manifest = of(&[("b", js), ("d", both)]).unwrap();
     let kept: Vec<_> = manifest.kept().collect();
     assert_eq!(kept, [("d", "d"), ("b", "b")]);
     assert_eq!(manifest.programs().count(), 1);
     let it = manifest.js("b").unwrap();
-    assert_eq!(it.functions(), ["b::f", "b::push", "b::get"]);
+    assert_eq!(it.functions(), ["b::f", "b::push", "b::get", "b::at"]);
     assert_eq!(
         (&*it.vec.copied, &*it.vec.moved),
         (&["u8".to_owned()][..], &["b::T".to_owned()][..])

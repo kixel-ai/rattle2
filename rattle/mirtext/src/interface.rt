@@ -5,7 +5,7 @@
 //! the same items ([`Checked`]). `rattle expand` writes the items that macros
 //! make. Those have no module here, so one that isn't in the root is refused later, since its path is wrong.
 //!
-//! Of the other crates, it has only the types that these items lead to. Rattle lets a signature name one only if its crate
+//! Of the other crates, it has only the functions that this one exports too, and the types that all of these lead to. Rattle lets a signature name one only if its crate
 //! exports it, so `pub` is all that this checks, in whichever module the type is. One that a macro makes isn't found, and
 //! refused later.
 //!
@@ -20,8 +20,9 @@ use syntax::{
     Polarity, Type, Visibility,
 };
 
-/// `libraries` has the name, the root and the interface of each other crate, those that a crate uses before it.
-pub fn print(name: &str, root: &str, expansion: &str, checked: &str, libraries: &[String]) -> Result<String, String> {
+/// `libraries` has the name, the root and the interface of each other crate, those that a crate uses before it. `functions` has
+/// the paths of their functions to print too.
+pub fn print(name: &str, root: &str, expansion: &str, checked: &str, libraries: &[String], functions: &[String]) -> Result<String, String> {
     let mut crates = Crates { own: Checked::read(checked)?, libraries: Vec::new() };
     let mut roots = Vec::new();
     for it in libraries.chunks(3) {
@@ -29,9 +30,16 @@ pub fn print(name: &str, root: &str, expansion: &str, checked: &str, libraries: 
         crates.libraries.push(Checked::read(checked)?);
         roots.push((name.clone(), root.clone()));
     }
-    let mut printer = Printer { text: String::new(), crates, wanted: Vec::new(), only: None, is_total: false };
+    let mut printer = Printer { text: String::new(), crates, wanted: Vec::new(), only: None, functions: None, is_total: false };
     printer.file(name, root, folder_of(root), true)?;
     printer.file(name, expansion, "", true)?;
+    printer.functions = Some(functions.to_vec());
+    for (index, (name, root)) in roots.iter().enumerate() {
+        printer.only = Some(index);
+        printer.is_total = false;
+        printer.file(name, root, folder_of(root), true)?;
+    }
+    printer.functions = None;
 
     // A type leads to those of its fields.
     let mut done = 0;
@@ -62,6 +70,8 @@ struct Printer {
     wanted: Vec<String>,
     /// The library whose wanted types it prints, instead of the crate's own items.
     only: Option<usize>,
+    /// If there are any, it prints these functions of the library instead.
+    functions: Option<Vec<String>>,
     /// The crate has `#![total]`, which says it of each function without a mark of its own.
     is_total: bool,
 }
@@ -77,6 +87,14 @@ impl Printer {
         match self.only {
             Some(index) => &self.crates.libraries[index],
             None => &self.crates.own,
+        }
+    }
+
+    /// Whether it prints a public function with this path now.
+    fn takes(&self, path: &str) -> bool {
+        match &self.functions {
+            Some(functions) => functions.iter().any(|it| it == path),
+            None => self.only.is_none(),
         }
     }
 
@@ -146,7 +164,7 @@ impl Printer {
             let is_library = self.only.is_some();
             let is_public = is_public && is_pub(item);
             let is_type = |name: &str| match is_library {
-                true => is_pub(item) && self.wanted.contains(&format!("{module}::{name}")),
+                true => is_pub(item) && self.functions.is_none() && self.wanted.contains(&format!("{module}::{name}")),
                 false => is_public,
             };
             match item.kind() {
@@ -160,8 +178,8 @@ impl Printer {
                     self.line(&format!("crate {module} {}", targets.join(" ")));
                 }
                 // With an argument, it is only for derives.
-                ItemKind::InnerAttribute(it) if !is_library && it.name().as_str() == "total" && it.arguments().is_empty() => self.is_total = true,
-                ItemKind::Function(it) if is_public && !is_library => {
+                ItemKind::InnerAttribute(it) if (!is_library || self.functions.is_some()) && it.name().as_str() == "total" && it.arguments().is_empty() => self.is_total = true,
+                ItemKind::Function(it) if is_public && self.takes(&format!("{module}::{}", it.name().as_str())) => {
                     let lines = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
                     self.function(module, item, it, lines)?
                 }
@@ -235,7 +253,7 @@ impl Printer {
         let path = format!("{module}::{}", it.name().as_str());
         self.line(&format!("public_fn {path} {{"));
         self.docs(&lines);
-        let found = self.crates.own.find(&path);
+        let found = self.checked().find(&path);
         let types = match found {
             Some(found) => Some(self.crates.types_of(found)?),
             None => None,
@@ -464,13 +482,13 @@ impl Printer {
 
     /// Conversions are how safe Rust makes a type with an invariant, and reads it. Rattle refuses clauses on their methods.
     fn implementation(&mut self, module: &str, it: Impl<'_>, is_public: bool, text: &str) -> Result<(), String> {
+        let Some(path) = it.trait_path() else {
+            return if is_public { self.methods(module, it, text) } else { Ok(()) };
+        };
         // `mir2rs` writes no conversion of another crate's type, and `implements` has what it asks of the other traits.
         if self.only.is_some() {
             return Ok(());
         }
-        let Some(path) = it.trait_path() else {
-            return if is_public { self.methods(module, it, text) } else { Ok(()) };
-        };
         if it.polarity() != Polarity::Positive {
             return Ok(());
         }
@@ -507,7 +525,7 @@ impl Printer {
                 continue;
             }
             let name = it.name().as_str();
-            let (path, on, types, texts) = match self.crates.own.method(module, last(head), name) {
+            let (path, on, types, texts) = match self.checked().method(module, last(head), name) {
                 Some((method, on)) => (
                     String::from(method.path().as_str()),
                     String::from(on.path().as_str()),
@@ -517,6 +535,9 @@ impl Printer {
                 // An export of it then fails, as no function has this path.
                 None => continue,
             };
+            if !self.takes(&path) {
+                continue;
+            }
             let lines = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
             self.line(&format!("public_fn \"{path}\" {{"));
             self.docs(&lines);

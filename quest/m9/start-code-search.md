@@ -12,10 +12,6 @@
 - Don't search for each 1 by `find_byte`: a peer that sends only ones makes that 6 times as slow as the loop.
 - **Measure** `split` and `next_unit` on whole frames and on units of a few bytes, before and after, on x86-64 with SSE2 and AVX2, on ARM64 and on `wasm32`, and the size of the `.wasm` that `just ffi-measure` reports. Where the loop wins, keep it there and say so.
 
-## Required
-
-- [Finish the H.265, AV1 and archive ports](/quest/m9/codec-and-archive-dropins.md) - changes both codecs and `moq_mux_core`
-
 ## Closes
 
 - [Find start codes 32 places at a time in rbsp and moq_mux_core](https://github.com/kixel-ai/rattle2/issues/176)

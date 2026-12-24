@@ -18,7 +18,6 @@ The fMP4 writer declares a video whose catalog leaves out its codec record or it
 
 ## Required
 
-- [The rest of the H.265, AV1 and archive ports](/quest/m9/codec-and-archive-dropins.md) - has H.265's fields and AV1's sequence header
 - [Follow a changing catalog](/quest/m11/moq-media-packaging/fmp4-export-catalog.md) - describes a track by its keyframe, and changes the same files
 
 ## Closes

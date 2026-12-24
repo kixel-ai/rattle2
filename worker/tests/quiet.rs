@@ -56,7 +56,11 @@ fn a_new_track_has_room_after_400_quiet_ones() {
     // And no quiet one paid for it.
     for (track, byte) in quiet {
         let reader = engine.open(track).expect("a reader");
-        assert_eq!(take(&mut engine, reader), Some(vec![byte; SMALL]), "{track}");
+        assert_eq!(
+            take(&mut engine, reader),
+            Some(vec![byte; SMALL]),
+            "{track}"
+        );
         engine.close(reader);
     }
 }

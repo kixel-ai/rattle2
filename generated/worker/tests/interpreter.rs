@@ -20,10 +20,16 @@ fn agrees(answers: &str, run: fn(&[u8]) -> u64) {
 
 #[test]
 fn worker_cases() {
-    agrees(include_str!("../../../rattle/worker/mir/worker_cases.txt"), worker::worker_cases);
+    agrees(
+        include_str!("../../../rattle/worker/mir/worker_cases.txt"),
+        worker::worker_cases,
+    );
 }
 
 #[test]
 fn quiet_cases() {
-    agrees(include_str!("../../../rattle/worker/mir/quiet_cases.txt"), worker::quiet_cases);
+    agrees(
+        include_str!("../../../rattle/worker/mir/quiet_cases.txt"),
+        worker::quiet_cases,
+    );
 }

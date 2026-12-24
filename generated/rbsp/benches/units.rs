@@ -58,7 +58,7 @@ impl Writer {
     }
 }
 
-fn stream(kind: Stream) -> Vec<u8> {
+fn stream(kind: Stream) -> Box<[u8]> {
     let mut out = Writer {
         bytes: Vec::new(),
         state: 1,
@@ -86,11 +86,11 @@ fn stream(kind: Stream) -> Vec<u8> {
             out.bytes.extend([0, 0, 2].repeat(10_000));
         }
     }
-    out.bytes
+    out.bytes.into()
 }
 
 #[bench(args = STREAMS, setup = stream)]
-fn next_unit(it: &mut Vec<u8>) -> usize {
+fn next_unit(it: &mut Box<[u8]>) -> usize {
     let (mut rest, mut sum) = (&it[..], 0);
     while let Ok(Some(unit)) = moq_mux_core::next_unit(rest, true) {
         sum += unit.start();
@@ -100,7 +100,7 @@ fn next_unit(it: &mut Vec<u8>) -> usize {
 }
 
 #[bench(args = STREAMS, setup = stream)]
-fn split(it: &mut Vec<u8>) -> usize {
+fn split(it: &mut Box<[u8]>) -> usize {
     let (mut rest, mut sum) = (&it[..], 0);
     while let Ok(Some((unit, next))) = kodecs_h264::split_annex_b(rest, 1 << 24) {
         sum += unit.len();
@@ -127,7 +127,7 @@ fn find(bytes: &[u8]) -> Option<usize> {
 }
 
 #[bench(args = STREAMS, setup = stream)]
-fn next_unit_loop(it: &mut Vec<u8>) -> usize {
+fn next_unit_loop(it: &mut Box<[u8]>) -> usize {
     let (mut rest, mut sum) = (&it[..], 0);
     loop {
         let start = match rest {
@@ -145,7 +145,7 @@ fn next_unit_loop(it: &mut Vec<u8>) -> usize {
 }
 
 #[bench(args = STREAMS, setup = stream)]
-fn split_loop(it: &mut Vec<u8>) -> usize {
+fn split_loop(it: &mut Box<[u8]>) -> usize {
     let (mut rest, mut sum) = (&it[..], 0);
     while let Some(start) = find(rest) {
         let body = &rest[start + 3..];

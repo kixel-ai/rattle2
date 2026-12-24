@@ -32,6 +32,25 @@
       inherit self nixpkgs;
       # Only rust-toolchain.toml's components.
       rust.extensions = [ ];
+      # What `just fix` formats, and `just ci` wants formatted.
+      fmt = {
+        programs.taplo.enable = true;
+        settings.formatter.shfmt.includes = [ ".githooks/*" ];
+        settings.formatter.rustfmt = {
+          # Those that Rust shares by `#[path]`. The rest of Rattle isn't Rust.
+          includes = [
+            "rattle/moq_auth/src/cases.rt"
+            "rattle/moq_auth/src/leases.rt"
+            "rattle/moq_mux_core/src/cases.rt"
+          ];
+          # Copies of kodecs' own, to compare with it.
+          excludes = [
+            "generated/comb/tests/kodecs/comb.rs"
+            "generated/h264_transform/benches/kodecs/kernels.rs"
+            "generated/h264_transform/tests/kodecs/mod.rs"
+          ];
+        };
+      };
       perSystem =
         { pkgs, system, ... }:
         let

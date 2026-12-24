@@ -58,6 +58,24 @@ pub fn redeem_all(mut tickets: Vec<Ticket>) {
 - `Some(_) => unreachable!()` loses a linear value. Write `Some(_x) => unreachable!()`.
 - Safe Rust can forget anything, so `mir2rs` refuses a public linear type. Use it inside, as [`wait`](wait/src/ticket.rt) does.
 
+### Work that can be stopped
+
+[`cancellation`](cancellation/src) has one receiver as steps and as an `async fn`. [We keep the steps](../README.md#cancellation).
+
+- **Make the state linear, with one `end(self, ..)`** for success and for every way to stop. Then nobody can forget to clean up, not even by `mem::forget`. A `Drop` or a `canceled` clause misses that.
+- **State progress, or a stuck session passes.** `#[total]` says that a step ends, and not that it did something. Let "more" promise that it took all bytes, that there were some, and that it still lacks some:
+
+```rattle
+ensures progress {
+    result ≡ types.steps-Step.More
+    → (self.new.have ≡ self.old.have + length bytes.now) × (0 < length bytes.now) × (self.new.have < self.new.need)
+}
+```
+
+- Then the driver can promise a result once it had more turns than some measure of its input. That is a loop invariant on a sum: the measure now, plus the turns at the start, is at most the measure at the start, plus the turns now.
+- **No clause can say that a future is ever ready.** One that waits forever is proven `#[total]`, whatever its `ensures`.
+- If you do write an `async fn`, give it a `canceled` clause, and **take the guard as an argument.** Before the first poll none of its body runs, so a guard that the body makes isn't there yet. `#[linear]` in front of it allows linear values across an `await`, but then nothing can drop it.
+
 ### Borrows and what a clause sees
 
 | Where | `xs: &T` | `v: &mut T` |

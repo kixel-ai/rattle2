@@ -362,7 +362,7 @@ fn answers_need_the_proof() {
     world.failing.insert("a.typing".to_owned());
     let session = world.run(&plan, Policy::Reuse, 3, &mut Random(1));
     assert!(!settle(&session, answered).is_good());
-    let is_step = |it: &Step| it.name() == "c.answers";
+    let is_step = |it: &Step| it.name() == "c.f_cases.answers";
     let id = plan.steps().find(|it| is_step(it.1)).unwrap();
     assert_eq!(*session.state(id.0), State::Blocked);
     assert!(id.1.inputs.values().any(|it| matches!(it, From::Step(_))));

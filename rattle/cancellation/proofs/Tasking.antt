@@ -1,0 +1,159 @@
+-- The task, and the one that hangs.
+from RattleGenerated.Prelude use ThisTarget
+mod Tasking ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cancellation.crate.needs use
+    task-hang-canceled-goal, task-hang-await-new-canceled-goal, task-impl-Drop-for-Held-a-b-drop-returns-goal,
+    task-impl-Future-for-Readable-poll-returns-then-is_over-goal, task-receive-await-new-canceled-goal,
+    task-receive-canceled-goal, task-receive-reads-init-goal, task-receive-reads-preserved-goal,
+    task-receive-returns-then-count-len-goal, task-receive-returns-then-have-need-goal
+from Rattle.cancellation.crate.proofs.Pieces use
+    after, begins, ended, follows, goes_on, nothing, released, still, stopped, took
+from Rattle.cancellation.specs use Emptied, Holds, LetGo, Slabs, closed
+from Rattle.cancellation.types use stream-End, stream-Stream
+from Rattle.slab.types use store-SliceRef
+from RattleGenerated.Prelude use None, Option, [], inl, inr, length, take, ◌+◌, ◌≡◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- A drop of a guard that has nothing yet.
+unstarted : (old new : Slabs) (piece : Option store-SliceRef) (before after : stream-Stream) → piece ≡ None → before.end ≡ None
+    → Emptied old piece new × (after.end ≡ closed before.end) → LetGo old new after
+unstarted old new piece _ after none none_yet (emptied, end) =
+    stopped old old new piece [] after (subst (λ piece. Holds old piece old []) (sym none) (still old)) emptied
+      (end ∙ ap closed none_yet)
+
+pub task-impl-Future-for-Readable-poll-returns-then-is_over {𝓁} :
+    task-impl-Future-for-Readable-poll-returns-then-is_over-goal {𝓁}
+task-impl-Future-for-Readable-poll-returns-then-is_over known = record {
+  advances = λ _ _. record { };
+  can_finish = λ _ _. (known.args.self.old, record { });
+  waits = λ _ _. rw known.if-is_over.is refl;
+}
+
+pub task-impl-Drop-for-Held-a-b-drop-returns {𝓁} : task-impl-Drop-for-Held-a-b-drop-returns-goal {𝓁}
+task-impl-Drop-for-Held-a-b-drop-returns known =
+    let self = known.args.self in
+    let taken = known.take.ensures.value in
+    let store : self.store.new ≡ known.after-match-take.self-store = elim known.match-end.branch [
+      | inl way ↦ ap (λ it. it.store.new) (sym way.end-self) ∙ known.end-value-store ∙ ap (λ it. it.store.old) way.end-self
+      | inr way ↦ ap (λ it. it.store.new) (sym way.end-self) ∙ known.end-value-store ∙ ap (λ it. it.store.old) way.end-self
+    ] in
+    record {
+      lower = (
+        elim known.after-match-take.branch [
+          | inl way ↦ rw (store, way.self-store-is, sym taken, way.in-Some.is)
+              (released self.store.old.slabs way.borrow-release.new.slabs way.in-Some.field-0 way.release.ensures.keeps)
+          | inr way ↦ rw (store, way.self-store-is, sym taken, way.in-None.is) (nothing self.store.old.slabs)
+        ],
+        elim known.match-end.branch [
+          | inl way ↦
+              ap (λ it. it.stream.new.end) (sym way.end-self) ∙ ap (λ stream. stream.end) known.end-value-stream
+              ∙ ap (λ it. it.stream.old.end) way.end-self ∙ ap (λ stream. stream.end) way.close.ensures.value
+              ∙ sym (ap closed (sym known.end.ensures.value ∙ way.in-None-end.is))
+          | inr way ↦
+              let some = sym known.end.ensures.value ∙ way.in-Some-end.is in
+              ap (λ it. it.stream.new.end) (sym way.end-self) ∙ ap (λ stream. stream.end) known.end-value-stream
+              ∙ ap (λ it. it.stream.old.end) way.end-self ∙ some ∙ sym (ap closed some)
+        ])
+    }
+
+pub task-hang-canceled {𝓁} : task-hang-canceled-goal {𝓁}
+task-hang-canceled known =
+    let held = known.args.held in
+    record {
+      lower = unstarted held.store.old.slabs held.store.new.slabs held.piece held.stream.old held.stream.new known.requires.1
+        known.requires.2 known.drop-value.lower
+    }
+
+pub task-hang-await-new-canceled {𝓁} : task-hang-await-new-canceled-goal {𝓁}
+task-hang-await-new-canceled known =
+    let held = known.args.held in
+    record {
+      lower = unstarted held.store.old.slabs held.store.new.slabs held.piece held.stream.old held.stream.new known.requires.1
+        known.requires.2 known.drop-_held.lower
+    }
+
+pub task-receive-canceled {𝓁} : task-receive-canceled-goal {𝓁}
+task-receive-canceled known =
+    let held = known.args.held in
+    record {
+      lower = unstarted held.store.old.slabs held.store.new.slabs held.piece held.stream.old held.stream.new known.requires.1
+        known.requires.2 known.drop-value.lower
+    }
+
+pub task-receive-reads-init {𝓁} : task-receive-reads-init-goal {𝓁}
+task-receive-reads-init known =
+    let (have, piece, end) = known.requires in
+    rw (have, piece) (begins known.args.need known.args.held.store.old.slabs known.args.held.stream.old.rest.now, end)
+
+pub task-receive-await-new-canceled {𝓁} : task-receive-await-new-canceled-goal {𝓁}
+task-receive-await-new-canceled known =
+    let going = known.reads.invariant in
+    let held = known.args.held in
+    let drop = known.drop-held.lower in
+    record {
+      lower = stopped held.store.old.slabs known.reads.held-store.slabs held.store.new.slabs known.reads.held-piece
+        (take known.reads.held-have held.stream.old.rest.now) held.stream.new going.0.3 drop.0
+        (drop.1 ∙ ap closed (known.read.ensures.end ∙ going.1))
+    }
+
+pub task-receive-returns-then-count-len {𝓁} : task-receive-returns-then-count-len-goal {𝓁}
+task-receive-returns-then-count-len known =
+    let going = known.reads.invariant in
+    let held = known.args.held in
+    let keep = known.keep-count.ensures in
+    let drop = known.drop-held.lower in
+    let (_, got) =
+      took known.args.need held.store.old.slabs held.stream.old.rest.now known.reads.held-piece known.borrow-keep.new
+        known.reads.held-store.slabs known.borrow-keep-in-Some.new.slabs known.reads.held-stream.rest.now
+        known.borrow-read.new.rest.now known.reads.held-have _ known.keep-count.result known.in-Some.field-0 going.0
+        (rw known.in-Some.is at known.read.ensures.bytes) refl keep.keeps keep.count in
+    record {
+      lower = stopped held.store.old.slabs known.borrow-keep-in-Some.new.slabs held.store.new.slabs known.borrow-keep.new _
+        held.stream.new got drop.0 (drop.1 ∙ ap closed (known.read.ensures.end ∙ going.1))
+    }
+
+pub task-receive-returns-then-have-need {𝓁} : task-receive-returns-then-have-need-goal {𝓁}
+task-receive-returns-then-have-need known =
+    let going = known.reads.invariant in
+    let held = known.args.held in
+    let keep = known.keep-count.ensures in
+    let drop = known.drop-held.lower in
+    let now = known.borrow-keep-in-Some.new.slabs in
+    let new = held.store.new.slabs in
+    let (fits, got) =
+      took known.args.need held.store.old.slabs held.stream.old.rest.now known.reads.held-piece known.borrow-keep.new
+        known.reads.held-store.slabs known.borrow-keep-in-Some.new.slabs known.reads.held-stream.rest.now
+        known.borrow-read.new.rest.now known.reads.held-have _ known.keep-count.result known.in-Some.field-0 going.0
+        (rw known.in-Some.is at known.read.ensures.bytes) refl keep.keeps keep.count in
+    -- The guard that is dropped here has no piece any more.
+    let kept =
+      after held.store.old.slabs now new known.borrow-keep.new _ got
+        (follows now new (rw known.take.ensures.unnamed-2 at drop.0)) in
+    let some = keep.some (grind only (known.if-is_empty.is, known.is_empty.ensures.value, known.len.ensures.value, known.if-count-len.is)) in
+    record {
+      lower = ended known.args.need _ held.store.old.slabs new new held.stream.old held.stream.new known.borrow-keep.new
+        known.take.result stream-End.Read kept fits (known.if-have-need.is, known.take.ensures.value, some, refl)
+        (drop.1 ∙ ap (λ stream. closed stream.end) known.close.ensures.value)
+    }
+
+pub task-receive-reads-preserved {𝓁} : task-receive-reads-preserved-goal {𝓁}
+task-receive-reads-preserved known =
+    let going = known.reads.invariant in
+    let held = known.args.held in
+    elim known.match-read.branch [
+      | inl way ↦
+          let (below, fits, at, got) = going.0 in
+          rw (way.held-store-is, way.held-have-is, way.held-piece-is)
+            ((below, fits, rw way.in-None.is at known.read.ensures.bytes ∙ at, got), known.read.ensures.end ∙ going.1)
+      | inr way ↦
+          let keep = way.keep-count.ensures in
+          let whole : way.keep-count.result ≡ length way.in-Some.field-0.now = omega only (keep.count, way.len.ensures.value, way.if-count-len.is) in
+          let most = known.read.ensures.most way.in-Some.field-0 way.in-Some.is in
+          rw (way.held-store-is, way.held-have-is, way.held-piece-is) (
+            goes_on known.args.need held.store.old.slabs held.stream.old.rest.now known.reads.held-piece way.borrow-keep.new
+              known.reads.held-store.slabs way.borrow-keep-in-Some.new.slabs known.reads.held-stream.rest.now
+              known.borrow-read.new.rest.now known.reads.held-have _ way.keep-count.result way.in-Some.field-0 going.0
+              (rw way.in-Some.is at known.read.ensures.bytes) refl keep.keeps whole (omega only (whole, most, going.0.0)),
+            known.read.ensures.end ∙ going.1)
+    ]

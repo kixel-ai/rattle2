@@ -151,6 +151,12 @@ ffi-measure:
 ffi-bugs:
     quest gate ffi/planted.sh
 
+# Compare the same calls with moq's own TypeScript, and list how that differs. It gets moq from GitHub and zod from npm.
+ffi-js:
+    parity/js/fetch.sh
+    cargo run -q --release -p rattle2-moq --example vectors -- rattle/moq_wire/moq.txt >.tmp/js/vectors.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/js/compare.ts .tmp/js/vectors.jsonl .tmp/js/moq/js
+
 # Time the same calls from Rust.
 ffi-bench:
     nix develop .#bench --command quest gate swole bench -- -p rattle2-moq --bench calls

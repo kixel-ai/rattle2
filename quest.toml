@@ -46,7 +46,7 @@ cmp rattle/{moq_wire,moq_model}/src/script.rt
 for it in parity/kodecs/src/*.rs parity/kuic/{src,benches}/*.rs parity/kuic_wire/src/{,api/}*.rs parity/wire/{src,benches,moq-net,kixel-net}/*.rs parity/auth/{src,moq-auth}/*.rs parity/size/src/*.rs parity/size/src/bin/*.rs parity/archive/*.rs parity/mux/{src,moq-mux}/*.rs parity/worker/{src,benches,tests}/*.rs parity/fanout/{src,benches}/*.rs parity/relay/{src,benches,tests,moq-net}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p fanout -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux
+cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p fanout -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux -p rattle2-moq
 """
 
 # AddressSanitizer, also for leaks. Each crate in generated/ is what mir2rs/ makes of its MIR, so this reads all of these.
@@ -55,6 +55,7 @@ tier = "gate"
 paths = [
   "Cargo.*",
   "rust-toolchain.toml",
+  "ffi/**",
   "generated/**",
   "kuic_buffer/**",
   "mir2rs/**",
@@ -66,6 +67,8 @@ paths = [
   "rattle/kongest/facade/mir/**",
   "rattle/h264_transform/src/cases.rt",
   "rattle/kongest/facade/src/cases.rt",
+  "rattle/moq_auth/src/cases.rt",
+  "rattle/moq_auth/src/leases.rt",
   "rattle/moq_mux_core/src/cases.rt",
   "rattle/wire_simd/src/cases.rt",
   "slab/**",
@@ -74,7 +77,7 @@ paths = [
   "wait/**",
   "worker/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p fanout -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p fanout -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux -p rattle2-moq --tests"
 
 # ThreadSanitizer, for what threads share.
 [tests.tsan]
@@ -99,6 +102,7 @@ tier = "gate"
 paths = [
   "Cargo.*",
   "rust-toolchain.toml",
+  "ffi/**",
   "generated/**",
   "kuic_buffer/**",
   "mir2rs/**",
@@ -110,6 +114,8 @@ paths = [
   "rattle/kongest/facade/mir/**",
   "rattle/h264_transform/src/cases.rt",
   "rattle/kongest/facade/src/cases.rt",
+  "rattle/moq_auth/src/cases.rt",
+  "rattle/moq_auth/src/leases.rt",
   "rattle/moq_mux_core/src/cases.rt",
   "rattle/wire_simd/src/cases.rt",
   "slab/**",
@@ -126,6 +132,7 @@ tier = "gate"
 paths = [
   "Cargo.*",
   "rust-toolchain.toml",
+  "ffi/**",
   "generated/**",
   "kuic_buffer/**",
   "mir2rs/**",
@@ -137,6 +144,8 @@ paths = [
   "rattle/kongest/facade/mir/**",
   "rattle/h264_transform/src/cases.rt",
   "rattle/kongest/facade/src/cases.rt",
+  "rattle/moq_auth/src/cases.rt",
+  "rattle/moq_auth/src/leases.rt",
   "rattle/moq_mux_core/src/cases.rt",
   "rattle/wire_simd/src/cases.rt",
   "slab/**",
@@ -172,6 +181,7 @@ tier = "gate"
 paths = [
   "Cargo.*",
   "rust-toolchain.toml",
+  "ffi/**",
   "generated/**",
   "kuic_buffer/**",
   "mir2rs/**",
@@ -183,6 +193,8 @@ paths = [
   "rattle/kongest/facade/mir/**",
   "rattle/h264_transform/src/cases.rt",
   "rattle/kongest/facade/src/cases.rt",
+  "rattle/moq_auth/src/cases.rt",
+  "rattle/moq_auth/src/leases.rt",
   "rattle/moq_mux_core/src/cases.rt",
   "rattle/wire_simd/src/cases.rt",
   "slab/**",
@@ -205,7 +217,7 @@ paths = [
 ]
 run = "python/test.sh"
 
-# moq-lite's messages and the frame cache, from TypeScript, Python and C.
+# moq-lite's messages, the frame cache, and what `moq_auth` and `moq_mux_core` export, from TypeScript, Python and C.
 [tests.ffi]
 tier = "gate"
 paths = [
@@ -213,9 +225,20 @@ paths = [
   "flake.*",
   "rust-toolchain.toml",
   "ffi/**",
+  "generated/moq_auth/**",
+  "generated/moq_mux_core/**",
   "generated/moq_wire/**",
   "generated/slab/**",
   "mir2rs/**",
+  "parity/auth/src/inputs.rs",
+  "parity/mux/src/inputs.rs",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_auth/moq.txt",
+  "rattle/moq_auth/src/cases.rt",
+  "rattle/moq_auth/src/leases.rt",
+  "rattle/moq_mux_core/mir/**",
+  "rattle/moq_mux_core/moq.txt",
+  "rattle/moq_mux_core/src/cases.rt",
   "rattle/moq_wire/mir/**",
   "rattle/moq_wire/moq.txt",
   "rattle/slab/mir/**",

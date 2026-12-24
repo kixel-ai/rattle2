@@ -18,7 +18,7 @@ ulimit -c 0
 if [ $# -gt 0 ]; then exec cargo "$@" --target "$target"; fi
 
 # Rust's `rangemap`, which ours is compared with, has the same name.
-crates=(boundary comb rangemap@0.0.0 slab rattle-slab worker rattle-worker wait rattle-wait hls fanout kongest moq_wire moq_auth moq_route moq_model rattle-model moq_track rattle-track kuic_base kuic_buffer rattle-kuic-buffer kuic_wire h264_transform wire_simd moq_archive kodecs_rtmp_wire kodecs_h265 moq_mux_core rattle-mux)
+crates=(boundary comb rangemap@0.0.0 slab rattle-slab worker rattle-worker wait rattle-wait hls fanout kongest moq_wire moq_auth moq_route moq_model rattle-model moq_track rattle-track kuic_base kuic_buffer rattle-kuic-buffer kuic_wire h264_transform wire_simd moq_archive kodecs_rtmp_wire kodecs_h265 moq_mux_core rattle-mux rattle2-moq)
 packages=("${crates[@]/#/-p}")
 cargo build "${packages[@]}" --target armv7-unknown-linux-gnueabihf
 if output=$(cargo build -p spike --target "$target" 2>&1); then

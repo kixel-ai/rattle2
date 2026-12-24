@@ -47,8 +47,8 @@ fn call(decoder: &mut Decoder<'_>, kind: u8, number: u32) -> u32
             decoder.truncate(decoder.len().saturating_sub((number % 4) as usize));
             decoder.len().min(0xffff) as u32
         }
-        // Rare, as after it little is left to compare.
-        7 if number % 16 == 0 => {
+        // Rare, as after it little is left to compare. A frame has a byte at least when `kodecs-opus` does this.
+        7 if number % 16 == 0 && decoder.len() > 0 => {
             decoder.skip_to_end();
             0
         }

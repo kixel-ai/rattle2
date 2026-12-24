@@ -114,9 +114,16 @@ impl Repo {
                 read_into(folder, part, store, &mut files)?;
             }
         }
+        let mut is_foreign = false;
+        for (path, digest) in &files {
+            if path.starts_with("src/") {
+                is_foreign |= declares_foreign(&fs::read(store.file(*digest)?)?);
+            }
+        }
         Ok(Crate {
             folder: shown.to_owned(),
             files,
+            is_foreign,
         })
     }
 
@@ -255,6 +262,16 @@ pub fn place(path: &Path, fill: impl FnOnce(&mut NamedTempFile) -> Result<()>) -
     fill(&mut file).with_context(failed)?;
     file.persist(path).with_context(failed)?;
     Ok(())
+}
+
+/// Whether a source has an `extern` that isn't clearly Rattle's own. It may be in a comment, and then the crate only seems to
+/// rest on more than it does.
+pub fn declares_foreign(source: &[u8]) -> bool {
+    let source = String::from_utf8_lossy(source);
+    source.split("extern").skip(1).any(|after| {
+        !after.starts_with(|it: char| it.is_alphanumeric() || it == '_')
+            && !after.trim_start().starts_with("\"Rattle\"")
+    })
 }
 
 /// The names of the logic's libraries, which the bundle lists in order.

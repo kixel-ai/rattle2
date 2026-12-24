@@ -1,0 +1,72 @@
+//! One TLS handshake between two sessions of this process.
+
+use crate::foreign::{self, Identity, Session};
+use crate::keys::{HidingKey, OpeningKey, SealingKey};
+
+/// How often each side answers. A handshake takes two, and one more if the server asks for another key share.
+const ROUNDS: u32 = 3;
+/// What `foreign::write` returns with the keys for data.
+const DATA_KEYS: u8 = 2;
+
+/// All that one side needs for packets after the handshake.
+#[derive(Drop)]
+pub struct Keys {
+    pub seal: SealingKey,
+    pub open: OpeningKey,
+    pub hide: HidingKey,
+    pub show: HidingKey,
+}
+
+impl Keys {
+    #[total]
+    fn take(session: &mut Session) -> Option<Keys> {
+        let seal = SealingKey::new(foreign::seal_key(session))?;
+        let open = OpeningKey::new(foreign::open_key(session))?;
+        let hide = HidingKey::new(foreign::hide_key(session))?;
+        let show = HidingKey::new(foreign::show_key(session))?;
+        Some(Keys { seal, open, hide, show })
+    }
+}
+
+/// A session, and the keys that it writes with: 0 for none yet, 1 for the handshake's and 2 for data.
+#[derive(Drop)]
+struct Side {
+    session: Session,
+    keys: u8,
+}
+
+/// Gives the peer all that this side can write now. None if the peer refuses it.
+#[total]
+fn pass(from: &mut Side, to: &mut Side) -> Option<()> {
+    // With no keys, with those for the handshake and with those for data, and then once more.
+    'writes: for _ in 0..4u32 {
+        let change = foreign::write(&mut from.session);
+        let flight = foreign::flight(&from.session);
+        if !flight.is_empty() && !foreign::read(&mut to.session, from.keys, flight) {
+            return None;
+        }
+        if change == 0 {
+            break 'writes;
+        }
+        from.keys = change;
+    }
+    Some(())
+}
+
+/// Runs a whole handshake, and gives the client's keys and the server's. None if either side fails, or doesn't get what the
+/// other sent as its transport parameters.
+#[total]
+pub fn handshake(identity: &Identity, client_params: &[u8], server_params: &[u8]) -> Option<(Keys, Keys)> {
+    let mut client = Side { session: foreign::client(identity, client_params), keys: 0 };
+    let mut server = Side { session: foreign::server(identity, server_params), keys: 0 };
+    'rounds: for _ in 0..ROUNDS {
+        pass(&mut client, &mut server)?;
+        pass(&mut server, &mut client)?;
+    }
+    let is_over = foreign::is_done(&client.session) && foreign::is_done(&server.session);
+    let is_told = foreign::peer_params(&server.session) == client_params && foreign::peer_params(&client.session) == server_params;
+    if !is_over || !is_told || client.keys != DATA_KEYS || server.keys != DATA_KEYS {
+        return None;
+    }
+    Some((Keys::take(&mut client.session)?, Keys::take(&mut server.session)?))
+}

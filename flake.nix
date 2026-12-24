@@ -95,6 +95,11 @@
               pkgs.wasmtime
             ]
             ++ lib.optionals isLinux [ pkgs.perf ];
+            # For native/bench/ring.c.
+            env = lib.optionalAttrs isLinux {
+              LIBURING_INCLUDE = "${pkgs.liburing.dev}/include";
+              LIBURING_LIB = "${pkgs.liburing}/lib";
+            };
           };
           # What the third-party programs' own tests need: `just third-party-tests` uses this shell. They ask for exactly
           # this OpenSSL, and some stop at any other before they check much.

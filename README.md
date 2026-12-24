@@ -1364,7 +1364,7 @@ So we'd go on only for a small core where the trust in LLVM matters more than sp
 **What stays out**, so only Rattle's proof speaks of it, on MIR:
 
 - `packet`: the loop over the 0-RTT packets of a datagram, and copying connection IDs. A short header's own ID isn't in the claim, as only the receiver knows its length.
-- `auth`: the walk along a path and a prefix, which is a loop. `ends` takes what that found: the byte behind the prefix.
+- `auth`: the walk along a path and a prefix, which is a loop. `ends` takes what that found: the byte behind the prefix, and whether the prefix escapes it.
 - `lite`: a datagram's payload is only said to be all the rest.
 
 **What a caller promises**, as each `Allowed` says. `auth` needs nothing, as it only takes numbers.

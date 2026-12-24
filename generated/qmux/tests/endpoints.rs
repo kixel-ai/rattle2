@@ -8,7 +8,8 @@
 //! States are the same if their endpoints answer the same to all that [`probe`] asks. `states_that_are_the_same_go_on_alike`
 //! checks that this holds.
 
-#![cfg(target_pointer_width = "64")]
+// Miri would take hours for all schedules.
+#![cfg(all(target_pointer_width = "64", not(miri)))]
 #![expect(
     clippy::result_large_err,
     reason = "an error has the trace that a failure prints"

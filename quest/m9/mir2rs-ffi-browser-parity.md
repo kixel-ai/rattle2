@@ -10,7 +10,7 @@ Not in scope: publishing to npm, or replacing a package of `moq`. `moq` plans to
 
 - **Types of another crate:** `mir2rs` exports a public type of a Rattle crate that the program uses, once, with the crate that exports it. Then delete the copies of `moq_lite`'s types in [`messages.rt`](/rattle/moq_wire/src/messages.rt).
 - **Names and documentation:** `mirtext` prints parameter names and doc comments in `interface.txt`, and `mir2rs` writes both to the generated API, so `rust2-ffi` passes them on. Refuse a name that a target language can't have, or rename it by a rule that the README states.
-- **Bindings:** add `moq_auth`'s decisions and `moq_mux_core`'s units, fragments and timestamps to [`ffi`](/ffi). Signatures, JSON and HTTP stay in the host's language. Add `qmux` if [its port](/quest/m5/kuic-mux-qmux.md) has landed by then, and don't wait for it.
+- **Bindings:** add `moq_auth`'s decisions and `moq_mux_core`'s units, fragments and timestamps to [`ffi`](/ffi). Signatures, JSON and HTTP stay in the host's language. Add [`qmux`](/README.md#qmux) too.
 - **Compare:** run the recorded inputs of [`moq_auth`](/rattle/moq_auth/moq.txt) and [`moq_mux_core`](/rattle/moq_mux_core/moq.txt), and random ones, through every language, and through `moq/js` at a pinned commit where it has the same function. List what `moq/js` does differently, and don't copy its bugs.
 - Run the TypeScript suite in headless Chromium too, which nothing here does yet. Take the browser from the flake.
 - Plant a swapped parameter name and a wrong discriminant, and see a test fail for each.

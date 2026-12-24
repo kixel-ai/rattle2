@@ -18,10 +18,6 @@ What `kuic` knows of sent and received packets, paths and timers is proven: a pa
 - Plant a window that is off by one, a loss that is counted twice and a timer that is never set again. Each is refused, or found by the scripts.
 - Report instructions for each packet sent and acknowledged, against `kuic`.
 
-## Related
-
-- [The stream core](/quest/m5/kuic-mux-qmux.md) - uses the same queues of what to send again
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

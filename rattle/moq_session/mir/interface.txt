@@ -743,8 +743,8 @@ public_type moq_lite::ranges::Range {
     implements "Eq"
     drop "moq_lite::ranges::Range::impl-Drop::drop"
 }
-crate slab
 crate rangemap
+crate slab
 crate track_parts
 public_type track_parts::table::Id {
     doc One value, until it is taken out. No later value has the same id.

@@ -1,0 +1,166 @@
+-- What the registry's three tables say, as functions of a session's number, of a name and of an address.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from Rattle.kuic_tokens.specs.Hashes use siphash
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.std.specs.Collections.Hashed use is_some, lookup
+from Rattle.webrtc_mux.specs.Keys use lists, same, without
+from Rattle.webrtc_mux.types use key-Addr as Addr, key-Seeds as Seeds, registry-Hold as Hold, registry-Session as Session
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub same_id : ℕ → ℕ → Bool
+same_id x y = is_eq (nat_cmp x y)
+
+abbrev pub is : Option ℕ → ℕ → Bool
+is none _ = false
+is (some own) id = same_id id own
+
+-- ---- Who holds and claims an address
+
+abbrev pub nobody : Hold
+nobody = record { holder = none; claim = none }
+
+abbrev pub only : ℕ → Hold
+only id = record { holder = some id; claim = none }
+
+abbrev pub or_nobody : Option Hold → Hold
+or_nobody none = nobody
+or_nobody (some it) = it
+
+abbrev pub who : List (Tagged Addr × Hold) → Tagged Addr → Hold
+who held addr = or_nobody (lookup held (λ key. same addr key))
+
+abbrev pub has : Hold → ℕ → Bool
+has hold id = is hold.holder id || is hold.claim id
+
+-- The same without one session.
+abbrev pub other_than : ℕ → Option ℕ → Option ℕ
+other_than id it = cond (is it id) none it
+
+abbrev pub less : ℕ → Hold → Hold
+less id hold = record { holder = other_than id hold.holder; claim = other_than id hold.claim }
+
+abbrev pub IsApart : Hold → Type 0
+IsApart hold = (id : ℕ) → is hold.holder id ≡ true → is hold.claim id ≡ false
+
+-- ---- Sessions
+
+abbrev pub session : List (ℕ × Session) → ℕ → Option Session
+session sessions id = lookup sessions (λ key. same_id id key)
+
+abbrev pub is_live : Option Session → Bool
+is_live none = false
+is_live (some it) = it.live
+
+abbrev pub lives : List (ℕ × Session) → ℕ → Bool
+lives sessions id = is_live (session sessions id)
+
+abbrev pub addrs : Option Session → List (Tagged Addr)
+addrs none = []
+addrs (some it) = it.addrs
+
+abbrev pub addrs_of : List (ℕ × Session) → ℕ → List (Tagged Addr)
+addrs_of sessions id = addrs (session sessions id)
+
+abbrev pub relisted : (List (Tagged Addr) → List (Tagged Addr)) → Option Session → Option Session
+relisted _ none = none
+relisted change (some it) = some (record { name = it.name; pass = it.pass; live = it.live; addrs = change it.addrs })
+
+-- One session's list changes, and nothing else.
+abbrev pub Relists : (List (Tagged Addr) → List (Tagged Addr)) → ℕ → (old new : List (ℕ × Session)) → Type 0
+Relists change id old new =
+    (other : ℕ) → session new other ≡ cond (same_id id other) (relisted change (session old id)) (session old other)
+
+abbrev pub ended : Option Session → Option Session
+ended none = none
+ended (some it) = some (record { name = it.name; pass = it.pass; live = false; addrs = it.addrs })
+
+abbrev pub latest : Tagged Addr → List (Tagged Addr) → List (Tagged Addr)
+latest addr list = without addr list ++ [ addr ]
+
+abbrev pub SameButLists : (old new : List (ℕ × Session)) → Type 0
+SameButLists old new = (id : ℕ) → relisted (λ _. []) (session new id) ≡ relisted (λ _. []) (session old id)
+
+-- An address's hold is what it was, or lost this one session.
+abbrev pub IsLess : ℕ → (old new : Hold) → Type 0
+IsLess id old new = (new ≡ old) ⊎ (new ≡ less id old)
+
+-- ---- Who gets an address that a holder left, or that a session's peer signed for
+
+abbrev pub if_live : List (ℕ × Session) → Option ℕ → Option ℕ
+if_live _ none = none
+if_live sessions (some id) = cond (lives sessions id) (some id) none
+
+abbrev pub settled : List (ℕ × Session) → Hold → Hold
+settled sessions hold =
+    cond (is_some (if_live sessions hold.holder)) hold (record { holder = if_live sessions hold.claim; claim = none })
+
+abbrev pub claims : ℕ → Option ℕ → Hold → Hold
+claims id none _ = record { holder = some id; claim = none }
+claims id (some holder) hold = cond (same_id holder id) hold (record { holder = some holder; claim = some id })
+
+abbrev pub claimed : ℕ → Hold → Hold
+claimed id hold = claims id hold.holder hold
+
+-- ---- Names
+
+abbrev pub same_name : Tagged (List ℕ) → Tagged (List ℕ) → Bool
+same_name x y = same_id x.tag y.tag && (list_eq same_id x.key y.key && true)
+
+-- The session that a name leads to.
+abbrev pub named : List (Tagged (List ℕ) × ℕ) → Tagged (List ℕ) → Option ℕ
+named names name = lookup names (λ key. same_name name key)
+
+abbrev pub is_named : Tagged (List ℕ) → Option Session → Bool
+is_named _ none = false
+is_named name (some it) = same_name name it.name
+
+abbrev pub named_id : Seeds → List (Tagged (List ℕ) × ℕ) → List ℕ → Option ℕ
+named_id seeds names name =
+    lookup names (λ key. same_name (record { tag = siphash seeds.key0 seeds.key1 name; key = name }) key)
+
+abbrev pub is_signed : (signs : List ℕ → Bool) → Option Session → Bool
+is_signed _ none = false
+is_signed signs (some it) = signs it.pass
+
+-- ---- What always holds
+
+pub record Valid (next : ℕ) (sessions : List (ℕ × Session)) (names : List (Tagged (List ℕ) × ℕ))
+    (held : List (Tagged Addr × Hold)) : Type 0 where
+  -- No number is used again.
+  pub known : (id : ℕ) → is_some (session sessions id) ≡ true → id < next
+  pub few : (id : ℕ) → length (addrs_of sessions id) ≤ 16
+  -- A name leads to the session that has it.
+  pub named : (name : Tagged (List ℕ)) (id : ℕ) → lookup names (λ key. same_name name key) ≡ some id
+      → is_named name (session sessions id) ≡ true
+  pub called : (name : Tagged (List ℕ)) (id : ℕ) → is_named name (session sessions id) ≡ true
+      → lookup names (λ key. same_name name key) ≡ some id
+  -- Whoever holds or claims an address is a session that lists it.
+  pub listed : (addr : Tagged Addr) (id : ℕ) → has (who held addr) id ≡ true → lists (addrs_of sessions id) addr ≡ true
+  pub apart : (addr : Tagged Addr) → IsApart (who held addr)
+  -- There is no entry for nobody.
+  pub full : (addr : Tagged Addr) (hold : Hold) → lookup held (λ key. same addr key) ≡ some hold
+      → (is_some hold.holder || is_some hold.claim) ≡ true
+
+-- ---- What always holds between two calls
+
+-- A live session lists no address that it neither holds nor claims, or it would have less room for those that it does.
+-- While an address moves, one session may list it too early or too late.
+abbrev pub KeptBut : (List (ℕ × Session)) → (List (Tagged Addr × Hold)) → (excused : ℕ → Tagged Addr → Bool) → Type 0
+KeptBut sessions held excused =
+    (id : ℕ) (addr : Tagged Addr) → lives sessions id ≡ true → lists (addrs_of sessions id) addr ≡ true
+    → (excused id addr || has (who held addr) id) ≡ true
+
+abbrev pub nothing : ℕ → Tagged Addr → Bool
+nothing _ _ = false
+
+abbrev pub one : ℕ → Tagged Addr → ℕ → Tagged Addr → Bool
+one id addr other it = same_id id other && same it addr
+
+abbrev pub Kept : (List (ℕ × Session)) → (List (Tagged Addr × Hold)) → Type 0
+Kept sessions held = KeptBut sessions held nothing

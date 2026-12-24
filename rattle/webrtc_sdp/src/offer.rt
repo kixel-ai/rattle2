@@ -1,0 +1,104 @@
+//! An offer as str0m takes it, and what the gateway needs from it beside str0m.
+
+use crate::lines::{Description, find, split_sections};
+use crate::refuse::{Left, Lines, Refused, refuse};
+
+/// How many audio and video sections an answer may accept. An ingest publishes each as a catalog rendition, and readers
+/// refuse a catalog with more.
+pub const MAX_SECTIONS: usize = 256;
+
+/// Why an offer is refused whole.
+#[derive(Drop)]
+pub enum Flaw {
+    /// It has no audio or video section.
+    Empty,
+    /// It has more than `MAX_SECTIONS` of them.
+    TooMany,
+    /// A refused section has no protocol, format or mid, so its answer couldn't name it. This is its `m=<media>`.
+    NoProtocol(String),
+    NoFormat(String),
+    NoMid(String),
+}
+
+#[derive(Drop)]
+pub struct Offer {
+    /// The offer without its refused sections, or `None` if it has none.
+    pub text: Option<String>,
+    /// How many sections that has.
+    pub sections: usize,
+    pub refused: Refused,
+    /// The offerer's ICE password, which str0m keeps to itself.
+    pub password: Option<String>,
+}
+
+/// Reads an `application/sdp` body, and sets aside each section that isn't audio or video, and each that `lines` refuses.
+pub fn parse_offer(body: &str, lines: Lines) -> Result<Offer, Flaw>
+    ensures bound { (offer : _) → result ≡ Ok offer → (0 < offer.sections) × (offer.sections ≤ 256) }
+    // Whatever a viewer offers, it gets one line of audio and one of video.
+    ensures play { (offer : _) → result ≡ Ok offer → lines ≡ types.FirstOfKind → offer.sections ≤ 2 }
+{
+    let Left { text, sections, refused } = refuse(body, lines)?;
+    // str0m refuses this only once a session is set up.
+    if sections == 0 {
+        return Err(Flaw::Empty);
+    }
+    if sections > MAX_SECTIONS {
+        return Err(Flaw::TooMany);
+    }
+    let password = match &text {
+        Some(text) => ice_password(text.as_str()),
+        None => ice_password(body),
+    };
+    Ok(Offer { text, sections, refused, password })
+}
+
+/// The ICE password, found as str0m finds it: in the first section of the BUNDLE group, or in any without a group, whose
+/// ufrag and password are each its own or the session's.
+fn ice_password(text: &str) -> Option<String> {
+    let Description { session, sections } = split_sections(text, false);
+    let ufrag = find(&session, "a=ice-ufrag:");
+    let password = find(&session, "a=ice-pwd:");
+    let first = match find(&session, "a=group:BUNDLE") {
+        Some(group) => group.split_whitespace().next(),
+        None => None,
+    };
+    for section in &sections {
+        if first.is_some() && find(section, "a=mid:") != first {
+            continue;
+        }
+        if find(section, "a=ice-ufrag:").or(ufrag).is_none() {
+            continue;
+        }
+        if let Some(password) = find(section, "a=ice-pwd:").or(password) {
+            return Some(password.to_string());
+        }
+    }
+    None
+}
+
+/// One more section, which str0m reads only if it read all that comes before it. str0m reads the longest prefix that
+/// parses and drops the rest, so an offer that it stopped short in would be answered without what it dropped.
+pub const READ_TO_END: &str = "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=mid:end\r\n";
+
+/// A description with `READ_TO_END` after it. Line breaks at its end lose nothing.
+pub fn whole(text: &str) -> String {
+    let mut text = text;
+    'breaks: while let Some(rest) = text.strip_suffix('\n') {
+        text = rest.strip_suffix('\r').unwrap_or(rest);
+    }
+    let mut out = String::with_capacity(text.len());
+    out.push_str(text);
+    out.push_str("\r\n");
+    out.push_str(READ_TO_END);
+    out
+}
+
+/// The last segment of a `Location:`-style path that isn't empty, which names a session.
+pub fn last_segment(path: &str) -> Option<&str> {
+    for segment in path.rsplit('/') {
+        if !segment.is_empty() {
+            return Some(segment);
+        }
+    }
+    None
+}

@@ -1,0 +1,52 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.webrtc_mux.crate.given use addrs-is_listed-given, addrs-unlist-given
+from Rattle.webrtc_mux.crate.given use registry-impl-Registry-end-given, registry-impl-Registry-listed-given
+from Rattle.webrtc_mux.specs.Keys use lists, without
+from Rattle.webrtc_mux.crate.given use paths-impl-Paths-learn-given, paths-impl-Paths-source-given
+from Rattle.webrtc_mux.specs.Paths use elsewhere, source
+from Rattle.webrtc_mux.specs.Tables use IsLess, SameButLists, Valid, addrs_of, same_id, session, who
+from RattleGenerated.Prelude use false, length, take, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌++◌, ◌∷◌, ◌≤◌
+
+abbrev pub addrs-unlist {𝓁} : addrs-unlist-given {𝓁, _}
+addrs-unlist = record {
+  loop-i = λ now.
+      (now.i ≤ length now.list.old) × (lists (take now.i now.list.old) now.addr ≡ false)
+      × (without now.addr now.list.old ≡ without now.addr now.args.list.old);
+  loop-i-measure = λ now. length now.list - now.i;
+}
+
+abbrev pub addrs-is_listed {𝓁} : addrs-is_listed-given {𝓁, _}
+addrs-is_listed = record {
+  loop-listed = λ now. lists now.list.now now.addr ≡ lists now.listed-iterator now.addr;
+}
+
+abbrev pub registry-impl-Registry-end {𝓁} : registry-impl-Registry-end-given {𝓁, _}
+registry-impl-Registry-end = record {
+  listed = λ now.
+      Valid now.self.old.next now.self.old.sessions now.self.old.names now.self.old.held
+      × (now.self.old.next ≡ now.args.self.old.next) × (now.self.old.names ≡ now.args.self.old.names)
+      × SameButLists now.args.self.old.sessions now.self.old.sessions
+      × ((other : ℕ) → same_id now.id other ≡ false → session now.self.old.sessions other ≡ session now.args.self.old.sessions other)
+      × ((addr : _) → IsLess now.id (who now.args.self.old.held addr) (who now.self.old.held addr));
+  listed-measure = λ now. length (addrs_of now.self.sessions now.id);
+}
+
+abbrev pub registry-impl-Registry-listed {𝓁} : registry-impl-Registry-listed-given {𝓁, _}
+registry-impl-Registry-listed = record {
+  loop-addr = λ now. length now.addrs + length now.addr-iterator ≤ 16;
+}
+
+abbrev pub paths-impl-Paths-learn {𝓁} : paths-impl-Paths-learn-given {𝓁, _}
+paths-impl-Paths-learn = record {
+  loop-old = λ now.
+      (length now.paths ≤ 16)
+      × (take 16 (now.paths ++ elsewhere now.path now.old-iterator) ≡ take 16 (now.path ∷ elsewhere now.path now.self.old.paths));
+}
+
+abbrev pub paths-impl-Paths-source {𝓁} : paths-impl-Paths-source-given {𝓁, _}
+paths-impl-Paths-source = record {
+  loop-path = λ now. source now.peer now.candidate now.self.now.paths ≡ source now.peer now.candidate now.path-iterator;
+}

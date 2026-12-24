@@ -1,0 +1,94 @@
+-- The goals of `answer.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Answers ⦃this_target : ThisTarget⦄ where
+
+use Rattle.webrtc_ice.crate.needs as needs
+from Prim.Native.Nat use bit_or, bit_xor, ℕ, ◌+◌, ◌-◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.webrtc_ice.crate.proofs.Lists use at_attribute, at_first, be16_is, differs_iff, no_attribute
+from Rattle.webrtc_ice.specs.Answers use be16, covered, signature
+from native.List use drop, drop-take, take
+from std.List use List, ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- Two lists that go on with `x` and `y` are the same if these are and the rest is.
+same_next : (x y : ℕ) (one other : List ℕ) → (x ∷ one ≡ y ∷ other) ↔ ((x ≡ y) × (one ≡ other))
+same_next x y one other = grind only
+
+pub answer-same-loop-i-preserved {𝓁} : needs.answer-same-loop-i-preserved-goal {𝓁}
+answer-same-loop-i-preserved known =
+    let x = known.element-one.value in
+    let y = known.element-other.value in
+    grind (differs_iff known.loop-i.differs x y,
+      same_next x y (drop (known.loop-i.i + 1) known.args.one.now) (drop (known.loop-i.i + 1) known.args.other.now),
+      drop_next known.args.one.now known.loop-i.i, drop_next known.args.other.now known.loop-i.i)
+
+pub answer-impl-Unmapped-a-parse-attributes-init {𝓁} : needs.answer-impl-Unmapped-a-parse-attributes-init-goal {𝓁}
+answer-impl-Unmapped-a-parse-attributes-init known = grind (at_first known.args.bytes.now)
+
+pub answer-impl-Unmapped-a-parse-returns-then-kind-eq32-clause-none {𝓁} : needs.answer-impl-Unmapped-a-parse-returns-then-kind-eq32-clause-none-goal {𝓁}
+answer-impl-Unmapped-a-parse-returns-then-kind-eq32-clause-none known =
+    let bytes = known.args.bytes.now in
+    let at = known.attributes.at in
+    let kind : be16 bytes at ≡ known.from_be_bytes-kind.result = be16_is bytes at refl known.element-bytes.is known.element-bytes-2.is ∙ grind in
+    let len : be16 bytes (at + 2) ≡ known.len-2.result = be16_is bytes (at + 2) (omega only) known.element-bytes-3.is known.element-bytes-4.is ∙ grind in
+    grind (at_attribute bytes at, kind, len)
+
+pub answer-impl-Unmapped-a-parse-invariant_of-result {𝓁} : needs.answer-impl-Unmapped-a-parse-invariant_of-result-goal {𝓁}
+answer-impl-Unmapped-a-parse-invariant_of-result known =
+    let bytes = known.args.bytes.now in
+    let at = known.attributes.at in
+    let kind : be16 bytes at ≡ known.from_be_bytes-kind.result = be16_is bytes at refl known.element-bytes.is known.element-bytes-2.is ∙ grind in
+    let len : be16 bytes (at + 2) ≡ known.len-2.result = be16_is bytes (at + 2) (omega only) known.element-bytes-3.is known.element-bytes-4.is ∙ grind in
+    grind (at_attribute bytes at, kind, len)
+
+pub answer-impl-Unmapped-a-parse-returns-then-kind-eq8-clause-none {𝓁} : needs.answer-impl-Unmapped-a-parse-returns-then-kind-eq8-clause-none-goal {𝓁}
+answer-impl-Unmapped-a-parse-returns-then-kind-eq8-clause-none known =
+    let bytes = known.args.bytes.now in
+    let at = known.attributes.at in
+    let kind : be16 bytes at ≡ known.from_be_bytes-kind.result = be16_is bytes at refl known.element-bytes.is known.element-bytes-2.is ∙ grind in
+    let len : be16 bytes (at + 2) ≡ known.len-2.result = be16_is bytes (at + 2) (omega only) known.element-bytes-3.is known.element-bytes-4.is ∙ grind in
+    grind (at_attribute bytes at, kind, len)
+
+pub answer-impl-Unmapped-a-parse-returns-then-len-step-clause-none {𝓁} : needs.answer-impl-Unmapped-a-parse-returns-then-len-step-clause-none-goal {𝓁}
+answer-impl-Unmapped-a-parse-returns-then-len-step-clause-none known =
+    let bytes = known.args.bytes.now in
+    let at = known.attributes.at in
+    let kind : be16 bytes at ≡ known.from_be_bytes-kind.result = be16_is bytes at refl known.element-bytes.is known.element-bytes-2.is ∙ grind in
+    let len : be16 bytes (at + 2) ≡ known.len-2.result = be16_is bytes (at + 2) (omega only) known.element-bytes-3.is known.element-bytes-4.is ∙ grind in
+    grind (at_attribute bytes at, kind, len)
+
+pub answer-impl-Unmapped-a-parse-attributes-preserved {𝓁} : needs.answer-impl-Unmapped-a-parse-attributes-preserved-goal {𝓁}
+answer-impl-Unmapped-a-parse-attributes-preserved known =
+    let bytes = known.args.bytes.now in
+    let at = known.attributes.at in
+    let kind : be16 bytes at ≡ known.from_be_bytes-kind.result = be16_is bytes at refl known.element-bytes.is known.element-bytes-2.is ∙ grind in
+    let len : be16 bytes (at + 2) ≡ known.len-2.result = be16_is bytes (at + 2) (omega only) known.element-bytes-3.is known.element-bytes-4.is ∙ grind in
+    grind (at_attribute bytes at, kind, len)
+
+pub answer-impl-Unmapped-a-parse-returns-clause-none {𝓁} : needs.answer-impl-Unmapped-a-parse-returns-clause-none-goal {𝓁}
+answer-impl-Unmapped-a-parse-returns-clause-none known =
+    let bytes = known.args.bytes.now in
+    let at = known.attributes.at in
+    grind (no_attribute bytes at)
+
+pub answer-impl-Unmapped-a-message-returns {𝓁} : needs.answer-impl-Unmapped-a-message-returns-goal {𝓁}
+answer-impl-Unmapped-a-message-returns known =
+    let bytes = known.args.self.now.bytes.now in
+    let at = known.args.self.now.integrity in
+    let head : known.borrow-extend_from_copies.new ≡ take 2 bytes = grind only (known.with_capacity-message.ensures.value, known.index.ensures.value, known.extend_from_copies.ensures.value) in
+    let len : known.len.result ≡ at + 4 = omega in
+    let size : known.borrow-extend_from_copies-2.new ≡ take 2 bytes ++ big_endian 2 (at + 4) =
+      grind only (head, len, known.to_be_bytes.ensures.value, known.extend_from_copies-2.ensures.value) in
+    let rest : known.index-2.result.now ≡ take (at - 4) (drop 4 bytes) = grind only (known.index-2.ensures.value, drop-take 4 at bytes) in
+    known.extend_from_copies-3.ensures.value ∙ ap (λ l. l ++ known.index-2.result.now) size ∙ ap (λ l. (take 2 bytes ++ big_endian 2 (at + 4)) ++ l) rest
+
+pub answer-impl-Unmapped-a-has_mac-returns {𝓁} : needs.answer-impl-Unmapped-a-has_mac-returns-goal {𝓁}
+answer-impl-Unmapped-a-has_mac-returns known =
+    let bytes = known.args.self.now.bytes.now in
+    let at = known.args.self.now.integrity in
+    let signed : known.index.result.now ≡ signature bytes at =
+      grind only (known.index.ensures.value, drop-take (at + 4) (at + 24) bytes) in
+    grind only (signed, known.same.ensures.value)

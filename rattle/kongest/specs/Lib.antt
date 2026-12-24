@@ -5,4 +5,4 @@ pub mod Pacers
 pub from Rattle.core.specs.Numbers.Int.Duration use nanos
 pub from Rattle.kongest.specs.Floats use
     AtLeast, IsBandwidth, IsCap, IsNumber, IsNumberIfAny, Upto, Within, fraction, power
-pub from Rattle.kongest.specs.Pacers use IsBeyond, LARGEST, LARGEST_BURST
+pub from Rattle.kongest.specs.Pacers use IsBeyond, IsPaid, LARGEST, LARGEST_BURST, covers, worth

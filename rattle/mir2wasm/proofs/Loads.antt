@@ -337,6 +337,30 @@ joined-variants load (fields ∷ variants) first offset =
     ap (load_fields load fields first offset ++◌) (joined-variants load variants first offset)
     ∙ sym (joined-fields load fields (all_fields variants) first offset)
 
+-- What holds for all fields holds for one variant's.
+pub of_variant : (test : FieldAt → Bool) (variants : List (List FieldAt)) (variant : ℕ) (fields : List FieldAt) → all test (all_fields variants) ≡ true
+    → get_elem? variants variant ≡ some fields → all test fields ≡ true
+of_variant test [] variant fields each is = absurd (apart is)
+of_variant test (own ∷ variants) zero fields each is = subst (λ own. all test own ≡ true) (the_some is) (left own each)
+  where
+    left : (own : List FieldAt) → all test (own ++ all_fields variants) ≡ true → all test own ≡ true
+    left [] each = refl
+    left (field ∷ own) each = let (one, each) = both (test field) _ each in rw (one, left own each) refl
+of_variant test (own ∷ variants) (suc variant) fields each is = of_variant test variants variant fields (right own each) is
+  where
+    right : (own : List FieldAt) → all test (own ++ all_fields variants) ≡ true → all test (all_fields variants) ≡ true
+    right [] each = each
+    right (field ∷ own) each = right own (both (test field) _ each).1
+
+pub laid-variant : (reading : Reading) (variants : List (List FieldAt)) (placed : List (List Placed)) (variant : ℕ) (fields : List FieldAt) (these : List Placed)
+    → All_laid reading variants placed → get_elem? variants variant ≡ some fields → get_elem? placed variant ≡ some these → Laid reading fields these
+laid-variant reading [] placed variant fields these laid is _ = absurd (apart is)
+laid-variant reading (_ ∷ _) [] variant fields these laid is _ = absurd laid
+laid-variant reading (_ ∷ _) (_ ∷ _) zero fields these (laid , _) is these_are =
+    subst (λ (it : List FieldAt × List Placed). Laid reading it.0 it.1) (λ i. (the_some is i, the_some these_are i)) laid
+laid-variant reading (_ ∷ variants) (_ ∷ placed) (suc variant) fields these (_ , laid) is these_are =
+    laid-variant reading variants placed variant fields these laid is these_are
+
 -- The rule's parts, taken from the last one on.
 pub lays-parts : (table : List TypeAt) (ty : ℕ) → lays_variants table ty ≡ true
     → (0 < length (variants_of table ty)) × (covers_parts table ty ≡ true) × (lays_tag table (tag_of table ty) (variants_of table ty) (size_of table ty) ≡ true)
@@ -648,30 +672,6 @@ mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (w
     all_known (field ∷ fields) each =
         let (one, each) = both (lays table depth field.ty) _ each in rw (lays-known depth field.ty one, all_known fields each) refl
 
-    -- What holds for all fields holds for one variant's.
-    of_variant : (test : FieldAt → Bool) (variants : List (List FieldAt)) (variant : ℕ) (fields : List FieldAt) → all test (all_fields variants) ≡ true
-        → get_elem? variants variant ≡ some fields → all test fields ≡ true
-    of_variant test [] variant fields each is = absurd (apart is)
-    of_variant test (own ∷ variants) zero fields each is = subst (λ own. all test own ≡ true) (the_some is) (left own each)
-      where
-        left : (own : List FieldAt) → all test (own ++ all_fields variants) ≡ true → all test own ≡ true
-        left [] each = refl
-        left (field ∷ own) each = let (one, each) = both (test field) _ each in rw (one, left own each) refl
-    of_variant test (own ∷ variants) (suc variant) fields each is = of_variant test variants variant fields (right own each) is
-      where
-        right : (own : List FieldAt) → all test (own ++ all_fields variants) ≡ true → all test (all_fields variants) ≡ true
-        right [] each = each
-        right (field ∷ own) each = right own (both (test field) _ each).1
-
-    laid-variant : (variants : List (List FieldAt)) (placed : List (List Placed)) (variant : ℕ) (fields : List FieldAt) (these : List Placed)
-        → All_laid reading variants placed → get_elem? variants variant ≡ some fields → get_elem? placed variant ≡ some these → Laid reading fields these
-    laid-variant [] placed variant fields these laid is _ = absurd (apart is)
-    laid-variant (_ ∷ _) [] variant fields these laid is _ = absurd laid
-    laid-variant (_ ∷ _) (_ ∷ _) zero fields these (laid , _) is these_are =
-        subst (λ (it : List FieldAt × List Placed). Laid reading it.0 it.1) (λ i. (the_some is i, the_some these_are i)) laid
-    laid-variant (_ ∷ variants) (_ ∷ placed) (suc variant) fields these (_ , laid) is these_are =
-        laid-variant variants placed variant fields these laid is these_are
-
     -- With its tag and all fields in place, the value is.
     together : (new : List wasm.Value) → length new ≡ length locals → Told new → All_found (all_fields variants) (all_fields it.shape.variants) (start + offset) first new
         → Found ty layout (start + offset) first new
@@ -683,7 +683,7 @@ mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (w
         let (fields, at_fields, found) = found-variant variants it.shape.variants variant these (start + offset) first new it.laid at_these found in
         let room : first + count_of table ty ≤ length new = omega (before, same_length, get-small locals address (i32 start) here) in
         let hold = hold_found fields these values (start + offset) first low (count_of table ty) (size_of table ty) bytes new
-          (laid-variant variants it.shape.variants variant fields these it.laid at_fields at_these) found
+          (laid-variant reading variants it.shape.variants variant fields these it.laid at_fields at_these) found
           (subst (λ size. Agrees world.memory (start + offset) size bytes) it.size agrees) (of_variant _ variants variant fields parts.4 at_fields)
           (of_variant _ variants variant fields (all_known (all_fields variants) all_lay) at_fields)
           (each (fields_fit table low (count_of table ty)) variants variant fields all_fit.1 at_fields) at_values in

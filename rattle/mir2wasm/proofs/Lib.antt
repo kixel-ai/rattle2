@@ -17,6 +17,7 @@ pub mod Bytes
 pub mod Layouts
 pub mod Places
 pub mod Loads
+pub mod Stores
 pub mod Frames
 pub mod Statements
 pub mod Functions

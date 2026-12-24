@@ -1,0 +1,36 @@
+-- What holds of any number of calls to a drain, whatever they are and whatever the sessions do.
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, false, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌
+from Rattle.moq_drain.specs.Drain use has, serves
+from Rattle.moq_drain.types use
+    Fresh, Goaway, drain-Drain as Drain, drain-Session as Session, drain-Step as Step, drain-Window as Window
+
+-- Whether this session waits for its GOAWAY.
+abbrev pub Waits : Drain → ℕ → Type 0
+Waits it id = (session : Session) × (has it id ≡ Some session) × (session.phase ≡ Fresh)
+
+-- Whether this session is open.
+abbrev pub is_open : Drain → ℕ → Bool
+is_open it id = elim (has it id) [ None ↦ false | Some session ↦ serves session.phase ]
+
+-- Who a step sends a GOAWAY.
+abbrev pub told : Option Step → Option ℕ
+told None = None
+told (Some (Goaway id _)) = Some id
+told (Some _) = None
+
+-- What every call keeps, where `goes` had its GOAWAY sent.
+pub record Moves (old new : Drain) (goes : Option ℕ) : Type 0 where
+  pub numbers : old.next ≤ new.next
+  -- A drain that has started keeps its start and its deadline.
+  pub window : (it : Window) → old.window ≡ Some it → new.window ≡ Some it
+  -- Only a session that waits for a GOAWAY gets one, and then waits for none.
+  pub sent : (id : ℕ) → goes ≡ Some id → Waits old id × (id < old.next) × (Waits new id → ⊥)
+  -- Nobody begins to wait again.
+  pub once : (id : ℕ) → id < old.next → Waits new id → Waits old id
+  -- And nobody stops to wait but by a GOAWAY, or because the session closed.
+  pub heard : (id : ℕ) → Waits old id → (Waits new id → ⊥) → (goes ≡ Some id) ⊎ (is_open new id ≡ false)
+  -- What closed stays so.
+  pub closed : (id : ℕ) → id < old.next → is_open old id ≡ false → is_open new id ≡ false
+  -- Once it is over, it stays so.
+  pub over : old.window ≢ None → ((id : ℕ) → has old id ≡ None) → (id : ℕ) → has new id ≡ None

@@ -1,0 +1,69 @@
+-- Two lists that grow together, and how much init data is in one.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_end, at_front, same_elements
+from Rattle.moq_msf.specs.Inits use size, total
+from RattleGenerated.Prelude use None, Option, Some, length
+from native.List use get_elem?, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub longer : (list : List A) (new : A) → length (list ++ [ new ]) ≡ length list + 1
+  longer [] _ = refl
+  longer (_ ∷ rest) new = omega only (longer rest new)
+
+  -- What is there after one more is new, or was there.
+  pub at_more : (list : List A) (new : A) (end at : ℕ) (it : A) → length list ≡ end
+      → get_elem? (list ++ [ new ]) at ≡ Some it
+      → ((at < end) × (get_elem? list at ≡ Some it)) ⊎ ((at ≡ end) × (it ≡ new))
+  at_more list new end at it size found =
+      let below = at_bound (list ++ [ new ]) at found in
+      let cases : (at < length list) ⊎ (at ≡ length list) = grind only (below, at_end list new, longer list new) in
+      elim cases [
+        | inl low ↦ inl (omega only (low, size), sym (at_front list [ new ] at low) ∙ found)
+        | inr e ↦ inr (e ∙ size, grind only (found, e, at_end list new))
+      ]
+
+  pub still_at : (list : List A) (new : A) (at : ℕ) (it : A) → get_elem? list at ≡ Some it
+      → get_elem? (list ++ [ new ]) at ≡ Some it
+  still_at list new at it found = at_front list [ new ] at (at_bound list at found) ∙ found
+
+  pub take_more : (list : List A) (at : ℕ) (it : A) → get_elem? list at ≡ Some it
+      → take (suc at) list ≡ take at list ++ [ it ]
+  take_more [] _ _ found = absurd (grind only found)
+  take_more (x ∷ rest) zero it found = grind only found
+  take_more (x ∷ rest) (suc at) it found = ap (λ more. x ∷ more) (take_more rest at it found)
+
+  pub take_all : (list : List A) (at : ℕ) → length list ≡ at → take at list ≡ list
+  take_all [] zero _ = refl
+  take_all [] (suc _) _ = refl
+  take_all (_ ∷ _) zero size = absurd (omega only size)
+  take_all (x ∷ rest) (suc at) size = ap (λ more. x ∷ more) (take_all rest at (omega only size))
+
+-- What holds of each pair at one index holds after one more pair.
+pub pairs_next : {A B : Type 0} (P : ℕ → A → B → Type 0) (firsts : List A) (seconds : List B) (end : ℕ) (a : A) (b : B)
+    → length seconds ≡ end → get_elem? firsts end ≡ Some a → P end a b
+    → ((at : ℕ) (a : A) (b : B) → at < end → get_elem? firsts at ≡ Some a → get_elem? seconds at ≡ Some b → P at a b)
+    → (at : ℕ) (x : A) (y : B) → at < end + 1 → get_elem? firsts at ≡ Some x → get_elem? (seconds ++ [ b ]) at ≡ Some y
+    → P at x y
+pairs_next P firsts seconds end a b size is new before at x y _ first second =
+    elim (at_more seconds b end at y size second) [
+      | inl old ↦ before at x y old.0 first old.1
+      | inr (e, same) ↦
+        let first_is : a ≡ x = grind only (is, first, e) in
+        subst⁻¹ (λ at. P at x y) e (subst⁻¹ (P end x) same (subst (λ it. P end it b) first_is new))
+    ]
+
+pub total_more : (list : List (Option (List ℕ))) (new : Option (List ℕ)) → total (list ++ [ new ]) ≡ total list + size new
+total_more [] new = omega
+total_more (_ ∷ rest) new = omega only (total_more rest new)
+
+pub total_take : (list : List (Option (List ℕ))) (at : ℕ) → total (take at list) ≤ total list
+total_take _ zero = omega
+total_take [] (suc _) = omega
+total_take (_ ∷ rest) (suc at) = omega only (total_take rest at)
+
+pub next_index : (at end space : ℕ) → at < end → end < space → (at + 1) % space ≡ at + 1
+next_index at end space below fits = grind (below, fits)

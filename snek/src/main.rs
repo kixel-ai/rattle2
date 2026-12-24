@@ -13,6 +13,7 @@
 
 mod cores;
 mod drive;
+mod image;
 mod mir;
 mod repo;
 mod report;
@@ -32,7 +33,7 @@ use serde::Serialize;
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
-use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, Tools};
+use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
 use std::collections::{BTreeMap, BTreeSet};
@@ -333,7 +334,35 @@ impl Host {
         self.manifest.crates().map(|it| self.chain(it)).collect()
     }
 
-    /// Leaves out the programs that call foreign code, each with a note. They get no verdict without that code and its axioms.
+    /// The folder in rattle/ of the last of these crates, with its foreign code, if its `snek.toml` has any.
+    fn declared<'a>(&'a self, chain: &'a Chain) -> Option<(&'a str, &'a snek::manifest::Foreign)> {
+        let folder = self.ours(chain.folders.last()?)?;
+        Some((folder, self.manifest.foreign(folder)?))
+    }
+
+    /// How to prove these crates, which is with that foreign code, and what of that isn't there.
+    fn proving(&self, chain: &Chain, executable: Option<Level>) -> Result<(Mode, Vec<String>)> {
+        let Some((folder, it)) = self.declared(chain) else {
+            return Ok((Mode::Prove { executable }, Vec::new()));
+        };
+        let (foreign, missing) = self.repo.foreign(folder, it, &self.store)?;
+        Ok((Mode::Linked(foreign), missing))
+    }
+
+    /// The same standing with the names of its axioms, if it has a list of them.
+    fn named(&self, standing: Standing) -> Result<Standing> {
+        let list = match &standing {
+            Standing::Conditional(it) => it.list(),
+            _ => None,
+        };
+        let Some(list) = list else {
+            return Ok(standing);
+        };
+        let list = fs::read_to_string(self.store.file(list)?)?;
+        Ok(standing.named(&list)?)
+    }
+
+    /// Leaves out the programs that call foreign code and don't say which, each with a note. They get no verdict.
     fn without_images(&self, chains: Vec<Chain>) -> Result<(Vec<Chain>, Vec<Note>)> {
         let (mut known, mut kept, mut notes) = (BTreeMap::new(), Vec::new(), Vec::new());
         for chain in chains {
@@ -342,10 +371,14 @@ impl Host {
                 .last()
                 .is_some_and(|it| it.files.contains_key("src/main.rt"));
             match crates.last() {
-                Some(last) if is_program && crates.iter().any(|it| it.is_foreign) => {
+                Some(last)
+                    if is_program
+                        && crates.iter().any(|it| it.is_foreign)
+                        && self.declared(&chain).is_none() =>
+                {
                     notes.push(Note {
                         step: last.name().to_owned(),
-                        text: "not proved here: it calls foreign code, and needs --image and --axiom\n".to_owned(),
+                        text: "not proved: it calls foreign code, and its snek.toml has no [foreign]\n".to_owned(),
                     });
                 }
                 _ => kept.push(chain),
@@ -435,7 +468,7 @@ impl Host {
                 let record = self.repo.record(&last.folder, *target)?;
                 let only = record.as_ref().map(|it| it.only.clone());
                 let mode = match target {
-                    Target::Mir => Mode::Prove { executable: None },
+                    Target::Mir => self.proving(chain, None)?.0,
                     Target::Linux if last.files.contains_key("src/lib.rt") => Mode::Tests,
                     Target::Trial => match only {
                         Some(only) => Mode::Trial { only },
@@ -459,7 +492,7 @@ impl Host {
         let mut lines = Vec::new();
         for (folder, target, record, aim) in wanted {
             let aim = plan.aims().get(aim).context("every plan has an aim")?;
-            let standing = ledger::standing(&session, aim, record.as_ref());
+            let standing = self.named(ledger::standing(&session, aim, record.as_ref()))?;
             // Nobody tested most crates.
             if standing != Standing::Unknown || target == Target::Mir {
                 lines.push(Line {
@@ -508,7 +541,20 @@ impl Host {
                     it.name()
                 );
             }
-            plan.add(&crates, mode, &self.logic, &self.tools, printing.as_ref())?;
+            let own = match mode {
+                Mode::Prove { executable } => {
+                    let (own, missing) = self.proving(chain, *executable)?;
+                    let named = crates.last().map_or("", |it| &it.folder);
+                    ensure!(
+                        missing.is_empty(),
+                        "{named}/snek.toml names what isn't there: {}",
+                        missing.join(", ")
+                    );
+                    own
+                }
+                _ => mode.clone(),
+            };
+            plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
         }
         // What fails leaves no older result behind, not even an executable that this run wouldn't make.
         for export in plan.exports() {
@@ -553,8 +599,11 @@ impl Host {
                 }
                 State::Passed(_) => {
                     outcome.ran.push(step.name());
-                    // A build always notes that it proves nothing, which its result says too.
-                    let is_known = matches!(step.kind, Kind::Build | Kind::Object | Kind::Link);
+                    // A build always notes that it proves nothing, which its result says too, and Cargo what it compiles.
+                    let is_known = matches!(
+                        step.kind,
+                        Kind::Build | Kind::Object | Kind::Link | Kind::Image
+                    );
                     // And what it says of its axioms is in their list.
                     let is_known =
                         is_known || step.outputs.iter().any(|it| it.ends_with(".axioms"));
@@ -607,7 +656,7 @@ impl Host {
                 // A program that others use as a library is another crate there.
                 let is_library = matches!(
                     aim.claim,
-                    Claim::Proven { mir: None } | Claim::Conditional { axioms: None }
+                    Claim::Proven { mir: None } | Claim::Conditional { axioms: None, .. }
                 );
                 if !(is_program && is_library) {
                     let rank = self.is_usual(&plan, aim);
@@ -623,7 +672,7 @@ impl Host {
             outcome.crates.push(Line {
                 folder: aim.folder.clone(),
                 target,
-                standing,
+                standing: self.named(standing)?,
             });
         }
         for ((_, target), (_, aim, was)) in recorded {
@@ -702,22 +751,23 @@ impl Host {
             .iter()
             .filter(|it| it.folder == folder);
         let mut printed = aims.filter_map(|it| match &it.claim {
-            Claim::Answered { printed } if ledger::settle(session, it) == Standing::Answered => {
-                Some(printed)
+            Claim::Answered { printed, ran } => {
+                (ledger::settle(session, it) == Standing::Answered).then_some((printed, ran))
             }
             _ => None,
         });
-        let Some((step, path)) = printed.next() else {
+        let Some((printed, ran)) = printed.next() else {
             return Ok(());
         };
-        let digest = session
-            .outputs(*step)
-            .and_then(|it| it.get(path))
-            .context("the answers are gone")?;
-        let text = fs::read_to_string(self.store.file(*digest)?)?;
-        let files = repo::wanted(&self.manifest, &before.folder)?.files();
-        let files =
-            answers::split(&text, &files).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
+        let read = |(step, path): &(StepId, String)| -> Result<String> {
+            let outputs = session.outputs(*step).and_then(|it| it.get(path));
+            let digest = outputs.with_context(|| format!("{path} is gone"))?;
+            Ok(fs::read_to_string(self.store.file(*digest)?)?)
+        };
+        let text = read(printed)?;
+        let wanted = repo::wanted(&self.manifest, &before.folder)?;
+        let files = answers::split(&text, &wanted.files())
+            .map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
         ensure!(
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"
@@ -730,6 +780,9 @@ impl Host {
             } else {
                 beside.push((name, text.to_owned()));
             }
+        }
+        for (function, ran) in wanted.interpreted.iter().zip(ran) {
+            beside.push((format!("{}.txt", answers::short(function)), read(ran)?));
         }
         beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
         // This comes last, so that it stands beside no older files if this stops before.

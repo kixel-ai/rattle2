@@ -197,7 +197,11 @@ native-ffi-bench mode *args: toolchain
 native-relay: toolchain
     quest gate rattle/native_relay/run.sh
 
-# Compare its instructions and time for each frame with the same cores through mir2rs and rustc.
+# Prove rattle/lockdown, by which a thread gives its rights up, and let Linux refuse what its probe then tries.
+lockdown: toolchain
+    quest gate rattle/lockdown/test.sh
+
+# Compare the relay's instructions and time for each frame with the same cores through mir2rs and rustc.
 native-relay-bench *args: toolchain
     parity/native/bench.sh {{ args }}
 

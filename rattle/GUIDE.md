@@ -190,6 +190,26 @@ Prefer one owner. Where a thread may never wait, or many read what one wrote, [`
 
 Before reaching for a `Mutex`, `unsafe`, or foreign glue, check [`.agents/skills/rattle/references/features.md`](../.agents/skills/rattle/references/features.md) for the full table of low-level Rattle primitives (`Atomic<T>`, `KeyedOnce`/`SetOnce`/`TakeOnce`, `specs/Allows.antt` OOM-abort freedom, fallible/arena allocators, slice/bulk/math helpers, proof modularity, and native-only `asm fn`, linear `Future`s, and `std::os::linux` syscalls) with exact APIs, caveats, and `mir2rs` support.
 
+### Which system calls, and in what order
+
+`specs/Allows.antt` lists the calls that a function may make, in any order. Clauses about IO say more: the order, the arguments and the answers. [`native_relay`](native_relay/specs/Lib.antt) has both, and [`lockdown`](lockdown) is the smallest example.
+
+```rattle
+#[partial]
+#[unconfined]
+pub fn run(files: Files, mail: &Mail) -> &'static str
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.LocksFirst io.log }
+```
+
+- **`Allows` passes over a function with clauses about IO.** So put the list of names into the claim itself.
+- **With `#[unconfined]`, Rattle proves the function twice,** as `run` and `run-io`. Threads call the first, and only the crate's theorem has the second. Without it, only one thread can call the function.
+- **Write the claim as a function on the list of calls,** which computes. Prove one lemma for one more call, and add it to the `default_tactic`. Then each call closes by itself, and a loop needs only the claim about `now.io.now` as its invariant.
+- **`std::net` has no such clauses,** nor has `Resolver`. `std::os::linux`, `io::send_message` and `Signals` do.
+- **Keep locks and closures out of these functions.** Rattle makes no `-io` proof for the `unlock()` of a leveled mutex, nor for a closure. Let one function take what it needs from under the lock, and another do the IO.
+- **Make a descriptor linear, with a `close(self)`.** A `Drop` that closes is a call that the claim has to allow everywhere.
+- **See it fail:** move the first call behind the loop, and prove an unchanged copy beside it. A typo fails too, which looks the same.
+
 ### Foreign calls
 
 What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](../README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.

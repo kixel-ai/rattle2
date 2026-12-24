@@ -44,6 +44,12 @@ listed-end = record {
   covered-measure = λ now. now.end;
 }
 
+abbrev pub tracks-init_one {𝓁} : given.tracks-init_one-given {𝓁, _}
+tracks-init_one = record {
+  tracks = λ now. ⊤;
+  tracks-measure = λ now. length now.tracks - now.at;
+}
+
 abbrev pub tracks-impl-Tracks-release {𝓁} : given.tracks-impl-Tracks-release-given {𝓁, _}
 tracks-impl-Tracks-release = record {
   before = λ now. (gone : _) × (now.self.old ≡ record now.args.self.old { before = now.self.old.before })

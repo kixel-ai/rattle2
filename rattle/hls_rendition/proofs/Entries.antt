@@ -4,7 +4,7 @@ from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_rendition.crate.proofs.Chain use IsPassed
 from Rattle.hls_rendition.specs use
     Entry, Joins, all_shown, drop, get_elem?, length, shown_as, OnlyLeave, earlier, entries, fixed, of_now, rows_shown, Goes,
-    KeepRows, uninit, Each, IsLater
+    KeepRows, uninit, Each, IsLater, SameButInit
 from Rattle.hls_rendition.types use
     listed-Listed as Listed, track-Track as Track, tracks-Tracks as Tracks, tracks-Waiting as Waiting, track-Source as Source
 from Rattle.hls_window.types use listing-Row as Row
@@ -235,6 +235,22 @@ leave-init old init = leave-none (uninit-append (earlier old.before) (of_now (re
     go None _ = rows-init false old.now init rows
     go (Some _) true = refl
     go (Some _) false = rows-init true old.now init rows
+
+earlier-init : (old new : List Track) → SameButInit old new → map uninit (earlier new) ≡ map uninit (earlier old)
+earlier-init [] [] _ = refl
+earlier-init (one ∷ olds) (other ∷ news) (is, same) =
+    uninit-append (rows_shown true other other.lister.window.rows) (earlier news)
+    ∙ ap (λ rows. rows ++ map uninit (earlier news)) (ap (λ other. map uninit (rows_shown true other other.lister.window.rows)) is
+        ∙ rows-init true one other.init one.lister.window.rows)
+    ∙ ap (λ rows. map uninit (rows_shown true one one.lister.window.rows) ++ rows) (earlier-init olds news same)
+    ∙ sym (uninit-append (rows_shown true one one.lister.window.rows) (earlier olds))
+earlier-init [] (_ ∷ _) never = absurd never
+earlier-init (_ ∷ _) [] never = absurd never
+
+pub leave-inits : (old : Tracks) (before : List Track) → SameButInit old.before before
+    → OnlyLeave (map uninit (entries old)) (map uninit (entries (record old { before = before })))
+leave-inits old before same = leave-none (uninit-append (earlier before) (of_now old)
+    ∙ ap (λ rows. rows ++ map uninit (of_now old)) (earlier-init old.before before same) ∙ sym (uninit-append (earlier old.before) (of_now old)))
 
 abbrev bare : Fixed → Fixed
 bare (row, source, turn, _) = (row, source, turn, None)

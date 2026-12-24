@@ -4,13 +4,13 @@ from Rattle.core.specs.Sequences.Slice use Gets
 from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_rendition.specs use
     Continues, Each, Goes, GoesAfter, Hands, IsAfter, Leaves, Pairs, Passes, Sound, Waits, get_elem?, left, length, limit,
-    raised, Moves, drop, IsLive, Stops
+    raised, Moves, drop, IsLive, Stops, SameButInit
 from Rattle.hls_rendition.types use
     All, Through, share-Share as Share, track-Claim as Claim, track-Source as Source, track-Track as Track, tracks-Tracks as Tracks, tracks-Waiting as Waiting
 from Rattle.hls_window.types use listing-Before as Before, Live, Ended, Failed, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleOwnership.References use RefValue
-from native.List use drop-length
+from native.List use drop-length, set
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -209,6 +209,65 @@ tracks-goes it now goes (chain, waits, whole, stale) = (
 pub tracks-init : (it : Tracks) (init : Option Token) → AreTracks it → AreTracks (record it { now = record it.now { init = init } })
 tracks-init it init (chain, waits, whole, stale) =
     (pairs-same it.before it.now (record it.now { init = init }) (refl, refl, refl) chain, waits, whole, stale)
+
+-- Tracks of which one may have another init segment.
+pub init-same : (tracks : List Track) → SameButInit tracks tracks
+init-same [] = _
+init-same (_ ∷ rest) = (refl, init-same rest)
+
+pub init-set : (tracks : List Track) (at : ℕ) {old new : Track} → get_elem? tracks at ≡ Some old
+    → new ≡ record old { init = new.init } → SameButInit tracks (set tracks at new)
+init-set [] at is _ = absurd (cc (is))
+init-set (one ∷ rest) zero {old} {new} is same =
+    (subst (λ old. new ≡ record old { init = new.init }) (sym (ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is)) same, init-same rest)
+init-set (one ∷ rest) (suc at) is same = (refl, init-set rest at is same)
+
+pub init-none : (old new : List Track) → SameButInit old new → (old ≡ [] → new ≡ []) × (new ≡ [] → old ≡ [])
+init-none [] [] _ = (λ same. same, λ same. same)
+init-none (_ ∷ _) (_ ∷ _) _ = (λ none. absurd (cc (none)), λ none. absurd (cc (none)))
+init-none [] (_ ∷ _) never = absurd never
+init-none (_ ∷ _) [] never = absurd never
+
+hands-init : (one : Track) (init : Option Token) (before : Before) (turn : ℕ) (source : Source) → Hands one before turn source
+    → Hands (record one { init = init }) before turn source
+hands-init one init before turn source it = record {
+  sound = it.sound;
+  over = it.over;
+  low = it.low;
+  start = it.start;
+  count = it.count;
+  fits = it.fits;
+  is_broken = it.is_broken;
+  later = it.later;
+  after = it.after;
+}
+
+pairs-init : (old new : List Track) (now : Track) → SameButInit old new → Pairs Passes (old ++ [ now ]) → Pairs Passes (new ++ [ now ])
+pairs-init [] [] now _ chain = chain
+pairs-init (one ∷ olds) (other ∷ news) now (is, same) (each, rest) = (each-init olds news same each, pairs-init olds news now same rest)
+  where
+    passes : (it : Track) → Passes one it → Passes other it
+    passes it hands = subst (λ other. Passes other it) (sym is) (hands-init one other.init it.lister.from.1 it.turn it.source hands)
+    each-init : (olds news : List Track) → SameButInit olds news → Each (Passes one) (olds ++ [ now ]) → Each (Passes other) (news ++ [ now ])
+    each-init [] [] _ (hands, _) = (passes now hands, _)
+    each-init (old ∷ olds) (new ∷ news) (is, same) (hands, rest) =
+        (subst (Passes other) (sym is) (passes old hands), each-init olds news same rest)
+    each-init [] (_ ∷ _) never _ = absurd never
+    each-init (_ ∷ _) [] never _ = absurd never
+pairs-init [] (_ ∷ _) now never _ = absurd never
+pairs-init (_ ∷ _) [] now never _ = absurd never
+
+pub tracks-inits : (it : Tracks) (before : List Track) → SameButInit it.before before → AreTracks it → AreTracks (record it { before = before })
+tracks-inits it before same (chain, waits, whole, stale) =
+    let (to, from) = init-none it.before before same in
+    (
+      pairs-init it.before before it.now same chain,
+      λ next is.
+          let (over, less, broken) = waits next is in
+          (over, less, λ fresh some. broken fresh (elim some [ inl any ↦ inl (λ none. any (to none)) | inr on ↦ inr on ])),
+      whole,
+      λ on. (to (stale on).0, (stale on).1)
+    )
 
 -- The one that waits is another, after the same tracks.
 pub tracks-next : (it : Tracks) (old new : Waiting) → it.next ≡ Some old → new.is_broken ≡ old.is_broken → AreTracks it

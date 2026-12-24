@@ -6,11 +6,11 @@ from Rattle.hls_grid.specs use
 from Rattle.hls_rendition.contracts use tracks-Tracks-invariant-as-written
 from Rattle.hls_rendition.crate.proofs.Chain use
     goes-on, goes-silent, AreTracks, tracks-goes, tracks-next, moves-same, moves-restart, tracks-init, tracks-drops,
-    tracks-front, IsPassed, tracks-start, limit-all, tracks-stops, each-append
+    tracks-front, IsPassed, tracks-start, limit-all, tracks-stops, each-append, init-same, tracks-inits, init-set
 from Rattle.hls_rendition.crate.proofs.Entries use
     shown-append, joins-none, joins-next, shown-at, joins-all, shown-length, drop-at, leave-now, leave-none, leave-then,
     leave-front, entries-start, at-within, at-append, keep-then, keep-now, leave-init, restart-leaves, restart-drops,
-    leave-uninit
+    leave-uninit, leave-inits
 from Rattle.hls_rendition.crate.proofs.Order use few-inherited, listed-playlist, ordered, only-one
 from Rattle.hls_rendition.crate.proofs.Starts use
     sound-new, sound-target, sound-restart, ends-front, below-open, rows-below, sound-turned
@@ -65,7 +65,8 @@ from Rattle.hls_rendition.crate.needs use
     tracks-impl-Tracks-finish-returns-goal, tracks-impl-Tracks-fail-returns-goal, tracks-impl-Tracks-raise_target-returns-goal,
     tracks-impl-Tracks-fail_all-returns-goal, tracks-impl-Tracks-set_max_age-returns-goal,
     tracks-impl-Tracks-set_init-returns-goal, tracks-impl-Tracks-restart-returns-goal,
-    tracks-impl-Tracks-restart-returns-clause-drops-goal, lister-impl-Lister-gather-returns-then-is_last-clause-later-goal
+    tracks-impl-Tracks-restart-returns-clause-drops-goal, lister-impl-Lister-gather-returns-then-is_last-clause-later-goal,
+    tracks-init_one-returns-then-id-id-goal, tracks-init_one-returns-goal
 from Rattle.hls_rendition.crate.proofs.Calls use
     IsTaken, gathered-anew, gathered-before, gathered-row, gathered-skip, last-after, last-before, last-none, last-row,
     listed-none, listed-row, adds-anew, pushed-row, raises, runs-slot, taken-nothing, taken-part, taken-whole, moved, later-row
@@ -75,7 +76,7 @@ from Rattle.hls_rendition.crate.proofs.Sounds use pushed-drops, runs-last, runs-
 from Rattle.hls_rendition.specs use
     Ends, Gathered, Gathers, IsLast, IsListing, Sound, limit, newest, Stays, Restarts, groups_of, held, state, Shares, Below,
     IsOpenGroup, IsLive, Entry, rows_shown, all_shown, Joins, shown_as, OnlyGaps, drop, Goes, Keeps, Moves, OnlyLeave, entries,
-    Stops, IsAfter, earlier, inherited, Unserved, Each, KeepRows, uninit, IsLater
+    Stops, IsAfter, earlier, inherited, Unserved, Each, KeepRows, uninit, IsLater, SameButInit
 from Rattle.hls_rendition.types use
     All, Part, Whole, lister-Lister as Lister, share-Share as Share, tracks-Tracks as Tracks, track-Track as Track,
     tracks-Waiting as Waiting, listed-Listed as Listed
@@ -698,18 +699,49 @@ pub tracks-impl-Tracks-fail-invariant_of-self {𝓁} : tracks-impl-Tracks-fail-i
 tracks-impl-Tracks-fail-invariant_of-self known =
     kept {𝓁} known.args.self.old known.borrow-fail.new known.fail.ensures.value.0 known.ranges.self-invariant
 
+-- A track that waits, if its init segment isn't the one that is set.
+next-kept : (old new : Option Waiting) → ((old ≡ None) × (new ≡ old)) ⊎ ((it same : Waiting) × (old ≡ Some it) × (same ≡ it) × (new ≡ Some same))
+    → new ≡ old
+next-kept old new (inl (_, same)) = same
+next-kept old new (inr (_, _, some, same, is)) = is ∙ ap Some same ∙ sym some
+
 pub tracks-impl-Tracks-set_init-invariant_of-self {𝓁} : tracks-impl-Tracks-set_init-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-set_init-invariant_of-self known =
     let old = known.args.self.old in
-    let is = known.ranges.self-invariant in
-    elim known.match-next.branch [
-      | inl some ↦ rw (some.end-value, some.self-now-is) (to-tracks {𝓁} (record old { next = Some some.borrow-next-in-Some.new })
-          (tracks-next old some.in-Some.field-0 some.borrow-next-in-Some.new some.in-Some.is (ap (λ it. it.is_broken) some.end-next)
-            (tracks-of {𝓁} old is)))
-      | inr none ↦ rw (none.end-value, none.self-now-is)
-          (rw none.set_init.ensures.value (to-tracks {𝓁} (record old { now = record old.now { init = known.args.init } })
-              (tracks-init old known.args.init (tracks-of {𝓁} old is))))
+    let is = tracks-of {𝓁} old known.ranges.self-invariant in
+    elim known.after-match-next.branch [
+      | inl some ↦ rw (some.end-value, some.self-before-is, some.self-now-is)
+          (to-tracks {𝓁} (record old { next = Some some.borrow-next-in-Some.new })
+            (tracks-next old some.in-Some.field-0 some.borrow-next-in-Some.new some.in-Some.is (ap (λ it. it.is_broken) some.end-next) is))
+      | inr other ↦
+          let next = next-kept old.next known.borrow-next.new (elim other.not-in-Some.branch [
+                | inl none ↦ inl (none.in-None.is, none.end-value)
+                | inr some ↦ inr (some.in-Some.field-0, some.borrow-next-in-Some.new, some.in-Some.is, some.end-next, some.end-value)
+              ]) in
+          rw (next, other.self-before-is, other.self-now-is) (elim other.if-id-id-else-next.branch [
+            | inl now ↦ rw (now.self-before-is, now.self-now-is, now.set_init.ensures.value)
+                (to-tracks {𝓁} (record old { now = record old.now { init = known.args.init } }) (tracks-init old known.args.init is))
+            | inr before ↦ rw (before.self-before-is, before.self-now-is)
+                (to-tracks {𝓁} (record old { before = before.borrow-init_one.new })
+                  (tracks-inits old before.borrow-init_one.new before.init_one.ensures.value is))
+          ])
     ]
+
+pub tracks-init_one-returns-then-id-id {𝓁} : tracks-init_one-returns-then-id-id-goal {𝓁}
+tracks-init_one-returns-then-id-id known = elim known.after-match-get_mut.branch [
+  | inl some ↦
+      let (_, (here, whole)) = rw some.in-Some.is at known.get_mut.ensures.value in
+      subst (SameButInit known.args.tracks.old) (sym whole) (init-set known.args.tracks.old known.tracks.at here
+          (some.set_init.ensures.value ∙ ap (λ init. record some.in-Some.field-0.old { init = init })
+              (sym (ap (λ it. it.init) some.set_init.ensures.value))))
+  | inr none ↦
+      let (_, kept) = rw none.in-None.is at known.get_mut.ensures.value in
+      subst (SameButInit known.args.tracks.old) (sym kept) (init-same known.args.tracks.old)
+]
+
+pub tracks-init_one-returns {𝓁} : tracks-init_one-returns-goal {𝓁}
+tracks-init_one-returns known =
+    subst (SameButInit known.args.tracks.old) (sym known.end-tracks) (init-same known.args.tracks.old)
 
 pub tracks-impl-Tracks-set_max_age-invariant_of-self {𝓁} : tracks-impl-Tracks-set_max_age-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-set_max_age-invariant_of-self known =
@@ -1118,11 +1150,20 @@ pub tracks-impl-Tracks-set_init-returns {𝓁} : tracks-impl-Tracks-set_init-ret
 tracks-impl-Tracks-set_init-returns known =
     let old = known.args.self.old in
     let from = fresh old (tracks-of {𝓁} old known.ranges.self-invariant) in
-    subst (λ new. OnlyLeave (map uninit (entries old)) (map uninit (entries new))) (sym known.end-self) (elim known.match-next.branch [
-      | inl some ↦ leave-uninit (entries old) _ (leave-now old known.match-next.self-now known.borrow-next.new
-          (ap (λ it. it.source) some.self-now-is) (ap (λ it. it.turn) some.self-now-is) (ap (λ it. it.init) some.self-now-is)
-          (ap (λ it. it.lister.window.rows) some.self-now-is) from (λ none. absurd (cc (none, some.end-value))))
-      | inr none ↦ rw (none.end-value, none.self-now-is, none.set_init.ensures.value) (leave-init old known.args.init)
+    subst (λ new. OnlyLeave (map uninit (entries old)) (map uninit (entries new))) (sym known.end-self) (elim known.after-match-next.branch [
+      | inl some ↦ rw (some.end-value, some.self-before-is, some.self-now-is)
+          (leave-uninit (entries old) _ (leave-now old old.now (Some some.borrow-next-in-Some.new) refl refl refl refl from
+            (λ none. absurd (cc (none)))))
+      | inr other ↦
+          let next = next-kept old.next known.borrow-next.new (elim other.not-in-Some.branch [
+                | inl none ↦ inl (none.in-None.is, none.end-value)
+                | inr some ↦ inr (some.in-Some.field-0, some.borrow-next-in-Some.new, some.in-Some.is, some.end-next, some.end-value)
+              ]) in
+          rw (next, other.self-before-is, other.self-now-is) (elim other.if-id-id-else-next.branch [
+            | inl now ↦ rw (now.self-before-is, now.self-now-is, now.set_init.ensures.value) (leave-init old known.args.init)
+            | inr before ↦ rw (before.self-before-is, before.self-now-is)
+                (leave-inits old before.borrow-init_one.new before.init_one.ensures.value)
+          ])
     ])
 
 all-or-none : (old new : Window) → (IsLive old → new.rows ≡ []) → ((IsLive old → ⊥) → new.rows ≡ old.rows)

@@ -42,11 +42,10 @@ pub unsafe fn of(object: Obj) -> *mut ffi::PyTypeObject {
 }
 
 /// Where the data of an instance starts: behind its header, whose size the stable ABI fixes where there is a GIL. Without one,
-/// only the interpreter knows.
+/// only the interpreter knows. It is aligned for a handle, and may not be for each `T`.
 #[cfg(not(feature = "abi3t"))]
 #[inline(always)]
 pub(crate) unsafe fn data<T>(object: Obj) -> *mut T {
-    const { assert!(align_of::<T>() <= align_of::<ffi::PyObject>()) };
     // SAFETY: the caller's contract. `make` left room for a `T` there.
     unsafe { object.add(1).cast() }
 }
@@ -54,8 +53,6 @@ pub(crate) unsafe fn data<T>(object: Obj) -> *mut T {
 #[cfg(feature = "abi3t")]
 #[inline(always)]
 pub(crate) unsafe fn data<T>(object: Obj) -> *mut T {
-    // CPython aligns the data as `max_align_t`.
-    const { assert!(align_of::<T>() <= align_of::<u64>()) };
     // SAFETY: the caller's contract. No class here has a subclass, so its own data is the object's last.
     unsafe { ffi::PyObject_GetTypeData(object, ffi::Py_TYPE(object)).cast() }
 }
@@ -122,8 +119,9 @@ unsafe fn define<T>(
     documentation: &'static CStr,
     methods: *mut ffi::PyMethodDef,
     dealloc: ffi::destructor,
+    others: &[ffi::PyType_Slot],
 ) -> Made<()> {
-    let slots = [
+    let mut slots = vec![
         ffi::PyType_Slot {
             slot: ffi::Py_tp_methods,
             pfunc: methods.cast(),
@@ -133,6 +131,7 @@ unsafe fn define<T>(
             pfunc: documentation.as_ptr().cast_mut().cast(),
         },
     ];
+    slots.extend(others);
     // SAFETY: the caller's contract.
     unsafe { make::<T>(class, name, dealloc, &slots) }
 }
@@ -145,18 +144,40 @@ pub unsafe fn handles<T: Send + 'static>(
     methods: *mut ffi::PyMethodDef,
 ) -> Made<()> {
     // SAFETY: the caller's contract.
-    unsafe { define::<*const c_void>(class, name, documentation, methods, drop_handle::<T>) }
+    unsafe { define::<*const c_void>(class, name, documentation, methods, drop_handle::<T>, &[]) }
 }
 
-/// Make a class whose instances each are a `Copy` value.
+/// Make a class whose instances each are a `Copy` value. With a `==` but no hash of its own, CPython refuses to hash one.
 pub unsafe fn plains<T: Copy + Send + Sync + 'static>(
     class: &Class,
     name: &'static CStr,
     documentation: &'static CStr,
     methods: *mut ffi::PyMethodDef,
 ) -> Made<()> {
+    let compare = ffi::PyType_Slot {
+        slot: ffi::Py_tp_richcompare,
+        pfunc: compare as *mut c_void,
+    };
     // SAFETY: the caller's contract.
-    unsafe { define::<T>(class, name, documentation, methods, drop_plain) }
+    unsafe { define::<T>(class, name, documentation, methods, drop_plain, &[compare]) }
+}
+
+/// `==` and the like of a `Copy` value. The binding can't ask Rust if two of a type are equal. CPython would say that they never
+/// are, unless they are one instance.
+unsafe extern "C" fn compare(object: Obj, other: Obj, _: c_int) -> Obj {
+    crate::called(|| {
+        // SAFETY: CPython calls this attached, with an instance of the class that has it.
+        unsafe {
+            if of(object) != of(other) {
+                return Ok(Owned::to(ffi::Py_NotImplemented()));
+            }
+            let kind = crate::kind(object);
+            let message = format!(
+                "two of {kind} can't be compared, as this binding has no `==` of Rust's for them"
+            );
+            Err(crate::raise(ffi::PyExc_TypeError, &message))
+        }
+    })
 }
 
 unsafe extern "C" fn drop_plain(object: Obj) {
@@ -202,7 +223,7 @@ pub unsafe fn value<T: Copy + Send + Sync + 'static>(class: &Class, value: T) ->
     // SAFETY: the caller's contract.
     unsafe {
         let object = Owned::new(ffi::PyType_GenericAlloc(class.get(), 0))?;
-        data::<T>(object.get()).write(value);
+        data::<T>(object.get()).write_unaligned(value);
         Ok(object)
     }
 }
@@ -212,7 +233,7 @@ pub unsafe fn plain<T: Copy>(object: Obj, class: &Class, name: &str, at: &str) -
     // SAFETY: the caller's contract. Nothing writes to it after `value` did.
     unsafe {
         match of(object) == class.get() {
-            true => Ok(data::<T>(object).read()),
+            true => Ok(data::<T>(object).read_unaligned()),
             false => Err(unexpected(at, name, object)),
         }
     }

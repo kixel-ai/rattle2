@@ -201,6 +201,13 @@ impl Writer<'_> {
             };
             let _ = write!(out, "\n@_typing.final\nclass {name}:\n{docs}");
             let is_handle = self.direct.kind(ty) == Some(Kind::Handle);
+            if !is_handle {
+                out.push_str(
+                    "\t__hash__: _typing.ClassVar[None]  # type: ignore[assignment]\n\
+                     \tdef __eq__(self, other: object, /) -> bool:\n\
+                     \t\t\"\"\"Raises `TypeError` for another of this class: the binding has no `==` of Rust's.\"\"\"\n",
+                );
+            }
             if is_handle {
                 out.push_str(
                     "\tdef __enter__(self) -> _typing.Self: ...\n\
@@ -209,9 +216,6 @@ impl Writer<'_> {
                 );
             }
             types.methods(&mut out, ty, methods);
-            if methods.is_empty() && docs.is_empty() && !is_handle {
-                out.push_str("\t...\n");
-            }
         }
         for it in &self.registered {
             if let Registered::Error(ty) = it {

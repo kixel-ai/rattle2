@@ -1953,9 +1953,10 @@ with cache.chunk(group, 0) as chunk:  # a memoryview of Rust's own bytes, not a 
 | Those tests see mistakes | [`snek-ffi/python/planted.sh`](snek-ffi/python/planted.sh) plants five: the GIL kept across a wait, a handle freed twice, a view that outlives its loan, swapped arguments and a wrong discriminant |
 
 - **A record or an enum is a value of Python's own.** A struct is an immutable tuple with names, an enum without fields an `IntEnum`, and any other one class for each variant, for `match`. A `Result` raises an exception of its error's class, whose `error` has the value.
+- **A `Copy` type with private fields**, such as `slab.GroupId`, is an immutable value that Python can't compare or hash yet: `==` with another raises `TypeError`, as the binding doesn't have Rust's.
 - **An object is a class that only Rust makes.** `with` drops its value, and so does losing the last reference. A call that breaks a rule of Rust's borrows raises `BorrowError` and does nothing.
 - **Bytes are never copied on the way out.** What a function returns is a `memoryview`. One of what an object still has borrows it until the view is released, and one of a `&mut [u8]` can be written to. On the way in, `bytes` and the package's own views are read in place, and other buffers are copied first, as another thread may write to them.
-- **It refuses, by name:** callbacks, floats, integers of 128 bits, arrays, types with a lifetime, that aren't `Send` or that have a `==` of their own, and `&mut` of anything but an object. The five crates have none of these.
+- **It refuses, by name:** callbacks, floats, integers of 128 bits, arrays, types with a lifetime, that aren't `Send` or that have a `==` of their own, a `&mut` of anything but an object, and a borrow of an object that isn't `Clone`. The five crates have none of these.
 
 **It costs no more than rust2's.** `just snek-ffi-python-measure` makes [the calls above](#other-languages) through both, in turn and in one process:
 

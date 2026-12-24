@@ -1,5 +1,52 @@
 {
-  "records": [],
+  "records": [
+    {
+      "path": [
+        "waits",
+        "Ticket"
+      ],
+      "docs": "A number that only Rust reads, of 128 bits.",
+      "fields": [],
+      "tuple": false,
+      "methods": [
+        {
+          "path": [
+            "waits",
+            "Ticket",
+            "number"
+          ],
+          "receiver": "Owned",
+          "params": [],
+          "ok": {
+            "Int": "U64"
+          },
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": true,
+          "loans": [
+            {
+              "lenders": [],
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        }
+      ],
+      "traits": {
+        "copy": true,
+        "borrows": false,
+        "clone": true,
+        "eq": false,
+        "debug": false
+      },
+      "opaque": {
+        "size": 16,
+        "align": 16
+      }
+    }
+  ],
   "enums": [],
   "objects": [
     {
@@ -246,6 +293,37 @@
       "params": [],
       "ok": {
         "Int": "U64"
+      },
+      "err": null,
+      "holds": false,
+      "total": false,
+      "no_foreign_callback": true,
+      "no_block": true,
+      "loans": [
+        {
+          "lenders": [],
+          "strict": false
+        }
+      ],
+      "access": "Call"
+    },
+    {
+      "path": [
+        "waits",
+        "ticket"
+      ],
+      "docs": "The ticket of this number.",
+      "receiver": null,
+      "params": [
+        {
+          "name": "number",
+          "ty": {
+            "Int": "U64"
+          }
+        }
+      ],
+      "ok": {
+        "Record": 0
       },
       "err": null,
       "holds": false,

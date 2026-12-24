@@ -262,6 +262,25 @@ def test_close():
     assert waits.live() == 0
 
 
+def test_opaque():
+    """Two values that only Rust sees inside of never compare as unequal just because they are two instances."""
+    ticket = waits.ticket(7)
+    assert ticket.number() == 7 and waits.ticket(2**64 - 1).number() == 2**64 - 1
+    engine = moq_track.Engine.new(moq_track.Config.new(1 << 16))
+    track = engine.open_track(None, 0, True)
+    same, _ = moq_track.Event.new_fetch(track, 7).into_fetch()
+    for one, other in (ticket, waits.ticket(7)), (track, same), (track, track), ([track], [same]):
+        with Raises(TypeError, "can't be compared"):
+            one == other
+        with Raises(TypeError, "can't be compared"):
+            one != other
+    with Raises(TypeError, "two of Ticket can't be compared"):
+        ticket < ticket
+    with Raises(TypeError, "unhashable type"):
+        {track: 1}
+    assert track != ticket and track != 7 and track is not None and track in [track]
+
+
 def test_variants():
     """An enum that crosses as an object, as it has one in it."""
     Lead = moq_mux_core.Lead

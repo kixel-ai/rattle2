@@ -150,6 +150,9 @@ impl Direct<'_> {
             if function.holds {
                 return refuse(&at("result"), "it is an object that borrows");
             }
+            if function.strict() {
+                return refuse(&at("result"), "it borrows an object that isn't `Clone`");
+            }
             for it in &function.params {
                 self.param(&it.ty)
                     .map_err(|why| format!("{}: {why}", at(&it.name)))?;

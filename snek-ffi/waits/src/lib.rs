@@ -1,6 +1,6 @@
-//! A small library written by hand, for what no proven crate does yet: calls and drops that wait for another thread. A binding that
-//! keeps a lock of its language's across one waits forever, if the other thread needs that lock. `api.json` is its `Api`, as the
-//! collector would have it.
+//! A small library written by hand, for what no proven crate does yet: calls and drops that wait for another thread, and a value that
+//! needs more alignment than an allocator may give. A binding that keeps a lock of its language's across a wait waits forever, if
+//! the other thread needs that lock. `api.json` is its `Api`, as the collector would have it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -102,4 +102,19 @@ impl Drop for Guest {
 /// How many guests haven't left. Each leaves once.
 pub fn live() -> u64 {
     LIVE.load(Ordering::Relaxed)
+}
+
+/// A number that only Rust reads, of 128 bits.
+#[derive(Clone, Copy)]
+pub struct Ticket(u128);
+
+/// The ticket of this number.
+pub fn ticket(number: u64) -> Ticket {
+    Ticket(u128::from(number) << 64)
+}
+
+impl Ticket {
+    pub fn number(self) -> u64 {
+        (self.0 >> 64) as u64
+    }
 }

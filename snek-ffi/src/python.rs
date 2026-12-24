@@ -8,6 +8,8 @@
 //! Nothing here is proven: tests compare it with Rattle's interpreter.
 
 mod stub;
+#[cfg(test)]
+mod test;
 
 use crate::direct::{Direct, Given, Kind, built, is_leaf, names, owned};
 use crate::ir::{Api, Enum, Field, Function, Mutability, Receiver, Type};
@@ -198,6 +200,18 @@ impl<'a> Writer<'a> {
                     .iter()
                     .map(|it| (escape(it.name()), "a method".into())),
             );
+            // An instance of a variant's class has its fields next to what the enum's class has.
+            if let Type::Enum(i) = &ty {
+                for of in &self.api.enums[*i].variants {
+                    let mut fields = of.fields.iter().map(|it| field(&it.name));
+                    if let Some(it) = fields.find(|it| members.iter().any(|(name, _)| name == it)) {
+                        let of = &of.name;
+                        return Err(format!(
+                            "Python: {what} and its variant {of} both have a {it}"
+                        ));
+                    }
+                }
+            }
             for (name, kind) in members {
                 claim(
                     format!("{}.{name}", self.name_of(&ty)),

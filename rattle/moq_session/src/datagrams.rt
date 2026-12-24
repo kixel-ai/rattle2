@@ -10,6 +10,7 @@ use moq_coding::{Identity, Path, SessionError, StreamError};
 use moq_lite::route::NodeName;
 use moq_lite::{Datagram, Datagrams as Asked, DatagramsInfo, DatagramsUpdate, Kind, Listed};
 use session_control::access::Permit;
+use session_datagrams::Sending;
 use session_datagrams::body::{self, Body};
 use session_datagrams::serve::{Served, Serving};
 use session_datagrams::take::{Taking, Wants};
@@ -49,17 +50,6 @@ impl Feeds {
     pub fn new() -> Feeds {
         Feeds { most: 0, is_due: false, is_ready: false, turn: 1, body: Body::new(), leaving: None }
     }
-}
-
-/// What the driver gets if it asks for the next datagram.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Sending {
-    /// There is one, with the priority that its subscriber gave it.
-    Ready { priority: i8 },
-    /// Something was done. Ask again.
-    Busy,
-    /// None is left until something comes in.
-    Idle,
 }
 
 impl Session {

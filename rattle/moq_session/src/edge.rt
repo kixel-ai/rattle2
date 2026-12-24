@@ -7,8 +7,7 @@ use kixel_net::{Identity as Name, Prefix, Prefixes};
 use moq_coding::SessionError;
 use moq_lite::ProbeLevel;
 use session_control::access::Rights as Held;
-pub use session_datagrams::{DatagramReader, DatagramTrack};
-pub use crate::datagrams::Sending;
+pub use session_datagrams::{DatagramReader, DatagramTrack, Sending};
 use track_datagrams::held::Limits as Kept;
 use track_datagrams::tracks::{Datagrams, Got, Sent};
 pub use session_edge::{Group, Limits, Reader, Step, Stream, Track};
@@ -198,7 +197,7 @@ pub enum Event {
     Listed(Stream),
     /// It said what a track of datagrams is, which come from now on; see `datagrams_info`.
     DatagramsInfo(Stream),
-    /// There may be datagrams to send. Call `next_datagram` until it is idle.
+    /// There may be datagrams to send. Call `next_datagram` until it is idle, and then go on with `next`, as streams may have ended.
     Datagrams,
     /// Close the connection with this code. All of its subscriptions are over.
     Close(u32),

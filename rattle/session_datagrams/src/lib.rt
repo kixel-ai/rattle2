@@ -37,3 +37,14 @@ impl DatagramReader {
         self.0
     }
 }
+
+/// What the driver gets if it asks for the next datagram.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sending {
+    /// There is one, with the priority that its subscriber gave it.
+    Ready { priority: i8 },
+    /// Something was done. Ask again.
+    Busy,
+    /// None is left until something comes in.
+    Idle,
+}

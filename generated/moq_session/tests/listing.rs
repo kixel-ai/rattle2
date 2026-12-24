@@ -2,7 +2,8 @@
 //! protocol.
 
 use moq_session::{
-    Config, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream,
+    Config, DatagramTrack, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing,
+    Rights, Stream,
 };
 
 /// Why the endpoint closes the connection.
@@ -55,6 +56,13 @@ fn finish(name: &str) -> Vec<u8> {
 
 fn named(text: &str) -> Identity {
     Identity::named(text).unwrap()
+}
+
+/// Offers a track of datagrams of `a`, with 1,000 units per second.
+fn offer(end: &mut Endpoint, name: &str) -> DatagramTrack {
+    let track = end.open_datagrams().unwrap();
+    assert!(end.publish_datagrams("a", &named("one"), name, 0, Some(1000), track));
+    track
 }
 
 /// A TRACKS, with the identity and the node that it names.
@@ -485,10 +493,7 @@ fn we_tell_what_we_have() {
             peer.end.open_track().unwrap(),
         );
         assert!(peer.end.publish("a", &named("one"), "v", plain(), first));
-        assert!(
-            peer.end
-                .publish_datagrams("a", &named("one"), "v", 0, Some(1000))
-        );
+        let feed = offer(&mut peer.end, "v");
         let stream = peer.ask(&tracks("a", "one", &[0]));
         let all = [add("v"), about(0, 1, "v", DATAGRAMS), SYNCED.into()];
         assert_eq!(peer.read(stream, usize::MAX), all.concat());
@@ -498,8 +503,9 @@ fn we_tell_what_we_have() {
         assert_eq!(peer.read(stream, usize::MAX), add("w"));
         peer.end.unpublish(first);
         peer.end.close_track(second);
-        assert!(peer.end.unpublish_datagrams("a", &named("one"), "v", true));
-        assert!(!peer.end.unpublish_datagrams("a", &named("one"), "v", true));
+        peer.end.finish_datagrams(feed);
+        // It is gone, so this does nothing.
+        peer.end.unpublish_datagrams(feed);
         assert_eq!(
             peer.read(stream, usize::MAX),
             [finish("v"), remove("w"), about(2, 1, "v", &[])].concat()
@@ -537,16 +543,13 @@ fn we_tell_that_we_lost_count() {
         let stream = peer.ask(&tracks("a", "", &[0]));
         // Nobody may think that there are no tracks.
         assert_eq!(peer.read(stream, usize::MAX), []);
-        assert!(
-            peer.end
-                .publish_datagrams("a", &named("one"), "v", 0, Some(1000))
-        );
+        let feed = offer(&mut peer.end, "v");
         assert!(peer.end.set_complete("a", &named("one"), true));
         let all = [&about(0, 1, "v", DATAGRAMS)[..], SYNCED].concat();
         assert_eq!(peer.read(stream, usize::MAX), all);
         assert!(peer.end.set_complete("a", &named("one"), false));
         assert_eq!(peer.read(stream, usize::MAX), marker(INCOMPLETE));
-        assert!(peer.end.unpublish_datagrams("a", &named("one"), "v", false));
+        peer.end.unpublish_datagrams(feed);
         assert_eq!(peer.read(stream, usize::MAX), about(1, 1, "v", &[]));
         assert!(peer.end.set_complete("a", &named("one"), true));
         assert_eq!(peer.read(stream, usize::MAX), marker(SYNCED));
@@ -564,30 +567,22 @@ fn what_a_peer_never_read_is_forgotten() {
     let (few, many) = if cfg!(miri) { (50, 60) } else { (100, 10_000) };
     let name = |it: usize| format!("{it:0>200}");
     for it in 0..few {
-        assert!(
-            peer.end
-                .publish_datagrams("a", &named("one"), &name(it), 0, Some(1000))
-        );
+        offer(&mut peer.end, &name(it));
     }
     let stream = peer.ask(&tracks("a", "one", &[0]));
     // The stream holds the first of them.
     let held = peer.end.held();
     for it in few..many {
-        assert!(
-            peer.end
-                .publish_datagrams("a", &named("one"), &name(it), 0, Some(1000))
-        );
+        let feed = offer(&mut peer.end, &name(it));
         peer.drive();
-        assert!(
-            peer.end
-                .unpublish_datagrams("a", &named("one"), &name(it), it % 2 == 0)
-        );
+        if it % 2 == 0 {
+            peer.end.finish_datagrams(feed);
+        } else {
+            peer.end.abort_datagrams(feed);
+        }
         peer.drive();
     }
-    assert!(
-        peer.end
-            .publish_datagrams("a", &named("one"), "last", 0, Some(1000))
-    );
+    offer(&mut peer.end, "last");
     assert_eq!(peer.end.held(), held);
     let mut wanted: Vec<u8> = (0..few)
         .flat_map(|it| about(0, 1, &name(it), DATAGRAMS))
@@ -602,21 +597,12 @@ fn what_a_peer_never_read_is_forgotten() {
 fn a_name_that_comes_again_was_gone() {
     let mut peer = Peer::new(SETUP);
     let long = "x".repeat(4096);
-    assert!(
-        peer.end
-            .publish_datagrams("a", &named("one"), &long, 0, Some(1000))
-    );
+    let mut feed = offer(&mut peer.end, &long);
     assert!(peer.end.announce("a", &named("one"), 1));
     let stream = peer.ask(&tracks("a", "one", &[0]));
     for _ in 0..3 {
-        assert!(
-            peer.end
-                .unpublish_datagrams("a", &named("one"), &long, false)
-        );
-        assert!(
-            peer.end
-                .publish_datagrams("a", &named("one"), &long, 0, Some(1000))
-        );
+        peer.end.abort_datagrams(feed);
+        feed = offer(&mut peer.end, &long);
         peer.drive();
     }
     let said = peer.read(stream, usize::MAX);
@@ -893,13 +879,14 @@ fn some_tracks_cannot_be_offered() {
     for (length, is_one) in [(0, false), (1, true), (256, true), (257, false)] {
         assert_eq!(Identity::named(&"x".repeat(length)).is_some(), is_one);
     }
-    assert!(!end.publish_datagrams("a", &named("one"), "v", 0, Some(0)));
-    assert!(!end.publish_datagrams("a", &named("one"), "v", 0, Some(u64::MAX)));
+    let feed = end.open_datagrams().unwrap();
+    assert!(!end.publish_datagrams("a", &named("one"), "v", 0, Some(0), feed));
+    assert!(!end.publish_datagrams("a", &named("one"), "v", 0, Some(u64::MAX), feed));
     for it in 0..128 {
         let name = format!("{it}");
         assert!(end.publish("a", &named("one"), &name, plain(), track));
         assert!(!end.publish("a", &named("one"), &name, plain(), track));
-        assert!(end.publish_datagrams("a", &named("one"), &name, 0, None));
+        assert!(end.publish_datagrams("a", &named("one"), &name, 0, None, feed));
     }
     // That is as many as one broadcast has.
     assert!(!end.publish("a", &named("one"), "v", plain(), track));

@@ -239,6 +239,11 @@ public_type moq_session::edge::Event {
     variant "Listed" tuple
     doc It said more of the tracks of a broadcast; see `listed`.
     field "0" "Stream" private
+    variant "DatagramsInfo" tuple
+    doc It said what a track of datagrams is, which come from now on; see `datagrams_info`.
+    field "0" "Stream" private
+    variant "Datagrams" unit
+    doc There may be datagrams to send. Call `next_datagram` until it is idle, and then go on with `next`, as streams may have ended.
     variant "Close" tuple
     doc Close the connection with this code. All of its subscriptions are over.
     field "0" "u32" private
@@ -387,6 +392,66 @@ public_type moq_session::edge::Listed {
     implements "PartialEq"
     implements "Eq"
 }
+public_type moq_session::edge::Written {
+    doc What became of a datagram that was written.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Held" unit
+    doc Its track keeps it for those that read it now.
+    variant "Unread" unit
+    doc Nobody reads the track, so it is gone.
+    variant "NoRoom" unit
+    doc The endpoint has no room for it.
+    variant "Refused" unit
+    doc The track ended, or no datagram has so many bytes.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_session::edge::Found {
+    doc What a reader of datagrams finds next.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    variant "Datagram" named
+    doc One with this time, which `datagram_bytes` gives until the next call.
+    field "time" "u64" private
+    field "len" "u32" private
+    variant "End" unit
+    doc The track ended, and that was all of it.
+    variant "Failed" unit
+    doc The track is gone, or the reader is.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_session::edge::DatagramsInfo {
+    doc What a publisher says of a track of datagrams.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "priority" "i8" public
+    doc Which of its tracks goes first, if their subscribers don't say. Higher goes first.
+    field "timescale" "Option<u64>" public
+    doc Units per second of their times, if they have any.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
 public_type moq_session::edge::Endpoint {
     doc One end of a connection. After any call, ask `next` until it says [`Event::Idle`].
     field "slot" "Slot<Both>" private invariant
@@ -498,7 +563,8 @@ public_fn "moq_session::edge::impl-Endpoint::wrote" {
     parameter count "usize"
 }
 public_fn "moq_session::edge::impl-Endpoint::advance" {
-    doc The time, in milliseconds since some start. It never goes back.
+    doc The time, in milliseconds since some start. It never goes back. Whatever is written counts from the last one, so say it
+    doc before that: a datagram is only worth 20 ms.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -532,6 +598,38 @@ public_fn "moq_session::edge::impl-Endpoint::is_quiet" {
     receiver "&self" "moq_session::edge::Endpoint"
     result "bool"
 }
+public_fn "moq_session::edge::impl-Endpoint::set_datagram_max" {
+    doc The largest datagram that the transport takes now, or 0 if it has none, as over QMux. It is 0 until this is called, and
+    doc then nobody can subscribe to a track of datagrams.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter bytes "usize"
+}
+public_fn "moq_session::edge::impl-Endpoint::recv_datagram" {
+    doc The transport gave a datagram. One that nobody waits for is dropped without a word: it has more than 1,200 bytes, its type is
+    doc unknown, or its subscription is over or has no DATAGRAMS_INFO yet. So give those that are there after the bytes of the
+    doc streams, but before `fin`.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter bytes "&[u8]"
+}
+public_fn "moq_session::edge::impl-Endpoint::next_datagram" {
+    doc Takes the next datagram to send, the most urgent first, after [`Event::Datagrams`]. If the transport has no room for it
+    doc now, drop it.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    result "Sending" "session_datagrams::Sending"
+}
+public_fn "moq_session::edge::impl-Endpoint::datagram" {
+    doc The bytes of the datagram that `next_datagram` took, until the next call of anything else. They are no copy.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "&[u8]"
+}
 public_fn "moq_session::edge::impl-Endpoint::publish" {
     doc Offers a track of a broadcast to the peer. False if the path isn't one, the broadcast has a track of that name or 256
     doc already, or what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
@@ -550,8 +648,8 @@ public_fn "moq_session::edge::impl-Endpoint::publish" {
     result "bool"
 }
 public_fn "moq_session::edge::impl-Endpoint::publish_datagrams" {
-    doc Lists a track of datagrams, with its priority and the units per second of their times if they have any. Nobody can get
-    doc its datagrams from this side yet. False as for `publish`.
+    doc Offers a track of datagrams of a broadcast to the peer, with its priority and the units per second of their times if they
+    doc have any. False as for `publish`. A track of groups may have the same name.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -560,18 +658,15 @@ public_fn "moq_session::edge::impl-Endpoint::publish_datagrams" {
     parameter name "&str"
     parameter priority "i8"
     parameter timescale "Option<u64>"
+    parameter track "DatagramTrack" "session_datagrams::DatagramTrack"
     result "bool"
 }
 public_fn "moq_session::edge::impl-Endpoint::unpublish_datagrams" {
-    doc Lists it no more, as it finished or for another reason. False if it wasn't listed.
+    doc Offers it no more. The peer's subscriptions go on until it ends.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter path "&str"
-    parameter identity "&Identity" "moq_session::edge::Identity"
-    parameter name "&str"
-    parameter is_finished "bool"
-    result "bool"
+    parameter track "DatagramTrack" "session_datagrams::DatagramTrack"
 }
 public_fn "moq_session::edge::impl-Endpoint::set_complete" {
     doc Says whether the tracks that are offered are all that a broadcast has, as they are until this says otherwise. One that
@@ -642,6 +737,38 @@ public_fn "moq_session::edge::impl-Endpoint::subscribe" {
     parameter track "Track" "session_edge::Track"
     result "Option<Stream>" "session_edge::Stream"
 }
+public_fn "moq_session::edge::impl-Endpoint::subscribe_datagrams" {
+    doc Subscribes to a track of datagrams, which go to `track` from the peer's answer on. The track ends with the subscription,
+    doc whose end is told as for one of groups. Without an identity, the peer chooses one of that path. `None` if it can't be asked
+    doc for, or the transport has no datagrams.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter path "&str"
+    parameter identity "Option<&Identity>" "moq_session::edge::Identity"
+    parameter name "&str"
+    parameter priority "i8"
+    parameter track "DatagramTrack" "session_datagrams::DatagramTrack"
+    result "Option<Stream>" "session_edge::Stream"
+}
+public_fn "moq_session::edge::impl-Endpoint::update_datagrams" {
+    doc Changes the priority of a subscription to datagrams. False if it is over, or has no room to say so.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter stream "Stream" "session_edge::Stream"
+    parameter priority "i8"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::datagrams_info" {
+    doc What the peer says of the track of a subscription to datagrams, once it answered and until the subscription's end was
+    doc told.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter stream "Stream" "session_edge::Stream"
+    result "Option<DatagramsInfo>" "moq_session::edge::DatagramsInfo"
+}
 public_fn "moq_session::edge::impl-Endpoint::update" {
     doc Changes a subscription's priority and end. False if it is over, or has no room to say so.
     on "Endpoint" "moq_session::edge::Endpoint"
@@ -653,7 +780,7 @@ public_fn "moq_session::edge::impl-Endpoint::update" {
     result "bool"
 }
 public_fn "moq_session::edge::impl-Endpoint::unsubscribe" {
-    doc Ends a subscription.
+    doc Ends a subscription, of either kind.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -971,11 +1098,84 @@ public_fn "moq_session::edge::impl-Endpoint::chunk" {
     parameter reader "Reader" "session_edge::Reader"
     result "Option<&[u8]>"
 }
+public_fn "moq_session::edge::impl-Endpoint::open_datagrams" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    result "Option<DatagramTrack>" "session_datagrams::DatagramTrack"
+}
+public_fn "moq_session::edge::impl-Endpoint::write_datagram" {
+    doc Gives a datagram to those that read its track now, which copies it. `time` is in the units that the track was offered
+    doc with. A peer's subscription drops one that is too large for the transport, or has more than 1,200 bytes with the up to 19
+    doc before its payload.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter track "DatagramTrack" "session_datagrams::DatagramTrack"
+    parameter time "u64"
+    parameter bytes "&[u8]"
+    result "Written" "moq_session::edge::Written"
+}
+public_fn "moq_session::edge::impl-Endpoint::finish_datagrams" {
+    doc Nothing more comes in a track, which is offered no more. Those that read it get the rest, and it is gone after the last of
+    doc them.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter track "DatagramTrack" "session_datagrams::DatagramTrack"
+}
+public_fn "moq_session::edge::impl-Endpoint::abort_datagrams" {
+    doc Ends a track at once, for a failure, and offers it no more.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter track "DatagramTrack" "session_datagrams::DatagramTrack"
+}
+public_fn "moq_session::edge::impl-Endpoint::read_datagrams" {
+    doc Reads what comes in a track from now on. `None` if it ended.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter track "DatagramTrack" "session_datagrams::DatagramTrack"
+    result "Option<DatagramReader>" "session_datagrams::DatagramReader"
+}
+public_fn "moq_session::edge::impl-Endpoint::poll_datagram" {
+    doc Takes a reader's next datagram. After `Wait`, `waker` comes out of `pop_woken` when it has to be called again.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter reader "DatagramReader" "session_datagrams::DatagramReader"
+    parameter waker "u32"
+    result "Found" "moq_session::edge::Found"
+}
+public_fn "moq_session::edge::impl-Endpoint::datagram_bytes" {
+    doc The payload of the datagram that `poll_datagram` gave last.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter reader "DatagramReader" "session_datagrams::DatagramReader"
+    result "Option<&[u8]>"
+}
+public_fn "moq_session::edge::impl-Endpoint::close_datagram_reader" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter reader "DatagramReader" "session_datagrams::DatagramReader"
+}
 public_fn "moq_session::edge::impl-Endpoint::pop_woken" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
     result "Option<u32>"
+}
+public_fn moq_session::feeding::feed_cases {
+    doc The first end publishes a track of datagrams, whose rights come and go, and the other subscribes to it up to 6 times. In the end a new
+    doc subscription gets a datagram if the track is still offered, and once the track ends, each subscription does too, and no stream
+    doc is left. Less than `WRONG` says which `return` found
+    doc something wrong.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
 }
 public_fn moq_session::life::life_cases {
     doc The first end serves a track, and the second wants it with whatever tokens the script says. In the end one of them leaves,
@@ -1092,6 +1292,7 @@ public_type moq_session::session::Session {
     field "subscriptions" "BTreeMap<u64, Id>" private
     doc Our subscriptions by their Subscribe IDs.
     field "subscribe" "u64" private
+    doc The next of these, also for tracks of datagrams.
     field "heard_setup" "bool" private
     field "timers" "Timers" private invariant
     doc The time, and when a stream goes on by itself. Groups whose time is up aren't among these, as the engine has it.
@@ -1127,6 +1328,8 @@ public_type moq_session::session::Session {
     doc The epoch of the rights that announcements go by. None if what the peer lets us do has changed since.
     field "stall" "Option<Instant>" private
     doc When the peer has to have read some of our Announce Stream.
+    field "feeds" "Feeds" private
+    doc What all subscriptions to tracks of datagrams share.
     ghost "agreed"
     ghost "heeded"
     send
@@ -1816,3 +2019,51 @@ public_type session_routes::routes::Link {
     drop "session_routes::routes::Link::impl-Drop::drop"
 }
 crate session_lists
+crate track_datagrams
+crate session_datagrams
+public_type session_datagrams::DatagramTrack {
+    doc A track of datagrams, until it ended.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_datagrams::DatagramReader {
+    doc A reader of one, until it is closed.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_datagrams::Sending {
+    doc What the driver gets if it asks for the next datagram.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Ready" named
+    doc There is one, with the priority that its subscriber gave it.
+    field "priority" "i8" private
+    variant "Busy" unit
+    doc Something was done. Ask again.
+    variant "Idle" unit
+    doc None is left until something comes in.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}

@@ -18,8 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use moq_session as session;
 use moq_session::{
-    Announced, Config, Endpoint, Event, Identity, Info, Limits, Listed, Origin, Probing, Reader,
-    Rights, Start, Stream, Token, Track,
+    Announced, Config, DatagramTrack, Endpoint, Event, Identity, Info, Limits, Listed, Origin,
+    Probing, Reader, Rights, Start, Stream, Token, Track,
 };
 
 #[path = "../../session_model.rs"]
@@ -103,6 +103,9 @@ enum Say {
     List,
     Unlist,
 }
+
+/// The tracks of datagrams that the broadcast has, by their names.
+type Feeds = BTreeMap<&'static str, DatagramTrack>;
 
 /// What became of a listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -303,6 +306,7 @@ struct End {
     /// What is announced here.
     shown: BTreeMap<String, u64>,
     listings: Vec<Listing>,
+    feeds: Feeds,
     broken: Option<&'static str>,
 }
 
@@ -385,9 +389,10 @@ impl End {
         if has_tokens && side == SUBSCRIBER {
             token = Some(end.present(b"t").expect("room"));
         }
+        let mut feeds = Feeds::new();
         if side == PUBLISHER {
             for it in scene.first {
-                assert!(say(&mut end, it), "{it:?}");
+                assert!(say(&mut end, &mut feeds, it), "{it:?}");
             }
         }
         if !scene.has_track {
@@ -428,6 +433,7 @@ impl End {
             is_read: false,
             shown: BTreeMap::new(),
             listings: Vec::new(),
+            feeds,
             broken: None,
         }
     }
@@ -445,7 +451,7 @@ impl End {
                 it.how = How::Left;
                 self.end.unlist(it.stream);
             }
-            Input::Say(it) => assert!(say(&mut self.end, it), "{it:?}"),
+            Input::Say(it) => assert!(say(&mut self.end, &mut self.feeds, it), "{it:?}"),
             Input::Close => self.end.close_track(self.track),
             Input::Subscribe => {
                 let (names, start) = (self.names.as_ref(), Start::Oldest);
@@ -528,7 +534,7 @@ impl End {
     }
 }
 
-fn say(end: &mut Endpoint, it: &Say) -> bool {
+fn say(end: &mut Endpoint, feeds: &mut Feeds, it: &Say) -> bool {
     match *it {
         Say::Announce(path, epoch) => end.announce(path, &named(path), epoch),
         Say::Unannounce(path) => end.unannounce(path, &named(path)),
@@ -546,8 +552,15 @@ fn say(end: &mut Endpoint, it: &Say) -> bool {
             end.leave();
             true
         }
-        Say::Offer(name) => end.publish_datagrams("a", &named("a"), name, 0, Some(1000)),
-        Say::Withhold(name) => end.unpublish_datagrams("a", &named("a"), name, false),
+        Say::Offer(name) => {
+            let track = end.open_datagrams().expect("room");
+            feeds.insert(name, track);
+            end.publish_datagrams("a", &named("a"), name, 0, Some(1000), track)
+        }
+        Say::Withhold(name) => {
+            end.abort_datagrams(feeds.remove(name).expect("it was offered"));
+            true
+        }
         Say::Complete(is_complete) => end.set_complete("a", &named("a"), is_complete),
         Say::List | Say::Unlist => unreachable!("it is for its application"),
     }

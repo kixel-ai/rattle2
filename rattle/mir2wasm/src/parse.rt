@@ -23,6 +23,8 @@ struct Instance {
 /// What comes before a function's body.
 #[derive(Drop)]
 struct Header<'a> {
+    /// Where the function's name is.
+    start: usize,
     env: Vec<Term>,
     /// The types of the parameters, and then of the other variables.
     locals: Vec<Term>,
@@ -89,8 +91,7 @@ impl<'a> Parser<'a> {
         let item = it.item;
         let mut arguments = Vec::new();
         arguments.extend_from_copies(&it.arguments);
-        let Header { env, locals, params, result, body: reader } = self.read_header(item, &arguments)?;
-        let start = reader.position();
+        let Header { start, env, locals, params, result, body: reader } = self.read_header(item, &arguments)?;
         self.at = start;
         let mut reading = Reading { parser: &mut *self, reader, env, locals, result };
         let body = reading.body(MOST_STATEMENTS, 0)?;
@@ -154,7 +155,7 @@ impl<'a> Parser<'a> {
             let ty = self.read_local(&mut reader, &env, locals.len())?;
             locals.push(ty);
         }
-        Ok(Header { env, locals, params, result, body: reader })
+        Ok(Header { start: found.name.start, env, locals, params, result, body: reader })
     }
 
     fn read_local(&self, reader: &mut Reader<'_>, env: &[Term], index: usize) -> Result<Term, Refusal> {

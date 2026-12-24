@@ -2279,7 +2279,7 @@ A refusal is of the whole catalog.
 | | How we know |
 |---|---|
 | It never panics and always ends, on any text at all | **Proven** by Rattle, about its MIR, for all but the `main` that reads and writes files |
-| Whatever it writes is a valid module of WebAssembly 1.0: each number fits its type, each size and section is encoded right, every instruction has operands of its types, and every jump, call and variable exists | **Proven**, by [`wasm`](rattle/wasm), against [our own reading](rattle/wasm/specs/Module.antt) of the standard. V8 also takes every module that came of 2,000 damaged programs |
+| Whatever it writes is a valid module of WebAssembly 2.0: each number fits its type, each size and section is encoded right, every instruction has operands of its types, and every jump, call and variable exists | **Proven**, by [`wasm`](rattle/wasm), against [our own reading](rattle/wasm/specs/Module.antt) of the standard. V8 also takes every module that came of 2,000 damaged programs |
 | The module computes what the MIR says, for the functions that `mir2wasm --covered EXPORT...` calls covered: all of `spike` and [`varint`](rattle/varint), and `comb::fade` | **Proven**, [as below](#what-the-modules-compute), from the parsed program on |
 | So does it for what isn't covered: floats, and what calls such a function, so the rest of `comb` | **Tested.** `spike`, `comb` and `varint` give the same as Rattle's interpreter on all 2,716 answers, in wasmtime and in V8, and so do [two small programs](rattle/mir2wasm/tests/small.py) what we worked out by hand |
 | It refuses what it can't translate | **Tested**, on [14 constructs](rattle/mir2wasm/tests/refuse.py), each by its name |
@@ -2312,6 +2312,7 @@ The compiler itself decides what is covered, and its answer is **proven** too. [
 | `varint` writes a number, and hashes the bytes | 17.5 ns | 8.7 ns | 10.8 ns |
 
 - The Rust also has the part of `std` that reports a panic, and checks arithmetic for overflow, as there is no whole proof for 32 bits. Its times include Cargo.
+- A function of `mir2wasm`'s gives a struct or an enum as several results, which WebAssembly 1.0 doesn't have. JavaScript gets an array of them.
 - `mir2wasm` keeps Rattle's 64-bit `usize`, and only the address of a load or a store has 32 bits. So the MIR has the meaning that was proven, but every pointer takes 8 bytes, and JavaScript passes a `BigInt`.
 - `mir2rs` refuses `spike` for wasm32, so it has only `mir2wasm`'s 1,203 bytes, in 1.1 ms.
 

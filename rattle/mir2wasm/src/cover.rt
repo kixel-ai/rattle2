@@ -44,8 +44,8 @@ pub fn covered(program: &Program) -> Vec<Option<Gap>>
     'functions: for _ in functions {
         found.push(None);
     }
-    // Each round but the last finds one more that isn't.
-    'rounds: for _ in functions {
+    // Each round but the last finds one more that isn't, so there is one more round than functions.
+    'rounds: for _ in 0..=functions.len() {
         let mut next = Vec::new();
         let mut is_closed = true;
         'functions: for index in 0..functions.len() {
@@ -66,6 +66,7 @@ pub fn covered(program: &Program) -> Vec<Option<Gap>>
         }
         found = next;
     }
+    // Never reached. This says of none that it is covered.
     Vec::new()
 }
 

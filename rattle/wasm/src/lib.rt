@@ -1,4 +1,4 @@
-//! Writes WebAssembly 1.0 modules that are valid, whatever the caller does.
+//! Writes modules of WebAssembly 2.0, as functions may give several results, that are valid, whatever the caller does.
 //!
 //! [`Module::write`] refuses an instruction whose operands aren't on the stack, or a jump that leads nowhere. `specs/` says what
 //! the bytes of a module are and which modules are valid, after the standard's own rules.

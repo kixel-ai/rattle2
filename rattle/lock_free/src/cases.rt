@@ -1,6 +1,7 @@
 //! What Rattle's interpreter and the translation both run, to compare them.
 
 use crate::export::audio;
+use crate::ring::ring;
 use crate::secret::Secret;
 
 #[total]
@@ -44,6 +45,19 @@ pub fn ring_cases(bytes: &[u8]) -> u64
         }
     }
     hash
+}
+
+/// That the contracts of both ends say enough: what comes out of a new ring is how the samples start that went in.
+pub fn round_trip(samples: &[u32], out: &mut [u32]) -> usize
+    ensures { take result out.new ≡ take result samples.now }
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    let (mut writer, mut reader) = ring(2);
+    let written = writer.push(samples);
+    let read = reader.read(out);
+    writer.covers(&mut reader);
+    read
 }
 
 #[partial]

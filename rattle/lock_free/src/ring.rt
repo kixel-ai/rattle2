@@ -126,6 +126,20 @@ impl Writer {
         done
     }
 
+    /// What this ring's reader has given out is how the stream starts that this end wrote. It does nothing, and is for
+    /// proofs.
+    #[total]
+    pub fn covers(&mut self, reader: &mut Reader)
+        requires { self.old.ledger.name ≡ reader.old.known.name }
+        ensures same { (self.new ≡ self.old) × (reader.new ≡ reader.old) }
+        ensures starts {
+            (given : List ℕ) → given ++ left_in reader.old.held reader.old.at ≡ stream reader.old.known.items
+            → given ≡ take (length given) (stream self.old.ledger.items)
+        }
+    {
+        self.ledger.covers(&mut reader.known)
+    }
+
     #[inline]
     #[total]
     fn has_room(&mut self) -> bool

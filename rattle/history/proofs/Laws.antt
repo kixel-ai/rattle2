@@ -5,7 +5,7 @@ from Rattle.history.specs use
     Part, broken, composition, decode, encode, join, listed_in, owner, prefix, same, seen, starts, whole
 from RattleOwnership.Model use Model, listed, number, pair, unlisted
 from native.Bool use eqb
-from native.List use length
+from native.List use length, take
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
@@ -232,3 +232,21 @@ pub as_seen : {m : Model} {s : List Model} → m ≡ seen s
     → (m ≡ seen (listed_in m)) × (listed_in m ≡ s)
 as_seen {m} {s} is =
     let listed = ap listed_in is ∙ items_listed s in (is ∙ ap seen (sym listed), listed)
+
+starts_take : (s t : List Model) → starts s t ≡ true → s ≡ take (length s) t
+starts_take [] _ _ = refl
+starts_take (_ ∷ _) [] h = grind_qf only h
+starts_take (a ∷ s) (b ∷ t) h =
+    let first : a ≡ b = same_is a b (grind_qf only h) in
+    let rest = starts_take s t (grind_qf only h) in
+    λ i. first i ∷ rest i
+
+-- A prefix that fits beside the whole starts it, and adds nothing to it.
+pub covering : (s t : List Model) → IsValid (composed composition (owner t) (seen s))
+    → (composed composition (owner t) (seen s) ≡ owner t) × (s ≡ take (length s) t)
+covering s t valid =
+    let (s_2, is, fits) = beside_owner t (seen s) valid in
+    let same : s_2 ≡ s = grind only (sym is ∙ seen_kept s) in
+    let begins : starts s t ≡ true = subst (λ s. starts s t ≡ true) same fits in
+    ((λ i. encode (join (owner_kept t i) (seen_kept s i))) ∙ ap (λ b. encode (cond b (whole t) broken)) begins,
+      starts_take s t begins)

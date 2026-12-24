@@ -52,6 +52,70 @@ public_fn lock_free::cases::secret_cases {
     result "u64"
     clause "panics_only_if"
 }
+public_impl lock_free::costs "HasKey" for "Count"
+public_type lock_free::costs::Costs {
+    derive "Drop"
+    field "mutex" "Mutex<u64>" private
+    field "keyed" "KeyedMutex<Count>" private
+    field "rw_lock" "RwLock<u64>" private
+    doc It is on `os::semaphore`.
+    field "atomic" "AtomicU64" private
+    field "once" "SetOnce<u64>" private
+    send
+    sync
+    drop "lock_free::costs::Costs::impl-Drop::drop"
+}
+public_fn "lock_free::costs::impl-Costs::new" {
+    on "Costs" "lock_free::costs::Costs"
+    result "Costs" "lock_free::costs::Costs"
+}
+public_fn "lock_free::costs::impl-Costs::mutex" {
+    on "Costs" "lock_free::costs::Costs"
+    receiver "&self" "lock_free::costs::Costs"
+    result "u64"
+}
+public_fn "lock_free::costs::impl-Costs::keyed" {
+    on "Costs" "lock_free::costs::Costs"
+    receiver "&self" "lock_free::costs::Costs"
+    result "u64"
+}
+public_fn "lock_free::costs::impl-Costs::read" {
+    on "Costs" "lock_free::costs::Costs"
+    receiver "&self" "lock_free::costs::Costs"
+    result "u64"
+}
+public_fn "lock_free::costs::impl-Costs::write" {
+    on "Costs" "lock_free::costs::Costs"
+    receiver "&self" "lock_free::costs::Costs"
+    result "u64"
+}
+public_fn "lock_free::costs::impl-Costs::add" {
+    doc For any number of writers.
+    on "Costs" "lock_free::costs::Costs"
+    receiver "&self" "lock_free::costs::Costs"
+    result "u64"
+}
+public_fn "lock_free::costs::impl-Costs::publish" {
+    doc For one writer, whose count others read.
+    on "Costs" "lock_free::costs::Costs"
+    receiver "&self" "lock_free::costs::Costs"
+    result "u64"
+}
+public_fn "lock_free::costs::impl-Costs::load" {
+    on "Costs" "lock_free::costs::Costs"
+    receiver "&self" "lock_free::costs::Costs"
+    result "u64"
+}
+public_fn "lock_free::costs::impl-Costs::once" {
+    on "Costs" "lock_free::costs::Costs"
+    receiver "&self" "lock_free::costs::Costs"
+    result "Option<u64>"
+}
+public_fn "lock_free::costs::impl-Costs::take" {
+    on "Costs" "lock_free::costs::Costs"
+    parameter value "u64"
+    result "Option<u64>"
+}
 public_type lock_free::derived::Derived {
     generic "K"
     generic "T"

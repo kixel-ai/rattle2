@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.history.crate.given use
-    impl-Ledger-append-given, impl-Ledger-new-given, impl-Ledger-witness-given, impl-Seen-copy-given
+    impl-Ledger-append-given, impl-Ledger-covers-given, impl-Ledger-new-given, impl-Ledger-witness-given, impl-Seen-copy-given
 from Rattle.history.specs use listed_in, owner, seen
 from std.List use [], ◌++◌, ◌∷◌
 
@@ -22,6 +22,9 @@ impl-Ledger-witness = record {
   new-spare-ghosts = record { part = owner [] };
   split-whole-ghosts = record { parts = λ old. (owner (listed_in old), seen (listed_in old)) };
 }
+
+abbrev pub impl-Ledger-covers {𝓁} : impl-Ledger-covers-given {𝓁}
+impl-Ledger-covers = record { new-spare-ghosts = record { part = owner [] } }
 
 abbrev pub impl-Seen-copy {𝓁} : impl-Seen-copy-given {𝓁}
 impl-Seen-copy = record {

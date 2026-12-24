@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Ring ⦃this_target : ThisTarget⦄ where
 from Rattle.lock_free.crate.proofs.Streams use
-    finds, front_is, goes_on, nothing_left, pushed, reads_more, splits, stays
+    finds, front_is, goes_on, nothing_left, pushed, reads_more, splits, starts_samples, starts_stream, stays
 use Rattle.lock_free.crate.needs as needs
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
 from Rattle.lock_free.specs.Stream use GoesOn, block_item, in_block, left_in, stream
@@ -239,3 +239,21 @@ ring-impl-Reader-take-returns-clause-taken known =
     cast
       (λ i. left_in (sym holds i) old.at ≡ sym copied i ++ sym rest i)
       (splits block.samples block.len old.at count fits)
+
+-- ---- Both ends
+
+pub ring-impl-Writer-covers-returns-clause-starts {𝓁} : needs.ring-impl-Writer-covers-returns-clause-starts-goal {𝓁}
+ring-impl-Writer-covers-returns-clause-starts known given is =
+    starts_stream known.args.reader.old.known.items known.args.self.old.ledger.items given _ known.covers.ensures.starts is
+
+pub cases-round_trip-returns {𝓁} : needs.cases-round_trip-returns-goal {𝓁}
+cases-round_trip-returns known =
+    let (ledger, seen, left) = known.ring-writer.ensures.empty in
+    let read = known.read-read.result in
+    let given = take read known.borrow-read.new in
+    let starts = known.read-read.ensures.goes_on [] (left ∙ sym (ap stream seen)) in
+    let written = known.push-written.ensures.added ∙ (λ i. stream (ledger i) ++ take known.push-written.result known.args.samples.now) in
+    let is = known.covers.ensures.starts given starts ∙ ap (take (length given)) written in
+    ap (take read) known.end-out
+    ∙ starts_samples known.args.samples.now known.borrow-read.new known.push-written.result read
+      (omega (known.read-read.ensures.count, known.borrow-read.length)) is

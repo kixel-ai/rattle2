@@ -66,6 +66,18 @@ impl Ledger {
         self.whole = whole;
         Seen { prefix }
     }
+
+    /// Whatever was seen of it is how it starts.
+    #[total]
+    pub fn covers(&mut self, seen: &mut Seen)
+        requires { self.old.name ≡ seen.old.name }
+        ensures same { (self.new ≡ self.old) × (seen.new ≡ seen.old) }
+        ensures starts { seen.old.items ≡ take (length seen.old.items) self.old.items }
+    {
+        let mut spare = Element::new();
+        std::mem::swap(&mut self.whole, &mut spare);
+        self.whole = spare.join(seen.copy().prefix);
+    }
 }
 
 impl Seen {

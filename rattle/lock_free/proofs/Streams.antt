@@ -36,6 +36,46 @@ pushed {old} first samples done more is added =
     ∙ append_assoc first (take done samples) (take more (drop done samples))
     ∙ ap (λ all. first ++ all) (sym (take-add done more samples))
 
+-- ---- Both ends
+
+stream_both : (one two : List Model) → stream (one ++ two) ≡ stream one ++ stream two
+stream_both [] _ = refl
+stream_both (it ∷ rest) two =
+    ap (λ all. samples_in it ++ all) (stream_both rest two)
+    ∙ sym (append_assoc (samples_in it) (stream rest) (stream two))
+
+front : (one two : List ℕ) → take (length one) (one ++ two) ≡ one
+front [] _ = refl
+front (it ∷ rest) two = ap (λ all. it ∷ all) (front rest two)
+
+-- A reader knows how the log starts, and what it gave out is how that starts.
+pub starts_stream : (known whole : List Model) (given left : List ℕ)
+    → known ≡ take (length known) whole
+    → given ++ left ≡ stream known
+    → given ≡ take (length given) (stream whole)
+starts_stream known whole given left starts is =
+    let after = drop (length known) whole in
+    let all : stream whole ≡ given ++ (left ++ stream after) =
+        ap stream (sym (take-append-drop (length known) whole))
+        ∙ stream_both (take (length known) whole) after
+        ∙ ap (λ first. stream first ++ stream after) (sym starts)
+        ∙ ap (λ first. first ++ stream after) (sym is)
+        ∙ append_assoc given left (stream after) in
+    sym (ap (take (length given)) all ∙ front given (left ++ stream after))
+
+-- What starts the first `written` samples starts them all.
+pub starts_samples : (samples out : List ℕ) (written read : ℕ) → read ≤ length out
+    → take read out ≡ take (length (take read out)) (take written samples)
+    → take read out ≡ take read samples
+starts_samples samples out written read fits is =
+    let long = length-take_of_le read out fits in
+    let within : read ≤ written = omega only (
+        long, ap length is, length-take (length (take read out)) (take written samples), length-take written samples) in
+    is
+    ∙ ap (λ n. take n (take written samples)) long
+    ∙ take-take read written samples
+    ∙ ap (λ n. take n samples) (omega within)
+
 -- ---- Readers
 
 pub stays : (old left : List ℕ) → GoesOn old left [] old left

@@ -129,7 +129,8 @@ impl Side {
             let mut rest = line;
             while let Some((_, path, _, after)) = next_line(rest) {
                 rest = after;
-                if self.lines.maps.contains_key(path) {
+                // The other build can have the file in another folder.
+                if self.lines.maps.contains_key(path) || !self.root.join(path).exists() {
                     continue;
                 }
                 let map = self.map(path)?;
@@ -328,7 +329,7 @@ fn joined(marks: BTreeMap<String, Vec<Option<u64>>>, lines: &str, roots: &Roots)
 
 const RUST: &str = "/out/mir.rs:";
 
-/// What swole wrote, with the origin of each line of generated Rust beside it. In a diff, what a line takes away is the base's.
+/// What swole wrote, with the origin of each line of generated Rust beside it.
 fn beside(text: &str, head: &Lines, base: Option<&Lines>) -> String {
     let (mut out, mut is_diff, mut names) = (String::new(), false, BTreeMap::new());
     let mut lacks_map = false;
@@ -336,19 +337,33 @@ fn beside(text: &str, head: &Lines, base: Option<&Lines>) -> String {
         if line.starts_with("```") {
             is_diff = line == "```diff";
         }
-        let side = match base {
-            Some(it) if is_diff && line.starts_with('-') => it,
-            _ => head,
+        let is_row = line.starts_with('|');
+        // Which builds this line of text is of. Each row of a table is of both, as swole compares lines by their number.
+        let sides = match base {
+            Some(base) if is_diff && line.starts_with('-') => vec![base],
+            Some(base) if is_row => vec![head, base],
+            _ => vec![head],
         };
         let mut rest = line;
         while let Some((before, path, number, after)) = next_line(rest) {
-            let origins = side.origins(path, number);
-            lacks_map |= side.maps.get(path).is_some_and(Option::is_none);
+            let lacks = |it: &&Lines| it.maps.get(path).is_some_and(Option::is_none);
+            lacks_map |= sides.iter().any(lacks);
             let short = short(path);
             names.insert(short.clone(), path.to_owned());
             out += before;
             out += &format!("{short}:{number}");
-            out += &shown(&origins, line.starts_with('|'));
+            let origins: Vec<_> = sides.iter().map(|it| it.origins(path, number)).collect();
+            if let Some(own) = origins.first() {
+                out += &shown(own, is_row);
+            }
+            if let [own, other] = origins.as_slice()
+                && own != other
+            {
+                out += &match shown(other, is_row) {
+                    it if it.is_empty() => ", and in the base from elsewhere".to_owned(),
+                    it => format!(", and in the base{it}"),
+                };
+            }
             rest = after;
         }
         out += rest;

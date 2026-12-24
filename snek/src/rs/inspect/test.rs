@@ -98,6 +98,27 @@ fn what_a_diff_takes_away_is_the_bases() {
     assert!(text.ends_with(&format!("\nslab/mir.rs is {PATH}\n")));
 }
 
+/// swole compares lines by their number, and in one build that can be another function's.
+#[test]
+fn a_row_of_two_builds_has_the_line_of_each() {
+    let base = lines(
+        "11 slab::f\n0 0\n",
+        &[("slab::f", &[Some(("rattle/slab/src/store.rt", 7))])],
+    );
+    let text = format!("| {PATH}:11 | 4 → 0 |\n| {PATH}:12 | 4 → 5 |\n| {PATH}:21 | 0 → 1 |");
+    let text = beside(&text, &head(), Some(&base));
+    let rows: Vec<_> = text.lines().take(3).collect();
+    assert_eq!(
+        rows,
+        [
+            "| slab/mir.rs:11 ← rattle/slab/src/store.rt:7 | 4 → 0 |",
+            "| slab/mir.rs:12 ← no line of Rattle, in slab::f, and in the base ← rattle/slab/src/store.rt:7 | 4 → 5 |",
+            "| slab/mir.rs:21 ← rattle/slab/src/store.rt:8 and library/core/src/slice/index.rt:62, and in the base \
+             from elsewhere | 0 → 1 |",
+        ]
+    );
+}
+
 #[test]
 fn a_build_without_a_map_shows_no_source_and_says_why() {
     let mut old = head();

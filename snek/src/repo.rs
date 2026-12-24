@@ -141,14 +141,15 @@ impl Repo {
         })
     }
 
-    /// Reads what the crate in this folder of rattle/ says of its foreign code.
+    /// Reads what the crate in this folder of rattle/ says of its foreign code. Also returns what it names that isn't there, which
+    /// makes a proof stale, and without which there is no new one.
     pub fn foreign(
         &self,
         folder: &str,
         declared: &manifest::Foreign,
         store: &Store,
-    ) -> Result<Foreign> {
-        let mut sources = BTreeMap::new();
+    ) -> Result<(Foreign, Vec<String>)> {
+        let (mut sources, mut missing) = (BTreeMap::new(), Vec::new());
         for path in declared.sources.iter().chain([&declared.image]) {
             let mut found = BTreeMap::new();
             for file in self.listed(path)? {
@@ -157,21 +158,27 @@ impl Repo {
                     read_into(&self.root, &file, store, &mut found)?;
                 }
             }
-            ensure!(
-                !found.is_empty(),
-                "rattle/{folder}/snek.toml names {path}, and Git knows no such file"
-            );
+            if found.is_empty() {
+                missing.push(path.clone());
+            }
             sources.append(&mut found);
         }
-        let axioms = self.root.join("rattle").join(folder).join(&declared.axioms);
-        let bytes =
-            fs::read(&axioms).with_context(|| format!("can't read {}", axioms.display()))?;
-        Ok(Foreign {
+        let axioms = format!("rattle/{folder}/{}", declared.axioms);
+        let list = match fs::read(self.root.join(&axioms)) {
+            Ok(it) => Some(store.add_bytes(&it)?),
+            Err(it) if it.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(axioms);
+                None
+            }
+            Err(it) => return Err(it).with_context(|| format!("can't read {axioms}")),
+        };
+        let foreign = Foreign {
             image: declared.image.clone(),
             sources,
-            axioms: (declared.axioms.clone(), store.add_bytes(&bytes)?),
+            axioms: (declared.axioms.clone(), list),
             stack: declared.stack,
-        })
+        };
+        Ok((foreign, missing))
     }
 
     /// The files below this path that Git knows or would add.

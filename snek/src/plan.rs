@@ -80,8 +80,8 @@ pub struct Foreign {
     pub image: String,
     /// The files that it is made of, by theirs, with the script.
     pub sources: BTreeMap<String, Digest>,
-    /// The committed list of axioms, by its path in the crate's folder.
-    pub axioms: (String, Digest),
+    /// The path of the committed list of axioms in the crate's folder, and that file if it is there.
+    pub axioms: (String, Option<Digest>),
     /// How many bytes of stack that code can count on.
     pub stack: u32,
 }
@@ -999,11 +999,13 @@ impl Plan {
             kind: Kind::Axioms,
             crate_name: own.stem.clone(),
             command,
-            inputs: [
-                (committed, From::File(foreign.axioms.1)),
-                (list.clone(), From::Step(joined)),
-            ]
-            .into(),
+            inputs: foreign
+                .axioms
+                .1
+                .map(|it| (committed, From::File(it)))
+                .into_iter()
+                .chain([(list.clone(), From::Step(joined))])
+                .collect(),
             outputs: Vec::new(),
             has_checkout: false,
             kept: None,

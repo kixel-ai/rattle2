@@ -111,7 +111,7 @@ fn declared_foreign_code_is_conditional_and_any_edit_of_it_stale() {
             it.sources.insert(name.to_owned(), file("edited"));
         })
     };
-    let axioms = declared(|it| it.axioms.1 = file("edited"));
+    let axioms = declared(|it| it.axioms.1 = Some(file("edited")));
     for (edited, step, changed) in [
         (source("native/udp.c"), "c.image", "native/udp.c"),
         (source("image.sh"), "c.image", "image.sh"),
@@ -122,6 +122,11 @@ fn declared_foreign_code_is_conditional_and_any_edit_of_it_stale() {
             "native/udp.c",
         ),
         (axioms, "c.axioms", "/crates/c/list.axioms"),
+        (
+            declared(|it| it.axioms.1 = None),
+            "c.axioms",
+            "/crates/c/list.axioms",
+        ),
         (declared(|it| it.stack += 1), "c.executable", "the command"),
     ] {
         let mut world = World::default();

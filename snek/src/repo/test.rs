@@ -324,7 +324,7 @@ fn the_sources_of_foreign_code_are_all_that_git_would_have() {
         };
         repo.foreign("p", &declared, &store)
     };
-    let names = |it: &Foreign| it.sources.keys().cloned().collect::<Vec<_>>();
+    let names = |it: &(Foreign, Vec<String>)| it.0.sources.keys().cloned().collect::<Vec<_>>();
     let before = read(&["native"]).unwrap();
     // The script is one of them, and what a build left isn't.
     assert_eq!(names(&before), ["native/a.c", "rattle/p/image.sh"]);
@@ -345,10 +345,12 @@ fn the_sources_of_foreign_code_are_all_that_git_would_have() {
     }
     assert_eq!(read(&["native"]).unwrap(), before);
 
-    let refused = read(&["native", "nativ"]).unwrap_err().to_string();
+    assert!(before.1.is_empty());
+
+    // What isn't there is named, and the rest is the same.
     assert_eq!(
-        refused,
-        "rattle/p/snek.toml names nativ, and Git knows no such file"
+        read(&["native", "nativ"]).unwrap(),
+        (before.0.clone(), vec!["nativ".to_owned()])
     );
     // One that Git still knows can be gone.
     let git =
@@ -364,6 +366,10 @@ fn the_sources_of_foreign_code_are_all_that_git_would_have() {
         "{refused}"
     );
     fs::remove_file(repo.root.join("native/link")).unwrap();
-    fs::remove_file(repo.root.join("rattle/p/p.axioms")).unwrap();
-    read(&["native"]).unwrap_err();
+    for path in ["rattle/p/image.sh", "rattle/p/p.axioms"] {
+        fs::remove_file(repo.root.join(path)).unwrap();
+    }
+    let (left, missing) = read(&["native"]).unwrap();
+    assert_eq!(missing, ["rattle/p/image.sh", "rattle/p/p.axioms"]);
+    assert_eq!((left.sources.len(), left.axioms.1), (1, None));
 }

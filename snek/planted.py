@@ -32,6 +32,7 @@ UNIT = [
     ("plan.rs", "        proof.append(&mut needs);\n", "        needs.clear();\n"),
     ("manifest.rs", "                foreign.check(folder)?;\n", ""),
     ("repo.rs", "chain([&declared.image])", "chain([&declared.image].into_iter().take(0))"),
+    ("repo.rs", "                missing.push(path.clone());\n", ""),
     ("image.rs", "crate::hash(&path).ok() == Some(digest)", "crate::hash(&path).ok() == Some(digest) || true"),
     ("image.rs", "        done.status.success(),", "        done.status.success() || true,"),
     ("repo.rs", """            if path.starts_with("src/") {""", """            if path.starts_with("sources/") {"""),

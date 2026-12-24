@@ -60,7 +60,7 @@ fn a_verdict_takes_only_the_axioms_that_it_was_given() {
     let compared = step(&plan, "b.axioms");
     assert_eq!(
         compared.inputs["/crates/b/list.axioms"],
-        From::File(foreign().axioms.1)
+        From::File(foreign().axioms.1.unwrap())
     );
     let Some(Claim::Conditional {
         axioms: Some((id, list)),

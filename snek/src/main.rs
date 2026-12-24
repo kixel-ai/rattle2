@@ -333,14 +333,19 @@ impl Host {
         self.manifest.crates().map(|it| self.chain(it)).collect()
     }
 
-    /// How to prove these crates, which is with their foreign code if the last one's `snek.toml` has any.
-    fn proving(&self, chain: &Chain, executable: Option<Level>) -> Result<Mode> {
-        let ours = chain.folders.last().and_then(|it| self.ours(it));
-        let declared = ours.and_then(|it| Some((it, self.manifest.foreign(it)?)));
-        Ok(match declared {
-            Some((folder, it)) => Mode::Linked(self.repo.foreign(folder, it, &self.store)?),
-            None => Mode::Prove { executable },
-        })
+    /// The folder in rattle/ of the last of these crates, with its foreign code, if its `snek.toml` has any.
+    fn declared<'a>(&'a self, chain: &'a Chain) -> Option<(&'a str, &'a snek::manifest::Foreign)> {
+        let folder = self.ours(chain.folders.last()?)?;
+        Some((folder, self.manifest.foreign(folder)?))
+    }
+
+    /// How to prove these crates, which is with that foreign code, and what of that isn't there.
+    fn proving(&self, chain: &Chain, executable: Option<Level>) -> Result<(Mode, Vec<String>)> {
+        let Some((folder, it)) = self.declared(chain) else {
+            return Ok((Mode::Prove { executable }, Vec::new()));
+        };
+        let (foreign, missing) = self.repo.foreign(folder, it, &self.store)?;
+        Ok((Mode::Linked(foreign), missing))
     }
 
     /// The same standing with the names of its axioms, if it has a list of them.
@@ -368,7 +373,7 @@ impl Host {
                 Some(last)
                     if is_program
                         && crates.iter().any(|it| it.is_foreign)
-                        && matches!(self.proving(&chain, None)?, Mode::Prove { .. }) =>
+                        && self.declared(&chain).is_none() =>
                 {
                     notes.push(Note {
                         step: last.name().to_owned(),
@@ -462,7 +467,7 @@ impl Host {
                 let record = self.repo.record(&last.folder, *target)?;
                 let only = record.as_ref().map(|it| it.only.clone());
                 let mode = match target {
-                    Target::Mir => self.proving(chain, None)?,
+                    Target::Mir => self.proving(chain, None)?.0,
                     Target::Linux if last.files.contains_key("src/lib.rt") => Mode::Tests,
                     Target::Trial => match only {
                         Some(only) => Mode::Trial { only },
@@ -536,7 +541,16 @@ impl Host {
                 );
             }
             let own = match mode {
-                Mode::Prove { executable } => self.proving(chain, *executable)?,
+                Mode::Prove { executable } => {
+                    let (own, missing) = self.proving(chain, *executable)?;
+                    let named = crates.last().map_or("", |it| &it.folder);
+                    ensure!(
+                        missing.is_empty(),
+                        "{named}/snek.toml names what isn't there: {}",
+                        missing.join(", ")
+                    );
+                    own
+                }
                 _ => mode.clone(),
             };
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;

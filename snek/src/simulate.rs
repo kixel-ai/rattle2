@@ -60,7 +60,7 @@ pub fn foreign() -> Foreign {
     Foreign {
         image: "image.sh".to_owned(),
         sources: sources.map(|it| (it.to_owned(), file(it))).into(),
-        axioms: ("list.axioms".to_owned(), file("axioms")),
+        axioms: ("list.axioms".to_owned(), Some(file("axioms"))),
         stack: 1 << 20,
     }
 }

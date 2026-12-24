@@ -502,7 +502,7 @@ fn what_it_started_ends_with_it() {
         processes.run(command, false).unwrap();
         return;
     }
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "tester::test::what_it_started_ends_with_it"])
         .env("SNEK_TEST_STARTED", &mark)
         .stdout(std::process::Stdio::null())
@@ -520,6 +520,9 @@ fn what_it_started_ends_with_it() {
     let started = rustix::process::Pid::from_raw(started.trim().parse().unwrap()).unwrap();
     let own = rustix::process::Pid::from_child(&child);
     rustix::process::kill_process(own, rustix::process::Signal::TERM).unwrap();
-    assert_eq!(child.wait().unwrap().code(), Some(143));
+    let child = std::cell::RefCell::new(child);
+    let ended = || child.borrow_mut().try_wait().unwrap();
+    wait(&|| ended().is_some());
+    assert_eq!(ended().unwrap().code(), Some(143));
     wait(&|| rustix::process::test_kill_process(started).is_err());
 }

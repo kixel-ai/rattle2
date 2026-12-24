@@ -14,6 +14,10 @@ fn host(arch: &'static str, os: &'static str) -> Host {
 
 /// `plain` is tested where the root says, `wide` is `spike`, and `kernel` is also tested on vector registers.
 fn manifest() -> Manifest {
+    manifest_without("")
+}
+
+fn manifest_without(left_out: &str) -> Manifest {
     let root: Root = toml::from_str(&format!(
         "targets = [\"host\", \"asan\", \"wasm32\", \"armv7\"]\nrepository = \"a/b\"\n[rattle]\ncommit = \"{COMMIT}\"\n\
          compiler = \"{0}\"\n[rattle.stdlib]\nrelease = \"r\"\nsha256 = \"{0}\"\n[upstream]\n",
@@ -39,8 +43,9 @@ fn manifest() -> Manifest {
             "[rs]\ntargets = [\"host\", \"tsan\"]\nexports = []",
         ),
     ];
+    let entries = entries.into_iter().filter(|it| it.0 != left_out);
     let entries = entries.map(|(folder, text)| (folder.to_owned(), entry(text)));
-    Manifest::new(root, entries.into()).unwrap()
+    Manifest::new(root, entries.collect()).unwrap()
 }
 
 fn members(more: &[&str]) -> BTreeSet<String> {
@@ -113,6 +118,15 @@ fn a_crate_that_only_a_file_knows_is_an_error() {
     assert!(error.to_string().contains("`h264_transform`"), "{error}");
     let own = members(&["h264_transform", "wire_simd"]);
     assert_eq!(scalar.crates(&manifest(), &own).unwrap().len(), 2);
+}
+
+#[test]
+fn a_target_that_no_crate_has_is_an_error() {
+    let mut all = all(&host("x86_64", "linux")).into_iter();
+    let tsan = all.find(|it| it.name == "tsan").unwrap();
+    let error = tsan.crates(&manifest_without("shared"), &members(&[]));
+    let error = error.unwrap_err().to_string();
+    assert!(error.contains("no snek.toml has the target"), "{error}");
 }
 
 #[test]

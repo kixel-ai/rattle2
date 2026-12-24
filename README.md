@@ -878,7 +878,7 @@ just native-relay                       # prove it, compile it at -O3, and test 
 | The program has no undefined behavior and never panics, whatever its peers send | **Proven** by Rattle for the executable, given its models of x86-64 and Linux and the rest of [what it trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted). It can still run out of memory or stack, and abort |
 | A worker's loop makes [12 system calls](rattle/native_relay/specs/Allows.antt), beside those for memory and locks: for its sockets, `epoll`, the clock, and to read and write what is open. None opens a file, starts a program or connects a socket | **Proven**, but in the theorem of its crate, not in the program's, [as below](#what-the-limit-says) |
 | `shard` and the 13 crates below it make no system call but for memory and locks | **Proven**, each in its own theorem |
-| A worker holds at most 64 KiB of a peer's unfinished record, and 400 KiB that wait for it to read | **Proven**, as [invariants of the types](rattle/native_relay/shard/src/peer.rt) |
+| A worker holds at most 64 KiB of a peer's unfinished record, and 400 KiB of output that waits for it to read | **Proven**, as [invariants of the types](rattle/native_relay/shard/src/peer.rt). Requests that a publisher has yet to get wait beside that, one for each track at most, by the limit below |
 | A worker takes at most 16,384 peers, 1,024 subscriptions at a time and 1,024 announcements ever from each, 65,536 tracks, 256 KiB for a group, and 64 MiB each for the groups that it keeps and for unfinished ones | **Checked** by the code, which no theorem says, nor that it bounds the notes between workers. **Tested**, but for the peers and the tracks: a peer that wants one more is closed, 120 MB of a group that never ends cost 32 to 34 MiB, and tracks that are over make room for others |
 | Readers get the bytes that were sent, each group once and in order | **Tested** by [a peer in Python](rattle/native_relay/test.py) that shares no code with it, with 1, 4 and 16 workers: 11,520 groups of 16 tracks, 8,020 datagrams, readers that leave and publishers that die within a record, and 370 connections with nonsense |
 | A slow reader misses groups, and neither holds up others nor grows the relay. Once its socket is full, it keeps none of the groups that others share alive | **Tested**: one that stops reading got 63 to 108 of 3,000 groups, while another got all, and the relay took 3 to 10 MiB. Another stops with 400 tracks, and the rest goes on |
@@ -903,17 +903,17 @@ just native-relay                       # prove it, compile it at -O3, and test 
 
 | For each frame | 1 worker | 4 |
 |---|---|---|
-| Instructions | 17,876, 17.8k to 18.6k | 17,845, 17.8k to 18.1k |
-| of these in the program, not the kernel | 1,078, 1,078 to 1,085 | 1,090, 1,078 to 1,094 |
-| CPU time | 3.17 µs, 3.06 to 3.33 | 3.35 µs, 3.33 to 5.30 |
+| Instructions | 18,181, 18.1k to 18.3k | 17,886, 17.9k to 18.2k |
+| of these in the program, not the kernel | 1,177, 1,166 to 1,178 | 1,179, 1,173 to 1,183 |
+| CPU time | 3.46 µs, 3.26 to 4.37 | 4.90 µs, 3.46 to 8.47 |
 
 **`mir2rs` and `rustc`,** the same `shard` behind the loop in Rust:
 
 | For each frame | 1 worker | 4 |
 |---|---|---|
-| Instructions | 18,172, 18.0k to 18.5k | 18,263, 18.0k to 18.3k |
-| of these in the program, not the kernel | 1,286, 1,286 to 1,299 | 1,296, 1,292 to 1,299 |
-| CPU time | 3.13 µs, 3.10 to 3.57 | 3.28 µs, 3.21 to 3.40 |
+| Instructions | 18,272, 18.1k to 19.0k | 18,178, 18.2k to 18.3k |
+| of these in the program, not the kernel | 1,465, 1,452 to 1,483 | 1,478, 1,468 to 1,490 |
+| CPU time | 4.17 µs, 3.49 to 4.47 | 5.65 µs, 3.38 to 8.84 |
 
 **`moq-relay`,** which does more, in moq's own [harness](#in-a-relay) by `PARITY_DESIGNS=moq-net just relay-process`:
 
@@ -922,7 +922,7 @@ just native-relay                       # prove it, compile it at -O3, and test 
 | Instructions | 150,001, 150k to 151k | 157,650, 156k to 159k |
 | CPU time | 42.87 µs, 40.2 to 48.3 | 50.71 µs, 48.6 to 53.8 |
 
-- **It is nearly all Linux.** 94% of the instructions are the kernel's, mostly for one `sendmsg` for each viewer. So Rattle's compiler, at 16% fewer instructions than `rustc` in the program, saves about 200 of 18,000, and no time that we can measure. The two loops and allocators aren't the same code, so that 16% isn't the compilers' alone.
+- **It is nearly all Linux.** More than nine in ten instructions are the kernel's, mostly for one `sendmsg` for each viewer. Rattle's binary has 20% fewer in the program than the one from `rustc`, but that is only about 290 of 18,000, and the ranges of the times overlap. The two loops and allocators aren't the same code, so that 20% isn't the compilers' alone.
 - **`moq-relay` does other work.** It encrypts each packet, runs QUIC's acknowledgements, timers and congestion control itself, opens a stream for each group, and has authorization, statistics and a runtime. Ours leaves the network to the kernel's TCP on loopback and has none of the others. Its table says how much room there is, and not what a native relay with QUIC would need. It lost no group in these runs.
 - **A connection is dear when new.** For its first second or two each frame cost up to 7,000 instructions more in the kernel, probably as Linux acknowledges the first segments at once. So we count after 2.5 seconds.
 
@@ -933,6 +933,7 @@ just native-relay                       # prove it, compile it at -O3, and test 
 - **Most of MoQ.** A subscription is live, for whole groups, from the newest one on. There is no fetch, and one group at a time for each track.
 - **A life of many tracks.** The number of a track isn't used again, so a relay ends its service after 65,536 of them. It also stays subscribed to a track that nobody reads any more.
 - **Room for many quiet tracks.** Small groups lie between large ones, and a slab of 256 KiB is only used again once all of its groups are gone. So 256 tracks whose newest group stays can keep all 64 MiB of a worker, and then [nobody gets new groups](https://github.com/kixel-ai/rattle2/issues/117). One publisher can do that alone.
+- **A way back for a declined track.** Once a publisher says that it won't send a track, nobody gets that from it until it connects again.
 - **Clean ends.** If a publisher leaves, readers can miss its last groups. If another has the same broadcast, they have to ask again.
 - **Any defense against a forged address.** Whoever can send UDP from a publisher's address and port can send datagrams for it.
 

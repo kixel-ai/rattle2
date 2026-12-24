@@ -272,9 +272,7 @@ fn run(bytes: &[u8], clock: &kio::clock::Installed) -> u64 {
                 hash = fold_hole(hash, &hole);
             }
         }
-        if std::env::var_os("ARCHIVE_UNARMED").is_none() {
-            arm(&mut index);
-        }
+        arm(&mut index);
         hash = fold_index(hash, &index, ordered, other);
     }
     hash

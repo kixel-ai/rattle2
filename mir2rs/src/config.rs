@@ -4,7 +4,7 @@ use crate::emit::{self, Goal, Request};
 use crate::{DOC_LINTS, LINTS, interface, parse, runtime, types::Types};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -21,7 +21,7 @@ struct Manifest {
 struct Config {
     /// The name of its package, if that isn't its folder's.
     package: Option<String>,
-    /// The functions that safe Rust can call.
+    /// The functions that safe Rust can call. The first is of the crate itself, and the others may be of crates that it uses.
     exports: Vec<String>,
     /// The Rust module that takes the place of a Rattle crate.
     #[serde(default)]
@@ -47,6 +47,11 @@ pub fn build() -> ExitCode {
         }
         // The MIR isn't one of them: its hash is in `HASH`, and `snek` gives it a new time whenever it is used.
         println!("cargo::rerun-if-env-changed=XDG_CACHE_HOME");
+        let own = parse_config(&folder.join("snek.toml"))?.rs;
+        for used in own.iter().flat_map(|it| used(&folder, &it.exports)) {
+            println!("cargo::rerun-if-changed={}", used.join(HASH).display());
+            println!("cargo::rerun-if-changed={}", used.join(INTERFACE).display());
+        }
         // The crate's own level, not that of its build script.
         let goal = match variable("OPT_LEVEL")?.to_str() {
             Some("s" | "z") => Goal::Size,
@@ -61,6 +66,14 @@ pub fn build() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The folders of the other crates that these exports are of.
+fn used(folder: &Path, exports: &[String]) -> BTreeSet<PathBuf> {
+    let mut crates = exports.iter().filter_map(|it| it.split("::").next());
+    let own = crates.next();
+    let others = crates.filter(|it| Some(*it) != own);
+    others.map(|it| folder.with_file_name(it)).collect()
 }
 
 /// The folder of the crate whose Rust is this package.
@@ -199,7 +212,16 @@ pub fn generate(
     let (name, _) = first
         .split_once("::")
         .ok_or("an export has to be a path that starts at its crate")?;
-    let interface = interface::parse(name, &interface_text)?;
+    let mut interface = interface::parse(name, &interface_text)?;
+    // A crate's own interface has the types of others, but none of their functions.
+    for used in used(folder, exports) {
+        check_interface(&used).map_err(|error| format!("{}: {error}", used.display()))?;
+        let other = interface::parse(name, &read(&used.join(INTERFACE))?)?;
+        interface.functions.extend(other.functions);
+        for (path, shape) in other.types {
+            interface.types.entry(path).or_insert(shape);
+        }
+    }
     let program = parse::parse(mir)?;
     let output = emit::emit(
         &mut Types::new(&program),

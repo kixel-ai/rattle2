@@ -1,4 +1,6 @@
-//! The names and the docs of a safe function, and the types of other crates.
+//! The names and the docs of a safe function, and the types and functions of other crates.
+
+use sha2::{Digest, Sha256};
 
 /// Writes a crate that exports `c::f`, whose interface and MIR are these.
 fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
@@ -182,4 +184,51 @@ fn two_types_of_one_name() {
         "",
         "can't export d::m::T and c::T, which have one name in Rust",
     );
+}
+
+/// A crate may export a function of one that it uses, whose own interface says what that asks of a caller.
+#[test]
+fn a_function_of_another_crate() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let write = |name: &str, text: &str| {
+        let path = folder.path().join(name);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        std::fs::write(path, text).expect("a file");
+    };
+    let mir = "fn c::f(_0: u32) -> u32 { return _0 } fn d::g(_0: u32) -> u32 { return _0 }";
+    let function = |path: &str, more: &str| {
+        format!("public_fn {path} {{\nparameter it \"u32\"\nresult \"u32\"\n{more}}}\n")
+    };
+    let export = || {
+        let crate_folder = folder.path().join("c");
+        let files = mir2rs::generate(&crate_folder, mir, mir2rs::Goal::Speed, None)?;
+        let api = files.into_iter().find(|(name, _)| *name == "api.rs");
+        Ok::<_, String>(api.expect("the safe functions").1)
+    };
+    let proven = |text: &str| {
+        write("d/mir/interface.txt", text);
+        let hash: String = Sha256::digest(text)
+            .iter()
+            .map(|it| format!("{it:02x}"))
+            .collect();
+        write("d/mir/program.sha256", &format!("{hash}  interface.txt\n"));
+    };
+    write("c/snek.toml", "[rs]\nexports = [\"c::f\", \"d::g\"]\n");
+    let own = format!("crate d\n{}", function("c::f", ""));
+    write("c/mir/interface.txt", &own);
+    let error = export().expect_err("no proof of `d`");
+    assert!(error.contains("can't read"), "{error}");
+    proven(&function("d::g", ""));
+    let api = export().expect("both");
+    has(
+        &api,
+        &["pub fn f(it: u32) -> u32 {", "pub fn g(it: u32) -> u32 {"],
+    );
+    proven(&function("d::g", "clause \"requires\"\n"));
+    let error = export().expect_err("a condition");
+    assert!(error.contains("can't export d::g: "), "{error}");
+    // It isn't of the proof that the hash is of.
+    write("d/mir/interface.txt", &function("d::g", ""));
+    let error = export().expect_err("another interface");
+    assert!(error.contains("didn't come with this MIR"), "{error}");
 }

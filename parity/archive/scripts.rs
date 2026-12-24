@@ -65,7 +65,7 @@ fn shrink(mut bytes: Vec<u8>, fails: impl Fn(&[u8]) -> bool) -> Vec<u8> {
 /// the folder `ARCHIVE_RECORD`, if there is one.
 pub(crate) fn check(
     target: &str,
-    mut keep: usize,
+    keep: usize,
     fixed: Vec<Vec<u8>>,
     mut input: impl FnMut(&mut Random) -> Vec<u8>,
     moq: fn(&[u8]) -> u64,
@@ -73,7 +73,6 @@ pub(crate) fn check(
 ) {
     let count = std::env::var("ARCHIVE_COUNT").map_or(100_000, |it| it.parse().expect("a count"));
     let record = std::env::var_os("ARCHIVE_RECORD");
-    if let Ok(it) = std::env::var("ARCHIVE_KEEP") { keep = it.parse().unwrap(); }
     let mut random = Random(target.len() as u64 * 977 + 3);
     let mut lines = String::new();
     let mut accepted = 0;

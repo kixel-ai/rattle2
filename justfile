@@ -285,18 +285,21 @@ wire-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench wire
 
-# Compare rattle/moq_archive with moq's own archive, on this many random inputs of each kind. It gets moq from GitHub.
+# Compare rattle/moq_archive and rattle/moq_archive_objects with moq's own archive, on this many random inputs of each kind. It gets
+# moq from GitHub.
 archive count="500000":
     parity/archive/fetch.sh
     ARCHIVE_COUNT={{ count }} quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity -- --nocapture
 
-# Record what moq's own archive answers, which `just ci` compares with rattle/moq_archive. Then run `just mir moq_archive`.
+# Record what moq's own archive answers, which `just ci` compares with rattle/moq_archive and rattle/moq_archive_objects. Then run
+# `just mir moq_archive moq_archive_objects`.
 archive-record:
     parity/archive/fetch.sh
     rm -rf .tmp/archive/answers
     mkdir -p .tmp/archive/answers
     ARCHIVE_COUNT=5000 ARCHIVE_RECORD="$PWD/.tmp/archive/answers" quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity
-    cat .tmp/archive/answers/* >rattle/moq_archive/moq.txt
+    cd .tmp/archive/answers && cat indexes keys tables writes >"{{ justfile_directory() }}/rattle/moq_archive/moq.txt"
+    cd .tmp/archive/answers && cat retained tracks written >"{{ justfile_directory() }}/rattle/moq_archive_objects/moq.txt"
 
 # Compare what a relay does when it is replaced or stopped, and when a link's token changes, with moq-relay's own code, on this many
 # random scripts of each kind. It gets moq from GitHub.

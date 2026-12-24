@@ -6,7 +6,7 @@ use moq_coding::coding::varint::{self, Form};
 
 /// Why an object can't be written.
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
-pub enum Refused {
+pub enum Invalid {
     /// There is nothing in it.
     Empty,
     /// A group, frame or time is over [`ID_MAX`].
@@ -46,41 +46,41 @@ pub struct Object {
     pub skips: Option<Vec<Run>>,
 }
 
-fn put(value: u64, out: &mut Vec<u8>) -> Result<(), Refused>
+fn put(value: u64, out: &mut Vec<u8>) -> Result<(), Invalid>
     ensures wrote { result ≡ Ok tt → out.new ≡ out.old ++ specs.quic value }
     ensures fits { result ≡ Ok tt → value < 0x4000000000000000 }
 {
     match varint::write(value, Form::Quic, out) {
         Ok(()) => Ok(()),
-        Err(_) => Err(Refused::Overflow),
+        Err(_) => Err(Invalid::Overflow),
     }
 }
 
-fn check_id(id: u64) -> Result<(), Refused>
+fn check_id(id: u64) -> Result<(), Invalid>
     ensures { result ≡ Ok tt → id ≤ specs.id_max }
 {
-    if id > ID_MAX { Err(Refused::Id) } else { Ok(()) }
+    if id > ID_MAX { Err(Invalid::Id) } else { Ok(()) }
 }
 
-fn check_units(units: &[Unit], timed: bool, end: Option<u64>) -> Result<(), Refused>
+fn check_units(units: &[Unit], timed: bool, end: Option<u64>) -> Result<(), Invalid>
     ensures { result ≡ Ok tt → specs.StampsStand timed end units.now }
 {
     'each: for unit in units {
         match unit.timestamp {
             Some(timestamp) => {
                 if !timed {
-                    return Err(Refused::Timing);
+                    return Err(Invalid::Timing);
                 }
                 check_id(timestamp)?;
                 if let Some(end) = end {
                     if timestamp > end {
-                        return Err(Refused::Table);
+                        return Err(Invalid::Table);
                     }
                 }
             }
             None => {
                 if timed {
-                    return Err(Refused::Timing);
+                    return Err(Invalid::Timing);
                 }
             }
         }
@@ -89,7 +89,7 @@ fn check_units(units: &[Unit], timed: bool, end: Option<u64>) -> Result<(), Refu
 }
 
 /// The rows that a reader will have of these groups, if they are in order.
-fn check_groups(groups: &[Group], timed: bool, frame_start: u64) -> Result<Vec<table::Entry>, Refused>
+fn check_groups(groups: &[Group], timed: bool, frame_start: u64) -> Result<Vec<table::Entry>, Invalid>
     ensures {
         (rows : _) → result ≡ Ok rows
         → (rows ≡ specs.rows groups.now) × specs.GroupsChecked timed frame_start (length groups.now) None groups.now
@@ -101,15 +101,15 @@ fn check_groups(groups: &[Group], timed: bool, frame_start: u64) -> Result<Vec<t
         check_id(group.sequence)?;
         if let Some(last) = last {
             if group.sequence <= last {
-                return Err(Refused::Sequence);
+                return Err(Invalid::Sequence);
             }
         }
         if group.frames.is_empty() && (group.end.is_none() || groups.len() != 1 || frame_start == 0) {
-            return Err(Refused::Table);
+            return Err(Invalid::Table);
         }
         if let Some(end) = group.end {
             if end < group.sequence {
-                return Err(Refused::Table);
+                return Err(Invalid::Table);
             }
         }
         check_units(&group.frames, timed, group.end)?;
@@ -119,19 +119,19 @@ fn check_groups(groups: &[Group], timed: bool, frame_start: u64) -> Result<Vec<t
     Ok(rows)
 }
 
-fn check_runs(runs: &[Run]) -> Result<(), Refused>
+fn check_runs(runs: &[Run]) -> Result<(), Invalid>
     ensures { result ≡ Ok tt → specs.Apart 0 runs.now }
 {
     let mut last = None;
     'each: for run in runs {
         if run.start >= run.end {
-            return Err(Refused::Table);
+            return Err(Invalid::Table);
         }
         check_id(run.start)?;
         check_id(run.end - 1)?;
         if let Some(last) = last {
             if run.start <= last {
-                return Err(Refused::Sequence);
+                return Err(Invalid::Sequence);
             }
         }
         last = Some(run.end);
@@ -139,7 +139,7 @@ fn check_runs(runs: &[Run]) -> Result<(), Refused>
     Ok(())
 }
 
-fn put_units(units: &[Unit], out: &mut Vec<u8>) -> Result<(), Refused>
+fn put_units(units: &[Unit], out: &mut Vec<u8>) -> Result<(), Invalid>
     ensures wrote { result ≡ Ok tt → out.new ≡ out.old ++ specs.unit_bytes units.now }
     ensures fits { result ≡ Ok tt → specs.UnitsFit units.now }
 {
@@ -152,7 +152,7 @@ fn put_units(units: &[Unit], out: &mut Vec<u8>) -> Result<(), Refused>
     Ok(())
 }
 
-fn put_group(group: &Group, last: Option<u64>, out: &mut Vec<u8>) -> Result<(), Refused>
+fn put_group(group: &Group, last: Option<u64>, out: &mut Vec<u8>) -> Result<(), Invalid>
     requires { specs.after last ≤ group.now.sequence }
     ensures wrote { result ≡ Ok tt → out.new ≡ out.old ++ specs.group_bytes last group.now }
     ensures fits { result ≡ Ok tt → specs.GroupFits group.now }
@@ -173,7 +173,7 @@ fn put_group(group: &Group, last: Option<u64>, out: &mut Vec<u8>) -> Result<(), 
     put_units(&group.frames, out)
 }
 
-fn put_groups(groups: &[Group], out: &mut Vec<u8>) -> Result<(), Refused>
+fn put_groups(groups: &[Group], out: &mut Vec<u8>) -> Result<(), Invalid>
     requires { specs.GroupsRise None groups.now }
     ensures wrote { result ≡ Ok tt → out.new ≡ out.old ++ specs.groups_bytes None groups.now }
     ensures fits { result ≡ Ok tt → specs.GroupsFit groups.now }
@@ -186,7 +186,7 @@ fn put_groups(groups: &[Group], out: &mut Vec<u8>) -> Result<(), Refused>
     Ok(())
 }
 
-fn put_runs(runs: &[Run], out: &mut Vec<u8>) -> Result<(), Refused>
+fn put_runs(runs: &[Run], out: &mut Vec<u8>) -> Result<(), Invalid>
     requires { specs.Apart 0 runs.now }
     ensures wrote { result ≡ Ok tt → out.new ≡ out.old ++ specs.skips_bytes runs.now }
     ensures fits { result ≡ Ok tt → length runs.now < 0x4000000000000000 }
@@ -208,21 +208,21 @@ fn put_runs(runs: &[Run], out: &mut Vec<u8>) -> Result<(), Refused>
 impl Object {
     /// The bytes before the payloads, which follow in the order of their frames. `timed` says whether the track's frames have
     /// timestamps. `moq_archive::table::decode` reads this object back from them.
-    pub fn encode(self, timed: bool) -> Result<Vec<u8>, Refused>
+    pub fn encode(self, timed: bool) -> Result<Vec<u8>, Invalid>
         ensures {
             (bytes : _) (payloads : List ℕ) → result ≡ Ok bytes → length payloads ≡ specs.payload_size self.groups
             → specs.IsWritten timed (specs.table_of self (length bytes)) (bytes ++ payloads)
         }
     {
         if self.groups.is_empty() {
-            return Err(Refused::Empty);
+            return Err(Invalid::Empty);
         }
         check_id(self.frame_start)?;
         let rows = check_groups(&self.groups, timed, self.frame_start)?;
         if let Some(runs) = &self.skips {
             check_runs(runs)?;
             if !table::fit(runs, &rows, self.frame_start) {
-                return Err(Refused::Sequence);
+                return Err(Invalid::Sequence);
             }
         }
         let mut out = Vec::new();
@@ -238,12 +238,12 @@ impl Object {
 }
 
 /// A record of only skips. `moq_archive::table::decode_skips` reads them back.
-pub fn encode_skips(runs: &[Run]) -> Result<Vec<u8>, Refused>
+pub fn encode_skips(runs: &[Run]) -> Result<Vec<u8>, Invalid>
     ensures wrote { (bytes : _) → result ≡ Ok bytes → bytes ≡ specs.record_bytes runs.now }
     ensures stands { (bytes : _) → result ≡ Ok bytes → specs.RecordStands runs.now }
 {
     if runs.is_empty() {
-        return Err(Refused::Empty);
+        return Err(Invalid::Empty);
     }
     check_runs(runs)?;
     let mut out = Vec::new();

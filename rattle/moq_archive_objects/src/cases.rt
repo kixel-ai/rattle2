@@ -4,7 +4,7 @@
 use crate::retain::Retention;
 use crate::shelf::{Deadline, Listed};
 use crate::track::{Limits, Track};
-use crate::write::{self, Group, Object, Refused, Unit};
+use crate::write::{self, Group, Invalid, Object, Unit};
 use moq_archive::index::{Fate, Verdict};
 use moq_archive::key::{ID_MAX, Start};
 use moq_archive::table::{self, Run, Table};
@@ -57,7 +57,9 @@ fn next(bytes: &mut &[u8]) -> u8 {
 }
 
 /// Mostly small, and else near the largest id or the largest number of a varint.
-fn number(byte: u8) -> u64 {
+fn number(byte: u8) -> u64
+    ensures { result ≤ 0x4000000000000001 }
+{
     if byte < 232 {
         (byte % 12) as u64
     } else if byte < 248 {
@@ -115,14 +117,14 @@ fn read_object(bytes: &mut &[u8], timed: bool, recorded: bool) -> Object {
     Object { frame_start, groups, skips: if recorded { Some(read_runs(bytes)) } else { None } }
 }
 
-fn code(why: Refused) -> u64 {
+fn code(why: Invalid) -> u64 {
     match why {
-        Refused::Empty => 2,
-        Refused::Id => 3,
-        Refused::Sequence => 4,
-        Refused::Table => 5,
-        Refused::Timing => 6,
-        Refused::Overflow => 7,
+        Invalid::Empty => 2,
+        Invalid::Id => 3,
+        Invalid::Sequence => 4,
+        Invalid::Table => 5,
+        Invalid::Timing => 6,
+        Invalid::Overflow => 7,
     }
 }
 

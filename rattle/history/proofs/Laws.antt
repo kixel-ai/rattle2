@@ -1,58 +1,13 @@
 -- The laws of `specs/Lib.antt`: its lists compose, and appending suits whoever has a prefix.
-from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use IsAlgebra, IsValid, MaySplit, composed
+from Rattle.history.specs.Lemmas.Prefixes use starts_antisym, starts_append, starts_either, starts_self, starts_trans
 from Rattle.history.specs use
-    Part, broken, composition, decode, encode, join, listed_in, owner, prefix, same, seen, starts, whole
+    Part, broken, composition, decode, encode, join, listed_in, owner, prefix, seen, starts, whole
 from RattleOwnership.Model use Model, listed, number, pair, unlisted
-from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
--- ---- Prefixes
-
-same_self : (a : Model) → same a a ≡ true
-same_self (number a) = grind
-same_self (pair a b) = grind_qf (same_self a, same_self b)
-
-same_is : (a b : Model) → same a b ≡ true → a ≡ b
-same_is (number a) (number b) h = let e : a ≡ b = grind only h in ap number e
-same_is (number _) (pair _ _) h = grind_qf only h
-same_is (pair _ _) (number _) h = grind_qf only h
-same_is (pair a b) (pair c d) h =
-    let left : a ≡ c = same_is a c (grind_qf only h) in
-    let right : b ≡ d = same_is b d (grind_qf only h) in
-    λ i. pair (left i) (right i)
-
-pub starts_self : (s : List Model) → starts s s ≡ true
-starts_self [] = refl
-starts_self (a ∷ s) = grind_qf (same_self a, starts_self s)
-
-pub starts_append : (s t : List Model) (next : Model) → starts s t ≡ true → starts s (t ++ [ next ]) ≡ true
-starts_append [] t _ _ = refl
-starts_append (a ∷ s) [] _ h = grind_qf only h
-starts_append (a ∷ s) (b ∷ t) next h = grind_qf (h, starts_append s t next)
-
-starts_trans : (s t u : List Model) → starts s t ≡ true → starts t u ≡ true → starts s u ≡ true
-starts_trans [] _ _ _ _ = refl
-starts_trans (_ ∷ _) [] _ h _ = grind_qf only h
-starts_trans (_ ∷ _) (_ ∷ _) [] _ k = grind_qf only k
-starts_trans (a ∷ s) (b ∷ t) (c ∷ u) h k = grind_qf (same_is a b, starts_trans s t u)
-
-starts_antisym : (s t : List Model) → starts s t ≡ true → starts t s ≡ true → s ≡ t
-starts_antisym [] [] _ _ = refl
-starts_antisym [] (_ ∷ _) _ k = grind_qf only k
-starts_antisym (_ ∷ _) [] h _ = grind_qf only h
-starts_antisym (a ∷ s) (b ∷ t) h k = grind_qf (same_is a b, starts_antisym s t)
-
--- Two prefixes of one list: one starts the other.
-starts_either : (s t u : List Model) → starts s u ≡ true → starts t u ≡ true → starts s t ≡ false → starts t s ≡ true
-starts_either [] _ _ _ _ n = grind_qf only n
-starts_either (_ ∷ _) [] _ _ _ _ = refl
-starts_either (_ ∷ _) (_ ∷ _) [] h _ _ = grind_qf only h
-starts_either (a ∷ s) (b ∷ t) (c ∷ u) h k n =
-    grind_qf (same_is a c, same_is b c, same_self c, starts_either s t u)
 
 -- ---- Composing
 

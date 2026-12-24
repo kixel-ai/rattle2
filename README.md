@@ -2366,7 +2366,8 @@ What [`moq-webrtc`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb613
 | A request without the right signature moves no address. A signed one takes an address that no live session holds, or else only claims it | **Proven**, given that the caller's check of MESSAGE-INTEGRITY is right |
 | A claimant takes an address from a live holder only by `confirm`, which gives it no address that it didn't claim | **Proven** |
 | The addresses that ICE gives for `confirm` each answered a check, with its ID, that the socket took for that address | **Proven**, of [`Driver`](rattle/webrtc_ice/src/driver.rt). The caller has to pass on these alone, as moq does |
-| Strangers add no entry to a table. A session has one name and at most 16 addresses, and one that ends leaves nothing in any table | **Proven.** How many sessions there are is up to who registers them |
+| Strangers add no entry to a table. A session has one name and lists at most 16 addresses, each of which it holds or claims while it lives. One that ends leaves nothing in any table | **Proven.** How many sessions there are is up to who registers them |
+| An agent does what moq's rules say in each step: events first, then what waits for the socket, and only then its failure or its end | **Proven**, of [`next`](rattle/webrtc_ice/src/driver.rt). That it therefore connects, fails or closes in the end isn't stated |
 | An agent keeps at most 256 datagrams for a full socket, 64 checks and 64 answered addresses | **Proven** |
 | What a session sends is paid from its credit, which starts at one burst and grows at its rate. Changing the limit gives no new burst | **Proven**, of [`Egress`](rattle/webrtc_rate/src/egress.rt) and [`Meter`](rattle/webrtc_rate/src/meter.rt) |
 | A publisher's packet is paid for, or repeats one that was, by a 64-bit tag under the session's own key | **Proven.** That no two packets share a tag isn't |

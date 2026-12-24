@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Bounds
 pub mod Keeps
+pub mod Kept
 pub mod Learned
 pub mod Lists
 pub mod Registries

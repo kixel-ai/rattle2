@@ -7,10 +7,14 @@ from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
 from Rattle.webrtc_mux.crate.proofs.Bounds use few_held, few_names, same_own
 from Rattle.webrtc_mux.crate.proofs.Keeps use added_valid, appended_valid, ended_valid, holds_nothing, never_named, unlisted_valid, unnamed
+from Rattle.webrtc_mux.crate.proofs.Kept use
+    confirmed_alone, confirmed_has, kept_appended, kept_claimed, kept_set, kept_unlisted, less_has, no_claim, none_out, out_of
 from Rattle.webrtc_mux.crate.proofs.Lists use length_without, listed_at, lists_append, same_refl, without_listed
-from Rattle.webrtc_mux.specs.Keys use lists, without
-from Rattle.webrtc_mux.specs.Tables use Relists, addrs, addrs_of, is_live, Valid, latest, named, other_than, relisted, same_name, same_id, session
-from Rattle.webrtc_mux.types use registry-Session as Session
+from Rattle.webrtc_mux.specs.Keys use lists, same, without
+from Rattle.webrtc_mux.specs.Tables use
+    Kept, KeptBut, Relists, addrs, addrs_of, claims, has, is_live, Valid, latest, less, named, nothing, one, only, other_than, relisted, same_name, same_id,
+    session, who
+from Rattle.webrtc_mux.types use registry-Hold as Hold, registry-Session as Session
 from Rattle.moq_data.types use seeds-Tagged as Tagged
 from Rattle.kuic_tokens.specs.Hashes use siphash
 from Rattle.std.specs.Collections.Hashed use is_some
@@ -193,3 +197,80 @@ registry-impl-Registry-end-returns-clause-names known name =
             | inr way ↦ way.self-names-is
           ]) name
       ∙ ap (λ l. other_than known.args.id (named l name)) known.listed.invariant.2
+
+-- ---- What a session lists
+
+pub registry-impl-Registry-touch-returns-clause-kept {𝓁} : needs.registry-impl-Registry-touch-returns-clause-kept-goal {𝓁}
+registry-impl-Registry-touch-returns-clause-kept known before =
+    let id = known.args.id in
+    let mid = known.after-match-oldest.self in
+    let kept : Kept mid.sessions mid.held =
+      elim known.after-match-oldest.branch [
+        | inl way ↦
+          let oldest = way.in-Some.field-0 in
+          let hold = who known.args.self.old.held oldest in
+          let released : KeptBut known.args.self.old.sessions way.borrow-release.new.held (one id oldest) =
+            kept_set {before = nothing} oldest (less id hold) way.release.ensures.who (λ other e. less_has id other oldest hold e)
+              (λ _ _ _ e. absurd (grind only e)) before in
+          let unlisted : Kept way.borrow-unlist.new.sessions way.borrow-release.new.held =
+            kept_unlisted id oldest way.unlist.ensures.sessions
+              (subst (λ s. KeptBut s way.borrow-release.new.held (one id oldest)) (sym way.release.ensures.same.0) released) in
+          subst (λ r. Kept r.sessions r.held) (sym way.self-is)
+            (subst (λ h. Kept way.borrow-unlist.new.sessions h) (sym way.unlist.ensures.same.0) unlisted)
+        | inr way ↦ subst (λ r. Kept r.sessions r.held) (sym way.self-is) before
+      ] in
+    subst (λ h. KeptBut known.args.self.new.sessions h (one id known.args.addr)) (sym known.append.ensures.same.0)
+      (kept_appended id known.args.addr known.append.ensures.sessions kept)
+
+pub registry-impl-Registry-claim-returns-clause-kept {𝓁} : needs.registry-impl-Registry-claim-returns-clause-kept-goal {𝓁}
+registry-impl-Registry-claim-returns-clause-kept known before =
+    let id = known.args.id in
+    let addr = known.args.addr in
+    let hold = known.settle-hold.result in
+    let touched = known.borrow-touch.new in
+    let set = known.borrow-set.new in
+    let is_hold : who touched.held addr ≡ hold =
+      known.touch.ensures.here ∙ known.settle-hold.ensures.who addr ∙ grind only (same_refl addr) in
+    let next_is : known.match-holder.next ≡ claims id hold.holder hold = grind only (known.match-holder.branch, same_own) in
+    let each : (other : Tagged _) → who set.held other ≡ cond (same other addr) (claims id hold.holder hold) (who touched.held other) =
+      λ other. known.set.ensures.who other ∙ ap (λ h. cond (same other addr) h (who touched.held other)) next_is in
+    let kept : KeptBut touched.sessions touched.held (one id addr) = known.touch.ensures.kept (known.settle-hold.ensures.kept before) in
+    let claimed : (after : _) → _ → KeptBut set.sessions set.held after =
+      λ after outs. subst (λ s. KeptBut s set.held after) (sym known.set.ensures.same.0) (kept_claimed is_hold each after outs kept) in
+    elim known.after-match-claim.branch [
+      | inl way ↦
+        let replaced = way.in-Some-claim.field-0 in
+        elim way.if-not-eq.branch [
+          | inl out ↦
+            subst (λ h. Kept known.args.self.new.sessions h) (sym out.unlist.ensures.same.0)
+              (kept_unlisted replaced addr out.unlist.ensures.sessions
+                (claimed (one replaced addr) (out_of id replaced addr hold way.in-Some-claim.is)))
+          | inr out ↦
+            let same_claim : known.match-holder.next.claim ≡ some replaced = grind only (way.eq.ensures.value, out.if-not-eq.is) in
+            subst (λ r. Kept r.sessions r.held) (sym out.end-self)
+              (claimed nothing (none_out id hold (sym (ap (λ h. h.claim) next_is) ∙ same_claim ∙ sym way.in-Some-claim.is)))
+        ]
+      | inr way ↦ subst (λ r. Kept r.sessions r.held) (sym way.end-self) (claimed nothing (no_claim id hold way.in-None-claim.is))
+    ]
+
+pub registry-impl-Registry-confirm-returns-clause-kept {𝓁} : needs.registry-impl-Registry-confirm-returns-clause-kept-goal {𝓁}
+registry-impl-Registry-confirm-returns-clause-kept known before =
+    let id = known.args.id in
+    let addr = known.addr-addr.result in
+    let hold = known.who-hold.result in
+    let set = known.borrow-set.new in
+    let is_hold : who known.args.self.old.held addr ≡ hold = sym known.who-hold.ensures.value in
+    let claim : hold.claim ≡ some id = grind only (known.eq.ensures.value, known.if-not-eq.is) in
+    let moved : (after : _) → ((other : ℕ) → has hold other ≡ true → (after other addr || has (only id) other) ≡ true) → KeptBut set.sessions set.held after =
+      λ after here. subst (λ s. KeptBut s set.held after) (sym known.set.ensures.same.0)
+        (kept_set {before = nothing} addr (only id) known.set.ensures.who
+          (λ other e. here other (sym (ap (λ h. has h other) is_hold) ∙ e)) (λ _ _ _ e. absurd (grind only e)) before) in
+    elim known.after-match-holder.branch [
+      | inl way ↦
+        let replaced = way.in-Some.field-0 in
+        subst (λ h. Kept known.args.self.new.sessions h) (sym way.unlist.ensures.same.0)
+          (kept_unlisted replaced addr way.unlist.ensures.sessions
+            (moved (one replaced addr) λ other e. confirmed_has id other addr hold claim replaced way.in-Some.is e))
+      | inr way ↦ subst (λ r. Kept r.sessions r.held) (sym way.end-self)
+          (moved nothing λ other e. confirmed_alone id other hold claim way.in-None.is e)
+    ]

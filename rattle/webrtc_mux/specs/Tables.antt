@@ -146,3 +146,21 @@ pub record Valid (next : ℕ) (sessions : List (ℕ × Session)) (names : List (
   -- There is no entry for nobody.
   pub full : (addr : Tagged Addr) (hold : Hold) → lookup held (λ key. same addr key) ≡ some hold
       → (is_some hold.holder || is_some hold.claim) ≡ true
+
+-- ---- What always holds between two calls
+
+-- A live session lists no address that it neither holds nor claims, or it would have less room for those that it does.
+-- While an address moves, one session may list it too early or too late.
+abbrev pub KeptBut : (List (ℕ × Session)) → (List (Tagged Addr × Hold)) → (excused : ℕ → Tagged Addr → Bool) → Type 0
+KeptBut sessions held excused =
+    (id : ℕ) (addr : Tagged Addr) → lives sessions id ≡ true → lists (addrs_of sessions id) addr ≡ true
+    → (excused id addr || has (who held addr) id) ≡ true
+
+abbrev pub nothing : ℕ → Tagged Addr → Bool
+nothing _ _ = false
+
+abbrev pub one : ℕ → Tagged Addr → ℕ → Tagged Addr → Bool
+one id addr other it = same_id id other && same it addr
+
+abbrev pub Kept : (List (ℕ × Session)) → (List (Tagged Addr × Hold)) → Type 0
+Kept sessions held = KeptBut sessions held nothing

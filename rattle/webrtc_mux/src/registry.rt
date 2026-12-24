@@ -73,6 +73,7 @@ impl Registry {
     pub fn new(seeds: Seeds) -> Registry
         ensures { (id : ℕ) → specs.session result.sessions id ≡ None }
         ensures { (addr : _) → specs.who result.held addr ≡ specs.nobody }
+        ensures kept { specs.Kept result.sessions result.held }
     {
         Registry { seeds, next: 0, closed: false, sessions: HashMap::new(), names: HashMap::new(), held: HashMap::new() }
     }
@@ -167,6 +168,7 @@ impl Registry {
         ensures listed { specs.is_some (specs.session self.old.sessions id) ≡ true → specs.lists (specs.addrs_of self.new.sessions id) addr ≡ true }
         ensures here { specs.who self.new.held addr ≡ specs.who self.old.held addr }
         ensures who { (other : _) → specs.IsLess id (specs.who self.old.held other) (specs.who self.new.held other) }
+        ensures kept { specs.Kept self.old.sessions self.old.held → specs.KeptBut self.new.sessions self.new.held (specs.one id addr) }
     {
         if let Some(oldest) = self.oldest(id, addr) {
             self.release(id, oldest);
@@ -180,6 +182,7 @@ impl Registry {
         ensures value { result ≡ specs.settled self.old.sessions (specs.who self.old.held addr) }
         ensures same { (self.new.sessions ≡ self.old.sessions) × (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
         ensures who { (other : _) → specs.who self.new.held other ≡ cond (specs.same other addr) result (specs.who self.old.held other) }
+        ensures kept { specs.Kept self.old.sessions self.old.held → specs.Kept self.new.sessions self.new.held }
     {
         let hold = self.who(addr);
         if let Some(id) = hold.holder {
@@ -206,6 +209,7 @@ impl Registry {
             (other : _) → specs.same other addr ≡ false
             → specs.IsLess id (specs.who self.old.held other) (specs.who self.new.held other)
         }
+        ensures kept { specs.Kept self.old.sessions self.old.held → specs.Kept self.new.sessions self.new.held }
     {
         let hold = self.settle(addr);
         self.touch(id, addr);
@@ -257,6 +261,8 @@ impl Registry {
     /// forged one moves nothing. An answer goes to the holder and the claimant, as either may have sent the check, and so
     /// does DTLS, as a peer's first flight can beat its claim's `confirm`. Media goes to the holder alone.
     pub fn route<I: Integrity>(&mut self, src: Addr, datagram: Datagram<'_>, integrity: &I) -> Routed
+        // Each live session holds or claims all that it lists, whatever is called.
+        ensures kept { specs.Kept self.old.sessions self.old.held → specs.Kept self.new.sessions self.new.held }
         ensures to { specs.RoutesTo (I-Integrity.signs integrity.now) src datagram self.old result }
         ensures moves { specs.Moves src datagram self.old self.new result }
         // Whatever a stranger sends, a live session keeps its addresses. Its own peer can sign for more than it may have.
@@ -289,6 +295,7 @@ impl Registry {
 
     /// A session's ICE connected after this address answered one of its checks, so the address is its own if it claimed it.
     pub fn confirm(&mut self, id: u64, src: Addr) -> bool
+        ensures kept { specs.Kept self.old.sessions self.old.held → specs.Kept self.new.sessions self.new.held }
         ensures value { result ≡ specs.is (specs.hold_of self.old src).claim id }
         ensures moves {
             (other : _) → specs.who self.new.held other
@@ -311,6 +318,7 @@ impl Registry {
 
     /// Adds a session under the ufrag that its answer names. None if a session has that name, or after `shut`.
     pub fn register(&mut self, name: &[u8], pass: Vec<u8>) -> Option<u64>
+        ensures kept { specs.Kept self.old.sessions self.old.held → specs.Kept self.new.sessions self.new.held }
         ensures refused { result ≡ None → self.new ≡ self.old }
         ensures added { (id : ℕ) → result ≡ Some id → specs.Adds name.now pass id self.old self.new }
     {
@@ -332,6 +340,7 @@ impl Registry {
 
     /// The session's inbox is gone, so its claimant gets each address that it holds.
     pub fn close(&mut self, id: u64)
+        ensures kept { specs.Kept self.old.sessions self.old.held → specs.Kept self.new.sessions self.new.held }
         ensures same { (self.new.held ≡ self.old.held) × (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
         ensures sessions {
             (other : ℕ) → specs.session self.new.sessions other
@@ -357,6 +366,7 @@ impl Registry {
 
     /// Removes a session, and leaves nothing of it in any table.
     pub fn end(&mut self, id: u64)
+        ensures kept { specs.Kept self.old.sessions self.old.held → specs.Kept self.new.sessions self.new.held }
         ensures session { (other : ℕ) → specs.session self.new.sessions other ≡ cond (specs.same_id id other) None (specs.session self.old.sessions other) }
         ensures names { (name : _) → specs.named self.new.names name ≡ specs.other_than id (specs.named self.old.names name) }
         ensures who { (addr : _) → specs.who self.new.held addr ≡ specs.less id (specs.who self.old.held addr) }
@@ -373,6 +383,7 @@ impl Registry {
 
     /// The feed ended: drops every session, and refuses new ones.
     pub fn shut(&mut self)
+        ensures kept { specs.Kept self.new.sessions self.new.held }
         ensures { (self.new.sessions ≡ []) × (self.new.names ≡ []) × (self.new.held ≡ []) }
         ensures { self.new.closed ≡ true }
     {

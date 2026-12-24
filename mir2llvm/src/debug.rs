@@ -158,7 +158,7 @@ impl<'t> Debug<'t> {
 }
 
 /// A string as LLVM's text has it.
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     let mut quoted = "\"".to_string();
     for it in text.bytes() {
         match it {

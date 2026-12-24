@@ -124,10 +124,14 @@ impl Target {
         self.triple().contains("-windows-")
     }
 
-    /// Whether a system goes up the stack by tables that each function has to be in. Apple's go by the frame pointers of ARM64, which
-    /// a processor of its own and each thread has.
-    pub fn needs_tables(self) -> bool {
-        !self.is_apple()
+    /// The attributes by which a system can go up the stack from any instruction of a function, as `clang` has them. Apple's own
+    /// `backtrace` goes by frame pointers, and its crash reports and all other systems by the tables.
+    pub fn traceable(self) -> &'static str {
+        match (self.is_apple(), self.is_arm()) {
+            (false, _) => " uwtable",
+            (true, true) => " uwtable \"frame-pointer\"=\"non-leaf\"",
+            (true, false) => " uwtable \"frame-pointer\"=\"all\"",
+        }
     }
 
     /// What Apple's linkers call the system, and the oldest version of it that has all that the runtime calls.

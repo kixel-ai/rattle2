@@ -133,6 +133,8 @@ impl Library<'_> {
             if options.has_debug {
                 // Its types would lead to the headers of this host.
                 clang.args(["-gline-tables-only", "-fdebug-compilation-dir=."]);
+                // As `Target::traceable` has them for the rest.
+                clang.arg("-fasynchronous-unwind-tables");
                 clang.arg(match target.is_windows() {
                     true => "-gcodeview",
                     false => "-gdwarf-5",
@@ -295,8 +297,8 @@ impl Library<'_> {
                 let file = format!("lib{name}.so");
                 linker.args(["-shared", "-soname", &file]);
                 if options.has_debug {
-                    // By this a crash report says which library it is of.
-                    linker.arg("--build-id=sha1");
+                    // By this a crash report says which library it is of. No system finds the tables without their index.
+                    linker.args(["--build-id=sha1", "--eh-frame-hdr"]);
                 }
                 file
             }

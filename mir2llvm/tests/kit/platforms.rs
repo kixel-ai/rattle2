@@ -5,7 +5,7 @@
 
 use super::replay::{SUBJECTS, Subject};
 use super::tools::{self, LIMIT, run};
-use super::{Crate, caller, cases, foreign};
+use super::{Crate, caller, cases, foreign, lines};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::system::{self, Part};
 use mir2llvm::{Facts, Mistake, Options, Request, Target, WIDE, WINDOWS};
@@ -31,6 +31,7 @@ fn more(target: Target) -> &'static [Part] {
                 &[
                     "CloseHandle",
                     "CreateThread",
+                    "RtlCaptureStackBackTrace",
                     "Sleep",
                     "WaitForSingleObject",
                 ],
@@ -38,12 +39,20 @@ fn more(target: Target) -> &'static [Part] {
         ],
         _ if target.is_apple() => &[(
             "/usr/lib/libSystem.B.dylib",
-            &["exit", "pthread_create", "pthread_join", "puts", "sleep"],
+            &[
+                "backtrace",
+                "exit",
+                "pthread_create",
+                "pthread_join",
+                "puts",
+                "sleep",
+            ],
         )],
         _ if target.is_android() => &[(
             "libc.so",
             &[
                 "__libc_init",
+                "backtrace",
                 "exit",
                 "pthread_create",
                 "pthread_join",
@@ -55,6 +64,7 @@ fn more(target: Target) -> &'static [Part] {
             "libc.so.6",
             &[
                 "__libc_start_main",
+                "backtrace",
                 "exit",
                 "pthread_create",
                 "pthread_join",
@@ -69,6 +79,8 @@ fn more(target: Target) -> &'static [Part] {
 pub struct Program {
     name: String,
     mistake: Option<&'static str>,
+    /// The library whose addresses it prints, if it does.
+    traced: Option<PathBuf>,
 }
 
 /// The programs of a target.
@@ -114,6 +126,7 @@ impl Programs {
         programs.runtime(root)?;
         programs.crossings()?;
         programs.library(root)?;
+        programs.traces(root)?;
         if target.is_android() {
             let mut options = programs.options(0);
             options.mistake = Some(Mistake::SmallPage);
@@ -143,6 +156,7 @@ impl Programs {
         let mut programs = Programs::new(folder, target)?;
         programs.runtime(root)?;
         programs.library(root)?;
+        programs.traces(root)?;
         programs.list()
     }
 
@@ -255,10 +269,14 @@ impl Programs {
                 Target::LinuxX64 => "/lib64/ld-linux-x86-64.so.2",
                 _ => "/lib/ld-linux-aarch64.so.1",
             };
-            linker.args(["-pie", "-dynamic-linker", loader]);
+            linker.args(["-pie", "--eh-frame-hdr", "-dynamic-linker", loader]);
         }
         run(&mut linker)?;
-        self.all.push(Program { name, mistake });
+        self.all.push(Program {
+            name,
+            mistake,
+            traced: None,
+        });
         Ok(())
     }
 
@@ -331,6 +349,34 @@ impl Programs {
                 &callers,
                 None,
             )?;
+        }
+        Ok(())
+    }
+
+    /// Programs that ask the system who called a library with debug information, and what [`lines`] has to say of it.
+    fn traces(&mut self, root: &Path) -> Result<()> {
+        let caller = root.join("mir2llvm/tests/programs/lines.c");
+        let caller = self.c(&caller, &["-O1", "-fasynchronous-unwind-tables"])?;
+        for (level, mistake) in [
+            (0, None),
+            (3, None),
+            (3, Some((Mistake::NextLine, lines::NEXT_LINE))),
+            (3, Some((Mistake::OtherFile, lines::OTHER_FILE))),
+        ] {
+            let mut options = self.options(level);
+            options.has_debug = true;
+            options.mistake = mistake.map(|it| it.0);
+            let end = mistake.map_or(format!("O{level}"), |it| format!("{:?}", it.0));
+            let own = self.work.join(format!("traced-{end}"));
+            let (built, _) = shipped(root, &format!("traced{end}"), &own, level, &options)?;
+            let file = built.shared.file_name().ok_or("a library without a name")?;
+            std::fs::copy(&built.shared, self.run.join(file)).map_err(|it| it.to_string())?;
+            let library = built.import.unwrap_or(built.shared.clone());
+            let inputs = [caller.clone(), library];
+            self.link(format!("lines-{end}"), &inputs, mistake.map(|it| it.1))?;
+            if let Some(it) = self.all.last_mut() {
+                it.traced = Some(built.shared);
+            }
         }
         Ok(())
     }
@@ -418,7 +464,7 @@ impl Programs {
     }
 
     /// Runs them all there, and gives how many ended as they have to.
-    pub fn run(&self, place: &Place) -> Result<usize> {
+    pub fn run(&self, root: &Path, place: &Place) -> Result<usize> {
         let mut command = match place {
             Place::Here(prefix) => {
                 let mut command = Command::new("bash");
@@ -463,15 +509,20 @@ impl Programs {
                 .ok_or(format!("{} didn't run: {rest}", it.name))?;
             let (code, after) = after.split_once('\n').ok_or("a program without a code")?;
             rest = after;
-            let is_right = match it.mistake {
-                // Only there does a page have 16 KiB.
-                Some(SMALL_PAGE) if !matches!(place, Place::Emulator) => code.trim() == "0",
-                None => code.trim() == "0",
-                Some(message) => code.trim() != "0" && own.contains(message),
+            let outcome = match (code.trim(), &it.traced) {
+                ("0", None) => Ok(()),
+                ("0", Some(library)) => lines::check_trace(root, library, own),
+                _ => Err(format!("it ended with {code}:\n{own}")),
             };
-            if !is_right {
-                let _ = writeln!(wrong, "{} ended with {code}:\n{own}", it.name);
-            }
+            let error = match (outcome, it.mistake) {
+                // Only there does a page have 16 KiB.
+                (Ok(()), Some(SMALL_PAGE)) if !matches!(place, Place::Emulator) => continue,
+                (Ok(()), None) => continue,
+                (Ok(()), Some(_)) => "nothing sees its mistake".into(),
+                (Err(error), Some(message)) if error.contains(message) => continue,
+                (Err(error), _) => error,
+            };
+            let _ = writeln!(wrong, "{}: {error}", it.name);
         }
         match wrong.is_empty() {
             true => Ok(self.all.len()),

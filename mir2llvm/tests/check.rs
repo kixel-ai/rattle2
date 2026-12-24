@@ -9,7 +9,7 @@ mod kit;
 
 use kit::platforms::{self, Programs};
 use kit::replay::{self, SUBJECTS, Subject};
-use kit::{Crate, Foreign, caller, cases, packaged, tools};
+use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::{Facts, Mistake, Options, Request, Target};
 use rattle_ir::interface::Interface;
@@ -71,7 +71,7 @@ fn check() -> Result<()> {
     if let Some(("platforms", wanted)) = words.split_first().map(|it| (it.0.as_str(), it.1)) {
         return run_platforms(root, wanted);
     }
-    let parts = ["gate", "c", "answers", "sanitizers", "targets"];
+    let parts = ["gate", "c", "lines", "answers", "sanitizers", "targets"];
     let unknown = |it: &&String| {
         !parts.contains(&it.as_str()) && !SUBJECTS.iter().any(|own| own.name == it.as_str())
     };
@@ -84,7 +84,7 @@ fn check() -> Result<()> {
     let names = SUBJECTS.each_ref().map(|it| it.name);
     let mut picked: Vec<&'static Subject> =
         SUBJECTS.iter().filter(|it| has(&names, it.name)).collect();
-    if words == ["c"] {
+    if words == ["c"] || words == ["lines"] {
         // It has none of them.
         picked.clear();
     }
@@ -94,6 +94,9 @@ fn check() -> Result<()> {
     if has(&parts, "c") || has(&parts, "gate") {
         jobs.extend(foreign(root));
         jobs.extend(ships(root));
+    }
+    if ["lines", "c", "gate"].iter().any(|it| has(&parts, it)) {
+        jobs.extend(traces(root));
     }
     if has(&parts, "gate") {
         jobs.extend(gate(&replays));
@@ -133,7 +136,7 @@ fn run_platforms(root: &Path, wanted: &[String]) -> Result<()> {
         run: Box::new(move |folder| {
             let programs = Programs::build(root, folder, target)?;
             match programs.place(host)? {
-                Some(place) => Ok(format!(" ({} programs)", programs.run(&place)?)),
+                Some(place) => Ok(format!(" ({} programs)", programs.run(root, &place)?)),
                 None => Ok(" (only compiled)".into()),
             }
         }),
@@ -445,7 +448,7 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
         run: Box::new(move |folder| {
             let programs = Programs::of_library(root, folder, tools::host())?;
             let place = programs.place(None)?.ok_or("this host runs nothing")?;
-            Ok(format!(" ({} programs)", programs.run(&place)?))
+            Ok(format!(" ({} programs)", programs.run(root, &place)?))
         }),
     }];
     let package = move |folder: &Path, target, mistake| {
@@ -472,6 +475,28 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
     jobs.push(seen("package-SmallPage", "16 KiB", move |folder| {
         package(folder, Target::AndroidArm64, Some(Mistake::SmallPage))
     }));
+    jobs
+}
+
+/// Debug information on each target, and with a line or a file that is wrong.
+fn traces(root: &Path) -> Vec<Job<'_>> {
+    let mut jobs = Vec::new();
+    for target in Target::ALL {
+        let name = format!("lines-{}", target.name());
+        for (mistake, message) in [
+            (Mistake::NextLine, lines::NEXT_LINE),
+            (Mistake::OtherFile, lines::OTHER_FILE),
+        ] {
+            let name = format!("{name}-{mistake:?}");
+            jobs.push(seen(&name, message, move |folder| {
+                lines::check(root, folder, target, Some(mistake))
+            }));
+        }
+        jobs.push(Job {
+            name,
+            run: Box::new(move |folder| lines::check(root, folder, target, None)),
+        });
+    }
     jobs
 }
 

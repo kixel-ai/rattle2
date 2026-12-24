@@ -2,6 +2,7 @@
 
 pub mod caller;
 pub mod cases;
+pub mod lines;
 pub mod packaged;
 pub mod platforms;
 pub mod replay;

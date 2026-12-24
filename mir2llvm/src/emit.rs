@@ -5,7 +5,7 @@
 
 use crate::body;
 use crate::code::{Code, Scalar, literal};
-use crate::debug::{Debug, Scope};
+use crate::debug::{Debug, Scope, quoted};
 use crate::form::Form;
 use crate::value::{self, Value};
 use crate::{Options, Request, planted, symbol};
@@ -110,6 +110,8 @@ pub struct Emitter<'t, 'p> {
     queue: VecDeque<Item>,
     /// `None` if nobody asked for it.
     pub debug: Option<Debug<'t>>,
+    /// The first number that a function with each path has.
+    firsts: HashMap<String, usize>,
 }
 
 pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<String> {
@@ -132,6 +134,7 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         debug: options
             .has_debug
             .then(|| Debug::new(options, request.lines)),
+        firsts: HashMap::new(),
     };
     for it in request.binding.iter().flat_map(|it| &it.opaque) {
         if !emitter.types.program.definitions.contains_key(it) {
@@ -251,8 +254,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
         if self.options.is_sanitized {
             text += " sanitize_address";
         }
-        if self.debug.is_some() && self.options.target.needs_tables() {
-            text += " uwtable";
+        if self.debug.is_some() {
+            text += self.options.target.traceable();
         }
         text += " }\n!0 = !{}\n!1 = !{i8 0, i8 2}\n";
         text.extend(self.debug.iter().map(Debug::text));
@@ -297,7 +300,20 @@ impl<'t, 'p> Emitter<'t, 'p> {
         if is_new {
             self.queue.push_back(Item::Function(number, key));
         }
-        Ok(format!("@f{number}.{}", short(path)))
+        Ok(format!("@{}", self.internal(number, path)))
+    }
+
+    /// What LLVM calls the function with this number. A library keeps these names, and some symbolizers show them before all others, so
+    /// with debug information it is the path.
+    fn internal(&mut self, number: usize, path: &str) -> String {
+        if self.debug.is_none() {
+            return format!("f{number}.{}", short(path));
+        }
+        let first = *self.firsts.entry(path.into()).or_insert(number);
+        match first == number {
+            true => quoted(path),
+            false => quoted(&format!("{path}.{number}")),
+        }
     }
 
     fn item(&self, path: &str) -> Result<&'p Function> {
@@ -372,7 +388,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             Some(Inline::Never) => " noinline",
         };
         let cold = if hint.is_cold { " cold" } else { "" };
-        let symbol = format!("f{number}.{}", short(path));
+        let symbol = self.internal(number, path);
         let start = format!(
             "\n; {path}\ndefine internal fastcc {} @{symbol}({}) #0{inline}{cold} {{\nentry:\n",
             signature.result,

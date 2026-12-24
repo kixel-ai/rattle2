@@ -68,10 +68,22 @@ pairs = [
 package = "parity/json"
 name = "window"
 pairs = [
-  ["slide[*/port]", "slide[*/moq]"],
-  ["restate[*/port]", "restate[*/moq]"],
-  ["join[*/port]", "join[*/moq]"],
-  ["follow[*/port]", "follow[*/moq]"],
+  [
+    "slide[*/port]",
+    "slide[*/moq]",
+  ],
+  [
+    "restate[*/port]",
+    "restate[*/moq]",
+  ],
+  [
+    "join[*/port]",
+    "join[*/moq]",
+  ],
+  [
+    "follow[*/port]",
+    "follow[*/moq]",
+  ],
 ]
 
 # What it is a port of, and what compares the two.

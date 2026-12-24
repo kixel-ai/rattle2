@@ -1,7 +1,8 @@
 -- What each step of a flow does to what the frame makes.
 from Rattle.common.specs.Reading use Reads, position, unread
 from Rattle.common.types use Error, bits-Bits as Bits
-from Rattle.flate_flush.specs.Grows use Agree, Reaches
+from Rattle.flate_flush.specs.Grows use Agree, Both, Reaches, adds, block_grows, coded_grows
+from Rattle.flate_flush.specs.Keeps use Keeps, keeps_drop
 from Rattle.flate_flush.specs.Moves use block_move, coded_move, stored_few
 from Rattle.flate_flush.specs.Steps use unless_last
 from Rattle.flate_inflate.crate.proofs.Lemmas use after_longer, like, longer, moves, refused, stops, too_long
@@ -9,13 +10,13 @@ from Rattle.flate_inflate.specs use Copies, Goes, IsOver, Leads, Refuses, Slides
 from Rattle.flate_inflate.types use flow-Flow as Flow
 from Rattle.format.specs.Parser use and_then
 from Rattle.inflate.specs.Symbols use rest
-from Rattle.inflate.types use tables-Tables as Tables
+from Rattle.inflate.types use tables-Views as Views
 from Rattle.lemmas.specs.Base use
-    List, Option, ap, append_assoc, drop, inl, inr, length, lengths, none, refl, some, split, subst, sym, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌⊎◌
+    List, Option, ap, append_assoc, drop, inl, inr, length, lengths, none, none-ne-some, refl, some, some-injective, split, subst, sym, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from Rattle.lemmas.specs.BitLaws use IsBits, bits-bits, drop-IsBits
 from Rattle.lemmas.specs.Num use ahead
 from Rattle.format.specs.Bits use bits
-from Rattle.lemmas.specs.Chained.Deflate use block
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block
 from RattleGenerated.Prelude use Err, Ok, Result
 from native.List use length-append, length-take_of_le
 
@@ -61,12 +62,49 @@ slid old new K order agree (written-is, _, _, start-is, end-is, text-is, _) = λ
       (omega (lengths, long, start-is, end-is)) (ap K (sym text-is))
       (moves gone K (omega (long, order)) far agree l)
 
+-- A block ends in the same place whether or not the window slid before.
+pub ends_alike : (old new : Flow) (K : List ℕ → Decoded)
+    → old.start ≤ old.end × old.end ≤ length old.window
+    → ((p v : List ℕ) → Reaches p v → Both p v (K (p ++ v)) (K v))
+    → Slides old new
+    → (q : List ℕ × List ℕ)
+    → K (text new) ≡ some q
+    → (o : List ℕ) × (K (text old) ≡ some (o, q.1))
+unfolding adds
+ends_alike old new K order both (_, _, _, _, end-is, text-is, _) q e =
+    let w = text old in
+    let gone = old.end - new.end in
+    let long : length w ≡ old.end = length-take_of_le old.end old.window order.1 in
+    let far : (gone ≡ 0) ⊎ (32768 + gone ≤ length w) =
+      split old.end 32768 (λ few. inl (omega (end-is, few))) λ more. inr (omega (end-is, more, long)) in
+    let kept = keeps_drop w gone far in
+    go kept (both kept.before (drop gone w) kept.far) (ap K (sym text-is) ∙ e)
+  where
+    go : {w v : List ℕ} (kept : Keeps w v) → Both kept.before v (K (kept.before ++ v)) (K v) → K v ≡ some q
+        → (o : List ℕ) × (K w ≡ some (o, q.1))
+    go kept (none, _, c, _) e = absurd (none-ne-some q (sym c ∙ e))
+    go {w} {v} kept (some r, a, c, _) e =
+        ( (kept.before ++ v) ++ r.0
+        , ap K kept.is ∙ a
+          ∙ ap {B = Decoded} (λ (l : List ℕ). some ((kept.before ++ v) ++ r.0, l))
+              (ap (λ (x : List ℕ × List ℕ). x.1) (some-injective _ _ (sym c ∙ e))) )
+
+pub block_both : (kind : ℕ) (input : List ℕ) (b : Bits) (p v : List ℕ)
+    → Reaches p v
+    → Both p v (block kind (unread input b) (p ++ v)) (block kind (unread input b) v)
+block_both kind input b p v far = block_grows kind (unread input b) p v (unread_bits input b) far
+
+pub rest_both : (t : Views) (input : List ℕ) (b : Bits) (p v : List ℕ)
+    → Reaches p v
+    → Both p v (rest t input b (p ++ v)) (rest t input b v)
+rest_both t input b p v far = coded_grows _ _ _ (unread input b) p v (unread_bits input b) far
+
 pub after_slides : (kind : ℕ) (input : List ℕ) (b : Bits) (p v : List ℕ)
     → Reaches p v
     → Agree p v (after kind (unread input b) (p ++ v)) (after kind (unread input b) v)
 after_slides kind input b p v far = block_move (unread input b) p v (unread_bits input b) far kind
 
-pub rest_slides : (t : Tables) (input : List ℕ) (b : Bits) (p v : List ℕ)
+pub rest_slides : (t : Views) (input : List ℕ) (b : Bits) (p v : List ℕ)
     → Reaches p v
     → Agree p v (and_then (rest t input b (p ++ v)) (unless_last 0)) (and_then (rest t input b v) (unless_last 0))
 rest_slides t input b p v far = coded_move (unread input b) p v (unread_bits input b) far _ _

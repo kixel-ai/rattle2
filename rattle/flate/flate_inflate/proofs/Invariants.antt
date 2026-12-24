@@ -4,10 +4,15 @@ from Prim.Native.Nat use ◌*◌, ◌-◌, ◌≤◌
 from Rattle.flate_flush.specs.Steps use unless_last
 from Rattle.flate_inflate.contracts use flow-Flow-invariant-as-written
 from Rattle.flate_inflate.crate.given {𝓁} use flow-impl-Flow-blocks-given, flow-impl-Flow-coded-given
-from Rattle.flate_inflate.specs use BothKept, Goes, Reads, after, bits, flush, position, text, unread
+from Rattle.flate_inflate.specs use Goes, HasOwn, OwnKept, Reads, after, bits, flush, position, text, unread
 from Rattle.format.specs.Parser use and_then
 from Rattle.inflate.specs.Symbols use rest
 from native.List use length
+from Prim.Native.Nat use ℕ
+from Rattle.lemmas.specs.Chained.Deflate use block
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use some
 from std.Path use ◌≡◌
 
 abbrev pub flow-impl-Flow-blocks : flow-impl-Flow-blocks-given
@@ -15,7 +20,9 @@ flow-impl-Flow-blocks = record {
   blocks = λ now.
       flow-Flow-invariant-as-written {𝓁} now.self.old
       × Reads now.input.now now.bits 0
-      × BothKept now.fixed.old now.own.old
+      × OwnKept now.own.old
+      × (now.own.old ≡ now.args.own.old ⊎ HasOwn (bits now.input.now))
+      × (HasOwn (unread now.input.now now.bits) → HasOwn (bits now.input.now))
       × (now.self.old.output.size ≡ now.args.self.old.output.size)
       × Goes (flush (bits now.input.now) (text now.args.self.old)) (flush (unread now.input.now now.bits) (text now.self.old))
           now.args.self.old now.self.old;
@@ -31,6 +38,10 @@ flow-impl-Flow-coded = record {
       × (now.self.old.output.size ≡ now.args.self.old.output.size)
       × Goes (after now.args.kind (unread now.input.now now.args.bits) (text now.args.self.old))
           (and_then (rest now.tables.now now.input.now now.bits (text now.self.old)) (unless_last 0))
-          now.args.self.old now.self.old;
+          now.args.self.old now.self.old
+      × ((q : List ℕ × List ℕ)
+        → rest now.tables.now now.input.now now.bits (text now.self.old) ≡ some q
+        → (o : List ℕ)
+          × (block now.args.kind (unread now.input.now now.args.bits) (text now.args.self.old) ≡ some (o, q.1)));
   parts-measure = λ now. length now.input * 8 - position now.bits;
 }

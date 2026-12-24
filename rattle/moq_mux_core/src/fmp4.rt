@@ -89,6 +89,11 @@ impl BoxHeader {
     pub fn read(data: &[u8]) -> Result<Option<BoxHeader>, FragmentError>
         ensures some { (it : _) → result ≡ Ok (Some it) → (8 ≤ it.len) × (it.len ≤ length data.now) }
         ensures none { result ≡ Ok None → length data.now < 16 }
+        ensures inverse {
+            (kind size : ℕ) (rest : List ℕ) → kind < 2 ^ 32 → 8 ≤ size → size < 2 ^ 32
+            → data.now ≡ specs.word size ++ (specs.word kind ++ rest)
+            → (it : _) × (result ≡ Ok (Some it)) × (it.kind ≡ kind) × (it.len ≡ 8) × (it.size ≡ Some (size - 8))
+        }
     {
         let mut reader = Reader { rest: data };
         let (Some(size), Some(kind)) = (reader.u32(), reader.u32()) else { return Ok(None) };
@@ -117,6 +122,10 @@ impl<'a> Reader<'a> {
     fn u32(&mut self) -> Option<u32>
         ensures some { (it : ℕ) → result ≡ Some it → length self.old.rest.now ≡ length self.new.rest.now + 4 }
         ensures none { result ≡ None → length self.old.rest.now < 4 }
+        ensures inverse {
+            (value : ℕ) (rest : List ℕ) → value < 2 ^ 32 → self.old.rest.now ≡ specs.word value ++ rest
+            → (result ≡ Some value) × (self.new.rest.now ≡ rest)
+        }
     {
         match self.rest {
             &[a, b, c, d, ref rest @ ..] => {
@@ -130,6 +139,10 @@ impl<'a> Reader<'a> {
     fn u64(&mut self) -> Option<u64>
         ensures some { (it : ℕ) → result ≡ Some it → length self.old.rest.now ≡ length self.new.rest.now + 8 }
         ensures none { result ≡ None → length self.old.rest.now < 8 }
+        ensures inverse {
+            (value : ℕ) (rest : List ℕ) → value < 2 ^ 64 → self.old.rest.now ≡ specs.big_endian 8 value ++ rest
+            → (result ≡ Some value) × (self.new.rest.now ≡ rest)
+        }
     {
         match self.rest {
             &[a, b, c, d, e, f, g, h, ref rest @ ..] => {
@@ -141,7 +154,13 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads a number if it is there. The outer `None` says that it should be, and isn't.
-    fn u32_if(&mut self, is_there: bool) -> Option<Option<u32>> {
+    fn u32_if(&mut self, is_there: bool) -> Option<Option<u32>>
+        ensures inverse {
+            (value : ℕ) (rest : List ℕ) → value < 2 ^ 32
+            → self.old.rest.now ≡ cond is_there (specs.word value) [] ++ rest
+            → (result ≡ Some (cond is_there (Some value) None)) × (self.new.rest.now ≡ rest)
+        }
+    {
         if is_there { Some(Some(self.u32()?)) } else { Some(None) }
     }
 }
@@ -158,6 +177,12 @@ struct Atom {
 fn next_atom(data: &[u8], at: usize) -> Result<Option<Atom>, FragmentError>
     requires { at ≤ length data.now }
     ensures { (it : _) → result ≡ Ok (Some it) → (at + 8 ≤ it.body.start) × (it.body.end ≤ length data.now) }
+    ensures end { at ≡ length data.now → result ≡ Ok None }
+    ensures inverse {
+        (kind : ℕ) (body rest : List ℕ) → kind < 2 ^ 32 → 8 + length body < 2 ^ 32
+        → (kind ≡ specs.MDAT) ⊎ (length body ≤ 2 ^ 21) → drop at data.now ≡ specs.box kind body ++ rest
+        → (it : _) × (result ≡ Ok (Some it)) × specs.IsAtom data.now at kind body rest it
+    }
 {
     let rest = data.split_at(at).1;
     if rest.len() < 8 {
@@ -232,11 +257,17 @@ struct Tfhd {
 
 fn flag(word: u32, bit: u32) -> bool
     requires { bit < 32 }
+    ensures { result ≡ eqb (word / 2 ^ bit % 2) 1 }
 {
     word >> bit & 1 == 1
 }
 
-fn read_tfhd(body: &[u8]) -> Option<(Reader<'_>, Tfhd)> {
+fn read_tfhd(body: &[u8]) -> Option<(Reader<'_>, Tfhd)>
+    ensures inverse {
+        (track : ℕ) → track < 2 ^ 32 → body.now ≡ specs.word 0 ++ specs.word track
+        → (it : _) × (result ≡ Some it) × (it.0.rest.now ≡ []) × specs.IsBare it.1
+    }
+{
     let mut reader = Reader { rest: body };
     let word = reader.u32()?;
     if word >> 24 != 0 {
@@ -255,7 +286,12 @@ fn read_tfhd(body: &[u8]) -> Option<(Reader<'_>, Tfhd)> {
 }
 
 /// The decode time of a fragment's first sample.
-fn read_tfdt(body: &[u8]) -> Option<(Reader<'_>, u64)> {
+fn read_tfdt(body: &[u8]) -> Option<(Reader<'_>, u64)>
+    ensures inverse {
+        (base : ℕ) → base < 2 ^ 64 → body.now ≡ specs.word 0x01000000 ++ specs.big_endian 8 base
+        → (it : _) × (result ≡ Some it) × (it.0.rest.now ≡ []) × (it.1 ≡ base)
+    }
+{
     let mut reader = Reader { rest: body };
     let time = match reader.u32()? >> 24 {
         0 => reader.u32()? as u64,
@@ -276,7 +312,12 @@ struct Run<'a> {
     entries: &'a [u8],
 }
 
-fn read_trun(body: &[u8]) -> Option<Run<'_>> {
+fn read_trun(body: &[u8]) -> Option<Run<'_>>
+    ensures inverse {
+        (offset : ℕ) (all : List specs.Entry) → offset < 2 ^ 32 → length all < 2 ^ 32 → body.now ≡ specs.trun offset all
+        → (it : _) × (result ≡ Some it) × specs.IsRun offset all it
+    }
+{
     let mut reader = Reader { rest: body };
     let word = reader.u32()?;
     if word >> 24 > 1 {
@@ -464,6 +505,12 @@ struct Entry {
 
 fn read_entry(reader: &mut Reader<'_>, run: Run<'_>, is_first: bool) -> Option<Entry>
     ensures { (it : _) → result ≡ Some it → (pos 0 -ℤ pos (2 ^ 31) ≤ℤ it.composition) × (it.composition <ℤ pos (2 ^ 32)) }
+    ensures inverse {
+        (shape : specs.Shape) (sample : specs.Entry) (rest : List ℕ) → run.word ≡ specs.trun_word shape
+        → specs.FirstFlags shape is_first run.first_flags (specs.flags sample)
+        → specs.EntryFits sample → reader.old.rest.now ≡ specs.entry shape sample ++ rest
+        → (it : _) × (result ≡ Some it) × (reader.new.rest.now ≡ rest) × specs.IsEntry shape sample it
+    }
 {
     let duration = reader.u32_if(flag(run.word, 8))?;
     let size = reader.u32_if(flag(run.word, 9))?;

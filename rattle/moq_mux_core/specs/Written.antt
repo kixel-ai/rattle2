@@ -1,0 +1,165 @@
+-- The bytes of a fragment as moq-mux writes it: a `moof` with one `traf` that has one `trun`, and its `mdat`.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Numbers.Int use Fits, unsigned
+from Rattle.moq_mux_core.types use
+    fmp4-Atom as Atom, fmp4-Entry as Found, fmp4-Run as Run, fmp4-Tfhd as Tfhd, written-Entry as Entry
+from native.Bool use eqb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, not, true, ◌||◌
+from RattleIntegers.Integer use pos
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub word : ℕ → List ℕ
+word = big_endian 4
+
+-- A box with a size of 32 bits.
+abbrev pub box : (kind : ℕ) → List ℕ → List ℕ
+box kind body = word (8 + length body) ++ (word kind ++ body)
+
+abbrev pub MOOF : ℕ
+MOOF = 0x6d6f6f66
+
+abbrev pub MDAT : ℕ
+MDAT = 0x6d646174
+
+abbrev pub MFHD : ℕ
+MFHD = 0x6d666864
+
+abbrev pub TRAF : ℕ
+TRAF = 0x74726166
+
+abbrev pub TFHD : ℕ
+TFHD = 0x74666864
+
+abbrev pub TFDT : ℕ
+TFDT = 0x74666474
+
+abbrev pub TRUN : ℕ
+TRUN = 0x7472756e
+
+abbrev pub has_duration : Entry → Bool
+has_duration it = elim it.duration [ none ↦ false | some _ ↦ true ]
+
+abbrev pub is_moved : Entry → Bool
+is_moved it = elim it.composition [ pos zero ↦ false | _ ↦ true ]
+
+abbrev pub any : (Entry → Bool) → List Entry → Bool
+any _ [] = false
+any test (it ∷ rest) = test it || any test rest
+
+abbrev pub flags : Entry → ℕ
+flags it = cond it.is_sync 0x02000000 0x00010000
+
+abbrev pub ticks : Entry → ℕ
+ticks it = elim it.duration [ none ↦ 0 | some n ↦ n ]
+
+-- Which fields the `trun` has: durations, flags of the first sample alone, and composition offsets.
+pub record Shape : Type 0 where
+  pub durations : Bool
+  pub is_single : Bool
+  pub compositions : Bool
+
+abbrev pub shape : List Entry → Shape
+shape all = record {
+  durations = any has_duration all;
+  is_single = eqb (length all) 1;
+  compositions = any is_moved all;
+}
+
+abbrev pub entry : Shape → Entry → List ℕ
+entry it sample =
+    cond it.durations (word (ticks sample)) []
+    ++ (word sample.size
+    ++ (cond (not it.is_single) (word (flags sample)) []
+    ++ cond it.compositions (word (unsigned 32 sample.composition)) []))
+
+abbrev pub entries : Shape → List Entry → List ℕ
+entries _ [] = []
+entries it (sample ∷ rest) = entry it sample ++ entries it rest
+
+abbrev pub trun_word : Shape → ℕ
+trun_word it = 0x01000201 + (cond it.durations 0x100 0 + (cond it.is_single 0x004 0x400 + cond it.compositions 0x800 0))
+
+abbrev pub first_flags : List Entry → ℕ
+first_flags [] = 0
+first_flags (sample ∷ _) = flags sample
+
+-- A fragment, but for the offset of its samples.
+pub record Written : Type 0 where
+  pub track : ℕ
+  pub sequence : ℕ
+  pub base : ℕ
+  pub samples : List Entry
+  pub payload : List ℕ
+
+abbrev pub mfhd : Written → List ℕ
+mfhd it = word 0 ++ word it.sequence
+
+abbrev pub tfhd : Written → List ℕ
+tfhd it = word 0 ++ word it.track
+
+abbrev pub tfdt : Written → List ℕ
+tfdt it = word 0x01000000 ++ big_endian 8 it.base
+
+abbrev pub trun : ℕ → List Entry → List ℕ
+trun offset all =
+    word (trun_word (shape all)) ++ (word (length all) ++ (word offset
+    ++ (cond (shape all).is_single (word (first_flags all)) [] ++ entries (shape all) all)))
+
+abbrev pub traf : ℕ → Written → List ℕ
+traf offset it = box TFHD (tfhd it) ++ (box TFDT (tfdt it) ++ box TRUN (trun offset it.samples))
+
+abbrev pub moof : ℕ → Written → List ℕ
+moof offset it = box MFHD (mfhd it) ++ box TRAF (traf offset it)
+
+-- How many bytes the `moof` has, with its header.
+abbrev pub moof_size : List Entry → ℕ
+moof_size all = 88 + (cond (shape all).is_single 4 0 + length (entries (shape all) all))
+
+abbrev pub fragment : Written → List ℕ
+fragment it = box MOOF (moof (moof_size it.samples + 8) it) ++ box MDAT it.payload
+
+abbrev pub total_size : List Entry → ℕ
+total_size [] = 0
+total_size (it ∷ rest) = it.size + total_size rest
+
+-- A box was found at `at`: where its body is, what that has, and what follows it.
+pub record IsAtom (all : List ℕ) (at kind : ℕ) (body rest : List ℕ) (it : Atom) : Type 0 where
+  pub same_kind : it.kind ≡ kind
+  pub starts : it.body.start ≡ at + 8
+  pub ends : it.body.end ≡ at + 8 + length body
+  pub has : drop it.body.start (take it.body.end all) ≡ body
+  pub leaves : drop it.body.end all ≡ rest
+  pub fits : at + 8 + length body + length rest ≡ length all
+
+-- A `tfhd` with no defaults, so that offsets count from the `moof`.
+pub record IsBare (it : Tfhd) : Type 0 where
+  pub no_base : it.has_base ≡ false
+  pub no_duration : it.duration ≡ none
+  pub no_size : it.size ≡ none
+  pub no_flags : it.flags ≡ none
+
+pub record IsRun (offset : ℕ) (all : List Entry) (it : Run) : Type 0 where
+  pub word_is : it.word ≡ trun_word (shape all)
+  pub count : it.count ≡ length all
+  pub offset_is : it.offset ≡ some offset
+  pub first : it.first_flags ≡ cond (shape all).is_single (some (first_flags all)) none
+  pub entries_are : it.entries.now ≡ entries (shape all) all
+
+-- Only a lone sample has its flags ahead of its entry.
+abbrev pub FirstFlags : Shape → (is_first : Bool) → Option ℕ → ℕ → Type 0
+FirstFlags it is_first found own =
+    cond it.is_single ((is_first ≡ true) × (found ≡ some own)) (found ≡ none)
+
+abbrev pub EntryFits : Entry → Type 0
+EntryFits it =
+    ((ticks : ℕ) → it.duration ≡ some ticks → ticks < 2 ^ 32) × (it.size < 2 ^ 32) × Fits 32 it.composition
+
+pub record IsEntry (it : Shape) (sample : Entry) (found : Found) : Type 0 where
+  pub duration : found.duration ≡ cond it.durations (some (ticks sample)) none
+  pub size : found.size ≡ some sample.size
+  pub flags_are : found.flags ≡ some (flags sample)
+  pub composition : found.composition ≡ cond it.compositions sample.composition (pos 0)

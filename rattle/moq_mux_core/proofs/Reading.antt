@@ -1,0 +1,374 @@
+-- What the writer wrote is read again.
+from RattleGenerated.Prelude use ThisTarget
+mod Reading ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Ok, Option, Some, [], cond, eqb, false, inl, inr, length, not, pos, refl, true, ℕ, ℤ,
+    ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+use Rattle.moq_mux_core.crate.needs as needs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Numbers.Int use signed, unsigned
+from Rattle.moq_mux_core.specs.Lemmas.Written use
+    Bits, atom_at, bits, clash, composition_back, entries_size, entry_then, field, flags_fit, inside, ticks_fit, width
+from Rattle.moq_mux_core.specs.Written use MDAT, box, entries, entry, first_flags, flags, shape, ticks, trun_word, word
+from Rattle.moq_mux_core.types use written-Entry as Entry
+from native.Bits use bit_and-one, test_bit_def
+from native.List use drop, length-append, length-drop
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub flag_is : {result : Bool} (n m at : ℕ) → result ≡ eqb (n / 2 ^ at % 2) 1 → n ≡ m → result ≡ eqb (m / 2 ^ at % 2) 1
+flag_is n m at is same = is ∙ ap (λ w. eqb (w / 2 ^ at % 2) 1) same
+
+pub fmp4-next_atom-returns-clause-inverse {𝓁} : needs.fmp4-next_atom-returns-clause-inverse-goal {𝓁}
+fmp4-next_atom-returns-clause-inverse known kind body rest kind_fits fits small is =
+    let after = known.split_at-rest.ensures.rest ∙ is in
+    let head = known.read.ensures.inverse kind (8 + length body) (body ++ rest) kind_fits omega fits after in
+    let same : known.in-Some.field-0 ≡ head.0 = grind_qf only (head.1, known.in_ok-read.is, known.in-Some.is) in
+    let size : known.in-Ok.field-0 ≡ length body =
+      grind_qf only (same, head.4, known.size.ensures.value, known.unwrap_or-size.ensures.chooses,
+        known.try_from-size.ensures.value, known.in-Ok.is) in
+    let len : known.len-4.result ≡ 8 = grind_qf only (same, head.3, known.len-4.ensures.value) in
+    let same_kind : known.kind-2.result ≡ kind = grind_qf only (same, head.2, known.kind-2.ensures.value) in
+    (_, refl, atom_at known.args.data.now known.args.at kind body rest _ known.requires is same_kind
+      (omega (known.new.ensures.value.0, known.start.is, len)) (omega (known.new.ensures.value.1, known.start.is, len, size)))
+
+pub fmp4-flag-returns {𝓁} : needs.fmp4-flag-returns-goal {𝓁}
+fmp4-flag-returns known = grind (auto, bit_and-one, test_bit_def)
+
+pub fmp4-read_tfhd-returns-then-word-ne0-clause-inverse {𝓁} : needs.fmp4-read_tfhd-returns-then-word-ne0-clause-inverse-goal {𝓁}
+fmp4-read_tfhd-returns-then-word-ne0-clause-inverse known track fits is =
+    let one = known.u32-word.ensures.inverse 0 (word track) omega is in
+    let zero_ : known.in_ok-word.field-0 ≡ 0 = inside one.0 known.in_ok-word.is in
+    absurd (known.if-word-ne0.is (ap (λ n. n / 2 ^ 24) zero_))
+
+pub fmp4-read_tfhd-returns-in_err-u64-clause-inverse {𝓁} : needs.fmp4-read_tfhd-returns-in_err-u64-clause-inverse-goal {𝓁}
+fmp4-read_tfhd-returns-in_err-u64-clause-inverse known track fits is =
+    let one = known.u32-word.ensures.inverse 0 (word track) omega is in
+    let zero_ : known.in_ok-word.field-0 ≡ 0 = inside one.0 known.in_ok-word.is in
+    let two = known.u32.ensures.inverse track [] fits one.1 in
+    let no_base : known.flag-has_base.result ≡ false = flag_is _ 0 0 known.flag-has_base.ensures.value zero_ in
+    absurd (grind_qf only (no_base, known.if-has_base.is))
+
+pub fmp4-read_tfhd-returns-in_err-u32_if-clause-inverse {𝓁} : needs.fmp4-read_tfhd-returns-in_err-u32_if-clause-inverse-goal {𝓁}
+fmp4-read_tfhd-returns-in_err-u32_if-clause-inverse known track fits is =
+    let one = known.u32-word.ensures.inverse 0 (word track) omega is in
+    let zero_ : known.in_ok-word.field-0 ≡ 0 = inside one.0 known.in_ok-word.is in
+    let two = known.u32.ensures.inverse track [] fits one.1 in
+    let no_base : known.flag-has_base.result ≡ false = flag_is _ 0 0 known.flag-has_base.ensures.value zero_ in
+    let left : known.if-has_base.reader.rest.now ≡ [] =
+      elim known.if-has_base.branch [
+        inl way ↦ absurd (grind_qf only (no_base, way.if-has_base.is))
+        | inr way ↦ ap (λ it. it.rest.now) way.reader-is ∙ two.1
+      ] in
+    let three = field _ false 0 [] known.u32_if.ensures.inverse (flag_is _ 0 1 known.flag.ensures.value zero_) omega left in
+    absurd (clash three.0 known.in_err-u32_if.is)
+
+pub fmp4-read_tfhd-returns-in_err-duration-clause-inverse {𝓁} : needs.fmp4-read_tfhd-returns-in_err-duration-clause-inverse-goal {𝓁}
+fmp4-read_tfhd-returns-in_err-duration-clause-inverse known track fits is =
+    let one = known.u32-word.ensures.inverse 0 (word track) omega is in
+    let zero_ : known.in_ok-word.field-0 ≡ 0 = inside one.0 known.in_ok-word.is in
+    let two = known.u32.ensures.inverse track [] fits one.1 in
+    let no_base : known.flag-has_base.result ≡ false = flag_is _ 0 0 known.flag-has_base.ensures.value zero_ in
+    let left : known.if-has_base.reader.rest.now ≡ [] =
+      elim known.if-has_base.branch [
+        inl way ↦ absurd (grind_qf only (no_base, way.if-has_base.is))
+        | inr way ↦ ap (λ it. it.rest.now) way.reader-is ∙ two.1
+      ] in
+    let three = field _ false 0 [] known.u32_if.ensures.inverse (flag_is _ 0 1 known.flag.ensures.value zero_) omega left in
+    let four = field _ false 0 [] known.u32_if-duration.ensures.inverse (flag_is _ 0 3 known.flag-2.ensures.value zero_) omega three.1 in
+    absurd (clash four.0 known.in_err-duration.is)
+
+pub fmp4-read_tfhd-returns-in_err-size-clause-inverse {𝓁} : needs.fmp4-read_tfhd-returns-in_err-size-clause-inverse-goal {𝓁}
+fmp4-read_tfhd-returns-in_err-size-clause-inverse known track fits is =
+    let one = known.u32-word.ensures.inverse 0 (word track) omega is in
+    let zero_ : known.in_ok-word.field-0 ≡ 0 = inside one.0 known.in_ok-word.is in
+    let two = known.u32.ensures.inverse track [] fits one.1 in
+    let no_base : known.flag-has_base.result ≡ false = flag_is _ 0 0 known.flag-has_base.ensures.value zero_ in
+    let left : known.if-has_base.reader.rest.now ≡ [] =
+      elim known.if-has_base.branch [
+        inl way ↦ absurd (grind_qf only (no_base, way.if-has_base.is))
+        | inr way ↦ ap (λ it. it.rest.now) way.reader-is ∙ two.1
+      ] in
+    let three = field _ false 0 [] known.u32_if.ensures.inverse (flag_is _ 0 1 known.flag.ensures.value zero_) omega left in
+    let four = field _ false 0 [] known.u32_if-duration.ensures.inverse (flag_is _ 0 3 known.flag-2.ensures.value zero_) omega three.1 in
+    let five = field _ false 0 [] known.u32_if-size.ensures.inverse (flag_is _ 0 4 known.flag-3.ensures.value zero_) omega four.1 in
+    absurd (clash five.0 known.in_err-size.is)
+
+pub fmp4-read_tfhd-returns-in_err-flags-clause-inverse {𝓁} : needs.fmp4-read_tfhd-returns-in_err-flags-clause-inverse-goal {𝓁}
+fmp4-read_tfhd-returns-in_err-flags-clause-inverse known track fits is =
+    let one = known.u32-word.ensures.inverse 0 (word track) omega is in
+    let zero_ : known.in_ok-word.field-0 ≡ 0 = inside one.0 known.in_ok-word.is in
+    let two = known.u32.ensures.inverse track [] fits one.1 in
+    let no_base : known.flag-has_base.result ≡ false = flag_is _ 0 0 known.flag-has_base.ensures.value zero_ in
+    let left : known.if-has_base.reader.rest.now ≡ [] =
+      elim known.if-has_base.branch [
+        inl way ↦ absurd (grind_qf only (no_base, way.if-has_base.is))
+        | inr way ↦ ap (λ it. it.rest.now) way.reader-is ∙ two.1
+      ] in
+    let three = field _ false 0 [] known.u32_if.ensures.inverse (flag_is _ 0 1 known.flag.ensures.value zero_) omega left in
+    let four = field _ false 0 [] known.u32_if-duration.ensures.inverse (flag_is _ 0 3 known.flag-2.ensures.value zero_) omega three.1 in
+    let five = field _ false 0 [] known.u32_if-size.ensures.inverse (flag_is _ 0 4 known.flag-3.ensures.value zero_) omega four.1 in
+    let six = field _ false 0 [] known.u32_if-flags.ensures.inverse (flag_is _ 0 5 known.flag-4.ensures.value zero_) omega five.1 in
+    absurd (clash six.0 known.in_err-flags.is)
+
+pub fmp4-read_tfhd-returns-clause-inverse {𝓁} : needs.fmp4-read_tfhd-returns-clause-inverse-goal {𝓁}
+fmp4-read_tfhd-returns-clause-inverse known track fits is =
+    let one = known.u32-word.ensures.inverse 0 (word track) omega is in
+    let zero_ : known.in_ok-word.field-0 ≡ 0 = inside one.0 known.in_ok-word.is in
+    let two = known.u32.ensures.inverse track [] fits one.1 in
+    let no_base : known.flag-has_base.result ≡ false = flag_is _ 0 0 known.flag-has_base.ensures.value zero_ in
+    let left : known.if-has_base.reader.rest.now ≡ [] =
+      elim known.if-has_base.branch [
+        inl way ↦ absurd (grind_qf only (no_base, way.if-has_base.is))
+        | inr way ↦ ap (λ it. it.rest.now) way.reader-is ∙ two.1
+      ] in
+    let three = field _ false 0 [] known.u32_if.ensures.inverse (flag_is _ 0 1 known.flag.ensures.value zero_) omega left in
+    let four = field _ false 0 [] known.u32_if-duration.ensures.inverse (flag_is _ 0 3 known.flag-2.ensures.value zero_) omega three.1 in
+    let five = field _ false 0 [] known.u32_if-size.ensures.inverse (flag_is _ 0 4 known.flag-3.ensures.value zero_) omega four.1 in
+    let six = field _ false 0 [] known.u32_if-flags.ensures.inverse (flag_is _ 0 5 known.flag-4.ensures.value zero_) omega five.1 in
+    (_, refl, six.1, record {
+      no_base = no_base;
+      no_duration = inside four.0 known.in_ok-duration.is;
+      no_size = inside five.0 known.in_ok-size.is;
+      no_flags = inside six.0 known.in_ok-flags.is;
+    })
+
+pub fmp4-read_tfdt-returns-in_default-clause-inverse {𝓁} : needs.fmp4-read_tfdt-returns-in_default-clause-inverse-goal {𝓁}
+fmp4-read_tfdt-returns-in_default-clause-inverse known base fits is =
+    let one = known.u32.ensures.inverse 0x01000000 (big_endian 8 base) omega is in
+    let version : known.in_ok-u32.field-0 / 2 ^ 24 ≡ 1 = ap (λ n. n / 2 ^ 24) (inside one.0 known.in_ok-u32.is) in
+    absurd (grind_qf (known.in_default.is, version))
+
+pub fmp4-read_tfdt-returns-clause-inverse {𝓁} : needs.fmp4-read_tfdt-returns-clause-inverse-goal {𝓁}
+fmp4-read_tfdt-returns-clause-inverse known base fits is =
+    let one = known.u32.ensures.inverse 0x01000000 (big_endian 8 base) omega is in
+    let version : known.in_ok-u32.field-0 / 2 ^ 24 ≡ 1 = ap (λ n. n / 2 ^ 24) (inside one.0 known.in_ok-u32.is) in
+    let time : (known.match-u32.reader.rest.now ≡ []) × (known.match-u32.time ≡ base) =
+      elim known.match-u32.branch [
+        inl way ↦ absurd (grind_qf only (version, way.in_0.is))
+        | inr way ↦
+          let two = way.u64-time.ensures.inverse base [] fits (one.1 ∙ sym (append-nil (big_endian 8 base))) in
+          (ap (λ it. it.rest.now) way.reader-is ∙ two.1, way.time-is ∙ inside two.0 way.in_ok-time.is)
+      ] in
+    (_, refl, time.0, time.1)
+
+first_flags_fit : (all : List Entry) → first_flags all < 2 ^ 32
+first_flags_fit [] = omega
+first_flags_fit (it ∷ _) = flags_fit it
+
+not_short : (single : Bool) (n : ℕ) (found : Option ℕ) (has : Bool) → found ≡ cond single (Some n) None → has ≡ not single
+    → has ≡ true → elim found [ Some _ ↦ true | None ↦ false ] ≡ true → ⊥
+not_short true n found has is isnt was some = grind_qf only (isnt, was)
+not_short false n found has is isnt was some = grind_qf only (is, some)
+
+
+pub fmp4-read_trun-returns-in_err-offset-clause-inverse {𝓁} : needs.fmp4-read_trun-returns-in_err-offset-clause-inverse-goal {𝓁}
+fmp4-read_trun-returns-in_err-offset-clause-inverse known offset all fits few is =
+    let word_ = known.u32-word.ensures.inverse (trun_word (shape all)) _ (bits (shape all) _ refl).fits is in
+    let are = bits (shape all) _ (inside word_.0 known.in_ok-word.is) in
+    let count = known.u32-count.ensures.inverse (length all) _ few word_.1 in
+    let at = field _ true offset _ known.u32_if-offset.ensures.inverse (known.flag.ensures.value ∙ are.offset) fits count.1 in
+    absurd (clash at.0 known.in_err-offset.is)
+
+pub fmp4-read_trun-returns-in_err-first_flags-clause-inverse {𝓁} : needs.fmp4-read_trun-returns-in_err-first_flags-clause-inverse-goal {𝓁}
+fmp4-read_trun-returns-in_err-first_flags-clause-inverse known offset all fits few is =
+    let word_ = known.u32-word.ensures.inverse (trun_word (shape all)) _ (bits (shape all) _ refl).fits is in
+    let are = bits (shape all) _ (inside word_.0 known.in_ok-word.is) in
+    let count = known.u32-count.ensures.inverse (length all) _ few word_.1 in
+    let at = field _ true offset _ known.u32_if-offset.ensures.inverse (known.flag.ensures.value ∙ are.offset) fits count.1 in
+    let first = field _ (shape all).is_single (first_flags all) _ known.u32_if-first_flags.ensures.inverse
+          (known.flag-2.ensures.value ∙ are.single) (first_flags_fit all) at.1 in
+    absurd (clash first.0 known.in_err-first_flags.is)
+
+pub fmp4-read_trun-returns-then-len-count-clause-inverse {𝓁} : needs.fmp4-read_trun-returns-then-len-count-clause-inverse-goal {𝓁}
+fmp4-read_trun-returns-then-len-count-clause-inverse known offset all fits few is =
+    let word_ = known.u32-word.ensures.inverse (trun_word (shape all)) _ (bits (shape all) _ refl).fits is in
+    let are = bits (shape all) _ (inside word_.0 known.in_ok-word.is) in
+    let count = known.u32-count.ensures.inverse (length all) _ few word_.1 in
+    let at = field _ true offset _ known.u32_if-offset.ensures.inverse (known.flag.ensures.value ∙ are.offset) fits count.1 in
+    let first = field _ (shape all).is_single (first_flags all) _ known.u32_if-first_flags.ensures.inverse
+          (known.flag-2.ensures.value ∙ are.single) (first_flags_fit all) at.1 in
+    let counted : known.in_ok-count.field-0 ≡ length all = inside count.0 known.in_ok-count.is in
+    let missing : known.if-is_first_short.missing ≡ 0 =
+      elim known.if-is_first_short.branch [
+        inr way ↦ way.missing-is
+        | inl way ↦ elim known.after-if-count-gt0.branch [
+          inr long ↦ absurd (grind_qf only (way.if-is_first_short.is, long.is_first_short-is))
+          | inl short ↦ absurd (not_short (shape all).is_single (first_flags all) _ _ (inside first.0 known.in_ok-first_flags.is)
+            (short.flag-then-is_some.ensures.value ∙ are.flags_are) short.if-flag.is (sym short.is_some.ensures.value ∙ short.if-is_some.is))
+        ]
+      ] in
+    let d : known.flag-3.result ≡ (shape all).durations = known.flag-3.ensures.value ∙ are.durations in
+    let z : known.flag-4.result ≡ true = known.flag-4.ensures.value ∙ are.sizes in
+    let f : known.flag-5.result ≡ not (shape all).is_single = known.flag-5.ensures.value ∙ are.flags_are in
+    let c : known.flag-6.result ≡ (shape all).compositions = known.flag-6.ensures.value ∙ are.compositions in
+    let fields : known.fields.result * 4 ≡ width (shape all) = grind only (known.fields.is, d, z, f, c) in
+    let size : known.len.result ≡ length all * width (shape all) =
+          known.len.ensures.value ∙ ap length first.1 ∙ entries_size (shape all) all in
+    absurd (known.if-len-count.is (grind only (missing, counted, fields, size)))
+
+pub fmp4-read_trun-returns-clause-inverse {𝓁} : needs.fmp4-read_trun-returns-clause-inverse-goal {𝓁}
+fmp4-read_trun-returns-clause-inverse known offset all fits few is =
+    let word_ = known.u32-word.ensures.inverse (trun_word (shape all)) _ (bits (shape all) _ refl).fits is in
+    let are = bits (shape all) _ (inside word_.0 known.in_ok-word.is) in
+    let count = known.u32-count.ensures.inverse (length all) _ few word_.1 in
+    let at = field _ true offset _ known.u32_if-offset.ensures.inverse (known.flag.ensures.value ∙ are.offset) fits count.1 in
+    let first = field _ (shape all).is_single (first_flags all) _ known.u32_if-first_flags.ensures.inverse
+          (known.flag-2.ensures.value ∙ are.single) (first_flags_fit all) at.1 in
+    let counted : known.in_ok-count.field-0 ≡ length all = inside count.0 known.in_ok-count.is in
+    let missing : known.if-is_first_short.missing ≡ 0 =
+      elim known.if-is_first_short.branch [
+        inr way ↦ way.missing-is
+        | inl way ↦ elim known.after-if-count-gt0.branch [
+          inr long ↦ absurd (grind_qf only (way.if-is_first_short.is, long.is_first_short-is))
+          | inl short ↦ absurd (not_short (shape all).is_single (first_flags all) _ _ (inside first.0 known.in_ok-first_flags.is)
+            (short.flag-then-is_some.ensures.value ∙ are.flags_are) short.if-flag.is (sym short.is_some.ensures.value ∙ short.if-is_some.is))
+        ]
+      ] in
+    let d : known.flag-3.result ≡ (shape all).durations = known.flag-3.ensures.value ∙ are.durations in
+    let z : known.flag-4.result ≡ true = known.flag-4.ensures.value ∙ are.sizes in
+    let f : known.flag-5.result ≡ not (shape all).is_single = known.flag-5.ensures.value ∙ are.flags_are in
+    let c : known.flag-6.result ≡ (shape all).compositions = known.flag-6.ensures.value ∙ are.compositions in
+    let fields : known.fields.result * 4 ≡ width (shape all) = grind only (known.fields.is, d, z, f, c) in
+    let size : known.len.result ≡ length all * width (shape all) =
+          known.len.ensures.value ∙ ap length first.1 ∙ entries_size (shape all) all in
+    (_, refl, record {
+      word_is = inside word_.0 known.in_ok-word.is;
+      count = counted;
+      offset_is = inside at.0 known.in_ok-offset.is;
+      first = inside first.0 known.in_ok-first_flags.is;
+      entries_are = first.1;
+    })
+
+first_of : (single is_first : Bool) (found : Option ℕ) (own : ℕ)
+    → cond single ((is_first ≡ true) × (found ≡ Some own)) (found ≡ None)
+    → ((single ≡ true) × (is_first ≡ true) × (found ≡ Some own)) ⊎ ((single ≡ false) × (found ≡ None))
+first_of true _ _ _ is = inl (refl, is.0, is.1)
+first_of false _ _ _ is = inr (refl, is)
+
+own_flags : (single : Bool) (own : ℕ) (found : Option ℕ) → single ≡ false → found ≡ cond (not single) (Some own) None → found ≡ Some own
+own_flags single own found isnt is = grind_qf only (isnt, is)
+
+no_flags : (single : Bool) (own : ℕ) (rest : List ℕ) → single ≡ true → cond (not single) (word own) [] ++ rest ≡ rest
+no_flags single own rest is = ap (λ b. cond (not b) (word own) [] ++ rest) is
+
+some_is : (found : Option ℕ) (test : Bool) → test ≡ elim found [ Some _ ↦ true | None ↦ false ] → found ≡ None → test ≡ true → ⊥
+some_is found test is none_ was = grind_qf only (is, none_, was)
+
+some_isnt : (found : Option ℕ) (test : Bool) (n : ℕ) → test ≡ elim found [ Some _ ↦ true | None ↦ false ] → found ≡ Some n → test ≡ false → ⊥
+some_isnt found test n is some was = grind_qf only (is, some, was)
+
+moved : (has : Bool) (n : ℤ) (found : Option ℕ) → found ≡ cond has (Some (unsigned 32 n)) None
+    → ((has ≡ true) × (found ≡ Some (unsigned 32 n))) ⊎ ((has ≡ false) × (found ≡ None))
+moved true _ _ is = inl (refl, is)
+moved false _ _ is = inr (refl, is)
+
+pub fmp4-read_entry-returns-in_err-duration-clause-inverse {𝓁} : needs.fmp4-read_entry-returns-in_err-duration-clause-inverse-goal {𝓁}
+fmp4-read_entry-returns-in_err-duration-clause-inverse known shape_ sample rest word_is first fits is =
+    let are = bits shape_ _ word_is in
+    let all = is ∙ entry_then shape_ sample rest in
+    let duration = field _ shape_.durations (ticks sample) _ known.u32_if-duration.ensures.inverse
+          (known.flag.ensures.value ∙ are.durations) (ticks_fit sample fits) all in
+    absurd (clash duration.0 known.in_err-duration.is)
+
+pub fmp4-read_entry-returns-in_err-size-clause-inverse {𝓁} : needs.fmp4-read_entry-returns-in_err-size-clause-inverse-goal {𝓁}
+fmp4-read_entry-returns-in_err-size-clause-inverse known shape_ sample rest word_is first fits is =
+    let are = bits shape_ _ word_is in
+    let all = is ∙ entry_then shape_ sample rest in
+    let duration = field _ shape_.durations (ticks sample) _ known.u32_if-duration.ensures.inverse
+          (known.flag.ensures.value ∙ are.durations) (ticks_fit sample fits) all in
+    let size = field _ true sample.size _ known.u32_if-size.ensures.inverse (known.flag-2.ensures.value ∙ are.sizes) fits.1 duration.1 in
+    absurd (clash size.0 known.in_err-size.is)
+
+pub fmp4-read_entry-returns-in_err-flags-clause-inverse {𝓁} : needs.fmp4-read_entry-returns-in_err-flags-clause-inverse-goal {𝓁}
+fmp4-read_entry-returns-in_err-flags-clause-inverse known shape_ sample rest word_is first fits is =
+    let are = bits shape_ _ word_is in
+    let all = is ∙ entry_then shape_ sample rest in
+    let duration = field _ shape_.durations (ticks sample) _ known.u32_if-duration.ensures.inverse
+          (known.flag.ensures.value ∙ are.durations) (ticks_fit sample fits) all in
+    let size = field _ true sample.size _ known.u32_if-size.ensures.inverse (known.flag-2.ensures.value ∙ are.sizes) fits.1 duration.1 in
+    let own = field _ (not shape_.is_single) (flags sample) _ known.u32_if-flags.ensures.inverse
+          (known.flag-else-is_first.ensures.value ∙ are.flags_are) (flags_fit sample) size.1 in
+    absurd (clash own.0 known.in_err-flags.is)
+
+pub fmp4-read_entry-returns-in_err-u32_if-clause-inverse {𝓁} : needs.fmp4-read_entry-returns-in_err-u32_if-clause-inverse-goal {𝓁}
+fmp4-read_entry-returns-in_err-u32_if-clause-inverse known shape_ sample rest word_is first fits is =
+    let are = bits shape_ _ word_is in
+    let all = is ∙ entry_then shape_ sample rest in
+    let duration = field _ shape_.durations (ticks sample) _ known.u32_if-duration.ensures.inverse
+          (known.flag.ensures.value ∙ are.durations) (ticks_fit sample fits) all in
+    let size = field _ true sample.size _ known.u32_if-size.ensures.inverse (known.flag-2.ensures.value ∙ are.sizes) fits.1 duration.1 in
+    let after : (known.after-if-is_first.flags ≡ Some (flags sample))
+          × (known.after-if-is_first.reader.rest.now ≡ cond shape_.compositions (word (unsigned 32 sample.composition)) [] ++ rest) =
+      elim known.after-if-is_first.branch [
+        inl way ↦ elim (first_of _ _ _ _ first) [
+          inl it ↦ (way.flags-is ∙ it.2, ap (λ r. r.rest.now) way.reader-is ∙ size.1 ∙ no_flags _ (flags sample) _ it.0)
+          | inr it ↦ absurd (some_is _ _ way.is_some.ensures.value it.1 way.if-is_some.is)
+        ]
+        | inr way ↦ elim (first_of _ _ _ _ first) [
+          inl it ↦ absurd (elim way.not-then-is_first.branch [
+            inl not_first ↦ grind_qf only (it.1, not_first.if-is_first.is)
+            | inr none_ ↦ some_isnt _ _ _ none_.is_some.ensures.value it.2 none_.if-is_some.is
+          ])
+          | inr it ↦
+            let own = field _ (not shape_.is_single) (flags sample) _ way.u32_if-flags.ensures.inverse
+                (way.flag-else-is_first.ensures.value ∙ are.flags_are) (flags_fit sample) size.1 in
+            (way.flags-is ∙ own_flags _ _ _ it.0 (inside own.0 way.in_ok-flags.is), ap (λ r. r.rest.now) way.reader-is ∙ own.1)
+        ]
+      ] in
+    let back = composition_back sample.composition fits.2 in
+    let more = field _ shape_.compositions (unsigned 32 sample.composition) rest known.u32_if.ensures.inverse
+          (known.flag-3.ensures.value ∙ are.compositions) back.0 after.1 in
+    absurd (clash more.0 known.in_err-u32_if.is)
+
+pub fmp4-read_entry-returns-clause-inverse {𝓁} : needs.fmp4-read_entry-returns-clause-inverse-goal {𝓁}
+fmp4-read_entry-returns-clause-inverse known shape_ sample rest word_is first fits is =
+    let are = bits shape_ _ word_is in
+    let all = is ∙ entry_then shape_ sample rest in
+    let duration = field _ shape_.durations (ticks sample) _ known.u32_if-duration.ensures.inverse
+          (known.flag.ensures.value ∙ are.durations) (ticks_fit sample fits) all in
+    let size = field _ true sample.size _ known.u32_if-size.ensures.inverse (known.flag-2.ensures.value ∙ are.sizes) fits.1 duration.1 in
+    let after : (known.after-if-is_first.flags ≡ Some (flags sample))
+          × (known.after-if-is_first.reader.rest.now ≡ cond shape_.compositions (word (unsigned 32 sample.composition)) [] ++ rest) =
+      elim known.after-if-is_first.branch [
+        inl way ↦ elim (first_of _ _ _ _ first) [
+          inl it ↦ (way.flags-is ∙ it.2, ap (λ r. r.rest.now) way.reader-is ∙ size.1 ∙ no_flags _ (flags sample) _ it.0)
+          | inr it ↦ absurd (some_is _ _ way.is_some.ensures.value it.1 way.if-is_some.is)
+        ]
+        | inr way ↦ elim (first_of _ _ _ _ first) [
+          inl it ↦ absurd (elim way.not-then-is_first.branch [
+            inl not_first ↦ grind_qf only (it.1, not_first.if-is_first.is)
+            | inr none_ ↦ some_isnt _ _ _ none_.is_some.ensures.value it.2 none_.if-is_some.is
+          ])
+          | inr it ↦
+            let own = field _ (not shape_.is_single) (flags sample) _ way.u32_if-flags.ensures.inverse
+                (way.flag-else-is_first.ensures.value ∙ are.flags_are) (flags_fit sample) size.1 in
+            (way.flags-is ∙ own_flags _ _ _ it.0 (inside own.0 way.in_ok-flags.is), ap (λ r. r.rest.now) way.reader-is ∙ own.1)
+        ]
+      ] in
+    let back = composition_back sample.composition fits.2 in
+    let more = field _ shape_.compositions (unsigned 32 sample.composition) rest known.u32_if.ensures.inverse
+          (known.flag-3.ensures.value ∙ are.compositions) back.0 after.1 in
+    let composition : known.match-u32_if.composition ≡ cond shape_.compositions sample.composition (pos 0) =
+      elim (moved _ _ _ (inside more.0 known.in_ok-u32_if.is)) [
+        inl it ↦ elim known.match-u32_if.branch [
+          inl way ↦ absurd (grind_qf only (way.in-None.is, it.1))
+          | inr way ↦ elim way.if-word-eq0.branch [
+            inl old ↦ absurd (grind_qf only (old.if-word-eq0.is, are.version))
+            | inr new ↦ way.composition-is ∙ new.composition-is ∙ new.composition.is ∙ new.cast_signed.ensures.value
+              ∙ ap (signed 32) (inside it.1 way.in-Some.is) ∙ back.1 ∙ ap (λ b. cond b sample.composition (pos 0)) (sym it.0)
+          ]
+        ]
+        | inr it ↦ elim known.match-u32_if.branch [
+          inl way ↦ way.composition-is ∙ ap (λ b. cond b sample.composition (pos 0)) (sym it.0)
+          | inr way ↦ absurd (grind_qf only (way.in-Some.is, it.1))
+        ]
+      ] in
+    (_, refl, more.1, record {
+      duration = inside duration.0 known.in_ok-duration.is;
+      size = inside size.0 known.in_ok-size.is;
+      flags_are = after.0;
+      composition = composition;
+    })

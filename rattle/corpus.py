@@ -63,7 +63,7 @@ def data(text):
 def answers():
     """The interpreter's answers, which depend on nothing but these files."""
     files = [REPO / "rattle" / it for it in ("steps.py", "corpus/answers.py", "corpus/join/src/main.rt")]
-    files += [THIRD_PARTY] if IS_THIRD_PARTY else []
+    files += [THIRD_PARTY, *sorted((REPO / "rattle/corpus").glob("**/*.txt")), REPO / "rattle/corpus/patch.py"] if IS_THIRD_PARTY else []
     files += sorted((REPO / "rattle/mirtext").glob("**/*.rt"))
     key = hashlib.sha256(f"{RANDOM} {PACKAGES}".encode())
     key.update(subprocess.run([REPO / "rattle/snek.sh", "pins"], check=True, stdout=subprocess.PIPE).stdout)

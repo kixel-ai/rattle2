@@ -37,8 +37,8 @@ pub struct Pins {
 /// The file beside a program's answers with the hashes of all that those and its MIR come from.
 pub const SOURCES_FILE: &str = "sources.sha256";
 
-/// The folder in rattle/ whose crates `just stdlib32` tries with another standard library.
-const OTHER_LIBRARY: &str = "stdlib32";
+/// The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
+const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
 
 /// The folders of a crate that Rattle sees.
 const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
@@ -367,7 +367,7 @@ fn find(folder: &Path, name: &str, found: &mut Vec<(String, Entry)>) -> Result<(
         if !entry.file_type().with_context(failed)?.is_dir() {
             continue;
         }
-        let is_other = |it: &&str| PARTS.contains(it) || *it == OTHER_LIBRARY;
+        let is_other = |it: &&str| PARTS.contains(it) || OTHERS.contains(it);
         if let Some(it) = entry.file_name().to_str().filter(|it| !is_other(it)) {
             find(
                 &entry.path(),

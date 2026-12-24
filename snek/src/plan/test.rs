@@ -133,7 +133,7 @@ fn a_proof_sees_only_what_it_should() {
 fn printing_sees_the_types_of_the_crates_below() {
     let mut plan = Plan::new();
     let printing = printing();
-    let crates = [library("a"), program("b")];
+    let crates = stacked(&[library("a"), program("b")]);
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
     let (_, step) = plan.steps().find(|it| it.1.kind == Kind::Answers).unwrap();

@@ -3,7 +3,7 @@
 # Where a crate's Rust is tested, unless its own file says.
 targets = ["host", "asan", "miri", "wasm32", "armv7"]
 
-# The repository whose releases have the standard library and the MIR. They need a login.
+# The repository whose releases have the standard library and the MIR. Getting them takes `gh auth login`.
 repository = "kixel-ai/rattle2"
 
 # The Rattle that proves all of them. `just bootstrap` built the compiler from that commit, and others got the same file:

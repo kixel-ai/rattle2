@@ -25,6 +25,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [TypeScript, Python and C](#other-languages) get the same as Rust does from the codecs, the frame cache, the auth decisions and the media parsers | **Tested**, [as below](#other-languages) |
+| [Cryptography that others wrote in Rattle](#cryptography-in-rattle) computes what its definitions say | **Proven** by Rattle, about its MIR and the executables that Rattle itself makes of it, with no axiom. What `mir2rs` makes of it is only tested |
+| Those definitions are what the standards say, and it works with `rustls` | **Tested**, [as below](#what-we-tested). Nothing says how long it takes, or that a secret can't leak that way |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
 | `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
 | [`kongest`](#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [as below](#kongest) |
@@ -428,7 +430,7 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 | Random | 315 | 254 | 56 | 5 | 0 |
 | All | 953 | 734 | 212 | 7 | 0 |
 
-- **The same**: for 26 of them the interpreter lacks a system call or takes too many steps. Those are compared with the status and output that Rattle's own test expects.
+- **The same**: for 6 of them the interpreter lacks a system call or takes too many steps. Those are compared with the status and output that Rattle's own test expects.
 - **Refused**: 81 for spawning a thread, 58 for a system call, 38 for a coroutine and 35 for the rest. [`corpus.py`](rattle/corpus.py) lists every reason it allows, and fails on any other.
 - **Skipped**: Rattle refuses five random programs, and two link C.
 - **Files**: these are 714 of the 821 sources. The others are never run: they have to fail to compile, or are libraries that are only proven.
@@ -441,18 +443,105 @@ It found four bugs in `mir2rs`, all fixed, each with a [test](mir2rs/tests/runs.
 
 ### Programs that others wrote
 
-`just mir2rs-third-party` does the same with Rattle programs that neither we nor Anthropic wrote: [`rattle-http1`](https://github.com/mikekelly/rattle-http1), [`rattle-cat`](https://github.com/mikekelly/rattle-cat) and the ten repositories that it uses, each at [a pinned commit](rattle/corpus/third_party.tsv). They are MIT, and none of their code is here.
+`just mir2rs-third-party` does the same with Rattle programs that neither we nor Anthropic wrote: [`rattle-http1`](https://github.com/mikekelly/rattle-http1), [`rattle-cat`](https://github.com/mikekelly/rattle-cat) and the ten repositories that it uses, each at [a pinned commit](rattle/corpus/third_party.tsv). They are MIT. None of their code is here, only some of [what their tests send](rattle/corpus/requests).
 
 | | Programs | The same | Refused by name | Skipped | Wrong |
 |---|---|---|---|---|---|
-| `rattle-http1` | 1 | 0 | 1 | 0 | 0 |
-| `rattle-cat` | 6 | 0 | 6 | 0 | 0 |
-| The ten others | 10 | 0 | 10 | 0 | 0 |
-| All | 17 | 0 | 17 | 0 | 0 |
+| As they are | 17 | 0 | 17 | 0 | 0 |
+| With their input in constants | 14 | 14 | 0 | 0 | 0 |
 
-**`mir2rs` can't run any of them yet, because of how they read their input.** That is the first run, and it found no bug to fix. `mir2rs` translates only one system call, `write`. It stops at the first thing that it can't translate: 13 times at `read`, twice at the program's arguments, and once each at `close` and `getrandom`. So this says nothing of whether it would get their HTTP, TLS or cryptography right, and what their authors proved doesn't carry over to it.
+- **As they are**, `mir2rs` runs none, because it translates only one system call, `write`. It stops 13 times at `read`, twice at the program's arguments, and once each at `close` and `getrandom`.
+- **With their input in constants**, all 14 that read stdin give the interpreter's answers, with three seeds. [`patch.py`](rattle/corpus/patch.py) puts a module of ours in the place of `io::stdin()`, and changes nothing else but one use of `OsEntropy`. Their own code still parses each request and answers it. So `mir2rs` gets these right: HTTP/1.1, a TLS 1.3 handshake of both sides with data, X.509, JOSE, an ACME server, ML-DSA, ML-KEM, X25519, AES-GCM, SHA-2 and SHA-3.
+- **The requests** are what the repositories' own tests sent. [`requests.py`](rattle/corpus/requests.py) takes a short and a middling one for each command and kind of answer, or one whole run of a program that keeps state. It leaves out the few that repeat an operation until the interpreter runs out of its 2 billion steps.
+- **The other three** take arguments or the network, so they have no such copy.
 
-We don't trust these programs, or their `BUILD.bazel` files, which run as Python. So they are compiled, translated and run only in [the sandbox](rattle/sandbox.sh), with no network, home directory or credentials, and can't write to our proofs. Only `git` runs outside it, to fetch them.
+It found no bug in `mir2rs`. It sees one that we plant: with `rotate_right` for `rotate_left`, SHA-3 and JOSE come out wrong. What the authors proved is about their MIR, and doesn't carry over to our Rust.
+
+We don't trust these programs, or their `BUILD.bazel` files, which run as Python. So they are compiled, translated and run only in [the sandbox](rattle/sandbox.sh), with no network, home directory or credentials, and can't write to our proofs. Outside it, `git` fetches them and `patch.py` copies them, and neither runs any of their code. A verdict on them does trust their `BUILD.bazel` files, which run in the same process as [what writes it](rattle/corpus/prove.py).
+
+## Cryptography in Rattle
+
+Could a relay's TLS and token checks run on cryptography written in Rattle, with no axiom? [`rattle-cat`](https://github.com/mikekelly/rattle-cat) is the most complete there is, so we audited it at [the pinned commits](rattle/corpus/third_party.tsv).
+
+- **TLS: no.** Calls to foreign cryptography stay. It has no QUIC, no browser could connect to it, it encrypts 80 to 230 times slower, and the time it takes depends on its secret keys.
+- **Token checks: not yet, but this is where to start.** It has none of the algorithms or the format that moq's tokens use. A signature's check has no secret, though, so what Rattle can't prove about timing does no harm there.
+
+### What its contracts say
+
+`just third-party-prove` proves all 17 programs, and every crate that they use, with our pinned Rattle. Each gets a verdict for its executable at `-O3`. [It allows](rattle/corpus/prove.py) no axiom and no unproven module, and there is none. It refuses X25519 with an 18 for a 19 in one carry, and an axiom that nothing uses.
+
+A contract says that the code computes a definition in AnTT. **That the definition is what the standard says is not proven**: its authors reviewed it, and proved that it gives some of the standard's own examples. All are research code by their own word, with no outside audit.
+
+| | Proven, about its MIR | Not there |
+|---|---|---|
+| **X25519** | Equals a definition of RFC 7748's function, for every input. `ecdh` fails exactly when the result is all zero | |
+| **SHA-2** | SHA-256, 384 and 512, and HMAC with the last two, equal their definitions | SHA-256 in pieces, and HMAC with SHA-256. So no HS256, no other TLS suite, and none of QUIC's first keys |
+| **AES-256-GCM** | Equals a definition of SP 800-38D. `open` decrypts nothing before the tag matches | AES-128, ChaCha20, and header protection |
+| **TLS 1.3** | The key schedule, records and messages equal their definitions. A handshake completes at most once, over one transcript, and gives no data before | That a whole step does what RFC 9846 says, and that it returns: those that reach ML-DSA, ML-KEM or a certificate may loop. No proof that the protocol is secure |
+| **Certificates** | The client accepts only a chain that `validate_server` accepted, for the name and time it was given | Any chain but a leaf and one intermediate, with ML-DSA signatures. Revocation |
+| **JOSE** | `verify_jws` accepts only the exact form, URL and key that it was asked about | That "valid" is ML-DSA's own verdict, which its authors only reviewed. Every other algorithm, JWT's compact form, and numbers, so there is no `exp` |
+
+None of them erases a key: they stay in memory after use.
+
+TLS has one profile: `TLS_AES_256_GCM_SHA384`, X25519 with ML-KEM-768, an ML-DSA-65 key signed by ML-DSA-87, and HTTP/1.1. It has no tickets, resumption, `HelloRetryRequest` or key updates.
+
+### What we tested
+
+All of this ran on the executables that have a verdict:
+
+- **Their own tests**: 69 of 69 pass (`just third-party-tests`), with NIST's vectors and handshakes with OpenSSL 3.5.5.
+- **[Ours](parity/crypto/src)** (`just crypto-check`) share no code with theirs:
+  - Wycheproof, from [its own repository](parity/crypto/fetch.sh): all 1,076 tests of X25519, HMAC-SHA-384 and 512 and ML-DSA-65, and the 66 of AES-GCM with a key, nonce and tag of the sizes that it takes.
+  - 4,500 random inputs of X25519, SHA-2, HMAC and AES-GCM, and 25 keys of ML-DSA-65 with damaged signatures too. [`rind`](https://github.com/kixel-ai/rind) and [`aws-lc-rs`](https://github.com/aws/aws-lc-rs) give the same answers.
+  - 150 JWS that we signed, damaged or wrote another way.
+  - Handshakes with `rustls` in both directions, on `rind` and on `aws-lc`, with several records each way and a clean end. Rattle's client refuses a wrong name, an expired chain, a damaged certificate and a damaged record. Its server refuses a name that isn't its own, and `rustls` refuses an expired chain or a damaged record from it. Neither direction connects if `rustls` offers only X25519.
+
+### What it costs
+
+`just crypto-bench`, in µs on one core of an Intel Core Ultra 7 270K Plus. It is the CPU time of many operations, the least of 7 rounds, and other runs gave the same within 2%. [The benchmark](rattle/corpus/bench/src/main.rt) has a verdict too. A handshake is both sides, with `rustls` on `rind` and on `aws-lc`, and the same suite, keys and certificates.
+
+| Compiled by Rattle at `-O3` | `rattle-cat` | `rind` | `aws-lc` | Slower than `rind` | Than `aws-lc` |
+|---|--:|--:|--:|--:|--:|
+| X25519 | 24.07 | 16.38 | 18.15 | 1.5x | 1.3x |
+| SHA-256, 16 KiB | 29.91 | 3.26 | 3.28 | 9.2x | 9.1x |
+| AES-256-GCM, 1,200 B | 18.59 | 0.18 | 0.23 | 105x | 80x |
+| AES-256-GCM, 16 KiB | 247.60 | 1.08 | 1.72 | 229x | 144x |
+| JWS check, ML-DSA-65 | 79.20 | 21.58 | 26.74 | 3.7x | 3.0x |
+| TLS handshake | 1,461 | 245 | 398 | 6.0x | 3.7x |
+
+| Compiled by LLVM, through `mir2rs` at `-O3` | `rattle-cat` | `rind` | `aws-lc` | Slower than `rind` | Than `aws-lc` |
+|---|--:|--:|--:|--:|--:|
+| X25519 | 23.58 | 16.38 | 18.15 | 1.4x | 1.3x |
+| SHA-256, 16 KiB | 35.90 | 3.26 | 3.28 | 11.0x | 10.9x |
+| AES-256-GCM, 1,200 B | 29.10 | 0.18 | 0.23 | 165x | 125x |
+| AES-256-GCM, 16 KiB | 389.52 | 1.08 | 1.72 | 360x | 227x |
+| JWS check, ML-DSA-65 | 68.65 | 21.58 | 26.74 | 3.2x | 2.6x |
+| TLS handshake | 1,830 | 245 | 398 | 7.5x | 4.6x |
+
+Rattle's own compiler against LLVM, on the same MIR, takes 1.02x the time for X25519, 0.83x for SHA-256, 0.64x for AES-GCM, 1.15x for the JWS and 0.80x for the handshake.
+
+The others use the CPU's own instructions for AES, GCM and SHA-256. We found none of those in Rattle's library or compiler, so no contract could reach them today. This code reads AES's S-box a byte at a time and multiplies for GCM a bit at a time, 128 steps for each 16 bytes. At 66 MB/s, one core encrypts about half a gigabit per second.
+
+### Timing, and a server's private keys
+
+**[Rattle claims nothing about time](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) or side channels, so no proof here says that a secret can't leak.** A program can compute the right answer for every input and still give its key away by how long it takes, to a peer on the network or to another program on the same CPU.
+
+- **We know of one such place.** AES looks up its S-box by secret bytes, in the key's expansion and in every block. That is the classic cache attack, and it exposes the traffic keys.
+- **Elsewhere we don't know.** X25519 and SHA-2 have no branch or index that depends on a secret, but that is only how the source reads. Neither compiler promises to keep it so, and nobody checked the executables.
+- **So don't give any of it a real server's private key.** The key of the certificate is the worst to lose, since whoever has it can pose as the server until the certificate ends.
+
+### What would change this
+
+**For TLS**, all of these:
+
+- The CPU's instructions for AES and GCM in Rattle, with contracts. They fix both the speed and the known leak.
+- Evidence about the executable's timing from outside Rattle, such as a check of its machine code for branches and addresses that depend on secrets, on each release.
+- What browsers and QUIC need: a handshake without records, transport parameters, exporters, SHA-256 suites, header protection, ECDSA certificates and plain X25519.
+- Keys that are erased, and an audit by someone else of the definitions against the standards.
+
+Until then, [foreign calls](#foreign-calls) to `rustls` and `rind` are the way, and their contracts are axioms.
+
+**For token checks**, much less: a proven check of ES256 or Ed25519, the compact form of a JWT, and JSON with numbers. ML-DSA-65 shows that the speed is fine, at 79 µs once for each session, and [`moq_auth`](#authorization) already has the paths. Tokens with a shared key, such as HS256, wait for the evidence about timing, as their check handles the secret itself.
 
 ## The comb filter
 
@@ -727,7 +816,7 @@ Each time is the fastest of four runs, since other work on the machine only adds
 
 - **The boundary is cheap enough for each packet.** It adds 3 to 6 ns to one, or 3% to 7% of its cryptography. For UDP it is shared by the whole batch. A handler that Rust calls for each packet would pay 6 ns more, so let Rattle own the loop.
 - **GSO is what counts,** and not the number of calls: a run of datagrams is 16 times as cheap to send as each by itself, while `sendmmsg` alone saves 7%.
-- **These calls stay foreign:** the TLS handshake, sealing and opening, the masks of packet numbers, and sending and receiving in batches with their control data. Headers, packet numbers, buffers and the event loop don't have to be. [An audit](quest/m8/pure-rattle-crypto-audit-spike.md) looks at cryptography in Rattle.
+- **These calls stay foreign:** the TLS handshake, sealing and opening, the masks of packet numbers, and sending and receiving in batches with their control data. Headers, packet numbers, buffers and the event loop don't have to be. [Our audit of cryptography in Rattle](#cryptography-in-rattle) says what would change that.
 - **No `io_uring` behind these functions.** A `&mut [u8]` ends when the call returns, so [the ring](native/bench/ring.c) has to wait for the kernel, and then it is slower each time. It could only gain by keeping buffers between calls. That takes ones that the foreign side owns, with contracts about its state that are harder to believe.
 
 **Limits.** It has no Initial keys, no Retry, no key update and no session tickets, and an IPv6 address has no scope. Its server's certificate is made as it starts. We measured no real network card.
@@ -1758,7 +1847,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [80 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [82 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
 
 ### A crate's `snek.toml`
 
@@ -1770,7 +1859,7 @@ A program that calls [foreign code](#foreign-calls) needs `--image` and `--axiom
 
 ### MIR for hosts without Rattle
 
-Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. `just ci` there also fails if no release has it.
+Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. `just ci` there also fails if no release has it.
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
@@ -1890,6 +1979,10 @@ just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
 just mir2rs-third-party         # do the same with programs that others wrote, from GitHub
+just third-party-prove          # prove those programs, with no axiom
+just third-party-tests          # run their own tests on the proven executables
+just crypto-check               # compare their cryptography with Wycheproof, rind, aws-lc and rustls
+just crypto-bench               # time it against rind and aws-lc
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just snek-bugs                  # check that the tests of `snek` see mistakes in it

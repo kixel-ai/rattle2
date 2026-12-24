@@ -159,7 +159,9 @@ fn check_interface(folder: &Path) -> Result<()> {
     if hash_of(read(&folder.join(INTERFACE))?.as_bytes()) == committed(folder, "interface.txt")? {
         return Ok(());
     }
-    Err(format!("{INTERFACE} didn't come with this MIR; on x86-64 Linux `just mir` writes both"))
+    Err(format!(
+        "{INTERFACE} didn't come with this MIR; on x86-64 Linux `just mir` writes both"
+    ))
 }
 
 /// Writes the files of [`generate`] for the crate in this folder, whose MIR [`mir`] has.

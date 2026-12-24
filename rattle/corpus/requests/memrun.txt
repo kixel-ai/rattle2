@@ -1,0 +1,16 @@
+config approve valid response_delivery 1766246400 c
+nonce
+new-account
+new-order example.test
+authz 0
+respond 0
+order 0
+finalize 0 example.test
+counters 0
+nonce
+order 0
+cert 0
+der 0
+committed 0
+validate run
+counters 0

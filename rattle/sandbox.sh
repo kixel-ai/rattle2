@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sandbox.sh [--offline] [--build CHECKOUT] [--proofs | --read-proofs | --proofs-in FOLDER] [--bind | --ro-bind FROM TO]... COMMAND...
+# sandbox.sh [--offline] [--empty-home] [--build CHECKOUT] [--proofs | --read-proofs | --proofs-in FOLDER] [--bind | --ro-bind FROM TO]... COMMAND...
 # sandbox.sh --sealed ROOT [--ro-bind FROM TO]... COMMAND...
 # sandbox.sh --root
 #
@@ -9,7 +9,8 @@
 # With --build it gets that checkout instead, and can write to it. With --proofs it also gets the proven standard library
 # at /stdlib, and .tmp/proofs at /proofs, which only one such command uses at a time. --read-proofs is the same for code
 # that mustn't write proofs, or files that later commands see: its /proofs is read-only, and its home directory is empty.
-# With --proofs-in it gets that folder at /proofs instead. The last two add a folder of ours.
+# With --proofs-in it gets that folder at /proofs instead. The last two add a folder of ours. That home directory is one for
+# all our checkouts, and builds of Rattle run what is in it, so third-party code gets --empty-home.
 #
 # With --sealed, which is for the steps of `snek`, it has no network, no checkout, nothing of this folder and an empty home:
 # only what follows, and an empty /proofs. Its output has to leave through a pipe. ROOT is what --root prints.
@@ -52,6 +53,7 @@ while :; do
 		shift 2
 		;;
 	--offline) network=(--unshare-net) && shift ;;
+	--empty-home) home=(--tmpfs /home/build) && shift ;;
 	--build) checkout=(--bind "$2" /rattle) && shift 2 ;;
 	--proofs) use --bind "$repo/.tmp/proofs" && shift ;;
 	--read-proofs) use --ro-bind "$repo/.tmp/proofs" && folders+=(--tmpfs /home/build) && shift ;;

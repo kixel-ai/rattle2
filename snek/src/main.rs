@@ -730,7 +730,9 @@ impl Host {
         }
         beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
         // This comes last, so that it stands beside no older files if this stops before.
-        let hashes = beside.iter().map(|(name, text)| (name.clone(), snek::Digest::of(text.as_bytes())));
+        let hashes = beside
+            .iter()
+            .map(|(name, text)| (name.clone(), snek::Digest::of(text.as_bytes())));
         let hashes = mir::hash_file(program.context("print.sh gave no MIR")?, &hashes.collect());
         beside.push((mir::HASH_FILE.to_owned(), hashes));
         for (name, text) in beside {

@@ -1,0 +1,39 @@
+//! What `core::slot`'s bulk helpers save, beside plain loops.
+
+use core::slot::{copy_from, move_from};
+use core::hint::black_box;
+use std::slot::Slots;
+
+/// `fill` is `with_slots`, and `fill_in_bulk` inside.
+pub fn fill_bulk(items: &mut [u64], value: u64) {
+    items.fill(value);
+}
+
+pub fn fill_loop(items: &mut [u64], value: u64) {
+    'items: for it in items.iter_mut() {
+        *it = value;
+    }
+}
+
+/// Moves a copy of the items to new room.
+pub fn move_bulk(items: &[u64]) -> u64 {
+    let count = items.len();
+    if count == 0 {
+        return 0;
+    }
+    let mut source = Slots::with_capacity(count);
+    copy_from(source.as_mut_slice(), items);
+    let mut target = Slots::with_capacity(count);
+    move_from(target.as_mut_slice(), source.as_mut_slice());
+    black_box(target).capacity() as u64
+}
+
+pub fn move_loop(items: &[u64]) -> u64 {
+    let mut source = Vec::with_capacity(items.len());
+    source.extend_from_copies(items);
+    let mut target = Vec::with_capacity(items.len());
+    'items: for it in source {
+        target.push(it);
+    }
+    black_box(target).capacity() as u64
+}

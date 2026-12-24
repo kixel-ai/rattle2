@@ -1,3 +1,25 @@
+public_fn kernels::slots::fill_bulk {
+    doc `fill` is `with_slots`, and `fill_in_bulk` inside.
+    total
+    parameter items "&mut [u64]"
+    parameter value "u64"
+}
+public_fn kernels::slots::fill_loop {
+    total
+    parameter items "&mut [u64]"
+    parameter value "u64"
+}
+public_fn kernels::slots::move_bulk {
+    doc Moves a copy of the items to new room.
+    total
+    parameter items "&[u64]"
+    result "u64"
+}
+public_fn kernels::slots::move_loop {
+    total
+    parameter items "&[u64]"
+    result "u64"
+}
 public_fn kernels::start_code::find {
     doc Where the first `0 0 1` begins. It tests 32 places at a time.
     total

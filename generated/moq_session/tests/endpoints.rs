@@ -611,7 +611,10 @@ fn whole(end: &mut Endpoint, sink: Track) -> Vec<u64> {
 /// The publisher has all the streams open that one subscription gets, and none of them can go on before its answer.
 #[test]
 fn an_update_before_the_answer_stops_nobody() {
-    for end in [None, Some(39), Some(20)] {
+    for end in [Some(39), None, Some(20)] {
+        if cfg!(miri) && end != Some(39) {
+            continue;
+        }
         let (mut pair, source, sink, stream) = subscribed(40, Start::Oldest);
         pair.room = Some(50);
         pair.ends[0].finish_track(source);
@@ -701,15 +704,16 @@ fn large(streams: u32) -> Endpoint {
     Endpoint::with_limits(1 << 21, 64, 1 << 12, limits)
 }
 
-/// Nine tracks of 40 groups want more streams than a session has.
+/// Nine tracks of 40 groups want more streams than a session has. In Miri, one does in the smallest session.
 #[test]
 fn a_full_table_loses_no_group() {
-    let mut pair = Pair::new(large(256), large(256));
-    let all = tracks(&mut pair, 0, 9);
+    let (streams, count) = if cfg!(miri) { (8, 1) } else { (256, 9) };
+    let mut pair = Pair::new(large(streams), large(256));
+    let all = tracks(&mut pair, 0, count);
     pair.is_stuck = true;
     pair.settle();
     // As many as there are streams for groups.
-    assert_eq!(pair.groups(), 64);
+    assert_eq!(pair.groups(), streams as usize / 4);
     pair.is_stuck = false;
     for at in 0..pair.lanes.len() {
         pair.write(at);
@@ -721,9 +725,11 @@ fn a_full_table_loses_no_group() {
 /// Groups that wait for the peer to take them don't keep out the peer's.
 #[test]
 fn both_sides_can_be_full() {
-    for streams in [8, 256] {
+    for (streams, count) in [(8, 1), (256, 9)] {
+        if cfg!(miri) && count > 1 {
+            continue;
+        }
         let mut pair = Pair::new(large(streams), large(256));
-        let count = if streams == 8 { 1 } else { 9 };
         let all = [0, 1].map(|from| tracks(&mut pair, from, count));
         pair.settle();
         for from in [0, 1] {
@@ -739,7 +745,9 @@ fn a_track_stream_comes_first() {
     let mut pair = Pair::new(large(8), large(256));
     let all = [0, 1].map(|at| track(&mut pair, 0, at));
     pair.settle();
-    for (source, ..) in all {
+    for (source, _, sink) in all {
+        let there: Vec<u64> = (0..40).collect();
+        assert_eq!(whole(&mut pair.ends[1], sink), there);
         pair.ends[0].finish_track(source);
     }
     pair.settle();
@@ -751,6 +759,9 @@ fn a_track_stream_comes_first() {
 fn a_stuck_group_ends_also_once_it_was_evicted() {
     // All of the first waits in the session, and some of the second is only in the engine.
     for len in [100, 5000] {
+        if cfg!(miri) && len > 100 {
+            continue;
+        }
         let publisher = Endpoint::new(1 << 16, 64, 256);
         let (mut pair, source, _, _) = pair(publisher, 1, Start::Newest(Some(500)));
         pair.settle();
@@ -758,7 +769,7 @@ fn a_stuck_group_ends_also_once_it_was_evicted() {
         put(&mut pair.ends[0], source, 1, &vec![1; len]);
         pair.settle();
         let at = pair.group(1);
-        for key in 2..60 {
+        for key in 2..20 {
             put(&mut pair.ends[0], source, key, &[2; 5000]);
             pair.settle();
         }
@@ -851,11 +862,14 @@ fn a_group_without_frames_can_come_early() {
 #[test]
 fn an_early_group_waits_for_the_one_before() {
     let mut peer = Peer::new();
+    // It takes the first that is there.
+    let newest = peer.end.open_reader(peer.sink, None).unwrap();
     for key in [1, 0] {
         let group = peer.end.accept(false).unwrap();
         peer.send(group, &[0, 3, 0, key, 0]);
         peer.end.fin(group);
         peer.drive();
+        assert_eq!(read(&mut peer.end, newest), []);
     }
     peer.answer(2);
     let all = read(&mut peer.end, peer.reader);

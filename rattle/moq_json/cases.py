@@ -115,13 +115,14 @@ def reader() -> bytes:
     out += step(rand.choice([5, 5, 5, 6]), document(value(2)))
     for _ in range(rand.randrange(1, 4)):
         patch = document(value(3, 0.3))
-        out += step(6, broken(patch) if rand.random() < 0.2 else patch) + step(7)
+        out += step(8) if rand.random() < 0.05 else step(6, broken(patch) if rand.random() < 0.2 else patch)
+        out += step(7)
     return out
 
 
 def single() -> bytes:
     block = document(value(3))
-    return bytes([1, 1]) + step(8, broken(block) if rand.random() < 0.7 else block)
+    return bytes([1, 1]) + step(9, broken(block) if rand.random() < 0.7 else block)
 
 
 for _ in range(240):
@@ -132,5 +133,5 @@ for _ in range(240):
     print(single().hex())
 for depth in (127, 128, 129):
     for tag in (ARRAY, OBJECT):
-        for what in (0, 5, 8):
+        for what in (0, 5, 9):
             print((bytes([255, 255]) + step(what, nested(depth, tag)) + step(7)).hex())

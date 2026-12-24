@@ -132,11 +132,27 @@ impl Encoder {
         true
     }
 
-    /// The staged frame, a block to write as text, or nothing.
-    pub fn frame(&self) -> &[u8]
+    /// The staged frame's value, to write as text.
+    pub fn frame(&self) -> Option<Value<'_>>
         ensures {
-            (frame : _) → specs.staged_frame self.now.staged self.now.next self.now.patch ≡ Some frame → result.now ≡ specs.block_of frame
+            (value : _) → result ≡ Some value → (frame : specs.Frame)
+              × (specs.staged_frame self.now.staged self.now.next self.now.patch ≡ Some frame)
+              × (specs.block_of frame ≡ specs.spelled [] value)
         }
+    {
+        if self.staged.is_none() {
+            return None;
+        }
+        Some(view(self.block()))
+    }
+
+    /// The block of the staged frame, or nothing.
+    pub fn block(&self) -> &[u8]
+        ensures frame {
+            (frame : _) → specs.staged_frame self.now.staged self.now.next self.now.patch ≡ Some frame
+              → result.now ≡ specs.block_of frame
+        }
+        ensures document { self.now.staged ≢ None → specs.IsDocument result.now }
     {
         match self.staged {
             Some(Kind::Snapshot) => &self.next,

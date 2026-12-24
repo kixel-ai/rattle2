@@ -41,6 +41,12 @@ public_fn "moq_json::decoder::impl-Decoder::delta" {
     clause "ensures"
     clause "ensures"
 }
+public_fn "moq_json::decoder::impl-Decoder::reset" {
+    doc Forgets the value, as after a frame that isn't JSON.
+    on "Decoder" "moq_json::decoder::Decoder"
+    receiver "&mut self" "moq_json::decoder::Decoder"
+    clause "ensures"
+}
 public_fn "moq_json::decoder::impl-Decoder::value" {
     doc The value, if there is one.
     on "Decoder" "moq_json::decoder::Decoder"
@@ -133,10 +139,18 @@ public_fn "moq_json::encoder::impl-Encoder::restate" {
     clause "ensures"
 }
 public_fn "moq_json::encoder::impl-Encoder::frame" {
-    doc The staged frame, a block to write as text, or nothing.
+    doc The staged frame's value, to write as text.
+    on "Encoder" "moq_json::encoder::Encoder"
+    receiver "&self" "moq_json::encoder::Encoder"
+    result "Option<Value<'_>>" "moq_json_doc::value::Value"
+    clause "ensures"
+}
+public_fn "moq_json::encoder::impl-Encoder::block" {
+    doc The block of the staged frame, or nothing.
     on "Encoder" "moq_json::encoder::Encoder"
     receiver "&self" "moq_json::encoder::Encoder"
     result "&[u8]"
+    clause "ensures"
     clause "ensures"
 }
 public_fn "moq_json::encoder::impl-Encoder::offer" {

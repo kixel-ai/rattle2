@@ -1,0 +1,24 @@
+# Not a member of the root's workspace: only `just json` needs moq's repository, which `fetch.sh` downloads.
+[workspace]
+
+[package]
+name = "parity-json"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+json-patch = { version = "6", default-features = false }
+# Before the port in this order, which is Cargo's too: once it has seen our workspace, it takes moq's crates for ours.
+moq-json = { path = "../../.tmp/json/moq/rs/moq-json" }
+moq-net = { path = "../../.tmp/json/moq/rs/moq-net" }
+rand = "0.10.5"
+rand_pcg = "0.10.3"
+rattle-json = { path = "../../json" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

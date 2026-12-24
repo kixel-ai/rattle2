@@ -77,6 +77,13 @@ impl Decoder {
         Ok(())
     }
 
+    /// Forgets the value, as after a frame that isn't JSON.
+    pub fn reset(&mut self)
+        ensures { (self.new.value ≡ []) × (self.new.max_size ≡ self.old.max_size) }
+    {
+        self.value.clear();
+    }
+
     /// The value, if there is one.
     pub fn value(&self) -> Option<Value<'_>>
         ensures some { (value : _) → result ≡ Some value → self.now.value ≡ specs.spelled [] value }

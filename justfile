@@ -392,6 +392,23 @@ msf-js count="200000":
     quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- catalogs {{ count }} >.tmp/msf/catalogs.jsonl
     quest gate node --disable-warning=ExperimentalWarning parity/msf/compare.ts .tmp/msf/catalogs.jsonl .tmp/msf/moq/js
 
+# Compare rattle/moq_json, by the crate in `json/`, with moq's own on this many random scripts. It gets moq from GitHub.
+json count="1000000":
+    parity/json/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/json/Cargo.toml -- {{ count }}
+
+# Record what moq's own crate answers, which `just ci` compares with the crate in `json/`.
+json-record:
+    parity/json/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/json/Cargo.toml -- record >.tmp/json/moq.txt
+    mv .tmp/json/moq.txt rattle/moq_json/moq.txt
+
+# List where moq's Rust and TypeScript make other frames of the same values, on this many random scripts.
+json-js count="20000":
+    parity/json/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/json/Cargo.toml -- scripts {{ count }} >.tmp/json/scripts.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/json/compare.ts .tmp/json/scripts.jsonl .tmp/json/moq/js
+
 # Record what moq's own crate answers, which `just ci` compares with rattle/moq_auth. Then run `just mir moq_auth`.
 auth-record:
     parity/auth/fetch.sh

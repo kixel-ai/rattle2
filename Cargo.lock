@@ -740,6 +740,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_json"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_model"
 version = "0.0.0"
 dependencies = [
@@ -1034,6 +1041,15 @@ name = "rangemap"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
+name = "rattle-json"
+version = "0.0.0"
+dependencies = [
+ "moq_json",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "rattle-kuic-buffer"

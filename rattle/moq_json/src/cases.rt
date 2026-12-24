@@ -174,15 +174,16 @@ pub fn run(script: &[u8]) -> u64 {
                 Offer::Nothing => hash.number(9),
             },
             3 => {
-                hash.bytes(encoder.frame());
+                hash.value(encoder.frame(), DEPTH);
                 match staged {
-                    Some(Kind::Snapshot) => hash.result(decoder.snapshot(encoder.frame())),
-                    Some(Kind::Delta) => hash.result(decoder.delta(encoder.frame())),
+                    Some(Kind::Snapshot) => hash.result(decoder.snapshot(encoder.block())),
+                    Some(Kind::Delta) => hash.result(decoder.delta(encoder.block())),
                     None => {}
                 }
                 hash.number(if encoder.commit() { 16 } else { 17 });
             }
             4 => encoder.reset(),
+            8 => decoder.reset(),
             5 => hash.result(decoder.snapshot(it.block)),
             6 => hash.result(decoder.delta(it.block)),
             7 => {

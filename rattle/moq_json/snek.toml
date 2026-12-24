@@ -6,6 +6,7 @@ deps = ["moq_json_doc", "moq_json_patch"]
 exports = [
   "moq_json::decoder::impl-Decoder::delta",
   "moq_json::decoder::impl-Decoder::new",
+  "moq_json::decoder::impl-Decoder::reset",
   "moq_json::decoder::impl-Decoder::snapshot",
   "moq_json::decoder::impl-Decoder::value",
   "moq_json::encoder::impl-Encoder::commit",
@@ -25,3 +26,7 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["moq_json::frames_cases"]
+
+# The packages by hand around it, and where they are tested.
+[rs.wrappers]
+rattle-json = ["host", "asan", "wasm32", "armv7"]

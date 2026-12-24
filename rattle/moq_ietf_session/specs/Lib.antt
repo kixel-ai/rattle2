@@ -1,15 +1,13 @@
 pub from Rattle.core.specs.Unsafe.Slot use IsFull
 from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
-from Rattle.moq_ietf_session.types use session-OFFERS_MAX, session-STREAMS_MAX, session-Session, session-Next, Do, Done, Close, Idle
-from Rattle.session_parts.specs use Within
+from Rattle.moq_ietf_session.types use session-OFFERS_MAX, session-Session, session-Next, Do, Done, Close, Idle
 from Rattle.std.specs.btree use entries
-from RattleGenerated.Prelude use None, length, ◌*◌, ◌≡◌, ◌≢◌
+from RattleGenerated.Prelude use None, length, ◌≡◌, ◌≢◌
 from std.Bool use false, true
 
 -- What a session is between any two steps.
 abbrev pub Whole : session-Session → Type 0
-Whole it = (it.streams.max ≡ session-STREAMS_MAX) × (length it.offers ≤ session-OFFERS_MAX)
-    × Within it.share it.used × (4 * it.share ≤ session-STREAMS_MAX)
+Whole it = length it.offers ≤ session-OFFERS_MAX
 
 -- What most steps leave alone.
 abbrev pub Keeps : session-Session → session-Session → Type 0

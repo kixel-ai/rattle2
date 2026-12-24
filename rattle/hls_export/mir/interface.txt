@@ -33,6 +33,12 @@ public_fn hls_export::cases::replace {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_fn hls_export::cases::low_latency {
+    doc The same with the parts of Low-Latency HLS.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
 public_fn hls_export::cases::media {
     doc The text of a media playlist.
     total
@@ -195,6 +201,31 @@ public_fn hls_export::export::groups {
     result "Option<(u64, &'a [u64])>"
     clause "ensures"
 }
+public_fn hls_export::export::part_groups {
+    doc The same for the URL of a part, and which parts of the segment that URL has.
+    total
+    lifetime "'a"
+    parameter rendition "&'a Rendition" "hls_export::rendition::Rendition"
+    parameter tag "&[u8]"
+    parameter segment "u64"
+    result "Option<(u64, &'a [u64], Served)>" "hls_export::rendition::Served"
+}
+public_fn hls_export::export::cut_groups {
+    doc The same for a segment that waits for its parts, by its name in `cutting`, and whether these are all of its groups. The others
+    doc come later. `None` once the playlist no longer has it.
+    total
+    parameter rendition "&Rendition" "hls_export::rendition::Rendition"
+    parameter id "u64"
+    result "Option<(u64, &[u64], bool)>"
+}
+public_fn hls_export::export::request {
+    doc A request for a playlist, for `Rendition::reload`.
+    total
+    parameter segment "u64"
+    parameter part "Option<u64>"
+    parameter epoch "Epoch" "hls_rendition::tracks::Epoch"
+    result "Request" "hls_parts::reload::Request"
+}
 public_fn hls_export::export::groups_at {
     doc The same for a segment as the DASH manifest names it: by its start in milliseconds.
     total
@@ -229,12 +260,50 @@ public_fn hls_export::export::rendition_uri {
     parameter query "Option<&[u8]>"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_type hls_export::rendition::LowLatency {
+    doc What a request for a playlist with parts says.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "hold_back" "u128" public
+    doc The longest `part_target_so_far` of all renditions in the broadcast, so that they hold back alike.
+    field "is_delta" "bool" public
+    doc Whether the player takes an update without the oldest segments (`_HLS_skip`).
+    send
+    sync
+    implements "Clone"
+    drop "hls_export::rendition::LowLatency::impl-Drop::drop"
+}
+public_type hls_export::rendition::Served {
+    doc Which parts of a segment a URL has.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Whole" unit
+    doc All of them.
+    variant "SoFar" unit
+    doc Those so far, as it isn't complete.
+    variant "ButLast" unit
+    doc All but the last. Another track took over and cut that one short, so the segment has another URL, whose parts are all there.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_export::rendition::Served::impl-Drop::drop"
+}
 public_type hls_export::rendition::Rendition {
     doc One rendition. Each time is one of its track.
     doc
     doc Its playlist goes on when another track replaces the one it has, or another config of the same.
     derive "Drop"
     field "tracks" "Tracks" private
+    field "parts" "Index" private
     send
     sync
     drop "hls_export::rendition::Rendition::impl-Drop::drop"
@@ -257,6 +326,7 @@ public_fn "hls_export::rendition::impl-Rendition::set_max_age" {
     parameter max_age "Option<u128>"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::set_init" {
     doc The init segment of the source that `id` names, once it is built. There is no playlist without that of each of its rows, also
@@ -268,6 +338,7 @@ public_fn "hls_export::rendition::impl-Rendition::set_init" {
     parameter init "Option<Token>" "hls_escape::text::Token"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::label" {
     doc Names the run of the publisher that is under way.
@@ -275,6 +346,7 @@ public_fn "hls_export::rendition::impl-Rendition::label" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter generation "Option<Token>" "hls_escape::text::Token"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::discontinuity" {
     doc How many discontinuities its playlist had so far, which never goes down. `Counts` keeps it for the next rendition of the
@@ -300,6 +372,7 @@ public_fn "hls_export::rendition::impl-Rendition::raise_target_duration" {
     parameter target "u64"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::replace" {
     doc Another track, or another config of the same, goes on under this playlist.
@@ -310,6 +383,7 @@ public_fn "hls_export::rendition::impl-Rendition::replace" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter source "Source" "hls_rendition::track::Source"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -327,6 +401,7 @@ public_fn "hls_export::rendition::impl-Rendition::retire" {
     receiver "&mut self" "hls_export::rendition::Rendition"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::restart" {
     doc Another run of the publisher starts. The playlist drops all rows, and a discontinuity comes before the next.
@@ -336,12 +411,14 @@ public_fn "hls_export::rendition::impl-Rendition::restart" {
     parameter generation "Option<Token>" "hls_escape::text::Token"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::cut" {
     doc Another rendition lists what the publisher sends from now on, so this one ends with what it has.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -358,6 +435,7 @@ public_fn "hls_export::rendition::impl-Rendition::group" {
     parameter size "Option<Size>" "hls_rendition::track::Size"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::reach" {
     doc The newest group has a frame at `at`.
@@ -367,6 +445,7 @@ public_fn "hls_export::rendition::impl-Rendition::reach" {
     parameter at "Timestamp" "hls_grid::time::Timestamp"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::end" {
     doc The newest group ended at `at`.
@@ -374,6 +453,7 @@ public_fn "hls_export::rendition::impl-Rendition::end" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter at "Timestamp" "hls_grid::time::Timestamp"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -386,12 +466,25 @@ public_fn "hls_export::rendition::impl-Rendition::stop" {
     parameter at "Timestamp" "hls_grid::time::Timestamp"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::doubt" {
+    doc Whether groups may be missing after the newest, until `break_continuity` says that they are. Until then no playlist lists the
+    doc parts of the segment that isn't complete, as it may end without groups that came after those.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter is_doubtful "bool"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::break_continuity" {
     doc Groups are missing after the newest.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -404,6 +497,7 @@ public_fn "hls_export::rendition::impl-Rendition::finish" {
     parameter end "Option<Timestamp>" "hls_grid::time::Timestamp"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::fail" {
     doc The track that is read failed. So there is no playlist anymore, unless another track goes on.
@@ -412,12 +506,14 @@ public_fn "hls_export::rendition::impl-Rendition::fail" {
     receiver "&mut self" "hls_export::rendition::Rendition"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::fail_all" {
     doc The catalog failed, so there is no playlist anymore, unless it is complete. None says that it ended.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -432,15 +528,140 @@ public_fn "hls_export::rendition::impl-Rendition::segment" {
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::media_playlist" {
-    doc The media playlist. `None` until there is a segment whose init segment is known, and for a track that failed. A `query` is
-    doc added to each URL.
+    doc The media playlist, with parts if it is for `low_latency`. `None` until there is a segment whose init segment is known, and for
+    doc a track that failed. A `query` is added to each URL.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
     parameter clock "Option<Clock>" "hls_export::clock::Clock"
     parameter query "Option<&[u8]>"
+    parameter low_latency "Option<LowLatency>" "hls_export::rendition::LowLatency"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
     clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::declare_rate" {
+    doc The bits of an `f64` that the catalog has for the first track's frame rate, which gives `EXT-X-PART-INF`. Without a rate, the
+    doc first part does.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter rate "u64"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::part_target_so_far" {
+    doc The longest that a part is, in nanoseconds, or an estimate until there is one. See `LowLatency`.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "u128"
+}
+public_fn "hls_export::rendition::impl-Rendition::follow_parts" {
+    doc Has the playlist's parts follow its segments, after any of them changed. `cutting` then says which are to be cut into parts,
+    doc the open one among them. Until then a playlist lists the parts that it had, and a request for more waits.
+    doc
+    doc `is_caught_up` says whether the newest group of the track has come. Only then is a request too far ahead.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter is_caught_up "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::clear_parts" {
+    doc Lets go of all parts, once nobody reads them.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::cutting" {
+    doc The segments that wait for their parts, oldest first, by a name that no other ever has. The number of each is beside it.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Vec<(u64, u64)>" "alloc::vec::Vec"
+}
+public_fn "hls_export::rendition::impl-Rendition::cut_groups" {
+    doc The source and the groups of a segment that waits for its parts, and whether these are all.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter id "u64"
+    result "Option<(u64, &[u64], bool)>"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::part_groups" {
+    doc The source and the groups of the segment that the URL of a part names, and which of its parts that URL has. Unlike `segment`,
+    doc this finds the one that isn't complete, and one that was cut short by the URL it had before.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter tag "&[u8]"
+    parameter segment "u64"
+    result "Option<(u64, &[u64], Served)>" "hls_export::rendition::Served"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::part" {
+    doc The next part of a segment that waits for it: how long it is, in nanoseconds and bytes, and whether a player can start there.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter id "u64"
+    parameter duration "u128"
+    parameter length "u64"
+    parameter is_independent "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::finish_parts" {
+    doc A segment has all its parts.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter id "u64"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::lose_parts" {
+    doc The media of a segment is gone, so it is listed without parts.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter id "u64"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::epoch" {
+    doc Changes whenever the playlist starts anew. For `reload`, as of when the request came.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Epoch" "hls_rendition::tracks::Epoch"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::reload" {
+    doc Whether a request for a playlist waits. One may ask for a segment (`_HLS_msn`), and for a part of it (`_HLS_part`).
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter request "Option<Request>" "hls_parts::reload::Request"
+    result "Answer" "hls_parts::reload::Answer"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::last_part" {
+    doc The newest segment and part, for the `EXT-X-RENDITION-REPORT` in the playlists of other renditions.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Option<(u64, u64)>"
+}
+public_fn "hls_export::rendition::impl-Rendition::has_last_parts" {
+    doc Whether a playlist that is complete also has all of its parts. Players never load that one again.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "bool"
 }
 public_fn "hls_export::rendition::impl-Rendition::timeline" {
     doc The segments of the DASH manifest: those of the newest track with media that lasts a millisecond.
@@ -506,6 +727,11 @@ public_fn hls_export::replace_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn hls_export::low_latency_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_fn hls_export::media_cases {
     total
     parameter bytes "&[u8]"
@@ -522,6 +748,7 @@ public_fn hls_export::mpd_cases {
     result "u64"
 }
 public_impl hls_export "crate::fmt::Debug" for "Clock < >"
+public_impl hls_export "crate::fmt::Debug" for "Served < >"
 crate hls_escape
 public_type hls_escape::text::Token {
     doc Text that needs no escaping anywhere: a tag, a hash or a generation. It has no dot, which separates those in a URL.
@@ -852,10 +1079,70 @@ public_type hls_rendition::track::Track {
     field "resized" "Option<Resize>" private
     field "is_listing" "bool" private invariant
     doc Whether it had rows as it was replaced, or was still to get one.
+    field "is_anew" "bool" private
+    doc Whether it heard nothing since the publisher restarted. What its grid has open is of the run before then.
     ghost "sound"
     ghost "low"
     ghost "silent"
     send
     sync
     drop "hls_rendition::track::Track::impl-Drop::drop"
+}
+public_type hls_rendition::tracks::Epoch {
+    doc Tells whether a playlist still goes on from what it had: not after the newest track is another, the publisher restarted or the
+    doc timeline went back.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "changes" "u64" private
+    field "resets" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_rendition::tracks::Epoch::impl-Drop::drop"
+}
+crate hls_parts
+public_type hls_parts::reload::Request {
+    doc What a request asks for: a playlist with this segment, or this part of it.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "segment" "u64" public
+    field "part" "Option<u64>" public
+    doc From 0.
+    field "epoch" "Epoch" public
+    doc What the tracks were as it came. If that changed, it is as if it asked for nothing.
+    send
+    sync
+    implements "Clone"
+    drop "hls_parts::reload::Request::impl-Drop::drop"
+}
+public_type hls_parts::reload::Answer {
+    doc What to do with a request.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc Ask once more after the next change.
+    variant "Ready" unit
+    doc The playlist has what it asks for.
+    variant "TooFar" unit
+    doc It asks for what is too far ahead, so it fails.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_parts::reload::Answer::impl-Drop::drop"
 }

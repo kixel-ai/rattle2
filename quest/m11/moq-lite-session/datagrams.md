@@ -14,10 +14,6 @@
 - **Check** with a transport that loses, repeats and swaps them.
 - **Plant** one that leaves after its rights ended, one that comes before DATAGRAMS_INFO, and an ID that a SUBSCRIBE already has.
 
-## Required
-
-- [Share the stream table of both sessions](/quest/m11/moq-lite-session/stream-table.md) - its streams are in there
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

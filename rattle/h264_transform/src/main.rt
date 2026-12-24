@@ -101,6 +101,7 @@ pub fn satd16x4(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) 
 
 /// The sum of `satd4x4` of the 16 blocks of a macroblock. Each slice starts at its first row, and it is `None` if one ends
 /// before the last.
+#[inline]
 pub fn satd16x16(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) -> Option<u32>
     ensures {
         elim result [

@@ -110,6 +110,9 @@ struct Signature {
 /// One number in a value: how C reaches it, and what it is there.
 type Leaf = (String, String);
 
+/// How many of them the tests have.
+pub const COUNT: usize = 400;
+
 pub struct Cases {
     definitions: Vec<Definition>,
     signatures: Vec<Signature>,
@@ -579,15 +582,15 @@ impl Cases {
     pub fn c(&self) -> String {
         let mut random = Random(self.signatures.len() as u64);
         let mut text = self.types_in_c();
-        text += "int printf(const char *format, ...);\n\
+        text += "int puts(const char *text);\n\
                  static int failures;\n\
-                 static void check(bool is_so, int number, const char *what) {\n  \
-                 if (!is_so) failures += 1, printf(\"%d: %s\\n\", number, what);\n}\n\
+                 static void check(bool is_so, const char *what) {\n  \
+                 if (!is_so) failures += 1, puts(what);\n}\n\
                  static void overwrite(volatile void *it, size_t size) {\n  \
                  for (size_t at = 0; at < size; at += 1) ((volatile char *)it)[at] = 0x55;\n}\n";
         let mut main = String::new();
         let check = |to: &mut String, number: usize, condition: &str| {
-            let _ = writeln!(to, "  check({condition}, {number}, \"{condition}\");");
+            let _ = writeln!(to, "  check({condition}, \"{number}: {condition}\");");
         };
         let mut calls = String::new();
         for (index, it) in self.signatures.iter().enumerate() {

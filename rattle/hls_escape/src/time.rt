@@ -58,13 +58,21 @@ pub fn seconds(nanos: u128, out: &mut Vec<u8>)
     fixed(float(nanos), out);
 }
 
+/// The smallest whole number that isn't below `value`, for one of zero or more.
+fn above(value: MaybeNan<f64>) -> MaybeNan<f64> {
+    if value < 9_007_199_254_740_992.0 {
+        let below: u64 = value.cast();
+        let float: MaybeNan<f64> = below.cast();
+        if float < value { below.saturating_add(1).cast() } else { float }
+    } else {
+        // Such a float has no fraction.
+        value
+    }
+}
+
 /// Rounded up to the fifth decimal, but as a float, which can be just below that.
 fn ceiling(value: MaybeNan<f64>) -> MaybeNan<f64> {
-    let scaled = value * 100_000.0;
-    let below: u128 = scaled.cast();
-    let float: MaybeNan<f64> = below.cast();
-    let above: MaybeNan<f64> = if float < scaled { below.saturating_add(1).cast() } else { float };
-    above / 100_000.0
+    above(value * 100_000.0) / 100_000.0
 }
 
 /// Nanoseconds as seconds, rounded up to the fifth decimal.
@@ -81,6 +89,33 @@ pub fn hold_back(longest: u128, target: u128, out: &mut Vec<u8>)
     let one = float(longest) * 3.0;
     let two = ceiling(float(target)) * 3.0;
     fixed(ceiling(if one < two { two } else { one }), out);
+}
+
+/// The part target that a playlist holds back for before it has a part of `step` nanoseconds: more than that by a ninth.
+pub fn estimate(step: u64) -> u128 {
+    whole(float(step as u128) / 0.9, 1_000_000_000, false)
+}
+
+/// The part target for parts of at least `step` nanoseconds of whole frames, given the bits of an `f64` that is how many there are
+/// in a second. `None` if that isn't a rate.
+pub fn part_target(step: u64, rate: u64) -> Option<u128> {
+    if rate >> 52 >= 0x7ff || rate == 0 {
+        return None;
+    }
+    let rate: MaybeNan<f64> = f64::from_bits(rate).into();
+    let frames = above(float(step as u128) * rate);
+    let frames = if frames < 1.0 { 1.0.into() } else { frames };
+    let (one_more, a_ninth_more) = ((frames + 1.0) / rate, frames / rate / 0.9);
+    let target = if one_more < a_ninth_more { one_more } else { a_ninth_more };
+    // More than a `Duration` holds.
+    if target < 18_446_744_073_709_551_616.0 { Some(whole(target, 1_000_000_000, false)) } else { None }
+}
+
+
+/// How many times `nanos` fit in so many seconds, counting one that fits in part.
+pub fn times(seconds: u64, nanos: u128) -> u64 {
+    let whole: MaybeNan<f64> = seconds.cast();
+    above(whole / float(nanos)).cast()
 }
 
 /// Nanoseconds as an `xs:duration`, exactly, with at least three decimals.

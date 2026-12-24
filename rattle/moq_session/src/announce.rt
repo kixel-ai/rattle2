@@ -2,6 +2,7 @@
 
 use crate::session::Session;
 use crate::stream::Role;
+use session_streams::stream::Role as _;
 use session_tracks::wire::VERSION;
 use kixel_net::Prefixes;
 use kixel_node::Node;
@@ -140,7 +141,7 @@ impl Session {
             if let Some(stream) = self.streams.get_mut(id) {
                 if let Role::RoutesOut(says) = &mut stream.role {
                     if self.routes.write(node, says)? {
-                        self.mark(id);
+                        self.streams.mark(id);
                         return Ok(true);
                     }
                 }
@@ -181,14 +182,14 @@ impl Session {
                 return Err(SessionError::ProtocolViolation);
             }
             self.routes.finish(node)?;
-            self.mark(id);
+            self.streams.mark(id);
             return Ok(true);
         }
         stream.inbox.compact();
         if stream.is_waiting {
             stream.is_waiting = false;
             stream.rereads = true;
-            self.mark(id);
+            self.streams.mark(id);
             return Ok(true);
         }
         Ok(false)
@@ -209,7 +210,7 @@ impl Session {
     fn has_routes(&self) -> bool {
         let Some(id) = self.routes_out else { return false };
         match self.streams.get(id) {
-            Some(stream) => stream.has_bytes(),
+            Some(stream) => stream.role.has_bytes(),
             None => false,
         }
     }

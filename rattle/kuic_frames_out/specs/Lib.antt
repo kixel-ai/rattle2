@@ -1,0 +1,5 @@
+-- The names that the crate's clauses use.
+pub mod Lemmas
+pub from Rattle.kuic_base.specs.Sets use All
+pub from Rattle.kuic_frame.specs.Frames use reason
+pub from Rattle.kuic_frame.specs.Rooms use Stays

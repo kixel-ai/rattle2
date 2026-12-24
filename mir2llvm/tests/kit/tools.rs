@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-pub use mir2llvm::tools::{clang, run_within};
+pub use mir2llvm::tools::{clang, plain_clang, run_within, save};
 
 /// What each command but Cargo has. The slowest takes a few seconds, and code with a mistake may never end.
 pub const LIMIT: Duration = Duration::from_secs(120);
@@ -55,21 +55,6 @@ pub fn runtime(folder: &Path, target: Target, is_sanitized: bool) -> Result<Path
     let output = folder.join("runtime.o");
     run(&mut tools::compile(&source, target, is_sanitized, &output))?;
     Ok(output)
-}
-
-/// AddressSanitizer's own library, which has to be there before any other.
-pub fn address_sanitizer() -> Result<String, String> {
-    let name = match host() {
-        Target::LinuxX64 => "libclang_rt.asan-x86_64.so",
-        Target::LinuxArm64 => "libclang_rt.asan-aarch64.so",
-        _ => "libclang_rt.asan_osx_dynamic.dylib",
-    };
-    let path = run(Command::new("clang").arg(format!("-print-file-name={name}")))?;
-    let path = path.trim();
-    match Path::new(path).is_absolute() {
-        true => Ok(path.into()),
-        false => Err(format!("clang has no {name}")),
-    }
 }
 
 pub const LIBRARY: &str = if cfg!(target_os = "macos") {

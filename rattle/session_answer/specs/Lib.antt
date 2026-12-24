@@ -2,8 +2,8 @@
 
 from Prim.Native.Nat use ℕ, suc, ◌+◌
 from Rattle.session_answer.types use answer-Answer, answer-Marker, answer-Request, answer-Step
-from Rattle.session_parts.specs use Idle, Room
-from Rattle.session_parts.types use announce-Says, announce-Stepped
+from Rattle.lite_parts.specs use Idle, Room
+from Rattle.lite_parts.types use announce-Says, announce-Stepped
 from RattleGenerated.Prelude use None, Option, Some, ⊤
 from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌

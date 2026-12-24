@@ -5,9 +5,10 @@ ghost { use Rattle.moq_coding.specs as coding };
 use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
 use moq_coding::path::{decode_path, encode_path};
 use moq_coding::{Identity, Path};
+use moq_framing::size::{decode_size, fill};
 
 use crate::identity::{decode_node, decode_pin, encode_node, encode_pin};
-use crate::message::{MAX_MESSAGE_SIZE, decode, decode_size, encode, fill, finish};
+use crate::message::{MAX_MESSAGE_SIZE, decode, encode, finish};
 use crate::route::NodeName;
 use crate::{DatagramsInfo, Message, TrackInfo, Version};
 

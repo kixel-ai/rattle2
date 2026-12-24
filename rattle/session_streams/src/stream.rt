@@ -1,0 +1,202 @@
+//! One stream of a session, whatever it is for.
+
+ghost { use Rattle.session_parts.types as parts };
+
+use crate::streams::Told;
+use session_parts::half::How;
+use session_parts::inbox::Inbox;
+use session_parts::pipe::Pipe;
+use track_ledger::table::Id;
+
+/// What a stream is for, which is all that depends on the protocol.
+pub trait Role {
+    /// Our half, if it has one.
+    fn pipe(&self) -> Option<&Pipe>;
+
+    fn pipe_mut(&mut self) -> Option<&mut Pipe>;
+
+    /// Whether there is something to write, in the pipe or elsewhere.
+    fn has_bytes(&self) -> bool;
+
+    /// Whether it needs the stream no more, once both halves ended.
+    fn is_over(&self) -> bool {
+        true
+    }
+}
+
+/// How the driver opens a stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Opened {
+    pub is_bidi: bool,
+    /// Higher goes first.
+    pub priority: i8,
+}
+
+/// A stream for `R`, of which the application may hear an `N`.
+pub struct Stream<R, N> {
+    pub role: R,
+    pub inbox: Inbox,
+    /// It is in the queue, before this one.
+    pub(crate) is_queued: bool,
+    pub(crate) after: Option<Id>,
+    /// What the driver has to be told: to open it, the news of it, to stop its peer, or to offer bytes again that weren't taken.
+    pub(crate) open: Option<Opened>,
+    pub news: Option<N>,
+    pub(crate) stop: Option<u32>,
+    pub rereads: bool,
+    /// The peer has more bytes that weren't taken, and there is no use in offering them yet.
+    pub is_waiting: bool,
+    /// The driver knows that there are bytes.
+    pub is_offered: bool,
+    /// There may be something to do.
+    pub is_busy: bool,
+    /// Nothing more is read.
+    pub is_deaf: bool,
+    /// The peer ended its half, and that has to wait until what came before it can be read.
+    pub is_ending: bool,
+    /// The peer opened it.
+    is_theirs: bool,
+    is_bidi: bool,
+}
+
+impl<R, N> Stream<R, N> {
+    pub fn theirs(role: R, is_bidi: bool) -> Stream<R, N> {
+        Stream {
+            role,
+            inbox: Inbox::new(),
+            is_queued: false,
+            after: None,
+            open: None,
+            news: None,
+            stop: None,
+            rereads: false,
+            is_waiting: false,
+            is_offered: false,
+            is_busy: false,
+            is_deaf: false,
+            is_ending: false,
+            is_theirs: true,
+            is_bidi,
+        }
+    }
+
+    pub fn ours(role: R, opened: Opened) -> Stream<R, N> {
+        Stream {
+            role,
+            inbox: Inbox::new(),
+            is_queued: false,
+            after: None,
+            open: Some(opened),
+            news: None,
+            stop: None,
+            rereads: false,
+            is_waiting: false,
+            is_offered: false,
+            is_busy: true,
+            is_deaf: !opened.is_bidi,
+            is_ending: false,
+            is_theirs: false,
+            is_bidi: opened.is_bidi,
+        }
+    }
+
+    /// Who opened it, and whether it has both directions.
+    pub fn kind(&self) -> (bool, bool) {
+        (self.is_theirs, self.is_bidi)
+    }
+
+    /// Nothing more is read.
+    pub fn mute(&mut self, code: u32) {
+        if !self.is_deaf {
+            self.is_deaf = true;
+            self.stop = Some(code);
+        }
+        self.rereads = false;
+        self.is_waiting = false;
+        self.is_ending = false;
+        self.inbox = Inbox::new();
+    }
+}
+
+impl<R, N: Drop> Stream<R, N> {
+    /// What it was for, which has our half.
+    pub fn into_role(self) -> R {
+        let Stream {
+            role,
+            inbox: _,
+            is_queued: _,
+            after: _,
+            open: _,
+            news: _,
+            stop: _,
+            rereads: _,
+            is_waiting: _,
+            is_offered: _,
+            is_busy: _,
+            is_deaf: _,
+            is_ending: _,
+            is_theirs: _,
+            is_bidi: _,
+        } = self;
+        role
+    }
+}
+
+impl<R: Role, N> Stream<R, N> {
+    /// How many bytes it holds.
+    pub fn held(&self) -> usize
+        ensures { result ≤ parts.inbox-IN_MAX + parts.pipe-OUT_MAX }
+    {
+        let out = match self.role.pipe() {
+            Some(it) => it.held(),
+            None => 0,
+        };
+        self.inbox.held() + out
+    }
+
+    /// What is sent on it is given up, and nothing more is read.
+    pub fn cut(&mut self, code: u32) {
+        if let Some(pipe) = self.role.pipe_mut() {
+            pipe.reset(code);
+        }
+        self.mute(code);
+    }
+
+    /// Whether nothing is left to do or to say.
+    pub(crate) fn is_over(&self) -> bool {
+        let is_told = match self.role.pipe() {
+            Some(it) => it.is_told(),
+            None => true,
+        };
+        is_told && self.role.is_over() && self.is_deaf && !self.is_ending && self.open.is_none() && self.stop.is_none() && self.news.is_none() && !self.is_busy
+    }
+
+    /// What the driver has to hear of it, each once.
+    pub(crate) fn tell(&mut self) -> Option<Told<N>> {
+        if let Some(opened) = self.open.take() {
+            return Some(Told::Open(opened));
+        }
+        if let Some(news) = self.news.take() {
+            return Some(Told::News(news));
+        }
+        if let Some(code) = self.stop.take() {
+            return Some(Told::Stop(code));
+        }
+        if let Some(pipe) = self.role.pipe_mut() {
+            match pipe.tell() {
+                Some(How::Finish) => return Some(Told::Finish),
+                Some(How::Reset(code)) => return Some(Told::Reset(code)),
+                None => {}
+            }
+        }
+        if !self.is_offered && self.role.has_bytes() {
+            self.is_offered = true;
+            return Some(Told::Write);
+        }
+        if self.rereads {
+            self.rereads = false;
+            return Some(Told::Read);
+        }
+        None
+    }
+}

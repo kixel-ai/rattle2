@@ -1,7 +1,7 @@
 //! Which tracks a broadcast has: this side tells its peer, and hears it from it.
 
 use crate::session::{CONTROLS, Session};
-use crate::stream::{Notice, Role, Stream};
+use crate::stream::{self, Held, Notice, Role, Stream};
 use moq_coding::{Identity, Path, SessionError, StreamError};
 use moq_lite::{Kind, Listed, TrackInfo, Tracks};
 use moq_lite::route::NodeName;
@@ -10,7 +10,7 @@ use session_lists::hearing::Heard;
 use session_lists::{Gone, Hearing, Limits, Listing, News, Shelf};
 use session_parts::inbox::{IN_MAX, Inbox};
 use session_parts::pipe::Pipe;
-use session_parts::read;
+use lite_parts::read;
 use session_tracks::wire::VERSION;
 use track_engine::engine::Engine;
 use track_ledger::table::Id;
@@ -77,9 +77,9 @@ impl Session {
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let Some(stream) = self.streams.get_mut(id) else { continue };
-            if let Role::Listing(it) = &mut stream.role {
+            if let Role::Listing(it, _) = &mut stream.role {
                 it.lose(gone);
-                self.touch(id);
+                self.streams.touch(id);
             }
         }
     }
@@ -89,11 +89,11 @@ impl Session {
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let is_its = match self.streams.get(id) {
-                Some(stream) => matches!(stream.role, Role::Listing(_)) && matches!(&stream.broadcast, Some(it) if *it == *path),
+                Some(stream) => matches!(&stream.role, Role::Listing(_, held) if held.broadcast == *path),
                 None => false,
             };
             if is_its {
-                self.touch(id);
+                self.streams.touch(id);
             }
         }
     }
@@ -159,23 +159,24 @@ impl Session {
         let number = shelf.number();
         let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
         stream.inbox.skip(count);
-        match stream.take() {
+        match stream.role.take() {
             Role::Listed(pipe) => {
                 // It was found just now.
                 match self.shelves.get(&msg.broadcast, number) {
-                    Some(shelf) => stream.put(Role::Listing(Listing::new(pipe, VERSION, shelf))),
-                    None => stream.put(Role::Over(Some(pipe))),
+                    Some(shelf) => {
+                        let listing = Listing::new(pipe, VERSION, shelf);
+                        stream.role.put(Role::Listing(listing, Held { broadcast: msg.broadcast, permit: Some(permit) }));
+                    }
+                    None => stream.role.put(Role::Over(Some(pipe))),
                 }
             }
-            role => stream.put(role),
+            role => stream.role.put(role),
         }
-        stream.permit = Some(permit);
-        stream.broadcast = Some(msg.broadcast);
         let mut newest = id;
         'streams: for slot in 0..self.streams.slots() {
             let Some(other) = self.streams.at(slot) else { continue };
             let is_its = other != id && match self.streams.get(other) {
-                Some(stream) => !stream.is_deaf && matches!(&stream.role, Role::Listing(it) if it.shelf() == number),
+                Some(stream) => !stream.is_deaf && matches!(&stream.role, Role::Listing(it, _) if it.shelf() == number),
                 None => false,
             };
             if is_its && other.serial() < newest.serial() {
@@ -185,7 +186,7 @@ impl Session {
                 newest = other;
             }
         }
-        self.touch(id);
+        self.streams.touch(id);
         Ok(true)
     }
 
@@ -201,11 +202,8 @@ impl Session {
     pub(crate) fn work_listing(&mut self, id: Id) {
         let resync = self.resync() == Some(true);
         let Some(stream) = self.streams.get_mut(id) else { return };
-        let Role::Listing(it) = &mut stream.role else { return };
-        let shelf = match &stream.broadcast {
-            Some(path) => self.shelves.get(path, it.shelf()),
-            None => None,
-        };
+        let Role::Listing(it, held) = &mut stream.role else { return };
+        let shelf = self.shelves.get(&held.broadcast, it.shelf());
         match it.write(shelf, resync) {
             Ok(is_said) => stream.is_busy = is_said,
             Err(error) => self.fail(error),
@@ -216,7 +214,7 @@ impl Session {
 
     /// Asks which tracks a broadcast has. None if that can't be asked now.
     pub fn list(&mut self, engine: &mut Engine, path: Path, identity: Option<Identity>, limits: Limits) -> Option<Id> {
-        if self.is_closed || self.room(false, true) == 0 {
+        if self.is_closed || self.streams.room(false, true) == 0 {
             return None;
         }
         match Hearing::new(Pipe::new(), VERSION, path, identity, limits) {
@@ -231,14 +229,14 @@ impl Session {
     /// Asks no more. Nothing more is heard of it.
     pub fn unlist(&mut self, id: Id) {
         let Some(stream) = self.streams.get_mut(id) else { return };
-        match stream.take() {
-            Role::Hearing(it) => stream.put(Role::Over(Some(it.into_pipe()))),
+        match stream.role.take() {
+            Role::Hearing(it) => stream.role.put(Role::Over(Some(it.into_pipe()))),
             role => {
-                stream.put(role);
+                stream.role.put(role);
                 return;
             }
         }
-        stream.notice = None;
+        stream.news = None;
         self.cut(id, StreamError::Cancel);
     }
 
@@ -261,7 +259,7 @@ impl Session {
         }
         match it.hear(&mut stream.inbox, VERSION, resync) {
             Ok(Heard::News) => {
-                stream.notice = Some(Notice::Listed);
+                stream.news = Some(stream::News::Heard(Notice::Listed));
                 return;
             }
             Ok(Heard::Nothing) => {}
@@ -282,7 +280,7 @@ impl Session {
         if stream.is_waiting && stream.inbox.held() < IN_MAX {
             stream.is_waiting = false;
             stream.rereads = true;
-            self.mark(id);
+            self.streams.mark(id);
         }
     }
 
@@ -292,8 +290,8 @@ impl Session {
         let stream = self.streams.get_mut(id)?;
         let Role::Hearing(it) = &mut stream.role else { return None };
         let news = it.take()?;
-        stream.notice = None;
-        self.touch(id);
+        stream.news = None;
+        self.streams.touch(id);
         Some(news)
     }
 
@@ -320,11 +318,11 @@ impl Session {
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let is_listing = match self.streams.get(id) {
-                Some(stream) => matches!(stream.role, Role::Listing(_) | Role::Hearing(_)),
+                Some(stream) => matches!(stream.role, Role::Listing(_, _) | Role::Hearing(_)),
                 None => false,
             };
             if is_listing {
-                self.touch(id);
+                self.streams.touch(id);
             }
         }
     }

@@ -1,0 +1,13 @@
+-- The proofs of kuic_frames_out.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Crypto
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_data, same_dates_refl, same_dates_then
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_data, same_numbers_refl, same_numbers_then
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic =
+    (auto, append-nil, append_assoc, same_dates_data, same_dates_refl, same_dates_then, same_numbers_data, same_numbers_refl, same_numbers_then)

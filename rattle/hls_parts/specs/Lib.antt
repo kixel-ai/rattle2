@@ -1,0 +1,215 @@
+-- What there is of the parts of segments, and what becomes of them.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_parts.types use Cutting, Gone, Ready, TooFar, Wait, Whole, cut-Cut as Cut, index-Index as Index,
+    reload-Answer as Answer, reload-Request as Request
+from Rattle.hls_playlist.types use media-Open as Open, media-Part as Part
+pub from Rattle.hls_rendition.specs use epoch_of, Each, Entry, all_shown, drop, get_elem?, shown_as, tag_of
+from Rattle.hls_rendition.specs use HasOpen, Pairs, entries, init_of, is_gap, newest_track, phase_of
+from Rattle.hls_rendition.types use listed-Listed as Listed, track-Open as Unlisted, track-Track as Track, tracks-Tracks as Tracks
+from Rattle.hls_window.types use Live
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use List, None, Option, Some, [], true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+pub from native.List use length, set, take
+
+abbrev pub Among : {A : Type 0} (Is : A → Type 0) → List A → Type 0
+Among _ [] = ⊥
+Among Is (it ∷ rest) = Is it ⊎ Among Is rest
+
+-- ---- The parts of one segment
+
+-- Which segment it is: the tag and the number in its URL, and the first group that it has.
+abbrev pub Name : Type 0
+Name = List ℕ × ℕ × ℕ
+
+abbrev pub name_of : Cut → Name
+name_of it = (it.tag.text, it.segment, it.first)
+
+abbrev pub Pushes : (part : Part) (most : ℕ) (old new : Cut) → Type 0
+Pushes part most old new = ((old.state ≢ Cutting) × (new ≡ old))
+    ⊎ (((old.state ≡ Cutting) × (length old.parts < 65536) × (length old.parts < most) × (new ≡ record old { parts = old.parts ++ [ part ] }))
+    ⊎ ((old.state ≡ Cutting) × ((most ≤ length old.parts) ⊎ (65536 ≤ length old.parts)) × (new ≡ record old { state = Gone; parts = [] })))
+
+abbrev pub Finishes : (old new : Cut) → Type 0
+Finishes old new = ((old.state ≢ Cutting) × (new ≡ old)) ⊎ ((old.state ≡ Cutting) × (new ≡ record old { state = Whole }))
+
+abbrev pub Loses : (old new : Cut) → Type 0
+Loses old new = ((old.state ≢ Cutting) × (new ≡ old)) ⊎ ((old.state ≡ Cutting) × (new ≡ record old { state = Gone; parts = [] }))
+
+-- What a cut is after any number of calls: of the same segment, with more parts until these are all, or with none once they are
+-- gone. Neither changes again.
+abbrev pub Later : (old new : Cut) → Type 0
+Later old new = (new.id ≡ old.id) × (name_of new ≡ name_of old) × (old.state ≢ Cutting → new ≡ old)
+    × ((new.state ≡ Gone) ⊎ ((more : List Part) × (new.parts ≡ old.parts ++ more)))
+
+-- `it` is one of them.
+abbrev pub IsIn : (cuts : List Cut) → Cut → Type 0
+IsIn cuts it = Among (λ one. one ≡ it) cuts
+
+-- ---- All of them
+
+-- They rise by their numbers, so that each segment has one at most, and no two have the same name.
+abbrev pub Before : (one other : Cut) → Type 0
+Before one other = (one.segment < other.segment) × (one.id ≢ other.id)
+
+-- One that waits for its first part, or that had some. Names from `next` on are for later ones.
+abbrev pub IsCut : (next : ℕ) → Cut → Type 0
+IsCut next it = (it.id < next) × (length it.parts ≤ 65536) × (it.state ≡ Gone → it.parts ≡ [])
+
+pub record AreCuts (next : ℕ) (cuts : List Cut) : Type 0 where
+  pub each : Each (IsCut next) cuts
+  pub order : Pairs Before cuts
+  pub few : length cuts ≤ 257
+
+-- The first of this name, or `None` if there is none.
+abbrev pub IsAt : (id : ℕ) (cuts : List Cut) → Option ℕ → Type 0
+IsAt id cuts None = Each (λ it. it.id ≢ id) cuts
+IsAt id cuts (Some at) = (it : Cut) × (get_elem? cuts at ≡ Some it) × (it.id ≡ id)
+
+-- The one of this name becomes another, and no other changes. Without one, nothing does.
+abbrev pub Changes : (id : ℕ) (Becomes : Cut → Cut → Type 0) (old new : List Cut) → Type 0
+Changes id Becomes old new = (Each (λ it. it.id ≢ id) old × (new ≡ old))
+    ⊎ ((at : ℕ) × (one other : Cut) × (get_elem? old at ≡ Some one) × (one.id ≡ id) × Becomes one other × (new ≡ set old at other))
+
+-- Each is one that there was, or has a new name.
+abbrev pub Goes : (old new : Index) → Type 0
+Goes old new = (old.next ≤ new.next)
+    × Each (λ it. (old.next ≤ it.id) ⊎ Among (λ was. Later was it) old.cuts) new.cuts
+
+-- ---- Following the rows
+
+-- What `want` needs for segment `segment`: all cuts so far come before it, and those of `had`, which are still to be gone through,
+-- have other names.
+pub record Fits (segment : ℕ) (it : Index) (had : List Cut) : Type 0 where
+  pub few : length it.cuts ≤ 256
+  pub low : Each (λ cut. cut.segment < segment) it.cuts
+  pub each : Each (IsCut it.next) had
+  pub order : Pairs Before had
+  pub apart : Each (λ one. Each (λ other. one.id ≢ other.id) had) it.cuts
+
+-- A cut for a segment that has none.
+abbrev pub IsNew : (next : ℕ) → Cut → Type 0
+IsNew next it = (it.id ≡ next) × (it.state ≡ Cutting) × (it.parts ≡ [])
+
+-- There is one more cut, of the segment `name`: the one that `had` has, or a new one. Once no name is left for that, there is none.
+abbrev pub Wants : Name → (old new : Index) → (had left : List Cut) → Type 0
+Wants name old new had left = (new ≡ record old { cuts = new.cuts; next = new.next }) × (count : ℕ) × (left ≡ drop count had)
+    × (((new.cuts ≡ old.cuts) × (new.next ≡ old.next))
+      ⊎ ((cut : Cut) × (new.cuts ≡ old.cuts ++ [ cut ]) × (name_of cut ≡ name)
+        × (((at : ℕ) × (at < count) × (get_elem? had at ≡ Some cut) × (new.next ≡ old.next))
+          ⊎ (IsNew old.next cut × (new.next ≡ old.next + 1)))))
+
+-- ---- What a row has of them
+
+abbrev pub first_of : Entry → Option ℕ
+first_of it = get_elem? it.row.groups.starts 0
+
+-- The cut is of the segment that this row lists: under its URL, from its first group on.
+abbrev pub IsOf : Entry → Cut → Type 0
+IsOf row it = (first : ℕ) × (first_of row ≡ Some first) × (name_of it ≡ ((tag_of row).text, row.row.segment, first))
+
+-- The cut is of the segment that isn't complete, which the newest track had so far.
+abbrev pub IsOfOpen : Tracks → Cut → Type 0
+IsOfOpen tracks it = (track : Track) × (one : Unlisted) × (first : ℕ) × (newest_track tracks ≡ Some track)
+    × HasOpen track (Some one) × (get_elem? one.groups.now 0 ≡ Some first) × (name_of it ≡ (track.source.tag.text, one.segment, first))
+
+-- Each is of a row, or of the segment that isn't complete.
+abbrev pub AreOf : Tracks → List Cut → Type 0
+AreOf tracks = Each (λ it. Among (λ row. IsOf row it) (entries tracks) ⊎ IsOfOpen tracks it)
+
+-- What `follow` keeps true once it went through the rows before `at`: each cut is of one of these, and is one that there was or a
+-- new one. Those of `left` are still to be gone through.
+pub record Kept (old : Index) (rows : List Entry) (at : ℕ) (it : Index) (left : List Cut) : Type 0 where
+  pub next : old.next ≤ it.next
+  pub are : AreCuts it.next it.cuts
+  pub few : length it.cuts ≤ at
+  pub rows_of : Each (λ cut. (index : ℕ) × (row : Entry) × (index < at) × (get_elem? rows index ≡ Some row) × IsOf row cut) it.cuts
+  pub was : Each (λ cut. (old.next ≤ cut.id) ⊎ Among (λ was. Later was cut) old.cuts) it.cuts
+  pub each : Each (IsCut it.next) left
+  pub order : Pairs Before left
+  pub apart : Each (λ one. Each (λ other. one.id ≢ other.id) left) it.cuts
+  pub had : Each (IsIn old.cuts) left
+
+-- It is being cut.
+abbrev pub Waits : (cuts : List Cut) → Entry → Type 0
+Waits cuts row = (it : Cut) × IsIn cuts it × IsOf row it × (it.state ≡ Cutting)
+
+-- What is listed of a row's parts: all of them, or none.
+abbrev pub HasAll : (cuts : List Cut) → Entry → List Part → Type 0
+HasAll cuts row parts = (parts ≡ []) ⊎ ((it : Cut) × IsIn cuts it × IsOf row it × (it.state ≡ Whole) × (parts ≡ it.parts))
+
+-- The parts so far of a segment that isn't complete: those of its cut, if it has one.
+abbrev pub HasSome : (Is : Cut → Type 0) (cuts : List Cut) → List Part → Type 0
+HasSome Is cuts parts = (parts ≡ []) ⊎ ((it : Cut) × IsIn cuts it × Is it × (parts ≡ it.parts))
+
+-- ---- What a playlist lists
+
+abbrev pub last_of : (count : ℕ) → List Entry → Option Entry
+last_of zero _ = None
+last_of (suc count) rows = get_elem? rows count
+
+abbrev pub shown_last : Option (RefValue Listed) → Option Entry
+shown_last None = None
+shown_last (Some it) = Some (shown_as it.now)
+
+abbrev pub Next : (last : Option Entry) (segment : ℕ) → Type 0
+Next None _ = ⊤
+Next (Some last) segment = last.row.segment + 1 ≡ segment
+
+-- `row` as the segment that isn't complete.
+abbrev pub IsHeldRow : (cuts : List Cut) (row : Entry) → Open → Type 0
+IsHeldRow cuts row it = (it.segment ≡ row.row.segment) × (it.tag ≡ tag_of row) × HasSome (IsOf row) cuts it.parts
+
+-- The one that the newest track collects groups for.
+abbrev pub IsUnlisted : (tracks : Tracks) (cuts : List Cut) → Open → Type 0
+IsUnlisted tracks cuts it = (track : Track) × (one : Unlisted) × (newest_track tracks ≡ Some track) × HasOpen track (Some one)
+    × (it.segment ≡ one.segment) × (it.tag ≡ track.source.tag) × HasSome (IsOfOpen tracks) cuts it.parts
+
+-- `count` of `rows` are listed. The others are gaps, or wait for their parts. After the last one listed may come one segment that
+-- isn't complete, which directly follows: one of those others, or the one that the newest track collects groups for.
+abbrev pub Shows : (tracks : Tracks) (cuts : List Cut) (rows : List Entry) (count : ℕ) → Option Open → Type 0
+Shows tracks cuts rows count found = (count ≤ length rows) × Each (λ row. (is_gap row.row ≡ true) ⊎ Waits cuts row) (drop count rows)
+    × ((it : Open) → found ≡ Some it → Next (last_of count rows) it.segment
+        × (Among (λ row. IsHeldRow cuts row it) (drop count rows) ⊎ IsUnlisted tracks cuts it))
+
+-- ---- What a request for a playlist gets
+
+-- What it asks for, unless the playlist started anew since it came.
+abbrev pub Asks : Tracks → Option Request → Request → Type 0
+Asks tracks request it = (request ≡ Some it) × (it.epoch ≡ epoch_of tracks)
+
+-- There is this part of the segment, or a part of a later one.
+abbrev pub HasPart : (cuts : List Cut) (segment part : ℕ) → Type 0
+HasPart cuts segment part =
+    Among (λ it. ((segment < it.segment) × (it.parts ≢ [])) ⊎ ((it.segment ≡ segment) × (part < length it.parts))) cuts
+
+-- The newest part: its segment, and how many of that come before it.
+abbrev pub IsEdge : List Cut → Option (ℕ × ℕ) → Type 0
+IsEdge cuts None = Each (λ it. it.parts ≡ []) cuts
+IsEdge cuts (Some (segment, last)) = Among (λ it. (it.segment ≡ segment) × (length it.parts ≡ last + 1)) cuts
+    × Each (λ it. it.parts ≢ [] → (it.segment ≤ segment) × (it.segment ≡ segment → length it.parts ≡ last + 1)) cuts
+
+-- The playlist has the segment that `it` asks for, or that part of it, or what comes later.
+abbrev pub HasAsked : Index → Request → Type 0
+HasAsked index it = (listed : ℕ) × (index.listed ≡ Some listed)
+    × ((it.segment < listed) ⊎ elim it.part [ None ↦ it.segment ≡ listed | Some part ↦ HasPart index.cuts it.segment part ])
+
+-- It asks for a segment after the two that may come next, or for a part of the newest one after the next.
+abbrev pub IsAhead : Index → Request → Type 0
+IsAhead index it = (listed : ℕ) × (index.listed ≡ Some listed) × (
+    ((index.is_caught_up ≡ true) × (listed + 2 < it.segment))
+    ⊎ ((part : ℕ) × (it.part ≡ Some part)
+      × Each (λ cut. cut.parts ≢ [] → (cut.segment ≤ it.segment) × (cut.segment ≡ it.segment → length cut.parts < part)) index.cuts))
+
+-- The index has yet to follow the tracks, or the segment listed last still gets parts.
+abbrev pub IsBehind : Tracks → Index → Type 0
+IsBehind tracks it = (it.epoch ≢ Some (epoch_of tracks)) ⊎ ((it.listed ≡ None)
+    ⊎ ((cut : Cut) × IsIn it.cuts cut × (it.listed ≡ Some cut.segment) × (cut.state ≡ Cutting)))
+
+abbrev pub Answers : (tracks : Tracks) (index : Index) → Option Request → Answer → Type 0
+Answers tracks index request Ready = (phase_of tracks ≢ Live) ⊎ ((it : Request) → Asks tracks request it → HasAsked index it)
+Answers tracks index request TooFar = (it : Request) × Asks tracks request it × IsAhead index it
+Answers tracks index request Wait = (phase_of tracks ≡ Live) × ((it : Request) → Asks tracks request it
+    → IsBehind tracks index ⊎ (((index.«open» ≡ Some it.segment) × (init_of tracks ≡ None)) ⊎ (HasAsked index it → ⊥)))

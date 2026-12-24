@@ -88,7 +88,9 @@ paths = [
   "**/Cargo.toml",
   "Cargo.*",
   "migrate/src/**",
-  "mir2llvm/src/runtime.c",
+  "mir2llvm/src/*.c",
+  "mir2llvm/tests/*.mir",
+  "mir2llvm/tests/programs/**",
   "mir2llvm/tests/small.*",
   "native/src/udp.c",
   "parity/*.txt",
@@ -148,8 +150,8 @@ after = ["mir"]
 run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
-# calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, and that this sees 18 planted mistakes. Its replays call the others through the Rust API
-# that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
+# calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that the runtime works here, that each target's library
+# is as its packagers want it, and that this sees 22 planted mistakes. Its replays call the others through the Rust API that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
 [tests.mir2llvm]
 tier = "gate"
 paths = [

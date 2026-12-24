@@ -1,0 +1,8 @@
+//! The streams of a session, whatever its protocol: a table with a bound, a queue of those that have work, and who gets the
+//! next one.
+//!
+//! It knows of a stream what QUIC does, and of what the stream is for only what a [`Role`](stream::Role) answers.
+#![total]
+
+pub mod stream;
+pub mod streams;

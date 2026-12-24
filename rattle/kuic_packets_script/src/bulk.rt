@@ -1,0 +1,37 @@
+//! How long a packet takes when one stream has more than enough to send.
+
+use crate::end::End;
+use crate::scenes::{more, write};
+use crate::toys::millis;
+use kuic_fields::Side;
+use kuic_packet::SpaceId;
+use kuic_settings::Config;
+use std::time::Instant;
+
+pub fn run() {
+    let mut end = End::established(Side::Client, Config::default(), 1 << 40, 1);
+    end.streams.set_send_window(1 << 40);
+    let Some(id) = write(&mut end, 100_000) else { return end.finish() };
+    let mut packets = 0u64;
+    let mut spent = std::time::Duration::from_nanos(0);
+    for round in 0..2000u64 {
+        let first = end.path.spaces.data.sent.next();
+        let start = Instant::now();
+        while end.transmit(None).transmit.is_some() {}
+        spent += start.elapsed();
+        let next = end.path.spaces.data.sent.next();
+        packets += next - first;
+        end.pass(millis(1));
+        for number in first..next {
+            end.acked(SpaceId::Data, number, number);
+        }
+        end.path.data.congestion.window = 1 << 40;
+        end.frequency.max_ack_delay();
+        end.streams.on_max_data(1 << 40);
+        let _ = end.streams.on_max_stream_data(id, 1 << 40, &mut end.packets.data.pending);
+        more(&mut end, id, 100_000);
+        let _ = round;
+    }
+    println!("{} packets, {} ns each", packets, spent.as_nanos() as u64 / packets.max(1));
+    end.finish();
+}

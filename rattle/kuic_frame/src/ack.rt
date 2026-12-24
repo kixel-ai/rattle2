@@ -106,6 +106,7 @@ pub fn write(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Opti
         timestamps ≡ false
         → out.new ≡ out.old ++ (specs.varint (elim ecn [ Some _ ↦ 3 | None ↦ 2 ]) ++ specs.ack_fields delay ranges.now (elim ecn [ Some it ↦ Some it.now | None ↦ None ]))
     }
+    ensures grows { length out.old ≤ length out.new }
 {
     let ty = match (ecn, timestamps) {
         (None, false) => kind::ACK,

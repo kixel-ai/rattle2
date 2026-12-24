@@ -1,0 +1,266 @@
+-- A number's bytes in Rattle's memory and in the module's.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Memory use Agrees
+from Rattle.mir2wasm.crate.proofs.Numbers use at
+from Rattle.mir2wasm.crate.proofs.Operators use One, bind-some, never_bool, only_if-some, same_scalar, the_some
+from Rattle.mir2wasm.crate.proofs.Values use both
+from Rattle.mir2wasm.specs.Lower use is_float, load_opcode, store_opcode
+from Rattle.mir2wasm.specs.Means use bytes_of, scalar_for, type_for, word
+from Rattle.mir2wasm.types use types-Scalar as Scalar
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, as_signed, bits_of, goes, i32, i64, raw, steps, truth
+from Rattle.wasm.types use LocalGet, code-Instr as Instr, types-Signature as Signature
+from RattleIntegers.Integer use modulo, pos, ℤ
+from RattleLanguage.Bytes use Bytes, byte_number, digits, in_range, number_bytes, range, read_digits, read_number, read_provenance
+from RattleLanguage.Layout use Layout, scalar_layout
+from RattleLanguage.Layout.Scalars use int_layout, pointer_layout
+from RattleLanguage.Options use bind, only_if
+from RattleLanguage.Proofs.Value use eq_of_eqb_IntTy, fits-from_bits, to_bits-lt
+from RattleLanguage.Syntax use IntTy, i16, i8, u16, u32, u64, u8
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Target use Target, bits64, little_endian
+from RattleLanguage.Value use Byte, Pointer, Provenance, Value, bool, byte, eqb_IntTy, fits, from_bits, int, no_provenance, ptr, to_bits, unit, width
+from native.Bool use eqb, eqb-eq-true_iff, leb, ltb
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Reads
+
+is_byte : (it : Byte) (n : ℕ) → byte_number it ≡ some n → (provenance : Provenance) × (it ≡ byte n provenance)
+is_byte (byte m p) n is = (p, ap (λ m. byte m p) (the_some is))
+is_byte _ n is = absurd cc
+
+pub read_is : (size at : ℕ) (memory : ℕ → ℕ) (bytes : Bytes) (n : ℕ) → Agrees memory at size bytes → read_digits size bytes ≡ some n
+    → wasm.read size memory at ≡ n
+read_is zero at memory bytes n agrees is = the_some is
+read_is (suc size) at memory bytes n agrees is =
+    let (low, is_low, is) = bind-some (byte_number (bytes 0)) _ n is in
+    let (high, is_high, is) = bind-some (read_digits size (λ i. bytes (suc i))) _ n is in
+    let (p, first) = is_byte (bytes 0) low is_low in
+    let here : memory at ≡ low = ap memory omega ∙ agrees 0 low p omega first in
+    let rest = read_is size (suc at) memory (λ i. bytes (suc i)) high
+      (λ i m p small is. ap memory omega ∙ agrees (suc i) m p omega is) is_high in
+    rw (here, rest) (the_some is)
+
+pub read-small : (size at : ℕ) (memory : ℕ → ℕ) → ((address : ℕ) → memory address < 256) → wasm.read size memory at < 256 ^ size
+read-small zero at memory small = omega
+read-small (suc size) at memory small =
+    omega (small at, read-small size (suc at) memory small, native.Nat.pow-suc 256 size)
+
+-- ---- Writes
+
+pub write-out : (size at bits : ℕ) (memory : ℕ → ℕ) (address : ℕ) → in_range (range at size) address ≡ false
+    → wasm.write size at bits memory address ≡ memory address
+write-out zero at bits memory address outside = refl
+write-out (suc size) at bits memory address outside =
+    let differs : eqb address at ≡ false = grind_qf in
+    rw differs (write-out size (suc at) (bits / 256) memory address (grind_qf outside))
+
+-- The byte at `i` is the number's digit there.
+pub write-in : (size at bits : ℕ) (memory : ℕ → ℕ) (i n : ℕ) (p q : Provenance) → i < size → digits bits p i ≡ byte n q
+    → wasm.write size at bits memory (at + i) ≡ n
+write-in zero at bits memory i n p q small is = absurd (omega small)
+write-in (suc size) at bits memory zero n p q small is =
+    let same : eqb (at + 0) at ≡ true = grind_qf in rw same (the_byte is)
+  where
+    the_byte : {a : ℕ} → byte a p ≡ byte n q → a ≡ n
+    the_byte is = cc
+write-in (suc size) at bits memory (suc i) n p q small is =
+    let differs : eqb (at + suc i) at ≡ false = grind_qf in
+    rw differs (ap (wasm.write size (suc at) (bits / 256) memory) omega ∙ write-in size (suc at) (bits / 256) memory i n p q omega is)
+
+pub write-small : (size at bits : ℕ) (memory : ℕ → ℕ) → ((address : ℕ) → memory address < 256) → (address : ℕ)
+    → wasm.write size at bits memory address < 256
+write-small zero at bits memory small address = small address
+write-small (suc size) at bits memory small address =
+    by_here (eqb address at) (write-small size (suc at) (bits / 256) memory small address)
+  where
+    by_here : (here : Bool) → wasm.write size (suc at) (bits / 256) memory address < 256
+        → cond here (bits % 256) (wasm.write size (suc at) (bits / 256) memory address) < 256
+    by_here true rest = omega
+    by_here false rest = rest
+
+-- ---- Scalars
+
+-- What a load makes of the number that it reads.
+abbrev pub loaded : Scalar → ℕ → wasm.Value
+loaded Scalar.I8 n = i32 (bits_of 32 (as_signed 8 n))
+loaded Scalar.I16 n = i32 (bits_of 32 (as_signed 16 n))
+loaded Scalar.U64 n = i64 n
+loaded Scalar.I64 n = i64 n
+loaded Scalar.Address n = i64 n
+loaded _ n = i32 n
+
+-- How Rattle lays out a scalar.
+abbrev pub Scales : Target → Scalar → Layout → Type 0
+Scales target Scalar.Address layout = (lowest : ℕ) × (layout ≡ pointer_layout target lowest)
+Scales target it layout = scalar_layout target (type_for it) ≡ some layout
+
+is_word : (own : IntTy) (it : Scalar) (bits : ℕ) → scalar_for own ≡ some it → bits < 2 ^ width own → loaded it bits ≡ word own (from_bits own bits)
+is_word u8 Scalar.U8 bits _ small = ap i32 grind_qf
+is_word u16 Scalar.U16 bits _ small = ap i32 grind_qf
+is_word u32 Scalar.U32 bits _ small = ap i32 grind_qf
+is_word i8 Scalar.I8 bits _ small = ap i32 grind_qf
+is_word i16 Scalar.I16 bits _ small = ap i32 grind_qf
+is_word mir.i32 Scalar.I32 bits _ small = ap i32 grind_qf
+is_word u64 Scalar.U64 bits _ small = ap i64 grind_qf
+is_word mir.i64 Scalar.I64 bits _ small = ap i64 grind_qf
+is_word _ _ _ is _ = absurd (grind only is)
+
+mod _ (target : Target) (little : target.endianness ≡ little_endian) (wide : target.pointer_size ≡ bits64) where
+  pub number_is : (size at : ℕ) (memory : ℕ → ℕ) (bytes : Bytes) (n : ℕ) → Agrees memory at size bytes
+      → read_number target.endianness size bytes ≡ some n → wasm.read size memory at ≡ n
+  number_is size at memory bytes n agrees is = read_is size at memory bytes n agrees (rw little at is)
+
+  loads_int : (own : IntTy) (it : Scalar) (at : ℕ) (memory : ℕ → ℕ) (bytes : Bytes) (v : Value) → scalar_for own ≡ some it
+      → width own / 8 ≡ bytes_of it → 256 ^ bytes_of it ≡ 2 ^ width own
+      → Agrees memory at (bytes_of it) bytes → ((address : ℕ) → memory address < 256)
+      → (int_layout target own).decode bytes ≡ some v → One it v (loaded it (wasm.read (bytes_of it) memory at))
+  loads_int own it at memory bytes v kind size count agrees small is =
+      let (bits, is_read, is_v) = bind-some (read_number target.endianness (width own / 8) bytes) _ v is in
+      let is_read = number_is (bytes_of it) at memory bytes bits agrees (ap (λ size. read_number target.endianness size bytes) (sym size) ∙ is_read) in
+      let inside : bits < 2 ^ width own = omega (is_read, read-small (bytes_of it) at memory small, count) in
+      subst (λ (it' : Value × ℕ). One it it'.0 (loaded it it'.1)) (λ i. (the_some is_v i, sym is_read i))
+        (kind, fits-from_bits own bits inside, is_word own it bits kind inside)
+
+  -- What a load finds is what Rattle decodes.
+  pub loads_scalar : (it : Scalar) (layout : Layout) (at : ℕ) (memory : ℕ → ℕ) (bytes : Bytes) (v : Value) → is_float it ≡ false
+      → Scales target it layout → Agrees memory at (bytes_of it) bytes → ((address : ℕ) → memory address < 256)
+      → layout.decode bytes ≡ some v → One it v (loaded it (wasm.read (bytes_of it) memory at))
+  loads_scalar Scalar.U8 layout at memory bytes v _ is agrees small found =
+      loads_int u8 Scalar.U8 at memory bytes v refl refl refl agrees small (ap (λ (it : Layout). it.decode bytes) (the_some is) ∙ found)
+  loads_scalar Scalar.U16 layout at memory bytes v _ is agrees small found =
+      loads_int u16 Scalar.U16 at memory bytes v refl refl refl agrees small (ap (λ (it : Layout). it.decode bytes) (the_some is) ∙ found)
+  loads_scalar Scalar.U32 layout at memory bytes v _ is agrees small found =
+      loads_int u32 Scalar.U32 at memory bytes v refl refl refl agrees small (ap (λ (it : Layout). it.decode bytes) (the_some is) ∙ found)
+  loads_scalar Scalar.U64 layout at memory bytes v _ is agrees small found =
+      loads_int u64 Scalar.U64 at memory bytes v refl refl refl agrees small (ap (λ (it : Layout). it.decode bytes) (the_some is) ∙ found)
+  loads_scalar Scalar.I8 layout at memory bytes v _ is agrees small found =
+      loads_int i8 Scalar.I8 at memory bytes v refl refl refl agrees small (ap (λ (it : Layout). it.decode bytes) (the_some is) ∙ found)
+  loads_scalar Scalar.I16 layout at memory bytes v _ is agrees small found =
+      loads_int i16 Scalar.I16 at memory bytes v refl refl refl agrees small (ap (λ (it : Layout). it.decode bytes) (the_some is) ∙ found)
+  loads_scalar Scalar.I32 layout at memory bytes v _ is agrees small found =
+      loads_int mir.i32 Scalar.I32 at memory bytes v refl refl refl agrees small (ap (λ (it : Layout). it.decode bytes) (the_some is) ∙ found)
+  loads_scalar Scalar.I64 layout at memory bytes v _ is agrees small found =
+      loads_int mir.i64 Scalar.I64 at memory bytes v refl refl refl agrees small (ap (λ (it : Layout). it.decode bytes) (the_some is) ∙ found)
+  loads_scalar Scalar.F32 layout at memory bytes v float _ _ _ _ = absurd (false≢true (sym float))
+  loads_scalar Scalar.F64 layout at memory bytes v float _ _ _ _ = absurd (false≢true (sym float))
+  loads_scalar Scalar.Bool layout at memory bytes v _ is agrees small found =
+      let found : bind (read_number target.endianness 1 bytes) (λ n. only_if (ltb n 2) (bool (eqb n 1))) ≡ some v =
+        ap (λ (it : Layout). it.decode bytes) (the_some is) ∙ found in
+      let (n, is_read, is_v) = bind-some (read_number target.endianness 1 bytes) _ v found in
+      let (inside, is_v) = only_if-some (ltb n 2) (bool (eqb n 1)) v is_v in
+      let is_read = number_is 1 at memory bytes n agrees is_read in
+      subst (λ (it : Value × ℕ). One Scalar.Bool it.0 (i32 it.1)) (λ i. (is_v i, sym is_read i)) (refl, ap i32 (grind_qf inside))
+  loads_scalar Scalar.Address layout at memory bytes v _ (lowest , is) agrees small found =
+      let found : bind (read_number target.endianness 8 bytes) (λ address. only_if (leb lowest address)
+            (ptr (record { address = address; provenance = read_provenance 8 bytes }))) ≡ some v =
+        rw wide at (ap (λ (it : Layout). it.decode bytes) (sym is) ∙ found) in
+      let (address, is_read, is_v) = bind-some (read_number target.endianness 8 bytes) _ v found in
+      let (_, is_v) = only_if-some (leb lowest address) _ v is_v in
+      let is_read = number_is 8 at memory bytes address agrees is_read in
+      let inside : address < 2 ^ 64 = omega (is_read, read-small 8 at memory small) in
+      subst (λ (it : Value × ℕ). One Scalar.Address it.0 (i64 it.1)) (λ i. (is_v i, sym is_read i)) (refl, inside, refl)
+
+  -- ---- What a store leaves
+
+  one_digit : (a b i n : ℕ) (p q r : Provenance) → a % 256 ≡ b % 256 → i < 1 → digits b p i ≡ byte n q → digits a r i ≡ byte n r
+  one_digit a b zero n p q r same small is = ap (λ d. byte d r) (same ∙ the_byte is)
+    where
+      the_byte : {a : ℕ} → byte a p ≡ byte n q → a ≡ n
+      the_byte is = cc
+  one_digit a b (suc i) n p q r same small is = absurd (omega small)
+
+  two_digits : (a b i n : ℕ) (p q r : Provenance) → a % 256 ≡ b % 256 → a / 256 % 256 ≡ b / 256 % 256 → i < 2 → digits b p i ≡ byte n q
+      → digits a r i ≡ byte n r
+  two_digits a b zero n p q r same also small is = one_digit a b 0 n p q r same omega is
+  two_digits a b (suc i) n p q r same also small is = one_digit (a / 256) (b / 256) i n p q r also omega is
+
+  -- A digit has the provenance of its number.
+  any_digit : (a i n : ℕ) (p q : Provenance) → digits a p i ≡ byte n q → digits a p i ≡ byte n p
+  any_digit a zero n p q is = ap (λ d. byte d p) (the_byte is)
+    where
+      the_byte : {a : ℕ} → byte a p ≡ byte n q → a ≡ n
+      the_byte is = cc
+  any_digit a (suc i) n p q is = any_digit (a / 256) i n p q is
+
+  -- The bytes of an integer are those of its variable.
+  int_digits : (own : IntTy) (it : Scalar) (n : ℤ) (i d : ℕ) (q : Provenance) → scalar_for own ≡ some it → fits own n ≡ true → i < bytes_of it
+      → digits (to_bits own n) no_provenance i ≡ byte d q → digits (raw (word own n)) no_provenance i ≡ byte d no_provenance
+  int_digits u8 Scalar.U8 n i d q _ inside small is = one_digit _ _ i d no_provenance q no_provenance grind_qf small is
+  int_digits i8 Scalar.I8 n i d q _ inside small is = one_digit _ _ i d no_provenance q no_provenance grind_qf small is
+  int_digits u16 Scalar.U16 n i d q _ inside small is = two_digits _ _ i d no_provenance q no_provenance grind_qf grind_qf small is
+  int_digits i16 Scalar.I16 n i d q _ inside small is = two_digits _ _ i d no_provenance q no_provenance grind_qf grind_qf small is
+  int_digits u32 Scalar.U32 n i d q _ inside small is = any_digit _ i d no_provenance q is
+  int_digits mir.i32 Scalar.I32 n i d q _ inside small is = any_digit _ i d no_provenance q is
+  int_digits u64 Scalar.U64 n i d q _ inside small is = any_digit _ i d no_provenance q is
+  int_digits mir.i64 Scalar.I64 n i d q _ inside small is = any_digit _ i d no_provenance q is
+  int_digits _ _ _ _ _ _ is _ _ _ = absurd (grind only is)
+
+  stores_int : (own : IntTy) (it : Scalar) (nans at : ℕ) (memory : ℕ → ℕ) (bytes : Bytes) (v : Value) (x : wasm.Value) → scalar_for own ≡ some it
+      → width own / 8 ≡ bytes_of it → One it v x → (int_layout target own).encode nans v ≡ some bytes
+      → Agrees (wasm.write (bytes_of it) at (raw x) memory) at (bytes_of it) bytes
+  stores_int own it nans at memory bytes (int from n) x kind size (same_kind, inside, held) is i d q small is_byte =
+      let (passes, is_bytes) = only_if-some (eqb_IntTy from own && fits own n) _ bytes is in
+      let same = eq_of_eqb_IntTy from own (both (eqb_IntTy from own) _ passes).0 in
+      let is_digit : digits (to_bits own n) no_provenance i ≡ byte d q =
+        sym (ap (λ order. number_bytes order (width own / 8) (to_bits own n) no_provenance i) little) ∙ ap (λ (bytes : Bytes). bytes i) is_bytes ∙ is_byte in
+      ap (λ x. wasm.write (bytes_of it) at (raw x) memory (at + i)) (held ∙ ap (λ own. word own n) same)
+      ∙ write-in (bytes_of it) at (raw (word own n)) memory i d no_provenance no_provenance small
+        (int_digits own it n i d q kind (both (eqb_IntTy from own) _ passes).1 small is_digit)
+  stores_int own it nans at memory bytes unit x kind size one is _ _ _ _ _ = absurd one
+  stores_int own it nans at memory bytes (bool _) x kind size one is _ _ _ _ _ = absurd cc
+  stores_int own it nans at memory bytes _ x kind size one is _ _ _ _ _ = absurd cc
+
+  pub stores_scalar : (it : Scalar) (layout : Layout) (nans at : ℕ) (memory : ℕ → ℕ) (bytes : Bytes) (v : Value) (x : wasm.Value) → is_float it ≡ false
+      → Scales target it layout → One it v x → layout.encode nans v ≡ some bytes
+      → Agrees (wasm.write (bytes_of it) at (raw x) memory) at (bytes_of it) bytes
+  stores_scalar Scalar.U8 layout nans at memory bytes v x _ is one found i d q small is_byte =
+      stores_int u8 Scalar.U8 nans at memory bytes v x refl refl one (ap (λ (it : Layout). it.encode nans v) (the_some is) ∙ found) i d q small is_byte
+  stores_scalar Scalar.U16 layout nans at memory bytes v x _ is one found i d q small is_byte =
+      stores_int u16 Scalar.U16 nans at memory bytes v x refl refl one (ap (λ (it : Layout). it.encode nans v) (the_some is) ∙ found) i d q small is_byte
+  stores_scalar Scalar.U32 layout nans at memory bytes v x _ is one found i d q small is_byte =
+      stores_int u32 Scalar.U32 nans at memory bytes v x refl refl one (ap (λ (it : Layout). it.encode nans v) (the_some is) ∙ found) i d q small is_byte
+  stores_scalar Scalar.U64 layout nans at memory bytes v x _ is one found i d q small is_byte =
+      stores_int u64 Scalar.U64 nans at memory bytes v x refl refl one (ap (λ (it : Layout). it.encode nans v) (the_some is) ∙ found) i d q small is_byte
+  stores_scalar Scalar.I8 layout nans at memory bytes v x _ is one found i d q small is_byte =
+      stores_int i8 Scalar.I8 nans at memory bytes v x refl refl one (ap (λ (it : Layout). it.encode nans v) (the_some is) ∙ found) i d q small is_byte
+  stores_scalar Scalar.I16 layout nans at memory bytes v x _ is one found i d q small is_byte =
+      stores_int i16 Scalar.I16 nans at memory bytes v x refl refl one (ap (λ (it : Layout). it.encode nans v) (the_some is) ∙ found) i d q small is_byte
+  stores_scalar Scalar.I32 layout nans at memory bytes v x _ is one found i d q small is_byte =
+      stores_int mir.i32 Scalar.I32 nans at memory bytes v x refl refl one (ap (λ (it : Layout). it.encode nans v) (the_some is) ∙ found) i d q small is_byte
+  stores_scalar Scalar.I64 layout nans at memory bytes v x _ is one found i d q small is_byte =
+      stores_int mir.i64 Scalar.I64 nans at memory bytes v x refl refl one (ap (λ (it : Layout). it.encode nans v) (the_some is) ∙ found) i d q small is_byte
+  stores_scalar Scalar.F32 layout nans at memory bytes v x float _ _ _ _ _ _ _ _ = absurd (false≢true (sym float))
+  stores_scalar Scalar.F64 layout nans at memory bytes v x float _ _ _ _ _ _ _ _ = absurd (false≢true (sym float))
+  stores_scalar Scalar.Bool layout nans at memory bytes (bool b) x _ is (_ , held) found i d q small is_byte =
+      let is_bytes : some (number_bytes target.endianness 1 (cond b 1 0) no_provenance) ≡ some bytes =
+        ap (λ (it : Layout). it.encode nans (bool b)) (the_some is) ∙ found in
+      let is_digit : digits (cond b 1 0) no_provenance i ≡ byte d q =
+        sym (ap (λ order. number_bytes order 1 (cond b 1 0) no_provenance i) little) ∙ ap (λ (bytes : Bytes). bytes i) (the_some is_bytes) ∙ is_byte in
+      ap (λ x. wasm.write 1 at (raw x) memory (at + i)) held
+      ∙ write-in 1 at (cond b 1 0) memory i d no_provenance q small is_digit
+  stores_scalar Scalar.Bool layout nans at memory bytes unit x _ is one found _ _ _ _ _ = absurd one
+  stores_scalar Scalar.Bool layout nans at memory bytes (int own n) x _ is one found _ _ _ _ _ = absurd (never_bool own one.0)
+  stores_scalar Scalar.Bool layout nans at memory bytes (ptr p) x _ is one found _ _ _ _ _ = absurd cc
+  stores_scalar Scalar.Bool layout nans at memory bytes _ x _ is one found _ _ _ _ _ = absurd one
+  stores_scalar Scalar.Address layout nans at memory bytes (ptr p) x _ (lowest , is) (_ , _ , held) found i d q small is_byte =
+      let is_bytes : only_if (leb lowest p.address && ltb p.address (256 ^ 8)) (number_bytes target.endianness 8 p.address p.provenance) ≡ some bytes =
+        rw wide at (ap (λ (it : Layout). it.encode nans (ptr p)) (sym is) ∙ found) in
+      let (_, is_bytes) = only_if-some (leb lowest p.address && ltb p.address (256 ^ 8)) _ bytes is_bytes in
+      let is_digit : digits p.address p.provenance i ≡ byte d q =
+        sym (ap (λ order. number_bytes order 8 p.address p.provenance i) little) ∙ ap (λ (bytes : Bytes). bytes i) is_bytes ∙ is_byte in
+      ap (λ x. wasm.write 8 at (raw x) memory (at + i)) held
+      ∙ write-in 8 at p.address memory i d p.provenance q small is_digit
+  stores_scalar Scalar.Address layout nans at memory bytes unit x _ is one found _ _ _ _ _ = absurd one
+  stores_scalar Scalar.Address layout nans at memory bytes (int own n) x _ is one found _ _ _ _ _ = absurd (never_address own one.0)
+    where
+      never_address : (own : IntTy) → scalar_for own ≡ some Scalar.Address → ⊥
+      never_address u8 is = cc
+      never_address _ is = cc
+  stores_scalar Scalar.Address layout nans at memory bytes (bool _) x _ is one found _ _ _ _ _ = absurd cc
+  stores_scalar Scalar.Address layout nans at memory bytes _ x _ is one found _ _ _ _ _ = absurd one

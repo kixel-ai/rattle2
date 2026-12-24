@@ -1,0 +1,380 @@
+-- How steps follow each other, and what makes one.
+mod Step {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_keys.specs use Keys, NoneNew, level, sent
+from Rattle.kuic_loss.specs {𝓁} use Armed, Joined, Timed
+from Rattle.kuic_loss.specs.Lemmas.Once {𝓁} use by_drains
+from Rattle.kuic_loss.specs.Lemmas.Timer {𝓁} use all_dated, arms_drains, arms_sent
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_out.specs.Lemmas.Number use took_lost
+from Rattle.kuic_packets_out.specs.Lemmas.Span {𝓁} use spans_another, spans_joined, spans_leaves, spans_then, spans_under
+from Rattle.kuic_packets_out.specs.Span {𝓁} use Spans
+from Rattle.kuic_packets_out.specs.Step {𝓁} use Good, Idles, Joins, Moves, SameAddress, State, Steps, floor, state
+from Rattle.kuic_packets_out.specs.Number use Took, is, taken
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_sent.specs {𝓁} use Drains, SameFlight, Under, Value
+from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use drains_refl, drains_then, same_drains, same_flight_current
+from Rattle.kuic_sent.specs.Lemmas.Leaving use leaves_refl
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs use SameDates, SameNumbers, next_of
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_refl, same_dates_then
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_at, same_numbers_refl, same_numbers_then
+from Rattle.kuic_spaces.types use spaces-Spaces
+from Rattle.kuic_timing.specs use at, path_timer
+from Rattle.kuic_timing.types use timer-PathTimer
+from native.List use set
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, refl, true, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub joins_one : (old new : flight-Outstanding) (space : SpaceId) (number : ℕ) (asks : Bool) (bytes : ℕ) (packet : Value) → Joined old new space number packet
+    → packet.ack_eliciting ≡ asks → (asks ≡ true → packet.size ≡ bytes) → Joins old new space number asks bytes
+unfolding Joins
+joins_one old new space number asks bytes packet joined is size = (packet, joined, is, size)
+
+mod _ {C : Type 0} where
+  pub idles_refl : (it : path-Path C) → Idles it it
+  unfolding Idles
+  idles_refl it = (drains_refl it.tracked, omega, same_dates_refl it.spaces, same_numbers_refl it.spaces, refl, (refl, refl, refl, refl, refl, refl))
+
+  pub idles_then : (one two three : path-Path C) → Idles one two → Idles two three → Idles one three
+  unfolding Idles
+  idles_then one two three (drains, less, dates, numbers, timer, address) (drains_, less_, dates_, numbers_, timer_, address_) =
+      (drains_then one.tracked two.tracked three.tracked drains drains_, omega (less, less_),
+       same_dates_then one.spaces two.spaces three.spaces dates dates_, same_numbers_then one.spaces two.spaces three.spaces numbers numbers_, timer_ ∙ timer,
+       (address_.0 ∙ address.0, address_.1 ∙ address.1, address_.2 ∙ address.2, address_.3 ∙ address.3, address_.4 ∙ address.4, address_.5 ∙ address.5))
+
+  -- What the other crates' contracts say of a call that sends nothing.
+  pub idles : (old new : path-Path C) → Drains old.tracked new.tracked → new.tracked.current.bytes ≤ old.tracked.current.bytes
+      → SameDates old.spaces new.spaces → SameNumbers old.spaces new.spaces
+      → at new.timers.table.deadlines (path_timer timer-PathTimer.LossDetection) ≡ at old.timers.table.deadlines (path_timer timer-PathTimer.LossDetection)
+      → SameAddress old new → Idles old new
+  unfolding Idles
+  idles old new drains less dates numbers timer address = (drains, less, dates, numbers, timer, address)
+
+  -- One that touches nothing in flight.
+  pub idles_same : (old new : path-Path C) → new.tracked ≡ old.tracked → SameDates old.spaces new.spaces → SameNumbers old.spaces new.spaces
+      → at new.timers.table.deadlines (path_timer timer-PathTimer.LossDetection) ≡ at old.timers.table.deadlines (path_timer timer-PathTimer.LossDetection)
+      → SameAddress old new → Idles old new
+  idles_same old new tracked dates numbers timer address =
+      idles old new (subst (Drains old.tracked) (sym tracked) (drains_refl old.tracked)) (omega (ap (λ it. it.current.bytes) tracked)) dates numbers timer address
+
+  -- One that queues what is in flight again.
+  pub idles_flight : (old new : path-Path C) → SameFlight old.tracked new.tracked → SameDates old.spaces new.spaces → SameNumbers old.spaces new.spaces
+      → at new.timers.table.deadlines (path_timer timer-PathTimer.LossDetection) ≡ at old.timers.table.deadlines (path_timer timer-PathTimer.LossDetection)
+      → SameAddress old new → Idles old new
+  idles_flight old new same dates numbers timer address =
+      idles old new (same_drains old.tracked new.tracked same) (omega (ap (λ it. it.bytes) (same_flight_current old.tracked new.tracked same))) dates numbers timer address
+
+  -- Only the timer for the next ACK is stopped.
+  timer_kept : (old new : List (Option clock-Instant)) → new ≡ set old (path_timer timer-PathTimer.MaxAckDelay) None
+      → at new (path_timer timer-PathTimer.LossDetection) ≡ at old (path_timer timer-PathTimer.LossDetection)
+  timer_kept [] new is = grind (is)
+  timer_kept (it ∷ rest) new is = grind (is)
+
+  pub idles_timer : (old new : path-Path C) → new.tracked ≡ old.tracked → SameDates old.spaces new.spaces → SameNumbers old.spaces new.spaces
+      → new.timers.table.deadlines ≡ set old.timers.table.deadlines (path_timer timer-PathTimer.MaxAckDelay) None → SameAddress old new → Idles old new
+  idles_timer old new tracked dates numbers timer address =
+      idles_same old new tracked dates numbers (timer_kept old.timers.table.deadlines new.timers.table.deadlines timer) address
+
+  -- Something was written before that touches nothing in flight.
+  pub idles_after : (old mid new : path-Path C) → Idles mid new → mid.tracked ≡ old.tracked → SameDates old.spaces mid.spaces → SameNumbers old.spaces mid.spaces
+      → mid.timers ≡ old.timers → SameAddress old mid → Idles old new
+  idles_after old mid new idles tracked dates numbers timers address =
+      idles_then old mid new
+        (idles_same old mid tracked dates numbers (ap (λ it. at it.table.deadlines (path_timer timer-PathTimer.LossDetection)) timers) address) idles
+
+  pub idles_bytes : (old new : path-Path C) → Idles old new → new.tracked.current.bytes ≤ old.tracked.current.bytes
+  unfolding Idles
+  idles_bytes old new idles = idles.1
+
+  pub idles_address : (old new : path-Path C) → Idles old new → SameAddress old new
+  unfolding Idles
+  idles_address old new idles = idles.5
+
+same : (a b : SpaceId) → (a ≡ b) ⊎ (a ≢ b)
+same a b = grind_qf
+
+is_here : (it : SpaceId) → is it it ≡ true
+is_here SpaceId.Initial = refl
+is_here SpaceId.Handshake = refl
+is_here SpaceId.Data = refl
+
+is_other : (a b : SpaceId) → b ≢ a → is a b ≡ false
+is_other SpaceId.Initial SpaceId.Initial apart = absurd (apart refl)
+is_other SpaceId.Initial SpaceId.Handshake apart = refl
+is_other SpaceId.Initial SpaceId.Data apart = refl
+is_other SpaceId.Handshake SpaceId.Initial apart = refl
+is_other SpaceId.Handshake SpaceId.Handshake apart = absurd (apart refl)
+is_other SpaceId.Handshake SpaceId.Data apart = refl
+is_other SpaceId.Data SpaceId.Initial apart = refl
+is_other SpaceId.Data SpaceId.Handshake apart = refl
+is_other SpaceId.Data SpaceId.Data apart = absurd (apart refl)
+
+mod _ {C O : Type 0} where
+  pub steps_refl : (context : timer-Context) (it : State C O) → Steps context it it
+  unfolding Moves Steps
+  steps_refl context it =
+      ((λ good. good, λ space. spans_leaves space (floor it space) (floor it space) it.path.tracked it.path.tracked omega (leaves_refl _),
+        λ space other apart. omega), (refl, refl, refl, refl, refl, refl))
+
+  pub steps_then : (context : timer-Context) (one two three : State C O) → Steps context one two → Steps context two three → Steps context one three
+  unfolding Moves Steps
+  steps_then context one two three ((good, spans, others), address) ((good_, spans_, others_), address_) =
+      ((λ it. good_ (good it),
+       λ space. spans_then space (floor one space) (floor two space) (floor three space) one.path.tracked two.path.tracked three.path.tracked (spans space) (spans_ space),
+       λ space other apart. omega (others space other apart, others_ space other apart)),
+       (address_.0 ∙ address.0, address_.1 ∙ address.1, address_.2 ∙ address.2, address_.3 ∙ address.3, address_.4 ∙ address.4, address_.5 ∙ address.5))
+
+  pub steps_good : (context : timer-Context) (old new : State C O) → Steps context old new → Good context old → Good context new
+  unfolding Moves Steps
+  steps_good context old new steps good = steps.0.0 good
+
+  pub good_timed : (context : timer-Context) (path : path-Path C) (keys : Keys O) (held : Option (SpaceId × ℕ)) → Good context (state path keys held) → Timed path
+  unfolding Good
+  good_timed context path keys held good = good.0
+
+  pub good_armed : (context : timer-Context) (path : path-Path C) (keys : Keys O) (held : Option (SpaceId × ℕ)) → Good context (state path keys held) → Armed context path
+  unfolding Good
+  good_armed context path keys held good = good.1
+
+  pub steps_address : (context : timer-Context) (old new : State C O) → Steps context old new → SameAddress old.path new.path
+  unfolding Steps
+  steps_address context old new steps = steps.1
+
+  floors : (old new : path-Path C) (keys keys_ : Keys O) (held : Option (SpaceId × ℕ)) (space : SpaceId)
+      → SameNumbers old.spaces new.spaces → floor (state new keys_ held) space ≡ floor (state old keys held) space
+  floors old new keys keys_ None space numbers = same_numbers_at old.spaces new.spaces space numbers
+  floors old new keys keys_ (Some held) space numbers = ap (cond (is held.0 space) held.1) (same_numbers_at old.spaces new.spaces space numbers)
+
+  still : (old new : path-Path C) (held : Option (SpaceId × ℕ)) → SameNumbers old.spaces new.spaces
+      → elim held [ Some it ↦ it.1 < next_of old.spaces it.0 | None ↦ ⊤ ] → elim held [ Some it ↦ it.1 < next_of new.spaces it.0 | None ↦ ⊤ ]
+  still old new None numbers is = tt
+  still old new (Some it) numbers is = omega (is, same_numbers_at old.spaces new.spaces it.0 numbers)
+
+  -- Packets leave, and no number is taken. The keys may have sealed less, as those of another key phase have.
+  pub calm : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (held : Option (SpaceId × ℕ))
+      → Drains old.tracked new.tracked → SameNumbers old.spaces new.spaces
+      → (Timed old → Timed new) → (Timed old → Armed context old → Armed context new) → SameAddress old new
+      → NoneNew keys keys_ → Steps context (state old keys held) (state new keys_ held)
+  unfolding Moves Steps Good
+  calm context old new keys keys_ held drains numbers timed armed address none =
+      let spans : (space : SpaceId) → Spans space (floor (state old keys held) space) old.tracked new.tracked (floor (state new keys_ held) space) =
+        λ space. spans_leaves space (floor (state old keys held) space) (floor (state new keys_ held) space) old.tracked new.tracked
+          (omega (floors old new keys keys_ held space numbers)) (by_drains old.tracked new.tracked space drains) in
+      ((λ (dated, set, ready, taken, under).
+        (timed dated, armed dated set, λ space. omega (ready space, none space context.path.field-0, floors old new keys keys_ held space numbers), still old new held numbers taken,
+         λ space. spans_under space (floor (state old keys held) space) (floor (state new keys_ held) space) old.tracked new.tracked (spans space) (under space)),
+       spans, λ space other _. none space other),
+       address)
+
+  pub idles_steps : (context : timer-Context) (old new : path-Path C) (keys : Keys O) (held : Option (SpaceId × ℕ))
+      → Idles old new → Steps context (state old keys held) (state new keys held)
+  unfolding Idles
+  idles_steps context old new keys held (drains, less, dates, numbers, timer, address) =
+      calm context old new keys keys held drains numbers
+        (λ timed. all_dated old.tracked new.tracked old.spaces new.spaces timed drains dates)
+        (λ timed armed. grind (arms_drains, address, timer, armed, drains))
+        address (λ space other. omega)
+
+  floor_here : (path : path-Path C) (keys : Keys O) (space : SpaceId) (number : ℕ) → floor (state path keys (Some (space, number))) space ≡ number
+  floor_here path keys space number = ap (λ here. cond here number (next_of path.spaces space)) (is_here space)
+
+  floor_other : (path : path-Path C) (keys : Keys O) (space other : SpaceId) (number : ℕ) → other ≢ space
+      → floor (state path keys (Some (space, number))) other ≡ next_of path.spaces other
+  floor_other path keys space other number apart = ap (λ here. cond here number (next_of path.spaces other)) (is_other space other apart)
+
+  -- The keys of a space are gone, and its packets.
+  pub leaves : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (held : Option (SpaceId × ℕ))
+      → Good context (state old keys held) → NoneNew keys keys_ → Drains old.tracked new.tracked → SameNumbers old.spaces new.spaces → Timed new → Armed context new
+      → SameAddress old new → Steps context (state old keys held) (state new keys_ held)
+  leaves context old new keys keys_ held good none drains numbers timed armed address =
+      calm context old new keys keys_ held drains numbers (λ _. timed) (λ _ _. armed) address none
+
+  -- ---- What happens to a path between two steps, or before the first, or after the last
+
+  pub good_idles : (context : timer-Context) (old new : path-Path C) (keys : Keys O) (held : Option (SpaceId × ℕ)) → Good context (state old keys held)
+      → Idles old new → Good context (state new keys held)
+  good_idles context old new keys held good idles = steps_good context (state old keys held) (state new keys held) (idles_steps context old new keys held idles) good
+
+  pub idles_first : (context : timer-Context) (old new : path-Path C) (keys : Keys O) (held : Option (SpaceId × ℕ)) (last : State C O)
+      → Steps context (state new keys held) last → Idles old new → Steps context (state old keys held) last
+  idles_first context old new keys held last steps idles =
+      steps_then context (state old keys held) (state new keys held) last (idles_steps context old new keys held idles) steps
+
+  pub idles_last : (context : timer-Context) (first : State C O) (old new : path-Path C) (keys : Keys O) (held : Option (SpaceId × ℕ))
+      → Steps context first (state old keys held) → Idles old new → Steps context first (state new keys held)
+  idles_last context first old new keys held steps idles =
+      steps_then context first (state old keys held) (state new keys held) steps (idles_steps context old new keys held idles)
+
+  pub idles_between : (context : timer-Context) (first : State C O) (old new : path-Path C) (keys : Keys O) (held : Option (SpaceId × ℕ)) (last : State C O)
+      → Steps context first (state old keys held) → Steps context (state new keys held) last → Idles old new → Steps context first last
+  idles_between context first old new keys held last one two idles =
+      steps_then context first (state new keys held) last (idles_last context first old new keys held one idles) two
+
+  took_floor : (old new : path-Path C) (keys keys_ : Keys O) (space at : SpaceId) (number : Option ℕ) → Took old.spaces new.spaces space number
+      → next_of old.spaces at ≤ floor (state new keys_ (taken space number)) at
+  unfolding Took
+  took_floor old new keys keys_ space at None (dates, less, others, _) = elim (same at space) [
+      inl here ↦ subst (λ it. next_of old.spaces it ≤ next_of new.spaces it) (sym here) less
+      | inr other ↦ omega (others at other)
+    ]
+  took_floor old new keys keys_ space at (Some number) (dates, less, others, (above, below)) = elim (same at space) [
+      inl here ↦ subst (λ it. next_of old.spaces it ≤ floor (state new keys_ (Some (space, number))) it) (sym here) (omega (above, floor_here new keys_ space number))
+      | inr other ↦ omega (others at other, floor_other new keys_ space at number other)
+    ]
+
+  took_below : (old new : spaces-Spaces) (space : SpaceId) (number : Option ℕ) → Took old new space number
+      → elim (taken space number) [ Some held ↦ held.1 < next_of new held.0 | None ↦ ⊤ ]
+  unfolding Took
+  took_below old new space None is = tt
+  took_below old new space (Some number) (dates, less, others, (above, below)) = below
+
+  took_dates : (old new : spaces-Spaces) (space : SpaceId) (number : Option ℕ) → Took old new space number → SameDates old new
+  unfolding Took
+  took_dates old new space number is = is.0
+
+  -- A space takes a number, and a key is ready to seal it.
+  pub begins : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (space : SpaceId) (number : Option ℕ)
+      → Took old.spaces new.spaces space number → NoneNew keys keys_ → new.tracked ≡ old.tracked → new.«data» ≡ old.«data» → new.timers ≡ old.timers
+      → Steps context (state old keys None) (state new keys_ (taken space number))
+  unfolding Moves Steps Good
+  begins context old new keys keys_ space number took none tracked data_ timers =
+      let drains : Drains old.tracked new.tracked = subst (Drains old.tracked) (sym tracked) (drains_refl old.tracked) in
+      let spans : (at : SpaceId) → Spans at (next_of old.spaces at) old.tracked new.tracked (floor (state new keys_ (taken space number)) at) =
+        λ at. spans_leaves at (next_of old.spaces at) (floor (state new keys_ (taken space number)) at) old.tracked new.tracked
+          (took_floor old new keys keys_ space at number took) (by_drains old.tracked new.tracked at drains) in
+      ((λ (dated, set, ready, _, under).
+        (all_dated old.tracked new.tracked old.spaces new.spaces dated drains (took_dates old.spaces new.spaces space number took),
+         grind (set, tracked, data_, timers),
+         λ at. omega (ready at, none at context.path.field-0, took_floor old new keys keys_ space at number took),
+         took_below old.spaces new.spaces space number took,
+         λ at. spans_under at (next_of old.spaces at) (floor (state new keys_ (taken space number)) at) old.tracked new.tracked (spans at) (under at)),
+       spans, λ at other _. none at other),
+       grind (data_))
+
+  -- There is no number.
+  pub begins_none : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (space : SpaceId)
+      → Took old.spaces new.spaces space None → NoneNew keys keys_ → new.tracked ≡ old.tracked → new.«data» ≡ old.«data» → new.timers ≡ old.timers
+      → Steps context (state old keys None) (state new keys_ None)
+  begins_none context old new keys keys_ space took none tracked data_ timers = begins context old new keys keys_ space None took none tracked data_ timers
+
+  -- The number that was taken is lost.
+  pub begins_lost : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (space : SpaceId) (number : ℕ)
+      → Took old.spaces new.spaces space (Some number) → NoneNew keys keys_ → new.tracked ≡ old.tracked → new.«data» ≡ old.«data» → new.timers ≡ old.timers
+      → Steps context (state old keys None) (state new keys_ None)
+  begins_lost context old new keys keys_ space number took none tracked data_ timers =
+      begins context old new keys keys_ space None (took_lost old.spaces new.spaces space number took) none tracked data_ timers
+
+  -- The keys may have changed, but sealed nothing.
+  pub keys_steps : (context : timer-Context) (path : path-Path C) (keys keys_ : Keys O) (held : Option (SpaceId × ℕ)) → NoneNew keys keys_
+      → Steps context (state path keys held) (state path keys_ held)
+  keys_steps context path keys keys_ held none =
+      calm context path path keys keys_ held (drains_refl path.tracked) (same_numbers_refl path.spaces) (λ timed. timed) (λ timed armed. armed)
+        (refl, refl, refl, refl, refl, refl) none
+
+  pub good_taken : (context : timer-Context) (path : path-Path C) (keys : Keys O) (space : SpaceId) (number : ℕ)
+      → Good context (state path keys (Some (space, number))) → number < next_of path.spaces space
+  unfolding Good
+  good_taken context path keys space number good = good.3
+
+  -- The packet is sealed. What the path tracks may change as the numbers of its spaces allow.
+  sealed : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (space : SpaceId) (number : ℕ)
+      → Good context (state old keys (Some (space, number))) → Timed new → Armed context new → SameNumbers old.spaces new.spaces → SameAddress old new
+      → ((at : SpaceId) → floor (state old keys (Some (space, number))) at ≤ next_of new.spaces at → Spans at (floor (state old keys (Some (space, number))) at) old.tracked new.tracked (next_of new.spaces at))
+      → ((other : SpaceId) → other ≢ space → level keys_ other ≡ level keys other)
+      → ((path : ℕ) → next (sent keys_ space) path ≡ cond (eqb context.path.field-0 path) (number + 1) (next (sent keys space) path))
+      → Steps context (state old keys (Some (space, number))) (state new keys_ None)
+  unfolding Moves Steps Good
+  sealed context old new keys keys_ space number (_, _, ready, below, under) timed armed numbers address spans levels seals =
+      let above : number < next_of new.spaces space = omega (below, same_numbers_at old.spaces new.spaces space numbers) in
+      let all : (at : SpaceId) → Spans at (floor (state old keys (Some (space, number))) at) old.tracked new.tracked (next_of new.spaces at) =
+        λ at. spans at (elim (same at space) [
+          inl here ↦ subst (λ it. floor (state old keys (Some (space, number))) it ≤ next_of new.spaces it) (sym here) (omega (floor_here old keys space number, above))
+          | inr other ↦ omega (floor_other old keys space at number other, same_numbers_at old.spaces new.spaces at numbers)
+        ]) in
+      ((λ _.
+        (timed, armed,
+         λ at. elim (same at space) [
+           inl here ↦ subst (λ it. next (sent keys_ it) context.path.field-0 ≤ next_of new.spaces it) (sym here) (grind (seals, above))
+           | inr other ↦ grind (levels at other, ready at, floor_other old keys space at number other, same_numbers_at old.spaces new.spaces at numbers)
+         ],
+         tt,
+         λ at. spans_under at (floor (state old keys (Some (space, number))) at) (next_of new.spaces at) old.tracked new.tracked (all at) (under at)),
+       all,
+       λ at path apart. elim (same at space) [
+         inl here ↦ subst (λ it. next (sent keys_ it) path ≤ next (sent keys it) path) (sym here) (grind (seals path, apart))
+         | inr other ↦ grind (levels at other)
+       ]),
+       address)
+
+  -- It joins those in flight.
+  pub sends : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (space : SpaceId) (number : ℕ) (asks : Bool) (bytes : ℕ)
+      → Good context (state old keys (Some (space, number))) → Joins old.tracked new.tracked space number asks bytes → Timed new → Armed context new
+      → SameNumbers old.spaces new.spaces → SameAddress old new
+      → ((other : SpaceId) → other ≢ space → level keys_ other ≡ level keys other)
+      → ((path : ℕ) → next (sent keys_ space) path ≡ cond (eqb context.path.field-0 path) (number + 1) (next (sent keys space) path))
+      → Steps context (state old keys (Some (space, number))) (state new keys_ None)
+  unfolding Joins
+  sends context old new keys keys_ space number asks bytes good (packet, joined, _, _) timed armed numbers address levels seals =
+      let above : number < next_of new.spaces space = omega (good_taken context old keys space number good, same_numbers_at old.spaces new.spaces space numbers) in
+      sealed context old new keys keys_ space number good timed armed numbers address
+        (λ at less. elim (same at space) [
+          inl here ↦ subst (λ it. Spans it (floor (state old keys (Some (space, number))) it) old.tracked new.tracked (next_of new.spaces it)) (sym here)
+            (spans_joined space (floor (state old keys (Some (space, number))) space) (next_of new.spaces space) number old.tracked new.tracked packet
+              (omega (floor_here old keys space number)) above joined)
+          | inr other ↦ spans_another at space (floor (state old keys (Some (space, number))) at) (next_of new.spaces at) number old.tracked new.tracked packet less joined other
+        ])
+        levels seals
+
+  -- It isn't tracked.
+  pub sends_alone : (context : timer-Context) (path : path-Path C) (keys keys_ : Keys O) (space : SpaceId) (number : ℕ)
+      → Good context (state path keys (Some (space, number)))
+      → ((other : SpaceId) → other ≢ space → level keys_ other ≡ level keys other)
+      → ((path : ℕ) → next (sent keys_ space) path ≡ cond (eqb context.path.field-0 path) (number + 1) (next (sent keys space) path))
+      → Steps context (state path keys (Some (space, number))) (state path keys_ None)
+  sends_alone context path keys keys_ space number good levels seals =
+      sealed context path path keys keys_ space number good (good_timed context path keys (Some (space, number)) good) (good_armed context path keys (Some (space, number)) good)
+        (same_numbers_refl path.spaces) (refl, refl, refl, refl, refl, refl)
+        (λ at less. spans_leaves at (floor (state path keys (Some (space, number))) at) (next_of path.spaces at) path.tracked path.tracked less (leaves_refl _))
+        levels seals
+
+  -- The packet's number is one that its key never sealed on this path.
+  pub good_fresh : (context : timer-Context) (path : path-Path C) (keys : Keys O) (space : SpaceId) (number : ℕ)
+      → Good context (state path keys (Some (space, number))) → next (sent keys space) context.path.field-0 ≤ number
+  unfolding Good
+  good_fresh context path keys space number (_, _, ready, _, _) = omega (ready space, floor_here path keys space number)
+
+  -- So `on_sent` takes it.
+  pub good_under : (context : timer-Context) (path : path-Path C) (keys : Keys O) (space : SpaceId) (number : ℕ)
+      → Good context (state path keys (Some (space, number))) → Under path.tracked space number
+  unfolding Good
+  good_under context path keys space number (_, _, _, _, under) = subst (Under path.tracked space) (floor_here path keys space number) (under space)
+
+  -- In the end, the bytes that went to the address are counted, or nothing else of note changed.
+  pub moves : (context : timer-Context) (first : State C O) (old new : path-Path C) (keys : Keys O) → Steps context first (state old keys None)
+      → new.tracked ≡ old.tracked → new.spaces ≡ old.spaces → new.timers ≡ old.timers → new.«data».validated ≡ old.«data».validated
+      → new.«data».total_recvd ≡ old.«data».total_recvd → old.«data».total_sent ≤ new.«data».total_sent
+      → Moves context first (state new keys None)
+  unfolding Moves Steps Good
+  moves context first old new keys ((good, spans, others), address) tracked spaces timers validated received sent =
+      (λ it.
+        let (dated, set, ready, _, under) = good it in
+        (grind (dated, tracked, spaces),
+         grind (arms_sent, set, tracked, timers, validated, received, sent),
+         λ space. omega (ready space, ap (λ all. next_of all space) spaces),
+         tt,
+         λ space. grind (under space, tracked, spaces)),
+       λ space. grind (spans space, tracked, spaces),
+       others)
+
+  -- Steps before the end.
+  pub moves_first : (context : timer-Context) (one two three : State C O) → Steps context one two → Moves context two three → Moves context one three
+  unfolding Moves Steps
+  moves_first context one two three ((good, spans, others), address) (good_, spans_, others_) =
+      (λ it. good_ (good it),
+       λ space. spans_then space (floor one space) (floor two space) (floor three space) one.path.tracked two.path.tracked three.path.tracked (spans space) (spans_ space),
+       λ space other apart. omega (others space other apart, others_ space other apart))

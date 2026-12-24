@@ -12,7 +12,7 @@ use kuic_send::Report;
 use kuic_sent::SentPacket;
 use kuic_settings::Config;
 use kuic_timing::AckFrequencyState;
-use kuic_timing::ack_frequency::{Flow, Limits};
+use kuic_timing::ack_frequency::Limits;
 use std::time::Duration;
 
 use crate::detect::{Shared, detect};
@@ -352,17 +352,7 @@ pub fn on_ack<C: Controller>(path: &mut Path<C>, context: Context, it: &Received
 /// For the path that carries data, once there are 1-RTT keys and if the peer knows the frame: after an ACK, a timeout of loss detection,
 /// and a new address.
 pub fn check_ack_frequency<C: Controller>(path: &Path<C>, peer: &Limits, shared: &mut Shared<'_>) {
-    let mtu = path.data.current_mtu();
-    if mtu == 0 {
-        return;
-    }
-    let flow = Flow {
-        rtt: path.data.rtt.get(),
-        reordering: path.data.reordering,
-        window: path.data.congestion.window(),
-        mtu,
-        needs_dense_acks: path.data.congestion.needs_dense_acks(),
-    };
+    let Some(flow) = path.data.flow() else { return };
     let pending = &mut shared.packets.data.pending.ack_frequency;
     *pending = shared.frequency.should_send(*pending, &flow, shared.config.ack_frequency.as_ref(), peer);
 }

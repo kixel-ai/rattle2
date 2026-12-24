@@ -165,6 +165,16 @@ impl Outstanding {
         self.tracked.get(space)
     }
 
+    /// Whether a number is above all others of its space, so that [`sent`](Self::sent) takes it.
+    #[inline]
+    pub fn is_next(&self, space: SpaceId, number: u64) -> bool
+        ensures { cond result (specs.EndsBefore (specs.sent self.now space) number) (specs.Under self.now space number → ⊥) }
+    {
+        let Some(packets) = self.packets(space) else { return true };
+        let Some(last) = packets.last() else { return true };
+        last < number
+    }
+
     /// Counts a packet that went to the current address, with a number above all others of its space.
     ///
     /// Returns the packet that is forgotten for it, if any, which is no longer counted.
@@ -172,6 +182,7 @@ impl Outstanding {
         requires small { number < 2 ^ 62 }
         requires last { specs.EndsBefore (specs.sent self.old space) number }
         ensures { specs.Tracks self.old self.new space number packet result }
+        ensures bytes { self.new.current.bytes ≤ self.old.current.bytes + packet.size }
     {
         self.tracked.bound();
         let mut packet = packet;
@@ -189,6 +200,7 @@ impl Outstanding {
         ensures rest { specs.sent self.new space ≡ specs.without number (specs.sent self.old space) }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
         ensures drains { specs.Drains self.old self.new }
+        ensures bytes { self.new.current.bytes ≤ self.old.current.bytes }
     {
         let packet = self.tracked.get_mut(space).remove(number)?;
         uncount(&mut self.current, &mut self.previous, &packet);
@@ -206,6 +218,7 @@ impl Outstanding {
         }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
         ensures drains { specs.Drains self.old self.new }
+        ensures bytes { self.new.current.bytes ≤ self.old.current.bytes }
     {
         let (number, packet) = self.tracked.get_mut(space).pop(low, high)?;
         uncount(&mut self.current, &mut self.previous, &packet);
@@ -217,6 +230,7 @@ impl Outstanding {
         ensures { specs.sent self.new space ≡ [] }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
         ensures drains { specs.Drains self.old self.new }
+        ensures bytes { self.new.current.bytes ≤ self.old.current.bytes }
     {
         'packets: while self.pop_first(space) {}
     }
@@ -226,6 +240,7 @@ impl Outstanding {
         ensures { elim result [ true ↦ length (specs.sent self.new space) < length (specs.sent self.old space) | false ↦ specs.sent self.new space ≡ [] ] }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
         ensures drains { specs.Drains self.old self.new }
+        ensures bytes { self.new.current.bytes ≤ self.old.current.bytes }
     {
         self.tracked.bound();
         self.pop(space, 0, u64::MAX).is_some()

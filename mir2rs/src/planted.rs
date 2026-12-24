@@ -1,32 +1,7 @@
-//! The mistakes that `mir2rs/tests/planted.py` has the translator make, one at a time, to see that our tests notice.
-//! `MIR2RS_PLANTED` names it, and only a build with the feature `planted` reads that or has any mistake to make. No crate
-//! turns the feature on.
-
-/// The first of these, or in a build with mistakes the one that `MIR2RS_PLANTED` names.
-#[cfg(not(feature = "planted"))]
-macro_rules! plant {
-    ($right:expr $(, $name:literal => $wrong:expr)+ $(,)?) => {
-        $right
-    };
-}
-#[cfg(feature = "planted")]
-macro_rules! plant {
-    ($right:expr $(, $name:literal => $wrong:expr)+ $(,)?) => {
-        match $crate::planted::picked() {
-            $(Some($name) => $wrong,)+
-            _ => $right,
-        }
-    };
-}
-#[cfg(feature = "planted")]
-pub const VARIABLE: &str = "MIR2RS_PLANTED";
+//! The mistakes that `mir2rs/tests/planted.py` plants in the runtime. `plant!` has those in the translator.
 
 #[cfg(feature = "planted")]
-pub fn picked() -> Option<&'static str> {
-    static PICKED: std::sync::LazyLock<Option<String>> =
-        std::sync::LazyLock::new(|| std::env::var(VARIABLE).ok());
-    PICKED.as_deref()
-}
+pub use rattle_ir::planted::{VARIABLE, picked};
 
 /// Mistakes in the runtime: the file, what is there once, and what takes its place.
 #[cfg(feature = "planted")]

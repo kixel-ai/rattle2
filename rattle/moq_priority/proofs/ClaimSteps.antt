@@ -1,0 +1,91 @@
+-- Each step of a roll suits all claims that others have.
+from RattleGenerated.Prelude use ThisTarget
+mod ClaimSteps ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Threads.Algebra.Parts use IsValid, Owned, composed
+from Rattle.moq_priority.crate.needs use
+    claims-impl-Roll-check-needs, claims-impl-Roll-claim-needs, claims-impl-Roll-new-needs,
+    claims-impl-Roll-release-needs
+from Rattle.moq_priority.crate.proofs.Claims use
+    as_claim, as_whole, laws, live_kept, may_claim, may_release, may_show, rest_kept, shown
+from Rattle.moq_priority.specs.Claims use
+    Counts, claimed, composition, encode, less, live_in, live_of, owner, rest_in, taken_in, taken_of, whole
+from RattleGenerated.Prelude use List, [], ℕ, ◌≡◌
+from RattleOwnership.Model use Model
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+part_of : {one other : Owned} → one ≡ other → one.part ≡ other.part
+part_of e = ap (λ (it : Owned). it.part) e
+
+moved : {one other : Owned} → one ≡ other → other.part ≡ whole (live_in other.part) → one.part ≡ whole (live_in one.part)
+moved e is = subst (λ (it : Owned). it.part ≡ whole (live_in it.part)) (sym e) is
+
+pub claims-impl-Roll-new {𝓁} : claims-impl-Roll-new-needs {𝓁}
+claims-impl-Roll-new = record {
+  invariant_of-result = λ known. record { is_whole = (as_whole {l = []} known.new.ensures.value).0 };
+  returns = λ known. (as_whole {l = []} known.new.ensures.value).1;
+}
+
+pub claims-impl-Roll-claim {𝓁} : claims-impl-Roll-claim-needs {𝓁}
+claims-impl-Roll-claim = record {
+  split-whole-requires-clause-laws = λ _. laws;
+  split-whole-requires-clause-fits = λ known.
+      may_claim _ known.args.slot (moved known.swap.ensures.unnamed-2 known.invariant_of-self.is_whole);
+  invariant_of-result = λ known. record { is_claim = (as_claim (part_of known.split-whole.ensures.right)).0 };
+  invariant_of-self = λ known. record { is_whole = (as_whole (part_of known.split-whole.ensures.left)).0 };
+  returns-clause-roll = λ known. grind only (
+      known.end-self, known.fields_of-self.is, known.swap.ensures.unnamed-2, known.split-whole.ensures.left,
+      (as_whole (part_of known.split-whole.ensures.left)).1);
+  returns-clause-claim = λ known. grind only (
+      known.fields_of-self.is, known.swap.ensures.unnamed-2, known.split-whole.ensures.right,
+      (as_claim (part_of known.split-whole.ensures.right)).1);
+}
+
+pub claims-impl-Roll-check {𝓁} : claims-impl-Roll-check-needs {𝓁}
+claims-impl-Roll-check = record {
+  exchange-requires-clause-names = λ known. grind only (
+      known.requires, known.fields_of-self.is, known.fields_of-claim.is);
+  exchange-requires-clause-laws = λ _. laws;
+  exchange-requires-clause-fits = λ known valid.
+      let (is, fit) = shown _ _ known.invariant_of-self.is_whole known.invariant_of-claim.is_claim valid in
+      may_show _ _ _ is fit;
+  invariant_of-claim = λ known. record { is_claim = (as_claim known.exchange.ensures.parts.1).0 };
+  invariant_of-self = λ known. record { is_whole = (as_whole known.exchange.ensures.parts.0).0 };
+  returns-clause-same = λ known.
+      let (is, _) = shown _ _ known.invariant_of-self.is_whole known.invariant_of-claim.is_claim known.exchange.ensures.valid in
+      let l = live_in known.fields_of-self.part.part in
+      let s = taken_in known.fields_of-claim.part.part in
+      let live = (as_whole known.exchange.ensures.parts.0).1 ∙ ap live_in is ∙ live_kept l s in
+      let taken = (as_claim known.exchange.ensures.parts.1).1 ∙ ap rest_in is ∙ rest_kept l s in
+      grind only (
+        known.end-self, known.end-claim, known.fields_of-self.is, known.fields_of-claim.is, known.exchange.ensures.names,
+        live, taken);
+  returns-clause-there = λ known.
+      let (_, fit) = shown _ _ known.invariant_of-self.is_whole known.invariant_of-claim.is_claim known.exchange.ensures.valid in
+      grind only (known.fields_of-self.is, known.fields_of-claim.is, fit);
+}
+
+pub claims-impl-Roll-release {𝓁} : claims-impl-Roll-release-needs {𝓁}
+claims-impl-Roll-release = record {
+  exchange-requires-clause-names = λ known. grind only (
+      known.requires, known.fields_of-self.is, known.fields_of-claim.is);
+  exchange-requires-clause-laws = λ _. laws;
+  exchange-requires-clause-fits = λ known valid.
+      let (is, fit) = shown _ _ known.invariant_of-self.is_whole known.invariant_of-claim.is_claim valid in
+      may_release _ _ _ is fit;
+  invariant_of-claim = λ known. record { is_claim = (as_claim {s = []} known.exchange.ensures.parts.1).0 };
+  invariant_of-self = λ known. record { is_whole = (as_whole known.exchange.ensures.parts.0).0 };
+  returns-clause-roll = λ known.
+      let (is, _) = shown _ _ known.invariant_of-self.is_whole known.invariant_of-claim.is_claim known.exchange.ensures.valid in
+      let l = live_in known.fields_of-self.part.part in
+      let s = taken_in known.fields_of-claim.part.part in
+      let live = (as_whole known.exchange.ensures.parts.0).1
+        ∙ (λ i. less ((ap live_in is ∙ live_kept l s) i) ((ap rest_in is ∙ rest_kept l s) i)) in
+      grind only (known.end-self, known.fields_of-self.is, known.fields_of-claim.is, known.exchange.ensures.names, live);
+  returns-clause-claim = λ known. grind only (
+      known.end-claim, known.fields_of-claim.is, known.exchange.ensures.names,
+      (as_claim {s = []} known.exchange.ensures.parts.1).1);
+  returns-clause-there = λ known.
+      let (_, fit) = shown _ _ known.invariant_of-self.is_whole known.invariant_of-claim.is_claim known.exchange.ensures.valid in
+      grind only (known.fields_of-self.is, known.fields_of-claim.is, fit);
+}

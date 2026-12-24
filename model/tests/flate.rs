@@ -49,6 +49,64 @@ fn a_reset_forgets() {
     assert_eq!(encoder.frame(b"the same bytes"), Ok(first));
 }
 
+/// What each frame of a group gives, up to the first that is refused.
+fn answers(decoder: &mut Decoder, group: &[(Bytes, usize)]) -> Vec<Result<Vec<u8>, Error>> {
+    let mut all = Vec::new();
+    for (sent, size) in group {
+        all.push(decoder.frame(sent, *size).map(|it| it.concat()));
+        if all.last().is_some_and(Result::is_err) {
+            break;
+        }
+    }
+    all
+}
+
+#[test]
+fn a_reset_decoder_reads_as_a_new_one() {
+    // Frames that copy from the ones before, with the fixed codes, with their own, and stored, and one far longer.
+    let group = |frames: &[Vec<u8>]| -> Vec<(Bytes, usize)> {
+        let sizes = frames.iter().map(Vec::len);
+        sent(frames).into_iter().zip(sizes).collect()
+    };
+    let words: Vec<u8> = noise(6000, 3).iter().map(|it| it % 23).collect();
+    let mut groups = vec![
+        group(&[b"the same bytes".to_vec(), b"the same bytes".to_vec()]),
+        group(&[
+            words.clone(),
+            words[1000..3000].to_vec(),
+            Vec::new(),
+            noise(300, 4),
+        ]),
+        group(&[noise(if cfg!(miri) { 9000 } else { 200_000 }, 6)]),
+    ];
+    // Without its first frame, the second copies from what isn't there.
+    groups.push(groups[0][1..].to_vec());
+    groups.push(vec![
+        groups[0][0].clone(),
+        (Bytes::from_static(&[0xff; 8]), 100),
+    ]);
+    groups.push(vec![(groups[0][0].0.clone(), 15)]);
+    let new: Vec<_> = groups
+        .iter()
+        .map(|it| answers(&mut Decoder::new(), it))
+        .collect();
+    assert_eq!(new[3], [Err(Error::Malformed)]);
+    assert_eq!(new[4][1], Err(Error::Malformed));
+    assert_eq!(new[5], [Err(Error::WrongSize)]);
+
+    for before in &groups {
+        // After each part of the group, so in the middle too, and once it has all or was refused.
+        for some in 0..=before.len() {
+            for (group, new) in groups.iter().zip(&new) {
+                let mut decoder = Decoder::new();
+                answers(&mut decoder, &before[..some]);
+                decoder.reset();
+                assert_eq!(answers(&mut decoder, group), *new);
+            }
+        }
+    }
+}
+
 #[test]
 fn another_size_is_refused() {
     for len in [1, 100, 8192, 9000] {

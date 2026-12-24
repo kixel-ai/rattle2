@@ -140,6 +140,7 @@ tier = "gate"
 paths = [
   "*/Cargo.toml",
   "Cargo.*",
+  "flake.*",
   "generated/*/Cargo.toml",
   "mir2rs/**",
   "rattle-ir/**",

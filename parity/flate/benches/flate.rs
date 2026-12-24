@@ -37,7 +37,14 @@ impl fmt::Display for Case {
 }
 
 fn cases() -> Vec<Case> {
-    let ways = [By::ZlibRs, By::ZlibRsNew, By::Ours, By::OursNew, By::Model];
+    let ways = [
+        By::ZlibRs,
+        By::ZlibRsNew,
+        By::Ours,
+        By::OursNew,
+        By::Model,
+        By::ModelNew,
+    ];
     let each = |track| ways.map(|by| Case { track, by });
     (0..TRACKS.len()).flat_map(each).collect()
 }

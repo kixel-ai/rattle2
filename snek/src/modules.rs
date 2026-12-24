@@ -19,6 +19,9 @@ pub fn of_program(files: &BTreeMap<String, String>) -> BTreeSet<String> {
     };
     let mut reached = Vec::from([library]);
     while let Some(text) = reached.pop() {
+        // A comment can name any file.
+        let code = text.lines().map(|it| it.split("//").next().unwrap_or(it));
+        let text = &code.collect::<Vec<_>>().join("\n");
         let modules: BTreeSet<_> = words(text)
             .zip(words(text).skip(1))
             .filter(|it| it.0 == "mod")

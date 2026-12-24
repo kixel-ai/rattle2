@@ -8,7 +8,10 @@ fn of(files: &[(&str, &str)]) -> Vec<String> {
 #[test]
 fn only_what_the_library_does_not_name_is_the_program_s() {
     let files = [
-        ("src/lib.rt", "pub mod a;\n#[path = \"other/c.rt\"]\nmod x;"),
+        (
+            "src/lib.rt",
+            "//! See main.rt.\npub mod a; // Not mod cases.\n#[path = \"other/c.rt\"]\nmod x;",
+        ),
         ("src/main.rt", "mod a;\nmod cases;"),
         (
             "src/a.rt",

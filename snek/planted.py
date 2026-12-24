@@ -66,6 +66,7 @@ UNIT = [
     ("repo.rs", "of_program: modules::of_program(&sources)", "of_program: modules::of_program(&sources.into_iter().take(0).collect())"),
     ("modules.rs", '.filter(|it| it.0 == "mod")', '.filter(|_| true)'),
     ("modules.rs", " || text.contains(file)", ""),
+    ("modules.rs", "it.split(\"//\").next().unwrap_or(it)", "it"),
     ("modules.rs", "                reached.push(*own);\n", ""),
     # What Rattle prints.
     ("goals.rs", "        reader.take(line);", "        if line.len() < 200 {\n            reader.take(line);\n        }"),

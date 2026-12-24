@@ -1,0 +1,87 @@
+-- What a judge keeps, and which routes it may watch.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.kixel_net.types use identity-Identity as Identity
+from Rattle.origin_judge.types use rival-Judge as Judge, rival-Rival as Rival, rival-Turn as Turn, sweep-Sweep as Sweep
+from Rattle.origin_route.specs.Pick use first, is_same_identity, of, only
+from Rattle.origin_route.specs.Route use admits, authorizes, depth, is_probeable, serves, stands, tier
+from Rattle.origin_route.types use
+    Broadcast, Handler, Nobody, Session, route-Horizon as Horizon, route-Route as Route, route-Server as Server
+from Rattle.origin_table.specs.Table use Nodes, at
+from Rattle.origin_table.types use table-Table as Table
+from Rattle.std.specs.Collections.BTree use BTreeMap
+from RattleGenerated.Prelude use None, Option, Some, ◌≡◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+-- ---- The routes that it may watch
+
+-- Those of these that see the route.
+abbrev pub admitting : Route → List Horizon → List Horizon
+admitting _ [] = []
+admitting it (first ∷ rest) = cond (admits first it) (first ∷ admitting it rest) (admitting it rest)
+
+abbrev pub is_empty : List Horizon → Bool
+is_empty [] = true
+is_empty (_ ∷ _) = false
+
+abbrev pub is_handler : Server → Bool
+is_handler Nobody = false
+is_handler Broadcast = false
+is_handler Session = false
+is_handler Handler = true
+
+-- One of another stream, which is announced at the path itself, and where asking for headers costs no more than that.
+abbrev pub is_watchable : (text : List ℕ) → List Horizon → (serving : Identity) → Route → Bool
+is_watchable text horizons serving it =
+    (stands it && (authorizes it text && serves it text))
+      && ((eqb (tier it) (depth text) && not (is_empty (admitting it horizons)))
+        && (not (is_same_identity it.says.identity serving) && (is_probeable it && not (is_handler it.server))))
+
+abbrev pub watchable : Nodes → (text : List ℕ) → List Horizon → (serving : Identity) → List (RefValue Route)
+watchable nodes text horizons serving = only (is_watchable text horizons serving) (at nodes text)
+
+abbrev pub as_rival : List Horizon → Option (RefValue Route) → Option Rival
+as_rival _ None = None
+as_rival horizons (Some it) = Some (record { route = it.now.id; identity = it.now.says.identity; horizons = admitting it.now horizons })
+
+-- The best route of this stream, among those.
+abbrev pub rival_of : Nodes → (text : List ℕ) → List Horizon → (serving identity : Identity) → Option Rival
+rival_of nodes text horizons serving identity = as_rival horizons (first text (of (watchable nodes text horizons serving) identity))
+
+-- ---- What it keeps
+
+-- The probes that the rival reports to are no more than this.
+abbrev pub Reports : Option Turn → (most : ℕ) → Type 0
+Reports None _ = Unit {0}
+Reports (Some turn) most = length turn.since ≤ most
+
+abbrev pub Asks : Option Sweep → (most : ℕ) → Type 0
+Asks None _ = Unit {0}
+Asks (Some sweep) most = length sweep.asked ≤ most
+
+abbrev pub Left : Option (BTreeMap ℕ (Unit {0})) → (most : ℕ) → Type 0
+Left None _ = Unit {0}
+Left (Some left) most = length left ≤ most
+
+abbrev pub IsBounded : Judge → (most : ℕ) → Type 0
+IsBounded it most = Reports it.turn most × ((length it.reached ≤ most) × (length it.horizons ≤ most))
+
+-- How many routes are at this path itself.
+abbrev pub here : Table → (text : List ℕ) → ℕ
+here table text = length (at table.nodes text)
+
+-- A pass only gets shorter, or is a new one, of streams that are at the path.
+abbrev pub Passes : (old new : Judge) → Table → Type 0
+Passes old new table = (length new.pass ≤ length old.pass) ⊎ (length new.pass ≤ here table old.path.text)
+
+-- What most steps leave alone.
+abbrev pub IsRest : (old new : Judge) → Type 0
+IsRest old new = (new.path ≡ old.path) × ((new.pass ≡ old.pass) × (new.horizons ≡ old.horizons))
+
+-- Another turn changes nothing else.
+abbrev pub Keeps : (old new : Judge) → Type 0
+Keeps old new = (new.path ≡ old.path) × ((new.reached ≡ old.reached) × (new.horizons ≡ old.horizons))

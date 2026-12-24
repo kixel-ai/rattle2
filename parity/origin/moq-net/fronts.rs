@@ -13,13 +13,13 @@ fn number(fronts: &[(u64, kio::Weak<PendingFront>)], request: &kio::Producer<Pen
 
 /// Whether nothing here can serve the path, which decides how a request misses.
 pub(super) fn missed(ours: &Option<Seat>, is_absent: bool) -> bool {
-	let theirs = Seat::None(if is_absent { Miss::Absent } else { Miss::Unroutable });
+	let theirs = Seat::Nobody(if is_absent { Miss::Absent } else { Miss::Unroutable });
 	assert_eq!(ours.unwrap_or(theirs), theirs, "why nothing serves a request");
 	is_absent
 }
 
 pub(super) fn refused(ours: &Option<Seat>) {
-	let theirs = Seat::None(Miss::Refused);
+	let theirs = Seat::Nobody(Miss::Refused);
 	assert_eq!(ours.unwrap_or(theirs), theirs, "a request that a handler refuses");
 }
 

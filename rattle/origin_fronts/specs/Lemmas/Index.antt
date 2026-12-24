@@ -17,30 +17,6 @@ from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
--- ---- Lengths
-
-mod _ {K V : Type 0} (query : K → Ordering) where
-  pub longer-one : (added : K × V) (value : V) (list : List (K × V)) → length (altered query (Some added) (Some value) list) ≤ 1 + length list
-  longer-one added value [] = grind
-  longer-one added value (first ∷ rest) = by (query first.0) (longer-one added value rest)
-    where
-      by : (it : Ordering) → length (altered query (Some added) (Some value) rest) ≤ 1 + length rest
-          → length (pick it (put (Some added) (first ∷ rest)) (put (keyed first.0 (Some value)) rest) (first ∷ altered query (Some added) (Some value) rest)) ≤ 1 + length (first ∷ rest)
-      by Less _ = omega
-      by Equal _ = omega
-      by Greater after = omega after
-
-  pub no-longer : (value : Option V) (list : List (K × V)) → length (altered query None value list) ≤ length list
-  no-longer value [] = omega
-  no-longer value (first ∷ rest) = by (query first.0) value (no-longer value rest)
-    where
-      by : (it : Ordering) (value : Option V) → length (altered query None value rest) ≤ length rest
-          → length (pick it (put None (first ∷ rest)) (put (keyed first.0 value) rest) (first ∷ altered query None value rest)) ≤ length (first ∷ rest)
-      by Less _ _ = omega
-      by Equal None _ = omega
-      by Equal (Some _) _ = omega
-      by Greater _ after = omega after
-
 -- ---- Paths
 
 -- One path's list changes, and keeps this one.

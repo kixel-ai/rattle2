@@ -1112,6 +1112,7 @@ public_fn "origin_judge::sweep::impl-Tour::is_done" {
     total
     receiver "&self" "origin_judge::sweep::Tour"
     result "bool"
+    clause "ensures"
 }
 public_fn "origin_judge::sweep::impl-Tour::step" {
     doc `routes` are those that the standby takes turns on, and `watched` the one where it is. `owes`: that one has a frame that the copy
@@ -1125,6 +1126,7 @@ public_fn "origin_judge::sweep::impl-Tour::step" {
     parameter budget "u64"
     parameter now "u64"
     result "Next" "origin_judge::sweep::Next"
+    clause "ensures"
 }
 crate kio
 crate paths
@@ -1522,7 +1524,8 @@ public_type origin_judge::lag::Look {
 public_type origin_judge::lag::Lag {
     doc One track, with the copy that is read and that of the other route.
     derive "Drop"
-    field "owed" "Vec<Owed>" private
+    field "owed" "Vec<Owed>" private invariant
+    doc No more than [`MOST`].
     field "budget" "u64" private
     field "reports" "u64" private
     doc How many frames were reported.
@@ -1538,6 +1541,7 @@ public_type origin_judge::lag::Lag {
     field "is_over" "bool" private
     field "accepted" "Option<u64>" private
     doc When the other route agreed to report.
+    ghost "few"
     send
     sync
     drop "origin_judge::lag::Lag::impl-Drop::drop"

@@ -78,6 +78,7 @@ pub enum Look {
 /// One track, with the copy that is read and that of the other route.
 #[derive(Drop)]
 pub struct Lag {
+    /// No more than [`MOST`].
     owed: Vec<Owed>,
     budget: u64,
     /// How many frames were reported.
@@ -94,6 +95,7 @@ pub struct Lag {
     is_over: bool,
     /// When the other route agreed to report.
     accepted: Option<u64>,
+    ghost few: { length owed ≤ 256 },
 }
 
 impl Lag {
@@ -114,7 +116,9 @@ impl Lag {
     }
 
     /// What the copy has to be asked about, before each look.
-    pub fn owed(&self) -> &[Owed] {
+    pub fn owed(&self) -> &[Owed]
+        ensures { length result.now ≤ 256 }
+    {
         &self.owed
     }
 

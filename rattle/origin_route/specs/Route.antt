@@ -118,3 +118,7 @@ abbrev pub admits : Horizon → Route → Bool
 admits reader it =
     ((links reader it.link && not (reader.is_upstream && it.says.is_marked)) && is_apart reader.exclude it)
       && (is_short reader.max_hops it && is_among reader.nodes it.says.node)
+
+-- Asking it only for headers costs its publisher no more than that.
+abbrev pub is_probeable : Route → Bool
+is_probeable it = it.is_local || not it.says.identity.minted

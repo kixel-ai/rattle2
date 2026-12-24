@@ -17,7 +17,9 @@ pub struct Sweep {
 }
 
 impl Sweep {
-    pub fn new(number: u64, asked: BTreeSet<u64>) -> Sweep {
+    pub fn new(number: u64, asked: BTreeSet<u64>) -> Sweep
+        ensures { result.asked ≡ asked }
+    {
         Sweep { number, asked }
     }
 
@@ -26,7 +28,9 @@ impl Sweep {
     }
 
     /// Whether each one that it asked is done, but for those that have left. Each is here with the last sweep that it did.
-    pub fn is_done(&mut self, probes: &[(u64, u64)]) -> bool {
+    pub fn is_done(&mut self, probes: &[(u64, u64)]) -> bool
+        ensures { length self.new.asked ≤ length probes.now }
+    {
         let mut present = BTreeSet::new();
         let mut is_done = true;
         'probes: for (probe, swept) in probes {
@@ -83,7 +87,9 @@ impl Tour {
         self.number
     }
 
-    pub fn is_done(&self) -> bool {
+    pub fn is_done(&self) -> bool
+        ensures { result ≡ true → specs.Left self.now.left 0 }
+    {
         match &self.left {
             Some(left) => left.is_empty(),
             None => false,
@@ -92,7 +98,9 @@ impl Tour {
 
     /// `routes` are those that the standby takes turns on, and `watched` the one where it is. `owes`: that one has a frame that the copy
     /// lacks, so the stream isn't silent.
-    pub fn step(&mut self, routes: &[u64], watched: Option<Watched>, owes: bool, budget: u64, now: u64) -> Next {
+    pub fn step(&mut self, routes: &[u64], watched: Option<Watched>, owes: bool, budget: u64, now: u64) -> Next
+        ensures { specs.Left self.new.left (length routes.now) }
+    {
         if self.is_done() {
             return Next::Done;
         }

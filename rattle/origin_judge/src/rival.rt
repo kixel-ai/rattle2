@@ -61,6 +61,7 @@ struct Turn {
     active: u64,
     /// Since when the rival reports to each probe.
     since: BTreeMap<u64, u64>,
+    ghost fresh: { asked ≡ types.Not → length since ≡ 0 },
 }
 
 /// What the judge finds.
@@ -111,7 +112,9 @@ pub struct Judge {
 
 /// The routes that a judge may watch: those of other streams, which are announced at the path itself, and where asking for headers costs
 /// no more than that. A handler would start a job for it.
-fn watchable<'a>(table: &'a Table, path: &Path, horizons: &[Horizon], serving: &Identity) -> Vec<&'a Route> {
+fn watchable<'a>(table: &'a Table, path: &Path, horizons: &[Horizon], serving: &Identity) -> Vec<&'a Route>
+    ensures { result ≡ specs.watchable table.now.nodes path.now.text horizons.now serving.now }
+{
     let depth = depth(path);
     let mut found = Vec::new();
     'routes: for route in table.at(path) {
@@ -124,7 +127,9 @@ fn watchable<'a>(table: &'a Table, path: &Path, horizons: &[Horizon], serving: &
 }
 
 /// Those of these that see the route.
-fn seen_by(horizons: &[Horizon], route: &Route) -> Vec<Horizon> {
+fn seen_by(horizons: &[Horizon], route: &Route) -> Vec<Horizon>
+    ensures { result ≡ specs.admitting route.now horizons.now }
+{
     let mut found = Vec::new();
     'horizons: for horizon in horizons {
         if horizon.admits(route) {
@@ -134,7 +139,9 @@ fn seen_by(horizons: &[Horizon], route: &Route) -> Vec<Horizon> {
     found
 }
 
-fn rival(horizons: &[Horizon], route: &Route) -> Rival {
+fn rival(horizons: &[Horizon], route: &Route) -> Rival
+    ensures { Some result ≡ specs.as_rival horizons.now (Some route) }
+{
     Rival { route: route.id, identity: route.says.identity.clone(), horizons: seen_by(horizons, route) }
 }
 
@@ -149,13 +156,17 @@ pub fn rival_at(table: &Table, path: &Path, horizons: &[Horizon], serving: &Iden
 }
 
 /// The best route of this stream as a rival.
-pub fn rival_of(table: &Table, path: &Path, horizons: &[Horizon], serving: &Identity, identity: &Identity) -> Option<Rival> {
+pub fn rival_of(table: &Table, path: &Path, horizons: &[Horizon], serving: &Identity, identity: &Identity) -> Option<Rival>
+    ensures { result ≡ specs.rival_of table.now.nodes path.now.text horizons.now serving.now identity.now }
+{
     let route = pick::first(path, &pick::of(&watchable(table, path, horizons, serving), identity))?;
     Some(rival(horizons, route))
 }
 
 /// The other streams here, the best last. Those that were silent before come after all others.
-pub fn streams(table: &Table, path: &Path, horizons: &[Horizon], serving: &Identity) -> Vec<Identity> {
+pub fn streams(table: &Table, path: &Path, horizons: &[Horizon], serving: &Identity) -> Vec<Identity>
+    ensures { length result ≤ specs.here table.now path.now.text }
+{
     // The best route of each.
     let mut best: BTreeMap<Identity, Place> = BTreeMap::new();
     'routes: for route in pick::current(&watchable(table, path, horizons, serving)) {
@@ -208,7 +219,10 @@ impl Judge {
     }
 
     /// The table changed at the path or above it.
-    pub fn select(&mut self, table: &Table, now: u64) {
+    pub fn select(&mut self, table: &Table, now: u64)
+        ensures passes { specs.Passes self.old self.new table.now }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let is_judged = match table.best(&self.path, &Horizon::ALL, &BTreeSet::new()) {
             Some(winner) => winner.says.identity == self.identity && winner.is_probeable(),
             None => false,
@@ -228,7 +242,11 @@ impl Judge {
     }
 
     /// The next stream has its turn. After the last one, a new pass begins.
-    fn advance(&mut self, table: &Table, now: u64) {
+    fn advance(&mut self, table: &Table, now: u64)
+        ensures passes { specs.Passes self.old self.new table.now }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures begins { specs.Reports self.new.turn 0 }
+    {
         self.turn = None;
         if self.next(table, now) {
             return;
@@ -241,7 +259,11 @@ impl Judge {
         self.next(table, now);
     }
 
-    fn next(&mut self, table: &Table, now: u64) -> bool {
+    fn next(&mut self, table: &Table, now: u64) -> bool
+        ensures shorter { length self.new.pass ≤ length self.old.pass }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures begins { specs.Reports self.old.turn 0 → specs.Reports self.new.turn 0 }
+    {
         'pass: for _ in 0..self.pass.len() {
             let Some(identity) = self.pass.pop() else { return false; };
             if let Some(rival) = rival_of(table, &self.path, &self.horizons, &self.identity, &identity) {
@@ -273,7 +295,10 @@ impl Judge {
     }
 
     /// Judges what was seen by the probes that somebody reads.
-    pub fn look(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Call>) -> Finding {
+    pub fn look(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Call>) -> Finding
+        ensures passes { specs.Passes self.old self.new table.now }
+        ensures bounded { specs.IsBounded self.new (length probes.now) }
+    {
         let mut horizons: Vec<Horizon> = Vec::new();
         'horizons: for probe in probes {
             if !horizons.contains(&probe.horizon) {
@@ -300,7 +325,10 @@ impl Judge {
     }
 
     /// Lets go of the probes that have left.
-    fn keep(&mut self, probes: &[Probe]) {
+    fn keep(&mut self, probes: &[Probe])
+        ensures few { length self.new.reached ≤ length probes.now }
+        ensures same { specs.IsRest self.old self.new × (self.new.turn ≡ self.old.turn) }
+    {
         let mut reached = BTreeMap::new();
         'probes: for probe in probes {
             if let Some(reach) = self.reached.get(&probe.id) {
@@ -311,13 +339,19 @@ impl Judge {
     }
 
     /// The sweep is off.
-    fn rest(&mut self, out: &mut Vec<Call>) {
+    fn rest(&mut self, out: &mut Vec<Call>)
+        ensures { specs.IsRest self.old self.new × ((self.new.turn ≡ self.old.turn) × (self.new.reached ≡ self.old.reached)) }
+    {
         if self.sweep.take().is_some() {
             out.push(Call::Rest);
         }
     }
 
-    fn weigh(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Call>) -> Finding {
+    fn weigh(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Call>) -> Finding
+        requires { length self.old.horizons ≤ length probes.now }
+        ensures passes { specs.Passes self.old self.new table.now }
+        ensures bounded { self.old.turn ≢ None → specs.IsBounded self.new (length probes.now) }
+    {
         let Some(turn) = &mut self.turn else { return Finding::Nothing; };
         let mut widest = 0;
         let mut is_reported = false;
@@ -395,7 +429,11 @@ impl Judge {
     }
 
     /// The turn that has just begun, if there is one.
-    fn begin(&mut self, probes: &[Probe], out: &mut Vec<Call>) -> Finding {
+    fn begin(&mut self, probes: &[Probe], out: &mut Vec<Call>) -> Finding
+        requires { specs.Reports self.old.turn 0 }
+        ensures same { specs.IsRest self.old self.new × (self.new.reached ≡ self.old.reached) }
+        ensures begins { specs.Reports self.new.turn 0 }
+    {
         match &mut self.turn {
             Some(turn) => {
                 turn.asked = Asked::Waiting;
@@ -409,7 +447,10 @@ impl Judge {
     }
 
     /// Whether each probe's standby has looked at the stream's other routes. If they weren't asked to, they are now.
-    fn has_swept(&mut self, probes: &[Probe], out: &mut Vec<Call>) -> bool {
+    fn has_swept(&mut self, probes: &[Probe], out: &mut Vec<Call>) -> bool
+        ensures same { specs.IsRest self.old self.new × ((self.new.turn ≡ self.old.turn) × (self.new.reached ≡ self.old.reached)) }
+        ensures asks { specs.Asks self.new.sweep (length probes.now) }
+    {
         let mut swept = Vec::new();
         'swept: for probe in probes {
             swept.push((probe.id, probe.swept));
@@ -428,7 +469,9 @@ impl Judge {
     }
 }
 
-fn is_same(one: &[Horizon], other: &[Horizon]) -> bool {
+fn is_same(one: &[Horizon], other: &[Horizon]) -> bool
+    ensures { result ≡ true → length one.now ≡ length other.now }
+{
     'one: for horizon in one {
         if !other.contains(horizon) {
             return false;

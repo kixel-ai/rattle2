@@ -254,7 +254,9 @@ impl Route {
     }
 
     /// Asking it only for headers costs its publisher no more than that.
-    pub fn is_probeable(&self) -> bool {
+    pub fn is_probeable(&self) -> bool
+        ensures { result ≡ specs.is_probeable self.now }
+    {
         self.is_local || !self.says.identity.is_minted()
     }
 }

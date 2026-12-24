@@ -5,7 +5,7 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, flipped, ti
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, is_eq
 from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
 from Rattle.origin_table.specs.Lemmas.Filed use each-lookup
-from Rattle.std.specs.Collections.BTree use Ascends, Each, altered, is_some, keyed, lookup, pick, put
+from Rattle.std.specs.Collections.BTree use Alters, Ascends, BTreeMap, Each, altered, is_some, keyed, lookup, pick, put
 from Rattle.std.specs.Lemmas.Ordered use lookup-removed
 from RattleGenerated.Prelude use None, Option, Some, length
 from std.Bool use Bool, cond, false, true
@@ -48,6 +48,40 @@ mod _ {K V : Type 0} (query : K → Ordering) where
       by Less _ = (above, sorted)
       by Equal _ = sorted
       by Greater after = (each-left (λ key. cmp first.0 key ≡ Less) rest above, after)
+
+-- ---- A map that gains one
+
+mod _ {K V : Type 0} (query : K → Ordering) where
+  pub longer-one : (added : K × V) (value : V) (list : List (K × V)) → length (altered query (Some added) (Some value) list) ≤ 1 + length list
+  longer-one added value [] = grind
+  longer-one added value (first ∷ rest) = by (query first.0) (longer-one added value rest)
+    where
+      by : (it : Ordering) → length (altered query (Some added) (Some value) rest) ≤ 1 + length rest
+          → length (pick it (put (Some added) (first ∷ rest)) (put (keyed first.0 (Some value)) rest) (first ∷ altered query (Some added) (Some value) rest)) ≤ 1 + length (first ∷ rest)
+      by Less _ = omega
+      by Equal _ = omega
+      by Greater after = omega after
+
+  pub no-longer : (value : Option V) (list : List (K × V)) → length (altered query None value list) ≤ length list
+  no-longer value [] = omega
+  no-longer value (first ∷ rest) = by (query first.0) value (no-longer value rest)
+    where
+      by : (it : Ordering) (value : Option V) → length (altered query None value rest) ≤ length rest
+          → length (pick it (put None (first ∷ rest)) (put (keyed first.0 value) rest) (first ∷ altered query None value rest)) ≤ length (first ∷ rest)
+      by Less _ _ = omega
+      by Equal None _ = omega
+      by Equal (Some _) _ = omega
+      by Greater _ after = omega after
+
+-- An insert adds one at most.
+pub gained : {K V : Type 0} {cmp : K → K → Ordering} {old new : BTreeMap K V} (key : K) (added : K × V) (value : V)
+    → Alters cmp old new (cmp key) (Some added) (Some value) → length new ≤ 1 + length old
+gained {cmp = cmp} {old = old} key added value alters = omega (longer-one (cmp key) added value old, ap length alters.1)
+
+-- Any other change adds none.
+pub not-gained : {K V : Type 0} {cmp : K → K → Ordering} {old new : BTreeMap K V} (query : K → Ordering) (value : Option V)
+    → Alters cmp old new query None value → length new ≤ length old
+not-gained {old = old} query value alters = omega (no-longer query value old, ap length alters.1)
 
 -- ---- What a look-up says of each entry
 

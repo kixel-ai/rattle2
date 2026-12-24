@@ -15,11 +15,12 @@ from Rattle.origin_fronts.crate.proofs.Same use cloned-key, key-total, key_cmp, 
 from Rattle.origin_fronts.specs.Fronts use
     Entries, Gets, IsFresh, IsIndexed, Kept, Open, Opens, Serves, StaysBut, all_ids, has_path, horizon_of, route_for, run_of
 from Rattle.origin_fronts.specs.Lemmas.Index use
-    ended-gone, fresh-ended, fresh-lent, fresh-start, indexed-ended, indexed-lent, indexed-start, longer-one, no-longer, started-there
+    ended-gone, fresh-ended, fresh-lent, fresh-start, indexed-ended, indexed-lent, indexed-start, started-there
 from Rattle.origin_fronts.specs.Lemmas.Listed use index-fits, kept-more, path-ended, path-lent, path-new, path-start, same-size
 from Rattle.origin_fronts.specs.Lemmas.Open use joins, open-fits, opens-ended, opens-lent, opens-start, taken
 from Rattle.origin_fronts.types use fronts-Entry as Entry, fronts-Fronts as Fronts, fronts-Key as Key, fronts-Requester as Requester
 from Rattle.origin_route.types use route-Route as Route
+from Rattle.origin_table.specs.Lemmas.Counts use longer-one, no-longer
 from Rattle.origin_table.specs.Lemmas.Filed use altered-none
 from Rattle.origin_table.types use table-Table as Table
 from Rattle.std.specs.Collections.BTree use Ascends, Lends, lookup, seen

@@ -546,8 +546,9 @@ fn we_tell_that_we_lost_count() {
 #[test]
 fn what_a_peer_never_read_is_forgotten() {
     let mut peer = Peer::new(SETUP);
+    let (few, many) = if cfg!(miri) { (50, 60) } else { (100, 10_000) };
     let name = |it: usize| format!("{it:0>200}");
-    for it in 0..100 {
+    for it in 0..few {
         assert!(
             peer.end
                 .publish_datagrams("a", "one", &name(it), 0, Some(1000))
@@ -556,7 +557,7 @@ fn what_a_peer_never_read_is_forgotten() {
     let stream = peer.ask(&tracks("a", "one", &[0]));
     // The stream holds the first of them.
     let held = peer.end.held();
-    for it in 100..10_000 {
+    for it in few..many {
         assert!(
             peer.end
                 .publish_datagrams("a", "one", &name(it), 0, Some(1000))
@@ -573,7 +574,7 @@ fn what_a_peer_never_read_is_forgotten() {
             .publish_datagrams("a", "one", "last", 0, Some(1000))
     );
     assert_eq!(peer.end.held(), held);
-    let mut wanted: Vec<u8> = (0..100)
+    let mut wanted: Vec<u8> = (0..few)
         .flat_map(|it| about(0, 1, &name(it), DATAGRAMS))
         .collect();
     wanted.extend(SYNCED);

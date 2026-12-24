@@ -166,8 +166,8 @@ impl Session {
         }
     }
 
-    /// The rights changed: ends the subscriptions and listings of the peer that they don't cover any more, and gives the others a permit
-    /// that is current.
+    /// The rights changed: ends the subscriptions and listings of the peer that they don't cover any more, and gives the others
+    /// a permit that is current.
     fn recheck(&mut self, engine: &mut Engine)
         ensures keeps { specs.Keeps self.old self.new }
     {

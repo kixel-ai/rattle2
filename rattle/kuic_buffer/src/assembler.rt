@@ -223,6 +223,7 @@ impl Assembler {
     pub fn buffered(&self) -> u64
         ensures { result ≡ specs.counted (specs.stored self.now) self.now.read self.now.window }
         ensures bounded { result ≤ self.now.window }
+        ensures none { result ≡ 0 → (o : ℕ) → specs.stored self.now o ≡ None }
     {
         self.buffered
     }

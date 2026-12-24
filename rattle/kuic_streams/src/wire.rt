@@ -194,6 +194,13 @@ impl Peer {
     }
 }
 
+/// Sends as many packets as `count`.
+fn burst(it: &mut Endpoint, count: u8, size: usize, now: u64, hash: &mut Hash) {
+    for _ in 0..count {
+        transmit(it, size, now, hash);
+    }
+}
+
 pub fn run(bytes: &[u8]) -> Hash {
     let mut hash = Hash::new();
     let Some((setup, mut rest)) = bytes.split_first_chunk::<8>() else { return hash };
@@ -239,9 +246,7 @@ pub fn run(bytes: &[u8]) -> Hash {
                 arriving = vec![0; 3];
             }
         }
-        for _ in 0..b % 4 {
-            transmit(&mut app.it, size(c), now, &mut hash);
-        }
+        burst(&mut app.it, b % 4, size(c), now, &mut hash);
         wakes(&mut app.it, &mut hash);
         look(&app.it, &mut hash);
         if a % 4 == 0 {

@@ -1,6 +1,8 @@
 -- The names that the crate's clauses use.
 
 pub mod Frames
+pub mod Reading
 pub mod Sums
 pub from Frames use Appends, Framed
+pub from Reading use SameBytes, unread
 pub from Sums use end_of, owed_of, total, written_of

@@ -239,7 +239,7 @@ pub fn known(ids: &[VarInt], byte: u8) -> VarInt {
 
 /// An operation of [`App::step`]. Half of the setups only use a few that go together, which meet more often then.
 fn focus(setup: u8, operation: u8) -> u8 {
-    let few: [u64; 12] = match setup {
+    let few: [u8; 12] = match setup {
         0..=127 => return operation,
         // Writers in groups that wait for credit.
         128..=153 => [0, 1, 4, 5, 6, 7, 9, 18, 19, 19, 20, 26],
@@ -252,7 +252,10 @@ fn focus(setup: u8, operation: u8) -> u8 {
         // Those who wait for the peer to have it all.
         _ => [1, 4, 5, 8, 9, 14, 15, 16, 17, 27, 27, 27],
     };
-    pick(&few, operation) as u8
+    match few.get(operation as usize % 12) {
+        Some(it) => *it,
+        None => operation,
+    }
 }
 
 /// What the application of one endpoint knows.

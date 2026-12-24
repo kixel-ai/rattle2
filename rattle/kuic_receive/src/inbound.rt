@@ -303,7 +303,7 @@ impl Inbound {
             Reader::Evicted { .. } => return (Err(ReadFail::Evicted), Fate::Stays, false),
             Reader::Stopped => return (Err(ReadFail::Closed), Fate::Stays, false),
         }
-        let new = arriving.reading.look(incoming);
+        let new = arriving.look(incoming);
         let holds = incoming.owed() > 0;
         let len = arriving.reading.seen();
         let finish = arriving.reading.finish;
@@ -348,7 +348,7 @@ impl Inbound {
     /// The bytes that a reader has at hand.
     pub fn leased(&self, id: u64) -> &[u8] {
         match self.flow.get(id) {
-            Some(cell) => cell.receiving.reading.leased(),
+            Some(cell) => cell.receiving.leased(),
             None => &[],
         }
     }
@@ -361,7 +361,7 @@ impl Inbound {
             return None;
         }
         arriving.reading.out = false;
-        arriving.reading.take(read);
+        arriving.take(read);
         if let Some(window) = window {
             arriving.reading.set_window(window);
         }

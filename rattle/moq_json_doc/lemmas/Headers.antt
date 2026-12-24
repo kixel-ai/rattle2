@@ -1,0 +1,133 @@
+-- Reading a member's header gives what was written.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.moq_json_doc.specs.Document use one, word
+from Rattle.moq_json_doc.specs.Reading use HasFirst, IsFirst
+from Rattle.moq_json_doc.types use member-Member as Member
+from native.List use
+    drop, drop_left, length, length-append, length-drop, length-take_of_le, lengths, take, take-append-drop, take-take, take_left
+from native.Nat use pow-suc
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+read_back : (count n : ℕ) → n < 256 ^ count → of_little_endian (little_endian count n) ≡ n
+read_back zero n small = omega (small)
+read_back (suc count) n small =
+    let next : n / 256 < 256 ^ count = grind only (small, pow-suc 256 count) in
+    ap (λ rest. n % 256 + 256 * rest) (read_back count (n / 256) next) ∙ omega
+
+pub same_number : (one other : ℕ) → one < 2 ^ 64 → other < 2 ^ 64
+    → little_endian 8 one ≡ little_endian 8 other → one ≡ other
+same_number one other small small' same =
+    sym (read_back 8 one small) ∙ ap of_little_endian same ∙ read_back 8 other small'
+
+pub header_length : (n : ℕ) → length (little_endian 8 n) ≡ 8
+header_length n = refl
+
+pub one_length : (key : List ℕ) (tag : ℕ) (payload : List ℕ)
+    → length (one key tag payload) ≡ 8 + length key + length payload
+unfolding one
+one_length key tag payload = grind only (lengths, header_length (word (length key) tag (length payload)))
+
+-- What a header says, if each part fits.
+pub header_parts : (key tag payload : ℕ) → key < 0x10000000 → tag < 16 → payload < 0x100000000
+    → let n = word key tag payload in
+      (n < 2 ^ 64) × (n % 0x10000000 ≡ key) × (n / 0x10000000 % 16 ≡ tag) × (n / 0x100000000 ≡ payload)
+header_parts key tag payload short small large =
+    (omega (short, small, large), omega (short, small, large), omega (short, small, large), omega (short, small, large))
+
+-- The first 8 bytes say how long the first member is.
+pub first_fits : (members : List ℕ) (n : ℕ) → HasFirst members → n < 2 ^ 64 → little_endian 8 n ≡ take 8 members
+    → 8 + n % 0x10000000 + n / 0x100000000 ≤ length members
+unfolding one
+first_fits members n (key, tag, payload, rest, is, short_key, small_tag, short_payload) small same =
+    let w = word (length key) tag (length payload) in
+    let parts = header_parts (length key) tag (length payload) short_key small_tag short_payload in
+    let front : take 8 members ≡ little_endian 8 w = ap (take 8) is ∙ take_left (little_endian 8 w) (key ++ payload ++ rest) in
+    let number : n ≡ w = same_number n w small parts.0 (same ∙ front) in
+    let size : length members ≡ 8 + length key + length payload + length rest = grind only (is, lengths) in
+    rw (number, parts.1, parts.3, size) omega
+
+pub first_starts : (members : List ℕ) → HasFirst members → 8 ≤ length members
+unfolding one
+first_starts members (key, tag, payload, rest, is, _, _, _) =
+    grind only (is, lengths, header_length (word (length key) tag (length payload)))
+
+pub cut_first : (members : List ℕ) (it : Member) (n : ℕ) → n < 2 ^ 64
+    → little_endian 8 n ≡ take 8 members
+    → it.tag ≡ n / 0x10000000 % 16
+    → 8 + n % 0x10000000 + n / 0x100000000 ≤ length members
+    → it.all.now ≡ take (8 + n % 0x10000000 + n / 0x100000000) members
+    → it.rest.now ≡ drop (8 + n % 0x10000000 + n / 0x100000000) members
+    → it.key.now ≡ take (n % 0x10000000) (drop 8 it.all.now)
+    → it.payload.now ≡ drop (n % 0x10000000) (drop 8 it.all.now)
+    → IsFirst members it
+unfolding one
+cut_first members it n small front tag fits all rest key payload =
+    let long : length it.all.now ≡ 8 + n % 0x10000000 + n / 0x100000000 =
+      ap length all ∙ length-take_of_le (8 + n % 0x10000000 + n / 0x100000000) members fits in
+    let key_length : length it.key.now ≡ n % 0x10000000 = grind only (lengths, key, long) in
+    let payload_length : length it.payload.now ≡ n / 0x100000000 = grind only (lengths, payload, long) in
+    let word_is : n ≡ word (length it.key.now) it.tag (length it.payload.now) =
+      rw (key_length, payload_length, tag) omega in
+    let head : take 8 it.all.now ≡ little_endian 8 n =
+      ap (take 8) all
+      ∙ take-take 8 (8 + n % 0x10000000 + n / 0x100000000) members
+      ∙ ap (λ k. take k members) {y = 8} (grind only)
+      ∙ sym front in
+    let all_is : it.all.now ≡ little_endian 8 (word (length it.key.now) it.tag (length it.payload.now)) ++ (it.key.now ++ it.payload.now) =
+      sym (take-append-drop 8 it.all.now)
+      ∙ ap₂ ◌++◌ (head ∙ ap (little_endian 8) word_is)
+        (sym (rw (key, payload) (take-append-drop (n % 0x10000000) (drop 8 it.all.now)))) in
+    record {
+      is =
+        sym (take-append-drop (8 + n % 0x10000000 + n / 0x100000000) members)
+        ∙ ap₂ ◌++◌ (sym all ∙ all_is) (sym rest);
+      all_is = all_is;
+      short_key = omega (key_length);
+      small_tag = omega (tag);
+      short_payload = omega (payload_length, small);
+    }
+
+pub first_length : (members : List ℕ) (it : Member) → IsFirst members it
+    → length members ≡ 8 + length it.key.now + length it.payload.now + length it.rest.now
+first_length members it found =
+    ap length found.is
+    ∙ length-append (one it.key.now it.tag it.payload.now) it.rest.now
+    ∙ ap (λ n. n + length it.rest.now) (one_length it.key.now it.tag it.payload.now)
+
+-- ---- There is one way to cut a block
+
+pub cancel : (one other rest rest' : List ℕ) → length one ≡ length other → one ++ rest ≡ other ++ rest'
+    → (one ≡ other) × (rest ≡ rest')
+cancel one other rest rest' long same =
+    (sym (take_left one rest) ∙ ap₂ take long same ∙ take_left other rest',
+     sym (drop_left one rest) ∙ ap₂ drop long same ∙ drop_left other rest')
+
+pub same_first : (members : List ℕ) (it : Member) (key : List ℕ) (tag : ℕ) (payload rest : List ℕ)
+    → IsFirst members it
+    → members ≡ one key tag payload ++ rest
+    → length key < 0x10000000 → tag < 16 → length payload < 0x100000000
+    → (it.key.now ≡ key) × (it.tag ≡ tag) × (it.payload.now ≡ payload) × (it.rest.now ≡ rest)
+unfolding one
+same_first members it key tag payload rest found is short small large =
+    let mine = word (length it.key.now) it.tag (length it.payload.now) in
+    let other = word (length key) tag (length payload) in
+    let one = header_parts (length it.key.now) it.tag (length it.payload.now) found.short_key found.small_tag found.short_payload in
+    let two = header_parts (length key) tag (length payload) short small large in
+    let assoc = append_assoc {A = ℕ} in
+    let both = cancel (little_endian 8 mine) (little_endian 8 other) (it.key.now ++ (it.payload.now ++ it.rest.now))
+      (key ++ (payload ++ rest)) refl
+      (ap (◌++◌ (little_endian 8 mine)) (sym (assoc it.key.now it.payload.now it.rest.now))
+      ∙ sym (assoc (little_endian 8 mine) (it.key.now ++ it.payload.now) it.rest.now)
+      ∙ sym found.is ∙ is
+      ∙ assoc (little_endian 8 other) (key ++ payload) rest
+      ∙ ap (◌++◌ (little_endian 8 other)) (assoc key payload rest)) in
+    let same : mine ≡ other = same_number mine other one.0 two.0 both.0 in
+    let key_long : length it.key.now ≡ length key = sym one.1 ∙ ap (λ n. n % 0x10000000) same ∙ two.1 in
+    let long : length it.payload.now ≡ length payload = sym one.3 ∙ ap (λ n. n / 0x100000000) same ∙ two.3 in
+    let keys = cancel it.key.now key (it.payload.now ++ it.rest.now) (payload ++ rest) key_long both.1 in
+    let rests = cancel it.payload.now payload it.rest.now rest long keys.1 in
+    (keys.0, sym one.2 ∙ ap (λ n. n / 0x10000000 % 16) same ∙ two.2, rests.0, rests.1)

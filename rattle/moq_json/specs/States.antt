@@ -1,0 +1,32 @@
+-- What the encoder and the decoder keep.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.moq_json.specs.Frames use Frame, delta, snapshot
+from Rattle.moq_json.types use Delta, Snapshot, encoder-Kind as Kind
+from Rattle.moq_json_doc.specs.Reading use IsDocument
+from Rattle.moq_json_patch.specs.Documents use Brings
+from native.List use length
+from std.List use List, []
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Held : (value : List ℕ) (limit : ℕ) → Type 0
+Held value limit = (value ≢ [] → IsDocument value) × (length value ≤ limit) × (limit ≤ 0x40000000)
+
+abbrev pub staged_frame : Option Kind → (next patch : List ℕ) → Option Frame
+staged_frame none _ _ = none
+staged_frame (some Snapshot) next _ = some (snapshot next)
+staged_frame (some Delta) _ patch = some (delta patch)
+
+pub record Encoding (last next patch : List ℕ) (staged : Option Kind) (text : Option ℕ) (bytes frames most : ℕ)
+    : Type 0 where
+  pub last_held : Held last 0x40000000
+  pub started : 0 < frames → last ≢ []
+  pub next_held : staged ≢ none → (next ≢ []) × Held next 0x40000000
+  pub brings : staged ≡ some Delta → (last ≢ []) × Brings last patch next × (frames < 256)
+  pub few : frames ≤ 256
+  pub room : bytes ≤ most
+  pub most_small : most ≤ 0x2000000
+  pub offered : (length : ℕ) → text ≡ some length
+      → (staged ≡ some Snapshot → length ≤ most) × (staged ≡ some Delta → bytes + length ≤ most)

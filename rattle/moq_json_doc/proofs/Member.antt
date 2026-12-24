@@ -1,0 +1,36 @@
+-- Cutting a block into its first member and the rest.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Member ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.crate.needs use
+    member-cut-returns-goal, member-first-cut-requires-clause-fits-goal,
+    member-split-returns-then-left-word-clause-missed-goal, member-split-returns-then-len-lt8-clause-missed-goal
+from Rattle.moq_json_doc.specs.Lemmas.Headers use cut_first, first_fits, first_starts
+from std.Path use refl
+
+pub member-cut-returns {𝓁} : member-cut-returns-goal {𝓁}
+member-cut-returns known =
+    let a = known.split_at-all in
+    let k = known.split_at-key in
+    cut_first known.args.members.now _ known.args.word known.ranges.word known.requires.front refl known.requires.fits
+      (grind only (a.ensures.front, known.key.is, known.payload.is))
+      (grind only (a.ensures.rest, known.key.is, known.payload.is))
+      (grind only (k.ensures.front, known.split_at.ensures.rest, known.key.is))
+      (grind only (k.ensures.rest, known.split_at.ensures.rest, known.key.is))
+
+pub member-first-cut-requires-clause-fits {𝓁} : member-first-cut-requires-clause-fits-goal {𝓁}
+member-first-cut-requires-clause-fits known =
+    first_fits _ _ known.requires known.load64.range known.load64.ensures.value
+
+pub member-split-returns-then-len-lt8-clause-missed {𝓁} : member-split-returns-then-len-lt8-clause-missed-goal {𝓁}
+member-split-returns-then-len-lt8-clause-missed known _ has =
+    grind only (first_starts _ has, known.if-len-lt8.is, known.len.ensures.value)
+
+pub member-split-returns-then-left-word-clause-missed {𝓁} :
+    member-split-returns-then-left-word-clause-missed-goal {𝓁}
+member-split-returns-then-left-word-clause-missed known _ has =
+    let fits = first_fits _ _ has known.load64-word.range known.load64-word.ensures.value in
+    grind (fits)

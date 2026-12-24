@@ -309,7 +309,7 @@ impl Steps {
         loop {
             let event = here.next();
             match event {
-                Event::Busy => continue,
+                Event::Busy | Event::Setup(_) => continue,
                 Event::Idle => return is_busy,
                 Event::Open {
                     stream, is_bidi, ..

@@ -1,0 +1,67 @@
+//! Merging a patch.
+
+use core::cmp::Ordering;
+use moq_json_doc::{first, NULL, OBJECT};
+
+use crate::write::{finish, start};
+
+/// Writes `old` with `patch` merged into it, both the members of an object.
+pub fn merge(old: &[u8], patch: &[u8], out: &mut Vec<u8>)
+    requires old { specs.Contents 8 old.now }
+    requires patch { specs.Contents 8 patch.now }
+    requires small { length old.now + length patch.now < 0x100000000 }
+    ensures {
+        (a p : specs.Members) → specs.Is 8 126 a old.now → specs.Is 8 126 p patch.now
+          → out.new ≡ out.old ++ specs.flat (specs.merge a p)
+    }
+{
+    let mut left = old;
+    let mut patch = patch;
+    'patch: while !patch.is_empty() {
+        let change = first(patch);
+        let found = seek(left, change.key);
+        out.extend_from_copies(left.split_at(left.len() - found.at.len()).0);
+        left = found.next;
+        patch = change.rest;
+        if change.tag == OBJECT {
+            let at = start(change.key, out);
+            merge(found.base, change.payload, out);
+            finish(out, at, change.key.len());
+            continue;
+        }
+        if change.tag != NULL {
+            out.extend_from_copies(change.all);
+        }
+    }
+    out.extend_from_copies(left);
+}
+
+/// Where a key is among the members of an object, or would be.
+#[derive(Clone, Copy, Drop)]
+struct Found<'a> {
+    /// The first member that doesn't come before it, and all that follow.
+    at: &'a [u8],
+    /// The members of the object that the key has, or nothing.
+    base: &'a [u8],
+    /// What follows the key.
+    next: &'a [u8],
+}
+
+fn seek<'a>(members: &'a [u8], key: &[u8]) -> Found<'a>
+    requires { specs.Contents 8 members.now }
+    ensures { specs.IsFound members.now key.now result }
+{
+    let mut at = members;
+    'members: while !at.is_empty() {
+        let it = first(at);
+        match it.key.cmp(&key) {
+            Ordering::Less => at = it.rest,
+            Ordering::Equal => {
+                let base = if it.tag == OBJECT { it.payload } else { &[] };
+                return Found { at, base, next: it.rest };
+            }
+            Ordering::Greater => return Found { at, base: &[], next: at },
+        }
+    }
+    Found { at, base: &[], next: at }
+}

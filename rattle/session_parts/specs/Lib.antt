@@ -1,0 +1,35 @@
+-- When the timers of a session are.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.kio.types use clock-Instant
+from RattleGenerated.Prelude use None, Option, Some
+from Rattle.session_parts.types use timers-Alarm, timers-Timer
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub All : (timers-Timer → Type 0) → List timers-Timer → Type 0
+All _ [] = Unit {0}
+All P (it ∷ rest) = P it × All P rest
+
+-- All are after this instant.
+abbrev pub Later : ℕ → List timers-Timer → Type 0
+Later now = All (λ it. now < it.at.nanos)
+
+-- None is before it.
+abbrev pub NoneBefore : ℕ → List timers-Timer → Type 0
+NoneBefore at = All (λ it. at ≤ it.at.nanos)
+
+-- One of them is for this and at this instant.
+abbrev pub Has : List timers-Timer → timers-Alarm → clock-Instant → Type 0
+Has set alarm at = (before : List timers-Timer) × (set ≡ before ++ [ record { alarm = alarm; at = at } ])
+
+-- ---- What the loops need of these
+
+pub all_push : (P : timers-Timer → Type 0) (set : List timers-Timer) (it : timers-Timer) → All P set → P it → All P (set ++ [ it ])
+all_push _ [] _ _ is = (is, tt)
+all_push P (_ ∷ rest) it (first, more) is = (first, all_push P rest it more is)
+
+-- What is before the earliest so far is before none that was looked at.
+abbrev pub Earliest : (now : ℕ) → Option clock-Instant → (rest set : List timers-Timer) → Type 0
+Earliest now (Some at) rest set = (now < at.nanos) × ((least : ℕ) → least ≤ at.nanos → NoneBefore least rest → NoneBefore least set)
+Earliest _ None rest set = rest ≡ set

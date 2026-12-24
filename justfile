@@ -238,6 +238,10 @@ ffi-js:
 ffi-bench:
     nix develop .#bench --command quest gate swole bench -- -p rattle2-moq --bench calls
 
+# Count what it costs to wake a thread, to have it reply, to share with it and to keep something for each.
+thread-costs: toolchain
+    nix develop .#bench --command quest gate rattle/thread_costs/run.sh
+
 # Print how old each message is when a reader has it (`latency MESSAGES_PER_SECOND SECONDS READERS`), or what all of it holds (`heap READERS`), with an engine per worker, moq-net's shared track and the least of a shared ring.
 worker-measure *args:
     rattle/snek.sh upstream parity/wire
@@ -279,6 +283,11 @@ msf-js count="200000":
     parity/npm.sh msf zod pako
     quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- catalogs {{ count }} >.tmp/msf/catalogs.jsonl
     quest gate node --disable-warning=ExperimentalWarning parity/msf/compare.ts .tmp/msf/catalogs.jsonl .tmp/msf/moq/js
+
+# Run moq-mux's own tests of the jitter buffer, with rattle/moq_jitter beside it: both answer each call, and have to agree.
+mux-tests:
+    rattle/snek.sh upstream parity/mux
+    quest gate cargo test --manifest-path .tmp/mux/moq/rs/moq-mux/Cargo.toml --lib -- jitter::
 
 # Compare rattle/kodecs_h264 with kodecs-h264 on the conformance streams of ITU-T H.264.1, which it downloads.
 kodecs-syntax-streams:

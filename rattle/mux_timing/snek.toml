@@ -1,0 +1,6 @@
+deps = ["moq_mux_core", "mux_write", "rangemap"]
+
+# What it is a port of.
+[oracle.files."moq.mux"]
+"rs/moq-mux/src/codec/opus/mod.rs" = "6b6cb048a2a4f418befa7ec092b0762619d4daa4"
+"rs/moq-mux/src/container/declared.rs" = "8afd5678d7d4ef0e57c5e1e610c6dc482b4a6d74"

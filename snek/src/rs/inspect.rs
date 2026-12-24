@@ -39,6 +39,15 @@ pub struct Inspect {
 pub fn run(words: &Inspect) -> Result<()> {
     let host = Host::open()?;
     let (targets, _) = targets(&host.manifest, &words.crates)?;
+    if words.base.is_some() {
+        for ((package, _), crates) in &targets {
+            ensure!(
+                host.manifest.sources(harness(crates)?)?.is_none(),
+                "no --base for {package}: swole builds a base in a checkout that it makes, which lacks the originals that {package} \
+                 is built with. `snek rs bench --base` compares the two commits"
+            );
+        }
+    }
     let tree = words.base.as_ref().map(|it| {
         let tree = Tree::of(&host.repo, Tree::commit(&host.repo, it)?)?;
         fetch_mir(&tree.repo()).with_context(|| format!("can't build {}", tree.commit))?;

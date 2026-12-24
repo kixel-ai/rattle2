@@ -308,6 +308,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "doorbell"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "drop_bomb"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -749,6 +756,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_jitter"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_model"
 version = "0.0.0"
 dependencies = [
@@ -768,6 +782,13 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "record",
+]
+
+[[package]]
+name = "moq_mux_fmp4"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]

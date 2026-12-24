@@ -1,0 +1,155 @@
+//! The fragments of a track that is written from its start: moq-mux's `Export`, without its subscriptions.
+
+use crate::muxer::{encode, fragment_duration, run_base, Muxer};
+use mux_timing::timing::{
+    gap, infer, is_monotonic, later, nanos, some_time, time_by_codec, time_group, Frame, Group, MuxError, Run,
+};
+use moq_mux_core::time::Timestamp;
+
+/// A run of frames, written.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Cut {
+    pub bytes: Vec<u8>,
+    /// How long it is shown, in nanoseconds.
+    pub duration: u128,
+    /// It starts with a sync sample.
+    pub is_independent: bool,
+}
+
+/// Where the writing of a track is. No fragment decodes before the end of the one ahead of it.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Track {
+    muxer: Muxer,
+    /// The cadence that the catalog gives, in nanoseconds.
+    cadence: Option<u64>,
+    /// How long the last two frames of the group lasted, in nanoseconds.
+    recent: (Option<u128>, Option<u128>),
+    /// When the latest frame is shown, or packet played.
+    latest: Option<Timestamp>,
+    /// Where what is written ends, in ticks.
+    end: Option<u64>,
+    sequence: u32,
+}
+
+impl Track {
+    /// A track whose first fragment has the number `sequence`. The muxer's own cadence isn't used.
+    pub fn new(muxer: Muxer, cadence: Option<u64>, sequence: u32) -> Track {
+        Track { muxer, cadence, recent: (None, None), latest: None, end: None, sequence }
+    }
+
+    /// Where what is written ends, in ticks.
+    pub fn end(&self) -> Option<u64>
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+
+    /// Writes a run of frames, which `payload` has the bytes of. `opens_group` says that the first one is a keyframe, `step` is the
+    /// clock's cadence, and `successor` is the frame after them.
+    pub fn emit(
+        &mut self,
+        frames: Vec<Frame>,
+        payload: &[u8],
+        opens_group: bool,
+        step: Option<u64>,
+        successor: Option<Frame>,
+    ) -> Result<Cut, MuxError>
+        ensures {
+            (it : _) → result ≡ Ok it → 0 < length frames
+            → (base : ℕ) × (written : _)
+              × specs.IsWritten (specs.info_of self.old.muxer self.old.sequence) base (specs.sizes frames) payload.now written
+              × (it.bytes ≡ written.bytes) × (self.new.end ≡ Some written.end) × (self.new.muxer ≡ self.old.muxer)
+              × ((last : ℕ) → self.old.end ≡ Some last → last ≤ base)
+        }
+    {
+        let mut frames = frames;
+        let scale = self.muxer.timescale;
+        time_by_codec(&mut frames);
+        let Some(first) = frames.first().copied() else { return Err(MuxError::TimeOverflow) };
+        let is_partial = !opens_group || match successor { Some(next) => !next.is_keyframe, None => false };
+        let may_reorder = match self.muxer.depth { Some(depth) => depth > 0, None => self.muxer.may_reorder };
+        let run = if is_partial && first.decode.is_none() && may_reorder { Run::Partial } else { Run::Whole };
+        let cadence = self.emit_cadence(&frames, successor, run)?;
+        if let Some(decode) = first.decode {
+            let base = decode.max(self.end.unwrap_or(0));
+            let group = Group { start: 0, end: frames.len(), cadence: step };
+            time_group(&mut frames, group, Some(base), successor, None, scale, cadence)?;
+        }
+        let is_independent = !self.muxer.is_video || opens_group;
+        if !self.muxer.is_video {
+            self.observe_all(&frames)?;
+        }
+        infer(&mut frames, successor, cadence, scale, run)?;
+        let duration = fragment_duration(frames.as_slice(), cadence, scale)?;
+        let base = run_base(first, self.end, is_independent, scale)?;
+        let written = encode(self.muxer.info(self.sequence), base, &frames, payload)?;
+        self.sequence = self.sequence.wrapping_add(1);
+        self.end = Some(written.end);
+        Ok(Cut { bytes: written.bytes, duration, is_independent })
+    }
+
+    /// How long a frame of this run lasts that nothing else times: as the catalog says, or as the shorter of the two frames before
+    /// it. One of them alone may be a pause.
+    fn emit_cadence(&mut self, frames: &Vec<Frame>, successor: Option<Frame>, run: Run) -> Result<u128, MuxError>
+        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) × (self.new.sequence ≡ self.old.sequence) }
+    {
+        if let Some(known) = self.cadence {
+            return Ok(known as u128);
+        }
+        if let Some(first) = frames.first() {
+            if first.is_keyframe {
+                self.recent = (None, None);
+            }
+        }
+        if run == Run::Whole && is_monotonic(frames, successor) {
+            let mut at = 0;
+            'frames: while at < frames.len() {
+                let frame = frames[at];
+                let next = if at + 1 < frames.len() { Some(frames[at + 1]) } else { successor };
+                let duration = match (some_time(frame.duration), next) {
+                    (Some(own), _) => Some(own),
+                    (None, Some(next)) if !next.is_keyframe => gap(frame.at, next.at, self.muxer.timescale)?,
+                    _ => None,
+                };
+                if let Some(duration) = duration {
+                    self.recent = (self.recent.1, Some(nanos(duration)));
+                }
+                at += 1;
+            }
+            if let (Some(older), Some(newer)) = self.recent {
+                return Ok(older.min(newer));
+            }
+        }
+        // A 30th of a second.
+        Ok(33_333_333)
+    }
+
+    /// Notes when packets are played, the first of which has to be later than any that was written.
+    fn observe_all(&mut self, frames: &Vec<Frame>) -> Result<(), MuxError>
+        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) × (self.new.sequence ≡ self.old.sequence) }
+    {
+        let mut is_first = true;
+        'frames: for it in frames.iter() {
+            self.observe(it.at, is_first)?;
+            is_first = false;
+        }
+        Ok(())
+    }
+
+    /// Notes when a frame is shown. One that starts anew has to be later than all before it. Of video, the caller says so for each
+    /// frame as it comes.
+    pub fn observe(&mut self, at: Timestamp, starts_anew: bool) -> Result<(), MuxError>
+        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) × (self.new.sequence ≡ self.old.sequence) }
+    {
+        self.latest = match self.latest {
+            Some(latest) => {
+                if starts_anew && nanos(at) <= nanos(latest) {
+                    return Err(MuxError::Rewound);
+                }
+                Some(later(latest, at))
+            }
+            None => Some(at),
+        };
+        Ok(())
+    }
+}

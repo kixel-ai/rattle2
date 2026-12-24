@@ -63,6 +63,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | They read the same as kodecs' own | **Tested**, [as below](#kodecs-parsers) |
 | [moq-mux's media parsers](#media-parsers) never panic, overflow or read out of bounds, and always end. They rescale times exactly | **Proven** by Rattle, about their MIR |
 | The parsers do the same as moq-mux | **Tested**, [as below](#media-parsers) |
+| [moq-mux's fMP4 writer](#fragment-writer) writes fragments whose sizes and offsets are right, and our reader gives the same samples back | **Proven** by Rattle, about its MIR and that of the reader |
+| [moq-mux's jitter buffer](#jitter-buffer) hands out or drops each frame once, keeps each track's frames in order, and none before it is due | **Proven** by Rattle, about its MIR, [as below](#jitter-buffer) |
+| The writer and the buffer do the same as moq-mux | **Tested**, [byte for byte](#fragment-writer) and [step by step](#jitter-buffer) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
@@ -1098,6 +1101,74 @@ There, a rendition's last owner may let go of it under the feed's lock, and its 
 | Rust callers | Lose the order, so no lock or callback may cross | Only see the queue |
 | Reading a playlist | Locks and reads | Needs a published snapshot, or a round trip |
 | Change to moq-hls | Small | Large, though its [driver](https://github.com/moq-dev/moq/blob/da8c7e5ecccf5b5c7cdf8bb8b6665657cc061cd1/rs/moq-hls/src/export/driver.rs) already runs every background task |
+
+## Threads and debts
+
+Rattle has more ways to wait and to share than the crates above use. For each we asked which of our waits it would serve, tried it, and counted. **Only `Condvar::listen` earned a place, and only with a helper of ours.**
+
+**Most waits go away with what they wait for.** [One owner for each thread](#levels-or-one-owner) needs no lock, so it has nothing to wait for but its sockets. These stay:
+
+| Who waits | For what | With what |
+|---|---|---|
+| A worker with sockets, as in [`native_relay`](#native-relay) | A packet or a note | `epoll` and an `eventfd`. No `Condvar` can wait for a socket too |
+| A thread without any, such as the one in moq-crypto that [reads changed certificates](https://github.com/moq-dev/moq/blob/8bce98dec2529298120e8700f9133eac0344a11a/rs/moq-crypto/src/tls/watch.rs) | To be told something | [`rattle/doorbell`](rattle/doorbell), by `Condvar::listen` |
+| The same with a time limit, such as moq-audio's driver or our [`rattle-worker`](#workers) | The same, or the time | Neither: a `Listener` and a `Waiter` have no time limit |
+| Whoever wants one answer from another thread, as when moq-ffi closes a broadcast | That answer | [`rattle/reply`](rattle/reply), by `Promise::spawn` |
+
+### Is a sleeper woken?
+
+**`Condvar::listen` doesn't say so.** We took the `notify_all` out of Rattle's own example of it, and that was still proven, though it then sleeps for ever. `Listener::wait` isn't total, and its contract says nothing about wakes.
+
+So [`sleepers.rt`](rattle/doorbell/src/sleepers.rt) makes the wake a debt. The only way to a `Listener` is to set a mark under the lock. Whoever clears that mark gets a linear `Duty`, which only waking everyone uses up. Nothing ties that to the right `Condvar`, so a type may have only one. And [an invariant](rattle/doorbell/src/bell.rt) lets nobody be marked asleep while there is something to hear.
+
+| Claim | How we know |
+|---|---|
+| **Whoever rings or closes the doorbell notifies all who were marked asleep**, and nobody unlocks it with a sleeper marked and something to hear | **Proven** of the MIR. Four broken versions are refused: one that doesn't notify, one that loses the mark, one that sleeps on news, and one that sleeps without a mark. That the notice goes to the `Condvar` they sleep on is only by reading: a `Doorbell` has one |
+| `raise`, `close` and `try_next` end, and nothing panics or deadlocks | **Proven**, if the caller holds no other lock with a level |
+| A notified thread runs | Rattle's contract for `Condvar` doesn't say it, so `next` isn't total. **Tested** on the translation by [threads that take turns](generated/doorbell/tests/threads.rs), natively and in ThreadSanitizer, AddressSanitizer, armv7 and Miri. A lost wake would hang them |
+| The translation does what Rattle's interpreter does | **Tested** on 203 inputs. The tests see [four mistakes](mir2rs/tests/planted.txt) in the translator |
+| In `reply`, both who wait for an answer are woken, find that there is one, and end | **Proven**, as its `main` is total. Four broken versions are refused, one of which loses the promise |
+| It is the right answer | **Tested** only |
+
+`reply` is a native program and isn't translated.
+
+### What is worth using
+
+`just thread-costs` counts these. Each is the median of 5 runs on two cores of a Ryzen 9 9950X, less what it costs to start. The Rattle programs here are compiled at `-O3` and not proven.
+
+| For each time | Instructions | in the kernel | Locked ones |
+|---|---:|---:|---:|
+| Ring, and hear it at once: `doorbell` | 76 | 0 | 4 |
+| moq-crypto's own `Mutex` and `Condvar` | 91 | 580 | 5 |
+| `std::sync::mpsc` | 215 | 0 | 7 |
+| Ring back and forth, asleep between: `doorbell` | 311 | 18,266 | 14 |
+| moq-crypto's | 334 | 17,617 | 14 |
+| `std::sync::mpsc` | 1,251 | 16,876 | 40 |
+| One answer: `Promise::spawn` | 2,661 | 44,919 | 9 |
+| `thread::join(f, g)` | 2,459 | 44,964 | 3 |
+| `thread::spawn(f).join()` | 2,597 | 45,275 | 7 |
+| Send a worker a number, whose table it borrows for good | 97 | 737 | 5 |
+| Send it an `Arc` of the table too | 117 | 589 | 7 |
+| Send it a `Deferred` that borrows the table | 276 | 632 | 8 |
+| Add to a field of the thread's owner | 10 | 0 | 0 |
+| to a raw `#[thread_local] static` | 11 | 0 | 0 |
+| to a `std::thread_local!` | 14 | 0 | 0 |
+
+Each has the loop around it. How often the kernel is asked depends on timing, and its column moved by up to a tenth between runs.
+
+| | Use it? | Why | `mir2rs` |
+|---|---|---|---|
+| `Condvar::listen` | **Yes**, through `sleepers.rt`, for a wait with no time limit | It is the only wait that a lock with a level allows without a promise. As it knows whether anyone sleeps, ringing costs no system call if nobody does. A round trip asleep costs about what moq's does. moq-crypto rings so rarely that this is no reason to change it | Translates |
+| `Promise::spawn` | **No**, but for a proof that a program ends | It starts a thread for each answer, and leaks a `Condvar` and the answer's place each time, as it wants both for `'static`. A promise can't be queued for a thread that lives on, and a function that holds one can't call its own type parameters. Where the caller can wait, `thread::join` does the same, costs as much and leaks nothing | Refused: `intrinsic spawn` |
+| `releasing` | **Seldom** | A helper can take a guard and unlock it, and `auto` proves that. In `doorbell` it joined the ends of `raise` and `close`. But a crate with `#![never_panics]` can't have any `spec`, so each function then needs its own mark. In `hls` and `wait`, helpers on `&mut` what the guard holds do as well | Translates |
+| `acquiring`, `OnAccount` | **No** | A helper that returns a guard under a plain contract, or calls a closure that is `OnAccount`, needs a proof by hand. That costs more than the two lines of `lock()` and `unlock()` | No crate has any |
+| `Scope::defer` | **No** | It isn't free of counts: each `Deferred` is a block on the heap, and counts itself in and out of its scope. That is more than an `Arc`. And `native_relay` has nothing to save: it clones its `Arc` once for each worker, and runs 0.002 locked instructions of its own for each frame with one worker, and 0.018 with four | Translates, but what it is for needs `spawn` |
+| `spawn_detached`, `spawn_endless` | **No** | Each costs a thread, as above. Our threads are started once, by a scope that joins them | Refused |
+| `thread::join(f, g)` | **Yes**, for two halves of a proof or a test | It costs no more than the others that start a thread, leaks nothing, and is total | Refused |
+| Raw `#[thread_local] static` | **No** | No faster than a field of the thread's owner, and each use needs a proof by hand | Translates |
+| `std::thread_local!` and `ThreadLocal<T>` | **No** | Slower than a field, and what each worker keeps already has an owner. No crate of ours has a use for an order of drops | Only if the value has no drop, or in a whole program |
+
+**The translator had a gap here.** If a thread of Rust's calls a crate that keeps a value with a drop in a `std::thread_local!`, that drop never runs, as only a whole program or a thread of Rattle's runs them. `mir2rs` now [refuses such a crate](mir2rs/tests/refuse.rs). We have none.
 
 ## Fanout
 
@@ -2222,7 +2293,58 @@ A few things differ from moq-mux:
 - **Other boxes are opaque.** moq-mux also reads boxes that a fragment doesn't need, such as a `moov`, and fails if one is malformed. The port only checks their size.
 - A `moof` inside a `traf` is an error.
 - The AV1 splitter has no clock, so its caller always passes in the time.
-- Not ported: the parameter sets that a track keeps and puts back into its keyframes, what a sequence header says, the catalog, and writing MP4.
+- Not ported: the parameter sets that a track keeps and puts back into its keyframes, what a sequence header says, and the catalog.
+
+## Fragment writer
+
+What moq-mux's [`container/fmp4`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-mux/src/container/fmp4) does to write CMAF: [`mux_write`](rattle/mux_write) writes a fragment, [`mux_timing`](rattle/mux_timing) finds the durations that nobody gave, [`mux_cut`](rattle/mux_cut) cuts a segment into fragments or parts, and [`moq_mux_fmp4`](rattle/moq_mux_fmp4) is the program that we translate.
+
+| Claim | How we know |
+|---|---|
+| No frame makes it panic, overflow or run forever | **Proven** by Rattle |
+| A fragment is exactly [the boxes that we specify](rattle/mux_write/specs/Lib.antt), and as long as was computed before it was written. The data offset fits in 31 bits and points at the first byte of the payload, and the samples' sizes add up to it | **Proven** |
+| **Our [own reader](#media-parsers) reads it**, and gives back the same payload, times, durations and keyframes, if each frame has a duration and its time is in the track's scale ([`reread`](rattle/mux_write/src/reread.rt)) | **Proven**, by a function that calls both crates |
+| A segment that is cut into parts loses nothing: each frame and each byte is in one part, in order, and a part decodes from where the one before it ended ([`Parts`](rattle/mux_cut/src/parts.rt)) | **Proven** |
+| Which durations it finds, where it cuts, and that [`Export`](rattle/moq_mux_fmp4/src/writer.rt), which puts these together, keeps every frame | **Tested** only |
+| It writes the same bytes as moq-mux, and refuses the same | **Tested** by `just parity moq_mux_fmp4` on 24 million random scripts, and on each fragment in moq-mux's own `.mp4` files, written again in 4,096 ways |
+
+A few things differ from moq-mux:
+
+- A fragment whose data offset needs 32 bits is an error. moq-mux writes it as a negative number.
+- A payload that isn't as long as its frames say is an error. In moq-mux each frame has its own.
+- Not ported: the init segment, how a track's scale and cadence follow from its catalog, and of `Export::poll_next` the subscriptions, the interleaving of tracks, and the marks that end a frame or a group.
+
+## Jitter buffer
+
+moq-mux's [`jitter`](https://github.com/moq-dev/moq/blob/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-mux/src/jitter.rs) puts a broadcast's frames on one clock that follows the source's, and lets each go a delay after it was due to arrive. [`jitter_clock`](rattle/jitter_clock) has the clock, [`jitter_steer`](rattle/jitter_steer) moves it, [`jitter_store`](rattle/jitter_store) keeps the frames, [`jitter_engine`](rattle/jitter_engine) is the buffer of one publisher, and [`moq_jitter`](rattle/moq_jitter) hands over from one publisher to the next. Time is an argument, and a wait is a number that the caller gets back:
+
+```rust
+let mut buffer = moq_jitter::Jitter::new(delay, tracks, max_bytes, false);
+buffer.push(frame, now)?; // Kept, Late or Waiting
+match buffer.poll(now) { /* Ready(frame), Wait(until) or Failed(why) */ }
+```
+
+| Claim | How we know |
+|---|---|
+| No frame, and no order of calls, makes it panic, overflow or run forever | **Proven** by Rattle |
+| **Each frame is released or dropped once.** After every call, what is queued, held, handed out and dropped is what it was before, and the frame that came | **Proven**, for each function that moves a frame, a handover included |
+| **A track's frames leave in the order that they came**, which is the order that they decode if the caller pushes them so | **Proven** |
+| A frame leaves only once it is due, unless the delay is 0. Of the tracks' first frames it is the first by generation, decode time and track, unless a track is held back on purpose | **Proven** |
+| **None is forgotten.** While `poll` has nothing due, the time that it names is no later than the next frame's deadline. Frames that wait for a clock get one after at most twice the delay, or the time that a caller asked to wait for a track | **Proven** for the publisher that plays, while no track is held back on purpose. That a replacement's previews name the right time is **tested** |
+| **Memory has a bound.** A track that isn't `full` holds less than `max_bytes`, and a push adds at most the frame's own cost | **Proven** for each publisher's own buffer. A caller that pushes to a full track goes past it, as in moq-mux |
+| How the clock follows the source, when a source fails, that all of a timeline goes out before the next one, and all that is counted | **Tested** only. No contract speaks of it |
+| It does the same as moq-mux | **Tested**: `just parity moq_jitter` compares the logs of random scripts, 300,000 so far, some of them 20 minutes of frames. `just mux-tests` runs moq-mux's own 126 tests with the port beside the real buffer, and both agree on 9.9 million calls |
+
+moq-mux doesn't promise that a frame is on time, that its deadline is at most the delay after it came, or that frames decode in order if they weren't pushed so. Neither do we.
+
+A few things differ from moq-mux:
+
+- Tracks are numbers below a count, which `add` raises, and another is refused.
+- `commit` saturates where moq-mux says that a time is out of range.
+- Calls that moq-mux takes for a bug, such as a `commit` without a replacement, drop the frame instead of panicking. `forget` drops what its track has queued.
+- The clock keeps at most 4,096 samples of each track. moq-mux has no such cap, and none of our scripts gets there.
+
+**The Rust of both is tested** on what `just record` recorded, [1,160 inputs](rattle/moq_mux_fmp4/moq.txt) and [1,280](rattle/moq_jitter/moq.txt): it, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them, and the interpreter leaves out 80 scripts that are minutes long.
 
 ## Was it painful?
 
@@ -2273,7 +2395,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [88 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [101 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 15 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
 
 ### How fast a crate is
 
@@ -2289,7 +2411,7 @@ Rattle's binary finds the end of its stack with a system call that Valgrind does
 
 **`just rs-bench`** asks something else: what a port's Rust costs through LLVM, beside what it was ported from. `swole` counts both on the same recorded scripts, and `[[rs.benches]]` in the crate's `snek.toml` names the benchmarks. With `--base COMMIT`, the other side is the port of that commit, by its own benchmarks. What it counted of a commit, it never builds again. `--wall` takes CPU time, also of those that run threads. `RUSTFLAGS` reaches both sides, so `RUSTFLAGS=--cfg=mir2rs_scalar` leaves out the vectors. What is fast here needn't be in Rattle's own binary, nor the other way round.
 
-**`just rs-inspect`** says where those instructions go. It is `swole inspect`, with the line of Rattle beside each line of generated Rust, as in `slab/mir.rs:2940 ← rattle/slab/src/store.rt:285`. With `--base COMMIT` it shows what changed since then. Nothing is guessed. `mir2rs` writes `mir.map` beside `mir.rs`, which says which statement of MIR each line is from. Rattle keeps no lines in its MIR, so [`rattle/lines`](rattle/lines/make.py) compiles the program again, with a compiler that writes a mark before each statement. A function has lines only if its MIR without the marks is exactly what was proven. That was so for all functions of all 32 programs. The rest says `no line of Rattle`, and names its function: the head and the end of a function, or what was made for a `#[derive]`. The marked program is only ever read, and nothing here is proven.
+**`just rs-inspect`** says where those instructions go. It is `swole inspect`, with the line of Rattle beside each line of generated Rust, as in `slab/mir.rs:2940 ← rattle/slab/src/store.rt:285`. With `--base COMMIT` it shows what changed since then. That works for benchmarks of ours alone, since `swole` can't build an original into its own checkout of the base. Nothing is guessed. `mir2rs` writes `mir.map` beside `mir.rs`, which says which statement of MIR each line is from. Rattle keeps no lines in its MIR, so [`rattle/lines`](rattle/lines/make.py) compiles the program again, with a compiler that writes a mark before each statement. A function has lines only if its MIR without the marks is exactly what was proven. That was so for all functions of all 32 programs. The rest says `no line of Rattle`, and names its function: the head and the end of a function, or what was made for a `#[derive]`. The marked program is only ever read, and nothing here is proven.
 
 ### A crate's `snek.toml`
 
@@ -2355,6 +2477,7 @@ just native-relay-bench         # compare its instructions and time for each fra
 just cancellation-sim           # prove rattle/cancellation, compare its two receivers, and count the instructions of each
 just relay-test                 # test groups of many frames in moq's relay with either design in it
 just relay-process              # count a real moq-relay's instructions for each frame with each, over QUIC, 20 minutes
+just thread-costs               # count what it costs to wake, to reply, to share and to keep something for each thread
 just worker-measure heap 2048   # print what an engine per worker and moq's shared track hold, or how old messages get (latency 50 1 2048)
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just drift                      # list what changed in moq and kodecs since we ported it, or since we ported some crates
@@ -2368,6 +2491,7 @@ just msf-js                     # list where moq's own Rust and TypeScript diffe
 just kodecs-syntax-streams      # compare the H.264 parser with kodecs' own on ITU-T's conformance streams
 just opus-range release         # test the range decoder inside kodecs-opus (debug, release or asan), or count its instructions (sim)
 just route-algebra              # translate the rule and cases of kixel-net's Agda proof again, which `just prove` checks
+just mux-tests                  # run moq-mux's own jitter tests with the port beside the real buffer
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

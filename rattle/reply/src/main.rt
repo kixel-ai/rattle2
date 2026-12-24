@@ -1,0 +1,117 @@
+//! A reply that another thread owes. Two threads wait for it, and Rattle proves that each is woken and finds it: the program is
+//! total, so one whose thread forgets to reply, or says that it did too early, is refused. `Promise::spawn` doesn't translate,
+//! so this is native only.
+#![never_panics]
+
+use std::sync::promise::{Brand, Branded, Flag, Promise, Waiter, with_brand};
+use std::sync::{Condvar, Leveled, Mutex};
+use std::thread;
+
+/// What the lock guards.
+struct Reply<B> {
+    flag: Flag<B>,
+    value: Option<u64>,
+    ghost is_there: { flag ≡ true → value ≢ None },
+}
+
+impl<B> Drop for Reply<B> {
+    #[total]
+    fn drop(&mut self);
+}
+
+/// The work, which a relay's loop has no time for.
+#[total]
+fn total(groups: &[u64]) -> u64 {
+    let mut sum: u64 = 0;
+    for group in groups {
+        sum = sum.wrapping_add(*group);
+    }
+    sum
+}
+
+/// Sleeps until the reply is there. It ends, since a promise is always kept.
+fn receive<B>(reply: &Mutex<Reply<B>, Leveled>, mut waiter: Waiter<'_, B>) -> u64
+    total_if { specs.MayLock reply.now this-call.lock_limit × specs.MayTake waiter.level this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    loop {
+        let mut guard = reply.lock();
+        let inside = &mut *guard;
+        if waiter.finds_set(&mut inside.flag) {
+            let Some(value) = inside.value else { unreachable!() };
+            guard.unlock();
+            return value;
+        }
+        guard.unlock();
+        waiter.sleep();
+    }
+}
+
+/// Has a new thread add them up, while two others wait for that.
+fn sum_elsewhere<B: 'static>(groups: Vec<u64>, brand: Brand<B>) -> (u64, u64)
+    total_if { 3 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    // What the new thread borrows has to last forever, so each reply leaks both.
+    let changed = Box::leak(Box::new(Condvar::new()));
+    let brand = brand.with_level();
+    let (promise, waiter, flag) = changed.promise(brand);
+    let reply = Mutex::with_level(Reply { flag, value: None });
+    let reply: &'static Mutex<Reply<B>, Leveled> = Box::leak(Box::new(reply));
+
+    promise.spawn(move |promise: Promise<'static, B>| spec {
+        λ run. total_triple (λ _ _ _. panics_only_if ⊥)
+            (λ account _ _. (reply.now ≡ Some 0) × specs.MayWaitFor 0 account) run
+            λ account _ promise _ account_after. specs.paying promise.debt account ≡ account_after
+    } {
+        let value = total(&groups);
+        let mut guard = reply.lock();
+        let inside = &mut *guard;
+        inside.value = Some(value);
+        promise.notify_all(&mut inside.flag);
+        guard.unlock();
+    });
+
+    let (first, second) = waiter.split();
+    thread::join(
+        move ||
+            requires { (reply.now ≡ Some 0) × (first.level ≡ 1) }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { receive(reply, first) },
+        move ||
+            requires { (reply.now ≡ Some 0) × (second.level ≡ 1) }
+            total_if { 2 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { receive(reply, second) },
+    )
+}
+
+struct Ask {
+    groups: Vec<u64>,
+}
+
+impl Branded<(u64, u64)> for Ask {
+    ghost min_lock_limit = { 4 };
+
+    #[total]
+    fn run<B: 'static>(self, brand: Brand<B>) -> (u64, u64) {
+        let Ask { groups } = self;
+        sum_elsewhere(groups, brand)
+    }
+}
+
+/// Exits with 0 if both get the sum, each time.
+#[total]
+fn main() -> u8 {
+    for round in 0..200_u64 {
+        let mut groups = Vec::new();
+        groups.push(40);
+        groups.push(round);
+        let sum = total(&groups);
+        if with_brand(Ask { groups }) != (sum, sum) {
+            return 1;
+        }
+    }
+    0
+}

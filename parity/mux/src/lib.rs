@@ -1,6 +1,7 @@
-//! Compares `rattle/moq_mux_core` with moq-mux itself. Both run `rattle/moq_mux_core/src/cases.rt`.
+//! Compares `rattle/moq_mux_core`, `rattle/moq_mux_fmp4` and `rattle/moq_jitter` with moq-mux itself. Both run `src/cases.rt` of each.
 
 mod inputs;
+mod scripts;
 #[path = "../../words.rs"]
 mod words;
 
@@ -14,36 +15,70 @@ use words::Work;
 pub type Run = fn(&[u8]) -> Vec<u8>;
 
 pub struct Target {
+    /// Of the port, in `rattle/`.
+    pub folder: &'static str,
     pub name: &'static str,
     pub real: Run,
     pub port: Run,
     input: fn(&mut Pcg64Mcg) -> Vec<u8>,
 }
 
-pub const TARGETS: [Target; 4] = [
+pub const TARGETS: [Target; 8] = [
     Target {
+        folder: "moq_mux_core",
         name: "annexb",
         real: moq_mux::open::annexb,
         port: moq_mux_core::annexb,
         input: inputs::annexb,
     },
     Target {
+        folder: "moq_mux_core",
         name: "av1",
         real: moq_mux::open::av1,
         port: moq_mux_core::av1,
         input: inputs::av1,
     },
     Target {
+        folder: "moq_mux_core",
         name: "fmp4",
         real: moq_mux::open::fmp4,
         port: moq_mux_core::fmp4,
         input: inputs::fmp4,
     },
     Target {
+        folder: "moq_mux_core",
         name: "times",
         real: moq_mux::open::times,
         port: moq_mux_core::times,
         input: inputs::times,
+    },
+    Target {
+        folder: "moq_mux_fmp4",
+        name: "write",
+        real: moq_mux::open_writer::write,
+        port: moq_mux_fmp4::write,
+        input: scripts::writer,
+    },
+    Target {
+        folder: "moq_mux_fmp4",
+        name: "segment",
+        real: moq_mux::open_writer::segment,
+        port: moq_mux_fmp4::segment,
+        input: scripts::writer,
+    },
+    Target {
+        folder: "moq_mux_fmp4",
+        name: "remux",
+        real: moq_mux::open_writer::remux,
+        port: moq_mux_fmp4::remux,
+        input: scripts::remux,
+    },
+    Target {
+        folder: "moq_jitter",
+        name: "jitter",
+        real: moq_mux::open_jitter::jitter,
+        port: moq_jitter::jitter,
+        input: scripts::jitter,
     },
 ];
 
@@ -58,13 +93,100 @@ fn mix(bytes: &[u8]) -> u64 {
     })
 }
 
-/// What an answer ends with: the error of a fragment, or that it was read, so that we see that the inputs reach each.
+/// What an answer says, so that we see that the inputs reach each: the error of a fragment, or how many fragments were written.
 fn outcome(name: &str, answer: &[u8]) -> String {
+    let written = answer.windows(4).filter(|it| it == b"moof").count();
     match answer.last() {
         Some(error) if name == "fmp4" && answer.len() < 28 => format!("error {error}"),
         _ if name == "fmp4" => "read".into(),
+        Some(error) if name == "write" && written == 0 => format!("error {error}"),
+        Some(error) if name == "segment" && written == 0 => format!("none, error {error}"),
+        Some(error) if name == "remux" && answer.len() == 1 => format!("error {error}"),
+        _ if matches!(name, "write" | "segment" | "remux") => match written {
+            0..4 => format!("{written} written"),
+            _ => "4 or more written".into(),
+        },
+        _ if name == "jitter" => match answer.len() {
+            0..500 => "a short log".into(),
+            500..2000 => "a log".into(),
+            2000..8000 => "a long log".into(),
+            8000..30_000 => "minutes".into(),
+            _ => "many minutes".into(),
+        },
         _ => "answered".into(),
     }
+}
+
+/// Every fragment in moq-mux's own files, written again in many ways.
+fn fixtures(target: &Target) {
+    let mut files = vec![std::path::PathBuf::from(
+        ".tmp/mux/moq/rs/moq-mux/src/container",
+    )];
+    let mut count = 0;
+    let mut written = 0;
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            let all = std::fs::read_dir(&path).expect("a folder");
+            files.extend(all.map(|it| it.expect("an entry").path()));
+            continue;
+        }
+        if path.extension().is_none_or(|it| it != "mp4") {
+            continue;
+        }
+        let data = std::fs::read(&path).expect("a file");
+        let mut rest = &data[..];
+        let mut moof: &[u8] = &[];
+        while rest.len() >= 8 {
+            let size = u32::from_be_bytes(rest[..4].try_into().expect("4 bytes")) as usize;
+            let (atom, after) = rest.split_at(size.clamp(8, rest.len()));
+            rest = after;
+            match &atom[4..8] {
+                b"moof" => moof = atom,
+                b"mdat" if !moof.is_empty() => {
+                    count += 1;
+                    let fragment = [moof, atom].concat();
+                    // Each kind of track, with and without the durations, and ends, steps and caps of all sorts.
+                    for script in 0..4096_u32 {
+                        let mut input = vec![(script as u8 & 0b1100_1111) | 0b0010_1000];
+                        let mix = script.wrapping_mul(0x9e37_79b1).to_le_bytes();
+                        input.extend([mix[1], (script >> 8) as u8 % 15, mix[0]]);
+                        input.extend(script.wrapping_mul(0x85eb_ca6b).to_le_bytes());
+                        input.extend(script.wrapping_mul(0xc2b2_ae35).to_le_bytes());
+                        input.extend(&fragment);
+                        let real = (target.real)(&input);
+                        assert!(real == (target.port)(&input), "{path:?} {}", hex(&input));
+                        written += u64::from(real.windows(4).any(|it| it == b"moof"));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(count > 0 && written > 0);
+    println!(
+        "{} of moq-mux's {count} fragments: {written} answers with a fragment",
+        target.name
+    );
+}
+
+/// Leaves out parts of an input for as long as the answers differ.
+fn shrink(target: &Target, mut input: Vec<u8>) -> Vec<u8> {
+    let mut size = input.len();
+    while size > 0 {
+        let mut at = 0;
+        while at < input.len() {
+            let mut less = input.clone();
+            less.drain(at..(at + size).min(input.len()));
+            let real = catch_unwind(|| (target.real)(&less));
+            if real.is_ok_and(|it| it != (target.port)(&less)) {
+                input = less;
+            } else {
+                at += size;
+            }
+        }
+        size /= 2;
+    }
+    input
 }
 
 fn fuzz(target: &Target, count: u64) {
@@ -81,15 +203,16 @@ fn fuzz(target: &Target, count: u64) {
                     let Ok(real) = real else {
                         panic!("moq-mux panics: {} {}", target.name, hex(&input));
                     };
-                    let port = (target.port)(&input);
-                    assert!(
-                        real == port,
-                        "{} {}\nmoq-mux {}\nport    {}",
-                        target.name,
-                        hex(&input),
-                        hex(&real),
-                        hex(&port)
-                    );
+                    if real != (target.port)(&input) {
+                        let input = shrink(target, input);
+                        panic!(
+                            "{} {}\nmoq-mux {}\nport    {}",
+                            target.name,
+                            hex(&input),
+                            hex(&(target.real)(&input)),
+                            hex(&(target.port)(&input))
+                        );
+                    }
                     *outcomes.entry(outcome(target.name, &real)).or_default() += 1;
                 }
                 outcomes
@@ -120,10 +243,12 @@ fn record(target: &Target) {
             continue;
         }
         let outcome = outcome(target.name, &(target.real)(&input));
-        let most = if outcome.starts_with("error") {
-            12
-        } else {
-            250
+        let most = match (target.name, outcome.contains("minutes")) {
+            ("jitter", true) => 40,
+            ("jitter", false) => 400,
+            _ if outcome.contains("error") => 12,
+            ("write" | "segment" | "remux", _) => 80,
+            _ => 250,
         };
         let count = outcomes.entry(outcome).or_default();
         if *count < most && inputs.insert(input) {
@@ -131,17 +256,31 @@ fn record(target: &Target) {
         }
     }
     for it in inputs {
-        println!("{} {} {}", target.name, hex(&it), mix(&(target.real)(&it)));
+        let answer = (target.real)(&it);
+        // The interpreter can't finish one that takes minutes.
+        let long = if outcome(target.name, &answer).contains("minutes") {
+            "-long"
+        } else {
+            ""
+        };
+        println!("{}{long} {} {}", target.name, hex(&it), mix(&answer));
     }
 }
 
-/// Compares that many random inputs of each kind, or records inputs and what moq-mux answers, for the tests that can't download
-/// it.
+/// Compares that many random inputs of each kind that a crate takes, or records inputs and what moq-mux answers, for the tests
+/// that can't download it.
 pub fn run() {
-    let work = words::asked().1;
-    for target in &TARGETS {
+    let (name, work) = words::asked();
+    let targets: Vec<_> = TARGETS.iter().filter(|it| it.folder == name).collect();
+    assert!(!targets.is_empty(), "no port in rattle/{name}");
+    for target in targets {
         match work {
-            Work::Compare(count) => fuzz(target, count),
+            Work::Compare(count) => {
+                if target.name == "remux" {
+                    fixtures(target);
+                }
+                fuzz(target, count);
+            }
             Work::Record => record(target),
         }
     }

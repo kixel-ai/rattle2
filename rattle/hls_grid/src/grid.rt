@@ -1,5 +1,7 @@
 //! The grid: groups in, numbered segments out.
 
+use std::mem;
+
 use crate::groups::Groups;
 use crate::time::{Timestamp, rounded};
 
@@ -19,6 +21,7 @@ pub const MAX_GAPS: u64 = 256;
 pub fn segment_length(interval: u64) -> u64
     ensures { 1000000000 ≤ result }
     ensures whole { interval ≢ 0 → (count : ℕ) × (result ≡ count * interval) }
+    ensures least { (count : ℕ) → 1000000000 ≤ count * interval → count ≢ 0 → result ≤ count * interval }
 {
     if interval >= MIN_SEGMENT {
         return interval;
@@ -86,7 +89,7 @@ struct Group {
 
 /// The segment that collects groups.
 #[derive(Drop)]
-struct Open {
+struct Segment {
     segment: u64,
     groups: Groups,
     pts: u128,
@@ -94,13 +97,14 @@ struct Open {
     is_whole: bool,
     /// Where its last group said that its content ends.
     stop: Option<u128>,
-    ghost fits: { (segment ≤ 2 ^ 61) × (pts ≤ specs.latest) },
 }
 
-/// What came before, while no segment is open.
-#[derive(Clone, Copy, Drop)]
-enum Closed {
-    /// This segment is complete, as its newest group ended past the next line.
+/// The newest segment.
+#[derive(Drop)]
+enum Newest {
+    Nothing,
+    Open(Segment),
+    /// It is complete, as its newest group ended past the next line.
     Clean(u64),
     /// Groups are missing after segment `last`, which was listed as a gap. Its remaining groups are dropped, and once there is
     /// one of those the next segment continues from it.
@@ -114,80 +118,202 @@ pub struct Grid {
     length: u64,
     /// The newest group, until it has a place.
     pending: Option<Group>,
-    current: Option<Open>,
-    closed: Option<Closed>,
+    newest: Newest,
     /// The newest group's time, which the next may not precede.
     last: Option<Timestamp>,
     ghost long: { 1000000000 ≤ length },
-    ghost numbered: { specs.AreNumbers current closed },
+    ghost numbered: { specs.AreNumbers newest },
+}
+
+/// Whether a group at `pts` starts on a line, or so little after one that it starts that line's segment whatever its end.
+#[inline]
+fn is_on_line(length: u64, pts: u128) -> bool
+    requires { 1 ≤ length }
+    ensures { result ≡ specs.is_on_line length pts }
+{
+    pts % length as u128 <= (length / SLACK) as u128
+}
+
+/// The segment of a group from `pts` to `end`: that of the line that it contains, or else of the line before it.
+fn number(length: u64, pts: u128, end: u128) -> u64
+    requires { (1000000000 ≤ length) × (pts ≤ specs.latest) }
+    ensures { result ≡ specs.number length pts end }
+    ensures bounded { specs.IsNumber result }
+{
+    let slot = pts / length as u128;
+    if !is_on_line(length, pts) && end > (slot + 1) * length as u128 { slot as u64 + 1 } else { slot as u64 }
+}
+
+/// Where line `segment` is.
+fn line(length: u64, segment: u64) -> u128
+    ensures { result ≡ specs.line length segment }
+{
+    rounded(segment as u128 * length as u128)
+}
+
+/// Where the `EXTINF` of `segment` starts, if its first group is at `pts`.
+fn begins(length: u64, segment: u64, pts: u128) -> u128
+    ensures { result ≡ specs.begins length segment pts }
+{
+    pts.min(line(length, segment))
+}
+
+/// Where segment `next` starts, if the next group is at `pts` in `segment`.
+fn boundary(length: u64, next: u64, segment: u64, pts: u128) -> u128
+    ensures { result ≡ specs.boundary length next segment pts }
+{
+    if next == segment { begins(length, segment, pts) } else { line(length, next) }
+}
+
+/// The segment that `group` starts. If `is_continuous`, nothing is missing between it and what came before it.
+fn opened(length: u64, group: Group, segment: u64, is_continuous: bool) -> Segment
+    ensures { result ≡ specs.opened length group segment is_continuous }
+{
+    let is_whole = is_continuous || group.pts <= line(length, segment);
+    Segment {
+        segment,
+        groups: Groups::one(group.start),
+        pts: group.pts,
+        media: group.media,
+        is_whole,
+        stop: group.stop,
+    }
+}
+
+/// The completed segment.
+fn complete(length: u64, it: Segment, end: u128, content: ContentEnd) -> Slot
+    ensures { result ≡ specs.complete length it end content }
+{
+    let start = begins(length, it.segment, it.pts);
+    let Segment { segment, groups, pts, media, is_whole, stop: _ } = it;
+    Slot::Media(Media { segment, groups, pts, media, start, end, content, is_whole })
+}
+
+/// The gaps after segment `before`, up to a group at `pts` in `segment`.
+fn skip(length: u64, before: u64, segment: u64, pts: u128, out: &mut Vec<Slot>)
+    requires { before < 2 ^ 63 }
+    ensures { out.new ≡ out.old ++ specs.skipped length before segment pts }
+{
+    let mut gap = (before + 1).max(segment.saturating_sub(MAX_GAPS));
+    'gaps: while gap < segment {
+        let end = boundary(length, gap + 1, segment, pts);
+        out.push(Slot::Gap { segment: gap, start: line(length, gap), end });
+        gap += 1;
+    }
+}
+
+/// `group` starts a new segment after `before`, or anew if that is a later one.
+fn follow(length: u64, before: u64, is_continuous: bool, group: Group, segment: u64, out: &mut Vec<Slot>) -> Newest
+    requires { before < 2 ^ 63 }
+    ensures {
+        (result ≡ (specs.follows length before is_continuous group segment).0)
+        × (out.new ≡ out.old ++ (specs.follows length before is_continuous group segment).1)
+    }
+{
+    if segment > before {
+        skip(length, before, segment, group.pts, out);
+        Newest::Open(opened(length, group, segment, is_continuous))
+    } else {
+        out.push(Slot::Reset);
+        Newest::Open(opened(length, group, segment, false))
+    }
+}
+
+/// Puts `group` in `segment`, which completes the open segment and the gaps before it if it is a later one.
+fn place(length: u64, newest: Newest, group: Group, segment: u64, out: &mut Vec<Slot>) -> Newest
+    requires { specs.AreNumbers newest × specs.IsNumber segment }
+    ensures {
+        (result ≡ (specs.placed length newest group segment).0)
+        × (out.new ≡ out.old ++ (specs.placed length newest group segment).1)
+    }
+    ensures numbered { specs.AreNumbers result }
+{
+    match newest {
+        Newest::Nothing => Newest::Open(opened(length, group, segment, false)),
+        Newest::Open(mut it) => {
+            if segment == it.segment {
+                it.groups.push(group.start);
+                it.stop = group.stop;
+                return Newest::Open(it);
+            }
+            if segment < it.segment {
+                out.push(Slot::Reset);
+                return Newest::Open(opened(length, group, segment, false));
+            }
+            let before = it.segment;
+            let content = match it.stop {
+                Some(at) => ContentEnd { at, is_declared: true },
+                None => ContentEnd { at: group.media, is_declared: false },
+            };
+            out.push(complete(length, it, boundary(length, before + 1, segment, group.pts), content));
+            skip(length, before, segment, group.pts, out);
+            Newest::Open(opened(length, group, segment, true))
+        }
+        Newest::Clean(last) => follow(length, last, true, group, segment, out),
+        Newest::Broken { last: None, is_continuous } => Newest::Open(opened(length, group, segment, is_continuous)),
+        Newest::Broken { last: Some(last), is_continuous } => {
+            if segment == last {
+                return Newest::Broken { last: Some(last), is_continuous: true };
+            }
+            follow(length, last, is_continuous, group, segment, out)
+        }
+    }
 }
 
 impl Grid {
     /// The grid of a broadcast with this join interval, in nanoseconds.
-    pub fn new(interval: u64) -> Grid {
-        Grid { length: segment_length(interval), pending: None, current: None, closed: None, last: None }
+    pub fn new(interval: u64) -> Grid
+        ensures { (specs.state result ≡ specs.empty) × (result.last ≡ None) }
+    {
+        Grid { length: segment_length(interval), pending: None, newest: Newest::Nothing, last: None }
     }
 
     /// The segment length in nanoseconds.
-    pub fn length(&self) -> u64 {
+    pub fn length(&self) -> u64
+        ensures { result ≡ self.now.length }
+        ensures long { 1000000000 ≤ result }
+    {
         self.length
     }
 
-    /// Whether a group at `pts` starts on a line, or so little after one that it starts that line's segment whatever its end.
-    fn is_on_line(&self, pts: u128) -> bool {
-        pts % self.length as u128 <= (self.length / SLACK) as u128
-    }
-
-    /// The segment of a group from `pts` to `end`: that of the line that it contains, or else of the line before it.
-    fn number(&self, pts: u128, end: u128) -> u64 {
-        let length = self.length as u128;
-        let slot = pts / length;
-        let next = if !self.is_on_line(pts) && end > (slot + 1) * length { 1 } else { 0 };
-        (slot + next) as u64
-    }
-
-    /// Where line `segment` is.
-    fn line(&self, segment: u64) -> u128 {
-        rounded(segment as u128 * self.length as u128)
-    }
-
-    /// Where the `EXTINF` of `segment` starts, if its first group is at `pts`.
-    fn start(&self, segment: u64, pts: u128) -> u128 {
-        pts.min(self.line(segment))
-    }
-
-    /// Where segment `next` starts, if the next group is at `pts` in `segment`.
-    fn boundary(&self, next: u64, segment: u64, pts: u128) -> u128 {
-        if next == segment { self.start(segment, pts) } else { self.line(next) }
-    }
-
-    /// The completed segment `open`.
-    fn complete(&self, open: Open, end: u128, content: ContentEnd) -> Slot {
-        let start = self.start(open.segment, open.pts);
-        let Open { segment, groups, pts, media, is_whole, stop: _ } = open;
-        Slot::Media(Media { segment, groups, pts, media, start, end, content, is_whole })
+    /// Puts `group` in `segment`.
+    fn put(&mut self, group: Group, segment: u64, out: &mut Vec<Slot>)
+        requires { specs.IsNumber segment }
+        ensures {
+            (self.new.length ≡ self.old.length) × (self.new.pending ≡ self.old.pending) × (self.new.last ≡ self.old.last)
+            × (self.new.newest ≡ (specs.placed self.old.length self.old.newest group segment).0)
+            × (out.new ≡ out.old ++ (specs.placed self.old.length self.old.newest group segment).1)
+        }
+    {
+        let newest = mem::replace(&mut self.newest, Newest::Nothing);
+        self.newest = place(self.length, newest, group, segment, out);
     }
 
     /// A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, where
     /// what came before it ends.
-    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp) -> Vec<Slot> {
+    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp) -> Vec<Slot>
+        ensures {
+            specs.Does self.old self.new result (specs.arrived self.old.length (specs.state self.old)
+                (specs.is_back self.old.last pts) (specs.group_at start pts media))
+        }
+        ensures last { self.new.last ≡ Some pts }
+    {
         let mut out = Vec::new();
         let last = self.last.replace(pts);
         if let Some(last) = last && pts.is_before(last) {
             self.pending = None;
-            self.current = None;
-            self.closed = None;
+            self.newest = Newest::Nothing;
             out.push(Slot::Reset);
         }
         let pts = pts.nanos();
         if let Some(pending) = self.pending.take() {
-            let segment = self.number(pending.pts, pts);
-            self.place(pending, segment, &mut out);
+            let segment = number(self.length, pending.pts, pts);
+            self.put(pending, segment, &mut out);
         }
         let group = Group { start, pts, media: media.nanos(), stop: None };
-        if self.is_on_line(pts) {
-            let segment = self.number(pts, pts);
-            self.place(group, segment, &mut out);
+        if is_on_line(self.length, pts) {
+            let segment = number(self.length, pts, pts);
+            self.put(group, segment, &mut out);
         } else {
             self.pending = Some(group);
         }
@@ -196,13 +322,17 @@ impl Grid {
 
     /// A frame of the newest group is at `at`. Once that is past the next line, the group contains it, so its end would say the
     /// same.
-    pub fn reach(&mut self, at: Timestamp) -> Vec<Slot> {
+    pub fn reach(&mut self, at: Timestamp) -> Vec<Slot>
+        ensures { specs.Does self.old self.new result (specs.reached self.old.length (specs.state self.old) (specs.nanos at)) }
+        ensures last { self.new.last ≡ self.old.last }
+    {
         let mut out = Vec::new();
         let Some(pending) = self.pending else { return out };
         let slot = pending.pts / self.length as u128;
         if at.nanos() > (slot + 1) * self.length as u128 {
             self.pending = None;
-            self.place(pending, (slot + 1) as u64, &mut out);
+            let segment = number(self.length, pending.pts, at.nanos());
+            self.put(pending, segment, &mut out);
         }
         out
     }
@@ -210,68 +340,88 @@ impl Grid {
     /// The newest group says that it ends at `at`. This completes its segment if that is past the next line, as each later group
     /// then starts a later segment. A group with no place yet is left to its frames and its successor, as on an edge that hears
     /// of the end too late.
-    pub fn end(&mut self, at: Timestamp) -> Vec<Slot> {
+    pub fn end(&mut self, at: Timestamp) -> Vec<Slot>
+        ensures { specs.Does self.old self.new result (specs.ended self.old.length (specs.state self.old) (specs.nanos at)) }
+        ensures last { self.new.last ≡ self.old.last }
+    {
         let mut out = Vec::new();
         self.declare(at);
         if self.pending.is_some() {
             return out;
         }
-        let Some(open) = self.current.take() else { return out };
-        let end = self.line(open.segment + 1);
-        if at.nanos() >= end {
-            self.closed = Some(Closed::Clean(open.segment));
-            out.push(self.complete(open, end, ContentEnd { at: at.nanos(), is_declared: true }));
-        } else {
-            self.current = Some(open);
+        match mem::replace(&mut self.newest, Newest::Nothing) {
+            Newest::Open(it) => {
+                let end = line(self.length, it.segment + 1);
+                if at.nanos() >= end {
+                    self.newest = Newest::Clean(it.segment);
+                    out.push(complete(self.length, it, end, ContentEnd { at: at.nanos(), is_declared: true }));
+                } else {
+                    self.newest = Newest::Open(it);
+                }
+            }
+            newest => self.newest = newest,
         }
         out
     }
 
     /// The newest group says that it ends at `at`, which completes nothing.
-    pub fn declare(&mut self, at: Timestamp) {
+    pub fn declare(&mut self, at: Timestamp)
+        ensures {
+            (self.new.length ≡ self.old.length) × (self.new.last ≡ self.old.last)
+            × (specs.state self.new ≡ specs.declared (specs.state self.old) (specs.nanos at))
+        }
+    {
         let at = Some(at.nanos());
         if let Some(pending) = &mut self.pending {
             pending.stop = at;
-        } else if let Some(open) = &mut self.current {
-            open.stop = at;
+        } else if let Newest::Open(it) = &mut self.newest {
+            it.stop = at;
         }
     }
 
     /// A discontinuity marker at `at` ends the newest group, unless that said where it ends.
-    pub fn stop(&mut self, at: Timestamp) -> Vec<Slot> {
+    pub fn stop(&mut self, at: Timestamp) -> Vec<Slot>
+        ensures { specs.Does self.old self.new result (specs.stopped self.old.length (specs.state self.old) (specs.nanos at)) }
+        ensures last { self.new.last ≡ self.old.last }
+    {
         let mut out = Vec::new();
         let at = at.nanos();
         if let Some(pending) = self.pending.take() {
-            let segment = self.number(pending.pts, at);
-            self.place(pending, segment, &mut out);
+            let segment = number(self.length, pending.pts, at);
+            self.put(pending, segment, &mut out);
         }
-        if let Some(open) = &mut self.current && open.stop.is_none() {
-            open.stop = Some(at);
+        if let Newest::Open(it) = &mut self.newest && it.stop.is_none() {
+            it.stop = Some(at);
         }
         out
     }
 
     /// Groups are missing after the newest. The open segment becomes a gap, since a later one would have to be numbered after it.
-    pub fn break_continuity(&mut self) -> Vec<Slot> {
+    pub fn break_continuity(&mut self) -> Vec<Slot>
+        ensures { specs.Does self.old self.new result (specs.severed self.old.length self.old.newest) }
+        ensures last { self.new.last ≡ self.old.last }
+    {
         let mut out = Vec::new();
-        let last = if let Some(open) = self.current.take() {
-            let start = self.start(open.segment, open.pts);
-            out.push(Slot::Gap { segment: open.segment, start, end: self.line(open.segment + 1) });
-            Some(open.segment)
-        } else {
-            match self.closed {
-                Some(Closed::Clean(last)) => Some(last),
-                Some(Closed::Broken { last, is_continuous: _ }) => last,
-                None => None,
+        let last = match mem::replace(&mut self.newest, Newest::Nothing) {
+            Newest::Nothing => None,
+            Newest::Open(it) => {
+                let start = begins(self.length, it.segment, it.pts);
+                out.push(Slot::Gap { segment: it.segment, start, end: line(self.length, it.segment + 1) });
+                Some(it.segment)
             }
+            Newest::Clean(last) => Some(last),
+            Newest::Broken { last, is_continuous: _ } => last,
         };
         self.pending = None;
-        self.closed = Some(Closed::Broken { last, is_continuous: false });
+        self.newest = Newest::Broken { last, is_continuous: false };
         out
     }
 
     /// The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
-    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>) -> Vec<Slot> {
+    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>) -> Vec<Slot>
+        ensures { specs.Does self.old self.new result (specs.finished self.old.length (specs.state self.old) (specs.all_nanos reach) (specs.all_nanos end)) }
+        ensures last { self.new.last ≡ self.old.last }
+    {
         let mut out = Vec::new();
         let reach = match reach {
             Some(at) => Some(at.nanos()),
@@ -282,92 +432,48 @@ impl Grid {
             None => None,
         };
         if let Some(pending) = self.pending.take() {
-            let segment = self.number(pending.pts, reach.unwrap_or(pending.pts));
-            self.place(pending, segment, &mut out);
+            let segment = number(self.length, pending.pts, reach.unwrap_or(pending.pts));
+            self.put(pending, segment, &mut out);
         }
-        if let Some(open) = self.current.take() {
-            let after = |at: Option<u128>| match at {
-                Some(at) if at > open.pts => Some(at),
-                _ => None,
-            };
-            let end = after(open.stop).or(after(end)).or(after(reach)).unwrap_or(open.pts);
-            self.closed = Some(Closed::Clean(open.segment));
-            out.push(self.complete(open, end, ContentEnd { at: end, is_declared: false }));
+        match mem::replace(&mut self.newest, Newest::Nothing) {
+            Newest::Open(it) => {
+                let end = later(it.stop, it.pts).or(later(end, it.pts)).or(later(reach, it.pts)).unwrap_or(it.pts);
+                self.newest = Newest::Clean(it.segment);
+                out.push(complete(self.length, it, end, ContentEnd { at: end, is_declared: false }));
+            }
+            newest => self.newest = newest,
         }
         out
     }
 
-    /// Puts `group` in `segment`, which completes the open segment and the gaps before it if it is a later one.
-    fn place(&mut self, group: Group, segment: u64, out: &mut Vec<Slot>) {
-        // The segment before it, and whether nothing is missing between them.
-        let (before, is_continuous) = match self.current.take() {
-            Some(mut open) if segment == open.segment => {
-                open.groups.push(group.start);
-                open.stop = group.stop;
-                self.current = Some(open);
-                return;
-            }
-            Some(open) if segment > open.segment => {
-                let before = open.segment;
-                let content = match open.stop {
-                    Some(at) => ContentEnd { at, is_declared: true },
-                    None => ContentEnd { at: group.media, is_declared: false },
-                };
-                let end = self.boundary(before + 1, segment, group.pts);
-                out.push(self.complete(open, end, content));
-                (Some(before), true)
-            }
-            Some(_) => {
-                out.push(Slot::Reset);
-                (None, false)
-            }
-            None => match self.closed.take() {
-                None => (None, false),
-                Some(Closed::Clean(last)) if segment > last => (Some(last), true),
-                Some(Closed::Broken { last: None, is_continuous }) => (None, is_continuous),
-                Some(Closed::Broken { last: Some(last), is_continuous }) if segment > last => (Some(last), is_continuous),
-                Some(Closed::Broken { last: Some(last), is_continuous: _ }) if segment == last => {
-                    self.closed = Some(Closed::Broken { last: Some(last), is_continuous: true });
-                    return;
-                }
-                Some(_) => {
-                    out.push(Slot::Reset);
-                    (None, false)
-                }
-            },
-        };
-        if let Some(before) = before {
-            let mut gap = (before + 1).max(segment.saturating_sub(MAX_GAPS));
-            'gaps: while gap < segment {
-                let end = self.boundary(gap + 1, segment, group.pts);
-                out.push(Slot::Gap { segment: gap, start: self.line(gap), end });
-                gap += 1;
-            }
-        }
-        let is_whole = is_continuous || group.pts <= self.line(segment);
-        let mut groups = Groups::new();
-        groups.push(group.start);
-        self.current = Some(Open { segment, groups, pts: group.pts, media: group.media, is_whole, stop: group.stop });
-    }
-
     /// The segment that collects groups, its groups so far, and whether those are all of its slot.
     pub fn open(&self) -> Option<(u64, &Groups, bool)> {
-        match &self.current {
-            Some(open) => Some((open.segment, &open.groups, open.is_whole)),
-            None => None,
+        match &self.newest {
+            Newest::Open(it) => Some((it.segment, &it.groups, it.is_whole)),
+            _ => None,
         }
     }
 
     /// Where the `EXTINF` of the open segment starts.
     pub fn open_start(&self) -> Option<u128> {
-        match &self.current {
-            Some(open) => Some(self.start(open.segment, open.pts)),
-            None => None,
+        match &self.newest {
+            Newest::Open(it) => Some(begins(self.length, it.segment, it.pts)),
+            _ => None,
         }
     }
 
     /// Whether the newest group waits for a place.
     pub fn is_pending(&self) -> bool {
         self.pending.is_some()
+    }
+}
+
+/// `at` if it is after `pts`.
+fn later(at: Option<u128>, pts: u128) -> Option<u128>
+    ensures { (other : ℕ) → specs.at_most result other ≡ specs.later at pts other }
+{
+    match at {
+        Some(at) if at > pts => Some(at),
+        _ => None,
     }
 }

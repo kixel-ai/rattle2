@@ -1,0 +1,161 @@
+//! Finds the matches of a part of the window. What is linked is only a guess: every match is checked against the bytes.
+
+use bytes::{extend_match, load32, match8};
+use flate_blocks::{literal, repeat};
+
+/// The search may read this far past the end of the window's content.
+pub(crate) const SLACK: usize = 8;
+
+/// How far back a match can go. It is also how many places have a link.
+const REACH: usize = 1 << 15;
+
+/// The least that is linked. A match of three bytes seldom saves anything.
+const LEAST: usize = 4;
+
+const LONGEST: usize = 258;
+
+/// How many places are tried for a match.
+const DEPTH: usize = 16;
+
+/// A match of this length is good enough to stop the search.
+const NICE: usize = 64;
+
+/// A shorter match waits for a longer one at the next place.
+const LAZY: usize = 32;
+
+/// Each place with the last one before it that had the same first four bytes. A place is counted from the start of the
+/// group, modulo 2^16, so nothing has to change when the window moves.
+#[derive(Drop)]
+pub(crate) struct Links {
+    /// The place of the window's start.
+    base: u16,
+    /// So many of the window's places are linked.
+    linked: usize,
+    heads: Vec<u16>,
+    earlier: Vec<u16>,
+    ghost sized: { (length heads ≡ 2 ^ 13) × (length earlier ≡ types.search-REACH) },
+}
+
+#[inline(always)]
+fn slot(first: u32) -> usize
+    ensures { result < 2 ^ 13 }
+{
+    (first.wrapping_mul(0x9e37_79b1) >> 19) as usize
+}
+
+impl Links {
+    pub(crate) fn new() -> Links {
+        let (mut heads, mut earlier) = (Vec::new(), Vec::new());
+        heads.extend_zeroed(1 << 13);
+        earlier.extend_zeroed(REACH);
+        Links { base: 0, linked: 0, heads, earlier }
+    }
+
+    /// The window lost its first bytes.
+    pub(crate) fn drop_front(&mut self, front: usize) {
+        self.base = self.base.wrapping_add((front % 65536) as u16);
+        self.linked = self.linked.saturating_sub(front);
+    }
+
+    /// Links the places up to `end` that have four bytes before it.
+    #[inline(never)]
+    pub(crate) fn link(&mut self, window: &[u8], end: usize)
+        requires { (end ≤ length window.now) × (length window.now ≤ 2 ^ 16) }
+    {
+        let (base, mut at) = (self.base, self.linked);
+        let (heads, earlier) = (self.heads.as_mut_slice(), self.earlier.as_mut_slice());
+        'places: while at + LEAST <= end {
+            let (slot, place) = (slot(load32(window, at)), base.wrapping_add(at as u16));
+            earlier[place as usize % REACH] = heads[slot];
+            heads[slot] = place;
+            at += 1;
+        }
+        self.linked = at;
+    }
+}
+
+/// The longest match at `at` that is longer than `len`, as its length and distance. The distance is 0 if there is none.
+#[inline(always)]
+fn longest(window: &[u8], at: usize, stop: usize, links: &Links, least: usize) -> (usize, usize)
+    requires inside { (at ≤ stop) × (stop + types.search-SLACK ≤ length window.now) × (length window.now ≤ 2 ^ 16) }
+    requires least { 3 ≤ least }
+    ensures { specs.Found window.now at stop least result }
+{
+    let most = (stop - at).min(LONGEST);
+    let (mut len, mut back) = (least, 0);
+    if most <= least {
+        return (len, back);
+    }
+    let earlier = links.earlier.as_slice();
+    let place = links.base.wrapping_add(at as u16);
+    let (mut from, mut last, mut left) = (place, 0, DEPTH);
+    'tries: while left > 0 {
+        let before = earlier[from as usize % REACH];
+        let distance = place.wrapping_sub(before) as usize;
+        if distance <= last || distance > at || distance > REACH {
+            break;
+        }
+        // A longer match also has the bytes that end after `len`.
+        let tail = at + len - 3;
+        if load32(window, tail) == load32(window, tail - distance) {
+            let next = shared(window, at, at - distance, most);
+            if next > len {
+                (len, back) = (next, distance);
+                if len >= NICE || len >= most {
+                    break;
+                }
+            }
+        }
+        (from, last) = (before, distance);
+        left -= 1;
+    }
+    (len, back)
+}
+
+/// How many bytes at two places are the same, up to `most`.
+#[inline(always)]
+fn shared(window: &[u8], at: usize, from: usize, most: usize) -> usize
+    requires inside { (at + most + types.search-SLACK ≤ length window.now) × (from ≤ at) }
+    ensures few { result ≤ most }
+    ensures same { take result (drop at window.now) ≡ take result (drop from window.now) }
+{
+    let first = match8(window, at, from);
+    if first < 8 || most <= 8 {
+        return first.min(most);
+    }
+    extend_match(window, at, from, 8, most)
+}
+
+/// Finds tokens for the bytes from `from` to `stop`.
+#[inline(never)]
+pub(crate) fn search(window: &[u8], from: usize, stop: usize, links: &Links, tokens: &mut Vec<u32>)
+    requires { (from ≤ stop) × (stop + types.search-SLACK ≤ length window.now) × (length window.now ≤ 2 ^ 16) }
+    ensures { specs.Tells window.now from stop tokens.new }
+{
+    tokens.clear();
+    let mut at = from;
+    let linked = links.linked.min(stop);
+    'places: while at < linked {
+        let (mut len, mut back) = longest(window, at, stop, links, LEAST - 1);
+        if back == 0 {
+            tokens.push(literal(window[at]));
+            at += 1;
+            continue;
+        }
+        'lazy: while len < LAZY && at + 1 < linked {
+            let (longer, distance) = longest(window, at + 1, stop, links, len);
+            if distance == 0 {
+                break;
+            }
+            tokens.push(literal(window[at]));
+            at += 1;
+            (len, back) = (longer, distance);
+        }
+        tokens.push(repeat(back, len));
+        at += len;
+    }
+    'rest: while at < stop {
+        tokens.push(literal(window[at]));
+        at += 1;
+    }
+}

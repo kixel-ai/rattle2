@@ -17,6 +17,10 @@ fn the_real_crate_agrees() {
         let bytes: Box<[u8]> = (0..hex.len() / 2)
             .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"))
             .collect();
-        assert_eq!(moq_reconnect::reconnect_cases(&bytes).to_string(), answer, "{line}");
+        assert_eq!(
+            moq_reconnect::reconnect_cases(&bytes).to_string(),
+            answer,
+            "{line}"
+        );
     }
 }

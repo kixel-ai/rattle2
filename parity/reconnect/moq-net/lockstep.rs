@@ -76,9 +76,13 @@ impl Call {
     fn run(self, port: &mut Machine) -> Reply {
         match self {
             Self::Next(now, die) => return Reply::Order(port.next(now, die)),
-            Self::Connected(now, id, is_silent) => return Reply::Took(port.connected(now, id, is_silent)),
+            Self::Connected(now, id, is_silent) => {
+                return Reply::Took(port.connected(now, id, is_silent));
+            }
             Self::Failed(now, id, why, verdict, die) => port.failed(now, id, why, verdict, die),
-            Self::Probed(now, id, is_reached, die) => return Reply::Took(port.probed(now, id, is_reached, die)),
+            Self::Probed(now, id, is_reached, die) => {
+                return Reply::Took(port.probed(now, id, is_reached, die));
+            }
             Self::Signed(id) => return Reply::Took(port.signed(id)),
             Self::Unsigned(id, why) => return Reply::Took(port.unsigned(id, why)),
             Self::Fallback(now, id, die) => port.fallback(now, id, die),
@@ -152,7 +156,9 @@ impl Names {
 
     fn address(&mut self, id: u64, url: Option<&Url>, is_fixed: bool) -> Address {
         if !self.0.addresses.contains_key(&id) {
-            Arc::make_mut(&mut self.0).addresses.insert(id, url.cloned());
+            Arc::make_mut(&mut self.0)
+                .addresses
+                .insert(id, url.cloned());
         }
         let place = match url {
             Some(url) => Place {
@@ -172,7 +178,11 @@ impl Names {
                 is_local: false,
             },
         };
-        Address { id, place, is_fixed }
+        Address {
+            id,
+            place,
+            is_fixed,
+        }
     }
 
     fn named(&mut self, uri: &str) -> Named {
@@ -193,9 +203,15 @@ impl Names {
             Why::Said(number) => self.text(number),
             Why::Slow(id) | Why::Late(id) => {
                 if let (None, Some(theirs)) = (self.0.late.get(&id), theirs) {
-                    Arc::make_mut(&mut self.0).late.insert(id, theirs.to_string());
+                    Arc::make_mut(&mut self.0)
+                        .late
+                        .insert(id, theirs.to_string());
                 }
-                self.0.late.get(&id).cloned().unwrap_or_else(|| format!("{id} is late"))
+                self.0
+                    .late
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| format!("{id} is late"))
             }
             Why::Redirected => E::from(Failure::Redirected).to_string(),
             Why::Loop => E::from(Failure::Loop).to_string(),
@@ -224,7 +240,11 @@ impl Names {
     }
 
     /// What a caller of moq's policy hears, if this is news. The rest is for Rust alone.
-    fn news<E: std::fmt::Display + From<Failure>>(&mut self, it: &Order, theirs: Option<&E>) -> Option<String> {
+    fn news<E: std::fmt::Display + From<Failure>>(
+        &mut self,
+        it: &Order,
+        theirs: Option<&E>,
+    ) -> Option<String> {
         Some(match *it {
             Order::Migrating => "migrating".into(),
             Order::Retired => "retired".into(),
@@ -435,7 +455,9 @@ impl Twin {
         let mut addresses = Vec::new();
         for (index, target) in core.targets.iter().enumerate() {
             let is_fixed = urls.is_some_and(|urls| (urls.fixed)(target));
-            let address = self.names.address(index as u64, core.io.url(target), is_fixed);
+            let address = self
+                .names
+                .address(index as u64, core.io.url(target), is_fixed);
             addresses.push(address);
         }
         self.begin = Some(Arc::new(Begin {
@@ -535,7 +557,10 @@ impl Twin {
                 self.call(Call::Unsigned(id, why))
             }
         };
-        assert!(matches!(took, Reply::Took(true)), "question {id} isn't open");
+        assert!(
+            matches!(took, Reply::Took(true)),
+            "question {id} isn't open"
+        );
         self.question = None;
     }
 
@@ -555,7 +580,11 @@ impl Twin {
             (Clock::By, mine.by.map(|it| it.0), theirs.by.map(|it| it.0)),
             (Clock::Since, mine.since, theirs.since),
             (Clock::Probe, at(&mine), at(&theirs)),
-            (Clock::Old, mine.old.as_ref().map(|it| it.0), theirs.old.as_ref().map(|it| it.0)),
+            (
+                Clock::Old,
+                mine.old.as_ref().map(|it| it.0),
+                theirs.old.as_ref().map(|it| it.0),
+            ),
         ];
         for (clock, mine, theirs) in times {
             if let (Some(mine), Some(theirs)) = (mine, theirs)
@@ -565,7 +594,8 @@ impl Twin {
             }
         }
         let delay = |it: &Known| it.probe.as_ref().map(|it| it.1);
-        if mine.last != theirs.last || mine.trail != theirs.trail || delay(&mine) != delay(&theirs) {
+        if mine.last != theirs.last || mine.trail != theirs.trail || delay(&mine) != delay(&theirs)
+        {
             self.call(Call::Forget);
         }
         self.known = self.known::<E>(None).into();
@@ -573,8 +603,12 @@ impl Twin {
     }
 
     /// The port does what moq's policy just did.
-    fn next<A, E, S, P, D, C, H>(&mut self, core: &mut Core<A, E, S, P, D, C>, now: u64, step: &Step<A, E, H>)
-    where
+    fn next<A, E, S, P, D, C, H>(
+        &mut self,
+        core: &mut Core<A, E, S, P, D, C>,
+        now: u64,
+        step: &Step<A, E, H>,
+    ) where
         E: std::fmt::Display + From<Error> + From<Failure>,
         C: Signer<A, E, P, D>,
     {
@@ -591,7 +625,8 @@ impl Twin {
                 (Order::Leave(_) | Order::Finish(_), _) => {}
                 (Order::Release { id, .. }, _) => {
                     let index = self.sessions.iter().position(|it| *it == id);
-                    self.sessions.remove(index.unwrap_or_else(|| panic!("{id} is no session")));
+                    self.sessions
+                        .remove(index.unwrap_or_else(|| panic!("{id} is no session")));
                 }
                 (Order::Sign { id, .. }, _) => {
                     self.question = Some(id);
@@ -600,7 +635,8 @@ impl Twin {
                 }
                 (Order::Abandon(id), _) => {
                     let id = Some(id);
-                    let is_told = self.dial == id || (self.probe == id && matches!(step, Step::Abandon));
+                    let is_told =
+                        self.dial == id || (self.probe == id && matches!(step, Step::Abandon));
                     for it in [&mut self.dial, &mut self.probe, &mut self.question] {
                         if *it == id {
                             *it = None;
@@ -613,12 +649,18 @@ impl Twin {
                 }
                 (Order::Established(_), Step::Established(_)) => return,
                 (Order::Dial { id, address }, Step::Dial(it)) => {
-                    assert_eq!(self.names.0.addresses[&address].as_ref(), core.io.url(&it.target));
+                    assert_eq!(
+                        self.names.0.addresses[&address].as_ref(),
+                        core.io.url(&it.target)
+                    );
                     self.dial = Some(id);
                     return;
                 }
                 (Order::Probe { id, address }, Step::Probe(it)) => {
-                    assert_eq!(self.names.0.addresses[&address].as_ref(), core.io.url(&it.target));
+                    assert_eq!(
+                        self.names.0.addresses[&address].as_ref(),
+                        core.io.url(&it.target)
+                    );
                     self.probe = Some(id);
                     return;
                 }
@@ -628,9 +670,17 @@ impl Twin {
                 }
                 (order, Step::Publish(change)) => {
                     let ours = self.names.news(&order, error(change));
-                    assert_eq!(ours, Some(told(change)), "ours does {order:?}, and moq's this");
+                    assert_eq!(
+                        ours,
+                        Some(told(change)),
+                        "ours does {order:?}, and moq's this"
+                    );
                     if let Order::Done(_) = order {
-                        assert!(self.sessions.is_empty(), "nobody closes {:?}", self.sessions);
+                        assert!(
+                            self.sessions.is_empty(),
+                            "nobody closes {:?}",
+                            self.sessions
+                        );
                         self.is_over = true;
                     }
                     return;
@@ -651,7 +701,10 @@ impl Twin {
     }
 
     /// What the port knows. moq's policy says what it calls the timeouts.
-    fn known<E: std::fmt::Display + From<Failure>>(&mut self, theirs: Option<[Option<&E>; 3]>) -> Known {
+    fn known<E: std::fmt::Display + From<Failure>>(
+        &mut self,
+        theirs: Option<[Option<&E>; 3]>,
+    ) -> Known {
         let state = self.state();
         let first = self.port().addresses().first().copied();
         let is_patient = self.begin.as_ref().expect("a beginning").config.is_patient;
@@ -666,7 +719,10 @@ impl Twin {
             doing: (doing(state.doing), state.index),
             by: state.by.map(|it| (it, state.is_slow)),
             since: state.live.map(|it| it.since),
-            probe: state.live.and_then(|it| it.probe).map(|it| (doing(it.doing), it.delay, it.by)),
+            probe: state
+                .live
+                .and_then(|it| it.probe)
+                .map(|it| (doing(it.doing), it.delay, it.by)),
             old: state.old.map(|it| {
                 let watch = it.watch.map(|it| names.text(it));
                 (it.by, it.is_fixed, it.is_running, it.is_closing, watch)
@@ -699,7 +755,10 @@ impl Twin {
     {
         assert_eq!(DIE.take(), None, "a draw that the port didn't get");
         if self.is_over {
-            assert!(matches!(core.phase, Phase::Done) && core.queue.is_empty(), "only ours is over");
+            assert!(
+                matches!(core.phase, Phase::Done) && core.queue.is_empty(),
+                "only ours is over"
+            );
             self.known = Arc::default();
             self.facts.clear();
             return;
@@ -709,21 +768,40 @@ impl Twin {
         let mut news = Vec::new();
         let told_by_port = self.port().told();
         for order in told_by_port.iter() {
-            if let Order::Migrating | Order::Retired | Order::Offline(_) | Order::Retrying(_) = order {
-                let theirs = errors.next().unwrap_or_else(|| panic!("ours has yet to tell {order:?}"));
+            if let Order::Migrating | Order::Retired | Order::Offline(_) | Order::Retrying(_) =
+                order
+            {
+                let theirs = errors
+                    .next()
+                    .unwrap_or_else(|| panic!("ours has yet to tell {order:?}"));
                 news.extend(self.names.news(order, theirs));
             }
         }
         // Ours says so by its state.
-        assert_eq!(errors.count(), usize::from(is_done), "moq's has more to tell");
+        assert_eq!(
+            errors.count(),
+            usize::from(is_done),
+            "moq's has more to tell"
+        );
         let theirs: Vec<_> = core.queue.iter().map(told).collect();
-        assert_eq!(news[..], theirs[..news.len()], "what ours has yet to tell, and moq's");
+        assert_eq!(
+            news[..],
+            theirs[..news.len()],
+            "what ours has yet to tell, and moq's"
+        );
         let state = self.state();
         assert_eq!(matches!(state.doing, Doing::Over), is_done, "one is over");
         let known = if is_done {
             Known::default()
         } else {
-            self.known([core.retry.last.as_ref(), core.failure.as_ref(), core.walk.as_ref()].into())
+            self.known(
+                [
+                    core.retry.last.as_ref(),
+                    core.failure.as_ref(),
+                    core.walk.as_ref(),
+                ]
+                .into(),
+            )
         };
         assert_eq!(known, theirs_or_nothing(core), "what ours knows, and moq's");
         if *self.known != known {
@@ -753,7 +831,10 @@ fn facts(it: &State) -> Vec<bool> {
     }
     if let Some(old) = it.old {
         // Whether it is idle is told again before each step that reads it.
-        facts.extend([old.facts.is_closed, old.facts.is_told && old.watch.is_some()]);
+        facts.extend([
+            old.facts.is_closed,
+            old.facts.is_told && old.watch.is_some(),
+        ]);
     }
     facts
 }
@@ -764,7 +845,11 @@ where
     E: std::fmt::Display,
     C: Signer<A, E, P, D>,
 {
-    if matches!(core.phase, Phase::Done) { Known::default() } else { theirs(core) }
+    if matches!(core.phase, Phase::Done) {
+        Known::default()
+    } else {
+        theirs(core)
+    }
 }
 
 /// What moq's policy knows.
@@ -773,11 +858,16 @@ where
     E: std::fmt::Display,
     C: Signer<A, E, P, D>,
 {
-    let by = |it: &Option<(Instant, Failure)>| it.as_ref().map(|it| (nanos(it.0), matches!(it.1, Failure::Attempt(_))));
+    let by = |it: &Option<(Instant, Failure)>| {
+        it.as_ref()
+            .map(|it| (nanos(it.0), matches!(it.1, Failure::Attempt(_))))
+    };
     let (doing, index, by) = match &core.phase {
         Phase::Start => (Doing::Start, None, None),
         Phase::Next { index } => (Doing::Next, Some(*index), None),
-        Phase::Signing { index, deadline, .. } => (Doing::Asking, Some(*index), by(deadline)),
+        Phase::Signing {
+            index, deadline, ..
+        } => (Doing::Asking, Some(*index), by(deadline)),
         Phase::Dialing(it) => (Doing::Dialing, Some(it.index), by(&it.deadline)),
         Phase::Live(live) => match &live.stage {
             Stage::Pending(deadline) => (Doing::Pending, Some(live.index), by(deadline)),
@@ -786,7 +876,11 @@ where
             Stage::Handoff => (Doing::Handoff, Some(live.index), None),
         },
         Phase::Backoff { until, restart } => {
-            let doing = if *restart { Doing::Restarting } else { Doing::Waiting };
+            let doing = if *restart {
+                Doing::Restarting
+            } else {
+                Doing::Waiting
+            };
             (doing, None, Some((nanos(*until), false)))
         }
         Phase::Done => (Doing::Over, None, None),
@@ -811,9 +905,18 @@ where
         old: core.predecessor.as_ref().map(|it| {
             let watch = it.redirect.as_ref().map(|it| endpoint(it).to_string());
             let is_fixed = matches!(it.cap, Cap::Peer(_));
-            (nanos(it.cap.at()), is_fixed, it.cap.due().is_some(), it.closing, watch)
+            (
+                nanos(it.cap.at()),
+                is_fixed,
+                it.cap.due().is_some(),
+                it.closing,
+                watch,
+            )
         }),
-        moved: core.configured.as_ref().and_then(|_| core.io.url(&core.targets[0]).map(Url::to_string)),
+        moved: core
+            .configured
+            .as_ref()
+            .and_then(|_| core.io.url(&core.targets[0]).map(Url::to_string)),
         is_fast: !core.retry_from_startup && !core.established,
         is_wanted: core.requested,
         delay: span(core.retry.delay),
@@ -860,7 +963,11 @@ where
 
     pub(super) fn poll(&mut self, now: Instant, waiter: &kio::Waiter) -> Step<A, E, C::Handle> {
         // It first says what it has yet to tell.
-        let looks = if self.queue.is_empty() { Looks::All } else { Looks::Nowhere };
+        let looks = if self.queue.is_empty() {
+            Looks::All
+        } else {
+            Looks::Nowhere
+        };
         self.beside(
             looks,
             |it| it.poll_alone(now, waiter),
@@ -914,10 +1021,14 @@ where
                     assert!(!is_dial, "no probe of ours");
                     return;
                 };
-                let Reply::Took(took) = twin.call(Call::Probed(nanos(now), id, is_reached, die)) else {
+                let Reply::Took(took) = twin.call(Call::Probed(nanos(now), id, is_reached, die))
+                else {
                     unreachable!()
                 };
-                assert_eq!(took, *is_dial, "whether the probe of ours is the dial, and moq's");
+                assert_eq!(
+                    took, *is_dial,
+                    "whether the probe of ours is the dial, and moq's"
+                );
                 if took {
                     twin.dial = Some(id);
                 }

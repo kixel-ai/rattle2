@@ -159,11 +159,17 @@ fn tests() {
         let ran = command.args(["--", name]).stderr(Stdio::inherit()).output();
         let ran = ran.expect("cargo");
         let text = String::from_utf8_lossy(&ran.stdout);
-        let passed = text.split(" passed").next().and_then(|it| it.rsplit(' ').next());
+        let passed = text
+            .split(" passed")
+            .next()
+            .and_then(|it| it.rsplit(' ').next());
         let passed: Option<u64> = passed.and_then(|it| it.parse().ok());
         let is_good = ran.status.success() && passed.is_some_and(|it| it > 0);
         assert!(is_good, "{text}\n{package} fails, or has no such test");
-        println!("{} of {package}'s own tests pass", passed.unwrap_or_default());
+        println!(
+            "{} of {package}'s own tests pass",
+            passed.unwrap_or_default()
+        );
     }
 }
 

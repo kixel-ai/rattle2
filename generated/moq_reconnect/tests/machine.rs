@@ -62,10 +62,7 @@ fn serving() -> (Machine, u64) {
 #[test]
 fn an_answer_to_an_old_dial_changes_nothing() {
     let mut machine = machine(config());
-    assert_eq!(
-        machine.next(0, 0),
-        Some(Order::Dial { id: 0, address: 7 })
-    );
+    assert_eq!(machine.next(0, 0), Some(Order::Dial { id: 0, address: 7 }));
     let late = 5 * SECOND;
     assert_eq!(machine.next(late, 0), Some(Order::Abandon(0)));
     assert_eq!(

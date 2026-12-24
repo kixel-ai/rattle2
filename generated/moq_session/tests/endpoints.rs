@@ -583,6 +583,12 @@ fn a_group_without_its_end_isnt_whole() {
         let wire = peer.group();
         assert_eq!(wire.ends_with(&[0, 2, 7, 0, 1]), ends, "{wire:?}");
         assert!(ends || wire.ends_with(&[0, 2, 7]), "{wire:?}");
+        // START names frame 0 of group 0 as the largest, and the group as over only if there can't be more of it.
+        let said = all_bytes(&mut peer.end, asks);
+        assert!(
+            said.starts_with(&[4, 6, 0, 1, 2, 0, 0, u8::from(ends)]),
+            "{said:?}"
+        );
     }
 }
 

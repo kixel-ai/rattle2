@@ -380,6 +380,17 @@ mux count="4000000":
     parity/mux/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }}
 
+# Compare each field of rattle/av1_sequence with moq-mux, on real sequence headers and this many random ones. It gets moq from GitHub.
+av1 count="4000000":
+    parity/av1/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/av1/Cargo.toml -- {{ count }}
+
+# Record what moq-mux says of sequence headers, which `just ci` compares with rattle/av1_sequence. Then run `just mir av1_sequence`.
+av1-record:
+    parity/av1/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/av1/Cargo.toml -- record >.tmp/av1.txt
+    mv .tmp/av1.txt rattle/av1_sequence/moq.txt
+
 # Record what moq-mux answers, which `just ci` compares with rattle/moq_mux_core. Then run `just mir moq_mux_core`.
 mux-record:
     parity/mux/fetch.sh

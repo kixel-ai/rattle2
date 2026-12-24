@@ -1,0 +1,22 @@
+# Not a member of the root's workspace: only `just av1` needs moq's repository, which `fetch.sh` downloads.
+[workspace]
+
+[package]
+name = "parity-av1"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+av1_sequence = { path = "../../generated/av1_sequence" }
+moq-mux = { path = "../../.tmp/mux/moq/rs/moq-mux" }
+rand = "0.10.5"
+rand_pcg = "0.10.3"
+# As moq-mux has it, for the names of its types.
+scuffle-av1 = "0.1.4"
+
+# So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

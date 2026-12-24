@@ -1,0 +1,104 @@
+-- What a ledger says of its steps.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_key.types use request-Entry as Entry, request-Request as Request
+from Rattle.snek_ledger.specs.Commands use Text, is_same, proves, runs
+from Rattle.snek_ledger.types use
+    Done, File, command-BODIES as BODIES, command-TYPING as TYPING, command-VERDICT as VERDICT, ledger-Input as Input, ledger-Ledger as Ledger,
+    ledger-Source as Source, ledger-State as State, ledger-Step as Step, ledger-Toolchain as Toolchain, settle-Place as Place
+use Rattle.snek_ledger.types as types
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, not, true, ◌&&◌, ◌||◌
+from native.List use get_elem?
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub at : {A : Type 0} → List A → ℕ → Option A
+at = get_elem?
+
+-- Something is in a list, at a place that this names.
+abbrev pub Has : {A : Type 0} → List A → A → Type 0
+Has list it = (i : ℕ) × (at list i ≡ Some it)
+
+-- ---- What a step reads
+
+abbrev pub find : List Entry → Text → Option Text
+find [] _ = None
+find (first ∷ rest) path = cond (is_same first.path path) (Some first.digest) (find rest path)
+
+abbrev pub found_in : Option State → Text → Option Text
+found_in (Some (Done files)) path = find files path
+found_in _ _ = None
+
+abbrev pub written : List State → ℕ → Text → Option Text
+written states id path = found_in (at states id) path
+
+abbrev pub read_from : List State → Text → Source → Option Text
+read_from _ _ (File digest) = Some digest
+read_from states path (types.Step id) = written states id path
+
+abbrev pub read : List State → Input → Option Text
+read states input = read_from states input.path input.source
+
+abbrev pub put : Text → Option Text → Option (List Entry) → Option (List Entry)
+put path (Some digest) (Some rest) = Some (record { path = path; digest = digest } ∷ rest)
+put _ _ _ = None
+
+-- All files, or nothing if one isn't there.
+abbrev pub read_all : List State → List Input → Option (List Entry)
+read_all _ [] = Some []
+read_all states (first ∷ rest) = put first.path (read states first) (read_all states rest)
+
+-- What a step is asked to do with these files.
+abbrev pub request : Toolchain → Step → List Entry → Request
+request tools step files = record {
+  compiler = tools.compiler; stdlib = tools.stdlib; checkout = cond step.has_checkout tools.checkout []; sandbox = tools.sandbox;
+  command = step.command; outputs = step.outputs; files = files
+}
+
+abbrev pub ask : Toolchain → Option Step → (Step → Option (List Entry)) → Option Request
+ask _ None _ = None
+ask tools (Some step) reads = elim (reads step) [ None ↦ None | Some files ↦ Some (request tools step files) ]
+
+abbrev pub asked : Ledger → ℕ → Option Request
+asked it id = ask it.toolchain (at it.steps id) (λ step. read_all it.states step.inputs)
+
+-- ---- Which steps a claim may rest on
+
+-- A step of Rattle's that proves, from nothing but its inputs. If the proof `assumes`, it may also prepare foreign code.
+abbrev pub is_fine : Bool → Step → Bool
+is_fine assumes step = not step.is_kept && (proves assumes step.command || (assumes && step.is_foreign))
+
+abbrev pub IsMarked : List ℕ → List Bool → Type 0
+IsMarked needs marks = (id : ℕ) → at marks id ≡ Some true → Has needs id
+
+abbrev pub IsClosed : List Input → List Bool → Type 0
+IsClosed inputs marks = (input : Input) (id : ℕ) → Has inputs input → input.source ≡ types.Step id → at marks id ≡ Some true
+
+abbrev pub HasRun : Ledger → List ℕ → ℕ → Text → Type 0
+HasRun it needs about word =
+    (id : ℕ) × (step : Step)
+    × Has needs id × (at it.steps id ≡ Some step) × (step.about ≡ about) × (runs step.command word ≡ true)
+
+-- Among the steps are those of this crate that compile its MIR and that check the types of its theorem, or link that.
+abbrev pub IsWhole : Ledger → List ℕ → ℕ → Type 0
+IsWhole it needs about = HasRun it needs about BODIES × (HasRun it needs about TYPING ⊎ HasRun it needs about VERDICT)
+
+pub record IsSound (assumes : Bool) (it : Ledger) (needs : List ℕ) (id : ℕ) : Type 0 where
+  pub step : Step
+  pub files : List Entry
+  pub is_step : at it.steps id ≡ Some step
+  pub is_done : at it.states id ≡ Some (Done files)
+  pub fine : is_fine assumes step ≡ true
+  pub closed : (input : Input) (other : ℕ) → Has step.inputs input → input.source ≡ types.Step other → Has needs other
+  pub whole : IsWhole it needs step.about
+
+abbrev pub Rests : Bool → Ledger → List ℕ → Type 0
+Rests assumes it needs = (id : ℕ) → Has needs id → IsSound assumes it needs id
+
+abbrev pub IsOutput : Ledger → List ℕ → Place → Text → Type 0
+IsOutput it needs place digest = Has needs place.step × (written it.states place.step place.path ≡ Some digest)
+
+-- These files, and then the others if they are all there.
+abbrev pub ahead : List Entry → Option (List Entry) → Option (List Entry)
+ahead _ None = None
+ahead files (Some rest) = Some (files ++ rest)

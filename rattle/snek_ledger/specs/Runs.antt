@@ -1,0 +1,84 @@
+-- What `proven` says: of processes that ran, and not of our code.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_key.specs.Requests use Fits, IsSame, key
+from Rattle.snek_key.types use request-Entry as Entry, request-Request as Request
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Steps use Has, IsOutput, IsWhole, at, find, is_fine, request
+from Rattle.snek_ledger.types use
+    Conditional, Done, File, Proven, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Step as Step, ledger-Toolchain as Toolchain, settle-Aim as Aim, settle-Claim as Claim,
+    settle-Place as Place
+use Rattle.snek_ledger.types as types
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- A process that ended with status 0: all that it could read, and what it wrote.
+pub record Run : Type 0 where
+  pub request : Request
+  pub wrote : List Entry
+
+-- A history is a list of those. What follows holds for any, so it says nothing that depends on how long we wait.
+abbrev pub Ran : List Run → Request → List Entry → Type 0
+Ran h request wrote = Has h (record { request = request; wrote = wrote })
+
+-- What a cache promises for the key of a request that was hashed: that another request which was, and has that key, ran.
+abbrev pub IsKept : List Run → Request → List Entry → Type 0
+IsKept h asked wrote = Fits asked × ((ran : Request) × Fits ran × (key ran ≡ key asked) × Ran h ran wrote)
+
+-- `Shown h tools steps fine id wrote` is a tree. At its root is a run of step `id` that wrote these files. What this run read are files
+-- that the plan names, or what other runs wrote, each with such a tree of its own. Each step in it is `fine`.
+mutual
+  pub data Shown (h : List Run) (tools : Toolchain) (steps : List Step) (fine : Step → Bool) : ℕ → List Entry → Type 0 where
+    by_run : {id : ℕ} {wrote : List Entry} (step : Step) (files : List Entry) (ran : Request)
+        → at steps id ≡ Some step
+        → fine step ≡ true
+        → Backed h tools steps fine step.inputs files
+        → Ran h ran wrote
+        → IsSame ran (request tools step files)
+        → Shown h tools steps fine id wrote
+
+  -- Each input with the hash that was read for it.
+  pub data Backed (h : List Run) (tools : Toolchain) (steps : List Step) (fine : Step → Bool) : List Input → List Entry → Type 0 where
+    none : Backed h tools steps fine [] []
+    ours : {inputs : List Input} {files : List Entry} (path digest : Text)
+        → Backed h tools steps fine inputs files
+        → Backed h tools steps fine (record { path = path; source = File digest } ∷ inputs) (record { path = path; digest = digest } ∷ files)
+    theirs : {inputs : List Input} {files : List Entry} (path digest : Text) (id : ℕ) (wrote : List Entry)
+        → Shown h tools steps fine id wrote
+        → find wrote path ≡ Some digest
+        → Backed h tools steps fine inputs files
+        → Backed h tools steps fine (record { path = path; source = types.Step id } ∷ inputs) (record { path = path; digest = digest } ∷ files)
+
+abbrev pub any : Step → Bool
+any _ = true
+
+-- What each call to a ledger keeps: whatever is done has a tree.
+abbrev pub Grounded : List Run → Ledger → Type 0
+Grounded h it = (id : ℕ) (wrote : List Entry) → at it.states id ≡ Some (Done wrote) → Shown h it.toolchain it.steps any id wrote
+
+-- What a proof is, for one step that a crate needs.
+pub record Holds (assumes : Bool) (h : List Run) (it : Ledger) (needs : List ℕ) (id : ℕ) : Type 0 where
+  pub step : Step
+  pub is_step : at it.steps id ≡ Some step
+  -- It ran, and each step that it goes back to. All of those are proofs.
+  pub wrote : List Entry
+  pub is_done : at it.states id ≡ Some (Done wrote)
+  pub shown : Shown h it.toolchain it.steps (is_fine assumes) id wrote
+  -- And nothing of its crate was left out.
+  pub whole : IsWhole it needs step.about
+
+abbrev pub AllHold : Bool → List Run → Ledger → List ℕ → Type 0
+AllHold assumes h it needs = ((id : ℕ) × Has needs id) × ((id : ℕ) → Has needs id → Holds assumes h it needs id)
+
+-- The file that a claim names, if it names one, is what one of these steps wrote.
+abbrev pub Names : Ledger → List ℕ → Option Place → Option Text → Type 0
+Names _ _ None digest = digest ≡ None
+Names it needs (Some place) digest = (hash : Text) × (digest ≡ Some hash) × IsOutput it needs place hash
+
+abbrev pub IsProven : List Run → Ledger → Aim → Option Text → Type 0
+IsProven h it aim mir =
+    (place : Option Place) × (aim.claim ≡ Proven place) × AllHold false h it aim.needs × Names it aim.needs place mir
+
+abbrev pub IsConditional : List Run → Ledger → Aim → Option Text → Type 0
+IsConditional h it aim list =
+    (place : Option Place) × (aim.claim ≡ Conditional place) × AllHold true h it aim.needs × Names it aim.needs place list

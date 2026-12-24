@@ -1,0 +1,243 @@
+//! What a plan that has run shows of a crate.
+
+use crate::command::{BODIES, TYPING, VERDICT, proves, runs};
+use crate::ledger::{Input, Ledger, Source, State, Step, written};
+use snek_key::request::Digest;
+
+/// A file that a step writes.
+#[derive(Drop)]
+pub struct Place {
+    pub step: usize,
+    pub path: Vec<u8>,
+}
+
+/// What a plan's steps show if they all pass.
+#[derive(Drop)]
+pub enum Claim {
+    /// Rattle proves the crate's MIR, which is there for a program.
+    Proven(Option<Place>),
+    /// The same, given contracts of foreign functions that nothing proves. A program's verdict lists those there.
+    Conditional(Option<Place>),
+    /// Rattle's own binary passes the crate's tests, and reports that there.
+    Tested(Place),
+    /// A trial found nothing.
+    Trial,
+    /// It compiles.
+    Unproved,
+    /// The interpreter's answers are there.
+    Answered,
+}
+
+/// A claim about a crate, and the steps that it rests on.
+#[derive(Drop)]
+pub struct Aim {
+    pub claim: Claim,
+    pub needs: Vec<usize>,
+}
+
+/// What is known of a crate. Hashes are of the files that its claim names.
+#[derive(Drop)]
+pub enum Standing {
+    Proven(Option<Digest>),
+    Conditional(Option<Digest>),
+    Tested(Digest),
+    Trial,
+    Unproved,
+    Answered,
+    /// Some steps failed, and others didn't run because of that. With neither, the plan claims what its steps can't show.
+    Failed { steps: Vec<usize>, blocked: Vec<usize> },
+    /// Something would have to run first.
+    Unknown,
+}
+
+/// What these steps show, now that they are over.
+pub fn settle(it: &Ledger, aim: &Aim) -> Standing
+    ensures proven {
+        (mir : _) → result ≡ types.Proven mir
+        → (h : List specs.Run) → specs.Grounded h it.now → specs.IsProven h it.now aim.now mir
+    }
+    ensures conditional {
+        (list : _) → result ≡ types.Conditional list
+        → (h : List specs.Run) → specs.Grounded h it.now → specs.IsConditional h it.now aim.now list
+    }
+{
+    let mut failed = Vec::new();
+    let mut blocked = Vec::new();
+    let mut is_missing = false;
+    let mut i = 0;
+    'needs: while i < aim.needs.len() {
+        let id = aim.needs[i];
+        if id >= it.states.len() {
+            blocked.push(id);
+        } else {
+            match it.states[id] {
+                State::Done(_) => {}
+                State::Failed => failed.push(id),
+                State::Missing => is_missing = true,
+                State::Open => blocked.push(id),
+            }
+        }
+        i += 1;
+    }
+    if is_missing {
+        return Standing::Unknown;
+    }
+    if failed.len() > 0 || blocked.len() > 0 || aim.needs.len() == 0 {
+        return Standing::Failed { steps: failed, blocked };
+    }
+    let wrong = Standing::Failed { steps: failed, blocked };
+    match &aim.claim {
+        Claim::Proven(place) => match shown(it, &aim.needs, place, false) {
+            Some(mir) => Standing::Proven(mir),
+            None => wrong,
+        },
+        Claim::Conditional(place) => match shown(it, &aim.needs, place, true) {
+            Some(list) => Standing::Conditional(list),
+            None => wrong,
+        },
+        Claim::Tested(place) => match written(&it.states, place.step, &place.path) {
+            Some(report) => Standing::Tested(report),
+            None => wrong,
+        },
+        Claim::Trial => Standing::Trial,
+        Claim::Unproved => Standing::Unproved,
+        Claim::Answered => Standing::Answered,
+    }
+}
+
+/// The hash of the file that a claim names, if it names one, once these steps are a whole proof.
+fn shown(it: &Ledger, needs: &[usize], place: &Option<Place>, assumes: bool) -> Option<Option<Digest>>
+    ensures {
+        (digest : _) → result ≡ Some digest
+        → (h : List specs.Run) → specs.Grounded h it.now
+        → specs.AllHold assumes h it.now needs.now × specs.Names it.now needs.now place.now digest
+    }
+{
+    if needs.len() == 0 || !rests(it, needs, assumes) {
+        return None;
+    }
+    match place {
+        None => Some(None),
+        Some(place) => match output(it, needs, place) {
+            Some(digest) => Some(Some(digest)),
+            None => None,
+        },
+    }
+}
+
+/// The hash of a file that one of these steps wrote.
+fn output(it: &Ledger, needs: &[usize], place: &Place) -> Option<Digest>
+    ensures { (digest : _) → result ≡ Some digest → specs.IsOutput it.now needs.now place.now digest }
+{
+    if has(needs, place.step) { written(&it.states, place.step, &place.path) } else { None }
+}
+
+fn has(needs: &[usize], id: usize) -> bool
+    ensures { result ≡ true → specs.Has needs.now id }
+{
+    let mut i = 0;
+    'needs: while i < needs.len() {
+        if needs[i] == id {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether these steps are all done, are only those of a proof, with the last ones of each crate, and with all that those read.
+fn rests(it: &Ledger, needs: &[usize], assumes: bool) -> bool
+    ensures { result ≡ true → specs.Rests assumes it.now needs.now }
+{
+    let marks = marked(needs, it.steps.len());
+    let mut i = 0;
+    'needs: while i < needs.len() {
+        if !is_sound(it, needs, &marks, needs[i], assumes) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn is_sound(it: &Ledger, needs: &[usize], marks: &[bool], id: usize, assumes: bool) -> bool
+    ensures { result ≡ true → specs.IsMarked needs.now marks.now → specs.IsSound assumes it.now needs.now id }
+{
+    if id >= it.steps.len() || id >= it.states.len() {
+        return false;
+    }
+    let step = &it.steps[id];
+    let is_done = match it.states[id] {
+        State::Done(_) => true,
+        _ => false,
+    };
+    is_done && is_fine(step, assumes) && is_closed(&step.inputs, marks) && is_whole(it, needs, step.about)
+}
+
+/// Whether this step proves something, or a proof that `assumes` may wait for it.
+fn is_fine(step: &Step, assumes: bool) -> bool
+    ensures { result ≡ specs.is_fine assumes step.now }
+{
+    !step.is_kept && (proves(&step.command, assumes) || assumes && step.is_foreign)
+}
+
+/// Whether each step that these come from is marked.
+fn is_closed(inputs: &[Input], marks: &[bool]) -> bool
+    ensures { result ≡ true → specs.IsClosed inputs.now marks.now }
+{
+    let mut i = 0;
+    'inputs: while i < inputs.len() {
+        match inputs[i].source {
+            Source::File(_) => {}
+            Source::Step(id) => {
+                if id >= marks.len() || !marks[id] {
+                    return false;
+                }
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether these have the steps of this crate without which nothing of it is proven. Either of the last two reads its theorem.
+fn is_whole(it: &Ledger, needs: &[usize], about: usize) -> bool
+    ensures { result ≡ true → specs.IsWhole it.now needs.now about }
+{
+    has_run(it, needs, about, &BODIES) && (has_run(it, needs, about, &TYPING) || has_run(it, needs, about, &VERDICT))
+}
+
+fn has_run(it: &Ledger, needs: &[usize], about: usize, step: &[u8]) -> bool
+    ensures { result ≡ true → specs.HasRun it.now needs.now about step.now }
+{
+    let mut i = 0;
+    'needs: while i < needs.len() {
+        let id = needs[i];
+        if id < it.steps.len() && it.steps[id].about == about && runs(&it.steps[id].command, step) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// For each of so many steps, whether it is one of these.
+fn marked(needs: &[usize], count: usize) -> Vec<bool>
+    ensures { specs.IsMarked needs.now result }
+{
+    let mut marks = Vec::new();
+    let mut i = 0;
+    'steps: while i < count {
+        marks.push(false);
+        i += 1;
+    }
+    let mut i = 0;
+    'needs: while i < needs.len() {
+        let id = needs[i];
+        if id < marks.len() {
+            marks[id] = true;
+        }
+        i += 1;
+    }
+    marks
+}

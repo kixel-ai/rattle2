@@ -1,0 +1,11 @@
+//! What `snek` may call `proven`: the steps of a plan, what came of each, and what that shows of a crate.
+//!
+//! [`settle`](settle::settle) is the only function that can answer `Proven`. If it does, `specs/Runs.antt` says what of a
+//! history: for each step that this rests on, a process ended with status 0 that had these inputs, and a command of Rattle's
+//! that proves. A trial is none.
+
+#![total]
+
+pub mod command;
+pub mod ledger;
+pub mod settle;

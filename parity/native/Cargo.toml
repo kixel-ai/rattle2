@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: `shard` needs MIR that only `rattle/native_relay/mir.sh` writes.
+# Not a member of the root's workspace, whose profiles and features it would share.
 [workspace]
 members = ["shard"]
 
@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 libc = "0.2"
-native-shard = { path = "shard" }
+shard = { path = "shard" }
 
 [profile.release]
 codegen-units = 1

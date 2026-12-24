@@ -15,18 +15,23 @@ fail() { echo "FAIL: $*" >&2 && cat "$work/log" >&2 && exit 1; }
 mkdir -p "$work/cache" "$work/one/rattle"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/rattle2" "$work/cache/rattle2"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
-cp flake.nix flake.lock rust-toolchain.toml "$work/one"
-cp -r rattle/{pin.sh,sandbox.sh,print.sh,steps.py,mirtext} "$work/one/rattle"
-cat >"$work/one/rattle/crates.sh" <<'EOF'
-#!/usr/bin/env bash
-if [ $# = 0 ]; then echo test_program; else printf '%s\n' test_double test_program; fi
-EOF
-chmod +x "$work/one/rattle/crates.sh"
+cp flake.nix flake.lock rust-toolchain.toml snek.toml "$work/one"
+cp -r rattle/{sandbox.sh,print.sh,steps.py,cases.py,mirtext} "$work/one/rattle"
+printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$snek" >"$work/one/rattle/snek.sh"
+# Its releases are folders.
+mkdir "$work/github"
+cp snek/src/mir/gh.sh "$work/github/gh"
+chmod +x "$work/one/rattle/snek.sh" "$work/github/gh"
+echo uploaded >"$work/github/state"
+PATH=$work/github:$PATH
 cd "$work/one"
-for crate in test_double test_program; do
+for crate in test_double test_program test_shipped; do
 	mkdir -p "rattle/$crate"/{src,proofs}
 	echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >"rattle/$crate/proofs/Lib.antt"
 done
+touch rattle/test_double/snek.toml
+echo 'deps = ["test_double"]' >rattle/test_program/snek.toml
+printf '%s\n' 'deps = ["test_double"]' '[rs]' 'package = "shipped"' 'exports = ["test_shipped::main"]' >rattle/test_shipped/snek.toml
 cat >rattle/test_double/src/lib.rt <<'RATTLE'
 #[total]
 pub fn double(x: u32) -> u64
@@ -42,6 +47,16 @@ fn main() -> u8
     ensures { result ≡ 6 }
 {
     double(3) as u8
+}
+RATTLE
+# One that we would translate, to a package of another name, and which has to end well.
+cat >rattle/test_shipped/src/main.rt <<'RATTLE'
+use test_double::double;
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    (double(3) - 6) as u8
 }
 RATTLE
 double=rattle/test_double/src/lib.rt program=rattle/test_program/src/main.rt
@@ -67,8 +82,8 @@ runs() {
 }
 
 # The sandbox asks Nix for its root once, also when many start together, and again when the flake changes or the root is gone.
-# shellcheck source=rattle/pin.sh
-source rattle/pin.sh
+pins=$(rattle/snek.sh pins)
+eval "$pins"
 new=$work/new/rattle2/$RATTLE_COMMIT
 mkdir -p "$new" "$work/bin"
 ln -s "$RATTLE_CACHE/src" "$new/src"
@@ -91,7 +106,7 @@ sandboxes() {
 }
 sandboxes "without a root" 1
 sandboxes "with a root" 1
-ln -sfn "/nix/store/$(printf %032d 0)-gone" "$new"/roots/flake-*[0-9a-f]
+ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/flake-*[0-9a-f]
 sandboxes "whose root is gone" 2
 echo '# A comment.' >>flake.nix
 sandboxes "of another flake" 3
@@ -112,6 +127,95 @@ rm -rf "$work/two/.tmp"
 CARGO_MANIFEST_DIR=$work/two "$snek" prove "$work/two/rattle/test_program" >"$work/log" 2>&1 || fail "another checkout"
 says '0 steps ran'
 cmp "$work/mir" "$work/two/$mir" || fail "another checkout has other bytes"
+
+# What other hosts need of a program is beside it, but for its MIR, which only the cache and the releases have.
+"$snek" prove --write >"$work/log" 2>&1 || fail "--write"
+says 'wrote rattle/test_shipped/mir/program.sha256'
+"$snek" prove --check >"$work/log" 2>&1 || fail "--check of what --write wrote"
+silent 'DIFFERS'
+if "$snek" upload --check >"$work/log" 2>&1; then fail "a release has what nobody uploaded"; fi
+# shellcheck disable=SC2016 # They quote a command.
+says '`just upload shipped` uploads it'
+"$snek" upload >"$work/log" 2>&1 || fail "an upload"
+says 'uploaded the MIR of shipped'
+"$snek" upload --check >"$work/log" 2>&1 || fail "a release lacks what was uploaded"
+"$snek" mir test_shipped >"$work/program.mir"
+
+# A host that only fetched it has the same bytes, and nothing proven.
+elsewhere() { XDG_CACHE_HOME=$work/elsewhere "$snek" "$@" >"$work/log" 2>&1; }
+mkdir "$work/elsewhere"
+ln -s "$work/cache/rattle2" "$work/elsewhere/rattle2"
+elsewhere fetch || fail "a fetch"
+says 'fetched the MIR of shipped, which proves nothing here'
+elsewhere mir test_shipped || fail "it isn't there"
+cmp "$work/log" "$work/program.mir" || fail "it fetched other bytes"
+cp -r . "$work/clone"
+rm -rf "$work/clone/.tmp"
+CARGO_MANIFEST_DIR=$work/clone elsewhere status || fail "a status after a fetch"
+says 'rattle/test_shipped mir: unknown'
+silent 'proven'
+
+asset=$(echo "$work"/github/mir-*/*.mir.zst)
+cp "$asset" "$work/asset"
+printf X | dd of="$asset" bs=1 seek="$(($(stat -c %s "$asset") / 2))" conv=notrunc status=none
+rm -r "$work/elsewhere/snek"
+if elsewhere fetch; then fail "a bundle with another byte was taken"; fi
+says 'is damaged'
+rm "$asset"
+if elsewhere fetch; then fail "a fetch found what isn't there"; fi
+says 'no release of'
+mv "$work/asset" "$asset"
+
+# What a branch from before `snek.toml` brings.
+mkdir -p generated/shipped
+touch generated/shipped/mir2rs.toml
+if elsewhere fetch; then fail "a fetch took a package with an old config"; fi
+says 'delete generated/shipped/mir2rs.toml'
+rm -r generated
+
+# A hash that no proof gave, and an edit that nobody proved.
+beside=rattle/test_shipped/mir
+cp -r "$beside" "$work/beside"
+sha256sum </dev/null | sed 's/-$/program.mir/' >"$beside/program.sha256"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed a wrong hash"; fi
+says 'DIFFERS rattle/test_shipped/mir/program.sha256'
+# shellcheck disable=SC2016 # They quote a command.
+says '`just mir shipped` writes'
+if elsewhere fetch; then fail "a fetch found a wrong hash"; fi
+rm -r "$beside" && cp -r "$work/beside" "$beside"
+# A merge can leave the interface of one proof beside the sources of another.
+echo 'crate other' >>"$beside/interface.txt"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed the interface of another proof"; fi
+says 'DIFFERS rattle/test_shipped/mir/interface.txt'
+if elsewhere fetch; then fail "a fetch took the interface of another proof"; fi
+says "aren't those that one proof wrote"
+if "$snek" rs emit test_shipped --out "$work/emitted" >"$work/log" 2>&1; then fail "the interface of another proof was translated"; fi
+says "didn't come with this MIR"
+rm -r "$beside" && cp -r "$work/beside" "$beside"
+# Nor is a function that isn't there exported.
+cp rattle/test_shipped/snek.toml "$work/snek.toml"
+sed -i 's/::main/::no_such/' rattle/test_shipped/snek.toml
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed an export of nothing"; fi
+says 'rattle/test_shipped/snek.toml names the functions that it prints and runs'
+cp "$work/snek.toml" rattle/test_shipped/snek.toml
+# The answers of a function that the interpreter doesn't run any more.
+echo 00 >"$beside/old.txt"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed a file that no proof writes"; fi
+says 'DIFFERS rattle/test_shipped/mir/old.txt'
+if elsewhere fetch; then fail "a fetch took a file that no proof writes"; fi
+says 'as a merge can leave them: old.txt.'
+"$snek" prove --write >"$work/log" 2>&1 || fail "--write with an old file there"
+says 'deleted rattle/test_shipped/mir/old.txt'
+diff -r "$beside" "$work/beside" >&2 || fail "--write left another file"
+sed -i '1i // An edit.' "$double"
+if elsewhere fetch; then fail "a fetch took the MIR of other sources"; fi
+says 'the MIR that Git has of shipped is of other sources than these'
+if "$snek" upload >"$work/log" 2>&1; then fail "an upload of other sources"; fi
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed other sources"; fi
+says 'DIFFERS rattle/test_shipped/mir/sources.sha256'
+diff -r "$beside" "$work/beside" >&2 || fail "--check wrote something"
+sed -i 1d "$double"
+"$snek" prove --check >"$work/log" 2>&1 || fail "--check of the old sources again"
 
 # What a step makes decides what runs above it, and not what was edited.
 sed -i '1i // A comment.' "$double"
@@ -228,6 +332,7 @@ sed -i '/#\[test\]/,$d' "$double"
 
 # A test sees a body below that no contract speaks of.
 mkdir -p rattle/test_above/{src,proofs}
+echo 'deps = ["test_double"]' >rattle/test_above/snek.toml
 cp rattle/test_double/proofs/Lib.antt rattle/test_above/proofs
 printf 'pub fn number() -> u8 {\n    1\n}\n' >>"$double"
 printf '#[test]\nfn is_one() {\n    assert!(test_double::number() == 1);\n}\n' >rattle/test_above/src/lib.rt
@@ -239,14 +344,6 @@ says '0 passed, 1 failed'
 
 # A crate that is a program and also a library of another one has one record, of the program.
 printf 'fn main() -> u8 {\n    0\n}\n' >rattle/test_double/src/main.rt
-cat >rattle/crates.sh <<'EOF'
-#!/usr/bin/env bash
-case ${1:-} in
-'') printf '%s\n' test_double test_program ;;
-test_double) echo test_double ;;
-*) printf '%s\n' test_double test_program ;;
-esac
-EOF
 "$snek" prove >"$work/log" 2>&1 || fail "two programs, one of which uses the other as a library"
 echo '// Another comment.' >>"$double"
 "$snek" prove --out "$work/out" >"$work/log" 2>&1 || fail "the same with a comment"
@@ -254,7 +351,7 @@ echo '// Another comment.' >>"$double"
 "$snek" explain test_double >"$work/log"
 says 'ran test_double.theorem: changed: rattle/test_double/src/lib.rt'
 silent 'the command'
-if "$snek" prove --write rattle/test_program >"$work/log" 2>&1; then fail "--write took a folder"; fi
+if "$snek" prove --write test_double >"$work/log" 2>&1; then fail "--write took a crate that we don't translate"; fi
 
 for words in 'prove no_such' 'prove test_program ./rattle' 'status --target wasm32' 'prove --unproven test_program' 'prove --tests rattle/test_program/..'; do
 	# shellcheck disable=SC2086 # They are words.

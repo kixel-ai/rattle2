@@ -7,7 +7,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-rattle/native_relay/mir.sh
+rattle/snek.sh prove --check shard
 quest gate cargo build --release --manifest-path parity/native/Cargo.toml
 rattle/native_relay/run.sh
 built=parity/native/target/release

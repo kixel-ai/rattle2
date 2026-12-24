@@ -8,9 +8,11 @@ publish.workspace = true
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
+# Only for `snek rs`.
+mir2rs = { workspace = true }
 serde = { workspace = true }
 serde_json = "1"
-sha2 = { version = "0.11", default-features = false }
+sha2 = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
 zstd = "0.14"

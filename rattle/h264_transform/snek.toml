@@ -1,0 +1,18 @@
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "simd"]
+# What safe Rust can call.
+exports = [
+  "h264_transform::satd4x4",
+  "h264_transform::forward4x4",
+  "h264_transform::quant4x4",
+  "h264_transform::scalar_satd4x4",
+  "h264_transform::scalar_forward4x4",
+  "h264_transform::scalar_quant4x4",
+  "h264_transform::impl-Coefficients::raster",
+  "h264_transform::impl-Levels::scan",
+  "h264_transform::impl-Levels::nonzero",
+]
+
+# What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
+interpreted = ["h264_transform::cases::transform_cases"]

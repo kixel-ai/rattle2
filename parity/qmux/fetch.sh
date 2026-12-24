@@ -4,7 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=$(grep -m1 rs/kuic/src/connection/mux/mod.rs rattle/moq.tsv | cut -f1)
+commit=$(rattle/snek.sh pins moq.qmux)
 moq=.tmp/qmux/moq
 if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$moq/.git" ]; then
 	rm -rf "$moq" .tmp/qmux/patched

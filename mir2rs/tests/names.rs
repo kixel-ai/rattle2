@@ -6,13 +6,10 @@ fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
-    write(
-        "mir2rs.toml",
-        &format!("mir = \".\"\nexports = [\"c::f\"]\n{extra}"),
-    );
-    write("program.mir", mir);
-    write("interface.txt", interface);
-    let files = mir2rs::generate(&folder.path().join("mir2rs.toml"), mir2rs::Goal::Speed)?;
+    std::fs::create_dir(folder.path().join("mir")).expect("a folder");
+    write("snek.toml", &format!("[rs]\nexports = [\"c::f\"]\n{extra}"));
+    write("mir/interface.txt", interface);
+    let files = mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed, None)?;
     let api = files.into_iter().find(|(name, _)| *name == "api.rs");
     Ok(api.expect("the safe functions").1)
 }
@@ -164,7 +161,7 @@ fn types_of_other_crates_without_a_rule() {
     refuses(
         &interface,
         &mir,
-        "[stand-ins]\nd = \"real::d\"",
+        "[rs.stand-ins]\nd = \"real::d\"",
         "d::m::T is of a crate that a Rust module stands in for",
     );
 }

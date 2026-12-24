@@ -8,7 +8,7 @@ What is committed for each crate has all that a binding needs: the MIR of the fu
 
 **Exports**
 
-- A crate's MIR holds only what its `exports` name, since [`print.sh`](/rattle/print.sh) gives `mirtext` that list. [`moq_route`](/generated/moq_route/mir2rs.toml) and [`kuic_base`](/generated/kuic_base/mir2rs.toml) list only scripts for tests, so their API isn't in the MIR at all. `slab`, `moq_track`, `moq_mux_core` and [`moq_auth`](/rattle/moq_auth/src/decide.rt) already list theirs.
+- A crate's MIR holds only what its `exports` name, since [`print.sh`](/rattle/print.sh) gives `mirtext` that list. [`moq_route`](/rattle/moq_route/snek.toml) and [`kuic_base`](/rattle/kuic_base/snek.toml) list only scripts for tests, so their API isn't in the MIR at all. `slab`, `moq_track`, `moq_mux_core` and [`moq_auth`](/rattle/moq_auth/src/decide.rt) already list theirs.
 - Choose what a caller of `moq_route`, `kuic_base` and `moq_wire` needs, from what `moq` calls in the originals. Export that, and prove them again.
 - Many of these take types of another crate, such as `Prefixes` of `kixel_net`. [Those cross](/README.md#types-of-other-crates), as do parameter names and docs.
 

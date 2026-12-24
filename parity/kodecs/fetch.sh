@@ -3,7 +3,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=$(cut -f 1 rattle/kodecs.tsv | sort -u)
+commit=$(rattle/snek.sh pins kodecs.parsers)
 kodecs=.tmp/kodecs
 if [ "$(git -C "$kodecs" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$kodecs/.git" ]; then
 	rm -rf "$kodecs"

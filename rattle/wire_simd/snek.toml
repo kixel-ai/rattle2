@@ -1,0 +1,20 @@
+deps = ["kuic_base"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "simd"]
+# What safe Rust can call.
+exports = [
+  "wire_simd::read_varints",
+  "wire_simd::mask",
+  "wire_simd::scalar_read_varints",
+  "wire_simd::scalar_mask",
+  "wire_simd::impl-Read::count",
+  "wire_simd::impl-Read::used",
+]
+
+# What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
+interpreted = [
+  "wire_simd::cases::varints_cases",
+  "wire_simd::cases::mask_cases",
+]

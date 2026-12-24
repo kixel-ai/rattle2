@@ -30,10 +30,6 @@ One command tests a crate on any target, one shows that the checks see planted b
 
 - Decided 2026-12-23: ✅ include report-only snek mutate under --only (rejected: gating CI on mutants, skip).
 
-## Required
-
-- [snek.toml](/quest/m7/snek-manifest.md) - holds the bugs, exports and targets
-
 ## Closes
 
 - [Run kuic's planted bugs with the shared rattle/bugs.py](https://github.com/kixel-ai/rattle2/issues/67)

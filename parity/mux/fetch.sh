@@ -4,7 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=2e5af74809cea837435169bdcf2351b4b88d3d07
+commit=$(rattle/snek.sh pins moq.mux)
 moq=.tmp/mux/moq
 if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$moq/.git" ]; then
 	rm -rf "$moq"

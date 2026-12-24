@@ -1,3 +1,0 @@
-# The function that `module.rs` exports, of the MIR that ships.
-mir = "../../rattle/kuic_wire/mir"
-exports = ["kuic_wire::leaf::header"]

@@ -557,17 +557,17 @@ public_fn qmux::script::wire_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+crate kio
 crate rangemap
 crate kuic_base
-crate slab
-crate kuic_buffer
 crate kuic_fields
 crate kuic_ack
 crate kuic_frame
-crate kuic_params
-crate kio
-crate qmux_wire
+crate slab
+crate kuic_buffer
 crate qmux_order
 crate qmux_half
 crate qmux_streams
+crate kuic_params
+crate qmux_wire
 crate qmux_connection

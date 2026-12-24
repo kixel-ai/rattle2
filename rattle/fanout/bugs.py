@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Plants one bug at a time in a copy of `fanout`. Rattle has to refuse each for its own reason, but for those that its
-contracts can't see. The bugs that a run can show also have to break `race`, which passes without one."""
+contracts can't see. The bugs that a run can show also have to break `fanout_race`, which passes without one."""
 
 import shutil
 import subprocess
@@ -16,7 +16,7 @@ from mutants import build, check_all, prove, sandbox  # noqa: E402
 HISTORY = RATTLE / "history"
 
 # name: file, what to replace, by what, what Rattle has to say when it refuses it (nothing if it can't see it), and
-# whether `race` has to notice.
+# whether `fanout_race` has to notice.
 BUGS = {
     # Changes an entry that readers may be looking at.
     "write_after_publish": (
@@ -178,7 +178,7 @@ BUGS = {
     ),
 }
 
-# Far more than `race` takes, which is less than one. A bug may have it wait forever.
+# Far more than `fanout_race` takes, which is less than one. A bug may have it wait forever.
 SECONDS = 10
 RUNS = ["none", *(name for name, bug in BUGS.items() if bug[4])]
 
@@ -217,16 +217,16 @@ def check(folder, say, name):
             say(f"{name}: refused, with", *bug[3], sep="\n    ")
     if name in RUNS:
         # Without proofs, so that it can run.
-        build(folder, HISTORY, crate, OURS / "race")
+        build(folder, HISTORY, crate, OURS / "fanout_race")
         # Which thread is first differs from run to run, so not every run shows a bug. Without one, all have to pass.
-        runs = sandbox(folder, "bash", "-euc", "for _ in {1..20}; do /proofs/race-unproved; done")
+        runs = sandbox(folder, "bash", "-euc", "for _ in {1..20}; do /proofs/fanout_race-unproved; done")
         try:
             status = subprocess.run(runs, timeout=SECONDS, capture_output=True).returncode
         except subprocess.TimeoutExpired:
             status = "nothing, as it never ends"
-        say(f"{name}: race exits with {status}")
+        say(f"{name}: fanout_race exits with {status}")
         if (status == 0) != (name == "none"):
-            failures.append(f"race should have {'passed' if name == 'none' else 'failed'} with {name}")
+            failures.append(f"fanout_race should have {'passed' if name == 'none' else 'failed'} with {name}")
     return failures
 
 

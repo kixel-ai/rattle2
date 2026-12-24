@@ -706,6 +706,7 @@ name = "mir2rs"
 version = "0.0.0"
 dependencies = [
  "serde",
+ "sha2",
  "tempfile",
  "toml",
 ]
@@ -1393,6 +1394,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "mir2rs",
  "serde",
  "serde_json",
  "sha2",

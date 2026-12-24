@@ -1,0 +1,69 @@
+-- The linear future around the core, and what runs it.
+from RattleGenerated.Prelude use ThisTarget
+mod Linear ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cancellation.contracts use task-receive_all-future-Hidden
+from Rattle.cancellation.crate.needs use
+    task-receive_all-reads-init-goal, task-receive_all-reads-preserved-goal, task-receive_all-returns-in-Over-goal,
+    task-receive_whole-run-allowed-goal, task-run-poll-allowed-goal
+from Rattle.cancellation.crate.proofs.Pieces use begins, ended
+from Rattle.cancellation.crate.proofs.Stepping use pushed, pushed_all
+from Rattle.cancellation.specs use Received
+from RattleDescriptions.Calls use panic
+from RattleGenerated.Prelude use inl, inr
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, ◌∙◌
+
+pub task-receive_all-reads-init {𝓁} : task-receive_all-reads-init-goal {𝓁}
+task-receive_all-reads-init known =
+    let new = known.new-receiver.ensures.value in
+    rw (new.0, new.1, new.2)
+      (begins known.args.need known.args.store.old.slabs known.args.stream.old.rest.now, refl)
+
+pub task-receive_all-returns-in-Over {𝓁} : task-receive_all-returns-in-Over-goal {𝓁}
+task-receive_all-returns-in-Over known =
+    let going = known.reads.invariant in
+    let push = known.push.ensures in
+    let new = known.borrow-push.new in
+    let (fits, held) =
+      pushed known.args.need known.args.store.old.slabs known.args.stream.old.rest.now known.reads.receiver new
+        known.reads.store.slabs known.borrow-push-in-Some.new.slabs known.reads.stream.rest.now known.borrow-read.new.rest.now
+        known.read.result known.in-Some.field-0 known.in-Some.is going.0 known.read.ensures.bytes push.keeps push.count in
+    record {
+      lower = rw (known.end-store, known.end-stream) (subst (λ need. Received need known.args.store.old.slabs known.args.stream.old known.end-piece.result.piece
+          known.borrow-end.new.slabs known.borrow-close.new) (push.need ∙ going.1)
+        (ended new.need new.have known.args.store.old.slabs known.borrow-push-in-Some.new.slabs known.borrow-end.new.slabs
+          known.args.stream.old known.borrow-close.new new.piece known.end-piece.result.piece known.end-piece.result.end
+          held fits known.end-piece.ensures.value (ap (λ stream. stream.end) known.close.ensures.value)))
+    }
+
+pub task-receive_all-reads-preserved {𝓁} : task-receive_all-reads-preserved-goal {𝓁}
+task-receive_all-reads-preserved known =
+    let going = known.reads.invariant in
+    elim known.match-read.branch [
+      | inl way ↦
+          let (below, fits, at, held) = going.0 in
+          rw (way.store-is, way.receiver-is)
+            ((below, fits, rw way.in-None.is at known.read.ensures.bytes ∙ at, held), going.1)
+      | inr way ↦
+          let push = way.push.ensures in
+          let (whole, _, more) = push.progress way.in-More.is in
+          rw (way.store-is, way.receiver-is) (
+            pushed_all known.args.need known.args.store.old.slabs known.args.stream.old.rest.now known.reads.receiver
+              way.borrow-push.new known.reads.store.slabs way.borrow-push-in-Some.new.slabs known.reads.stream.rest.now
+              known.borrow-read.new.rest.now known.read.result way.in-Some.field-0 way.in-Some.is going.0
+              known.read.ensures.bytes push.keeps push.count whole (omega only (more, push.need, going.1)),
+            push.need ∙ going.1)
+    ]
+
+pub task-run-poll-allowed {𝓁} : task-run-poll-allowed-goal {𝓁}
+task-run-poll-allowed _ known panics = inl (_, _, known.polls.invariant, panics)
+
+pub task-receive_whole-run-allowed {𝓁} : ⦃hidden : task-receive_all-future-Hidden {𝓁}⦄ → task-receive_whole-run-allowed-goal {𝓁}
+task-receive_whole-run-allowed known =
+    let promises = known.receive_all.ensures.promises in
+    elim [
+      | inl (self, context, reached, panics) ↦
+          (promises.polls known.this-call self context reached).1 panic false≢true panics
+      | inr (last, _, _, panics) ↦ absurd ((promises.finishes known.this-call last).1 panics)
+    ]

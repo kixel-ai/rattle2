@@ -1,0 +1,35 @@
+-- What both versions share.
+from RattleGenerated.Prelude use ThisTarget
+mod Keeping ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cancellation.crate.needs use
+    pieces-keep-returns-clause-keeps-goal, pieces-keep-returns-else-append-clause-keeps-goal,
+    pieces-keep-returns-in-Some-clause-keeps-goal
+from Rattle.cancellation.crate.proofs.Pieces use after, appended, extended, kept_none
+from Rattle.cancellation.specs use Holds
+from std.Path use subst
+
+pub pieces-keep-returns-in-Some-clause-keeps {𝓁} : pieces-keep-returns-in-Some-clause-keeps-goal {𝓁}
+pieces-keep-returns-in-Some-clause-keeps known first got held =
+    let old = known.args.store.old.slabs in
+    let extend = known.extend.ensures in
+    rw known.end-piece
+      (extended first old known.args.store.new.slabs known.in-Some.field-0 known.borrow-piece.new got _
+        (subst (λ piece. Holds first piece old got) known.in-Some.is held) extend.keeps extend.bytes)
+
+pub pieces-keep-returns-else-append-clause-keeps {𝓁} : pieces-keep-returns-else-append-clause-keeps-goal {𝓁}
+pieces-keep-returns-else-append-clause-keeps known first got held =
+    let new = known.args.store.new.slabs in
+    let piece = known.args.piece.old in
+    rw known.end-piece
+      (kept_none first new piece got known.args.bytes.now
+        (after first known.args.store.old.slabs new piece got held
+          (rw known.in-None-append.is at known.append-new.ensures.value)))
+
+pub pieces-keep-returns-clause-keeps {𝓁} : pieces-keep-returns-clause-keeps-goal {𝓁}
+pieces-keep-returns-clause-keeps known first got held =
+    let old = known.args.store.old.slabs in
+    let append = rw known.in-Some-append.is at known.append-new.ensures.value in
+    rw (known.end-piece, known.len-count.ensures.value)
+      (appended first old known.args.store.new.slabs known.in-Some-append.field-0 got _
+        (subst (λ piece. Holds first piece old got) known.in-None.is held) append.0 append.1)

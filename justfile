@@ -197,6 +197,12 @@ native-relay: toolchain
 native-relay-bench *args: toolchain
     parity/native/bench.sh {{ args }}
 
+# Prove rattle/cancellation, compare its two receivers wherever they are stopped, and count what a frame costs each.
+cancellation-sim: toolchain
+    quest gate rattle/snek.sh prove --o3 rattle/cancellation
+    rattle/sandbox.sh --offline --read-proofs /proofs/cancellation
+    nix develop .#bench --command quest gate python3 -I rattle/cancellation/sim.py
+
 # Compare the translated slabs with moq's frame storage (sim or bench).
 slab-bench mode *args:
     nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
@@ -368,6 +374,23 @@ session-sim:
 auth count="4000000":
     parity/auth/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- {{ count }}
+
+# Compare rattle/moq_msf with moq's own crates on this many random inputs of each kind. It gets moq from GitHub.
+msf count="4000000":
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- {{ count }}
+
+# Record what moq's own crates answer, which `just ci` compares with rattle/moq_msf. Then run `just mir moq_msf`.
+msf-record:
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- record >.tmp/msf/moq.txt
+    mv .tmp/msf/moq.txt rattle/moq_msf/moq.txt
+
+# List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
+msf-js count="200000":
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- catalogs {{ count }} >.tmp/msf/catalogs.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/msf/compare.ts .tmp/msf/catalogs.jsonl .tmp/msf/moq/js
 
 # Record what moq's own crate answers, which `just ci` compares with rattle/moq_auth. Then run `just mir moq_auth`.
 auth-record:

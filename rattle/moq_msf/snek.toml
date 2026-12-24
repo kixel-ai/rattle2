@@ -1,0 +1,37 @@
+deps = ["kio", "paths", "kixel_net"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_msf::inits::read",
+  "moq_msf::inits::write",
+  "moq_msf::names::impl-Packaging::is_container",
+  "moq_msf::names::impl-Packaging::name",
+  "moq_msf::names::impl-Packaging::parse",
+  "moq_msf::names::impl-Role::name",
+  "moq_msf::names::impl-Role::parse",
+  "moq_msf::names::is_reserved",
+  "moq_msf::names::is_text_codec",
+  "moq_msf::numbers::audio",
+  "moq_msf::numbers::read_group",
+  "moq_msf::numbers::reads_version",
+  "moq_msf::numbers::write_group",
+  "moq_msf::tracks::fits",
+  "moq_msf::tracks::list",
+  "moq_msf::tracks::place",
+  "moq_msf::tracks::renditions_fit",
+  "moq_msf::run_inits",
+  "moq_msf::run_tracks",
+  "moq_msf::run_values",
+  "moq_msf::inits_cases",
+  "moq_msf::tracks_cases",
+  "moq_msf::values_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "moq_msf::inits_cases",
+  "moq_msf::tracks_cases",
+  "moq_msf::values_cases",
+]

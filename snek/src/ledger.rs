@@ -93,16 +93,52 @@ impl Proven {
 /// Rattle's proof of a crate's MIR that takes contracts of foreign functions as given. One that is false voids all of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Conditional {
-    /// The hash of the list of those that a program's verdict took.
+    /// The crates that declare those functions.
+    foreign: Vec<String>,
+    /// The names of the contracts that a program's verdict took, once [`Standing::named`] has its list.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    axioms: Vec<String>,
+    /// The hash of that list.
     #[serde(skip_serializing_if = "Option::is_none")]
-    axioms: Option<Digest>,
+    list: Option<Digest>,
 }
 
 impl Conditional {
-    /// The hash of the list of axioms.
-    pub fn axioms(&self) -> Option<Digest> {
-        self.axioms
+    /// The crates whose foreign functions it relies on.
+    pub fn foreign(&self) -> &[String] {
+        &self.foreign
     }
+
+    /// The names of a program's axioms.
+    pub fn axioms(&self) -> &[String] {
+        &self.axioms
+    }
+
+    /// The hash of the list of them that a program's verdict wrote. A library has none.
+    pub fn list(&self) -> Option<Digest> {
+        self.list
+    }
+}
+
+/// This isn't the list of axioms that a verdict wrote.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NotItsList;
+
+impl fmt::Display for NotItsList {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("this names no axiom, or isn't the list that the verdict wrote")
+    }
+}
+
+impl core::error::Error for NotItsList {}
+
+/// The names in a verdict's list of axioms.
+fn names_in(list: &str) -> Vec<String> {
+    let lines = list.lines().filter_map(|it| it.strip_prefix("axiom "));
+    lines
+        .map(|it| it.split_once(", of the symbol ").map_or(it, |it| it.0))
+        .map(ToOwned::to_owned)
+        .collect()
 }
 
 /// Rattle's own binary passed the crate's tests. It proves nothing about what another compiler makes of its MIR.
@@ -192,6 +228,18 @@ pub enum Standing {
 }
 
 impl Standing {
+    /// Names the axioms that a program's proof rests on, from the list that its verdict wrote.
+    pub fn named(self, list: &str) -> Result<Self, NotItsList> {
+        let Standing::Conditional(it) = self else {
+            return Err(NotItsList);
+        };
+        let axioms = names_in(list);
+        if it.list != Some(Digest::of(list.as_bytes())) || axioms.is_empty() {
+            return Err(NotItsList);
+        }
+        Ok(Standing::Conditional(Conditional { axioms, ..it }))
+    }
+
     /// Whether what was asked for holds.
     pub fn is_good(&self) -> bool {
         matches!(
@@ -260,11 +308,13 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
             (rests_on_proofs(session, aim) && mir != Some(None))
                 .then(|| Standing::Proven(Proven { mir: mir.flatten() }))
         }
-        Claim::Conditional { axioms } => {
-            let axioms = axioms.as_ref().map(output);
-            (rests_on_proofs(session, aim) && axioms != Some(None)).then(|| {
+        Claim::Conditional { foreign, axioms } => {
+            let list = axioms.as_ref().map(output);
+            (rests_on_proofs(session, aim) && list != Some(None)).then(|| {
                 Standing::Conditional(Conditional {
-                    axioms: axioms.flatten(),
+                    foreign: foreign.clone(),
+                    axioms: Vec::new(),
+                    list: list.flatten(),
                 })
             })
         }
@@ -282,7 +332,8 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
     })
 }
 
-/// Whether the steps are only those of a proof, with the last ones of each crate, and with all that those read.
+/// Whether the steps are only those of a proof, with the last ones of each crate, and with all that those read. One that takes
+/// axioms may have those of its foreign code too.
 fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> bool {
     let needs: BTreeSet<_> = aim.needs.iter().copied().collect();
     let steps: Vec<_> = needs
@@ -302,7 +353,10 @@ fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> bool {
     };
     is_closed
         && steps.len() == needs.len()
-        && steps.iter().all(|it| it.kind.proves())
+        && steps.iter().all(|it| {
+            let is_conditional = matches!(aim.claim, Claim::Conditional { .. });
+            it.kind.proves() || is_conditional && it.kind.serves_foreign()
+        })
         && crates.into_iter().all(|it| {
             // Either of the last two reads the theorem.
             has(it, Kind::Bodies) && (has(it, Kind::Typing) || has(it, Kind::Verdict))

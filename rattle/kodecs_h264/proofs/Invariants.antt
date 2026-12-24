@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kodecs_h264.crate.given as given
+from Rattle.rbsp.specs use Reads, left
+from RattleGenerated.Prelude use ⊤, length, ◌-◌, ◌+◌, ◌*◌, ◌≤◌, ◌<◌, ◌≡◌, ◌^◌
+
+-- ---- NAL units
+
+abbrev pub nal-impl-Nalu-a-next {𝓁} : given.nal-impl-Nalu-a-next-given {𝓁, _}
+nal-impl-Nalu-a-next = record { units = λ now. ⊤; units-measure = λ now. length now.stream }
+
+abbrev pub parser-impl-Parser-next {𝓁} : given.parser-impl-Parser-next-given {𝓁, _}
+parser-impl-Parser-next = record {
+  units = λ now. length now.stream.now ≤ length now.args.stream.now;
+  units-measure = λ now. length now.stream;
+}
+
+abbrev pub cases-stream_cases {𝓁} : given.cases-stream_cases-given {𝓁, _}
+cases-stream_cases = record { units = λ now. ⊤; units-measure = λ now. length now.stream }
+
+-- ---- Parameter sets
+
+abbrev pub vui-impl-Hrd-optional {𝓁} : given.vui-impl-Hrd-optional-given {𝓁, _}
+vui-impl-Hrd-optional = record { cpbs = λ now. Reads now.r.old × (length now.cpbs ≡ now.i) }
+
+abbrev pub sps-impl-PicOrderCnt-read {𝓁} : given.sps-impl-PicOrderCnt-read-given {𝓁, _}
+sps-impl-PicOrderCnt-read = record { offsets = λ now. Reads now.r.old × (length now.offset_for_ref_frame ≡ now.i) }
+
+abbrev pub scaling-impl-Matrix-read {𝓁} : given.scaling-impl-Matrix-read-given {𝓁, _}
+scaling-impl-Matrix-read = record {
+  small = λ now. Reads now.r.old × (length now.lists_4x4 ≡ 16 * now.i);
+  large = λ now. Reads now.r.old × (length now.lists_4x4 ≡ 96) × (length now.lists_8x8 ≡ 64 * now.i);
+}
+
+-- ---- Slices
+
+abbrev pub slice-modifications {𝓁} : given.slice-modifications-given {𝓁, _}
+slice-modifications = record { operations = λ now. Reads now.r.old × (length now.ops ≡ now.i) }
+
+abbrev pub slice-impl-Weight-read_all {𝓁} : given.slice-impl-Weight-read_all-given {𝓁, _}
+slice-impl-Weight-read_all = record { weights = λ now. Reads now.r.old × (length now.all ≡ now.i) }
+
+abbrev pub slice-impl-Marking-read {𝓁} : given.slice-impl-Marking-read-given {𝓁, _}
+slice-impl-Marking-read = record { operations = λ now. Reads now.r.old × (length now.ops ≡ now.i) }

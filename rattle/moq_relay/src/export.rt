@@ -1,0 +1,151 @@
+//! Two relays for Rust to run beside each other. A socket is a number here.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+use moq_handoff::giver::{Act, Giver, Successor};
+use moq_handoff::taker::{Arriving, Entry, Place, Role, Taker};
+
+/// The relay that is replaced.
+#[derive(Drop)]
+pub struct Old {
+    giver: Giver<u64>,
+}
+
+impl Old {
+    /// A relay that serves on these many sockets, beside the one that it replaced if there is one.
+    pub fn new(sockets: u64, beside: bool) -> Old {
+        let mut all = Vec::new();
+        for socket in 0..sockets {
+            all.push(socket);
+        }
+        Old { giver: Giver::new(all, beside) }
+    }
+
+    pub fn copy(&self) -> Old {
+        Old { giver: self.giver.clone() }
+    }
+
+    pub fn accepts(&self) -> bool {
+        self.giver.accepts()
+    }
+
+    /// How many of its sockets it sent to a relay that is taking over.
+    pub fn sent(&self) -> Option<usize> {
+        match self.giver.successor() {
+            Successor::Offered { sent, until: _ } => Some(sent),
+            _ => None,
+        }
+    }
+
+    pub fn listens(&self) -> bool {
+        self.giver.listens()
+    }
+
+    /// The time and how long the relay has are in nanoseconds, here and below.
+    pub fn connected(&mut self, now: u64, patience: u64) -> Act {
+        self.giver.connected(Instant::from_nanos(now), Duration::from_nanos(patience))
+    }
+
+    pub fn batch(&mut self, most: usize) -> Option<(usize, usize)> {
+        self.giver.batch(most)
+    }
+
+    pub fn answered(&mut self, answer: &[u8]) -> Act {
+        self.giver.answered(answer)
+    }
+
+    pub fn gone(&mut self) -> Act {
+        self.giver.gone()
+    }
+
+    pub fn alone(&mut self) -> Act {
+        self.giver.alone()
+    }
+
+    pub fn left(&mut self, now: u64, window: u64) {
+        self.giver.left(Instant::from_nanos(now), Duration::from_nanos(window));
+    }
+
+    pub fn wake(&self) -> Option<u64> {
+        match self.giver.wake() {
+            Some(at) => Some(at.to_nanos()),
+            None => None,
+        }
+    }
+
+    pub fn due(&mut self, now: u64) -> Act {
+        self.giver.due(Instant::from_nanos(now))
+    }
+
+    /// How many sockets it closes as it exits, or `None` if it can't yet.
+    pub fn exit(self) -> Option<u64> {
+        match self.giver.exit() {
+            Ok(sockets) => Some(sockets.len() as u64),
+            Err(_) => None,
+        }
+    }
+}
+
+/// The relay that takes over.
+#[derive(Drop)]
+pub struct New {
+    state: State,
+}
+
+#[derive(Clone, Drop)]
+enum State {
+    Arriving(Arriving<u64>),
+    Has(Taker<u64>),
+    /// Not all of the sockets came.
+    Failed,
+}
+
+impl New {
+    /// A relay that was told of these many sockets.
+    pub fn new(sockets: usize) -> New {
+        let mut entries = Vec::new();
+        entries.push(Entry { role: Role::Quic, place: Place::Path(Vec::new()), count: sockets });
+        New { state: State::Arriving(Arriving::new(entries, false)) }
+    }
+
+    pub fn copy(&self) -> New {
+        New { state: self.state.clone() }
+    }
+
+    pub fn arrive(&mut self, socket: u64) {
+        if let State::Arriving(it) = &mut self.state {
+            it.arrive(socket);
+        }
+    }
+
+    /// Whether it has all of them, so that it may serve.
+    pub fn finish(&mut self) -> bool {
+        match std::mem::replace(&mut self.state, State::Failed) {
+            State::Arriving(it) => {
+                let Ok(taker) = it.finish() else { return false };
+                self.state = State::Has(taker);
+                true
+            }
+            it => {
+                self.state = it;
+                matches!(self.state, State::Has(_))
+            }
+        }
+    }
+
+    /// How many sockets it can serve on.
+    pub fn held(&self) -> u64 {
+        let State::Has(taker) = &self.state else { return 0 };
+        let mut held: u64 = 0;
+        for it in taker.held() {
+            held = held.saturating_add(it.sockets.len() as u64);
+        }
+        held
+    }
+
+    /// How many sockets it closes as it exits.
+    pub fn exit(self) -> u64 {
+        self.held()
+    }
+}

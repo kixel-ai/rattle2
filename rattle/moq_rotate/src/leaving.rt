@@ -1,0 +1,105 @@
+//! Connections that were told to go, each with its own deadline.
+
+use kio::clock::Instant;
+
+/// A connection that another one replaced. Its peer was told, and moves what it reads.
+#[derive(Drop)]
+pub struct Leg<L> {
+    pub id: u64,
+    pub link: L,
+    /// When this relay closes it, if the peer hasn't.
+    pub by: Instant,
+}
+
+/// All that still leave.
+#[derive(Drop)]
+pub struct Leaving<L> {
+    legs: Vec<Leg<L>>,
+}
+
+/// The earlier one.
+pub fn earlier(one: Instant, two: Instant) -> Instant
+    ensures { result.nanos ≡ min one.nanos two.nanos }
+{
+    if two < one { two } else { one }
+}
+
+impl<L> Leaving<L> {
+    pub fn new() -> Leaving<L>
+        ensures { result.legs ≡ [] }
+    {
+        Leaving { legs: Vec::new() }
+    }
+
+    pub fn legs(&self) -> &[Leg<L>]
+        ensures { result.now ≡ self.now.legs }
+    {
+        self.legs.as_slice()
+    }
+
+    /// Another one that was told to go.
+    pub fn add(&mut self, leg: Leg<L>)
+        ensures { self.new.legs ≡ self.old.legs ++ [ leg ] }
+    {
+        self.legs.push(leg);
+    }
+
+    /// This one left, so its deadline is off.
+    pub fn left(&mut self, id: u64) -> Option<Leg<L>>
+        ensures some { (it : _) → result ≡ Some it → specs.Leaves self.old.legs self.new.legs it × (it.id ≡ id) }
+        ensures none { result ≡ None → (self.new ≡ self.old) × specs.AllLegs (λ it. it.id ≢ id) self.old.legs }
+    {
+        let mut at = 0;
+        'search: while at < self.legs.len() {
+            if self.legs[at].id == id {
+                return Some(self.legs.remove(at));
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// One whose time is up, to be closed. Once there is none, all others have time left.
+    pub fn overdue(&mut self, now: Instant) -> Option<Leg<L>>
+        ensures some { (it : _) → result ≡ Some it → specs.Leaves self.old.legs self.new.legs it × (it.by.nanos ≤ now.nanos) }
+        ensures none { result ≡ None → (self.new ≡ self.old) × specs.AllLegs (λ it. now.nanos < it.by.nanos) self.old.legs }
+    {
+        let mut at = 0;
+        'search: while at < self.legs.len() {
+            if self.legs[at].by <= now {
+                return Some(self.legs.remove(at));
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// When to look for the next one that is overdue.
+    pub fn wake(&self) -> Option<Instant>
+        ensures some { (at : _) → result ≡ Some at → specs.AllLegs (λ it. at.nanos ≤ it.by.nanos) self.now.legs }
+        ensures none { result ≡ None → self.now.legs ≡ [] }
+    {
+        if self.legs.is_empty() {
+            return None;
+        }
+        let mut wake = self.legs[0].by;
+        let mut at = 1;
+        'search: while at < self.legs.len() {
+            wake = earlier(wake, self.legs[at].by);
+            at += 1;
+        }
+        Some(wake)
+    }
+
+    /// The relay stops at `deadline`, so none stays longer.
+    pub fn hurry(&mut self, deadline: Instant)
+        ensures { specs.Hurried deadline self.old.legs self.new.legs }
+    {
+        let mut at = 0;
+        'hurry: while at < self.legs.len() {
+            let by = earlier(self.legs[at].by, deadline);
+            self.legs[at].by = by;
+            at += 1;
+        }
+    }
+}

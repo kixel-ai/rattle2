@@ -1,0 +1,174 @@
+//! Runs a link on a script. Each byte is a step: what it is by the byte modulo 8, and the rest adds to it.
+//!
+//! - 0: time goes on by 50 ms, and as much again for each of the rest.
+//! - 1: the token changes, and the live connection can take one.
+//! - 2: the token changes, and it can't.
+//! - 3 and 4: the peer accepts or refuses what it was last asked, the token or the new connection. For the latter the rest
+//!   picks how long to wait, in 32nds of the longest. If it is odd, an accept or a refusal of a token is a late one, of what was asked
+//!   before.
+//! - 5: a connection that was replaced leaves, by the rest.
+//! - 6: the live connection ends by itself.
+//! - 7: the relay stops within a second, if the rest is odd.
+//!
+//! A connection is told to go with a second to do so.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+use moq_rotate::leaving::Leaving;
+use moq_rotate::rotation::{Act, Lost, Renewal, Rotation};
+
+use crate::text::{millis, put, put_word};
+
+const PATIENCE: Duration = Duration::from_millis(1000);
+
+pub fn run(script: &[u8]) -> String {
+    let mut out = String::new();
+    let mut link: Rotation<u64> = Rotation::new(0);
+    let mut now = Instant::from_nanos(0);
+    for at in 0..script.len() {
+        let rest = script[at] / 8;
+        match script[at] % 8 {
+            0 => {
+                let next = now.saturating_add(Duration::from_millis(50 * (rest as u64 + 1)));
+                wait(&mut out, &mut link, next);
+                now = next;
+            }
+            1 => change(&mut out, &mut link, true),
+            2 => change(&mut out, &mut link, false),
+            3 => {
+                let act = answer(&mut link, true, rest);
+                follow(&mut out, &mut link, act);
+                if let Some(id) = replacement(&link) {
+                    let old = link.live().id;
+                    if link.serves(id, now, PATIENCE) {
+                        put(&mut out, "goaway", old);
+                    }
+                }
+            }
+            4 => match replacement(&link) {
+                Some(id) => {
+                    if let Some(it) = link.failed(id, now, (rest as u32) << 27) {
+                        put(&mut out, "drop", it);
+                    }
+                    // The wait may be over at once.
+                    wait(&mut out, &mut link, now);
+                }
+                None => {
+                    let act = answer(&mut link, false, rest);
+                    follow(&mut out, &mut link, act);
+                }
+            },
+            5 => {
+                if let Some(it) = link.left(rest as u64) {
+                    put(&mut out, "left", it.link);
+                }
+            }
+            6 => match link.lost() {
+                Lost::Carries(it, ended) => {
+                    put(&mut out, "lost", ended);
+                    link = it;
+                }
+                Lost::Ends(ended, leaving) => {
+                    put(&mut out, "ends", ended);
+                    finish(&mut out, leaving, now);
+                    return out;
+                }
+            },
+            _ => {
+                if rest % 2 == 1 {
+                    let pending = replacement(&link);
+                    let mut leaving = link.stop(now, PATIENCE, now.saturating_add(PATIENCE));
+                    // One that isn't set up has no peer to tell, so it is closed at once.
+                    if let Some(id) = pending {
+                        if let Some(it) = leaving.left(id) {
+                            put(&mut out, "drop", it.link);
+                        }
+                    }
+                    finish(&mut out, leaving, now);
+                    return out;
+                }
+            }
+        }
+        tell(&mut out, &link);
+    }
+    out
+}
+
+/// Answers what was asked last, or before that.
+fn answer(link: &mut Rotation<u64>, took: bool, rest: u8) -> Act {
+    let Renewal::Asked(newest) = link.renewal() else { return Act::Nothing };
+    let ask = if rest % 2 == 1 { newest.wrapping_sub(1) } else { *newest };
+    link.answered(ask, took)
+}
+
+fn change(out: &mut String, link: &mut Rotation<u64>, asks: bool) {
+    let (act, dropped) = link.changed(asks);
+    if let Some(it) = dropped {
+        put(out, "drop", it);
+    }
+    follow(out, link, act);
+}
+
+/// Does what the link asked for. A connection is named by its number.
+fn follow(out: &mut String, link: &mut Rotation<u64>, act: Act) {
+    match act {
+        Act::Nothing => {}
+        Act::Ask(_) => put_word(out, "ask"),
+        Act::Dial => {
+            // It gives numbers in turn, so this is the next one.
+            let next = link.next_id();
+            match link.dialed(next) {
+                Ok(id) => put(out, "dial", id),
+                Err(_) => put_word(out, "unwanted"),
+            }
+        }
+    }
+}
+
+/// Lets time go on to `end`, and does what is due as soon as it is.
+fn wait(out: &mut String, link: &mut Rotation<u64>, end: Instant) {
+    // Each step closes one that leaves, or ends the only wait.
+    for _ in 0..link.leaving().legs().len().saturating_add(1) {
+        let Some(at) = link.wake() else { return };
+        if at > end {
+            return;
+        }
+        match link.overdue(at) {
+            Some(it) => put(out, "close", it.link),
+            None => {
+                let act = link.due(at);
+                follow(out, link, act);
+            }
+        }
+    }
+}
+
+fn replacement(link: &Rotation<u64>) -> Option<u64> {
+    match link.renewal() {
+        Renewal::Replacing(it) => Some(it.id),
+        _ => None,
+    }
+}
+
+fn tell(out: &mut String, link: &Rotation<u64>) {
+    put(out, "live", link.live().link);
+    put_word(out, match link.renewal() {
+        Renewal::Settled => "settled",
+        Renewal::Asked(_) => "asked",
+        Renewal::Dial => "dials",
+        Renewal::Replacing(_) => "replacing",
+        Renewal::Waiting(_) => "waiting",
+    });
+    put(out, "leaving", link.leaving().legs().len() as u64);
+    out.push('\n');
+}
+
+/// What still leaves, and when it is closed at the latest.
+fn finish(out: &mut String, leaving: Leaving<u64>, now: Instant) {
+    out.push('\n');
+    for leg in leaving.legs() {
+        put(out, "leg", leg.link);
+        put(out, "in", millis(leg.by.saturating_duration_since(now)));
+    }
+}

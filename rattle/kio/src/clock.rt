@@ -81,7 +81,9 @@ impl Instant {
     }
 
     /// This instant moved forward by `duration`, stopping at the clock's last instant.
-    pub fn saturating_add(&self, duration: Duration) -> Instant {
+    pub fn saturating_add(&self, duration: Duration) -> Instant
+        ensures { result.nanos ≡ min (self.now.nanos + specs.nanos duration) (2 ^ 64 - 1) }
+    {
         match self.checked_add(duration) {
             Some(at) => at,
             None => Instant::MAX,

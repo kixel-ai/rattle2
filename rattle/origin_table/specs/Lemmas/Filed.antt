@@ -1,0 +1,166 @@
+-- A table whose routes are filed as they should be stays so.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use all_tied, equals_itself, text_total, then_total, total_on
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, and_then, is_eq, nat_cmp
+from Rattle.kixel_net.specs.Path use text_cmp, then_equal
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_route.specs.Route use looks_up
+from Rattle.origin_table.specs.Table use IsFiled, IsNode, IsRight, Node, Nodes, OnlyAt, path_cmp
+from Rattle.origin_table.types use table-Filed as Filed
+from Rattle.std.specs.Collections.BTree use Alters, Each, Lends, altered, keyed, lookup, put
+from Rattle.std.specs.Lemmas.Ordered use lookup-altered
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use MutValue
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {K V : Type 0} (P : K × V → Type 0) (query : K → Ordering) (added : Option (K × V)) (value : Option V) where
+  abbrev pub Adds : Type 0
+  Adds = (it : K × V) → added ≡ Some it → P it
+
+  abbrev pub Fits : Type 0
+  Fits = (key : K) (new : V) → query key ≡ Equal → value ≡ Some new → P (key, new)
+
+  pub each-altered : (list : List (K × V)) → Adds → Fits → Each P list → Each P (altered query added value list)
+  each-altered [] adds _ _ = by added adds
+    where
+      by : (added : Option (K × V)) → ((it : K × V) → added ≡ Some it → P it) → Each P (altered query added value [])
+      by None _ = tt
+      by (Some it) adds = (adds it refl, tt)
+  each-altered (first ∷ rest) adds fits (one, more) = by (query first.0) refl (each-altered rest adds fits more)
+    where
+      less : (added : Option (K × V)) → ((it : K × V) → added ≡ Some it → P it) → Each P (put added (first ∷ rest))
+      less None _ = (one, more)
+      less (Some it) adds = (adds it refl, (one, more))
+      same : (value : Option V) → ((new : V) → value ≡ Some new → P (first.0, new))
+          → Each P (put (keyed first.0 value) rest)
+      same None _ = more
+      same (Some new) fits = (fits new refl, more)
+      by : (it : Ordering) → query first.0 ≡ it → Each P (altered query added value rest) → Each P (altered query added value (first ∷ rest))
+      by Less is _ = rw is (less added adds)
+      by Equal is _ = rw is (same value (λ new. fits first.0 new is))
+      by Greater is after = rw is (one, after)
+
+mod _ {K V : Type 0} (query : K → Ordering) where
+  -- What is found is an entry.
+  pub each-lookup : (P : K × V → Type 0) (list : List (K × V)) (value : V) → Each P list → lookup query list ≡ Some value
+      → (key : K) × (query key ≡ Equal) × P (key, value)
+  each-lookup P [] value _ is = absurd (grind only is)
+  each-lookup P (first ∷ rest) value (one, more) is = by (query first.0) refl is (each-lookup P rest value more)
+    where
+      by : (it : Ordering) → query first.0 ≡ it → Rattle.std.specs.Collections.BTree.pick it None (Some first.1) (lookup query rest) ≡ Some value
+          → (lookup query rest ≡ Some value → (key : K) × (query key ≡ Equal) × P (key, value))
+          → (key : K) × (query key ≡ Equal) × P (key, value)
+      by Less _ is _ = absurd (grind only is)
+      by Equal same is _ = (first.0, same, subst (λ it. P (first.0, it)) (some-is first.1 value is) one)
+        where
+          some-is : (one other : V) → Some one ≡ Some other → one ≡ other
+          some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+      by Greater _ is more = more is
+
+  -- To take what isn't there, or put back what is, changes nothing.
+  pub altered-none : (list : List (K × V)) → lookup query list ≡ None → altered query None None list ≡ list
+  altered-none [] _ = refl
+  altered-none (first ∷ rest) is = grind only (is, altered-none rest)
+
+  pub altered-same : (list : List (K × V)) (value : V) → lookup query list ≡ Some value → altered query None (Some value) list ≡ list
+  altered-same [] value is = refl
+  altered-same (first ∷ rest) value is = grind only (is, altered-same rest value)
+
+-- ---- Paths and ids
+
+pub path-total : IsTotalOrder path_cmp
+path-total = then_total (total_on (λ (it : Path). it.text) text_total) all_tied
+
+same-text : (x y : List ℕ) → text_cmp x y ≡ Equal → x ≡ y
+same-text [] [] _ = refl
+same-text [] (_ ∷ _) is = absurd (grind only is)
+same-text (_ ∷ _) [] is = absurd (grind only is)
+same-text (x ∷ xs) (y ∷ ys) is = grind (is, same-text xs ys)
+
+pub same-path : (one other : Path) → path_cmp one other ≡ Equal → one.text ≡ other.text
+same-path one other is = same-text one.text other.text (then_equal (text_cmp one.text other.text) ∙ is)
+
+pub same-id : (one other : ℕ) → nat_cmp one other ≡ Equal → one ≡ other
+same-id one other is = grind only is
+
+-- A look-up by text is one by path.
+pub by-text : {V : Type 0} (key : Path) (list : List (Path × V)) → lookup (looks_up key.text) list ≡ lookup (path_cmp key) list
+by-text key list = ap (λ (query : Path → Ordering). lookup query list) (λ i it. then_equal (text_cmp key.text it.text) i)
+
+-- ---- Nodes
+
+at-other : (one other : Path) (node : Node) → one.text ≡ other.text → IsNode one node → IsNode other node
+at-other one other node same is =
+    subst (λ (text : List ℕ). IsNode (record { text = text }) node) same is
+
+pub node-gets : (prefix : Path) (old new : Node) (filed : Filed) → IsNode prefix old → filed.route.prefix.text ≡ prefix.text
+    → Alters nat_cmp old new (nat_cmp filed.route.id) (Some (filed.route.id, filed)) (Some filed) → IsNode prefix new
+node-gets prefix old new filed (_, each) same alters =
+    (alters.0.1.ascends, subst (Each (IsRight prefix)) (sym alters.1)
+      (each-altered (IsRight prefix) (nat_cmp filed.route.id) (Some (filed.route.id, filed)) (Some filed) old
+        (λ it is. grind only (is, same)) (λ key new at is. grind only (at, is, same)) each))
+
+pub node-loses : (prefix : Path) (old new : Node) (id : ℕ) → IsNode prefix old → Alters nat_cmp old new (nat_cmp id) None None
+    → IsNode prefix new
+node-loses prefix old new id (_, each) alters =
+    (alters.0.1.ascends, subst (Each (IsRight prefix)) (sym alters.1)
+      (each-altered (IsRight prefix) (nat_cmp id) None None old (λ it is. absurd (grind only is)) (λ key new _ is. absurd (grind only is)) each))
+
+abbrev Files : Path × Node → Type 0
+Files it = IsNode it.0 it.1
+
+-- What a look-up gives is a node of that prefix.
+pub node-is : (nodes : Nodes) (prefix : Path) (node : Node) → IsFiled nodes → lookup (path_cmp prefix) nodes ≡ Some node → IsNode prefix node
+node-is nodes prefix node filed is =
+    let (key, same, files) = each-lookup (path_cmp prefix) Files nodes node filed is in
+    at-other key prefix node (sym (same-path prefix key same)) files
+
+pub nodes-lent : (old new : Nodes) (prefix : Path) (node : MutValue Node) → IsFiled old → Lends path_cmp old new (path_cmp prefix) (Some node)
+    → IsNode prefix node.new → IsFiled new
+nodes-lent old new prefix node filed (_, alters) is =
+    subst (Each Files) (sym alters.1)
+      (each-altered Files (path_cmp prefix) None (Some node.new) old (λ it is. absurd (grind only is))
+        (λ key new same now. at-other prefix key new (same-path prefix key same) (subst (IsNode prefix) (some-is node.new new now) is)) filed)
+  where
+    some-is : (one other : Node) → Some one ≡ Some other → one ≡ other
+    some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+pub nodes-get : (old new : Nodes) (prefix : Path) (node : Node) → IsFiled old
+    → Alters path_cmp old new (path_cmp prefix) (Some (prefix, node)) (Some node) → IsNode prefix node → IsFiled new
+nodes-get old new prefix node filed alters is =
+    subst (Each Files) (sym alters.1)
+      (each-altered Files (path_cmp prefix) (Some (prefix, node)) (Some node) old
+        (λ it now. subst Files (some-is (prefix, node) it now) is)
+        (λ key new same now. at-other prefix key new (same-path prefix key same) (subst (IsNode prefix) (some-is node new now) is)) filed)
+  where
+    some-is : {A : Type 0} (one other : A) → Some one ≡ Some other → one ≡ other
+    some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+pub nodes-lose : (old new : Nodes) (prefix : Path) → IsFiled old → Alters path_cmp old new (path_cmp prefix) None None → IsFiled new
+nodes-lose old new prefix filed alters =
+    subst (Each Files) (sym alters.1)
+      (each-altered Files (path_cmp prefix) None None old (λ it is. absurd (grind only is)) (λ key new _ is. absurd (grind only is)) filed)
+
+-- ---- Only at one prefix
+
+pub only-altered : (old new : Nodes) (prefix : Path) (added : Option (Path × Node)) (value : Option Node)
+    → (lookup (path_cmp prefix) old ≡ None → added ≡ keyed prefix value)
+    → Alters path_cmp old new (path_cmp prefix) added value → OnlyAt prefix.text old new
+only-altered old new prefix added value fills alters other apart =
+    ap (lookup (path_cmp other)) alters.1
+      ∙ lookup-altered path-total prefix added value other old alters.0.0.ascends fills
+      ∙ ap (λ on. cond on value (lookup (path_cmp other) old)) apart
+
+pub only-lent : (old new : Nodes) (prefix : Path) (node : MutValue Node) → Lends path_cmp old new (path_cmp prefix) (Some node)
+    → OnlyAt prefix.text old new
+only-lent old new prefix node (is, alters) =
+    only-altered old new prefix None (Some node.new) (λ missing. absurd (grind only (is, missing))) alters
+
+pub only-then : (text : List ℕ) (old mid new : Nodes) → OnlyAt text old mid → OnlyAt text mid new → OnlyAt text old new
+only-then text old mid new one two other apart = two other apart ∙ one other apart
+
+pub only-none : (text : List ℕ) (old new : Nodes) → new ≡ old → OnlyAt text old new
+only-none text old new same other _ = ap (lookup (path_cmp other)) same

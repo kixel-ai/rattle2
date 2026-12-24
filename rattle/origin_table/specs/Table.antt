@@ -1,0 +1,76 @@
+-- Which routes the table has where.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
+from Rattle.kixel_net.specs.Path use heads, text_cmp
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_route.specs.Pick use is_open, only
+from Rattle.origin_route.specs.Route use looks_up, stands
+from Rattle.origin_route.types use route-Horizon as Horizon, route-Route as Route
+from Rattle.origin_table.types use table-Filed as Filed
+from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, lookup
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub Node : Type 0
+Node = BTreeMap ℕ Filed
+
+abbrev pub Nodes : Type 0
+Nodes = BTreeMap Path Node
+
+-- Each route is filed by its own id at its own prefix.
+abbrev pub IsRight : Path → ℕ × Filed → Type 0
+IsRight prefix it = (it.1.route.id ≡ it.0) × (it.1.route.prefix.text ≡ prefix.text)
+
+abbrev pub IsNode : Path → Node → Type 0
+IsNode prefix node = Ascends nat_cmp node × Each (IsRight prefix) node
+
+abbrev pub IsFiled : Nodes → Type 0
+IsFiled nodes = Each (λ (it : Path × Node). IsNode it.0 it.1) nodes
+
+abbrev pub routes : List (ℕ × Filed) → List (RefValue Route)
+routes [] = []
+routes (first ∷ rest) = record { now = first.1.route } ∷ routes rest
+
+abbrev pub or_empty : Option Node → Node
+or_empty None = []
+or_empty (Some node) = node
+
+abbrev pub at : Nodes → (text : List ℕ) → List (RefValue Route)
+at nodes text = routes (or_empty (lookup (looks_up text) nodes))
+
+abbrev pub gather : Nodes → List (List ℕ) → List (RefValue Route)
+gather nodes [] = []
+gather nodes (head ∷ rest) = at nodes head ++ gather nodes rest
+
+-- Every route at the path or above it.
+abbrev pub covering : Nodes → (text : List ℕ) → List (RefValue Route)
+covering nodes text = gather nodes (heads text)
+
+abbrev pub open_at : Nodes → (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → List (RefValue Route)
+open_at nodes text reader excluded = only (is_open text reader excluded) (covering nodes text)
+
+abbrev pub does_stand : Option Filed → Bool
+does_stand None = false
+does_stand (Some filed) = stands filed.route
+
+abbrev pub stands_in : Nodes → List (List ℕ) → (id : ℕ) → Bool
+stands_in nodes [] _ = false
+stands_in nodes (head ∷ rest) id = does_stand (lookup (nat_cmp id) (or_empty (lookup (looks_up head) nodes))) || stands_in nodes rest id
+
+-- Whether the route of this id stands at the path or above it.
+abbrev pub covers : Nodes → (text : List ℕ) → (id : ℕ) → Bool
+covers nodes text id = stands_in nodes (heads text) id
+
+-- ---- A change at one prefix
+
+abbrev pub path_cmp : Path → Path → Ordering
+path_cmp one other = and_then (text_cmp one.text other.text) Equal
+
+-- What is filed at any other prefix is what was.
+abbrev pub OnlyAt : (text : List ℕ) (old new : Nodes) → Type 0
+OnlyAt text old new = (other : Path) → is_eq (path_cmp other (record { text = text })) ≡ false
+    → lookup (path_cmp other) new ≡ lookup (path_cmp other) old

@@ -1,2 +1,37 @@
+-- What each loop keeps true.
+
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Traits.Iterator.Counted use IsExact
+from Rattle.kixel_net.specs.Path use heads, texts
+from Rattle.origin_route.specs.Pick use is_open, only
+from Rattle.origin_table.crate.given use table-impl-Table-at-given, table-impl-Table-covering-given, table-impl-Table-covers-given, table-impl-Table-open-given
+from Rattle.origin_table.specs.Table use at, covering, gather, routes, stands_in
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+
+abbrev pub table-impl-Table-at {𝓁} : table-impl-Table-at-given {𝓁, _}
+table-impl-Table-at = record {
+  routes = λ now. IsExact now.routes-iterator × (now.found ++ routes now.routes-iterator.left ≡ at now.args.self.now.nodes now.args.prefix.now.text);
+}
+
+abbrev pub table-impl-Table-covering {𝓁} : table-impl-Table-covering-given {𝓁, _}
+table-impl-Table-covering = record {
+  above = λ now. now.found ++ gather now.args.self.now.nodes (texts now.above-iterator) ≡ covering now.args.self.now.nodes now.args.path.now.text;
+  routes = λ now.
+    IsExact now.routes-iterator
+    × (now.found ++ (routes now.routes-iterator.left ++ gather now.args.self.now.nodes (texts now.above-iterator))
+      ≡ covering now.args.self.now.nodes now.args.path.now.text);
+}
+
+abbrev pub table-impl-Table-open {𝓁} : table-impl-Table-open-given {𝓁, _}
+table-impl-Table-open = record {
+  routes = λ now.
+    now.found ++ only (is_open now.args.path.now.text now.args.horizon.now now.args.excluded.now) now.routes-iterator
+      ≡ only (is_open now.args.path.now.text now.args.horizon.now now.args.excluded.now) (covering now.args.self.now.nodes now.args.path.now.text);
+}
+
+abbrev pub table-impl-Table-covers {𝓁} : table-impl-Table-covers-given {𝓁, _}
+table-impl-Table-covers = record {
+  above = λ now. stands_in now.args.self.now.nodes (texts now.above-iterator) now.args.id ≡ stands_in now.args.self.now.nodes (heads now.args.path.now.text) now.args.id;
+}

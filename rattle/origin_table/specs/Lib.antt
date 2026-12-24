@@ -1,1 +1,5 @@
 -- The names that the crate's clauses use.
+
+pub mod Table
+pub mod Lemmas
+pub from Table use *

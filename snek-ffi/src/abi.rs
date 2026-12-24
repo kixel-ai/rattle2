@@ -83,14 +83,6 @@ impl Sig {
             .last()
             .is_some_and(|(_, ty)| *ty == status_out())
     }
-
-    /// Its twin that runs it on a home: `<name>_homed`, of the same signature.
-    pub fn homed(&self) -> Self {
-        Self {
-            name: join(&self.name, "homed"),
-            ..self.clone()
-        }
-    }
 }
 
 pub fn status_out() -> Ty {
@@ -118,9 +110,6 @@ pub struct Back {
 #[derive(Clone, Debug)]
 pub struct Export {
     pub call: Sig,
-    /// Whether it makes a value that isn't `Send` from none: it then has a twin, [`Sig::homed`], that runs it on a home, a
-    /// thread that Rust owns, on which the value then stays. A language with no thread that stays put calls that one.
-    pub homed: bool,
 }
 
 /// The C form that takes and returns checked borrows.
@@ -136,7 +125,7 @@ impl Twin {
     /// Whether a borrow that this returns, of `function`, may borrow from the argument `from`.
     pub fn lends(&self, function: &Function, from: Arg) -> bool {
         (function.slots().zip(&self.returns))
-            .any(|((_, loan), back)| back.is_some() && loan.lenders.contains(&from))
+            .any(|((_, loan), back)| back.is_some() && loan.lender == Some(from))
     }
 }
 
@@ -146,35 +135,6 @@ pub struct Output {
     pub ok: Type,
     pub err: Option<Type>,
 }
-
-/// What each `snek_status` means, numbered from 1, as the runtime's `Status` names them.
-pub const STATUSES: [(&str, &str); 7] = [
-    ("moved", "the handle's value was moved out"),
-    (
-        "exclusive",
-        "another call or a returned value borrows the value exclusively",
-    ),
-    (
-        "borrowed",
-        "another call or a returned value borrows the value",
-    ),
-    (
-        "thread",
-        "a value that is not Sync is borrowed on another thread",
-    ),
-    (
-        "lent",
-        "a value that borrows can't outlive this call, or a shared borrow is used as a &mut one",
-    ),
-    (
-        "outlived",
-        "what lent a borrow was borrowed exclusively, moved out or freed since",
-    ),
-    (
-        "not_send",
-        "a value that is not Send is used on another thread than the one that made it",
-    ),
-];
 
 pub struct Abi<'a> {
     pub api: &'a Api,
@@ -592,7 +552,6 @@ impl<'a> Abi<'a> {
                 params,
                 ret,
             },
-            homed: self.is_homed(function, owner),
         }
     }
 
@@ -601,21 +560,6 @@ impl<'a> Abi<'a> {
     fn has_status(&self, function: &Function, owner: Option<&Type>) -> bool {
         (function.receiver.is_some() && owner.is_some_and(|it| self.has_handles(it)))
             || function.params.iter().any(|it| self.has_handles(&it.ty))
-    }
-
-    /// Whether a call makes a value that isn't `Send` without taking one, on whose thread it would have to run.
-    fn is_homed(&self, function: &Function, owner: Option<&Type>) -> bool {
-        let is_unsent = |ty: &Type| self.is_unsent(ty);
-        let stays = |ty: &Type| matches!(ty.base(), Type::Object(i) if !self.api.objects[*i].send);
-        let makes = is_unsent(&function.ok) || function.err.as_ref().is_some_and(is_unsent);
-        makes
-            && !(function.receiver.is_some() && owner.is_some_and(stays))
-            && !function.params.iter().any(|it| stays(&it.ty))
-    }
-
-    /// Whether a value of `ty` holds a handle of a value that isn't `Send`.
-    pub fn is_unsent(&self, ty: &Type) -> bool {
-        (self.handles(ty).iter()).any(|it| !self.api.objects[*it].send)
     }
 
     /// Whether a borrow of object `i` crosses as a `snek_ref`: not if its borrow crosses as its copy, or if a value of it may
@@ -667,12 +611,12 @@ impl<'a> Abi<'a> {
             .collect();
         let returns: Vec<Option<Back>> = (function.slots())
             .map(|(ty, loan)| {
-                let is_lent = !loan.lenders.is_empty()
-                    && loan.lenders.iter().all(|arg| match arg {
-                        Arg::Receiver => receiver.is_some(),
-                        Arg::Param(n) => params[*n].is_some(),
-                        Arg::Static => true,
-                    });
+                let is_lent = match loan.lender {
+                    Some(Arg::Receiver) => receiver.is_some(),
+                    Some(Arg::Param(n)) => params[n].is_some(),
+                    Some(Arg::Static) => true,
+                    None => false,
+                };
                 let (borrow, optional) = match ty {
                     Type::Option(inner) => (&**inner, true),
                     ty => (ty, false),
@@ -694,11 +638,6 @@ impl<'a> Abi<'a> {
             return None;
         }
         let mut export = self.plain(function, owner);
-        let is_local = (receiver.iter())
-            .chain(params.iter().flatten())
-            .chain(returns.iter().flatten().map(|back| &back.lent))
-            .any(|lent| matches!(lent, Lent::Object(i) if !self.api.objects[*i].send));
-        export.homed |= is_local;
         let call = &mut export.call;
         call.name = join(&call.name, "ref");
         if let Some(lent) = receiver {
@@ -863,9 +802,6 @@ impl<'a> Abi<'a> {
                 return Err(format!("no C form can carry what {what} returns"));
             }
             for export in plain.into_iter().chain(twin) {
-                if export.homed {
-                    self.claim(export.call.homed().name, what.clone())?;
-                }
                 apart(export.call.params.into_iter().map(|it| it.0), &what)?;
                 self.claim(export.call.name, what.clone())?;
             }
@@ -989,7 +925,7 @@ impl<'a> Abi<'a> {
 }
 
 /// What each library has of its own.
-pub const RUNTIME: [&str; 13] = [
+pub const RUNTIME: [&str; 11] = [
     "contract",
     "std_abi",
     "status_message",
@@ -1000,8 +936,6 @@ pub const RUNTIME: [&str; 13] = [
     "ref_bytes",
     "buf_as_ref",
     "str_as_ref",
-    "thread_wake",
-    "thread_drain",
     "must_use",
 ];
 
@@ -1035,8 +969,8 @@ pub fn owned(ty: &Type) -> Type {
     }
 }
 
-/// Whether a check of each object's handle can fail, by Rust's rules alone: its value isn't `Sync`, so a borrow on another
-/// thread fails, or an export borrows it exclusively, or moves it out, so a borrow beside that one may fail.
+/// Whether a check of each object's handle can fail, by Rust's rules alone: its value isn't `Sync`, so a borrow beside
+/// another fails, or an export borrows it exclusively, or moves it out, so a borrow beside that one may fail.
 fn checked(api: &Api) -> Vec<bool> {
     let mut checked: Vec<bool> = api.objects.iter().map(|it| !it.sync).collect();
     for (owner, function) in api.all() {

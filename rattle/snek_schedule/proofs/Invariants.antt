@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, None, Option, Some, length, true, false, ℕ, ◌*◌, ◌-◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Rattle.snek_schedule.crate.given use
+    schedule-impl-Schedule-need-given, schedule-impl-Schedule-new-given, schedule-impl-Schedule-next-given, schedule-is_after-given,
+    schedule-is_ordered-given
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.types use ledger-Input as Input, ledger-Step as Step
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_schedule.specs.Lemmas.Scans use Scanned
+from Rattle.snek_schedule.specs.Marks use HasInput, IsAfter, how_many_run, sum, to_come
+from Rattle.snek_schedule.types use Later, Waiting, Whole, schedule-Mark as Mark
+
+-- A new schedule's marks.
+pub record AllWait (marks : List Mark) : Type 0 where
+  pub all : (id : ℕ) (mark : Mark) → at marks id ≡ Some mark → mark ≡ Waiting
+  pub left : sum to_come marks ≡ 4 * length marks
+  pub none : how_many_run marks ≡ 0
+
+abbrev pub schedule-impl-Schedule-new {𝓁} : schedule-impl-Schedule-new-given {𝓁, _}
+schedule-impl-Schedule-new = record {
+  steps = λ now. AllWait now.marks × (length now.marks ≤ length now.steps);
+  steps-measure = λ now. length now.steps - length now.marks;
+}
+
+abbrev pub schedule-impl-Schedule-next {𝓁} : schedule-impl-Schedule-next-given {𝓁, _}
+schedule-impl-Schedule-next = record {
+  steps = λ now. Scanned now.args.self.old now.self.old now.best now.id;
+  steps-measure = λ now. length now.self.marks - now.id;
+}
+
+abbrev pub schedule-impl-Schedule-need {𝓁} : schedule-impl-Schedule-need-given {𝓁, _}
+schedule-impl-Schedule-need = record {
+  inputs = λ now.
+    (now.is_whole ≡ true → (k : ℕ) (input : Input) → k < now.i → at now.step.now.inputs k ≡ Some input
+        → HasInput now.args.self.now.ledger.states now.args.self.now.marks input Whole)
+    × (now.is_whole ≡ false → (k : ℕ) × (input : Input) × (at now.step.now.inputs k ≡ Some input)
+        × HasInput now.args.self.now.ledger.states now.args.self.now.marks input Later)
+    × (now.i ≤ length now.step.now.inputs);
+  inputs-measure = λ now. length now.step.inputs - now.i;
+}
+
+abbrev pub schedule-is_ordered {𝓁} : schedule-is_ordered-given {𝓁, _}
+schedule-is_ordered = record {
+  steps = λ now.
+    ((k : ℕ) (step : Step) → k < now.id → at now.steps.now k ≡ Some step → IsAfter step.inputs k) × (now.id ≤ length now.steps.now);
+  steps-measure = λ now. length now.steps - now.id;
+}
+
+abbrev pub schedule-is_after {𝓁} : schedule-is_after-given {𝓁, _}
+schedule-is_after = record {
+  inputs = λ now.
+    ((k from : ℕ) (input : Input) → k < now.i → at now.inputs.now k ≡ Some input → input.source ≡ ledger.Step from → from < now.id)
+    × (now.i ≤ length now.inputs.now);
+  inputs-measure = λ now. length now.inputs - now.i;
+}

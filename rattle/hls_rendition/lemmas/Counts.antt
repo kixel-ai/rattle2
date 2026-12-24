@@ -1,0 +1,185 @@
+-- The discontinuities of a playlist's rows, over any number of calls.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.hls_escape.types use text-Token as Token
+from Rattle.hls_rendition.specs use
+    Each, Entry, IsLater, KeepRows, OnlyLeave, counted, drop, earlier, entries, fixed, get_elem?, map, of_now, raised, uninit
+from Rattle.hls_rendition.types use track-Source as Source, tracks-Tracks as Tracks
+from Rattle.hls_window.types use listing-Row as Row
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Decide use dec_lt
+from std.List use map-append
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub IsOne : {A : Type 0} → A → List A → Type 0
+IsOne it list = (at : ℕ) × (get_elem? list at ≡ Some it)
+
+abbrev pub row_of : Entry → Row
+row_of it = it.row
+
+abbrev pub rows_of : Tracks → List Row
+rows_of it = map row_of (entries it)
+
+-- What `new` is to an earlier `old`, however many calls came between. No count went down. A row was there before, or its count goes
+-- on from the last one, and is greater if it starts with a discontinuity.
+pub record Since (old new : Tracks) : Type 0 where
+  pub count : counted old ≤ counted new
+  pub rows : Each (λ row. IsOne row (rows_of old) ⊎ IsLater (counted old) row) (rows_of new)
+
+-- ---- Lists
+
+each-to : {A : Type 0} {Is Are : A → Type 0} (list : List A) → ((it : A) → Is it → Are it) → Each Is list → Each Are list
+each-to [] _ _ = _
+each-to (it ∷ rest) to (is, more) = (to it is, each-to rest to more)
+
+each-join : {A : Type 0} {Is : A → Type 0} (front back : List A) → Each Is front → Each Is back → Each Is (front ++ back)
+each-join [] back _ more = more
+each-join (it ∷ front) back (is, rest) more = (is, each-join front back rest more)
+
+each-left : {A : Type 0} {Is : A → Type 0} (count : ℕ) (list : List A) → Each Is list → Each Is (drop count list)
+each-left zero list all = all
+each-left (suc count) [] _ = _
+each-left (suc count) (_ ∷ list) (_, rest) = each-left count list rest
+
+each-of : {A : Type 0} {Is : A → Type 0} (list : List A) (it : A) → Each Is list → IsOne it list → Is it
+each-of [] it _ (at, is) = absurd (cc (is))
+each-of {Is = Is} (one ∷ list) it (here, _) (zero, is) = subst Is (ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is) here
+each-of (one ∷ list) it (_, rest) (suc at, is) = each-of list it rest (at, is)
+
+-- Each of them is one of them.
+all-in : {A : Type 0} (list : List A) → Each (λ it. IsOne it list) list
+all-in [] = _
+all-in (it ∷ list) = ((0, refl), each-to list (λ one (at, is). (suc at, is)) (all-in list))
+
+one-front : {A : Type 0} (front back : List A) (it : A) → IsOne it front → IsOne it (front ++ back)
+one-front [] back it (at, is) = absurd (cc (is))
+one-front (one ∷ front) back it (zero, is) = (0, is)
+one-front (one ∷ front) back it (suc at, is) =
+    let (at, is) = one-front front back it (at, is) in
+    (suc at, is)
+
+one-back : {A : Type 0} (front back : List A) (it : A) → IsOne it back → IsOne it (front ++ back)
+one-back [] back it here = here
+one-back (one ∷ front) back it here =
+    let (at, is) = one-back front back it here in
+    (suc at, is)
+
+-- ---- One call
+
+abbrev Fixed : Type 0
+Fixed = Row × Source × ℕ × Option Token
+
+-- The row is the first part of what stays the same.
+rows-fixed : (list : List Entry) → map row_of list ≡ map (λ it. it.0) (map fixed list)
+rows-fixed [] = refl
+rows-fixed (it ∷ list) = ap (λ rest. it.row ∷ rest) (rows-fixed list)
+
+each-row : {Is : Row → Type 0} (list : List Fixed) → Each (λ it. Is it.0) list → Each Is (map (λ it. it.0) list)
+each-row [] _ = _
+each-row (it ∷ list) (is, rest) = (is, each-row list rest)
+
+one-row : (list : List Fixed) (it : Fixed) → IsOne it list → IsOne it.0 (map (λ it. it.0) list)
+one-row [] it (at, is) = absurd (cc (is))
+one-row (one ∷ list) it (zero, is) = (0, ap Some (ap (λ found. elim found [ None ↦ one.0 | Some it ↦ it.0 ]) is))
+one-row (one ∷ list) it (suc at, is) =
+    let (at, is) = one-row list it (at, is) in
+    (suc at, is)
+
+abbrev WasOrIs : Tracks → List Row → Row → Type 0
+WasOrIs old before row = IsOne row before ⊎ IsLater (counted old) row
+
+rows-uninit : (list : List Entry) → map row_of (map uninit list) ≡ map row_of list
+rows-uninit [] = refl
+rows-uninit (it ∷ list) = ap (λ rest. it.row ∷ rest) (rows-uninit list)
+
+left-rows : (old : Tracks) (before after : List Entry) → OnlyLeave before after
+    → Each (WasOrIs old (map row_of before)) (map row_of after)
+left-rows old before after (count, is) =
+    let all = map fixed before in
+    let was : Each (λ it. WasOrIs old (map row_of before) it.0) all = each-to all
+          (λ it here. inl (subst (IsOne it.0) (sym (rows-fixed before)) (one-row all it here))) (all-in all) in
+    subst (Each (WasOrIs old (map row_of before))) (sym (rows-fixed after))
+        (each-row (map fixed after) (subst (Each (λ it. WasOrIs old (map row_of before) it.0)) (sym is) (each-left count all was)))
+
+-- Of a call by which rows only leave.
+pub since-leave : (old new : Tracks) → OnlyLeave (entries old) (entries new) → counted old ≤ counted new → Since old new
+since-leave old new leaves count = record { count = count; rows = left-rows old (entries old) (entries new) leaves; }
+
+-- The same if the init segment may be another.
+pub since-uninit : (old new : Tracks) → OnlyLeave (map uninit (entries old)) (map uninit (entries new)) → counted old ≤ counted new
+    → Since old new
+since-uninit old new leaves count = record {
+  count = count;
+  rows = subst (λ before. Each (WasOrIs old before) (rows_of new)) (rows-uninit (entries old))
+      (subst (Each (WasOrIs old (map row_of (map uninit (entries old))))) (rows-uninit (entries new))
+          (left-rows old (map uninit (entries old)) (map uninit (entries new)) leaves));
+}
+
+-- Of a call that may add rows.
+pub since-keep : (old new : Tracks) → KeepRows old new → counted old ≤ counted new → Since old new
+since-keep old new (gone, cut, more, is, later) count =
+    let front = map fixed (earlier old.before) in
+    let back = map fixed (of_now old) in
+    let all = map fixed (entries old) in
+    let split : all ≡ front ++ back = map-append fixed (earlier old.before) (of_now old) in
+    let Is : Fixed → Type 0 = λ it. WasOrIs old (rows_of old) it.0 in
+    let was : (it : Fixed) → IsOne it (front ++ back) → Is it = λ it here.
+          inl (subst (IsOne it.0) (sym (rows-fixed (entries old))) (one-row all it (subst (IsOne it) (sym split) here))) in
+    let first : Each Is front = each-to front (λ it here. was it (one-front front back it here)) (all-in front) in
+    let second : Each Is back = each-to back (λ it here. was it (one-back front back it here)) (all-in back) in
+    let third : Each Is more = each-to more (λ it is. inr is) later in
+    record {
+      count = count;
+      rows = subst (Each (WasOrIs old (rows_of old))) (sym (rows-fixed (entries new)))
+          (each-row (map fixed (entries new)) (subst (Each Is) (sym is)
+              (each-join (drop gone front) (drop cut (back ++ more)) (each-left gone front first)
+                  (each-left cut (back ++ more) (each-join back more second third)))));
+    }
+
+-- ---- Any number of calls
+
+pub since-none : (it : Tracks) → Since it it
+since-none it = record { count = omega; rows = each-to (rows_of it) (λ row here. inl here) (all-in (rows_of it)); }
+
+later-from : (least more : ℕ) (row : Row) → least ≤ more → IsLater more row → IsLater least row
+later-from least more row le (inl (whole, count)) = inl (whole, omega (le, count))
+later-from least more row le (inr (broken, inl count)) = inr (broken, inl (omega (le, count)))
+later-from least more row le (inr (broken, inr all)) = inr (broken, inr all)
+
+pub since-then : (one two three : Tracks) → Since one two → Since two three → Since one three
+since-then one two three first second = record {
+  count = omega (first.count, second.count);
+  rows = each-to (rows_of three) (λ row is. elim is [
+      | inl was ↦ each-of (rows_of two) row first.rows was
+      | inr later ↦ inr (later-from (counted one) (counted two) row first.count later)
+    ]) second.rows;
+}
+
+-- ---- What a viewer sees
+
+-- A row never has fewer discontinuities than one that was there before it was added. It has more if it starts with one, unless
+-- they can't be counted.
+pub never-down : (old new : Tracks) → Each (λ one. one.discontinuity ≤ counted old) (rows_of old) → Since old new
+    → (one row : Row) → IsOne one (rows_of old) → IsOne row (rows_of new)
+    → IsOne row (rows_of old) ⊎ IsLater one.discontinuity row
+never-down old new most since one row here there = elim (each-of (rows_of new) row since.rows there) [
+  | inl was ↦ inl was
+  | inr later ↦ inr (later-from one.discontinuity (counted old) row (each-of (rows_of old) one most here) later)
+]
+
+-- Once the publisher starts anew, which drops every row and counts one more, any row has more than one from before.
+pub more-after-restart : (old mid new : Tracks) → Each (λ one. one.discontinuity ≤ counted old) (rows_of old)
+    → entries mid ≡ [] → counted mid ≡ raised (counted old) → Since mid new
+    → (one row : Row) → IsOne one (rows_of old) → IsOne row (rows_of new)
+    → (one.discontinuity < row.discontinuity) ⊎ (18446744073709551615 ≤ row.discontinuity)
+more-after-restart old mid new most none count since one row here there =
+    let less = each-of (rows_of old) one most here in
+    let later : raised (counted old) ≤ row.discontinuity = elim (each-of (rows_of new) row since.rows there) [
+          | inl (_, was) ↦ absurd (cc (ap (map row_of) none, was))
+          | inr (inl (_, more)) ↦ omega (count, more)
+          | inr (inr (_, inl more)) ↦ omega (count, more)
+          | inr (inr (_, inr all)) ↦ grind (all)
+        ] in
+    elim (dec_lt (counted old) 18446744073709551615) [
+      | yes few ↦ inl (grind (few, later, less))
+      | no all ↦ inr (grind (all, later))
+    ]

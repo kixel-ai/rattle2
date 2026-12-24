@@ -92,7 +92,7 @@ pub fn delivered(bytes: &[u8]) -> Vec<u8> {
             7 => handed.remove(stretch(&mut script, base)),
             8 | 9 | 10 => handed.fold_below(at, Some(&runs(&mut script, base))),
             11 => handed.fold_below(at, None),
-            12 => handed.reopen(&runs(&mut script, base)),
+            12 => put_runs(&mut out, handed.reopen(&runs(&mut script, base))),
             13 => put_bool(&mut out, other.insert(at)),
             14 => handed.settle_below(at),
             _ => {
@@ -224,6 +224,8 @@ fn put_reader(out: &mut Vec<u8>, reader: &Reader, all: Range<u64>, asked: Range<
     put(out, reader.billed());
     put(out, reader.runs());
     put_bool(out, reader.has_stale(withdrawable));
+    put_bool(out, reader.crowded());
+    put_bool(out, reader.exceeded());
     for key in all.start..all.end {
         out.push(reader.told(key) as u8 + 2 * reader.folded(key) as u8);
     }
@@ -254,6 +256,7 @@ pub fn record(bytes: &[u8]) -> Vec<u8> {
     // Such a reader reports nothing, and has the skips.
     let silent = script.byte() % 3 == 0;
     let mut reader = Reader::new();
+    let mut crowds = false;
     if long {
         for index in 0..40 {
             reader.hands_out(1000 + index * 3);
@@ -265,6 +268,19 @@ pub fn record(bytes: &[u8]) -> Vec<u8> {
     for _ in 0..script.len() {
         let Some(step) = script.next() else { break };
         match step % 32 {
+            22 if step >= 192 => {
+                // The caller looks a crowded record's gaps up, and may at any time.
+                if reader.crowded() || step >= 224 {
+                    let gaps = reader.gaps();
+                    put(&mut out, gaps.len() as u64);
+                    if gaps.len() < 60 {
+                        put_runs(&mut out, gaps);
+                    }
+                    reader.judge_gaps(script.byte(), !silent);
+                }
+            }
+            21 if step >= 224 => reader.take_back(run(&mut script, base)),
+            20 if step >= 240 => reader.exceed(),
             0 | 1 | 2 | 3 | 4 | 5 => put_bool(&mut out, reader.hands_out(key(&mut script, base))),
             6 | 7 => {
                 let at = key(&mut script, base);
@@ -304,9 +320,18 @@ pub fn record(bytes: &[u8]) -> Vec<u8> {
                 }
             }
             22 => reader.untell(run(&mut script, base)),
-            23 | 24 => {
+            23 => {
                 let (widest, runs) = budgets(&mut script, base);
                 put_runs(&mut out, reader.rejudge(widest, &runs, withdrawable));
+            }
+            // More runs than may be open, twice as slow as all else. So few scripts do it, and none twice.
+            24 => {
+                if script.byte() == 77 && !crowds && script.byte() % 4 == 0 {
+                    crowds = true;
+                    for index in 0..4100 {
+                        reader.hands_out(2000 + index * 2);
+                    }
+                }
             }
             25 => reader.owe(script.byte() as u64 * 64),
             _ => {

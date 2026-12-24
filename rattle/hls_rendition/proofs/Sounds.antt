@@ -1,0 +1,184 @@
+-- What is true of a track between any two calls.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs use Within, all_counted, held, listings, state
+from Rattle.hls_grid.specs.Lemmas.Groups use within-append, within-same
+from Rattle.hls_grid.types use grid-Grid as Grid, grid-Slot as Slot
+from Rattle.hls_rendition.crate.proofs.Groups use ends-within, rises-within, within-drop
+from Rattle.hls_rendition.crate.proofs.Slots use below-more
+from Rattle.hls_rendition.specs use
+    AreLater, AreRows, Below, Ends, IsLast, IsListing, IsLive, Lists, Pushed, Rises, Runs, Shares, Sound, groups_of, limit
+from Rattle.hls_rendition.types use All, Through, lister-Lister as Lister, share-Share as Share
+from Rattle.hls_window.specs use Consecutive, Follows, drop, length
+from Rattle.hls_window.specs.Lemmas.Numbered use consecutive, follows-drop
+from Rattle.hls_window.types use Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, inl, inr, refl, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Fewer rows
+
+later-rows : (from : Before) (marks : ℕ) (rows : List Row) → AreLater from marks rows → AreRows from marks rows
+later-rows from marks [] _ = _
+later-rows from marks (row ∷ rows) (is, past, _, rest) = (is, inr (inl past), rest)
+
+rows-drop : (from : Before) (marks count : ℕ) (rows : List Row) → AreRows from marks rows → AreRows from marks (drop count rows)
+rows-drop from marks zero rows are = are
+rows-drop from marks (suc count) [] _ = _
+rows-drop from marks (suc count) (row ∷ rows) (_, _, rest) = rows-drop from marks count rows (later-rows from marks rows rest)
+
+below-drop : (next count : ℕ) (rows : List Row) → Below next rows → Below next (drop count rows)
+below-drop next zero rows below = below
+below-drop next (suc count) [] _ = _
+below-drop next (suc count) (row ∷ rows) (_, rest) = below-drop next count rows rest
+
+shares-within : (share : Share) (few all : List ℕ) → Within few all → Shares share all → Shares share few
+shares-within All _ _ _ _ = _
+shares-within (Through last _) few all there own = ends-within last few all there own
+
+drop-none : (count : ℕ) {rows : List Row} → rows ≡ [] → drop count rows ≡ []
+drop-none zero none = none
+drop-none (suc count) none = ap (drop (suc count)) none
+
+pub drop-all : (rows : List Row) → drop (length rows) rows ≡ []
+drop-all [] = refl
+drop-all (_ ∷ rows) = drop-all rows
+
+pub lists-drop : {from now : Before} {share : Share} {next : ℕ} {rows : List Row} (count : ℕ) → Lists from now share next rows
+    → Lists from now share next (drop count rows)
+lists-drop {from} {now} {share} {next} {rows} count it = record {
+  start = it.start;
+  after = it.after;
+  count = it.count;
+  coming = it.coming;
+  marks = it.marks;
+  are = rows-drop from it.marks count rows it.are;
+  most = it.most;
+  below = below-drop next count rows it.below;
+  groups = rises-within from.after _ _ (within-drop count rows) it.groups;
+  shares = shares-within share _ _ (within-drop count rows) it.shares;
+}
+
+pub runs-drop : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {rest : List Slot} (count : ℕ) → Runs grid seen from share listing next phase rows rest
+    → Runs grid seen from share listing next phase (drop count rows) rest
+unfolding lists-drop
+runs-drop {grid} {seen} {rows = rows} {rest = rest} count it =
+    let left = listings rest ++ held (state grid) in
+    let few : Within (groups_of (drop count rows) ++ left) (groups_of rows ++ left)
+          = within-append _ _ left left (within-drop count rows) (within-same left) in
+    record {
+      count = it.count;
+      last = it.last;
+      counts = it.counts;
+      agrees = it.agrees;
+      left = it.left;
+      follows = follows-drop it.count count rows it.follows;
+      lists = lists-drop count it.lists;
+      below = λ next is. below-drop next count rows (it.below next is);
+      exact = λ live. elim (it.exact live) [ inl none ↦ inl (drop-none count none) | inr same ↦ inr same ];
+      waits = λ broken. drop-none count (it.waits broken);
+      stopped = λ off. drop-none count (it.stopped off);
+      started = it.started;
+      whole = it.whole;
+      fresh = it.fresh;
+      rises = rises-within _ _ _ few it.rises;
+      ends = ends-within seen _ _ few it.ends;
+    }
+
+-- ---- Another end
+
+pub lists-to : {from now : Before} {share : Share} {next : ℕ} {rows : List Row} (share' : Share) (next' : ℕ)
+    → Below next' rows → Shares share' (groups_of rows) → Lists from now share next rows → Lists from now share' next' rows
+lists-to share' next' below own it = record {
+  start = it.start;
+  after = it.after;
+  count = it.count;
+  coming = it.coming;
+  marks = it.marks;
+  are = it.are;
+  most = it.most;
+  below = below;
+  groups = it.groups;
+  shares = own;
+}
+
+pub runs-to : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {rest : List Slot} (share' : Share) (next' : ℕ) (phase' : Phase) → from.start ≤ next' → Below next' rows
+    → Shares share' (groups_of rows) → (phase' ≡ Live → phase ≡ Live) → Runs grid seen from share listing next phase rows rest
+    → Runs grid seen from share' listing next' phase' rows rest
+unfolding lists-to
+runs-to share' next' phase' left below own live it = record {
+  count = it.count;
+  last = it.last;
+  counts = it.counts;
+  agrees = it.agrees;
+  left = left;
+  follows = it.follows;
+  lists = lists-to share' next' below own it.lists;
+  below = it.below;
+  exact = λ now. it.exact (live now);
+  waits = it.waits;
+  stopped = it.stopped;
+  started = it.started;
+  whole = it.whole;
+  fresh = it.fresh;
+  rises = it.rises;
+  ends = it.ends;
+}
+
+pub limit-shares : (one other : Share) (groups : List ℕ) → limit other ≡ limit one → Shares one groups → Shares other groups
+limit-shares All All _ _ _ = _
+limit-shares All (Through _ _) _ is _ = absurd (cc (is))
+limit-shares (Through _ _) All _ _ _ = _
+limit-shares (Through last _) (Through other _) groups is own = subst (λ last. Ends last groups) (grind (is)) own
+
+pub runs-share : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {rest : List Slot} (share' : Share) → limit share' ≡ limit share
+    → Runs grid seen from share listing next phase rows rest → Runs grid seen from share' listing next phase rows rest
+runs-share {share = share} {next = next} {phase = phase} {rows = rows} share' same it =
+    runs-to share' next phase it.left it.lists.below (limit-shares share share' (groups_of rows) same it.lists.shares)
+        (λ live. live) it
+
+-- ---- After a call
+
+pub pushed-drops : (old rows : List Row) (new : Window) → Pushed old rows new
+    → (count : ℕ) × (new.rows ≡ drop count (old ++ rows)) × (length new.rows ≤ 256)
+pushed-drops old rows new (inl (_, none)) = (length (old ++ rows), none ∙ sym (drop-all (old ++ rows)), omega (ap length none))
+pushed-drops old rows new (inr (_, few, count, _, is)) = (count, is, few)
+
+pub sound-last : (grid : Grid) (mid : Lister) (new : Lister) {rows : List Row} (count : ℕ) → IsLast mid rows
+    → new.window.rows ≡ drop count rows → length new.window.rows ≤ 256 → (IsLive new.window → ⊥)
+    → new.from ≡ mid.from → new.share ≡ mid.share → new.next ≡ mid.next → new.listing ≡ mid.listing → Sound grid new
+sound-last grid mid new {rows} count (over, left, lists, counted, paid, follows) is few ended from share next listing =
+    let fewer = follows-drop counted count rows follows in
+    record {
+      lists = rw (from, share, next, listing, is) (lists-drop count lists);
+      left = inl (rw (from, next) left);
+      turn = subst Consecutive (sym is) (consecutive counted (drop count rows) paid (omega (few, ap length is)) fewer);
+      few = few;
+      runs = inr (λ all. over (sym share ∙ all), ended);
+    }
+
+pub sound-runs : (grid : Grid) (mid : Lister) (new : Lister) {rows : List Row} (count : ℕ) → IsListing grid new.seen mid rows []
+    → new.window.rows ≡ drop count rows → length new.window.rows ≤ 256 → (IsLive new.window → IsLive mid.window)
+    → new.from ≡ mid.from → new.share ≡ mid.share → mid.next ≤ new.next → new.listing ≡ mid.listing → Sound grid new
+sound-runs grid mid new {rows} count runs is few live from share next listing =
+    let fewer = runs-drop count runs in
+    let moved = runs-to mid.share new.next new.window.phase (omega (runs.left, next))
+          (below-more mid.next new.next (drop count rows) next fewer.lists.below) fewer.lists.shares live fewer in
+    let paid : runs.count.owed ≡ 0 = grind (runs.counts, runs.agrees.0) in
+    let all : IsListing grid new.seen new new.window.rows []
+          = rw (from, share, listing) (subst (λ rows. Runs grid new.seen mid.from.1 mid.share mid.listing new.next new.window.phase rows [])
+              (sym is) moved) in
+    record {
+      lists = all.lists;
+      left = inl all.left;
+      turn = subst Consecutive (sym is) (consecutive runs.count (drop count rows) paid (omega (few, ap length is))
+        (follows-drop runs.count count rows runs.follows));
+      few = few;
+      runs = inl all;
+    }
+
+-- What follows the last slot of a call is the next track's.
+pub runs-last : {grid : Grid} {seen : Option ℕ} (it : Lister) {rows : List Row} → IsListing grid seen it rows [] → it.share ≢ All
+    → IsLast it rows
+runs-last it runs over = (over, runs.left, runs.lists, runs.count, grind (runs.counts, runs.agrees.0), runs.follows)

@@ -314,6 +314,7 @@ impl Held {
             "forbidden" => Reason::Forbidden,
             "expired" => Reason::Expired,
             "malformed" => Reason::Malformed,
+            "limit" => Reason::Limit,
             _ => Reason::Refused,
         };
         ended(&self.lease.refuse(reason, Some(detail)))

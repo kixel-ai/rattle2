@@ -340,6 +340,11 @@ impl StreamsState {
         self.outbound.observations.next_report()
     }
 
+    /// All of them that are left.
+    pub fn take_reports(&mut self) -> Vec<Report> {
+        self.outbound.observations.take_reports()
+    }
+
     pub fn release(&mut self, id: StreamId) {
         self.outbound.release(id, self.ids.is_ours(id), &mut self.waits);
     }

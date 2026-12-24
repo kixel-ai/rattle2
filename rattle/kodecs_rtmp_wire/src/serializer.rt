@@ -22,32 +22,11 @@ impl<'a> Outgoing<'a> {
     }
 }
 
-/// How to send it.
-#[derive(Clone, Copy, Drop)]
-pub struct Options {
-    uncompressed: bool,
-    droppable: bool,
-}
-
-impl Options {
-    /// `uncompressed` writes all of the first header, which some peers need. With `droppable`, the caller may skip these
-    /// bytes, so the next message of the same chunk stream has a full header.
-    pub fn new(uncompressed: bool, droppable: bool) -> Options {
-        Options { uncompressed, droppable }
-    }
-}
-
-/// What was sent last on a chunk stream.
-#[derive(Clone, Copy, Drop)]
-struct Previous {
-    header: Header,
-    droppable: bool,
-}
-
 #[derive(Drop)]
 pub struct Encoder {
     max_chunk: usize,
-    previous: [Option<Previous>; 5],
+    // What was sent last on each chunk stream.
+    previous: [Option<Header>; 5],
     ghost chunk: { (1 ≤ max_chunk) × (max_chunk < 2 ^ 31) },
 }
 
@@ -63,22 +42,23 @@ impl Encoder {
             return false;
         }
         let message = Outgoing { timestamp, kind: SET_CHUNK_SIZE, stream: 0, data: &size.to_be_bytes() };
-        if !self.encode(message, Options { uncompressed: true, droppable: false }, out) {
+        if !self.encode(message, true, out) {
             return false;
         }
         self.max_chunk = size as usize;
         true
     }
 
-    /// Appends the chunks of a message. `false` if it is longer than [`MAX_MESSAGE`], and then nothing changes.
-    pub fn encode(&mut self, message: Outgoing<'_>, options: Options, out: &mut Vec<u8>) -> bool {
+    /// Appends the chunks of a message, which have to be sent. `uncompressed` writes all of the first header, which some
+    /// peers need. `false` if the message is longer than [`MAX_MESSAGE`], and then nothing changes.
+    pub fn encode(&mut self, message: Outgoing<'_>, uncompressed: bool, out: &mut Vec<u8>) -> bool {
         if message.data.len() > MAX_MESSAGE {
             return false;
         }
         let slot = slot_of(message.kind);
         // These numbers leave room for a basic header of one byte.
         let csid = slot as u8 + 2;
-        let (format, header) = self.compress(slot, message, options);
+        let (format, header) = self.compress(slot, message, uncompressed);
         write(format, csid, header, out);
         let mut rest = message.data;
         'chunks: loop {
@@ -93,25 +73,22 @@ impl Encoder {
                 out.extend_from_slice(&header.field.to_be_bytes());
             }
         }
-        self.previous[slot] = Some(Previous { header, droppable: options.droppable });
+        self.previous[slot] = Some(header);
         true
     }
 
     /// The shortest header that the peer can read, given what it surely has of this chunk stream.
-    fn compress(&self, slot: usize, message: Outgoing<'_>, options: Options) -> (u8, Header)
+    fn compress(&self, slot: usize, message: Outgoing<'_>, uncompressed: bool) -> (u8, Header)
         requires { slot < 5 }
         requires { length message.data.now ≤ 0xffffff }
         ensures { result.0 ≤ 3 }
     {
         let Outgoing { timestamp, kind, stream, data } = message;
         let full = Header { timestamp, field: timestamp, length: data.len() as u32, kind, stream };
-        if options.uncompressed {
+        if uncompressed {
             return (FULL, full);
         }
-        let previous = match self.previous[slot] {
-            Some(Previous { header, droppable: false }) => header,
-            _ => return (FULL, full),
-        };
+        let Some(previous) = self.previous[slot] else { return (FULL, full) };
         if stream != previous.stream {
             return (FULL, full);
         }

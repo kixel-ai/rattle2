@@ -11,6 +11,7 @@ members = [
   "mux",
   "native",
   "parity",
+  "priority",
   "rattle-ir",
   "record",
   "record/chosen",
@@ -47,6 +48,7 @@ undocumented_unsafe_blocks = "deny"
 chosen = { path = "record/chosen" }
 getrandom = "0.4"
 kio = "0.7.3"
+mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
 rattle-ir = { path = "rattle-ir" }
 record = { path = "record" }
@@ -79,6 +81,9 @@ opt-level = 3
 opt-level = 1
 
 [profile.dev.package.snek_plan]
+opt-level = 1
+
+[profile.dev.package.snek_schedule]
 opt-level = 1
 
 [profile.release.package.mir2rs]

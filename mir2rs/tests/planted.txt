@@ -17,7 +17,7 @@ hls-race | race | hls | threads | tsan | data race
 fanout-saturating | saturating | fanout | interpreter | debug | left == right
 fanout-leak | leak | fanout | interpreter | asan | LeakSanitizer
 fanout-race | race | fanout | threads | tsan | data race
-priority-order | order | moq_priority | interpreter | debug | unchecked_sub cannot overflow
+priority-order | order | moq_priority | interpreter | debug | SIGABRT
 priority-leak | leak | moq_priority | interpreter | asan | LeakSanitizer
 lock_free-order | order | lock_free | interpreter | debug | left == right
 lock_free-leak | leak | lock_free | ring | asan | LeakSanitizer
@@ -26,6 +26,7 @@ slab-saturating | saturating | slab | interpreter | debug | left == right
 slab-precondition | subtraction | slab | interpreter | debug | unsafe precondition
 slab-bounds | bounds | slab | interpreter | debug | unsafe precondition
 slab-leak | leak | slab | interpreter | asan | LeakSanitizer
+slab-zeros | dirty-zeros | slab | zeros | debug | left == right
 worker-saturating | saturating | worker | interpreter | debug | left == right
 comb-float | float | comb | interpreter | debug | left == right
 comb-precondition | subtraction | comb | interpreter | debug | unsafe precondition
@@ -69,6 +70,10 @@ session-saturating | saturating | moq_session | interpreter | debug | left == ri
 session-precondition | subtraction | moq_session | interpreter | debug | unsafe precondition
 session-bounds | bounds | moq_session | interpreter pair_cases | debug | unsafe precondition
 session-leak | leak | moq_session | interpreter | asan | LeakSanitizer
+ietf-session-saturating | saturating | moq_ietf_session | interpreter | debug | left == right
+ietf-session-precondition | subtraction | moq_ietf_session | interpreter | debug | unsafe precondition
+ietf-session-bounds | bounds | moq_ietf_session | interpreter pair_cases | debug | unsafe precondition
+ietf-session-leak | leak | moq_ietf_session | interpreter | asan | LeakSanitizer
 route-leak | leak | moq_route | interpreter tree_cases | asan | LeakSanitizer
 kuic-remainder | remainder | kuic_base | cases | debug | unsafe precondition
 kuic-less | less | kuic_base | cases | debug | left == right
@@ -150,6 +155,9 @@ lane-half | lane-half | h264_transform | interpreter | neon | left == right
 lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
 lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
 lane-width | lane-width | wire_simd | interpreter | debug | left == right
+set-choice | set-choice | loudness | interpreter | no-fma | SIGILL
+set-leak | set-leak | rbsp | interpreter | no-avx2 | SIGILL
+set-feature | set-feature | mir2rs | sets only_the_copies | avx2 | calls what is one instruction
 lane-bounds | bounds | wire_simd | interpreter xor_cases | asan | -buffer-overflow
 rbsp-bitmask | bitmask | rbsp | interpreter start_codes | debug | left == right
 rbsp-bounds | bounds | rbsp | interpreter start_codes | asan | -buffer-overflow

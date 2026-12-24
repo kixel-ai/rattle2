@@ -1,13 +1,10 @@
 namespace boundary {
 class Journal;
 class Acked;
-class Part;
 class Event;
 class Address;
 class Counter;
 class Reader;
-class Loan;
-class Shared;
 class Vault;
 class Bag;
 class Slip;
@@ -48,14 +45,6 @@ template <>
 class ref<::boundary::Counter>;
 template <>
 class ref_mut<::boundary::Counter>;
-template <>
-class ref<::boundary::Loan>;
-template <>
-class ref_mut<::boundary::Loan>;
-template <>
-class ref<::boundary::Shared>;
-template <>
-class ref_mut<::boundary::Shared>;
 template <>
 class ref<::boundary::Vault>;
 template <>
@@ -100,21 +89,6 @@ public:
 	static ::std::optional<::boundary::Acked> new_(::std::uint64_t packet, ::std::uint16_t size);
 	::std::uint64_t packet() const;
 	::std::uint16_t size() const;
-};
-class Part {
-	::std::unique_ptr<::boundary_Part, ::snek::detail::freeing<&::boundary_Part_free>> c_raw;
-public:
-	explicit Part(::boundary_Part *raw) noexcept;
-	::boundary_Part *raw() const;
-	void drop();
-	[[nodiscard]] Part clone() const;
-	::std::uint32_t which() const;
-	static ::boundary::Part new_bytes(::std::span<const ::std::uint8_t> value);
-	::std::optional<::snek::bytes> into_bytes() const;
-	static ::boundary::Part new_text(::std::string_view value);
-	::std::optional<::snek::text> into_text() const;
-	static ::boundary::Part new_acks(::std::span<const ::boundary::Acked> acks);
-	::std::optional<::std::vector<::boundary::Acked>> into_acks() const;
 };
 class Event {
 	::std::unique_ptr<::boundary_Event, ::snek::detail::freeing<&::boundary_Event_free>> c_raw;
@@ -161,29 +135,6 @@ public:
 	::std::optional<::std::uint8_t> next();
 	::snek::bytes rest() const;
 };
-class Loan {
-	::std::unique_ptr<::boundary_Loan, ::snek::detail::freeing<&::boundary_Loan_free>> c_raw;
-public:
-	explicit Loan(::boundary_Loan *raw) noexcept;
-	::boundary_Loan *raw() const;
-	void drop();
-	::snek::ref<::boundary::Loan> as_ref() const;
-	::snek::ref_mut<::boundary::Loan> as_mut();
-	static ::boundary::Loan new_(::std::uint64_t amount, ::snek::argument<::std::uint8_t> notes);
-	::snek::bytes notes() const;
-};
-class Shared {
-	::std::unique_ptr<::boundary_Shared, ::snek::detail::freeing<&::boundary_Shared_free>> c_raw;
-public:
-	explicit Shared(::boundary_Shared *raw) noexcept;
-	::boundary_Shared *raw() const;
-	void drop();
-	::snek::ref<::boundary::Shared> as_ref() const;
-	::snek::ref_mut<::boundary::Shared> as_mut();
-	::std::uint32_t add(::std::uint32_t amount) const;
-	::boundary::Shared again() const;
-	static ::boundary::Shared new_();
-};
 class Vault {
 	::std::unique_ptr<::boundary_Vault, ::snek::detail::freeing<&::boundary_Vault_free>> c_raw;
 public:
@@ -225,7 +176,6 @@ public:
 	void drop();
 	::snek::ref<::boundary::Shelf> as_ref() const;
 	::snek::ref_mut<::boundary::Shelf> as_mut();
-	::snek::ref_mut<::boundary::Journal> note(::std::uint8_t byte);
 	static ::boundary::Shelf from_parts(::boundary::Journal &&journal, const ::boundary::Column &column);
 	::std::tuple<::boundary::Journal, ::boundary::Column> into_parts() &&;
 };
@@ -389,8 +339,6 @@ void reverse(::snek::bytes &bytes);
 ::std::uint64_t levels(::snek::argument<::std::uint8_t> bytes);
 ::std::uint32_t halvings(::std::uint64_t number);
 ::std::size_t logged(::snek::ref_mut<::boundary::Journal> log, ::snek::argument<::std::uint8_t> line, ::std::span<const ::std::tuple<::std::uint16_t, bool>> ports);
-::snek::bytes longest(::std::span<const ::std::uint8_t> first, ::std::span<const ::std::uint8_t> second);
-::snek::ref<::snek::bytes> longest(::snek::ref<::snek::bytes> first, ::snek::ref<::snek::bytes> second);
 [[nodiscard]] ::std::expected<::boundary::Route, ::std::tuple<::std::uint16_t, bool>> opened(const ::boundary::Route &route, ::std::uint16_t least);
 ::std::uint64_t count_cases(::snek::argument<::std::uint8_t> bytes);
 ::std::uint64_t deposit_cases(::snek::argument<::std::uint8_t> bytes);
@@ -406,16 +354,13 @@ void reverse(::snek::bytes &bytes);
 void encode(const ::boundary::Signal &signal, ::snek::bytes &out_);
 ::snek::bytes extended(::snek::input<::std::uint8_t> first, ::snek::argument<::std::uint8_t> second);
 void halve(::std::vector<::boundary::Acked> &acks);
-::boundary::Part part(::std::span<const ::std::uint8_t> bytes, ::std::span<const ::boundary::Acked> acks);
 ::boundary::Only swapped(const ::boundary::Only &it);
 ::boundary::Event turned(::boundary::Event &&event);
 ::std::uint64_t unused(::std::span<const ::boundary::Acked> acks);
 ::std::uint64_t weight(::boundary::Event &&event);
 ::std::uint64_t hash(::snek::argument<::std::uint8_t> bytes);
 ::boundary::Journal joined(::std::optional<::boundary::Journal> &&first, const ::boundary::Journal *second);
-::snek::ref<::boundary::Journal> longer(::snek::ref<::boundary::Journal> left, ::snek::ref<::boundary::Journal> right);
 ::std::uint64_t owned_cases(::snek::argument<::std::uint8_t> bytes);
-::std::uint64_t returned();
 ::boundary::Bag bag();
 ::std::optional<::snek::bytes> last(const ::boundary::Bag &bag);
 ::std::optional<::snek::ref<::snek::bytes>> last(::snek::ref<::boundary::Bag> bag);
@@ -504,43 +449,6 @@ public:
 	::boundary_Counter_mut raw() const noexcept;
 };
 template <>
-class ref<::boundary::Loan> {
-	::boundary_Loan_ref c_raw;
-public:
-	explicit ref(::boundary_Loan_ref raw) noexcept;
-	ref(const ::boundary::Loan &from);
-	ref(const ::boundary::Loan &&from) = delete;
-	::boundary_Loan_ref raw() const noexcept;
-	::snek::ref<::snek::bytes> notes() const;
-};
-template <>
-class ref_mut<::boundary::Loan> : public ref<::boundary::Loan> {
-public:
-	explicit ref_mut(::boundary_Loan_mut raw) noexcept;
-	ref_mut(::boundary::Loan &from);
-	ref_mut(::boundary::Loan &&from) = delete;
-	::boundary_Loan_mut raw() const noexcept;
-};
-template <>
-class ref<::boundary::Shared> {
-	::boundary_Shared_ref c_raw;
-public:
-	explicit ref(::boundary_Shared_ref raw) noexcept;
-	ref(const ::boundary::Shared &from);
-	ref(const ::boundary::Shared &&from) = delete;
-	::boundary_Shared_ref raw() const noexcept;
-	::std::uint32_t add(::std::uint32_t amount) const;
-	::boundary::Shared again() const;
-};
-template <>
-class ref_mut<::boundary::Shared> : public ref<::boundary::Shared> {
-public:
-	explicit ref_mut(::boundary_Shared_mut raw) noexcept;
-	ref_mut(::boundary::Shared &from);
-	ref_mut(::boundary::Shared &&from) = delete;
-	::boundary_Shared_mut raw() const noexcept;
-};
-template <>
 class ref<::boundary::Vault> {
 	::boundary_Vault_ref c_raw;
 public:
@@ -591,7 +499,6 @@ public:
 	ref_mut(::boundary::Shelf &from);
 	ref_mut(::boundary::Shelf &&from) = delete;
 	::boundary_Shelf_mut raw() const noexcept;
-	::snek::ref_mut<::boundary::Journal> note(::std::uint8_t byte) const;
 };
 template <>
 class ref<::boundary::Noisy> {

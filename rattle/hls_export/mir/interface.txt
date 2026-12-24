@@ -26,6 +26,13 @@ public_fn hls_export::cases::export {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_fn hls_export::cases::replace {
+    doc A rendition whose track is replaced, whose picture changes its size, that leaves the catalog and comes back, and whose publisher
+    doc starts anew.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
 public_fn hls_export::cases::media {
     doc The text of a media playlist.
     total
@@ -80,6 +87,71 @@ public_fn "hls_export::clock::impl-Clock::date" {
     parameter at "u128"
     result "Option<u64>"
 }
+public_type hls_export::counts::Counts {
+    doc How many discontinuities the playlist of each name had, so that another rendition of that name goes on from there.
+    doc
+    doc A rendition counts its own. This is for one that starts while the last one of its name is gone from the catalog.
+    derive "Drop"
+    field "restarts" "u64" private
+    doc How often another run of the publisher started, from where a new name starts.
+    field "names" "BTreeMap<Vec<u8>, Named>" private invariant
+    field "gone" "Vec<Vec<u8>>" private invariant
+    doc Names that lost their last rendition since `forget`.
+    ghost "gone_names"
+    send
+    sync
+    drop "hls_export::counts::Counts::impl-Drop::drop"
+}
+public_fn "hls_export::counts::impl-Counts::new" {
+    on "Counts" "hls_export::counts::Counts"
+    total
+    result "Counts" "hls_export::counts::Counts"
+    clause "ensures"
+}
+public_fn "hls_export::counts::impl-Counts::restart" {
+    doc Another run of the publisher starts, which is one more discontinuity for each name.
+    on "Counts" "hls_export::counts::Counts"
+    total
+    receiver "&mut self" "hls_export::counts::Counts"
+    clause "ensures"
+}
+public_fn "hls_export::counts::impl-Counts::join" {
+    doc Another rendition has this name. Gives the discontinuities that it goes on from.
+    on "Counts" "hls_export::counts::Counts"
+    total
+    receiver "&mut self" "hls_export::counts::Counts"
+    parameter name "Vec<u8>" "alloc::vec::Vec"
+    result "u64"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::counts::impl-Counts::reach" {
+    doc A rendition of this name has had this many discontinuities by now.
+    on "Counts" "hls_export::counts::Counts"
+    total
+    receiver "&mut self" "hls_export::counts::Counts"
+    parameter name "&[u8]"
+    parameter count "u64"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::counts::impl-Counts::leave" {
+    doc One rendition less has this name, once nothing reads that one anymore.
+    on "Counts" "hls_export::counts::Counts"
+    total
+    receiver "&mut self" "hls_export::counts::Counts"
+    parameter name "&[u8]"
+    clause "ensures"
+}
+public_fn "hls_export::counts::impl-Counts::forget" {
+    doc Forgets each name that no rendition has, so that a publisher can't fill memory with names. `leave` doesn't, since most
+    doc often a name is back before any other joins.
+    on "Counts" "hls_export::counts::Counts"
+    total
+    receiver "&mut self" "hls_export::counts::Counts"
+    clause "ensures"
+    clause "ensures"
+}
 public_fn hls_export::export::token {
     doc Part of a URL that needs no escaping. `None` for text with anything but ASCII letters, digits, `-` and `_`.
     total
@@ -93,20 +165,44 @@ public_fn hls_export::export::timestamp {
     parameter scale "u64"
     result "Option<Timestamp>" "hls_grid::time::Timestamp"
 }
-public_fn hls_export::export::groups {
-    doc The groups to fetch for the URL of a segment, by where each starts in the track's own units. `None` for a segment that isn't
-    doc listed, and an empty slice for a gap, which has nothing to fetch.
+public_fn hls_export::export::size {
+    doc A picture's size in pixels.
     total
-    parameter rendition "&Rendition" "hls_export::rendition::Rendition"
+    parameter width "u32"
+    parameter height "u32"
+    result "Size" "hls_rendition::track::Size"
+}
+public_fn hls_export::export::source {
+    doc What the catalog says of a rendition's track. No two sources of one rendition have the same `id`. `track` is the broadcast and
+    doc the track, in bytes that are the same only for the same track. `tag` names the track, its config and the rules that number it.
+    doc The join `interval` is in nanoseconds.
+    total
+    parameter id "u64"
+    parameter track "Vec<u8>" "alloc::vec::Vec"
+    parameter tag "Token" "hls_escape::text::Token"
+    parameter interval "u64"
+    parameter size "Option<Size>" "hls_rendition::track::Size"
+    result "Source" "hls_rendition::track::Source"
+}
+public_fn hls_export::export::groups {
+    doc What to fetch for the URL of a segment: the `id` of the source, which may be one that was replaced since, and its groups, by where
+    doc each starts in the track's own units. `None` for a segment that isn't listed, and no groups for a gap.
+    total
+    lifetime "'a"
+    parameter rendition "&'a Rendition" "hls_export::rendition::Rendition"
+    parameter tag "&[u8]"
     parameter segment "u64"
-    result "Option<&[u64]>"
+    result "Option<(u64, &'a [u64])>"
+    clause "ensures"
 }
 public_fn hls_export::export::groups_at {
     doc The same for a segment as the DASH manifest names it: by its start in milliseconds.
     total
-    parameter rendition "&Rendition" "hls_export::rendition::Rendition"
+    lifetime "'a"
+    parameter rendition "&'a Rendition" "hls_export::rendition::Rendition"
+    parameter tag "&[u8]"
     parameter millis "u64"
-    result "Option<&[u64]>"
+    result "Option<(u64, &'a [u64])>"
 }
 public_fn hls_export::export::multivariant {
     doc The multivariant playlist. Its URLs are each video's, once for each group of audio, or without video each audio's.
@@ -133,57 +229,61 @@ public_fn hls_export::export::rendition_uri {
     parameter query "Option<&[u8]>"
     result "Vec<u8>" "alloc::vec::Vec"
 }
-public_type hls_export::rendition::Names {
-    doc What each URL of a rendition names.
-    derive "Clone"
-    derive "Drop"
-    field "tag" "Token" private
-    doc The track, and the rules that number it.
-    field "generation" "Option<Token>" private
-    doc The run of the publisher.
-    field "init" "Token" private
-    doc The init segment.
-    send
-    sync
-    implements "Clone"
-    drop "hls_export::rendition::Names::impl-Drop::drop"
-}
-public_fn "hls_export::rendition::impl-Names::new" {
-    doc The track and the rules that number it, the run of the publisher, and the init segment.
-    on "Names" "hls_export::rendition::Names"
-    total
-    parameter tag "Token" "hls_escape::text::Token"
-    parameter generation "Option<Token>" "hls_escape::text::Token"
-    parameter init "Token" "hls_escape::text::Token"
-    result "Names" "hls_export::rendition::Names"
-    clause "ensures"
-}
 public_type hls_export::rendition::Rendition {
     doc One rendition. Each time is one of its track.
+    doc
+    doc Its playlist goes on when another track replaces the one it has, or another config of the same.
     derive "Drop"
-    field "grid" "Grid" private invariant
-    field "listing" "Listing" private invariant
-    field "window" "Window" private invariant
-    field "expiry" "Option<Expiry>" private
-    ghost "numbered"
+    field "tracks" "Tracks" private
     send
     sync
     drop "hls_export::rendition::Rendition::impl-Drop::drop"
 }
 public_fn "hls_export::rendition::impl-Rendition::new" {
-    doc For a broadcast with this join interval, and playlists that go back `depth`. Both are in nanoseconds.
+    doc For a playlist that goes back `depth` nanoseconds, and goes on from this many discontinuities, as `Counts` has them.
     on "Rendition" "hls_export::rendition::Rendition"
     total
-    parameter interval "u64"
+    parameter source "Source" "hls_rendition::track::Source"
     parameter depth "u128"
+    parameter discontinuity "u64"
     result "Rendition" "hls_export::rendition::Rendition"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::set_max_age" {
-    doc How long the track serves a group after it is replaced, in nanoseconds.
+    doc How long the newest track serves a group after it is replaced, in nanoseconds.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter max_age "Option<u128>"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::set_init" {
+    doc The init segment of the source that `id` names, once it is built. There is no playlist without that of each of its rows, also
+    doc of a track that was replaced since. After a restart, only one that is built from what came after it counts.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter id "u64"
+    parameter init "Option<Token>" "hls_escape::text::Token"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::label" {
+    doc Names the run of the publisher that is under way.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter generation "Option<Token>" "hls_escape::text::Token"
+}
+public_fn "hls_export::rendition::impl-Rendition::discontinuity" {
+    doc How many discontinuities its playlist had so far, which never goes down. `Counts` keeps it for the next rendition of the
+    doc same name.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "u64"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::target_duration" {
     doc `EXT-X-TARGETDURATION` in seconds.
@@ -192,9 +292,62 @@ public_fn "hls_export::rendition::impl-Rendition::target_duration" {
     receiver "&self" "hls_export::rendition::Rendition"
     result "u64"
 }
+public_fn "hls_export::rendition::impl-Rendition::raise_target_duration" {
+    doc `EXT-X-TARGETDURATION` is at least this, and never less than it was.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter target "u64"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::replace" {
+    doc Another track, or another config of the same, goes on under this playlist.
+    doc
+    doc The one before it still lists the segment that waits for its end. While `is_waiting`, all that comes is of that one, and
+    doc what the new one reads has to wait.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter source "Source" "hls_rendition::track::Source"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::is_waiting" {
+    doc Whether the track before the newest is still read.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "bool"
+}
+public_fn "hls_export::rendition::impl-Rendition::retire" {
+    doc The catalog no longer has it. It still lists the segment that waits for its end.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::restart" {
+    doc Another run of the publisher starts. The playlist drops all rows, and a discontinuity comes before the next.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter generation "Option<Token>" "hls_escape::text::Token"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::cut" {
+    doc Another rendition lists what the publisher sends from now on, so this one ends with what it has.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
+    clause "ensures"
+}
 public_fn "hls_export::rendition::impl-Rendition::group" {
     doc A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
-    doc its newest so far at `reach`.
+    doc its newest so far at `reach`. `size` is what its keyframe says of the picture.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
@@ -202,6 +355,9 @@ public_fn "hls_export::rendition::impl-Rendition::group" {
     parameter pts "Timestamp" "hls_grid::time::Timestamp"
     parameter media "Timestamp" "hls_grid::time::Timestamp"
     parameter reach "Timestamp" "hls_grid::time::Timestamp"
+    parameter size "Option<Size>" "hls_rendition::track::Size"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::reach" {
     doc The newest group has a frame at `at`.
@@ -209,6 +365,8 @@ public_fn "hls_export::rendition::impl-Rendition::reach" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter at "Timestamp" "hls_grid::time::Timestamp"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::end" {
     doc The newest group ended at `at`.
@@ -216,19 +374,26 @@ public_fn "hls_export::rendition::impl-Rendition::end" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter at "Timestamp" "hls_grid::time::Timestamp"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::stop" {
-    doc The content stopped at `at`, as a marker says.
+    doc The content stopped at `at`, as a marker says, which is the only frame of the group at `start` if it is one of its own.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter start "Option<u64>"
     parameter at "Timestamp" "hls_grid::time::Timestamp"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::break_continuity" {
     doc Groups are missing after the newest.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::finish" {
     doc The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
@@ -237,51 +402,62 @@ public_fn "hls_export::rendition::impl-Rendition::finish" {
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter reach "Option<Timestamp>" "hls_grid::time::Timestamp"
     parameter end "Option<Timestamp>" "hls_grid::time::Timestamp"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::fail" {
-    doc The track failed, so there is no playlist anymore.
+    doc The track that is read failed. So there is no playlist anymore, unless another track goes on.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
-}
-public_fn "hls_export::rendition::impl-Rendition::segment" {
-    doc The row of segment `segment`, which says the groups to fetch for its URL.
-    on "Rendition" "hls_export::rendition::Rendition"
-    total
-    receiver "&self" "hls_export::rendition::Rendition"
-    parameter segment "u64"
-    result "Option<&Row>" "hls_window::listing::Row"
+    clause "ensures"
     clause "ensures"
 }
-public_fn "hls_export::rendition::impl-Rendition::segment_at" {
-    doc The same for a segment as the DASH manifest names it: by its start in milliseconds.
+public_fn "hls_export::rendition::impl-Rendition::fail_all" {
+    doc The catalog failed, so there is no playlist anymore, unless it is complete. None says that it ended.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::segment" {
+    doc The row for the URL of segment `segment` under `tag`, which says the groups to fetch and of which track.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
-    parameter millis "u64"
-    result "Option<&Row>" "hls_window::listing::Row"
+    parameter tag "&[u8]"
+    parameter segment "u64"
+    result "Option<Listed<'_>>" "hls_rendition::listed::Listed"
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::media_playlist" {
-    doc The media playlist. `None` until there is a segment, and for a track that failed. A `query` is added to each URL.
-    doc
-    doc It says the number of its first segment, and its URLs are those of as many numbers from there on, all of which `segment`
-    doc finds. It leaves out no media.
+    doc The media playlist. `None` until there is a segment whose init segment is known, and for a track that failed. A `query` is
+    doc added to each URL.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
-    parameter names "&Names" "hls_export::rendition::Names"
     parameter clock "Option<Clock>" "hls_export::clock::Clock"
     parameter query "Option<&[u8]>"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::timeline" {
-    doc The segments of the DASH manifest: those with media that lasts a millisecond. `segment_at` finds each by its start.
+    doc The segments of the DASH manifest: those of the newest track with media that lasts a millisecond.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
     result "Vec<Span>" "alloc::vec::Vec" "hls_mpd::mpd::Span"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::segment_at" {
+    doc The segment that starts at `millis` milliseconds, as the manifest names it.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter tag "&[u8]"
+    parameter millis "u64"
+    result "Option<u64>"
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::depth" {
@@ -321,6 +497,11 @@ public_fn hls_export::grid_cases {
     result "u64"
 }
 public_fn hls_export::export_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn hls_export::replace_cases {
     total
     parameter bytes "&[u8]"
     result "u64"
@@ -591,6 +772,8 @@ public_type hls_window::listing::Row {
     doc How many discontinuities came before it or start here.
     field "is_broken" "bool" public
     doc Whether one starts here.
+    field "cut" "Option<Token>" public
+    doc Its own tag, if another track goes on within this segment. Where that starts is this edge's own, so its URL is too.
     ghost "ordered"
     send
     sync
@@ -599,4 +782,80 @@ public_type hls_window::listing::Row {
     implements "PartialEq"
     implements "Eq"
     drop "hls_window::listing::Row::impl-Drop::drop"
+}
+crate sha256
+crate hls_rendition
+public_type hls_rendition::listed::Listed {
+    doc A row, and the track that it is of.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "row" "&'a Row" public
+    field "track" "&'a Track" public
+    field "is_inherited" "bool" public
+    doc Whether another track replaced that one.
+    send
+    sync
+    implements "Clone"
+    drop "hls_rendition::listed::Listed::impl-Drop::drop"
+}
+public_type hls_rendition::track::Size {
+    doc A picture's size in pixels.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "width" "u32" public
+    field "height" "u32" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_rendition::track::Size::impl-Drop::drop"
+}
+public_type hls_rendition::track::Source {
+    doc What the catalog says of a rendition's track.
+    derive "Clone"
+    derive "Drop"
+    field "id" "u64" public
+    doc What the caller calls it by, so that it can say later that its init segment is built. No other source of the rendition has it.
+    field "track" "Vec<u8>" public
+    doc The broadcast and the track, in bytes that are the same only for the same track.
+    field "tag" "Token" public
+    doc The tag of each segment's URL: the track, its config and the rules that number it.
+    field "interval" "u64" public
+    doc The join interval, in nanoseconds.
+    field "size" "Option<Size>" public
+    doc The picture's size, if it says so.
+    send
+    sync
+    implements "Clone"
+    drop "hls_rendition::track::Source::impl-Drop::drop"
+}
+public_type hls_rendition::track::Track {
+    doc One track, and the segments that it lists.
+    derive "Drop"
+    field "source" "Source" private
+    field "turn" "u64" private
+    doc How many tracks there were before it, of which the playlist had something.
+    field "init" "Option<Token>" private
+    doc The init segment that its segments need, once that is built.
+    field "grid" "Grid" private invariant
+    field "lister" "Lister" private invariant
+    field "size" "Option<Size>" private
+    doc The picture's size as of the newest group, and the newest group that changed it.
+    field "resized" "Option<Resize>" private
+    field "is_listing" "bool" private invariant
+    doc Whether it had rows as it was replaced, or was still to get one.
+    ghost "sound"
+    ghost "low"
+    ghost "silent"
+    send
+    sync
+    drop "hls_rendition::track::Track::impl-Drop::drop"
 }

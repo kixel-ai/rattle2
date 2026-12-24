@@ -128,6 +128,9 @@ static void lends(void) {
 	word = lent_Page_word(page, 1, &status);
 	lent_Word *other = lent_Word_clone(word, &status);
 	int count = 0;
+	snek_buf all = lent_Page_bytes(page, &status);
+	CHECK(same(all, TEXT("\1\2\3\4\5")));
+	lent_buf_free(all);
 	CHECK(lent_sum_after(word, let_go, &count, &status) == 14 && status == 0 && count == 1);
 	lent_Word_drop(word, &status);
 	CHECK(status == 0);
@@ -187,26 +190,73 @@ static void borrows(void) {
 	boundary_Journal_free(journal);
 	FAILS(boundary_ref_bytes(bytes, &status), SNEK_STATUS_OUTLIVED);
 
-	// The shelf lends its journal, until something else uses the shelf.
 	boundary_Column column;
 	CHECK(boundary_Column_try_from_u32(3, &column));
 	CHECK(boundary_Column_into_u32(&column) == 3);
 	boundary_Journal *inside = boundary_Journal_new();
+	boundary_Journal_push(inside, 5, &status);
 	boundary_Shelf *shelf = boundary_Shelf_from_parts(inside, column, &status);
 	CHECK(status == 0);
 	boundary_Journal_free(inside);
-	boundary_Journal_mut lent = boundary_Shelf_note_ref(boundary_Shelf_as_mut(shelf), 5, &status);
-	boundary_Journal_push_ref(lent, 6, &status);
-	CHECK(status == 0);
-	(void)boundary_Shelf_note_ref(boundary_Shelf_as_mut(shelf), 7, &status);
-	FAILS(boundary_Journal_push_ref(lent, 6, &status), SNEK_STATUS_OUTLIVED);
 	boundary_Shelf_into_parts(shelf, &inside, &column, &status);
 	CHECK(status == 0);
 	copy = boundary_Journal_bytes(inside, &status);
-	CHECK(same(copy, TEXT("\5\6\7")));
+	CHECK(same(copy, TEXT("\5")));
 	boundary_buf_free(copy);
 	boundary_Journal_free(inside);
 	boundary_Shelf_free(shelf);
+}
+
+static lent_Tally *tally;
+static void nothing(void *data) { ++*(int *)data; }
+static void *refused(void *data) {
+	snek_status status = 0;
+	(void)lent_Tally_add(tally, nothing, data, &status);
+	CHECK(status == SNEK_STATUS_BORROWED);
+	return NULL;
+}
+static void beside(void *data) {
+	snek_status status = 0;
+	(void)refused(data);
+	(void)lent_Tally_page_ref(lent_Tally_as_ref(tally), &status);
+	CHECK(status == SNEK_STATUS_BORROWED && strstr(lent_status_holder(), "lent_Tally_add"));
+	pthread_t thread;
+	CHECK(pthread_create(&thread, NULL, refused, data) == 0);
+	CHECK(pthread_join(thread, NULL) == 0);
+	++*(int *)data;
+}
+// One call at a time uses what isn't `Sync`, on any thread, and lends a part of it that is.
+static void alone(void) {
+	page = lent_Page_new(TEXT("page"));
+	tally = lent_Tally_new(page, &status);
+	CHECK(status == 0);
+	lent_Page_free(page);
+	int count = 0;
+	CHECK(lent_Tally_add(tally, beside, &count, &status) == 1 && status == 0 && count == 1);
+	CHECK(lent_Tally_add_ref(lent_Tally_as_ref(tally), beside, &count, &status) == 2 && status == 0 && count == 2);
+
+	lent_Page_ref lent = lent_Tally_page_ref(lent_Tally_as_ref(tally), &status);
+	CHECK(lent_Tally_add(tally, nothing, &count, &status) == 3);
+	snek_bytes_ref bytes = lent_Page_bytes_ref(lent, &status);
+	snek_buf copy = lent_ref_bytes(bytes, &status);
+	CHECK(status == 0 && same(copy, TEXT("page")));
+	lent_buf_free(copy);
+	FAILS(lent_Page_push_ref((lent_Page_mut){lent}, 1, &status), SNEK_STATUS_LENT);
+	// This one lasts until the next use of the tally, and ends the one before.
+	lent_Page_ref renewed = lent_Tally_renewed_ref(lent_Tally_as_mut(tally), &status);
+	FAILS(lent_Page_bytes_ref(lent, &status), SNEK_STATUS_OUTLIVED);
+	FAILS(lent_ref_bytes(bytes, &status), SNEK_STATUS_OUTLIVED);
+	bytes = lent_Page_bytes_ref(renewed, &status);
+	CHECK(status == 0 && bytes.raw.len == 0);
+	CHECK(lent_Tally_add(tally, nothing, &count, &status) == 4 && status == 0);
+	FAILS(lent_Page_bytes_ref(renewed, &status), SNEK_STATUS_OUTLIVED);
+	FAILS(lent_ref_bytes(bytes, &status), SNEK_STATUS_OUTLIVED);
+	lent = lent_Tally_page_ref(lent_Tally_as_ref(tally), &status);
+	lent_Tally_drop(tally, &status);
+	CHECK(status == 0);
+	FAILS(lent_Page_bytes_ref(lent, &status), SNEK_STATUS_OUTLIVED);
+	lent_Tally_free(tally);
+	FAILS(lent_Page_bytes_ref(lent, &status), SNEK_STATUS_OUTLIVED);
 }
 
 static void buffers(void) {
@@ -282,63 +332,34 @@ static void parts(void) {
 	CHECK(boundary_slip_number(slip, &status) == boundary_hash(TEXT("here")) * 31 + 5);
 	boundary_Slip_free(slip);
 
-	boundary_Part *part = boundary_Part_new_bytes(TEXT("\377"));
-	data = boundary_Part_into_bytes(part, &status);
-	CHECK(same(data, TEXT("\377")) && !boundary_Part_into_text(part, &status).ptr);
-	boundary_buf_free(data);
-	boundary_Part_free(part);
-	part = boundary_Part_new_text(TEXT("text"));
-	data = boundary_Part_into_text(part, &status);
-	CHECK(same(data, TEXT("text")));
-	boundary_buf_free(data);
-	boundary_Part_free(part);
-	// The part has copies of them, so they can go first.
-	boundary_Acked *acked = boundary_Acked_new(7, 1000);
-	part = boundary_Part_new_acks((boundary_vec_Acked){.ptr = &acked, .len = 1}, &status);
-	boundary_Acked_free(acked);
-	boundary_vec_Acked acks = boundary_Part_into_acks(part, &status);
-	CHECK(status == 0 && acks.len == 1 && boundary_Acked_packet(acks.ptr[0], &status) == 7);
-	boundary_vec_Acked_free(acks);
-	boundary_Part_free(part);
+	// It has copies of them, so they can go first.
+	const lent_Mark *marks[] = {lent_Mark_new(3), lent_Mark_new(4)};
+	lent_Marks *all = lent_Marks_of((lent_vec_Mark){.ptr = (void *)marks, .len = 2}, &status);
+	lent_Mark *mark = lent_Mark_clone(marks[0], &status);
+	lent_Mark_free((lent_Mark *)marks[0]);
+	lent_Mark_free((lent_Mark *)marks[1]);
+	CHECK(lent_Marks_sum(all, &status) == 7 && status == 0);
+	// The array is C's own, so this frees nothing.
+	lent_vec_Mark_free((lent_vec_Mark){.ptr = (void *)marks, .len = 2});
+	lent_Marks_drop(all, &status);
+	FAILS(lent_Marks_sum(all, &status), SNEK_STATUS_MOVED);
+	lent_Marks_free(all);
+	lent_Mark_free(mark);
 }
 
-static int woken;
-static void wake(void *data) {
-	CHECK(data == &woken);
-	__atomic_store_n(&woken, 1, __ATOMIC_SEQ_CST);
-}
-static void *elsewhere(void *data) {
-	void **both = data;
+// One that isn't `Sync` can go to another thread.
+static void *elsewhere(void *counter) {
 	snek_status status = 0;
-	(void)boundary_Loan_notes(both[0], &status);
-	CHECK(status == SNEK_STATUS_NOT_SEND);
-	boundary_Loan_free(both[0]);
-	// This one can go to another thread.
-	status = 0;
-	CHECK(boundary_Counter_add(both[1], 2, &status) == 3 && status == 0);
-	boundary_Counter_free(both[1]);
+	CHECK(boundary_Counter_add(counter, 2, &status) == 3 && status == 0);
+	boundary_Counter_free(counter);
 	return NULL;
 }
 static void threads(void) {
-	uint64_t before = boundary_returned();
-	boundary_thread_wake((snek_wake){.wake = wake, .data = &woken});
-	void *both[] = {boundary_Loan_new(5, TEXT("")), boundary_Counter_new()};
-	CHECK(boundary_Counter_add(both[1], 1, &status) == 1);
+	boundary_Counter *counter = boundary_Counter_new();
+	CHECK(boundary_Counter_add(counter, 1, &status) == 1);
 	pthread_t thread;
-	CHECK(pthread_create(&thread, NULL, elsewhere, both) == 0);
+	CHECK(pthread_create(&thread, NULL, elsewhere, counter) == 0);
 	CHECK(pthread_join(thread, NULL) == 0);
-	// The loan drops on its own thread, which is this one.
-	CHECK(__atomic_load_n(&woken, __ATOMIC_SEQ_CST) == 1 && boundary_returned() == before);
-	boundary_thread_drain();
-	CHECK(boundary_returned() == before + 5);
-	boundary_thread_wake((snek_wake){0});
-
-	// This one drops on a thread of Rust's.
-	boundary_Loan *loan = boundary_Loan_new_homed(1, TEXT("far"));
-	snek_buf notes = boundary_Loan_notes(loan, &status);
-	CHECK(status == 0 && same(notes, TEXT("far")));
-	boundary_buf_free(notes);
-	boundary_Loan_free(loan);
 }
 
 int main(int argc, char **argv) {
@@ -361,6 +382,7 @@ int main(int argc, char **argv) {
 		at = "holds", holds();
 		at = "lends", lends();
 		at = "borrows", borrows();
+		at = "alone", alone();
 		at = "buffers", buffers();
 		at = "values", values();
 		at = "parts", parts();

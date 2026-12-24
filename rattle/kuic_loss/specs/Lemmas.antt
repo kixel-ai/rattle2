@@ -1,0 +1,5 @@
+-- What follows from the specs.
+mod Lemmas {𝓁} where
+
+pub mod Once
+pub mod Timer

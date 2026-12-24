@@ -171,10 +171,7 @@ impl Outstanding {
     pub fn sent(&mut self, space: SpaceId, number: u64, packet: SentPacket) -> Option<SentPacket>
         requires small { number < 2 ^ 62 }
         requires last { specs.EndsBefore (specs.sent self.old space) number }
-        ensures {
-            (it : specs.Value) × specs.Inserts (specs.sent self.old space) (specs.sent self.new space) number it result
-        }
-        ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures { specs.Tracks self.old self.new space number packet result }
     {
         self.tracked.bound();
         let mut packet = packet;
@@ -191,6 +188,7 @@ impl Outstanding {
         ensures { result ≡ specs.find number (specs.sent self.old space) }
         ensures rest { specs.sent self.new space ≡ specs.without number (specs.sent self.old space) }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures drains { specs.Drains self.old self.new }
     {
         let packet = self.tracked.get_mut(space).remove(number)?;
         uncount(&mut self.current, &mut self.previous, &packet);
@@ -207,6 +205,7 @@ impl Outstanding {
             ]
         }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures drains { specs.Drains self.old self.new }
     {
         let (number, packet) = self.tracked.get_mut(space).pop(low, high)?;
         uncount(&mut self.current, &mut self.previous, &packet);
@@ -217,6 +216,7 @@ impl Outstanding {
     pub fn discard(&mut self, space: SpaceId)
         ensures { specs.sent self.new space ≡ [] }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures drains { specs.Drains self.old self.new }
     {
         'packets: while self.pop_first(space) {}
     }
@@ -225,6 +225,7 @@ impl Outstanding {
     fn pop_first(&mut self, space: SpaceId) -> bool
         ensures { elim result [ true ↦ length (specs.sent self.new space) < length (specs.sent self.old space) | false ↦ specs.sent self.new space ≡ [] ] }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures drains { specs.Drains self.old self.new }
     {
         self.tracked.bound();
         self.pop(space, 0, u64::MAX).is_some()
@@ -233,6 +234,7 @@ impl Outstanding {
     /// Drops the handshake's spaces, which are empty by then or are given up now.
     pub fn end_handshake(&mut self)
         ensures { specs.OnlyData self.old self.new }
+        ensures drains { specs.Drains self.old self.new }
     {
         self.discard(SpaceId::Initial);
         self.discard(SpaceId::Handshake);
@@ -285,14 +287,14 @@ impl Outstanding {
 
     /// Takes the frames to send again from a packet, which stays in flight.
     pub fn take_retransmits(&mut self, space: SpaceId, number: u64) -> ThinRetransmits
-        ensures { (self.new.current ≡ self.old.current) × (self.new.previous ≡ self.old.previous) }
+        ensures { specs.SameFlight self.old self.new }
     {
         self.tracked.get_mut(space).take_retransmits(number)
     }
 
     /// Drops what the congestion controller kept of each packet, as another one runs the path now.
     pub fn forget_controller(&mut self)
-        ensures { (self.new.current ≡ self.old.current) × (self.new.previous ≡ self.old.previous) }
+        ensures { specs.SameFlight self.old self.new }
     {
         self.tracked.main.forget_controller();
         if let Some(both) = self.tracked.handshake.as_deref_mut() {

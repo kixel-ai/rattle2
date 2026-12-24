@@ -42,7 +42,7 @@ git -C "$copy" init -q
 git -C "$copy" add -Af
 (cd "$copy" && treefmt --quiet --no-cache)
 git -C "$copy" diff --exit-code || { echo "\`just fix\` makes these changes" >&2 && exit 1; }
-# `parity/wire` runs the scripts of both with one.
+# `parity/net` runs the scripts of both with one.
 cmp rattle/{moq_wire,moq_model}/src/script.rt
 '''
 
@@ -55,8 +55,12 @@ paths = [
   "Cargo.*",
   "flake.*",
   "generated/*/Cargo.toml",
+  # What compares an `imports.axioms`.
+  "mir2llvm/src/binding.rs",
+  "mir2llvm/src/library.rs",
   # The foreign code of `rattle/native_ffi`.
   "native/**",
+  "rattle-ir/src/interface.rs",
   "rattle/**",
   "rust-toolchain.toml",
   "snek.toml",
@@ -114,6 +118,7 @@ paths = [
   "generated/build.rs",
   "generated/lib.rs",
   "migrate/**",
+  "mir2llvm/src/**",
   "mir2rs/**",
   "parity/*",
   "parity/*/Cargo.toml",
@@ -123,10 +128,14 @@ paths = [
   "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
+  "rattle/c_abi_models/mir/**",
   "rattle/interpret.sh",
+  "rattle/loudness/mir/**",
+  "rattle/rbsp/mir/**",
   "rattle/slab/mir/**",
   "rattle/snek_ledger/mir/**",
   "rattle/snek_plan/mir/**",
+  "rattle/snek_schedule/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
@@ -135,9 +144,9 @@ paths = [
 after = ["mir"]
 run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
-# That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, and that this
-# sees nine planted mistakes. Its replays call them through the Rust API that `mir2rs` writes, so a change to that runs it too. A change
-# to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
+# That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
+# calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, and that this sees 18 planted mistakes. Its replays call the others through the Rust API
+# that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
 [tests.mir2llvm]
 tier = "gate"
 paths = [
@@ -160,6 +169,13 @@ paths = [
   "rattle/boundary/mir/**",
   "rattle/boundary/snek.toml",
   "rattle/boundary/src/calls.rt",
+  "rattle/c_abi_models/imports.axioms",
+  "rattle/c_abi_models/imports.c",
+  "rattle/c_abi_models/mir/**",
+  "rattle/c_abi_models/snek.toml",
+  "rattle/cpython_models/imports.axioms",
+  "rattle/cpython_models/mir/**",
+  "rattle/cpython_models/snek.toml",
   "rattle/h264_transform/mir/**",
   "rattle/h264_transform/snek.toml",
   "rattle/h264_transform/src/calls.rt",
@@ -190,6 +206,33 @@ after = ["mir"]
 run = """
 cargo test -p mir2llvm
 nix develop .#llvm --command "${CARGO_TARGET_DIR:-target}/debug/examples/check" gate
+"""
+
+# That Rattle refuses ten planted mistakes in how `cpython_bytes` treats an object of CPython's, the GIL or an exception.
+[tests.cpython-bugs]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "rattle/*.py",
+  "rattle/*.sh",
+  "rattle/cpython_bytes/**",
+  "rattle/cpython_raw/**",
+  "rattle/interpret/**",
+  "rattle/mirtext/**",
+  "rust-toolchain.toml",
+  "snek.toml",
+  "snek/**",
+]
+after = ["mir"]
+run = """
+# Rattle runs nowhere else.
+if [ "$(uname -sm)" = "Linux x86_64" ]; then
+  rattle/toolchain.sh
+  python3 -I rattle/cpython_bytes/bugs.py
+fi
 """
 
 # That each `api.json` is of its crate's MIR, what a leaf call is, and the runtime that the C glue of all crates shares.
@@ -360,6 +403,7 @@ paths = [
   "mir2rs/**",
   "model/**",
   "mux/**",
+  "priority/**",
   "rattle-ir/**",
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",
@@ -395,6 +439,7 @@ paths = [
   "mir2rs/**",
   "model/**",
   "mux/**",
+  "priority/**",
   "rattle-ir/**",
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",

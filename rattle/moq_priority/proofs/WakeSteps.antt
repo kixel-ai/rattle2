@@ -1,0 +1,379 @@
+-- What each function of the queue leaves open about who gets a ticket.
+from RattleGenerated.Prelude use ThisTarget
+mod WakeSteps ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_or_not
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.moq_priority.crate.needs use
+    priority-impl-PriorityState-extract-returns-clause-balance-goal,
+    priority-impl-PriorityState-extract-returns-clause-own-goal,
+    priority-impl-PriorityState-extract-returns-clause-told-goal,
+    priority-impl-PriorityState-insert-returns-clause-wakes-goal,
+    priority-impl-PriorityState-place-returns-clause-balance-goal,
+    priority-impl-PriorityState-place-returns-clause-told-goal,
+    priority-impl-PriorityState-place-returns-then-is_gt-clause-balance-goal,
+    priority-impl-PriorityState-place-returns-then-is_gt-clause-told-goal,
+    priority-impl-PriorityState-place-returns-then-is_lt-clause-balance-goal,
+    priority-impl-PriorityState-place-returns-then-is_lt-clause-told-goal,
+    priority-impl-PriorityState-place-returns-then-len-lt255-clause-balance-goal,
+    priority-impl-PriorityState-place-returns-then-len-lt255-clause-told-goal,
+    priority-impl-PriorityState-place_in_vec-returns-clause-told-goal,
+    priority-impl-PriorityState-remove-returns-clause-wakes-goal,
+    priority-impl-PriorityState-steer-returns-clause-wakes-goal,
+    priority-impl-PriorityState-steer-returns-then-eq-clause-wakes-goal,
+    priority-impl-PriorityState-update_location-returns-clause-balance-goal,
+    priority-impl-PriorityState-update_location-returns-clause-others-goal,
+    priority-impl-PriorityState-update_location-returns-clause-told-goal,
+    priority-impl-PriorityState-watch-returns-clause-parks-goal
+from Rattle.moq_priority.crate.proofs.Homes use counts_freed, homes_freed, homes_none, homes_some, moved_counts, same_entries
+from Rattle.moq_priority.crate.proofs.Lists use at_put_away, at_put_here, at_set_away, at_set_here, without
+from Rattle.moq_priority.crate.proofs.Placing use
+    demoted_is_new, entry_there, found_listed, lent_is, popped, prioritized, put_away, renamed, swap_is_new
+from Rattle.moq_priority.crate.proofs.Queues use entry_freed, listed_not_overflowed, out_list
+from Rattle.moq_priority.crate.proofs.Wakes use
+    Goes_on, freed_settled, goes_on, listed_settled, listed_then, reweighed, settled_at, settled_one, then_listed, times_added, waiting_freed,
+    waiting_put, waiting_set, woke, woke_nobody, woke_without
+from Rattle.moq_priority.specs.Claims use less, one
+from Rattle.moq_priority.specs.Queue use Among, HasEntry, Queue, counts, home, homes
+from Rattle.moq_priority.specs.Slab use at, put
+from Rattle.moq_priority.specs.Wakes use Balanced, Settled, SettledAt, SettledIn, Woke, WokeTwice, named, rank_of, times, waiting
+from Rattle.moq_priority.types use Overflow, Vec, priority-PriorityEntry
+from Rattle.std.specs.Collections.BTree use keys
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from native.List use set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- update_location
+
+pub priority-impl-PriorityState-update_location-returns-clause-others {𝓁} : priority-impl-PriorityState-update_location-returns-clause-others-goal {𝓁}
+priority-impl-PriorityState-update_location-returns-clause-others known j differ =
+    let it = known.expect-entry.result in
+    let (_, _, set_is) = lent_is known.args.entries.old known.args.entries.new known.args.id known.get_mut.result it
+      known.get_mut.ensures.value known.expect-entry.ensures.value in
+    ap (λ l. at l j) set_is ∙ at_set_away known.args.entries.old known.args.id j (Some it.new) differ
+
+pub priority-impl-PriorityState-update_location-returns-clause-told {𝓁} : priority-impl-PriorityState-update_location-returns-clause-told-goal {𝓁}
+priority-impl-PriorityState-update_location-returns-clause-told known =
+    let it = known.expect-entry.result in
+    let (was, is, _) = lent_is known.args.entries.old known.args.entries.new known.args.id known.get_mut.result it
+      known.get_mut.ensures.value known.expect-entry.ensures.value in
+    let is_old = ap rank_of known.replace-was.ensures.value in
+    settled_at known.args.entries.old known.args.entries.new known.args.id it.old it.new was is (elim known.after-match-waiter.branch [
+      | inl way ↦
+        let to = ap (λ e. rank_of e.location) way.end-entry in
+        inr ((λ same. way.if-rank_of-rank_of.is
+            (way.rank_of.ensures.value ∙ is_old ∙ sym same ∙ to ∙ sym way.rank_of-in-Some.ensures.value)), ap (λ e. e.waiter) way.end-entry)
+      | inr way ↦ elim way.not-in-Some.branch [
+        | inl deeper ↦
+          let to = ap (λ e. rank_of e.location) deeper.end-entry in
+          let waits = ap (λ e. e.waiter) deeper.end-entry in
+          elim (same_or_not (rank_of it.new.location) (rank_of it.old.location)) [
+            | inl same ↦ inl (same, waits)
+            | inr differ ↦ inr (differ, waits ∙ deeper.in-None.is)
+          ]
+        | inr deeper ↦
+          inl (ap (λ e. rank_of e.location) deeper.end-entry ∙ sym deeper.rank_of-in-Some.ensures.value ∙ sym deeper.if-rank_of-rank_of.is
+              ∙ deeper.rank_of.ensures.value ∙ is_old,
+            ap (λ e. e.waiter) deeper.end-entry)
+      ]
+    ])
+
+pub priority-impl-PriorityState-update_location-returns-clause-balance {𝓁} : priority-impl-PriorityState-update_location-returns-clause-balance-goal {𝓁}
+priority-impl-PriorityState-update_location-returns-clause-balance known n =
+    let it = known.expect-entry.result in
+    let (was, _, set_is) = lent_is known.args.entries.old known.args.entries.new known.args.id known.get_mut.result it
+      known.get_mut.ensures.value known.expect-entry.ensures.value in
+    let moved = ap (waiting n) set_is in
+    let sum = waiting_set n known.args.entries.old known.args.id it.old it.new was in
+    let waits : it.new.waiter ≡ it.old.waiter → known.args.tickets.new ≡ known.args.tickets.old
+        → times n known.args.tickets.new + waiting n known.args.entries.new
+          ≡ times n known.args.tickets.old + waiting n known.args.entries.old =
+      λ same end. omega (moved, sum, ap (named n) same, ap (times n) end) in
+    elim known.after-match-waiter.branch [
+      | inl way ↦
+        let pushed = ap (times n) (way.push.ensures.value ∙ ap (λ x. known.args.tickets.old ++ [ x ]) way.new.ensures.value) in
+        omega (moved, sum, pushed, times_added n known.args.tickets.old way.in-Some.field-0,
+          ap (λ e. named n e.waiter) way.end-entry, ap (named n) way.in-Some.is)
+      | inr way ↦ elim way.not-in-Some.branch [
+        | inl deeper ↦ waits (ap (λ e. e.waiter) deeper.end-entry) way.end-tickets
+        | inr deeper ↦ waits (ap (λ e. e.waiter) deeper.end-entry) way.end-tickets
+      ]
+    ]
+
+-- ---- watch
+
+pub priority-impl-PriorityState-watch-returns-clause-parks {𝓁} : priority-impl-PriorityState-watch-returns-clause-parks-goal {𝓁}
+priority-impl-PriorityState-watch-returns-clause-parks known =
+    let old = known.args.self.old.entries in
+    let id = known.args.id in
+    let it = known.in_ok-entry.field-0 in
+    let (was, is, set_is) = lent_is old known.borrow-get_mut.new id known.get_mut-entry.result it known.get_mut-entry.ensures.value
+      known.in_ok-entry.is in
+    let same = ap (λ s. s.entries) known.end-self in
+    ((it.old, it.new, was, ap (λ l. at l id) same ∙ is, ap (λ e. e.waiter) known.end-entry, ap (λ e. e.location) known.end-entry,
+        known.rank_of.ensures.value),
+      λ j differ. ap (λ l. at l j) (same ∙ set_is) ∙ at_set_away old id j (Some it.new) differ)
+
+-- ---- place
+
+-- `place` writes the priority, moves one item to the overflow at most, and puts one into the list at most.
+
+pub priority-impl-PriorityState-place-returns-then-is_lt-clause-told {𝓁} : priority-impl-PriorityState-place-returns-then-is_lt-clause-told-goal {𝓁}
+priority-impl-PriorityState-place-returns-then-is_lt-clause-told known =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let (q, is_for, same) = prioritized old.entries known.borrow-get_mut.new x known.get_mut.result known.expect.result old.vec
+        old.overflow known.get_mut.ensures.value known.expect.ensures.value (ap (λ e. e.priority) known.end-value)
+        known.requires.0 in
+    let it = known.expect.result in
+    let (was, is, set_is) = lent_is old.entries known.borrow-get_mut.new x.id known.get_mut.result it known.get_mut.ensures.value
+      known.expect.ensures.value in
+    let top = known.unwrap-promoted.result in
+    let rest = known.borrow-pop_first.new in
+    let is_first : keys old.overflow ≡ top ∷ keys rest = popped known.pop_first.ensures.value known.unwrap-promoted.ensures.value in
+    let after = known.place_in_vec.ensures in
+    let away = put_away x after.rests after.same known.assert!insert.ensures.value.1.1 (swap_is_new x top rest q is_first) in
+    reweighed old.entries known.borrow-get_mut.new known.args.self.new.entries x.id it.old it.new was set_is
+      (ap (λ e. e.location) known.end-value) (ap (λ e. e.waiter) known.end-value) (then_listed known.args.self.new.vec known.borrow-get_mut.new known.borrow-update_location.new known.args.self.new.entries x.id
+        known.update_location.ensures.others known.update_location.ensures.told away after.told)
+
+pub priority-impl-PriorityState-place-returns-then-is_lt-clause-balance {𝓁} : priority-impl-PriorityState-place-returns-then-is_lt-clause-balance-goal {𝓁}
+priority-impl-PriorityState-place-returns-then-is_lt-clause-balance known n =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let it = known.expect.result in
+    let (was, is, set_is) = lent_is old.entries known.borrow-get_mut.new x.id known.get_mut.result it known.get_mut.ensures.value
+      known.expect.ensures.value in
+    let weighs : waiting n known.borrow-get_mut.new ≡ waiting n old.entries =
+      omega (ap (waiting n) set_is, waiting_set n old.entries x.id it.old it.new was, ap (λ e. named n e.waiter) known.end-value) in
+    omega (weighs, known.update_location.ensures.balance n, known.place_in_vec.ensures.balance n)
+
+pub priority-impl-PriorityState-place-returns-then-len-lt255-clause-told {𝓁} : priority-impl-PriorityState-place-returns-then-len-lt255-clause-told-goal {𝓁}
+priority-impl-PriorityState-place-returns-then-len-lt255-clause-told known =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let it = known.expect.result in
+    let (was, is, set_is) = lent_is old.entries known.borrow-get_mut.new x.id known.get_mut.result it known.get_mut.ensures.value
+      known.expect.ensures.value in
+    reweighed old.entries known.borrow-get_mut.new known.args.self.new.entries x.id it.old it.new was set_is
+      (ap (λ e. e.location) known.end-value) (ap (λ e. e.waiter) known.end-value) (listed_settled known.place_in_vec-then-len-lt255.ensures.told)
+
+pub priority-impl-PriorityState-place-returns-then-len-lt255-clause-balance {𝓁} : priority-impl-PriorityState-place-returns-then-len-lt255-clause-balance-goal {𝓁}
+priority-impl-PriorityState-place-returns-then-len-lt255-clause-balance known n =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let it = known.expect.result in
+    let (was, is, set_is) = lent_is old.entries known.borrow-get_mut.new x.id known.get_mut.result it known.get_mut.ensures.value
+      known.expect.ensures.value in
+    let weighs : waiting n known.borrow-get_mut.new ≡ waiting n old.entries =
+      omega (ap (waiting n) set_is, waiting_set n old.entries x.id it.old it.new was, ap (λ e. named n e.waiter) known.end-value) in
+    omega (weighs, known.place_in_vec-then-len-lt255.ensures.balance n)
+
+pub priority-impl-PriorityState-place-returns-then-is_gt-clause-told {𝓁} : priority-impl-PriorityState-place-returns-then-is_gt-clause-told-goal {𝓁}
+priority-impl-PriorityState-place-returns-then-is_gt-clause-told known =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let it = known.expect.result in
+    let (was, is, set_is) = lent_is old.entries known.borrow-get_mut.new x.id known.get_mut.result it known.get_mut.ensures.value
+      known.expect.ensures.value in
+    let made = ap (λ s. s.entries) known.end-self in
+    reweighed old.entries known.borrow-get_mut.new known.args.self.new.entries x.id it.old it.new was set_is
+      (ap (λ e. e.location) known.end-value) (ap (λ e. e.waiter) known.end-value) (subst (Settled known.borrow-get_mut.new) (sym made)
+        (settled_one known.borrow-get_mut.new known.borrow-update_location-then-is_gt.new x.id
+          known.update_location-then-is_gt.ensures.others known.update_location-then-is_gt.ensures.told))
+
+pub priority-impl-PriorityState-place-returns-then-is_gt-clause-balance {𝓁} : priority-impl-PriorityState-place-returns-then-is_gt-clause-balance-goal {𝓁}
+priority-impl-PriorityState-place-returns-then-is_gt-clause-balance known n =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let it = known.expect.result in
+    let (was, is, set_is) = lent_is old.entries known.borrow-get_mut.new x.id known.get_mut.result it known.get_mut.ensures.value
+      known.expect.ensures.value in
+    let weighs : waiting n known.borrow-get_mut.new ≡ waiting n old.entries =
+      omega (ap (waiting n) set_is, waiting_set n old.entries x.id it.old it.new was, ap (λ e. named n e.waiter) known.end-value) in
+    omega (weighs, known.update_location-then-is_gt.ensures.balance n, ap (λ s. waiting n s.entries) known.end-self)
+
+pub priority-impl-PriorityState-place-returns-clause-told {𝓁} : priority-impl-PriorityState-place-returns-clause-told-goal {𝓁}
+priority-impl-PriorityState-place-returns-clause-told known =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let (q, is_for, same) = prioritized old.entries known.borrow-get_mut.new x known.get_mut.result known.expect.result old.vec
+        old.overflow known.get_mut.ensures.value known.expect.ensures.value (ap (λ e. e.priority) known.end-value)
+        known.requires.0 in
+    let it = known.expect.result in
+    let (was, is, set_is) = lent_is old.entries known.borrow-get_mut.new x.id known.get_mut.result it known.get_mut.ensures.value
+      known.expect.ensures.value in
+    let n = length old.vec in
+    let is_last : n ≡ suc (n - 1) = omega (known.if-len-lt255.is, known.len.ensures.value) in
+    let last = known.unwrap-removed.result in
+    let gone : HasAt old.vec (n - 1) last = sym known.pop.ensures.last ∙ known.unwrap-removed.ensures.value in
+    let after = known.place_in_vec-2.ensures in
+    let away = put_away last after.rests after.same known.assert!insert-2.ensures.value.1.1 (demoted_is_new x last (n - 1) q is_last gone) in
+    reweighed old.entries known.borrow-get_mut.new known.args.self.new.entries x.id it.old it.new was set_is
+      (ap (λ e. e.location) known.end-value) (ap (λ e. e.waiter) known.end-value) (then_listed known.args.self.new.vec known.borrow-get_mut.new known.borrow-update_location-2.new known.args.self.new.entries last.id
+        known.update_location-2.ensures.others known.update_location-2.ensures.told away after.told)
+
+pub priority-impl-PriorityState-place-returns-clause-balance {𝓁} : priority-impl-PriorityState-place-returns-clause-balance-goal {𝓁}
+priority-impl-PriorityState-place-returns-clause-balance known n =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let it = known.expect.result in
+    let (was, is, set_is) = lent_is old.entries known.borrow-get_mut.new x.id known.get_mut.result it known.get_mut.ensures.value
+      known.expect.ensures.value in
+    let weighs : waiting n known.borrow-get_mut.new ≡ waiting n old.entries =
+      omega (ap (waiting n) set_is, waiting_set n old.entries x.id it.old it.new was, ap (λ e. named n e.waiter) known.end-value) in
+    omega (weighs, known.update_location-2.ensures.balance n, known.place_in_vec-2.ensures.balance n)
+
+-- ---- place_in_vec
+
+pub priority-impl-PriorityState-place_in_vec-returns-clause-told {𝓁} : priority-impl-PriorityState-place_in_vec-returns-clause-told-goal {𝓁}
+priority-impl-PriorityState-place_in_vec-returns-clause-told known =
+    let after = known.update_indices_from.ensures in
+    subst (λ l. SettledIn l known.args.self.old.entries known.args.self.new.entries) (sym after.same.0) after.told
+
+-- ---- extract
+
+pub priority-impl-PriorityState-extract-returns-clause-told {𝓁} : priority-impl-PriorityState-extract-returns-clause-told-goal {𝓁}
+priority-impl-PriorityState-extract-returns-clause-told known =
+    elim known.match-location.branch [
+      | inl way ↦
+        let after = way.update_indices_from.ensures in
+        subst (λ l. SettledIn l known.args.self.old.entries known.args.self.new.entries) (sym after.same.0) after.told
+      | inr way ↦ λ j. inl (ap (λ s. at s.entries j) way.end-self)
+    ]
+
+pub priority-impl-PriorityState-extract-returns-clause-balance {𝓁} : priority-impl-PriorityState-extract-returns-clause-balance-goal {𝓁}
+priority-impl-PriorityState-extract-returns-clause-balance known n =
+    elim known.match-location.branch [
+      | inl way ↦ way.update_indices_from.ensures.balance n
+      | inr way ↦ omega (ap (λ s. waiting n s.entries) way.end-self, ap (times n) way.end-tickets)
+    ]
+
+-- Who takes an item out isn't told by that itself: it isn't in the list any more.
+pub priority-impl-PriorityState-extract-returns-clause-own {𝓁} : priority-impl-PriorityState-extract-returns-clause-own-goal {𝓁}
+priority-impl-PriorityState-extract-returns-clause-own known =
+    let old = known.args.self.old in
+    let id = known.args.id in
+    let q = known.requires.0 in
+    let it = known.expect-entry.result in
+    elim known.match-location.branch [
+      | inl way ↦
+        let p = way.in-Vec.field-0 in
+        let there = entry_there old.entries id known.get.result it (Vec p) known.get.ensures.value known.expect-entry.ensures.value
+          way.in-Vec.is in
+        let (x, same, at_p) = found_listed id p it.now.priority q there in
+        let list_is : way.borrow-remove.new ≡ without old.vec p =
+          way.remove-item.ensures.rest ∙ ap (λ n. take p old.vec ++ drop n old.vec) {x = p + 1} {y = suc p} omega in
+        elim (way.update_indices_from.ensures.told id) [
+          | inl kept ↦ kept
+          | inr (i, y, at_i, is, _) ↦
+            absurd ((out_list x p q at_p).out_of_list i y (subst (λ l. HasAt l i y) list_is at_i) (inl (is ∙ sym same)))
+        ]
+      | inr way ↦ ap (λ s. at s.entries id) way.end-self
+    ]
+
+-- ---- insert
+
+pub priority-impl-PriorityState-insert-returns-clause-wakes {𝓁} : priority-impl-PriorityState-insert-returns-clause-wakes-goal {𝓁}
+priority-impl-PriorityState-insert-returns-clause-wakes known =
+    let old = known.args.self.old.entries in
+    let new = known.args.self.new.entries in
+    let put_ = known.borrow-insert.new in
+    let id = known.insert-id.result in
+    let made = known.insert-id.ensures in
+    let e : priority-PriorityEntry = record { location = Overflow; priority = known.args.priority; waiter = None } in
+    let is : at put_ id ≡ Some e = ap (λ l. at l id) made.puts ∙ at_put_here old id e made.inside in
+    let away : (j : ℕ) → j ≢ id → at put_ j ≡ at old j =
+      λ j differ. ap (λ l. at l j) made.puts ∙ at_put_away old id j e made.inside differ in
+    let (kept, fresh) = goes_on put_ new known.place.ensures.counts in
+    woke old new known.args.tickets.old known.args.tickets.new
+      (λ j d f is_d. elim (same_or_not j id) [
+        | inl same ↦ absurd (grind only (is_d, ap (at old) same, made.free))
+        | inr differ ↦ known.place.ensures.told j d f (away j differ ∙ is_d)
+      ])
+      (λ n. omega (known.place.ensures.balance n, ap (waiting n) made.puts, waiting_put n old id e made.free refl))
+      ((λ j d is_d. elim (same_or_not j id) [
+          | inl same ↦ absurd (grind only (is_d, ap (at old) same, made.free))
+          | inr differ ↦ kept j d (away j differ ∙ is_d)
+        ]),
+        λ j f none is_f. elim (same_or_not j id) [
+          | inl same ↦ elim (known.place.ensures.told j e f (ap (at put_) same ∙ is) is_f) [
+            | inl (_, waits) ↦ waits
+            | inr (_, waits) ↦ waits
+          ]
+          | inr differ ↦ fresh j f (away j differ ∙ none) is_f
+        ])
+
+-- ---- steer
+
+pub priority-impl-PriorityState-steer-returns-clause-wakes {𝓁} : priority-impl-PriorityState-steer-returns-clause-wakes-goal {𝓁}
+priority-impl-PriorityState-steer-returns-clause-wakes known =
+    let old = known.args.self.old.entries in
+    let between = known.borrow-extract-2.new.entries in
+    let new = known.args.self.new.entries in
+    let half = known.borrow-extract.new in
+    let out = known.extract-item.ensures in
+    let in_ = known.place.ensures in
+    (between, half,
+      woke old between known.args.tickets.old half (listed_settled out.told) out.balance (goes_on old between out.counts),
+      woke between new half known.args.tickets.new in_.told in_.balance (goes_on between new in_.counts))
+
+pub priority-impl-PriorityState-steer-returns-then-eq-clause-wakes {𝓁} : priority-impl-PriorityState-steer-returns-then-eq-clause-wakes-goal {𝓁}
+priority-impl-PriorityState-steer-returns-then-eq-clause-wakes known =
+    let old = known.args.self.old.entries in
+    let had = known.args.tickets.old in
+    let new_is : known.args.self.new.entries ≡ old = ap (λ s. s.entries) known.end-self in
+    subst (λ new. WokeTwice old new had known.args.tickets.new) (sym new_is)
+      (subst (WokeTwice old old had) (sym known.end-tickets) (old, had, woke_nobody old had, woke_nobody old had))
+
+-- ---- remove
+
+pub priority-impl-PriorityState-remove-returns-clause-wakes {𝓁} : priority-impl-PriorityState-remove-returns-clause-wakes-goal {𝓁}
+priority-impl-PriorityState-remove-returns-clause-wakes known =
+    let old = known.args.self.old.entries in
+    let new = known.args.self.new.entries in
+    let id = known.args.id in
+    let made = known.borrow-extract-2.new in
+    let out = known.extract.ensures in
+    let has = same_entries (homes old) (homes made.entries) out.counts id known.requires.1 in
+    let es = known.borrow-remove.new in
+    let frees = known.remove.ensures.frees in
+    let (e, there) = homes_some old id known.requires.1 in
+    let there_made : at made.entries id ≡ Some e = out.own ∙ there in
+    let gone : at es id ≡ None = ap (λ l. at l id) frees ∙ at_set_here made.entries id None e there_made in
+    let rest : (j : ℕ) → j ≢ id → at es j ≡ at made.entries j =
+      λ j differ. ap (λ l. at l j) frees ∙ at_set_away made.entries id j None differ in
+    let is : homes es ≡ set (homes made.entries) id None = ap homes frees ∙ homes_freed made.entries id in
+    let q : Queue [] (homes es) made.vec made.overflow = renamed is refl refl (entry_freed id out.out has) in
+    let freed : (n : ℕ) → waiting n es + named n e.waiter ≡ waiting n made.entries =
+      λ n. ap (λ l. waiting n l + named n e.waiter) frees ∙ waiting_freed n made.entries id e there_made in
+    let ends : new ≡ known.after-if-was_in_vec.self-entries = ap (λ s. s.entries) known.end-self in
+    let same_counts : counts (homes es) ≡ counts (homes (set old id None)) =
+      ap counts is ∙ counts_freed (homes made.entries) id has ∙ ap (λ c. less c (one id)) out.counts
+      ∙ sym (ap counts (homes_freed old id) ∙ counts_freed (homes old) id known.requires.1) in
+    let done : at new id ≡ None → Settled old new → Balanced es new known.borrow-extract.new known.args.tickets.new
+        → counts (homes new) ≡ counts (homes es) → Woke old new known.args.tickets.old known.args.tickets.new =
+      λ last told balance counts_is. woke_without old new known.args.tickets.old known.args.tickets.new id e there last told
+        (λ n. omega (balance n, out.balance n, freed n)) (goes_on (set old id None) new (counts_is ∙ same_counts)) in
+    elim known.after-if-was_in_vec.branch [
+      | inl way ↦
+        let top = way.in-Some.field-0 in
+        let is_first : keys made.overflow ≡ top ∷ keys way.borrow-pop_first.new = popped way.pop_first.ensures.value way.in-Some.is in
+        let among : Among top (keys made.overflow) = subst (Among top) (sym is_first) (inl refl) in
+        let step = way.update_location.ensures in
+        let to = ends ∙ way.self-entries-is in
+        let differ : top.id ≢ id = λ same. grind only (q.overflowed top among, ap (at (homes es)) same, homes_none es id gone) in
+        done (ap (λ l. at l id) to ∙ step.others id (λ same. differ (sym same)) ∙ gone)
+          (subst (Settled old) (sym to)
+            (listed_then made.vec old made.entries es way.borrow-update_location.new id top.id out.told gone rest step.others step.told
+              (λ i y at_i. listed_not_overflowed q i y top at_i among) differ))
+          (λ n. ap (λ l. times n known.args.tickets.new + waiting n l) to ∙ step.balance n)
+          (ap (λ l. counts (homes l)) to ∙ ap counts step.moves ∙ moved_counts (homes es) top.id _)
+      | inr way ↦
+        let to = ends ∙ way.self-entries-is in
+        done (ap (λ l. at l id) to ∙ gone)
+          (subst (Settled old) (sym to) (freed_settled old made.entries es id (listed_settled out.told) gone rest))
+          (λ n. λ i. times n (way.end-tickets i) + waiting n (to i)) (ap (λ l. counts (homes l)) to)
+    ]

@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ◌^◌, ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kuic_packet.types use SpaceId
-from Rattle.kuic_sent.specs.Flight use sent
+from Rattle.kuic_sent.specs.Flight use Drains, sent
 from Rattle.kuic_sent.specs.Sent use Same
 from Rattle.kuic_sent.crate.given use flight-impl-Outstanding-discard-given, chunks-impl-Chunks-is_sparse-given, chunks-impl-Chunks-clear-given, chunks-impl-Chunks-place-given, sent-impl-SentPackets-forget_controller-given, store-impl-Store-compact-given
 from Rattle.kuic_sent.specs.Chunks use all, all, flat
@@ -51,6 +51,6 @@ sent-impl-SentPackets-forget_controller = record {
 -- Only this space gives up packets.
 abbrev pub flight-impl-Outstanding-discard {𝓁} : flight-impl-Outstanding-discard-given {𝓁, _}
 flight-impl-Outstanding-discard = record {
-  packets = λ now. (other : SpaceId) → (other ≢ now.args.space) → sent now.self.old other ≡ sent now.args.self.old other;
+  packets = λ now. ((other : SpaceId) → (other ≢ now.args.space) → sent now.self.old other ≡ sent now.args.self.old other) × Drains now.args.self.old now.self.old;
   packets-measure = λ now. length (sent now.self now.space);
 }

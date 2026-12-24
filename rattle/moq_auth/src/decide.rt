@@ -46,7 +46,7 @@ pub enum Code {
     ShortRevalidate,
     /// The grant has already expired.
     GrantExpired,
-    /// The grant has a root or a mount that isn't spelled as a path must be.
+    /// The grant has a root or a mount that isn't spelled as a path must be, or more than 1,024 prefixes for one role.
     InvalidGrant,
     /// A stats label isn't spelled as a path must be.
     InvalidLabel,
@@ -64,6 +64,8 @@ pub enum Code {
     InvalidRate,
     /// Two fields contradict each other, or are of different releases.
     Conflict,
+    /// A list names more than 1,024 prefixes.
+    TooManyPrefixes,
 }
 
 /// Why something was refused.
@@ -405,8 +407,13 @@ pub struct Fields {
     pub subscribe: Option<Vec<String>>,
 }
 
+fn short(count: usize) -> Result<(), Refused> {
+    wire::bounded(count).map_err(|message| Refused { code: Code::TooManyPrefixes, message })
+}
+
 fn role(patterns: Option<Vec<String>>) -> Result<Option<Access>, Refused> {
     let Some(patterns) = patterns else { return Ok(None) };
+    short(patterns.len())?;
     let mut all = Vec::new();
     for pattern in &patterns {
         match wire::read(pattern) {
@@ -422,14 +429,19 @@ impl Fields {
     pub fn read(self) -> Result<Permissions, Refused> {
         let publish = role(self.publish)?;
         let subscribe = role(self.subscribe)?;
-        let is_mixed =
-            (self.put.is_some() || self.get.is_some()) && (publish.is_some() || subscribe.is_some());
         let grants = wire::Grants { put: self.put, get: self.get, publish, subscribe };
         match grants.decode() {
             Ok((publish, subscribe)) => {
                 Ok(Permissions { publish: texts(&publish.path), subscribe: texts(&subscribe.path) })
             }
-            Err(message) => Err(Refused { code: if is_mixed { Code::Conflict } else { Code::InvalidPrefix }, message }),
+            Err(error) => {
+                let code = match &error {
+                    wire::Unread::Mixed => Code::Conflict,
+                    wire::Unread::TooMany => Code::TooManyPrefixes,
+                    wire::Unread::Prefix(_) => Code::InvalidPrefix,
+                };
+                Err(refused(code, &error))
+            }
         }
     }
 }

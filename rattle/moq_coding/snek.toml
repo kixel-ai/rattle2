@@ -1,15 +1,15 @@
 deps = ["kio", "kixel_net"]
 
 # What it is a port of.
-[oracle.files."moq.wire"]
+[oracle.files."moq.net"]
 "rs/moq-net/src/coding/codes.rs" = "7791b19f991d20f2238759a8d4b1389c394582dd"
 "rs/moq-net/src/coding/decode.rs" = "13675c7979dcab8e23d51c95e3a5b43740ca1af3"
 "rs/moq-net/src/coding/encode.rs" = "2a2a4e0933404c7c773e098e80ba9aba8e9586e3"
 "rs/moq-net/src/coding/varint.rs" = "78291652b39f119a87e68144c4289a3ab9d8e8aa"
 "rs/moq-net/src/coding/version.rs" = "8adda9952031b1f3ba06a3f2b8317faf045bff44"
-"rs/moq-net/src/error.rs" = "62e8923fa52aa5823af0ef6840ce37e2089eeba5"
+"rs/moq-net/src/error.rs" = "d6e795b6b163b2fa877db338484a2d4ba6636123"
 "rs/moq-net/src/ledger.rs" = "d9bdb892f712f3d553698a93b6b72ab78ebfd579"
 "rs/moq-net/src/model/object.rs" = "83ec42012b3ad00540077f913867416165400e06"
 "rs/moq-net/src/model/time.rs" = "126e1f0e79506111fc8471f5c3ccac85287dc909"
-"rs/moq-net/src/path.rs" = "bc3bfcefe9be490a5f8588acf4af1534e16c0494"
-"rs/moq-net/src/version.rs" = "8d1de7bbf39f8888cb3f6ad180f634ef70eec7c6"
+"rs/moq-net/src/path.rs" = "e0f62e637281958fdf16cb662357b94b9815be88"
+"rs/moq-net/src/version.rs" = "7b0ac1a49fabc3df68adad2f744d2d75edb69036"

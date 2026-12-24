@@ -1,6 +1,10 @@
 //! That Git has what `snek ffi` would write now: the lock of each library that has one, and what the C and C++ headers of the crate
 //! of examples declare, for a review to read. Both need the crates' MIR, which `just fetch` gets.
 
+#[path = "../replay/refused.rs"]
+mod refused;
+
+use snek_ffi::Library;
 use snek_ffi::lock::FILE;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,10 +39,23 @@ fn locks() {
     }
 }
 
+fn boundary(put_back: Option<&str>) -> Result<Library, String> {
+    refused::boundary(Path::new("../rattle/boundary"), put_back)
+}
+
+/// Each shape that no crate of ours needs is refused by its name, with the MIR of a function that has it.
+#[test]
+fn shapes_that_no_language_gets() {
+    for (path, why) in refused::REFUSED {
+        let error = boundary(Some(path)).err();
+        let error = error.unwrap_or_else(|| panic!("{path} isn't refused"));
+        assert!(error.contains(why), "{path}: {error}");
+    }
+}
+
 #[test]
 fn surface() {
-    let library =
-        snek_ffi::read(Path::new("../rattle/boundary")).unwrap_or_else(|error| panic!("{error}"));
+    let library = boundary(None).unwrap_or_else(|error| panic!("{error}"));
     let outlines = [
         ("c", "h", library.outline()),
         ("cpp", "hpp", snek_ffi::cpp::outline(&library)),
@@ -57,8 +74,7 @@ fn surface() {
 /// The leaf facts of real functions, as `(no_foreign_callback, no_block)`.
 #[test]
 fn leaves() {
-    let library =
-        snek_ffi::read(Path::new("../rattle/boundary")).unwrap_or_else(|error| panic!("{error}"));
+    let library = boundary(None).unwrap_or_else(|error| panic!("{error}"));
     let expected = [
         ("mask", (true, true), "it only computes"),
         ("Journal::push", (true, false), "it allocates"),
@@ -74,12 +90,6 @@ fn leaves() {
             (false, false),
             "Rattle doesn't know that it always ends",
         ),
-        (
-            "Loan::notes",
-            (false, false),
-            "it isn't `Send`, so the glue may drop another first",
-        ),
-        ("Loan::new", (false, false), "as before"),
     ];
     for (name, facts, why) in expected {
         let mut all = library.api.all().map(|(_, it)| it);

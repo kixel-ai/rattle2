@@ -1,0 +1,45 @@
+-- How packets leave flight: each that was sent does so once, or is there still.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_sent.specs.Entries use find, without
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, ◌+◌, ◌++◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+
+abbrev pub times : ℕ → List ℕ → ℕ
+times n [] = 0
+times n (it ∷ rest) = cond (eqb it n) 1 0 + times n rest
+
+mod _ {T : Type 0} where
+  -- These leave one after the other, and each is in flight until then.
+  abbrev pub Takes : (old : List (ℕ × T)) (out : List ℕ) (new : List (ℕ × T)) → Type 0
+  Takes old [] new = new ≡ old
+  Takes old (number ∷ rest) new = (find number old ≢ None) × Takes (without number old) rest new
+
+  -- Some left, and none came.
+  unfoldable pub Leaves : (old new : List (ℕ × T)) → Type 0
+  Leaves old new = (out : List ℕ) × Takes old out new
+
+  -- One came under this number, and others may have left.
+  abbrev pub Joins : (old new : List (ℕ × T)) → ℕ → T → Type 0
+  Joins old new number packet = (rest : List (ℕ × T)) × Leaves old rest × (new ≡ rest ++ [ (number, packet) ])
+
+  -- ---- Many calls
+
+  -- Which packets left in each call, and which one was sent after that, if any. Its number is above all before it, as those of
+  -- `SentNumbers::take` are.
+  abbrev pub Calls : (next : ℕ) (old : List (ℕ × T)) → List (List ℕ × Option (ℕ × T)) → (new : List (ℕ × T)) → Type 0
+  Calls next old [] new = new ≡ old
+  Calls next old ((out, None) ∷ rest) new = (after : List (ℕ × T)) × Takes old out after × Calls next after rest new
+  Calls next old ((out, Some it) ∷ rest) new =
+      (after : List (ℕ × T)) × Takes old out after × (next ≤ it.0) × Calls (it.0 + 1) (after ++ [ it ]) rest new
+
+  abbrev pub present : ℕ → List (ℕ × T) → ℕ
+  present n all = elim (find n all) [ Some _ ↦ 1 | None ↦ 0 ]
+
+  -- How often a number left, and how often it was sent.
+  abbrev pub departed : ℕ → List (List ℕ × Option (ℕ × T)) → ℕ
+  departed n [] = 0
+  departed n ((out, _) ∷ rest) = times n out + departed n rest
+
+  abbrev pub joined : ℕ → List (List ℕ × Option (ℕ × T)) → ℕ
+  joined n [] = 0
+  joined n ((_, None) ∷ rest) = joined n rest
+  joined n ((_, Some it) ∷ rest) = cond (eqb it.0 n) 1 0 + joined n rest

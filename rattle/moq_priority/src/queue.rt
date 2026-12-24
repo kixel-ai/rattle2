@@ -1,0 +1,137 @@
+//! A session's queue, and the handle of each stream in it. They have one owner, so there is no lock.
+//!
+//! What changes a rank adds a ticket to the caller's vector for each group that has to look again. Deliver them, and keep the
+//! vector for the next change: then a reorder allocates nothing once it has grown.
+
+use std::task::Poll;
+
+use crate::claims::{Claim, Roll};
+use crate::priority::{Priority, PriorityState};
+use crate::track::Order;
+use wait::ticket::WokenTicket;
+
+/// The group streams of a session, each with a rank.
+#[derive(Drop)]
+pub struct PriorityQueue {
+    state: PriorityState,
+    /// Counts the claim that each handle has on its entry.
+    roll: Roll,
+    ghost rests: { specs.queue.Rests state.entries state.vec state.overflow },
+    ghost claimed: { roll.counts ≡ specs.queue.counts (specs.queue.homes state.entries) },
+}
+
+/// A stream's place in the queue. It is linear, so only `end` is rid of one, and no entry is left behind.
+pub struct PriorityHandle {
+    id: usize,
+    /// The rank that this handle gave last, so `poll_next` is ready only on a real change.
+    seen: u8,
+    claim: Claim,
+    ghost owns: { claim.counts ≡ specs.claims.one id },
+}
+
+impl PriorityQueue {
+    pub fn new() -> PriorityQueue {
+        PriorityQueue { state: PriorityState::new(), roll: Roll::new() }
+    }
+
+    // TODO Implement some sort of round robin between tracks with the same priority.
+    pub fn insert(&mut self, priority: Priority, tickets: &mut Vec<WokenTicket>) -> PriorityHandle
+        ensures same { self.new.roll.name ≡ self.old.roll.name }
+        ensures of { result.claim.name ≡ self.old.roll.name }
+        ensures wakes { specs.wakes.Woke self.old.state.entries self.new.state.entries tickets.old tickets.new }
+    {
+        let id = self.state.insert(priority, tickets);
+        let claim = self.roll.claim(id);
+        PriorityHandle { id, seen: u8::MAX, claim }
+    }
+}
+
+impl PriorityHandle {
+    /// Takes the stream out of the queue.
+    pub fn end(self, queue: &mut PriorityQueue, tickets: &mut Vec<WokenTicket>)
+        requires { self.claim.name ≡ queue.old.roll.name }
+        ensures same { queue.new.roll.name ≡ queue.old.roll.name }
+        ensures wakes { specs.wakes.Woke queue.old.state.entries queue.new.state.entries tickets.old tickets.new }
+    {
+        let PriorityHandle { id, seen: _, mut claim } = self;
+        queue.roll.release(&mut claim);
+        queue.state.remove(id, tickets);
+    }
+
+    pub fn current(&mut self, queue: &mut PriorityQueue) -> u8
+        requires { self.old.claim.name ≡ queue.old.roll.name }
+        ensures same { queue.new ≡ queue.old }
+        ensures kept { (self.new.claim ≡ self.old.claim) × (self.new.id ≡ self.old.id) }
+        ensures ranks { specs.wakes.Ranks queue.old.state.entries self.old.id result }
+    {
+        queue.roll.check(&mut self.claim);
+        let rank = queue.state.rank(self.id);
+        self.seen = rank;
+        rank
+    }
+
+    /// A queue rank as a transport send order, where HIGHER values are transmitted
+    /// first (the W3C `sendOrder` / quinn convention, and the model's
+    /// `Range::priority` semantics). The queue rank is the opposite
+    /// (0 = most urgent), so this is the one place the two conventions meet; every
+    /// other rank this handle hands out stays in the queue's own direction.
+    pub fn send_order_of(rank: u8) -> u8
+        ensures { result ≡ 255 - rank }
+    {
+        u8::MAX - rank
+    }
+
+    /// This item's current rank as a send order.
+    pub fn send_order(&mut self, queue: &mut PriorityQueue) -> u8
+        requires { self.old.claim.name ≡ queue.old.roll.name }
+        ensures same { queue.new ≡ queue.old }
+        ensures kept { (self.new.claim ≡ self.old.claim) × (self.new.id ≡ self.old.id) }
+    {
+        PriorityHandle::send_order_of(self.current(queue))
+    }
+
+    /// Observe the rank, and get a ticket for `waiter` on its next change, including while waiting for stream credit.
+    pub fn watch(&mut self, queue: &mut PriorityQueue, waiter: u64) -> u8
+        requires { self.old.claim.name ≡ queue.old.roll.name }
+        ensures same { queue.new.roll.name ≡ queue.old.roll.name }
+        ensures kept { (self.new.claim ≡ self.old.claim) × (self.new.id ≡ self.old.id) }
+        ensures parks { specs.wakes.Parked queue.old.state.entries queue.new.state.entries self.old.id waiter result }
+    {
+        queue.roll.check(&mut self.claim);
+        let Some(rank) = queue.state.watch(self.id, waiter) else { unreachable!() };
+        self.seen = rank;
+        rank
+    }
+
+    /// Poll for a rank change since the last observed value.
+    pub fn poll_next(&mut self, queue: &mut PriorityQueue, waiter: u64) -> Poll<u8>
+        requires { self.old.claim.name ≡ queue.old.roll.name }
+        ensures same { queue.new.roll.name ≡ queue.old.roll.name }
+        ensures kept { (self.new.claim ≡ self.old.claim) × (self.new.id ≡ self.old.id) }
+        ensures parks {
+            (rank : ℕ) × specs.wakes.Parked queue.old.state.entries queue.new.state.entries self.old.id waiter rank
+        }
+    {
+        let last = self.seen;
+        match self.watch(queue, waiter) {
+            rank if rank != last => Poll::Ready(rank),
+            _ => Poll::Pending,
+        }
+    }
+
+    /// Change this item's track priority and order and re-sort the queue, returning its
+    /// new rank. No-op if neither changed.
+    pub fn steer(&mut self, queue: &mut PriorityQueue, track: i8, order: Order, tickets: &mut Vec<WokenTicket>) -> u8
+        requires { self.old.claim.name ≡ queue.old.roll.name }
+        ensures same { queue.new.roll.name ≡ queue.old.roll.name }
+        ensures kept { (self.new.claim ≡ self.old.claim) × (self.new.id ≡ self.old.id) }
+        ensures wakes { specs.wakes.WokeTwice queue.old.state.entries queue.new.state.entries tickets.old tickets.new }
+        ensures ranks { specs.wakes.Ranks queue.new.state.entries self.old.id result }
+    {
+        queue.roll.check(&mut self.claim);
+        queue.state.steer(self.id, track, order, tickets);
+        let rank = queue.state.rank(self.id);
+        self.seen = rank;
+        rank
+    }
+}

@@ -11,9 +11,6 @@ Determine whether Rattle's built-in pinning (`&pin mut`, `pin` fields, `PinBox`,
 - Inspect what MIR coroutines (`rattle/compiler/proving/statements/README.md`, `mir2rs`) emit and estimate the complexity and trust-base cost of translating coroutines in `mir2rs` (and `mir2js`) vs restricting `async fn` to native Rattle binaries (`native_relay`, future Rattle-native `moq-relay`).
 - Deliver a clear go/no-go decision on `mir2rs` coroutine support and where `canceled` proofs belong.
 
-## Related
-
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

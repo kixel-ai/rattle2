@@ -199,7 +199,8 @@ impl<S> Giver<S> {
     }
 
     /// Gives up a successor that took too long, and drains if no relay took over in time. It never drains while one is taking over.
-    /// Rust calls this until it gives `Nothing`, and before `connected`, or a row of successors that fail puts the drain off.
+    /// Rust calls this until it gives `Nothing`, and before `connected`, or a row of successors that fail puts the drain off. An answer
+    /// that has arrived goes to `answered` first, or both relays serve on.
     pub fn due(&mut self, now: Instant) -> Act
         ensures { specs.Keeps self.old self.new }
         ensures gives_up {

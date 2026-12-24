@@ -11,6 +11,7 @@
     )
 )]
 
+mod cores;
 mod drive;
 mod image;
 mod mir;

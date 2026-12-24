@@ -102,6 +102,9 @@ UNIT = [
     ("manifest.rs", "skip_while(|it| *it != folder)", "skip_while(|_| false)"),
     ("manifest.rs", "            if let Some(before) = names.insert(name, folder) {", "            if let Some(before) = names.insert(name, folder).filter(|_| false) {"),
     ("plan.rs", ".filter(|other| it.below.contains(&other.name))", ".filter(|_| !it.below.is_empty())"),
+    # How many interpreters run at once.
+    ("../../rattle/print.sh", "\tread -rN 1 -u 5 _\n", ""),
+    ("cores.rs", "vec![b'.'; count]", "vec![b'.'; count + 1]"),
     # The MIR that others proved.
     ("mir.rs", "    ensure!(\n        Digest::of(&bytes) == digest,", "    ensure!(\n        true || Digest::of(&bytes) == digest,"),
     ("mir.rs", "        fs::read(self.path(digest))\n            .ok()\n            .filter(|it| Digest::of(it) == digest)", "        fs::read(self.path(digest)).ok()"),

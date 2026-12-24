@@ -1,0 +1,372 @@
+//! What each kind of stream says, and when it may.
+//!
+//! Each type has a [`Pipe`], and where its stream is in the protocol. A method that writes a message requires a state that has
+//! it, so code that doesn't look first has a goal that it can't prove. False from one says that the message didn't fit or
+//! can't be written, and then nothing was.
+
+use crate::pipe::Pipe;
+use moq_lite::{
+    Edge, Group, Groups, Message, Subscribe, SubscribeDrop, SubscribeEnd, SubscribeOld, SubscribeResponse, SubscribeStart,
+    SubscribeUpdate, Version,
+};
+use std::time::Duration;
+
+/// The room that any answer to a SUBSCRIBE fits in: a type, a length, and 5 numbers of 9 bytes.
+pub const ANSWER_MAX: usize = 64;
+
+/// The room that starts any group's stream, or any frame, or ends a group: a type, a length, and 3 numbers of 9 bytes.
+pub const HEAD_MAX: usize = 40;
+
+/// A stream that says one thing, and then ends: SETUP, TRACK or TRACK_INFO.
+pub struct Once {
+    pipe: Pipe,
+    said: bool,
+}
+
+impl Once {
+    pub fn new(pipe: Pipe) -> Once
+        ensures { (result.said ≡ false) × (result.pipe ≡ pipe) }
+    {
+        Once { pipe, said: false }
+    }
+
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pipe }
+    {
+        &self.pipe
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        &mut self.pipe
+    }
+
+    pub fn is_said(&self) -> bool
+        ensures { result ≡ self.now.said }
+    {
+        self.said
+    }
+
+    /// Says it, after its number if it has one.
+    pub fn say<'a, M: Message<'a>>(&mut self, kind: Option<u64>, msg: &M, version: Version) -> bool
+        requires { (self.old.said ≡ false) × (self.old.pipe.ends ≡ false) }
+        ensures { (self.new.said ≡ result) × (self.new.pipe.ends ≡ false) }
+    {
+        self.said = self.pipe.message(kind, msg, version);
+        self.said
+    }
+
+    pub fn finish(&mut self)
+        requires { self.old.said ≡ true }
+    {
+        self.pipe.finish();
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pipe }
+    {
+        let Once { pipe, said: _ } = self;
+        pipe
+    }
+}
+
+/// What a subscriber says on its Subscribe Stream: SUBSCRIBE, then updates, then the end.
+pub struct Asks {
+    pipe: Pipe,
+    asked: bool,
+}
+
+impl Asks {
+    pub fn new(pipe: Pipe) -> Asks
+        ensures { (result.asked ≡ false) × (result.pipe ≡ pipe) }
+    {
+        Asks { pipe, asked: false }
+    }
+
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pipe }
+    {
+        &self.pipe
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        &mut self.pipe
+    }
+
+    pub fn is_asked(&self) -> bool
+        ensures { result ≡ self.now.asked }
+    {
+        self.asked
+    }
+
+    pub fn subscribe(&mut self, kind: u64, msg: &Subscribe<'_>, version: Version) -> bool
+        requires { (self.old.asked ≡ false) × (self.old.pipe.ends ≡ false) }
+        ensures { self.new.asked ≡ result }
+    {
+        self.asked = self.pipe.message(Some(kind), msg, version);
+        self.asked
+    }
+
+    pub fn update(&mut self, msg: &SubscribeUpdate, version: Version) -> bool
+        requires { (self.old.asked ≡ true) × (self.old.pipe.ends ≡ false) }
+        ensures { self.new.asked ≡ true }
+    {
+        self.pipe.message(None, msg, version)
+    }
+
+    /// Asks for nothing more, but still takes the rest.
+    pub fn finish(&mut self)
+        requires { self.old.asked ≡ true }
+    {
+        self.pipe.finish();
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pipe }
+    {
+        let Asks { pipe, asked: _ } = self;
+        pipe
+    }
+}
+
+/// What a publisher says on a Subscribe Stream.
+///
+/// Each range is answered once, in the order of the ranges' IDs. Groups that won't come are only named after the first of
+/// those answers, and the track's end is said once. The stream ends only after the subscriber ended its side.
+pub struct Answers {
+    pipe: Pipe,
+    /// The first Range ID without an answer.
+    next: u64,
+    started: bool,
+    ended: bool,
+    /// The subscriber says no more.
+    heard: bool,
+}
+
+impl Answers {
+    pub fn new(pipe: Pipe) -> Answers
+        ensures {
+            (result.next ≡ 0) × (result.started ≡ false) × (result.ended ≡ false) × (result.heard ≡ false)
+                × (result.pipe ≡ pipe)
+        }
+    {
+        Answers { pipe, next: 0, started: false, ended: false, heard: false }
+    }
+
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pipe }
+    {
+        &self.pipe
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        &mut self.pipe
+    }
+
+    /// Whether the range has no answer yet.
+    pub fn owes(&self, id: u64) -> bool
+        ensures { result ≡ true → self.now.next ≤ id }
+    {
+        self.next <= id
+    }
+
+    pub fn is_started(&self) -> bool
+        ensures { result ≡ self.now.started }
+    {
+        self.started
+    }
+
+    pub fn is_ended(&self) -> bool
+        ensures { result ≡ self.now.ended }
+    {
+        self.ended
+    }
+
+    pub fn is_heard(&self) -> bool
+        ensures { result ≡ self.now.heard }
+    {
+        self.heard
+    }
+
+    /// The subscriber ended its side.
+    pub fn hear_end(&mut self)
+        ensures { self.new.heard ≡ true }
+    {
+        self.heard = true;
+    }
+
+    fn answer(&mut self, answer: &SubscribeResponse, version: Version) -> bool
+        requires { self.old.pipe.ends ≡ false }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        self.pipe.answer(answer, version)
+    }
+
+    /// Where a range starts, or that nothing is left in it.
+    pub fn start(&mut self, id: u64, start: Option<u64>, largest: Edge, version: Version) -> bool
+        requires { (self.old.next ≤ id) × (self.old.pipe.ends ≡ false) }
+        ensures { result ≡ true → (self.new.started ≡ true) × (id < self.new.next) }
+        ensures kept { (self.new.ended ≡ self.old.ended) × (self.new.heard ≡ self.old.heard) }
+    {
+        let Some(next) = id.checked_add(1) else { return false };
+        if !self.answer(&SubscribeResponse::Start(SubscribeStart { id, start, largest }), version) {
+            return false;
+        }
+        self.next = next;
+        self.started = true;
+        true
+    }
+
+    /// The track ends before this group.
+    pub fn end(&mut self, group: u64, version: Version) -> bool
+        requires { (self.old.ended ≡ false) × (self.old.pipe.ends ≡ false) }
+        requires says { self.old.started ≡ true ⊎ (group ≡ 0) }
+        ensures { self.new.ended ≡ result }
+    {
+        self.ended = self.answer(&SubscribeResponse::End(SubscribeEnd { group }), version);
+        self.ended
+    }
+
+    /// These groups won't come, for their age if it says which was too much.
+    pub fn give_up(&mut self, groups: Groups, max_age: Option<Duration>, version: Version) -> bool
+        requires { (self.old.started ≡ true) × (self.old.pipe.ends ≡ false) }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        let answer = match max_age {
+            Some(max_age) => SubscribeResponse::Old(SubscribeOld { groups, max_age }),
+            None => SubscribeResponse::Drop(SubscribeDrop { groups }),
+        };
+        self.answer(&answer, version)
+    }
+
+    pub fn finish(&mut self)
+        requires { (self.old.heard ≡ true) × (self.old.started ≡ true ⊎ (self.old.ended ≡ true)) }
+    {
+        self.pipe.finish();
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pipe }
+    {
+        let Answers { pipe, next: _, started: _, ended: _, heard: _ } = self;
+        pipe
+    }
+}
+
+/// What a group's stream says: GROUP, then frames, each with its length and then exactly so many bytes, then GROUP_END if
+/// the group is whole.
+pub struct Frames {
+    pipe: Pipe,
+    named: bool,
+    /// GROUP_END is said, so only the end of the stream follows.
+    ended: bool,
+    /// What is missing of the frame.
+    left: u64,
+}
+
+impl Frames {
+    pub fn new(pipe: Pipe) -> Frames
+        ensures { (result.named ≡ false) × (result.ended ≡ false) × (result.left ≡ 0) × (result.pipe ≡ pipe) }
+    {
+        Frames { pipe, named: false, ended: false, left: 0 }
+    }
+
+    #[inline]
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pipe }
+    {
+        &self.pipe
+    }
+
+    #[inline]
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        &mut self.pipe
+    }
+
+    pub fn is_named(&self) -> bool
+        ensures { result ≡ self.now.named }
+    {
+        self.named
+    }
+
+    pub fn is_ended(&self) -> bool
+        ensures { result ≡ self.now.ended }
+    {
+        self.ended
+    }
+
+    #[inline]
+    pub fn left(&self) -> u64
+        ensures { result ≡ self.now.left }
+    {
+        self.left
+    }
+
+    pub fn group(&mut self, kind: u64, msg: &Group, version: Version) -> bool
+        requires { (self.old.named ≡ false) × (self.old.pipe.ends ≡ false) }
+        ensures { (self.new.named ≡ result) × (self.new.ended ≡ self.old.ended) × (self.new.left ≡ self.old.left) }
+    {
+        self.named = self.pipe.message(Some(kind), msg, version);
+        self.named
+    }
+
+    /// Starts a frame of so many bytes.
+    #[inline]
+    pub fn frame(&mut self, len: u64, version: Version) -> bool
+        requires { (self.old.named ≡ true) × (self.old.ended ≡ false) × (self.old.left ≡ 0) × (self.old.pipe.ends ≡ false) }
+        ensures { (self.new.named ≡ true) × (self.new.ended ≡ false) × (self.new.pipe.ends ≡ false) × (self.new.left ≡ cond result len 0) }
+    {
+        let Some(record) = len.checked_add(1) else { return false };
+        if !self.pipe.varint(record, version) {
+            return false;
+        }
+        self.left = len;
+        true
+    }
+
+    /// The next bytes of the frame go through the pipe. False if it has no room for them.
+    #[inline]
+    pub fn copy(&mut self, bytes: &[u8]) -> bool
+        requires { (length bytes.now ≤ self.old.left) × (self.old.pipe.ends ≡ false) }
+        ensures { (self.new.named ≡ self.old.named) × (self.new.ended ≡ self.old.ended) × (self.new.pipe.ends ≡ false) × (self.new.left ≡ cond result (self.old.left - length bytes.now) self.old.left) }
+    {
+        if !self.pipe.put(bytes) {
+            return false;
+        }
+        self.left -= bytes.len() as u64;
+        true
+    }
+
+    /// The driver takes the next bytes of the frame from elsewhere, once the pipe is empty.
+    #[inline]
+    pub fn lend(&mut self, count: u64)
+        requires { count ≤ self.old.left }
+        ensures { self.new ≡ record self.old { left = self.old.left - count } }
+    {
+        self.left -= count;
+    }
+
+    /// Says that these are all of its frames, and that it covers no other key. False if there is no room.
+    pub fn end(&mut self, version: Version) -> bool
+        requires { (self.old.named ≡ true) × (self.old.ended ≡ false) × (self.old.left ≡ 0) × (self.old.pipe.ends ≡ false) }
+        ensures { (self.new.named ≡ true) × (self.new.left ≡ 0) }
+        ensures said { result ≡ true → self.new.ended ≡ true }
+    {
+        // Both or neither, for a 0 alone says that a length follows.
+        self.ended = self.pipe.room() >= HEAD_MAX && self.pipe.varint(0, version) && self.pipe.varint(1, version);
+        self.ended
+    }
+
+    /// Ends the stream. Without GROUP_END the subscriber takes the group for one that was cut short.
+    pub fn finish(&mut self)
+        requires { (self.old.named ≡ true) × (self.old.left ≡ 0) }
+    {
+        self.pipe.finish();
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pipe }
+    {
+        let Frames { pipe, named: _, ended: _, left: _ } = self;
+        pipe
+    }
+}

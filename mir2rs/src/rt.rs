@@ -12,7 +12,7 @@ use core::mem::MaybeUninit;
 /// # Safety
 /// On a 64-bit target the condition has to hold. Elsewhere this aborts if it doesn't.
 #[inline(always)]
-pub unsafe fn must(condition: bool) {
+pub const unsafe fn must(condition: bool) {
     #[cfg(target_pointer_width = "64")]
     // SAFETY: the caller promises it.
     unsafe {
@@ -24,24 +24,12 @@ pub unsafe fn must(condition: bool) {
     }
 }
 
-// Traps in place. A call here, even one that is never made, keeps LLVM from inlining small functions that check, and with
-// `simd128` their vectors then go through memory. Without it, more inlining only makes modules larger, so those panic.
-#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-#[cold]
-#[inline(always)]
-fn overflow() -> ! {
-    core::arch::wasm32::unreachable()
-}
-
-#[cfg(not(any(
-    target_pointer_width = "64",
-    all(target_arch = "wasm32", target_feature = "simd128")
-)))]
+#[cfg(not(target_pointer_width = "64"))]
 #[cold]
 #[inline(never)]
-fn overflow() -> ! {
+const fn overflow() -> ! {
     // Its frame is `extern "C"`, so this can't unwind into the translated code.
-    extern "C" fn stop() -> ! {
+    const extern "C" fn stop() -> ! {
         panic!("arithmetic that Rattle proved only for 64-bit targets has overflowed")
     }
     stop()

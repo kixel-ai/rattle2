@@ -35,8 +35,8 @@ describe() {
 		namespace=Lite lift=(0 1 2) program=moq_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
 		exports=(moq_wire::leaf::group moq_wire::leaf::datagram)
 		theorems=(group_reads datagram_reads only fresh)
-		sha256=(a125b45e260a15967b993018fb52bb7a4b27f852b6912c1f05ddd7c2b3ebeee8
-			93b7249afdc4a18e9dc75d68676ca8df3f9f49d64a9fc7435242b16a9b008e19)
+		sha256=(885e15a5e53a65ea159dac8a254395c0891f18abce6642e4429e2d4d297ece12
+			24fdaae78a144985e1cc0e0a2032c39cf2cc1005cb4e758a0f4ac057545baf50)
 		;;
 	packet)
 		namespace=Packet lift=(0 1 2 16) program=kuic_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
@@ -49,8 +49,8 @@ describe() {
 		namespace=Varint lift=(0 1 3) program=varint planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
 		exports=(varint::value varint::rest)
 		theorems=(value_correct rest_correct only fresh)
-		sha256=(a3b41931dc2b1c5414343043194c7e71c738c38aa5fda3e592f05b4d51ad7a47
-			61302a8ae4d22986809e3f63eb2e322d41fb3f03b68266e071866c9fc82374e3)
+		sha256=(204d2f82744d3270e794b88cf20a48142e2126fe8131da8e92241df2b21f944b
+			ed75be85430ec0b5b34528460fcdd41d29d269663842f65b933613ffb85fa9b3)
 		;;
 	*)
 		echo "error: no leaf is named $1" >&2

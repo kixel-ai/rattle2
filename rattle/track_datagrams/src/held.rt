@@ -195,7 +195,7 @@ impl Held {
         if from >= self.next() || self.stored.back().is_none_or(|newest| is_old(newest, now, limits)) {
             return None;
         }
-        let mut at = usize::try_from(from.saturating_sub(self.first)).unwrap_or(usize::MAX);
+        let mut at = usize::try_from(from.saturating_sub(self.first)).ok()?;
         'old: while at < self.stored.len() {
             if self.stored.get(at).is_some_and(|it| !is_old(it, now, limits)) {
                 return Some(self.first.saturating_add(at as u64));
@@ -216,8 +216,8 @@ impl Held {
     /// A reader goes past all from one place to before another.
     #[total]
     pub(crate) fn pass(&mut self, from: u64, to: u64) {
-        let mut at = usize::try_from(from.saturating_sub(self.first)).unwrap_or(usize::MAX);
-        let end = usize::try_from(to.saturating_sub(self.first)).unwrap_or(usize::MAX);
+        let Ok(mut at) = usize::try_from(from.saturating_sub(self.first)) else { return };
+        let end = usize::try_from(to.saturating_sub(self.first)).unwrap_or(self.stored.len());
         'passed: while at < end && at < self.stored.len() {
             if let Some(stored) = self.stored.get_mut(at) {
                 stored.unread = stored.unread.saturating_sub(1);

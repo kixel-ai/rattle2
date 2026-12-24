@@ -69,7 +69,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
         let (op, more) = (at(bytes, step), at(bytes, step.saturating_add(1)));
         step = step.saturating_add(2);
         pair(words, op, more);
-        let chosen = if writers.is_empty() { usize::MAX } else { (op / 16) as usize % writers.len() };
+        let chosen = if writers.is_empty() { 0 } else { (op / 16) as usize % writers.len() };
         let next = newest(&keys).saturating_add(1);
         match op % 16 {
             0 | 1 => create(engine, track, next.saturating_add(more % 3), &mut keys, &mut writers),

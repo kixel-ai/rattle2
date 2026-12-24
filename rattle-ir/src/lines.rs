@@ -1,0 +1,197 @@
+//! Where the functions of a program are written: the file, the names of the parameters, and the line of each statement.
+//!
+//! No proof covers any of it. What isn't known isn't there, and a reader says so in place of a guess.
+
+use crate::proof::read;
+use std::collections::BTreeMap;
+use std::fmt::Write;
+use std::path::Path;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// The file with a program's lines, in its folder. `just lines` writes it, for hosts that can't run Rattle.
+pub const LINES: &str = "lines.txt";
+
+/// What a program and the names in it were made of. Another proof or an edit of a comment changes them.
+const MADE_OF: [&str; 2] = ["program.mir", "sources.sha256"];
+
+/// Where one function is written.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Written {
+    /// Its path in this repository, or below Rattle's own folder for `library/`.
+    pub file: String,
+    /// The line with its name, if it has one.
+    pub line: Option<usize>,
+    /// The name of each parameter, or `_` for a pattern. There is none at all if they aren't known.
+    pub names: Vec<String>,
+    /// The line of each statement, as [`crate::marks::numbers`] counts them.
+    pub statements: Vec<Option<usize>>,
+}
+
+/// Where each function is written, by the path that MIR has for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lines(pub BTreeMap<String, Written>);
+
+impl Lines {
+    /// Joins the mark of each statement with what `rattle/lines` wrote: for each function its id and name, its file, the line of its
+    /// name or a `-`, its parameters, and then each mark and its line. `folders` has what to call each folder that it names.
+    pub fn joined(
+        marks: BTreeMap<String, Vec<Option<u64>>>,
+        written: &str,
+        folders: &[(String, String)],
+    ) -> Result<Lines> {
+        let refused = |it: &str| format!("this isn't what rattle/lines writes: {it}");
+        // By both names that a function can have in MIR, whose text tells two with one name apart by the id of all but one.
+        let mut functions: BTreeMap<String, Vec<Marked>> = BTreeMap::new();
+        let mut rest = written.lines().peekable();
+        while let Some(head) = rest.next() {
+            let parts = head.strip_prefix("fn ").and_then(|it| it.split_once(' '));
+            let (id, name) = parts.ok_or_else(|| refused(head))?;
+            let mut next = || rest.next().ok_or_else(|| refused(head));
+            let (file, line, names) = (next()?, next()?, next()?);
+            let mut own = Marked {
+                file,
+                line: match line {
+                    "-" => None,
+                    _ => Some(line.parse().map_err(|_| refused(line))?),
+                },
+                names: names.split(' ').skip(1).map(str::to_owned).collect(),
+                marks: BTreeMap::new(),
+            };
+            if names.split(' ').next() != Some("names") {
+                return Err(refused(names));
+            }
+            while let Some(line) = rest.next_if(|it| !it.starts_with("fn ")) {
+                let mark = line.split_once(' ');
+                let mark =
+                    mark.and_then(|(mark, line)| Some((mark.parse().ok()?, line.parse().ok()?)));
+                let (mark, line) = mark.ok_or_else(|| refused(line))?;
+                own.marks.insert(mark, line);
+            }
+            for name in [name.to_owned(), format!("{name}#{id}")] {
+                functions.entry(name).or_default().push(own.clone());
+            }
+        }
+        let mut lines = Lines::default();
+        for (function, marks) in marks {
+            let Some([own]) = functions.get(&function).map(Vec::as_slice) else {
+                continue;
+            };
+            let file = folders.iter().find_map(|(folder, shown)| {
+                Some(format!(
+                    "{shown}/{}",
+                    own.file.strip_prefix(folder.as_str())?
+                ))
+            });
+            let line = |mark: Option<u64>| own.marks.get(&mark?).copied();
+            let written = Written {
+                file: file.ok_or_else(|| format!("no crate has {}", own.file))?,
+                line: own.line,
+                names: own.names.clone(),
+                statements: marks.into_iter().map(line).collect(),
+            };
+            lines.0.insert(function, written);
+        }
+        Ok(lines)
+    }
+
+    /// The text of [`LINES`] for the proven program in this folder, whose hashes come first.
+    pub fn text(&self, folder: &Path) -> Result<String> {
+        let mut text = made_of(folder)?;
+        for (path, it) in &self.0 {
+            let _ = writeln!(text, "fn {path}\n{}", it.file);
+            let names = it.names.iter().map(|it| format!(" {it}"));
+            let _ = writeln!(text, "{}{}", shown(it.line), names.collect::<String>());
+            let mut runs: Vec<(Option<usize>, usize)> = Vec::new();
+            for line in &it.statements {
+                match runs.last_mut() {
+                    Some((last, count)) if last == line => *count += 1,
+                    _ => runs.push((*line, 1)),
+                }
+            }
+            let runs = runs.iter().map(|(line, count)| match count {
+                1 => shown(*line),
+                _ => format!("{}*{count}", shown(*line)),
+            });
+            text += &runs.collect::<Vec<_>>().join(" ");
+            text.push('\n');
+        }
+        Ok(text)
+    }
+
+    /// Reads [`LINES`] of the program in this folder. It is refused if it is of another proof or of other sources than the MIR there.
+    pub fn read(folder: &Path) -> Result<Lines> {
+        let path = folder.join(LINES);
+        let help = format!(
+            "on x86-64 Linux, `just lines {}` writes it",
+            folder.file_name().unwrap_or_default().to_string_lossy()
+        );
+        let text = read(&path).map_err(|it| format!("{it}; {help}"))?;
+        let rest = text.strip_prefix(&made_of(folder)?).ok_or_else(|| {
+            format!(
+                "{} is of another proof or other sources; {help}",
+                path.display()
+            )
+        })?;
+        Lines::parse(rest).map_err(|it| format!("{}: {it}", path.display()))
+    }
+
+    fn parse(text: &str) -> Result<Lines> {
+        let line = |it: &str| match it {
+            "-" => Some(None),
+            _ => it.parse().ok().map(Some),
+        };
+        let run = |it: &str| {
+            let (own, count) = it.split_once('*').unwrap_or((it, "1"));
+            Some(std::iter::repeat_n(line(own)?, count.parse().ok()?))
+        };
+        let mut lines = Lines::default();
+        let mut rest = text.lines();
+        while let Some(head) = rest.next() {
+            let mut one = || {
+                let path = head.strip_prefix("fn ")?;
+                let file = rest.next()?.to_owned();
+                let mut words = rest.next()?.split(' ');
+                let mut written = Written {
+                    file,
+                    line: line(words.next()?)?,
+                    names: words.map(str::to_owned).collect(),
+                    statements: Vec::new(),
+                };
+                for it in rest.next()?.split_whitespace() {
+                    written.statements.extend(run(it)?);
+                }
+                Some((path.to_owned(), written))
+            };
+            let (path, written) = one().ok_or_else(|| format!("no lines of a function: {head}"))?;
+            lines.0.insert(path, written);
+        }
+        Ok(lines)
+    }
+}
+
+/// What `rattle/lines` wrote of a function.
+#[derive(Clone)]
+struct Marked<'t> {
+    file: &'t str,
+    line: Option<usize>,
+    names: Vec<String>,
+    marks: BTreeMap<u64, usize>,
+}
+
+fn shown(line: Option<usize>) -> String {
+    line.map_or("-".to_owned(), |it| it.to_string())
+}
+
+/// The hashes that the folder has of what the lines are of.
+fn made_of(folder: &Path) -> Result<String> {
+    let hashes = read(&folder.join(crate::proof::HASH))?;
+    let mut text = String::new();
+    for name in MADE_OF {
+        let mut all = hashes.lines();
+        let own = all.find(|it| it.split_once("  ").is_some_and(|it| it.1 == name));
+        let own = own.ok_or_else(|| format!("{} has no hash of {name}", folder.display()))?;
+        let _ = writeln!(text, "{own}");
+    }
+    Ok(text)
+}

@@ -575,6 +575,7 @@ pub fn shipped(
     }
     let library = Library {
         name,
+        root,
         modules,
         sources: foreign.sources,
         exports: exports.clone(),

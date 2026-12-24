@@ -535,6 +535,7 @@ fn library(
     let (module, interface, foreign) = bound(own, options, changes)?;
     let library = Library {
         name,
+        root: root_of(own),
         modules: vec![module],
         sources: foreign.sources.clone(),
         exports: foreign.binding.exports.values().cloned().collect(),
@@ -544,6 +545,11 @@ fn library(
     };
     let built = library.build(options, folder)?;
     Ok((built, interface, foreign))
+}
+
+/// The checkout that a crate's folder in rattle/ is in.
+fn root_of(own: &Path) -> &Path {
+    own.ancestors().nth(2).unwrap_or(own)
 }
 
 /// The module of a crate with a `[c]`, as it is after these changes.

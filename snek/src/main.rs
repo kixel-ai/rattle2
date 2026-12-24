@@ -17,6 +17,7 @@ mod drive;
 mod ffi;
 mod image;
 mod js;
+mod lines;
 mod measure;
 mod mir;
 mod older;
@@ -199,6 +200,16 @@ enum Task {
         /// Only fail if a release lacks some
         #[arg(long)]
         check: bool,
+    },
+    /// Write where each statement of a program is written to its lines.txt, for `snek c --debug` on any host. This proves nothing
+    ///
+    /// Needs its MIR as `just mir` wrote it. Without a CRATE, does so for all programs that we translate.
+    Lines {
+        #[arg(value_name = "CRATE")]
+        crates: Vec<String>,
+        /// Only of those that have a lines.txt already
+        #[arg(long)]
+        kept: bool,
     },
     /// Print the MIR of a program that we translate, which has the hash that Git has
     Mir {
@@ -1325,6 +1336,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Task::Fetch { crates } => fetch(&crates).map(|()| ExitCode::SUCCESS),
         Task::Upload { crates, check } => upload(&crates, check),
+        Task::Lines { crates, kept } => lines::write(&crates, kept).map(|()| ExitCode::SUCCESS),
         Task::Mir { program } => {
             let repo = Repo::find()?;
             let manifest = repo.manifest()?;

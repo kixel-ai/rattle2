@@ -8,6 +8,7 @@ use crate::tools::{self, run_within, save};
 use crate::{AXIOMS, Binding, Options, RUNTIME, Request, Target, WIDE, WINDOWS};
 use crate::{planted, translate};
 use rattle_ir::interface::{self, Interface};
+use rattle_ir::lines::Lines;
 use rattle_ir::proof;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,8 @@ pub struct Library<'t> {
     /// The names in C that it calls and only the process has which loads it. Any other that nothing has is refused, and on Windows
     /// each of these too, as a library there says which file has a name.
     pub host: BTreeSet<String>,
+    /// Where the paths in debug information start. Those of the sources have to be below it.
+    pub root: &'t Path,
     /// How far LLVM optimizes the modules, from 0 to 3.
     pub level: u32,
     /// How long each step may take.
@@ -42,9 +45,11 @@ pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Str
     let name = folder.file_name().and_then(|it| it.to_str());
     let interface = interface::parse(name.unwrap_or_default(), &proof::interface(folder)?)?;
     check_axioms(folder, binding, &interface)?;
+    let lines = options.has_debug.then(|| Lines::read(folder)).transpose()?;
     let request = Request {
         binding: Some(binding),
         interface: Some(&interface),
+        lines: lines.as_ref(),
         ..Request::default()
     };
     translate(&proof::mir(folder)?, &request, options)
@@ -80,6 +85,9 @@ pub struct Built {
     pub archive: PathBuf,
     /// What a program on Windows is linked with to call the shared one.
     pub import: Option<PathBuf>,
+    /// What debuggers and symbolizers know of the shared one, if the options want that. It isn't for users: the library has only what
+    /// says that the two belong together. The static one has its own in it, as the program that it goes into gets that.
+    pub symbols: Option<PathBuf>,
 }
 
 impl Library<'_> {
@@ -93,6 +101,8 @@ impl Library<'_> {
                 target.name()
             ));
         }
+        // Linkers write the paths that they get into debug information, so they run there and get none that starts elsewhere.
+        let folder = &std::path::absolute(folder).map_err(|it| it.to_string())?;
         let work = folder.join("work");
         std::fs::create_dir_all(&work).map_err(|it| format!("{}: {it}", work.display()))?;
         let run = |command: &mut Command| run_within(command, self.limit);
@@ -113,9 +123,29 @@ impl Library<'_> {
         if self.modules.iter().any(|it| is_wide(it)) {
             sources.push(save(work.join("wide.c"), WIDE)?);
         }
+        let headers = match options.has_debug {
+            true => run(tools::plain_clang(target).arg("-print-resource-dir"))?,
+            false => String::new(),
+        };
         for (index, source) in sources.iter().chain(&self.sources).enumerate() {
             let output = work.join(format!("source{index}.bc"));
             let mut clang = tools::compile(source, target, options.is_sanitized, &output);
+            if options.has_debug {
+                // Its types would lead to the headers of this host.
+                clang.args(["-gline-tables-only", "-fdebug-compilation-dir=."]);
+                clang.arg(match target.is_windows() {
+                    true => "-gcodeview",
+                    false => "-gdwarf-5",
+                });
+                let folders = [
+                    (self.root, ""),
+                    (work.as_path(), "mir2llvm/src/"),
+                    (Path::new(headers.trim()), "clang/"),
+                ];
+                for (from, to) in folders {
+                    clang.arg(format!("-ffile-prefix-map={}/={to}", from.display()));
+                }
+            }
             run(clang.arg("-emit-llvm"))?;
             parts.push(output);
         }
@@ -134,7 +164,8 @@ impl Library<'_> {
         }
         run(&mut opt)?;
         let object = work.join("whole.o");
-        run(&mut tools::llc(&only, self.level, &object))?;
+        let mut llc = tools::llc(Path::new("only.bc"), self.level, Path::new("whole.o"));
+        run(llc.current_dir(&work))?;
         let names = |of: &str| -> Result<BTreeSet<String>> {
             let mut nm = Command::new("llvm-nm");
             nm.args(["--extern-only", "--format=just-symbols", of]);
@@ -156,7 +187,11 @@ impl Library<'_> {
         self.check_names(names("--defined-only")?)?;
         self.check_calls(options, &names("--undefined-only")?)?;
 
-        let shared = self.link(options, folder, &object)?;
+        let shared = self.link(options, folder)?;
+        let symbols = match options.has_debug {
+            true => Some(self.split(target, folder, &shared)?),
+            false => None,
+        };
         let archive = folder.join(match target.is_windows() {
             true => format!("{}.lib", self.name),
             false => format!("lib{}.a", self.name),
@@ -165,25 +200,55 @@ impl Library<'_> {
             // Otherwise it would keep what an older one had.
             std::fs::remove_file(&archive).map_err(|it| format!("{}: {it}", archive.display()))?;
         }
+        // Windows' format has the name of the object as it is given here.
         run(Command::new("llvm-ar")
+            .current_dir(&work)
             // Without the time and the user, so that the same input gives the same file.
             .arg("rcsD")
             .arg(&archive)
-            .arg(&object))?;
+            .arg("whole.o"))?;
         Ok(Built {
             import: target.is_windows().then(|| import(&shared)),
             shared,
             archive,
+            symbols,
         })
     }
 
-    /// Makes the shared library.
-    fn link(&self, options: &Options, folder: &Path, object: &Path) -> Result<PathBuf> {
+    /// Moves what debuggers know out of the shared library, into a file beside it.
+    fn split(&self, target: Target, folder: &Path, shared: &Path) -> Result<PathBuf> {
+        let file = shared.file_name().unwrap_or_default().to_string_lossy();
+        let run = |name: &str, arguments: &[&str]| {
+            let mut tool = Command::new(name);
+            run_within(tool.args(arguments).current_dir(folder), self.limit)
+        };
+        if target.is_windows() {
+            // The linker did.
+            return Ok(shared.with_extension("pdb"));
+        }
+        if target.is_apple() {
+            let symbols = format!("{file}.dSYM");
+            // It lies in the object, and the library has a map to that.
+            run("dsymutil", &["--quiet", "-o", &symbols, &file])?;
+            run("llvm-strip", &["--strip-debug", &file])?;
+            return Ok(folder.join(symbols));
+        }
+        let symbols = format!("{file}.debug");
+        run("llvm-objcopy", &["--only-keep-debug", &file, &symbols])?;
+        let link = format!("--add-gnu-debuglink={symbols}");
+        run("llvm-objcopy", &["--strip-debug", &link, &file])?;
+        Ok(folder.join(symbols))
+    }
+
+    /// Makes the shared library of the object in this folder.
+    fn link(&self, options: &Options, folder: &Path) -> Result<PathBuf> {
         let (target, name) = (options.target, self.name);
         let work = folder.join("work");
         let mut linker = linker(options);
-        linker.arg(object);
-        linker.args(stand_ins(target, &system(options), &work, self.limit)?);
+        linker.current_dir(folder).arg("work/whole.o");
+        for it in stand_ins(target, &system(options), &work, self.limit)? {
+            linker.arg(it.strip_prefix(folder).unwrap_or(&it));
+        }
         if options.is_sanitized {
             // What loads the library may lack the path to it.
             let sanitizer = PathBuf::from(tools::address_sanitizer()?);
@@ -199,6 +264,11 @@ impl Library<'_> {
                 for it in &self.host {
                     linker.args(["-U", &format!("_{it}")]);
                 }
+                if options.has_debug {
+                    // The map to the object has its time otherwise, and its path from the root.
+                    linker.env("ZERO_AR_DATE", "1");
+                    linker.args(["-oso_prefix", &format!("{}/", folder.display())]);
+                }
                 file
             }
             _ if target.is_windows() => {
@@ -209,25 +279,34 @@ impl Library<'_> {
                     &mut tools::compile(&source, target, false, &support),
                     self.limit,
                 )?;
-                linker.args(["/dll", "/noentry"]).arg(support);
+                linker.args(["/dll", "/noentry", "work/windows.o"]);
                 linker.args(self.exports.iter().map(|it| format!("/export:{it}")));
-                let import = import(&folder.join(&file));
-                linker.arg(format!("/implib:{}", import.display()));
+                linker.arg(format!("/implib:{}", import(Path::new(&file)).display()));
+                if options.has_debug {
+                    // It would keep what nothing uses, and write where this host has the file.
+                    linker.args(["/debug", "/opt:ref", "/opt:icf", "/pdbsourcepath:."]);
+                    let symbols = format!("{name}.pdb");
+                    linker.arg(format!("/pdb:{symbols}"));
+                    linker.arg(format!("/pdbaltpath:{symbols}"));
+                }
                 file
             }
             _ => {
                 let file = format!("lib{name}.so");
                 linker.args(["-shared", "-soname", &file]);
+                if options.has_debug {
+                    // By this a crash report says which library it is of.
+                    linker.arg("--build-id=sha1");
+                }
                 file
             }
         };
-        let output = folder.join(file);
         match target.is_windows() {
-            true => linker.arg(format!("/out:{}", output.display())),
-            false => linker.arg("-o").arg(&output),
+            true => linker.arg(format!("/out:{file}")),
+            false => linker.arg("-o").arg(&file),
         };
         run_within(&mut linker, self.limit)?;
-        Ok(output)
+        Ok(folder.join(file))
     }
 
     /// Refuses what neither the system nor the process that loads the library has, and a name of the latter's that nothing calls.

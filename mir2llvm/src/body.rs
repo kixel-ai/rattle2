@@ -1,6 +1,7 @@
 //! Writes a function's body. `logic/semantics/denotation/src` in Rattle says what each statement does.
 
 use crate::code::{BOOL, Code, Kind, POINTER, Scalar, U8, U32, U64, literal};
+use crate::debug::Scope as Written;
 use crate::emit::{Dispatch, Emitter, Method, Purpose};
 use crate::form::Form;
 use crate::once;
@@ -8,8 +9,10 @@ use crate::planted;
 use crate::value::{self, Value};
 use rattle_ir::arms;
 use rattle_ir::layout::Layout;
+use rattle_ir::marks;
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Environment, Id, Result, Type, lookup};
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -50,6 +53,8 @@ pub struct Body<'e, 't, 'p> {
     pub lanes: Option<u64>,
     /// The local that the statement sets, if its memory is free for the result.
     goal: Option<usize>,
+    /// The function for debuggers, and the number of each statement in it.
+    written: Option<(Written<'t>, HashMap<*const Statement, usize>)>,
 }
 
 /// A place in memory.
@@ -65,15 +70,17 @@ pub enum Witness {
     Table(String, Option<usize>),
 }
 
-pub fn text(
-    emitter: &mut Emitter,
+pub fn text<'t>(
+    emitter: &mut Emitter<'t, '_>,
     function: &Function,
     environment: Environment,
     parameters: &[Id],
+    written: Option<Written<'t>>,
 ) -> Result<String> {
     let statements = function.body.as_ref().map_err(Clone::clone)?;
     let result = emitter.types.resolve(function.result, &environment)?;
     let mut body = Body::new(emitter, environment, result);
+    body.written = written.map(|it| (it, marks::numbers(statements)));
     body.check_terms()?;
     let count = function.locals.len();
     let once = once::find(statements, 0..count, function.parameters);
@@ -175,6 +182,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             is_live: true,
             lanes: None,
             goal: None,
+            written: None,
         }
     }
 
@@ -381,6 +389,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
     // ---- Statements
 
     fn statements(&mut self, statements: &[Statement]) -> Result<()> {
+        let around = self.code.place;
         for statement in statements {
             // Rattle refuses nothing here, and what is refused may be here.
             if !self.is_live {
@@ -396,8 +405,14 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
                 }
                 _ => None,
             };
+            if let (Some((scope, numbers)), Some(debug)) = (&self.written, &mut self.emitter.debug)
+            {
+                let number = numbers.get(&std::ptr::from_ref(statement)).copied();
+                self.code.place = Some(debug.location(*scope, number));
+            }
             self.statement(statement)?;
         }
+        self.code.place = around;
         Ok(())
     }
 

@@ -35,7 +35,7 @@ mod test;
 
 pub use config::{MAP, build, generate, write};
 pub use emit::Goal;
-pub use map::{Map, functions, marks};
+pub use map::Map;
 pub use rattle_ir::proof::{mir, store};
 use rattle_ir::{arms, interface, layout, parse, syntax, types};
 

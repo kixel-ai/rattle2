@@ -124,6 +124,12 @@ impl Target {
         self.triple().contains("-windows-")
     }
 
+    /// Whether a system goes up the stack by tables that each function has to be in. Apple's go by the frame pointers of ARM64, which
+    /// a processor of its own and each thread has.
+    pub fn needs_tables(self) -> bool {
+        !self.is_apple()
+    }
+
     /// What Apple's linkers call the system, and the oldest version of it that has all that the runtime calls.
     pub fn apple_version(self) -> (&'static str, &'static str) {
         match self {

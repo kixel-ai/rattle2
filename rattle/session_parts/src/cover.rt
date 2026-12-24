@@ -1,0 +1,96 @@
+//! Which groups of a subscription are accounted for.
+
+use rangemap::set::RangeInclusiveSet;
+
+/// How many runs of groups it tells apart.
+pub const RUNS_MAX: usize = 64;
+
+/// The keys that were delivered or given up. More runs than it can tell apart merge, the lowest first.
+#[derive(Drop)]
+pub struct Cover {
+    keys: RangeInclusiveSet,
+    ghost bounded: { length keys ≤ types.cover-RUNS_MAX },
+}
+
+impl Cover {
+    pub fn new() -> Cover {
+        Cover { keys: RangeInclusiveSet::new() }
+    }
+
+    /// How many runs it has.
+    pub fn runs(&self) -> usize
+        ensures { result ≤ types.cover-RUNS_MAX }
+    {
+        self.keys.len()
+    }
+
+    pub fn contains(&self, key: u64) -> bool {
+        self.keys.contains(key)
+    }
+
+    /// Accounts for the keys from `start` to before `end`. If that makes too many runs, it gives up the lowest groups between
+    /// two of them, and says which: from the first to before the second.
+    pub fn insert(&mut self, start: u64, end: u64) -> Option<(u64, u64)> {
+        if start >= end {
+            return None;
+        }
+        let mut keys = std::mem::replace(&mut self.keys, RangeInclusiveSet::new());
+        keys.insert(&(start..=end - 1));
+        let mut lost = None;
+        if keys.len() > RUNS_MAX {
+            if let Some(first) = keys.first() {
+                let from = (*first.end()).saturating_add(1);
+                if let Some(to) = Cover::after(&keys, from) {
+                    keys.insert(&(from..=to.saturating_sub(1).max(from)));
+                    lost = Some((from, to));
+                }
+            }
+        }
+        // One insertion adds one run at most, so this never drops any. If it did, no group would count as delivered twice
+        // or as settled.
+        if keys.len() <= RUNS_MAX {
+            self.keys = keys;
+        }
+        lost
+    }
+
+    /// The start of the first run at or after `key`.
+    fn after(keys: &RangeInclusiveSet, key: u64) -> Option<u64> {
+        let run = keys.overlapping(&(key..=u64::MAX)).next()?;
+        Some(*run.start())
+    }
+
+    /// The first key from `start` to before `end` that it has.
+    pub fn first(&self, start: u64, end: u64) -> Option<u64> {
+        let first = Cover::after(&self.keys, start)?.max(start);
+        if first < end { Some(first) } else { None }
+    }
+
+    /// The first key at or after `start` that it doesn't have.
+    pub fn first_missing(&self, start: u64) -> u64
+        ensures { start ≤ result }
+    {
+        match self.keys.get(start) {
+            Some(run) => (*run.end()).saturating_add(1).max(start),
+            None => start,
+        }
+    }
+
+    /// The first run of keys from `start` to before `end` that it doesn't have.
+    pub fn missing(&self, start: u64, end: u64) -> Option<(u64, u64)> {
+        let from = self.first_missing(start);
+        if from >= end {
+            return None;
+        }
+        let to = match Cover::after(&self.keys, from) {
+            Some(it) => it.min(end).max(from.saturating_add(1)),
+            None => end,
+        };
+        Some((from, to))
+    }
+
+    /// Whether it has all from `start` to before `end`.
+    pub fn has_all(&self, start: u64, end: u64) -> bool {
+        start >= end || self.first_missing(start) >= end
+    }
+}

@@ -1,0 +1,222 @@
+//! What a send half still has to write.
+
+use crate::half::{Ending, Half, How};
+use moq_coding::coding::Encoder;
+use moq_lite::{Message, SubscribeResponse, Version, message};
+
+/// The most bytes that wait to be written on one stream.
+pub const OUT_MAX: usize = 8192;
+
+enum Life {
+    Open(Half),
+    /// It ended, and the driver has to hear how.
+    Over(Ending),
+    Told,
+}
+
+/// A send half with its bytes. It is linear, for it may have the half.
+///
+/// Only the types in [`talk`](crate::talk) write to it, so that no message goes where the protocol has none.
+pub struct Pipe {
+    life: Life,
+    out: Vec<u8>,
+    /// How many of these were written.
+    sent: usize,
+    /// It ends once all are written.
+    ends: bool,
+    ghost bounded: { length out ≤ types.pipe-OUT_MAX },
+    ghost within: { sent ≤ length out },
+    ghost cut: { (ending : types.half-Ending) → life ≡ types.Over ending → ending.how ≡ types.Finish → ⊥ },
+}
+
+impl Pipe {
+    pub fn new() -> Pipe
+        ensures { (result.out ≡ []) × (result.ends ≡ false) }
+    {
+        Pipe { life: Life::Open(Half::open()), out: Vec::new(), sent: 0, ends: false }
+    }
+
+    /// How many bytes it has.
+    pub fn held(&self) -> usize
+        ensures { (result ≡ length self.now.out) × (result ≤ types.pipe-OUT_MAX) }
+    {
+        self.out.len()
+    }
+
+    /// How many more it takes.
+    pub fn room(&self) -> usize
+        ensures { result ≡ types.pipe-OUT_MAX - length self.now.out }
+    {
+        OUT_MAX - self.out.len()
+    }
+
+    /// The bytes to write next.
+    pub fn pending(&self) -> &[u8] {
+        self.out.as_slice().split_at(self.sent).1
+    }
+
+    /// How many bytes there are to write.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.out - self.now.sent }
+    {
+        self.out.len() - self.sent
+    }
+
+    /// So many bytes were written.
+    pub fn wrote(&mut self, count: usize)
+        ensures { self.new.ends ≡ self.old.ends }
+    {
+        let count = count.min(self.out.len() - self.sent);
+        self.sent += count;
+        if self.sent == self.out.len() {
+            self.sent = 0;
+            self.out.clear();
+        }
+    }
+
+    /// Whether more may be written. Nothing follows the end.
+    pub fn is_open(&self) -> bool
+        ensures { result ≡ true → self.now.ends ≡ false }
+    {
+        !self.ends && matches!(self.life, Life::Open(_))
+    }
+
+    /// Whether it ended and the driver knows.
+    pub fn is_told(&self) -> bool
+        ensures { result ≡ true → self.now.life ≡ types.Told }
+    {
+        matches!(self.life, Life::Told)
+    }
+
+    /// Writes bytes as they are. False if they don't fit, and then none are.
+    pub(crate) fn put(&mut self, bytes: &[u8]) -> bool
+        requires { self.old.ends ≡ false }
+        ensures { self.new.ends ≡ self.old.ends }
+    {
+        if bytes.len() > OUT_MAX - self.out.len() {
+            return false;
+        }
+        self.out.extend_from_slice(bytes);
+        true
+    }
+
+    /// Writes a number. False if it doesn't fit.
+    pub(crate) fn varint(&mut self, value: u64, version: Version) -> bool
+        requires { self.old.ends ≡ false }
+        ensures { self.new.ends ≡ self.old.ends }
+    {
+        let before = self.out.len();
+        let mut w = Encoder::new(std::mem::take(&mut self.out), version.form());
+        let is_written = w.varint(value).is_ok();
+        let (out, is_kept) = keep(w, before, is_written);
+        self.out = out;
+        is_kept
+    }
+
+    /// Writes a message, after its number if it has one. False if it can't be written or doesn't fit.
+    pub(crate) fn message<'a, M: Message<'a>>(&mut self, kind: Option<u64>, msg: &M, version: Version) -> bool
+        requires { self.old.ends ≡ false }
+        ensures { self.new.ends ≡ self.old.ends }
+    {
+        let before = self.out.len();
+        let mut w = Encoder::new(std::mem::take(&mut self.out), version.form());
+        let is_written = match kind {
+            Some(kind) => message::encode_typed(&mut w, kind, msg, version).is_ok(),
+            None => message::encode(msg, &mut w, version).is_ok(),
+        };
+        let (out, is_kept) = keep(w, before, is_written);
+        self.out = out;
+        is_kept
+    }
+
+    /// Writes an answer to a SUBSCRIBE. False if it can't be written or doesn't fit.
+    pub(crate) fn answer(&mut self, answer: &SubscribeResponse, version: Version) -> bool
+        requires { self.old.ends ≡ false }
+        ensures { self.new.ends ≡ self.old.ends }
+    {
+        let before = self.out.len();
+        let mut w = Encoder::new(std::mem::take(&mut self.out), version.form());
+        let is_written = answer.encode(&mut w, version).is_ok();
+        let (out, is_kept) = keep(w, before, is_written);
+        self.out = out;
+        is_kept
+    }
+
+    /// Ends it, once all is written.
+    pub(crate) fn finish(&mut self)
+        ensures { self.new.ends ≡ true }
+    {
+        self.ends = true;
+    }
+
+    /// Ends it now, unless it already did.
+    pub fn reset(&mut self, code: u32)
+        ensures { self.new.ends ≡ true }
+    {
+        self.ends = true;
+        let over = match std::mem::replace(&mut self.life, Life::Told) {
+            Life::Open(half) => {
+                self.out.clear();
+                self.sent = 0;
+                half.reset(code)
+            }
+            Life::Over(ending) => ending,
+            Life::Told => return,
+        };
+        match std::mem::replace(&mut self.life, Life::Over(over)) {
+            Life::Told => {}
+            Life::Open(_half) => unreachable!(),
+            Life::Over(_ending) => unreachable!(),
+        }
+    }
+
+    /// How it ended, once.
+    pub fn tell(&mut self) -> Option<How>
+        ensures told { result ≢ None → self.new.life ≡ types.Told }
+        ensures whole { result ≡ Some types.Finish → (self.old.ends ≡ true) × (self.old.out ≡ []) }
+    {
+        if matches!(self.life, Life::Open(_)) && !(self.ends && self.out.is_empty()) {
+            return None;
+        }
+        match std::mem::replace(&mut self.life, Life::Told) {
+            Life::Open(half) => Some(half.finish().tell()),
+            Life::Over(ending) => Some(ending.tell()),
+            Life::Told => None,
+        }
+    }
+
+    /// The end of one whose driver knows.
+    pub fn close(self)
+        requires { self.life ≡ types.Told }
+    {
+        let Pipe { life, out: _, sent: _, ends: _ } = self;
+        match life {
+            Life::Told => {}
+            Life::Open(_half) => unreachable!(),
+            Life::Over(_ending) => unreachable!(),
+        }
+    }
+
+    /// The end of one whose connection is gone. Gives how it ended, unless the driver already knew.
+    pub fn abandon(self, code: u32) -> Option<How> {
+        let Pipe { life, out: _, sent: _, ends: _ } = self;
+        match life {
+            Life::Told => None,
+            Life::Open(half) => Some(half.reset(code).tell()),
+            Life::Over(ending) => Some(ending.tell()),
+        }
+    }
+}
+
+/// Takes the bytes back, without the last ones if they aren't whole or too many. Says whether it has them.
+fn keep(w: Encoder, before: usize, is_written: bool) -> (Vec<u8>, bool)
+    requires { (before ≤ types.pipe-OUT_MAX) × (before ≤ length w.buf) }
+    ensures { (length result.0 ≤ types.pipe-OUT_MAX) × (before ≤ length result.0) }
+{
+    let mut out = w.finish();
+    let is_kept = is_written && out.len() <= OUT_MAX;
+    if !is_kept {
+        out.truncate(before);
+    }
+    (out, is_kept)
+}

@@ -124,6 +124,15 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
         'tracks: for index in 0..TRACKS {
             let it = tracks[index];
             tell(words, engine.group_size(it.track, it.next.saturating_sub(1)));
+            // moq-net's largest position: the newest group at its newest frame, and at the first while there is none.
+            match engine.newest(it.track, u64::MAX) {
+                Some(it) => {
+                    tell(words, it.key);
+                    tell(words, it.frames.saturating_sub(1));
+                    tell(words, it.is_finished as u64);
+                }
+                None => tell(words, u64::MAX),
+            }
         }
     }
 }

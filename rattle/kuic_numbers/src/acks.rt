@@ -1,0 +1,221 @@
+//! Which packets are to be acknowledged, and when.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+use kuic_base::array_range_set::ArrayRangeSet;
+use kuic_frame::AckFrequency;
+
+use crate::dedup::Dedup;
+
+/// How many ranges are kept, so that the ACK always fits in the smallest packet.
+const MAX_BLOCKS: usize = 64;
+
+/// How many packets that ask for no ACK may come before one goes with other frames.
+const LAZY: u64 = 10;
+
+/// The packets to acknowledge, and whether it's time to.
+pub struct PendingAcks {
+    /// Whether an ACK goes even in a packet of its own.
+    is_due: bool,
+    /// How many packets that ask for an ACK came since the last one, and how many others.
+    eliciting: u64,
+    others: u64,
+    /// More than this many ask for one at once.
+    threshold: u64,
+    /// How far out of order a packet asks for one at once. With 0 none does, with 1 any does.
+    reordering: u64,
+    /// When the first came that asks for an ACK since the last one.
+    since: Option<Instant>,
+    ranges: ArrayRangeSet,
+    /// The highest packet, and when it came.
+    largest: Option<(u64, Instant)>,
+    /// The highest that asks for an ACK, and which one that was at the last ACK.
+    largest_eliciting: Option<u64>,
+    largest_reported: Option<u64>,
+    ghost few: { length ranges ≤ 64 },
+    ghost apart: { specs.Apart ranges },
+    ghost small: { specs.Small ranges },
+}
+
+impl PendingAcks {
+    /// None came.
+    pub fn new() -> PendingAcks
+        ensures { result.ranges ≡ [] }
+    {
+        PendingAcks {
+            is_due: false,
+            eliciting: 0,
+            others: 0,
+            threshold: 1,
+            reordering: 1,
+            since: None,
+            ranges: ArrayRangeSet::new(),
+            largest: None,
+            largest_eliciting: None,
+            largest_reported: None,
+        }
+    }
+
+    /// Takes what an ACK_FREQUENCY frame asks for.
+    pub fn set_frequency(&mut self, frame: &AckFrequency)
+        ensures { self.new.ranges ≡ self.old.ranges }
+    {
+        self.threshold = frame.ack_eliciting_threshold.into();
+        self.reordering = frame.reordering_threshold.into();
+    }
+
+    /// Takes what such a frame asked for another path.
+    pub fn follow(&mut self, other: &PendingAcks)
+        ensures { self.new.ranges ≡ self.old.ranges }
+    {
+        self.threshold = other.threshold;
+        self.reordering = other.reordering;
+    }
+
+    /// The thresholds that it goes by.
+    pub fn thresholds(&self) -> (u64, u64) {
+        (self.threshold, self.reordering)
+    }
+
+    /// Asks for an ACK at once.
+    pub fn set_due(&mut self)
+        ensures { self.new.ranges ≡ self.old.ranges }
+    {
+        self.is_due = true;
+    }
+
+    /// The time for the ACK came.
+    pub fn on_timeout(&mut self)
+        ensures { self.new.ranges ≡ self.old.ranges }
+    {
+        self.is_due = self.eliciting > 0;
+    }
+
+    /// When an ACK is due that may wait this long.
+    pub fn timeout(&self, max_delay: Duration) -> Option<Instant> {
+        Some(self.since?.saturating_add(max_delay))
+    }
+
+    /// Whether a packet waited this long for its ACK.
+    pub fn held_since(&self, now: Instant, delay: Duration) -> bool {
+        self.timeout(delay).is_some_and(|at| at <= now)
+    }
+
+    /// Whether an ACK can go in a packet of its own.
+    pub fn can_send(&self) -> bool
+        ensures { result ≡ true → self.now.ranges ≢ [] }
+    {
+        self.is_due && !self.ranges.is_empty()
+    }
+
+    /// Whether a packet that asks for an ACK came since the last one.
+    pub fn heard_since_sent(&self) -> bool {
+        self.eliciting > 0
+    }
+
+    /// Whether an ACK can go with other frames.
+    pub fn can_send_with_others(&self) -> bool
+        ensures { result ≡ true → self.now.ranges ≢ [] }
+    {
+        !self.ranges.is_empty()
+    }
+
+    /// Whether enough packets came that ask for no ACK to send one anyway.
+    pub fn owes_lazy(&self) -> bool {
+        self.others > LAZY
+    }
+
+    /// How long ago the highest packet came.
+    pub fn delay(&self, now: Instant) -> Duration
+        ensures { specs.nanos result < 2 ^ 64 }
+    {
+        match self.largest {
+            Some((_, at)) => now.saturating_duration_since(at),
+            None => Duration::ZERO,
+        }
+    }
+
+    /// Notes a packet, and returns whether the time for its ACK has to be set.
+    pub fn received(&mut self, now: Instant, packet: u64, asks: bool, dedup: &Dedup) -> bool
+        ensures { self.new.ranges ≡ self.old.ranges }
+    {
+        if !asks {
+            self.others = self.others.saturating_add(1);
+            return false;
+        }
+        let before = self.largest_eliciting.unwrap_or(0);
+        self.largest_eliciting = Some(before.max(packet));
+        self.eliciting = self.eliciting.saturating_add(1);
+        if self.eliciting > self.threshold || self.is_out_of_order(packet, before, dedup) {
+            self.is_due = true;
+        }
+        if self.since.is_none() && !self.can_send() {
+            self.since = Some(now);
+            return true;
+        }
+        false
+    }
+
+    /// Whether the packet shows the peer that one was lost, or may have been.
+    fn is_out_of_order(&self, packet: u64, before: u64, dedup: &Dedup) -> bool {
+        match self.reordering {
+            0 => false,
+            // RFC 9000, section 13.2.1.
+            1 => packet < before || dedup.smallest_missing(before, packet).is_some(),
+            // Draft-ietf-quic-ack-frequency-14, section 6.2. The peer could take none below this for lost before.
+            threshold => {
+                let (Some(reported), Some(largest)) = (self.largest_reported, self.largest_eliciting) else { return false };
+                match dedup.smallest_missing(reported.saturating_sub(threshold), largest) {
+                    Some(missing) => largest - missing >= threshold,
+                    None => false,
+                }
+            }
+        }
+    }
+
+    /// An ACK went. It is taken to have all ranges, even if some didn't fit.
+    pub fn sent(&mut self)
+        ensures { self.new.ranges ≡ self.old.ranges }
+    {
+        self.is_due = false;
+        self.eliciting = 0;
+        self.others = 0;
+        self.since = None;
+        self.largest_reported = self.largest_eliciting;
+    }
+
+    /// Adds a packet to acknowledge. The oldest range goes if there are too many.
+    pub fn insert(&mut self, packet: u64, now: Instant)
+        requires { packet < 2 ^ 62 }
+        ensures {
+            (key : ℕ) → specs.covers self.new.ranges key ≡ true → key ≡ packet ⊎ specs.covers self.old.ranges key ≡ true
+        }
+    {
+        self.ranges.insert_one(packet);
+        if self.largest.is_none_or(|(largest, _)| packet > largest) {
+            self.largest = Some((packet, now));
+        }
+        'trim: while self.ranges.len() > MAX_BLOCKS {
+            self.ranges.pop_min();
+        }
+    }
+
+    /// Takes out all packets up to this one, whose ACK the peer got.
+    pub fn subtract_below(&mut self, max: u64)
+        requires { max < 2 ^ 62 }
+        ensures { (key : ℕ) → specs.covers self.new.ranges key ≡ (ltb max key && specs.covers self.old.ranges key) }
+    {
+        self.ranges.remove(0..max + 1);
+    }
+
+    /// What to acknowledge. It always fits in an ACK.
+    pub fn ranges(&self) -> &ArrayRangeSet
+        ensures { result.now ≡ self.now.ranges }
+        ensures few { length result.now ≤ 64 }
+        ensures apart { specs.Apart result.now }
+        ensures small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) result.now }
+    {
+        &self.ranges
+    }
+}

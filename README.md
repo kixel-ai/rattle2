@@ -430,7 +430,7 @@ We don't trust these programs, or their `BUILD.bazel` files, which run as Python
 
 ## The comb filter
 
-[`rattle/comb`](rattle/comb/src/main.rt) is the pitch filter of [`kodecs-opus`](https://github.com/moq-dev/kodecs/blob/6fd4959dda2f60ad68ff2d06033ee9b54bdd8178/kodecs-opus/src/safe/celt/comb.rs), whose indices depend on two pitch periods, an offset and a length. A caller checks those once, for all channels, and then the [generated Rust](generated/comb/mir2rs.toml) checks only how long the slices are:
+[`rattle/comb`](rattle/comb/src/main.rt) is the pitch filter of [`kodecs-opus`](https://github.com/moq-dev/kodecs/blob/6fd4959dda2f60ad68ff2d06033ee9b54bdd8178/kodecs-opus/src/safe/celt/comb.rs), whose indices depend on two pitch periods, an offset and a length. A caller checks those once, for all channels, and then the [generated Rust](generated/build.rs) checks only how long the slices are:
 
 ```rust
 let fade = comb::fade(old, new, Some(Window::try_from(&weights[..])?));
@@ -664,7 +664,7 @@ match queue.poll_pop(&mut tasks) {
 | **No ticket is dropped.** Every function delivers its own, in order, after it unlocks | **Proven.** Tickets are linear, so losing one doesn't compile |
 | **Each ready task is queued once,** a task woken while it runs is run again, and a late wake can't reach a slot's next task | **Proven** of [what the scheduler's lock guards](rattle/wait/src/tasks.rt) |
 | **No deadlock** between these locks, and no panic | **Proven** if callers take locks in order of level, as [`wait_race`](rattle/wait/wait_race/src/main.rt) does. Its two threads are proven to end |
-| Two threads that sleep and wake through all of it finish | **Tested** by running `race`. It fails with two of the planted bugs below |
+| Two threads that sleep and wake through all of it finish | **Tested** by running `wait_race`. It fails with two of the planted bugs below |
 | [The part for Rust](rattle/wait/src/export.rt) calls the caller's callback for each ticket before it returns | **Proven** that no ticket is dropped, and **tested** that the callback runs. Nothing is known of it, so what calls it isn't proven to end |
 
 The proofs use no axioms, and hold for a 32-bit and a 64-bit `usize`. Rattle refuses [five planted bugs](rattle/wait/bugs.py), each for its own reason: registering without looking again, looking for whom to wake too early, waking everyone, dropping a ticket, and dropping all of them.
@@ -1565,7 +1565,19 @@ Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MI
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
-TIMES
+**It is quick enough to run before every push.** `snek prove --check` of all 26 programs, on `azure-x64` with 64 cores and a load of 110 to 150 from other work, once each, except for the second row, which is the slower of two:
+
+| What changed | Time | Steps that ran, of 374 |
+|---|---:|---:|
+| everything, with an empty cache | 3 min 50 s | 374 |
+| nothing | 3.4 s | 0 |
+| a comment in `spike` | 6.4 s | 5 |
+| a comment in `kuic_ids` | 7.9 s | 5 |
+| a comment in `moq_wire` | 48 s | 5 |
+| a comment in `kio`, which 8 programs use | 1 min 41 s | 12 |
+
+An edit's time is mostly the interpreter's, which has to answer again since a comment moves the places that MIR names. `just ci` skips even the 3.4 seconds if a pass for the same files is cached.
+
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops tests, lints, debug assertions and `?Sized`, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. A bound goes to a type parameter, its associated type or an `impl Trait`, and only where one place can be meant. The rest it leaves to you, and names, with each file that only tests used. Those tests still check the original Rust, not what it writes. For a stack of crates, migrate the lowest first, and pass those that a crate uses with `--dep`, in that order. [Its test](rattle/test_migrate.sh) does so with two small ones. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 
 ### Why we don't fork Rattle

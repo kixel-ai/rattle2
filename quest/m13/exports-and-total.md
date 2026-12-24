@@ -8,7 +8,7 @@ What is committed for each crate has all that a binding needs: the MIR of the fu
 
 **Exports**
 
-- A crate's MIR holds only what its `exports` name, since [`print.sh`](/rattle/print.sh) gives `mirtext` that list. [`moq_auth`](/generated/moq_auth/mir2rs.toml), [`moq_route`](/generated/moq_route/mir2rs.toml) and [`kuic_base`](/generated/kuic_base/mir2rs.toml) list only scripts for tests, so `Scope::authorize` isn't in the MIR at all. `slab`, `moq_track` and `moq_mux_core` already list their API.
+- A crate's MIR holds only what its `exports` name, since [`print.sh`](/rattle/print.sh) gives `mirtext` that list. [`moq_auth`](/rattle/moq_auth/snek.toml), [`moq_route`](/rattle/moq_route/snek.toml) and [`kuic_base`](/rattle/kuic_base/snek.toml) list only scripts for tests, so `Scope::authorize` isn't in the MIR at all. `slab`, `moq_track` and `moq_mux_core` already list their API.
 - Choose what a caller of `moq_auth`, `moq_route`, `kuic_base` and `moq_wire` needs, from what `moq` calls in the originals. Export that, and prove them again.
 - Many of these take types of another crate, such as `Prefixes` of `kixel_net`. [The auth and media cores](/quest/m9/mir2rs-ffi-browser-parity.md) make such types and parameter names cross.
 

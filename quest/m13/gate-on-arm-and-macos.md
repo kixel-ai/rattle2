@@ -17,7 +17,6 @@
 
 ## Related
 
-- [snek.toml and Rattle in CI](/quest/m7/snek-manifest.md) - runs `just ci` on hosts without Rattle, from fetched MIR
 - [snek test and bugs](/quest/m7/snek-test-bugs.md) - replaces `planted.sh`, and has to keep what this skips and accepts
 
 ## Hosts

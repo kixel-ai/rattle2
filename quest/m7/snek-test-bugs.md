@@ -33,10 +33,6 @@ One command tests a crate on any target, one shows that the checks see planted b
 - Decided 2026-12-23: ✅ single-binary runtime-selected translator mutations in snek bugs (rejected: per-mutation repo copies).
 - Decided 2026-12-23: ✅ include report-only snek mutate under --only (rejected: gating CI on mutants, skip).
 
-## Required
-
-- [snek.toml](/quest/m7/snek-manifest.md) - holds the bugs, exports and targets
-
 ## Closes
 
 - [Keep planted.sh's builds out of the agents' shared tmpfs](https://github.com/kixel-ai/rattle2/issues/66)

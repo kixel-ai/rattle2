@@ -422,7 +422,7 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 
 ### On a Mac
 
-`just ci` also passes on an ARM Mac, where it sees all 140 planted mistakes, leaks included. It names what it skips:
+`just ci` also passes on an ARM Mac, where it sees every planted mistake too, leaks included. It names what it skips:
 
 - **armv7, and NEON on Linux**: QEMU runs Linux programs only on Linux. The debug tests use the Mac's own NEON, and the crates are still built for armv7.
 - **AVX2**, as on any ARM host.

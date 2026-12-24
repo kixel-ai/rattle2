@@ -30,11 +30,19 @@ pub fn lease(bytes: &[u8]) -> String {
                 lease.advance(now, wall);
             }
             "due" => put(&mut out, "due", lease.due()),
-            "failed" => put_number(&mut out, "delay", Some(lease.failed((step.number(1).unwrap_or(250) % 501) as u32))),
+            "failed" => put_number(
+                &mut out,
+                "delay",
+                Some(lease.failed((step.number(1).unwrap_or(250) % 501) as u32)),
+            ),
             "ask" => lease.ask(),
             "immediate" => lease.immediate(),
             "renew" => lease.renew(step.number(1), step.number(2)),
-            "close" => put(&mut out, "ended", &lease.close(step.at(1), step.number(2).unwrap_or(0))),
+            "close" => put(
+                &mut out,
+                "ended",
+                &lease.close(step.at(1), step.number(2).unwrap_or(0)),
+            ),
             "forbid" => put(&mut out, "ended", &lease.forbid(step.at(1))),
             "refuse" => put(&mut out, "ended", &lease.refuse(step.at(1), step.at(2))),
             other => put(&mut out, "no step", other),

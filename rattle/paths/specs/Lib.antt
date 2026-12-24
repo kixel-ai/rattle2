@@ -1,4 +1,5 @@
 -- What the contracts say. `Segments` is about whole paths, and this about one step.
+pub mod Allows
 pub mod Lemmas
 pub mod Segments
 unfoldable pub from Segments use *

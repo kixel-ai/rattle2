@@ -1,0 +1,25 @@
+-- The system calls that each module may make, beside those for memory and for its locks. Rattle proves that there is no other.
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations
+from RattleGenerated.Prelude.Allowed {𝓁} use calls_named
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  -- A worker's loop.
+  ("relay", calls_named [
+    "accept4", "ioctl_fionbio", "setsockopt_nodelay", "read", "sendmsg", "recvfrom", "sendto", "close",
+    "epoll_ctl_add", "epoll_wait", "clock_gettime", "write"
+  ]),
+  ("files", calls_named [ "close" ]),
+  ("mail", calls_named [ "read", "write", "close" ]),
+  ("alarm", calls_named [ "read", "write" ]),
+  ("poll", calls_named [ "epoll_wait" ]),
+  ("poll::watch", calls_named [ "epoll_ctl_add" ]),
+  -- What is opened before the workers start.
+  ("setup", calls_named [
+    "socket", "setsockopt_reuseaddr", "bind", "listen", "getsockname", "ioctl_fionbio", "close", "clock_gettime",
+    "epoll_create1", "epoll_ctl_add", "timerfd_create", "timerfd_settime", "eventfd2"
+  ]),
+]

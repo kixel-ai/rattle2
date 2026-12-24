@@ -137,53 +137,58 @@ fn "worker::engine::impl-Engine::close"(_0: non_null, _1: t0) -> bool {
     let _24: non_null
     let _25: unit
     let _26: u32
-    let _27: t3
-    let _28: t15
+    let _27: t11
+    let _28: non_null
     let _29: non_null
-    let _30: usize
+    let _30: unit
     let _31: u32
-    let _32: u32
-    let _33: usize
-    let _34: bool
-    let _35: non_null
-    let _36: non_null
-    let _37: t3
-    let _38: t18
-    let _39: non_null
+    let _32: t3
+    let _33: t15
+    let _34: non_null
+    let _35: usize
+    let _36: u32
+    let _37: u32
+    let _38: usize
+    let _39: bool
     let _40: non_null
     let _41: non_null
-    let _42: t17
-    let _43: u32
-    let _44: t17
-    let _45: t11
-    let _46: u32
-    let _47: non_null
-    let _48: t19
-    let _49: t11
-    let _50: non_null
-    let _51: non_null
-    let _52: unit
-    let _53: t3
-    let _54: t18
+    let _42: t3
+    let _43: t18
+    let _44: non_null
+    let _45: non_null
+    let _46: non_null
+    let _47: t17
+    let _48: u32
+    let _49: t17
+    let _50: t11
+    let _51: u32
+    let _52: non_null
+    let _53: t19
+    let _54: t11
     let _55: non_null
     let _56: non_null
-    let _57: t3
-    let _58: t5
-    let _59: non_null
-    let _60: usize
+    let _57: unit
+    let _58: t3
+    let _59: t18
+    let _60: non_null
     let _61: non_null
-    let _62: u32
-    let _63: t1
+    let _62: t3
+    let _63: t5
     let _64: non_null
-    let _65: unit
+    let _65: usize
     let _66: non_null
-    let _67: non_null
-    let _68: usize
-    let _69: u32
+    let _67: u32
+    let _68: t1
+    let _69: non_null
     let _70: unit
-    let _71: raw_pointer
+    let _71: non_null
     let _72: non_null
-    let _73: non_null
+    let _73: usize
+    let _74: u32
+    let _75: unit
+    let _76: raw_pointer
+    let _77: non_null
+    let _78: non_null
     block {
         block {
             _10 = address_of *(_0: t6).0.5
@@ -191,8 +196,8 @@ fn "worker::engine::impl-Engine::close"(_0: non_null, _1: t0) -> bool {
             _12 = extract _1.0.0
             _11 = cast u32 -> usize _12
             _8 = call "core::slice::impl-MutSlice-a-T::get_mut"<t4, t21, t22>(_9, _11)
-            _69 = variant_of _8
-            switch _69 {
+            _74 = variant_of _8
+            switch _74 {
                 1 => {
                 }
                 otherwise => {
@@ -232,8 +237,8 @@ fn "worker::engine::impl-Engine::close"(_0: non_null, _1: t0) -> bool {
     _5 = load *(_3: t4).0.3
     block {
         block {
-            _69 = variant_of _5
-            switch _69 {
+            _74 = variant_of _5
+            switch _74 {
                 3 => {
                 }
                 otherwise => {
@@ -253,94 +258,112 @@ fn "worker::engine::impl-Engine::close"(_0: non_null, _1: t0) -> bool {
     }
     block {
         block {
-            _29 = address_of *(_0: t6).0.4
-            _28 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t14, t7, t8>(_29)
-            _30 = cast u32 -> usize _4
-            _27 = call "core::slice::impl-MutSlice-a-T::get_mut"<t14, t21, t24>(_28, _30)
-            _69 = variant_of _27
-            switch _69 {
+            _74 = variant_of _5
+            switch _74 {
+                4 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _31 = extract _1.0.0
+            _27 = call "worker::owed::impl-Wake::new"(_31)
+            _28 = address_of *(_3: t4).0.3
+            _29 = address_of *(_0: t6).0.6
+            _30 = call "worker::owed::impl-Wake::retire"(_27, _28, _29)
+            exit 1
+        }
+    }
+    block {
+        block {
+            _34 = address_of *(_0: t6).0.4
+            _33 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t14, t7, t8>(_34)
+            _35 = cast u32 -> usize _4
+            _32 = call "core::slice::impl-MutSlice-a-T::get_mut"<t14, t21, t24>(_33, _35)
+            _74 = variant_of _32
+            switch _74 {
                 1 => {
                 }
                 otherwise => {
                     exit 0
                 }
             }
-            _6 = extract _27.1.0
+            _6 = extract _32.1.0
             exit 1
         }
         return 1:bool
     }
-    _32 = load *(_6: t14).0.6
-    _31 = call "core::num::unsigned::arithmetic::impl-u32::saturating_sub"(_32, 1:u32)
-    store *(_6: t14).0.6 = _31
+    _37 = load *(_6: t14).0.6
+    _36 = call "core::num::unsigned::arithmetic::impl-u32::saturating_sub"(_37, 1:u32)
+    store *(_6: t14).0.6 = _36
     _7 = load *(_6: t14).0.1
     block {
         block {
-            _69 = variant_of _5
-            switch _69 {
+            _74 = variant_of _5
+            switch _74 {
                 2 => {
                 }
                 otherwise => {
                     exit 0
                 }
             }
-            _33 = extract _5.2.0
-            with_storage _36: t17 {
-                with_storage _41: t17 {
-                    _39 = address_of *(_6: t14).0.7
-                    _38 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t12, t7, t8>(_39)
-                    _37 = call "core::slice::impl-RefSlice-a-T::get"<t12, t21, t26>(_38, _33)
-                    _42 = call "core::option::impl-Option-T-5::copied"<t12>(_37)
-                    store *(_36: t17) = _42
-                    _35 = address_of *(_36: t17)
-                    _43 = extract _1.0.0
-                    _44 = construct t17.1(_43)
-                    store *(_41: t17) = _44
+            _38 = extract _5.2.0
+            with_storage _41: t17 {
+                with_storage _46: t17 {
+                    _44 = address_of *(_6: t14).0.7
+                    _43 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t12, t7, t8>(_44)
+                    _42 = call "core::slice::impl-RefSlice-a-T::get"<t12, t21, t26>(_43, _38)
+                    _47 = call "core::option::impl-Option-T-5::copied"<t12>(_42)
+                    store *(_41: t17) = _47
                     _40 = address_of *(_41: t17)
-                    _34 = call "core::option::Option::impl-PartialEq::eq"<t12, t27>(_35, _40)
+                    _48 = extract _1.0.0
+                    _49 = construct t17.1(_48)
+                    store *(_46: t17) = _49
+                    _45 = address_of *(_46: t17)
+                    _39 = call "core::option::Option::impl-PartialEq::eq"<t12, t27>(_40, _45)
                 }
             }
-            cond _34 {
-                _47 = address_of *(_6: t14).0.7
-                _48 = construct t19.0()
-                _46 = call "alloc::vec::editing::impl-Vec-T-A::swap_remove"<t12, t7, t8>(_47, _33, _48)
-                _45 = call "worker::owed::impl-Wake::new"(_46)
-                _49 = _45
-                _50 = address_of *(_3: t4).0.3
-                _51 = address_of *(_0: t6).0.6
-                _52 = call "worker::owed::impl-Wake::retire"(_49, _50, _51)
+            cond _39 {
+                _52 = address_of *(_6: t14).0.7
+                _53 = construct t19.0()
+                _51 = call "alloc::vec::editing::impl-Vec-T-A::swap_remove"<t12, t7, t8>(_52, _38, _53)
+                _50 = call "worker::owed::impl-Wake::new"(_51)
+                _54 = _50
+                _55 = address_of *(_3: t4).0.3
+                _56 = address_of *(_0: t6).0.6
+                _57 = call "worker::owed::impl-Wake::retire"(_54, _55, _56)
                 block {
                     block {
-                        _55 = address_of *(_6: t14).0.7
-                        _54 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t12, t7, t8>(_55)
-                        _53 = call "core::slice::impl-RefSlice-a-T::get"<t12, t21, t26>(_54, _33)
-                        _69 = variant_of _53
-                        switch _69 {
+                        _60 = address_of *(_6: t14).0.7
+                        _59 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t12, t7, t8>(_60)
+                        _58 = call "core::slice::impl-RefSlice-a-T::get"<t12, t21, t26>(_59, _38)
+                        _74 = variant_of _58
+                        switch _74 {
                             1 => {
                             }
                             otherwise => {
                                 exit 0
                             }
                         }
-                        _56 = extract _53.1.0
+                        _61 = extract _58.1.0
                         block {
                             block {
-                                _59 = address_of *(_0: t6).0.5
-                                _58 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t4, t7, t8>(_59)
-                                _62 = load *(_56: u32)
-                                _60 = cast u32 -> usize _62
-                                _57 = call "core::slice::impl-MutSlice-a-T::get_mut"<t4, t21, t22>(_58, _60)
-                                _69 = variant_of _57
-                                switch _69 {
+                                _64 = address_of *(_0: t6).0.5
+                                _63 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t4, t7, t8>(_64)
+                                _67 = load *(_61: u32)
+                                _65 = cast u32 -> usize _67
+                                _62 = call "core::slice::impl-MutSlice-a-T::get_mut"<t4, t21, t22>(_63, _65)
+                                _74 = variant_of _62
+                                switch _74 {
                                     1 => {
                                     }
                                     otherwise => {
                                         exit 0
                                     }
                                 }
-                                _61 = extract _57.1.0
-                                _63 = construct t1.2(_33)
-                                store *(_61: t4).0.3 = _63
+                                _66 = extract _62.1.0
+                                _68 = construct t1.2(_38)
+                                store *(_66: t4).0.3 = _68
                                 exit 1
                             }
                         }
@@ -351,8 +374,8 @@ fn "worker::engine::impl-Engine::close"(_0: non_null, _1: t0) -> bool {
             exit 1
         }
     }
-    _64 = address_of *(_0: t6)
-    _65 = call "worker::engine::impl-Engine::tell"(_64, _4, _7)
+    _69 = address_of *(_0: t6)
+    _70 = call "worker::engine::impl-Engine::tell"(_69, _4, _7)
     _2 = 1:bool
     return _2
 }
@@ -30512,6 +30535,7 @@ type worker::owed::At {
     variant()
     variant(usize)
     variant(u64)
+    variant()
 }
 
 type core::slice::MutSlice<t0> {

@@ -170,7 +170,7 @@ pub fn binary(op: Binary, left: Scalar, right: Scalar, a: &str, b: &str) -> Resu
     let comparison = match op {
         Binary::Eq => Some("=="),
         Binary::Ne => Some("!="),
-        Binary::Lt => Some("<"),
+        Binary::Lt => Some(plant!("<", "order" => ">", "less" => "<=")),
         Binary::Le => Some("<="),
         Binary::Gt => Some(">"),
         Binary::Ge => Some(">="),
@@ -200,7 +200,10 @@ fn number_binary(op: Binary, it: Number, a: &str, b: &str) -> Result<String> {
         match mode {
             Mode::Strict => Ok(format!("rt::Int::{name}({a}, {b})")),
             Mode::Wrapping => Ok(format!("{a}.wrapping_{name}({b})")),
-            Mode::Saturating => Ok(format!("{a}.saturating_{name}({b})")),
+            Mode::Saturating => Ok(plant!(
+                format!("{a}.saturating_{name}({b})"),
+                "saturating" => format!("{a}.wrapping_{name}({b})"),
+            )),
             Mode::AnyNan => no_rule("the operator", op, Scalar::Number(it)),
         }
     };
@@ -219,7 +222,7 @@ fn number_binary(op: Binary, it: Number, a: &str, b: &str) -> Result<String> {
         Binary::Div(mode) => divided("div", mode)?,
         // The quotient may saturate, and the remainder is then 0 either way.
         Binary::Rem(Mode::Saturating) => divided("rem", Mode::Wrapping)?,
-        Binary::Rem(mode) => divided("rem", mode)?,
+        Binary::Rem(mode) => divided(plant!("rem", "remainder" => "div"), mode)?,
         Binary::Min => format!("Ord::min({a}, {b})"),
         Binary::Max => format!("Ord::max({a}, {b})"),
         Binary::BitAnd => format!("{a} & {b}"),
@@ -244,7 +247,9 @@ fn float_binary(op: Binary, format: Format, a: &str, b: &str) -> Result<String> 
     let module = module(format);
     Ok(match op {
         Binary::Add(mode) if has_rule(mode) => format!("{a} + {b}"),
-        Binary::Sub(mode) if has_rule(mode) => format!("{a} - {b}"),
+        Binary::Sub(mode) if has_rule(mode) => {
+            plant!(format!("{a} - {b}"), "float" => format!("{b} - {a}"))
+        }
         Binary::Mul(mode) if has_rule(mode) => format!("{a} * {b}"),
         Binary::Div(mode) if has_rule(mode) => format!("{a} / {b}"),
         Binary::Rem(mode) if has_rule(mode) => format!("{a} % {b}"),

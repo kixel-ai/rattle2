@@ -1,0 +1,14 @@
+//! QUIC's use of TLS and its packet protection, through Rust that this crate trusts.
+//!
+//! [`keys`] puts the foreign keys behind the traits that `kuic_packet` has.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod foreign;
+pub mod keys;
+pub mod packet;
+pub mod session;
+
+pub use foreign::{Identity, new_identity};
+pub use keys::{HidingKey, OpeningKey, SealingKey};
+pub use session::{Keys, handshake};

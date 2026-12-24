@@ -331,13 +331,11 @@ pub fn fmp4(random: &mut Pcg64Mcg) -> Vec<u8> {
     let media = bytes(random, count);
     let mdat = atom(random, b"mdat", &media, true);
     let ahead = (moof.len() + between.len() + mdat.len() - media.len()) as i32;
-    let mut index = 0;
-    for it in places {
+    for (index, it) in (0..).zip(places) {
         // Mostly where the last run ended, or a bit off.
         let offset =
             ahead + index * random.random_range(0..25) - i32::from(random.random_bool(0.02));
         moof[start + it..start + it + 4].copy_from_slice(&offset.to_be_bytes());
-        index += 1;
     }
     let mut body = Vec::new();
     if random.random_bool(0.2) {

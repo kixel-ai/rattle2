@@ -1,4 +1,5 @@
 public_type comb::Tapset {
+    doc How the filter spreads over the five samples around one period ago, from the widest to the narrowest.
     derive "Clone"
     derive "Copy"
     enum
@@ -7,10 +8,12 @@ public_type comb::Tapset {
     variant "Narrow" unit
     send
     sync
+    implements "Clone"
 }
 public_impl comb "TryFrom<u8>" for "Tapset"
 public_impl comb "From<Tapset>" for "u8"
 public_type comb::Filter {
+    doc The pitch filter of one frame.
     derive "Clone"
     derive "Copy"
     field "period" "usize" private invariant
@@ -19,14 +22,17 @@ public_type comb::Filter {
     ghost "reads_the_past"
     send
     sync
+    implements "Clone"
 }
 public_fn comb::filter {
-    parameter "usize"
-    parameter "MaybeNan<f32>"
-    parameter "Tapset" "comb::Tapset"
+    doc A period below 15 becomes 15, as in libopus. One of zero comes with a gain of zero.
+    parameter period "usize"
+    parameter gain "MaybeNan<f32>"
+    parameter tapset "Tapset" "comb::Tapset"
     result "Filter" "comb::Filter"
 }
 public_type comb::Window {
+    doc The 120 weights of a cross-fade.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -34,9 +40,11 @@ public_type comb::Window {
     ghost "covers_overlap"
     send
     sync
+    implements "Clone"
 }
 public_impl comb "TryFrom<&'a [MaybeNan<f32>]>" for "Window<'a>"
 public_type comb::Fade {
+    doc From one filter to another over the window, or at once without one.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -45,15 +53,17 @@ public_type comb::Fade {
     field "window" "Option<Window<'a>>" private
     send
     sync
+    implements "Clone"
 }
 public_fn comb::fade {
     lifetime "'a"
-    parameter "Filter" "comb::Filter"
-    parameter "Filter" "comb::Filter"
-    parameter "Option<Window<'a>>" "comb::Window"
+    parameter old "Filter" "comb::Filter"
+    parameter new "Filter" "comb::Filter"
+    parameter window "Option<Window<'a>>" "comb::Window"
     result "Fade<'a>" "comb::Fade"
 }
 public_type comb::Comb {
+    doc A fade over the `n` samples from `at`, with enough samples before them for both periods.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -65,22 +75,26 @@ public_type comb::Comb {
     ghost "has_overlap"
     send
     sync
+    implements "Clone"
 }
 public_fn comb::comb {
+    doc None if there are too few samples before `at`, or if `n` is less than a window's 120.
     lifetime "'a"
-    parameter "Fade<'a>" "comb::Fade"
-    parameter "usize"
-    parameter "usize"
+    parameter fade "Fade<'a>" "comb::Fade"
+    parameter at "usize"
+    parameter n "usize"
     result "Option<Comb<'a>>" "comb::Comb"
 }
 public_fn comb::filter_in_place {
-    parameter "&mut [MaybeNan<f32>]"
-    parameter "Comb<'_>" "comb::Comb"
+    doc Filters the samples in place. It fails, and changes nothing, if `buf` ends before the last of them.
+    parameter buf "&mut [MaybeNan<f32>]"
+    parameter comb "Comb<'_>" "comb::Comb"
     result "Result<(), ()>"
 }
 public_fn comb::filter_into {
-    parameter "&[MaybeNan<f32>]"
-    parameter "Comb<'_>" "comb::Comb"
-    parameter "&mut [MaybeNan<f32>]"
+    doc Writes the filtered samples to the start of `out`. It fails, and changes nothing, if either slice is too short.
+    parameter buf "&[MaybeNan<f32>]"
+    parameter comb "Comb<'_>" "comb::Comb"
+    parameter out "&mut [MaybeNan<f32>]"
     result "Result<(), ()>"
 }

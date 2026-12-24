@@ -1,22 +1,5 @@
-public_type moq_wire::messages::Version {
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "Lite01" unit
-    variant "Lite02" unit
-    variant "Lite03" unit
-    variant "Lite04" unit
-    variant "Lite05" unit
-    variant "Lite06" unit
-    variant "Lite07" unit
-    send
-    sync
-    drop "moq_wire::messages::Version::impl-Drop::drop"
-}
 public_type moq_wire::messages::Kind {
+    doc Which message to read. The stream it comes on says so, and not its bytes.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -29,47 +12,33 @@ public_type moq_wire::messages::Kind {
     variant "AuthError" unit
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
     drop "moq_wire::messages::Kind::impl-Drop::drop"
 }
-public_type moq_wire::messages::Group {
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    field "subscribe" "u64" public
-    field "key" "u64" public
-    field "frame_start" "u64" public
-    send
-    sync
-    drop "moq_wire::messages::Group::impl-Drop::drop"
-}
-public_type moq_wire::messages::Probe {
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    field "bitrate" "Option<u64>" public
-    field "rtt" "Option<u64>" public
-    send
-    sync
-    drop "moq_wire::messages::Probe::impl-Drop::drop"
-}
 public_type moq_wire::messages::Datagram {
+    doc The body of a QUIC datagram.
     derive "Clone"
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
     field "subscribe" "u64" public
+    doc The subscription that it is for.
     field "sequence" "Option<u64>" public
+    doc Its group, which lite-05 and lite-06 need. Not written for later versions, which have none.
     field "timestamp" "u64" public
+    doc Its time, in the track's timescale.
     field "payload" "Vec<u8>" public
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
     drop "moq_wire::messages::Datagram::impl-Drop::drop"
 }
 public_type moq_wire::messages::AuthError {
+    doc AUTH_ERROR: why a token was refused.
     derive "Clone"
     derive "Drop"
     derive "PartialEq"
@@ -78,9 +47,13 @@ public_type moq_wire::messages::AuthError {
     field "reason" "String" public
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
     drop "moq_wire::messages::AuthError::impl-Drop::drop"
 }
 public_type moq_wire::messages::Message {
+    doc A message of one of the four kinds.
     derive "Clone"
     derive "Drop"
     derive "PartialEq"
@@ -96,9 +69,13 @@ public_type moq_wire::messages::Message {
     field "0" "AuthError" private
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
     drop "moq_wire::messages::Message::impl-Drop::drop"
 }
 public_type moq_wire::messages::Read {
+    doc A message, and how many bytes it had.
     derive "Clone"
     derive "Drop"
     derive "PartialEq"
@@ -107,9 +84,13 @@ public_type moq_wire::messages::Read {
     field "consumed" "usize" public
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
     drop "moq_wire::messages::Read::impl-Drop::drop"
 }
 public_type moq_wire::messages::ReadError {
+    doc Why bytes aren't a message.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -117,71 +98,76 @@ public_type moq_wire::messages::ReadError {
     derive "Eq"
     enum
     variant "Short" unit
+    doc More bytes have to arrive first. Never for a datagram, which has all of its own.
     variant "Version" unit
+    doc The version has no such message.
     variant "TooLarge" named
+    doc The peer declared more bytes than `max`, which is all that the message may have. How many isn't here, since 32 bits
+    doc cut it off.
     field "max" "u64" private
     variant "Invalid" unit
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
     drop "moq_wire::messages::ReadError::impl-Drop::drop"
 }
-public_type moq_wire::messages::WriteError {
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "OutOfRange" unit
-    variant "Version" unit
-    variant "TooLarge" unit
-    variant "Invalid" unit
-    send
-    sync
-    drop "moq_wire::messages::WriteError::impl-Drop::drop"
+public_fn moq_wire::messages::write {
+    doc Writes a message, as [`read`] takes it.
+    doc
+    doc `Version` says that the version has no such message, can't start a group at `frame_start`, or needs a `sequence`.
+    parameter version "Version" "moq_coding::lite::Version"
+    parameter message "&Message" "moq_wire::messages::Message"
+    result "Result<Vec<u8>, EncodeError>" "alloc::vec::Vec" "moq_coding::coding::error::EncodeError"
 }
 public_fn moq_wire::messages::read {
-    parameter "Version" "moq_wire::messages::Version"
-    parameter "Kind" "moq_wire::messages::Kind"
-    parameter "&[u8]"
+    doc Reads the message that `bytes` start with. A datagram has all of them.
+    parameter version "Version" "moq_coding::lite::Version"
+    parameter kind "Kind" "moq_wire::messages::Kind"
+    parameter bytes "&[u8]"
     result "Result<Read, ReadError>" "moq_wire::messages::Read" "moq_wire::messages::ReadError"
 }
-public_fn moq_wire::messages::write {
-    parameter "Version" "moq_wire::messages::Version"
-    parameter "&Message" "moq_wire::messages::Message"
-    result "Result<Vec<u8>, WriteError>" "alloc::vec::Vec" "moq_wire::messages::WriteError"
-}
 public_type moq_wire::Decoded {
+    doc A message that was read, and then written again.
     derive "Drop"
     field "consumed" "usize" private
     field "written" "Option<Vec<u8>>" private
+    doc None if its version can't carry what it read.
     send
     sync
     drop "moq_wire::Decoded::impl-Drop::drop"
 }
 public_fn "moq_wire::impl-Decoded::consumed" {
+    doc How many bytes the message had.
     on "Decoded" "moq_wire::Decoded"
     receiver "&self" "moq_wire::Decoded"
     result "usize"
 }
 public_fn "moq_wire::impl-Decoded::written" {
+    doc The bytes that we would send for the same message.
     on "Decoded" "moq_wire::Decoded"
     receiver "&self" "moq_wire::Decoded"
     result "Option<&[u8]>"
 }
 public_fn moq_wire::lite {
-    parameter "u8"
-    parameter "u8"
-    parameter "&[u8]"
+    doc Reads a message of moq-lite, whose versions are 1 to 7. `None` if it is malformed, or there is no such message or
+    doc version.
+    parameter version "u8"
+    parameter kind "u8"
+    parameter bytes "&[u8]"
     result "Option<Decoded>" "moq_wire::Decoded"
 }
 public_fn moq_wire::ietf {
-    parameter "u8"
-    parameter "u8"
-    parameter "&[u8]"
+    doc Reads a message of moq-transport, whose drafts are 18, 20, 22 and 23. `None` if it is malformed, or there is no such
+    doc message or draft.
+    parameter draft "u8"
+    parameter kind "u8"
+    parameter bytes "&[u8]"
     result "Option<Decoded>" "moq_wire::Decoded"
 }
 public_type moq_wire::Trace {
+    doc Bytes that a script or a stream gave.
     derive "Drop"
     field "bytes" "Vec<u8>" private
     send
@@ -194,117 +180,244 @@ public_fn "moq_wire::impl-Trace::bytes" {
     result "&[u8]"
 }
 public_fn moq_wire::clock {
-    parameter "&[u8]"
+    doc Runs the script on `clock.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::ledger {
-    parameter "&[u8]"
+    doc Runs the script on `ledger.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::paths {
-    parameter "&[u8]"
+    doc Runs the script on `paths.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::times {
-    parameter "&[u8]"
+    doc Runs the script on `times.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::codes {
-    parameter "&[u8]"
+    doc Runs the script on `codes.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::objects {
-    parameter "&[u8]"
+    doc Runs the script on `objects.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::options {
-    parameter "&[u8]"
+    doc Runs the script on `options.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::ranges {
-    parameter "&[u8]"
+    doc Runs the script on `ranges.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::requests {
-    parameter "&[u8]"
+    doc Runs the script on `requests.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::adverts {
-    parameter "&[u8]"
+    doc Runs the script on `adverts.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::sessions {
-    parameter "&[u8]"
+    doc Runs the script on `sessions.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
 public_fn moq_wire::announces {
-    parameter "u8"
-    parameter "&[u8]"
+    doc Reads a stream of moq-lite's announcements, and resolves the bases that their paths name. The bytes are the events.
+    parameter version "u8"
+    parameter bytes "&[u8]"
     result "Option<Trace>" "moq_wire::Trace"
 }
 public_fn moq_wire::lite_cases {
-    parameter "&[u8]"
+    doc What the message in a case gives, as the fuzz targets of moq-net pick it: its version, its kind, and its bytes.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::ietf_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::message_cases {
-    parameter "&[u8]"
+    doc As [`lite_cases`], for a message that is a value in [`messages`], and with lite-08.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::clock_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::ledger_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::paths_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::times_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::codes_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::objects_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::options_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::ranges_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::requests_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::adverts_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::sessions_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_wire::announces_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 crate kio
 crate paths
 crate kixel_net
 crate moq_coding
+public_type moq_coding::coding::error::EncodeError {
+    doc An error that occurs during encoding.
+    derive "Debug"
+    derive "Clone"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Drop"
+    enum
+    variant "BoundsExceeded" unit
+    doc An integer was too large for the QUIC varint range.
+    variant "TooLarge" unit
+    doc The payload exceeds the maximum size the wire format can express.
+    variant "Short" unit
+    doc The destination buffer had no room for the value.
+    variant "InvalidState" unit
+    doc The message cannot be encoded from the current session state.
+    variant "TooMany" unit
+    doc A repeated field exceeded the count the wire format permits.
+    variant "Version" unit
+    doc The field does not exist in the negotiated protocol version.
+    variant "Unsupported" unit
+    doc The value is well-formed but this implementation cannot put it on the wire.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_coding::coding::error::EncodeError::impl-Drop::drop"
+}
+public_type moq_coding::lite::Version {
+    doc A lite protocol version.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "Lite01" unit
+    variant "Lite02" unit
+    variant "Lite03" unit
+    variant "Lite04" unit
+    variant "Lite05" unit
+    doc lite-05. Adds the TRACK stream (immutable per-track properties incl.
+    doc timescale), zigzag-delta timestamps in per-frame headers, and drops
+    doc SUBSCRIBE_OK/FETCH_OK.
+    variant "Lite06" unit
+    doc Lite-06. Adds announce ids: each `active` ANNOUNCE_BROADCAST
+    doc implicitly assigns the next ordinal, and `ended`/`restart` reference that id
+    doc instead of repeating the path. Also adds the route cost carried alongside the
+    doc hop chain, ranking above hop count in route selection. Advertised over ALPN
+    doc as `moq-lite-06`.
+    variant "Lite07" unit
+    doc Lite-07. Adds the hidden opt-in to ANNOUNCE_REQUEST: without it, a route with
+    doc a `.`-prefixed segment below the requested prefix is left out. SUBSCRIBE_DROP
+    doc accounts for every group the subscription will not deliver.
+    doc ANNOUNCE_START may copy a path head from a live
+    doc announcement on the same stream, and name a Route ID in place of the hop chain.
+    doc Adds the Auth Stream. SUBSCRIBE carries a list of ranges.
+    variant "Lite08" unit
+    doc Lite-08, still work in progress: advertised over ALPN as `moq-lite-08-wip` and
+    doc only when a caller names it. Metadata frames carry timestamps without lengths.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_coding::lite::Version::impl-Drop::drop"
+}
 crate moq_ietf
 crate moq_lite
+public_type moq_lite::group::Group {
+    doc GROUP: which group of which subscription the stream has.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "subscribe" "u64" public
+    field "key" "u64" public
+    doc The group's key, which since lite-07 is when it starts.
+    field "frame_start" "u64" public
+    doc The first frame that the stream has. Lite06+ only.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_lite::group::Group::impl-Drop::drop"
+}
+public_type moq_lite::probe::Probe {
+    doc PROBE: the available bitrate and round-trip time.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "bitrate" "Option<u64>" public
+    doc The bitrate in bits per second, or `None` if unknown.
+    field "rtt" "Option<u64>" public
+    doc The smoothed round-trip time in milliseconds, or `None` if unknown. Lite04+ only.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_lite::probe::Probe::impl-Drop::drop"
+}

@@ -1,0 +1,101 @@
+//! Doc comments, which Rattle's parser skips as it does any other comment.
+
+use base::Span;
+use syntax::{Attribute, ExprKind, List, Literal};
+
+/// What may stand between a doc comment and the name of its item, besides attributes.
+const MODIFIERS: [&str; 10] = ["pub", "const", "async", "unsafe", "safe", "final", "extern", "fn", "struct", "enum"];
+
+pub fn start(span: Span) -> usize {
+    span.start() as usize
+}
+
+pub fn end(span: Span) -> usize {
+    span.start() as usize + span.len() as usize
+}
+
+/// The lines of the doc comments of what has its name at `to`, where nothing before `from` is its own.
+pub fn before(text: &str, from: usize, to: usize, attributes: List<'_, Attribute<'_>>) -> Result<Vec<String>, String> {
+    let mut lines = Vec::new();
+    let mut at = from;
+    loop {
+        let space = text[at..to].len() - text[at..to].trim_start().len();
+        at += space;
+        let rest = &text[at..to];
+        if rest.is_empty() {
+            break;
+        }
+        if rest.starts_with("//") || rest.starts_with("/*") {
+            let len = syntax::unit_len(rest.as_bytes());
+            let comment = &rest[..len];
+            if let Some(line) = comment.strip_prefix("///") && !line.starts_with('/') {
+                lines.push(line_of(line)?);
+            } else if comment.starts_with("/**") && !comment.starts_with("/***") && comment != "/**/" {
+                return Err(format!("no translation for the comment `{comment}`. Write `///`"));
+            }
+            at += len;
+            continue;
+        }
+        if rest.starts_with("#[") {
+            at += 1 + group_len(&rest[1..]);
+            continue;
+        }
+        let (_, len) = syntax::first_token(rest.as_bytes());
+        let word = &rest[..len];
+        at += len;
+        if word == "pub" && text[at..to].starts_with('(') {
+            at += group_len(&text[at..to]);
+        } else if !MODIFIERS.contains(&word) {
+            // It belongs to what comes before.
+            lines.clear();
+        }
+    }
+
+    // What a macro sees of a doc comment, and so what it writes.
+    let mut index = 0;
+    while let Some(it) = attributes.get(index) {
+        index += 1;
+        if it.name().as_str() != "doc" {
+            continue;
+        }
+        let value = match it.value().map(|it| it.kind()) {
+            Some(ExprKind::Literal(token)) => token.value(),
+            _ => return Err(String::from("no translation for a `#[doc]` that isn't a string")),
+        };
+        let Ok(Literal::String(value)) = value else {
+            return Err(String::from("no translation for a `#[doc]` that isn't a string"));
+        };
+        for line in format!("{value}").split('\n') {
+            lines.push(line_of(line)?);
+        }
+    }
+    Ok(lines)
+}
+
+/// Without the space that a comment starts with.
+fn line_of(line: &str) -> Result<String, String> {
+    let line = line.strip_suffix('\r').unwrap_or(line).trim_end();
+    if line.chars().any(|it| it.is_control() && it != '\t') {
+        return Err(format!("no translation for a control character in `{line:?}`"));
+    }
+    Ok(String::from(line.strip_prefix(' ').unwrap_or(line)))
+}
+
+/// The length of the brackets that the text starts with, and of all inside them.
+fn group_len(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut depth = 0;
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            _ => {}
+        }
+        at += syntax::unit_len(&bytes[at..]);
+        if depth == 0 {
+            break;
+        }
+    }
+    at
+}

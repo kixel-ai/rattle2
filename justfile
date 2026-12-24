@@ -5,8 +5,9 @@ default:
     @just --list
 
 # Run every gate test in quest.toml, each skipped when a pass for the same files is cached.
+[env("MBX_LEARNED_INCREMENTAL", "false")] # So that mbx caches a crate that changes often, for all checkouts.
 ci *args:
-    quest test --tier gate --all {{ args }}
+    {{ if args =~ "--no-cache" { "RATTLE2_NO_CACHE=1" } else { "" } }} quest test --tier gate --all {{ args }}
 
 # Apply formatters without changing program behavior.
 fix:
@@ -103,6 +104,26 @@ mir2rs-third-party *names: toolchain
     rattle/corpus/fetch.sh
     quest gate rattle/corpus.py --third-party {{ names }}
 
+# Prove those programs, all that they use and rattle/corpus/bench with the pinned Rattle, allowing no axiom.
+third-party-prove: toolchain
+    rattle/corpus/fetch.sh
+    quest gate rattle/corpus/third_party.sh prove $(python3 -I rattle/corpus/patch.py labels)
+
+# Run their own tests, or those with these names, on what `just third-party-prove` made. Once all have passed, rattle/corpus/requests.py picks from what they sent.
+third-party-tests *names: toolchain
+    nix develop .#third-party --command quest gate rattle/corpus/third_party.sh tests {{ names }}
+
+# Compare their cryptography, as `just third-party-prove` made it, with Wycheproof, and with rind and aws-lc on random inputs, and shake hands with rustls.
+crypto-check count="500" seed="1": toolchain
+    parity/crypto/fetch.sh
+    quest gate cargo run --release --manifest-path parity/crypto/Cargo.toml -- check {{ count }} {{ seed }}
+
+# Time their cryptography, as `just third-party-prove` made it and through mir2rs, against rind and aws-lc.
+crypto-bench: toolchain
+    cargo build --release -p mir2rs
+    cargo build --release --manifest-path parity/crypto/Cargo.toml
+    quest gate rattle/corpus/third_party.sh bench "${CARGO_TARGET_DIR:-target}/release/mir2rs" "${CARGO_TARGET_DIR:-parity/crypto/target}/release/parity-crypto"
+
 # Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
 miri *args:
     nix develop .#nightly --command quest gate mir2rs/tests/miri.sh {{ args }}
@@ -153,6 +174,26 @@ relay-process *args:
     parity/relay/fetch.sh
     cd .tmp/relay/moq && nix develop --command quest gate {{ justfile_directory() }}/parity/relay/process.sh {{ args }}
 
+# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, with the pinned Rattle. Compare its axioms with the committed ones, run it, and check that planted bugs are refused.
+native-ffi: toolchain
+    quest gate rattle/native_ffi.sh
+
+# Compare calls between native Rattle and foreign code with the same work in Rust alone (sim or bench).
+native-ffi-bench mode *args: toolchain
+    nix develop .#bench --command quest gate rattle/native_bench.sh {{ mode }} {{ args }}
+
+# Prove rattle/native_relay, a relay on epoll with no foreign code, compile it at -O3, and test it over loopback.
+native-relay: toolchain
+    quest gate rattle/native_relay/run.sh
+
+# Check that Rattle refuses planted bugs in it: a file that its loop opens, a connection, a panic, and input and output without a bound.
+native-relay-bugs: toolchain
+    quest gate python3 -Iu rattle/native_relay/bugs.py
+
+# Compare its instructions and time for each frame with the same cores through mir2rs and rustc.
+native-relay-bench *args: toolchain
+    parity/native/bench.sh {{ args }}
+
 # Check that Rattle refuses planted bugs in rattle/slab, and that a run without proofs notices each. `just mir` proves it.
 slab-bugs: toolchain
     quest gate python3 -I rattle/slab/bugs.py
@@ -164,6 +205,16 @@ slab-bench mode *args:
 # Measure the TypeScript and Python of rattle2-moq: the size of the .wasm, calls and copies across the boundary, and times.
 ffi-measure:
     quest gate ffi/measure.sh
+
+# Check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant.
+ffi-bugs:
+    quest gate ffi/planted.sh
+
+# Compare the same calls with moq's own TypeScript, and list how that differs. It gets moq from GitHub and zod from npm.
+ffi-js:
+    parity/js/fetch.sh
+    cargo run -q --release -p rattle2-moq --example vectors -- rattle/moq_wire/moq.txt >.tmp/js/vectors.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/js/compare.ts .tmp/js/vectors.jsonl .tmp/js/moq/js
 
 # Time the same calls from Rust.
 ffi-bench:

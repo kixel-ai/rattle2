@@ -1,0 +1,21 @@
+-- What prefixes grant doesn't depend on how a caller holds them.
+
+from Rattle.kixel_net.specs use Segments, beneath, grants, reaches
+from Rattle.kixel_net.types use prefix-Prefix as Prefix
+from Rattle.moq_auth.specs.Texts use Same
+from std.Bool use Bool, false
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- Sets that grant the same do so beneath any root.
+pub reaches_same : (root : Segments) (one other : List Prefix) (path : Segments)
+    → Same one other → reaches root one path ≡ reaches root other path
+unfolding reaches
+reaches_same root one other path same = go (beneath path root)
+  where
+    under : List Prefix → Option Segments → Bool
+    under members at = elim at [ none ↦ false | some rest ↦ grants members rest ]
+    go : (at : Option Segments) → under one at ≡ under other at
+    go none = refl
+    go (some rest) = same rest

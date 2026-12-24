@@ -1,0 +1,24 @@
+[package]
+name = "rattle-native"
+description = "What native Rattle calls outside Rattle: rustls and rind behind plain functions, and UDP in batches in C"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# rind for all of its cryptography, so without rustls's default provider.
+rcgen = { version = "0.14", default-features = false }
+rind-rcgen = { version = "0.14.5", default-features = false }
+rind-rustls = { version = "0.23.5", default-features = false, features = [
+  "std",
+] }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+
+[build-dependencies]
+cc = "1"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

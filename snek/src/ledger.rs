@@ -90,6 +90,21 @@ impl Proven {
     }
 }
 
+/// Rattle's proof of a crate's MIR that takes contracts of foreign functions as given. One that is false voids all of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Conditional {
+    /// The hash of the list of those that a program's verdict took.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    axioms: Option<Digest>,
+}
+
+impl Conditional {
+    /// The hash of the list of axioms.
+    pub fn axioms(&self) -> Option<Digest> {
+        self.axioms
+    }
+}
+
 /// Rattle's own binary passed the crate's tests. It proves nothing about what another compiler makes of its MIR.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Tested {
@@ -153,6 +168,8 @@ impl Stale {
 pub enum Standing {
     /// Rattle proves its MIR.
     Proven(Proven),
+    /// Rattle proves its MIR if what it assumes of foreign code holds, which is never the same as `Proven`.
+    Conditional(Conditional),
     /// Its tests pass on this target.
     Tested(Tested),
     /// A trial found nothing.
@@ -180,6 +197,7 @@ impl Standing {
         matches!(
             self,
             Standing::Proven(_)
+                | Standing::Conditional(_)
                 | Standing::Tested(_)
                 | Standing::Trial(_)
                 | Standing::Unproved
@@ -191,6 +209,7 @@ impl Standing {
     pub fn was(&self) -> Option<Was> {
         match self {
             Standing::Proven(_) => Some(Was::Proven),
+            Standing::Conditional(_) => Some(Was::Conditional),
             Standing::Tested(_) => Some(Was::Tested),
             Standing::Trial(_) => Some(Was::Trial),
             Standing::Failed { .. } => Some(Was::Failed),
@@ -202,7 +221,7 @@ impl Standing {
 /// The target that a claim is about, if it is about any.
 pub fn target_of(claim: &Claim) -> Option<Target> {
     match claim {
-        Claim::Proven { .. } => Some(Target::Mir),
+        Claim::Proven { .. } | Claim::Conditional { .. } => Some(Target::Mir),
         Claim::Tested { .. } => Some(Target::Linux),
         Claim::Trial { .. } => Some(Target::Trial),
         _ => None,
@@ -240,6 +259,14 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
             let mir = mir.as_ref().map(output);
             (rests_on_proofs(session, aim) && mir != Some(None))
                 .then(|| Standing::Proven(Proven { mir: mir.flatten() }))
+        }
+        Claim::Conditional { axioms } => {
+            let axioms = axioms.as_ref().map(output);
+            (rests_on_proofs(session, aim) && axioms != Some(None)).then(|| {
+                Standing::Conditional(Conditional {
+                    axioms: axioms.flatten(),
+                })
+            })
         }
         Claim::Tested { report } => {
             output(report).map(|report| Standing::Tested(Tested { report }))

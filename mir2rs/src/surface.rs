@@ -45,7 +45,7 @@ pub enum Surface {
     Tuple(Vec<Surface>),
     Option(Box<Surface>),
     Result(Box<Surface>, Box<Surface>),
-    /// A public type of the crate.
+    /// A public type of the crate, or of a Rattle crate that it uses.
     Named {
         name: String,
         lifetimes: Vec<String>,
@@ -142,7 +142,10 @@ impl Surface {
             },
             Surface::Named { name, path, .. } => {
                 let found = paths.next();
-                if found.is_none_or(|it| it.rsplit("::").next() != Some(name)) {
+                if found.is_none_or(|it| {
+                    let last = it.rsplit("::").next();
+                    plant!(last != Some(name), "crate-alias" => last.is_none())
+                }) {
                     return Err(format!(
                         "`{name}` isn't the name of a public type of the crate"
                     ));
@@ -285,7 +288,7 @@ fn lex(text: &str) -> Result<Vec<String>> {
             1 + rest[1..].find(|it| !is_word(it)).unwrap_or(rest.len() - 1)
         } else if is_word(first) {
             rest.find(|it| !is_word(it)).unwrap_or(rest.len())
-        } else if rest.starts_with("->") {
+        } else if rest.starts_with("->") || rest.starts_with("::") {
             2
         } else if "&<>()[],;+".contains(first) {
             1
@@ -411,6 +414,11 @@ impl Parser<'_> {
                 _ => return Err("there is no type for its `Self`".into()),
             },
             _ if word.starts_with(|it: char| it.is_ascii_alphabetic()) => {
+                // The compiler found where the whole path leads, so its last name is enough.
+                let mut word = word;
+                while self.take("::") {
+                    word = self.next()?;
+                }
                 let mut lifetimes = Vec::new();
                 if self.take("<") {
                     loop {
@@ -572,6 +580,7 @@ pub struct Value {
 
 pub struct Part {
     pub name: String,
+    pub docs: Vec<String>,
     pub surface: Surface,
     pub id: Id,
 }
@@ -739,7 +748,10 @@ impl Emitter<'_, '_> {
 
     /// The two count the room for elements without a size differently, and Rust may align a `u128` less.
     fn check_room(&mut self, element: &Surface, id: Id) -> Result<()> {
-        let is_empty = self.layouts(id)?.iter().any(|it| it.size == 0);
+        let is_empty = self
+            .layouts(id)?
+            .iter()
+            .any(|it| it.size == plant!(0, "vec-room" => 1));
         if is_empty || self.is_wide(id) {
             return Err(format!(
                 "no translation for a `Vec` of `{}`, whose elements have no size or are of 128 bits",
@@ -790,7 +802,7 @@ impl Emitter<'_, '_> {
             (Surface::Named { .. }, _) => {
                 let kind = self.kind(id)?;
                 let Kind::Value(it) = &*kind else {
-                    return Ok(!is_shared || self.is_copy(id)?);
+                    return Ok(plant!(!is_shared, "value-shared" => true) || self.is_copy(id)?);
                 };
                 for part in it.variants.iter().flat_map(|(.., parts)| parts) {
                     if !self.is_shallow(&part.surface, part.id, is_shared)? {
@@ -901,7 +913,7 @@ impl Emitter<'_, '_> {
     /// MIR's types for this `Vec`, its header and its allocator. The pin fixes what the header's numbers are: the
     /// capacity, and then the length.
     fn vec_types(&mut self, id: Id) -> Result<[String; 3]> {
-        if !self.types.has_own_heap() {
+        if plant!(!self.types.has_own_heap(), "other-allocator" => false) {
             return Err("no translation for its `Vec`, as the crate has a `#[global_allocator]`, and Rust another".into());
         }
         let changed = || "its `Vec` isn't the one that mir2rs knows".to_string();
@@ -931,7 +943,8 @@ impl Emitter<'_, '_> {
         let [ty, header, global] = self.vec_types(id)?;
         let own = self.argument(id, 0)?;
         // A stand-in may give another `Vec` than MIR's, and the element's name here makes rustc say so.
-        let (item, items) = match self.is_exact(element, own)? {
+        let is_exact = self.is_exact(element, own)?;
+        let (item, items) = match plant!(is_exact, "vec-elements" => true) {
             true => {
                 self.wrap(element, own);
                 (element.rust(), value.to_string())
@@ -942,9 +955,14 @@ impl Emitter<'_, '_> {
                 (self.ty(own)?, items)
             }
         };
+        let parts = plant!(
+            format!("rt::vec_parts::<{item}>"),
+            "vec-named" => "rt::vec_parts".to_string(),
+        );
+        let (first, second) = plant!(("capacity", "len"), "vec-order" => ("len", "capacity"));
         Ok(format!(
-            "{{ let (block, capacity, len) = rt::vec_parts::<{item}>({items}); \
-             {ty} {{ f0: {header} {{ f0: block, f1: capacity, f2: len }}, f1: {global} {{}} }} }}"
+            "{{ let (block, capacity, len) = {parts}({items}); \
+             {ty} {{ f0: {header} {{ f0: block, f1: {first}, f2: {second} }}, f1: {global} {{}} }} }}"
         ))
     }
 
@@ -999,7 +1017,9 @@ impl Emitter<'_, '_> {
                 let own = format!("{ty} {{ f1: {place}.len(), f0: {start}.cast() }}");
                 match &**element {
                     // On armv7, Rust aligns these less than Rattle does.
-                    Surface::Scalar(name) if name.ends_with("128") => {
+                    Surface::Scalar(name)
+                        if name.ends_with(plant!("128", "wide-slice" => "256")) =>
+                    {
                         format!("{{ const _: () = rt::check_layout::<{name}>(16, 16); {own} }}")
                     }
                     _ => own,
@@ -1057,7 +1077,10 @@ impl Emitter<'_, '_> {
                     true => format!("{place}.0"),
                     // MIR has the value now, and drops it.
                     false => {
-                        format!("core::mem::ManuallyDrop::new({place}).0.get().read()")
+                        plant!(
+                            format!("core::mem::ManuallyDrop::new({place}).0.get().read()"),
+                            "owned-twice" => format!("{place}.0.get().read()"),
+                        )
                     }
                 }
             }
@@ -1094,8 +1117,13 @@ impl Emitter<'_, '_> {
                 self.wrap(element, own);
                 let end = if *is_mut { "_mut" } else { "" };
                 let element = element.rust();
+                let len = plant!(
+                    "it.f1",
+                    "slice-length" => "it.f1 + 1",
+                    "stand-in-room" => "it.f1 - 1",
+                );
                 format!(
-                    "{{ let it = {value}; core::slice::from_raw_parts{end}(it.f0.cast::<{element}>(), it.f1) }}"
+                    "{{ let it = {value}; core::slice::from_raw_parts{end}(it.f0.cast::<{element}>(), {len}) }}"
                 )
             }
             Surface::Str { .. } => format!(
@@ -1121,7 +1149,8 @@ impl Emitter<'_, '_> {
                 let own = self.tuple(id)?.unwrap_or_default();
                 let mut fields = Vec::new();
                 for (index, (surface, own)) in surfaces.iter().zip(own).enumerate() {
-                    fields.push(self.outgoing(surface, own, &format!("all.f{index}"))?);
+                    let value = format!("all.f{}", plant!(index, "tuple-field" => index ^ 1));
+                    fields.push(self.outgoing(surface, own, &value)?);
                 }
                 format!("{{ let all: {ty} = {value}; ({}) }}", fields.join(", "))
             }
@@ -1270,7 +1299,8 @@ impl Emitter<'_, '_> {
     ) -> Result<String> {
         let ty = self.ty(own)?;
         let [narrow, wide] = self.layouts(id)?;
-        let offset = number(narrow.offsets[variant][field], wide.offsets[variant][field]);
+        let at = plant!(field, "enum-field" => 0);
+        let offset = number(narrow.offsets[variant][at], wide.offsets[variant][at]);
         self.outgoing(
             surface,
             own,

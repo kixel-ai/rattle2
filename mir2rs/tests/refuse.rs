@@ -211,10 +211,10 @@ fn function(lines: &str) -> String {
 
 #[test]
 fn what_a_function_asks_of_a_caller() {
-    let plain = "parameter \"u32\"\nresult \"u32\"";
+    let plain = "parameter x \"u32\"\nresult \"u32\"";
     let with = |line: &str| function(&format!("{plain}\n{line}"));
     let api = export(&with("clause \"ensures\""), IDENTITY, "").expect("a safe function");
-    assert!(api.contains("pub fn f(a0: u32) -> u32"), "{api}");
+    assert!(api.contains("pub fn f(x: u32) -> u32"), "{api}");
 
     cannot_export("", IDENTITY, "it isn't a public function");
     cannot_export(&with("unsafe"), IDENTITY, "it is `unsafe`");
@@ -247,7 +247,7 @@ fn what_a_function_asks_of_a_caller() {
 
 #[test]
 fn types_that_safe_rust_cannot_give() {
-    let takes = |ty: &str| function(&format!("parameter \"{ty}\"\nresult \"u32\""));
+    let takes = |ty: &str| function(&format!("parameter x \"{ty}\"\nresult \"u32\""));
     let mir = |ty: &str| format!("fn c::f(_0: {ty}) -> u32 {{ return 0:u32 }}");
     let dynamic =
         "fn c::f(_0: t1) -> u32 { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:u32 }
@@ -266,7 +266,7 @@ fn types_that_safe_rust_cannot_give() {
         "no rule for what its reference leads to",
     );
     cannot_export(
-        &function("parameter \"Vec<u8>\" \"alloc::vec::Vec\"\nresult \"u32\""),
+        &function("parameter x \"Vec<u8>\" \"alloc::vec::Vec\"\nresult \"u32\""),
         &mir("u32"),
         "`Vec<u8>` in the source is u32 in its MIR",
     );
@@ -328,7 +328,7 @@ fn types_that_safe_rust_cannot_give() {
         "could be kept after the call",
     );
     let keeps = function(
-        "parameter \"&mut (dyn FnMut(u8) + Unconditional)\"\nresult \"Option<Hook<'_>>\" \"c::Hook\"",
+        "parameter x \"&mut (dyn FnMut(u8) + Unconditional)\"\nresult \"Option<Hook<'_>>\" \"c::Hook\"",
     );
     cannot_export(&keeps, dynamic, "its result could keep the callback");
 }
@@ -337,7 +337,7 @@ fn types_that_safe_rust_cannot_give() {
 fn types_whose_invariant_safe_rust_could_break() {
     let mir = "fn c::f(_0: t0) -> u32 { term t0 = c::T return 0:u32 } type c::T { variant(u32) }";
     let with = |lines: &str| {
-        let takes = function("parameter \"T\" \"c::T\"\nresult \"u32\"");
+        let takes = function("parameter x \"T\" \"c::T\"\nresult \"u32\"");
         format!("{takes}public_type c::T {{\n{lines}\n}}\n")
     };
     let api = export(
@@ -347,7 +347,7 @@ fn types_whose_invariant_safe_rust_could_break() {
     );
     assert!(api.expect("a plain type").contains("pub struct T(mir::"));
 
-    let takes = function("parameter \"T\" \"c::T\"\nresult \"u32\"");
+    let takes = function("parameter x \"T\" \"c::T\"\nresult \"u32\"");
     cannot_export(&takes, mir, "`T` in the source is c::T in its MIR");
     cannot_export(
         &with("derive \"Copy\"\nfield \"n\" \"u32\" public invariant"),
@@ -411,11 +411,11 @@ fn owned_types_and_their_markers() {
     assert!(synced.contains("unsafe impl Sync for T {}") && !synced.contains("Send for"));
 
     // Its signature doesn't mention the type.
-    let associated = "on \"T\" \"c::T\"\nparameter \"u32\"\nresult \"u32\"";
+    let associated = "on \"T\" \"c::T\"\nparameter x \"u32\"\nresult \"u32\"";
     let mir = IDENTITY.to_string() + OWNED.split_once("return _0 }").expect("its rest").1;
     let api = export(&owned(associated, "drop \"c::drop\""), &mir, "").expect("a function");
     assert!(
-        api.contains("pub fn f(a0: u32)") && api.contains("pub struct T("),
+        api.contains("pub fn f(x: u32)") && api.contains("pub struct T("),
         "{api}"
     );
     cannot_export(&owned(associated, "send"), &mir, "it is linear");
@@ -448,7 +448,7 @@ fn methods_and_references_without_a_rule() {
     );
 
     // MIR has only an address, so where it leads has to come from the compiler.
-    let takes = |ty: &str| owned(&format!("parameter {ty}\nresult \"&T\" \"c::T\""), drop);
+    let takes = |ty: &str| owned(&format!("parameter x {ty}\nresult \"&T\" \"c::T\""), drop);
     assert!(export(&takes("\"&T\" \"c::T\""), OWNED, "").is_ok());
     cannot_export(&takes("\"&T\""), OWNED, "isn't the name of a public type");
     cannot_export(
@@ -482,10 +482,13 @@ fn methods_and_references_without_a_rule() {
         "`T` in the source is non_null",
     );
 
-    let linear = owned("parameter \"&T\" \"c::T\"\nresult \"&T\" \"c::T\"", "send");
+    let linear = owned(
+        "parameter x \"&T\" \"c::T\"\nresult \"&T\" \"c::T\"",
+        "send",
+    );
     cannot_export(&linear, OWNED, "it is linear");
     let exposed = owned(
-        "parameter \"&T\" \"c::T\"\nresult \"&T\" \"c::T\"",
+        "parameter x \"&T\" \"c::T\"\nresult \"&T\" \"c::T\"",
         &format!("field \"n\" \"u32\" public invariant\n{drop}"),
     );
     cannot_export(
@@ -493,7 +496,7 @@ fn methods_and_references_without_a_rule() {
         OWNED,
         "its invariant mentions its public field `n`",
     );
-    let converted = owned("parameter \"&T\" \"c::T\"\nresult \"&T\" \"c::T\"", drop)
+    let converted = owned("parameter x \"&T\" \"c::T\"\nresult \"&T\" \"c::T\"", drop)
         + "public_impl c \"From<&T>\" for \"u32\"\n";
     cannot_export(&converted, OWNED, "its MIR has 0 functions for it");
 }
@@ -506,7 +509,7 @@ fn a_borrow_cannot_carry_a_callback_away() {
         type c::T { variant(u32) }";
     let with = |callback: &str| {
         let lines = format!(
-            "on \"T\" \"c::T\"\nreceiver \"&self\" \"c::T\"\nparameter \"{callback}\"\nresult \"&T\" \"c::T\""
+            "on \"T\" \"c::T\"\nreceiver \"&self\" \"c::T\"\nparameter x \"{callback}\"\nresult \"&T\" \"c::T\""
         );
         owned(&lines, "drop \"c::drop\"")
     };
@@ -532,12 +535,12 @@ fn callbacks_with_types_of_the_crate() {
         type c::T { variant(u32) }";
     let with = |paths: &str, lines: &str| {
         let ty = "&mut (dyn FnMut(T) + Unconditional)";
-        function(&format!("parameter \"{ty}\" {paths}"))
+        function(&format!("parameter x \"{ty}\" {paths}"))
             + &format!("public_type c::T {{\n{lines}\n}}\n")
     };
     let api = export(&with("\"c::T\"", "derive \"Copy\""), mir, "").expect("a plain callback");
     assert!(
-        api.contains("a0: &mut dyn FnMut(T)") && api.contains("pub struct T("),
+        api.contains("x: &mut dyn FnMut(T)") && api.contains("pub struct T("),
         "{api}"
     );
     // Rust's closure could forget it.
@@ -554,7 +557,7 @@ fn callbacks_with_types_of_the_crate() {
 fn callbacks_with_types_that_rust_cannot_have() {
     let with = |ty: &str, path: &str, own: &str| {
         let interface = function(&format!(
-            "parameter \"&mut (dyn FnMut({ty}) + Unconditional)\" \"{path}\""
+            "parameter x \"&mut (dyn FnMut({ty}) + Unconditional)\" \"{path}\""
         )) + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}\n";
         let mir = format!(
             "fn c::f(_0: t5) -> unit {{ {BYTES} term t4 = unit term t5 = core::object::MutDyn<t4>
@@ -632,7 +635,7 @@ fn takes_struct(ty: &str, lines: &str, variant: &str) -> Result<String, String> 
         "T" => ("\"c::T\"", "t4"),
         _ => ("\"c::T\"", "non_null"),
     };
-    let interface = function(&format!("parameter \"{ty}\" {paths}\nresult \"u32\""))
+    let interface = function(&format!("parameter x \"{ty}\" {paths}\nresult \"u32\""))
         + &format!("public_type c::T {{\n{lines}\n}}\n")
         + "public_type c::Cell {\nfield \"n\" \"u32\" private\ndrop \"c::drop\"\nsend\nsync\n}\n"
         + "public_type c::Few {\nderive \"Copy\"\nenum\nvariant \"A\" tuple\nfield \"n\" \"u8\" private\nghost \"g\"\nsend\nsync\n}\n";
@@ -737,9 +740,9 @@ fn structs_with_nothing_to_hide() {
 
 #[test]
 fn what_a_type_derives() {
-    let derives = |lines: &str, variant: &str, more: &str| {
-        let interface = function("parameter \"T\" \"c::T\"\nresult \"u32\"")
-            + &format!("public_type c::T {{\n{DERIVED}{lines}\n}}\n{more}");
+    let derives = |lines: &str, variant: &str| {
+        let interface = function("parameter x \"T\" \"c::T\"\nresult \"u32\"")
+            + &format!("public_type c::T {{\n{DERIVED}{lines}\n}}\n");
         let mir = format!(
             "fn c::f(_0: t0) -> u32 {{ term t0 = c::T return 0:u32 }} type c::T {{ {variant} }}"
         );
@@ -749,29 +752,22 @@ fn what_a_type_derives() {
     };
     let byte = "field \"a\" \"u8\" public";
     let all = "Clone, Debug, PartialEq, Eq";
-    assert_eq!(derives(byte, "variant(u8)", ""), all);
+    assert_eq!(derives(byte, "variant(u8)"), all);
     let float = "field \"a\" \"f32\" public";
     let no_eq = "Clone, Debug, PartialEq";
-    assert_eq!(derives(float, "variant(f32)", ""), no_eq);
+    assert_eq!(derives(float, "variant(f32)"), no_eq);
     // What the crate says itself may differ from what Rust would derive.
-    let own = |name: &str| format!("public_impl c \"{name}\" for \"T\"\n");
-    assert_eq!(
-        derives(byte, "variant(u8)", &own("PartialEq")),
-        "Clone, Debug"
-    );
-    assert_eq!(
-        derives(byte, "variant(u8)", &own("std::fmt::Debug")),
-        "Clone, PartialEq, Eq"
-    );
-    // As a macro writes it.
-    assert_eq!(
-        derives(byte, "variant(u8)", &own("PartialEq < T >")),
-        "Clone, Debug"
-    );
-    assert_eq!(
-        derives(byte, "variant(u8)", &own("Clone")),
-        "Debug, PartialEq, Eq"
-    );
+    for (name, left) in [
+        ("PartialEq", "Clone, Debug"),
+        ("Eq", "Clone, Debug, PartialEq"),
+        ("Debug", "Clone, PartialEq, Eq"),
+        ("Clone", "Debug, PartialEq, Eq"),
+    ] {
+        let own = format!("{byte}\nimplements \"{name}\"");
+        assert_eq!(derives(&own, "variant(u8)"), left);
+        let derived = format!("{own}\nderive \"{name}\"");
+        assert_eq!(derives(&derived, "variant(u8)"), all);
+    }
 }
 
 #[test]
@@ -833,7 +829,7 @@ fn real_types_that_safe_rust_cannot_have() {
         let ty = &interface[start.expect("the type")..];
         let ty = &ty[..ty.find("\n}").expect("its end")];
         let text = function(&format!(
-            "parameter \"{name}\" \"c::{name}\"\nresult \"u32\""
+            "parameter x \"{name}\" \"c::{name}\"\nresult \"u32\""
         )) + &ty.replace(&format!("boundary::{module}"), "c")
             + "\n}\n";
         let mir = format!(
@@ -865,7 +861,7 @@ const BYTES: &str = "term t0 = u8 term t1 = alloc::alloc::Global
 fn enums_that_rust_cannot_have() {
     // `E` is what a function takes, with these lines in its interface and these variants in its MIR.
     let with = |lines: &str, variants: &str| {
-        let interface = function("parameter \"E\" \"c::E\"\nresult \"u32\"")
+        let interface = function("parameter x \"E\" \"c::E\"\nresult \"u32\"")
             + &format!("public_type c::E {{\n{lines}\n}}\n")
             + "public_type c::T {\nderive \"Copy\"\nfield \"n\" \"u32\" private\n}\n";
         let mir = format!(
@@ -980,7 +976,7 @@ fn references_to_what_rust_lays_out_itself() {
         } else {
             ""
         };
-        let interface = function(&format!("parameter \"{ty}\" {path}\nresult {result}"))
+        let interface = function(&format!("parameter x \"{ty}\" {path}\nresult {result}"))
             + "public_type c::R {\nlifetime \"'a\"\nderive \"Copy\"\n}\n"
             + "public_type c::T {\nderive \"Copy\"\n}\n";
         let mir = format!(
@@ -990,7 +986,7 @@ fn references_to_what_rust_lays_out_itself() {
         export(&interface, &mir, "")
     };
     let api = vec("&mut Vec<u8>", "\"T\" \"c::T\"", "t5").expect("nothing keeps it");
-    assert!(api.contains("a0: &mut Vec<u8>"), "{api}");
+    assert!(api.contains("x: &mut Vec<u8>"), "{api}");
     let kept = "its result could keep a value that MIR only has for the call";
     // The source may leave out that `R` has a lifetime.
     for (ty, result, mir, message) in [
@@ -1027,17 +1023,17 @@ fn references_to_what_rust_lays_out_itself() {
     let given = function("result \"&'static mut Vec<u8>\" \"alloc::vec::Vec\"");
     let mir = "fn c::f() -> non_null { let _0: non_null return _0 }";
     cannot_export(&given, mir, "has to be a function's own parameter");
-    let optional = function("parameter \"Option<&mut Vec<u8>>\" \"alloc::vec::Vec\"");
+    let optional = function("parameter x \"Option<&mut Vec<u8>>\" \"alloc::vec::Vec\"");
     let mir = "fn c::f(_0: t1) -> unit { term t0 = non_null term t1 = core::option::Option<t0> return 0:unit }
         type core::option::Option<t0> { variant() variant(t0) }";
     cannot_export(&optional, mir, "has to be a function's own parameter");
-    let callback = function("parameter \"&mut (dyn FnMut(&mut Vec<u8>) + Unconditional)\"");
+    let callback = function("parameter x \"&mut (dyn FnMut(&mut Vec<u8>) + Unconditional)\"");
     let mir = "fn c::f(_0: t1) -> unit { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:unit }
         type core::object::MutDyn<t0> { variant(non_null, non_null) }";
     cannot_export(&callback, mir, "a `String` only by value");
 
     // Another allocator could have made the block.
-    let other = function("parameter \"Vec<u8>\" \"alloc::vec::Vec\"");
+    let other = function("parameter x \"Vec<u8>\" \"alloc::vec::Vec\"");
     let mir = format!(
         "fn c::f(_0: t3) -> unit {{ {} return 0:unit }} {VEC} type c::Mine {{ variant() }}",
         BYTES.replace("t1 = alloc::alloc::Global", "t1 = c::Mine")
@@ -1109,11 +1105,11 @@ fn references_to_what_rust_lays_out_itself() {
     // A `Vec` of another crate, of which `mirtext` gives no path.
     let mir = "fn c::f(_0: non_null) -> unit { return 0:unit }";
     let message = "its `Vec` isn't the library's";
-    cannot_export(&function("parameter \"&mut Vec<u8>\""), mir, message);
+    cannot_export(&function("parameter x \"&mut Vec<u8>\""), mir, message);
 
     // An enum, by reference and in a slice.
     let on_enum = |ty: &str, lines: &str, mir: &str| {
-        let ty = format!("parameter \"{ty}\" \"c::E\"\nresult \"u32\"");
+        let ty = format!("parameter x \"{ty}\" \"c::E\"\nresult \"u32\"");
         let interface = function(&ty)
             + &format!(
                 "public_type c::E {{\n{lines}\nsend\nsync\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}}\n"
@@ -1144,7 +1140,7 @@ fn references_to_what_rust_lays_out_itself() {
 
 #[test]
 fn slices_of_types_of_the_crate() {
-    let takes = function("parameter \"&mut [T]\" \"c::T\"\nresult \"u32\"");
+    let takes = function("parameter x \"&mut [T]\" \"c::T\"\nresult \"u32\"");
     let mir =
         "fn c::f(_0: t1) -> u32 { term t0 = c::T term t1 = core::slice::MutSlice<t0> return 0:u32 }
         fn c::drop(_0: non_null) -> unit { return 0:unit }
@@ -1152,7 +1148,7 @@ fn slices_of_types_of_the_crate() {
     let with = |lines: &str| format!("{takes}public_type c::T {{\n{lines}\n}}\n");
     let api = export(&with("derive \"Copy\""), mir, "").expect("a slice of `Copy` structs");
     assert!(
-        api.contains("a0: &mut [T]") && api.contains("#[repr(transparent)]\npub struct T("),
+        api.contains("x: &mut [T]") && api.contains("#[repr(transparent)]\npub struct T("),
         "{api}"
     );
     cannot_export(
@@ -1171,7 +1167,7 @@ fn slices_of_types_of_the_crate() {
         mir,
         "`&mut [T]` in the source is core::slice::MutSlice<c::T> in its MIR",
     );
-    let nested = function("parameter \"&[&[u8]]\"\nresult \"u32\"");
+    let nested = function("parameter x \"&[&[u8]]\"\nresult \"u32\"");
     cannot_export(
         &nested,
         mir,
@@ -1183,7 +1179,7 @@ fn slices_of_types_of_the_crate() {
 fn other_crates() {
     let mir = "fn c::f(_0: u32) -> u32 { let _1: u32 _1 = call d::g(_0) return _1 }
         fn d::g(_0: u32) -> u32 { return _0 }";
-    let plain = function("parameter \"u32\"\nresult \"u32\"");
+    let plain = function("parameter x \"u32\"\nresult \"u32\"");
     cannot_export(&plain, mir, "the crate d, which has no interface here");
     assert!(export(&plain, mir, "[stand-ins]\nd = \"real::d\"").is_ok());
     // One that was proven with it says so, and for which targets.
@@ -1283,7 +1279,7 @@ fn a_slice_of_u128_on_armv7() {
             "fn c::f(_0: t1) -> u32 {{ term t0 = {element} term t1 = core::slice::RefSlice<t0> return 1:u32 }}
              type core::slice::RefSlice<t0> {{ term t1 = non_null variant(non_null, usize) }}"
         );
-        let interface = function(&format!("parameter \"&[{element}]\"\nresult \"u32\""));
+        let interface = function(&format!("parameter x \"&[{element}]\"\nresult \"u32\""));
         let folder = tempfile::tempdir().expect("a folder");
         let write = |name: &str, text: &str| {
             std::fs::write(folder.path().join(name), text).expect("a file");
@@ -1323,7 +1319,9 @@ fn a_slice_of_u128_on_armv7() {
 #[test]
 fn elements_without_room() {
     for (element, term) in [("()", "unit"), ("u128", "u128"), ("[u8; 0]", "[t9; 0]")] {
-        let interface = function(&format!("parameter \"Vec<{element}>\" \"alloc::vec::Vec\""));
+        let interface = function(&format!(
+            "parameter x \"Vec<{element}>\" \"alloc::vec::Vec\""
+        ));
         let mir = format!(
             "fn c::f(_0: t3) -> unit {{ {} return 0:unit }} {VEC}",
             BYTES.replace("t0 = u8", &format!("t0 = {}", term.replace("t9", "u8")))

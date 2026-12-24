@@ -14,8 +14,22 @@ trap 'rm -rf "$out"' EXIT
 rm -rf "$out"
 mkdir "$out"
 
-# A facade with only the items of one of our two crates, or with none, for what rust2's own code and `std` take.
+# A facade with only the items of these of our crates, or with none, for what rust2's own code and `std` take.
 part() {
+	local name=$1 crate lib
+	shift
+	lib=$(sed '/^#!\[/d; /^\/\//d' ffi/src/lib.rs)
+	for crate in moq_wire slab moq_auth moq_mux_core; do
+		case " $* " in *" $crate "*) continue ;; esac
+		case $crate in
+		moq_wire) lib=$(sed '/^pub use moq_wire/,/^};/d' <<<"$lib") ;;
+		slab) lib=$(sed '/^pub use slab/d' <<<"$lib") ;;
+		moq_auth) lib=$(sed '/^pub mod auth/,/^}/d' <<<"$lib") ;;
+		moq_mux_core) lib=$(sed '/^pub mod mux/,/^}/d' <<<"$lib") ;;
+		esac
+	done
+	if [ $# = 0 ]; then lib='pub fn nothing() {}'; fi
+	set -- "$name" "$lib"
 	mkdir -p "$out/$1/src"
 	cat >"$out/$1/Cargo.toml" <<-EOF
 		[package]
@@ -24,6 +38,8 @@ part() {
 		edition = "2024"
 
 		[dependencies]
+		moq_auth = { path = "$repo/generated/moq_auth" }
+		moq_mux_core = { path = "$repo/generated/moq_mux_core" }
 		moq_wire = { path = "$repo/generated/moq_wire" }
 		slab = { path = "$repo/generated/slab" }
 
@@ -56,13 +72,17 @@ size() {
 {
 	ffi/build.sh "$out/built" &
 	jobs=($!)
-	part both "$(grep -v '^#!\[' ffi/src/lib.rs)" &
+	part all moq_wire slab moq_auth moq_mux_core &
 	jobs+=($!)
-	part messages "$(sed '/^pub use slab/d; /^#!\[/d' ffi/src/lib.rs)" &
+	part messages moq_wire &
 	jobs+=($!)
-	part cache "$(sed '/^pub use moq_wire/,/^};/d; /^#!\[/d' ffi/src/lib.rs)" &
+	part cache slab &
 	jobs+=($!)
-	part neither 'pub fn nothing() {}' &
+	part auth moq_auth &
+	jobs+=($!)
+	part mux moq_mux_core &
+	jobs+=($!)
+	part none &
 	jobs+=($!)
 	for job in "${jobs[@]}"; do wait "$job"; done
 	cp ffi/measure.ts "$out/built/"
@@ -72,7 +92,7 @@ size() {
 
 echo "| Exports | \`opt-level\` | Bytes of .wasm | Gzipped |"
 echo "|---|---|---|---|"
-cat "$out"/sizes.{both,messages,cache,neither}
+cat "$out"/sizes.{all,messages,cache,auth,mux,none}
 echo
 echo "| TypeScript, 1,200-byte payloads | Calls of the module | Bytes in | Bytes out | Which |"
 echo "|---|---|---|---|---|"

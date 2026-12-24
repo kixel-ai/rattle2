@@ -8,6 +8,9 @@
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
+#[macro_use]
+mod planted;
+
 mod arms;
 mod body;
 mod boundary;
@@ -36,17 +39,23 @@ mod types;
 pub use config::{build, generate, write};
 pub use emit::Goal;
 
-/// The files of support code that each translation has a copy of.
-pub const RUNTIME: [(&str, &str); 2] = [
-    ("rt.rs", include_str!("rt.rs")),
-    ("simd.rs", include_str!("simd.rs")),
-];
+/// The names and the text of the files of support code that each translation has a copy of.
+pub fn runtime() -> [(&'static str, String); 2] {
+    [
+        ("rt.rs", include_str!("rt.rs")),
+        ("simd.rs", include_str!("simd.rs")),
+    ]
+    .map(|(name, text)| (name, planted::runtime(name, text)))
+}
 
 /// The translation is written for rustc, and these lints are for what people write.
 const LINTS: &str = "\
 #![allow(clippy::all, dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
 #![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_imports, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
 ";
+
+/// Rattle's docs link to what isn't here.
+const DOC_LINTS: &str = "#![allow(rustdoc::all)]\n";
 
 fn module(items: &str) -> String {
     format!(
@@ -58,7 +67,7 @@ fn module(items: &str) -> String {
 }
 
 /// Translates the functions at these paths, and all that they call, to one Rust module beside the files of
-/// [`RUNTIME`].
+/// [`runtime`].
 /// Its functions are `unsafe`, and nothing says what they ask of a caller.
 pub fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
     let program = parse::parse(mir)?;

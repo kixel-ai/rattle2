@@ -36,6 +36,10 @@ fn start_code(bytes: &[u8], max_bytes: usize) -> Result<Option<usize>, Error>
     }
     ensures short { result ≡ Ok None → length bytes.now ≤ max_bytes }
 {
+    // Each unit but the first is right behind its code, and so is mostly the first.
+    if let [0, 0, 1, ..] = bytes {
+        return Ok(Some(0));
+    }
     let searched = if bytes.len() > max_bytes && bytes.len() - max_bytes > 3 { bytes.split_at(max_bytes + 3).0 } else { bytes };
     if let Some(at) = find(searched) {
         return Ok(Some(at));

@@ -1,4 +1,6 @@
 -- What a stream has for its reader, by offset.
+pub mod Earned
+pub from Earned use there
 from Rattle.kuic_buffer.specs use Spans
 from Rattle.kuic_buffer.types use assembler-Assembler
 from Rattle.kuic_receive.types use arriving-Arriving, arriving-Later

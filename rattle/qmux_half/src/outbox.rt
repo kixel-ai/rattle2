@@ -163,6 +163,7 @@ impl<S: Writes> Outbox<S> {
                 | None ↦ out.new ≡ out.old
             ]
         }
+        ensures fits { 16 ≤ space → length out.new ≤ length out.old + 1 + length (specs.varint id.field-0) + space }
     {
         let Some(Some(slot)) = self.streams.get_mut(&id.0.into_inner()) else { return None };
         let slot = &mut **slot;
@@ -191,6 +192,7 @@ impl<S: Writes> Outbox<S> {
                 | None ↦ out.new ≡ out.old
             ]
         }
+        ensures fits { 16 ≤ space → length out.new ≤ length out.old + 1 + length (specs.varint id.field-0) + space }
     {
         let slot = self.get(id.0.into_inner())?;
         let frame = slot.out.duplicate(from.start, from.end, space)?;

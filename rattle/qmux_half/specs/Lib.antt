@@ -1,8 +1,13 @@
 -- The names that the crate's clauses use.
 
+pub mod Due
 pub mod Frames
 pub mod Reading
 pub mod Sums
+pub from Due use is_due
 pub from Frames use Appends, Framed
 pub from Reading use SameBytes, unread
 pub from Sums use end_of, owed_of, total, written_of
+pub from Rattle.kuic_base.specs.Sets use within
+pub from Rattle.kuic_base.specs.Varints use varint
+pub from Rattle.kuic_buffer.specs use frame_size, is_acked

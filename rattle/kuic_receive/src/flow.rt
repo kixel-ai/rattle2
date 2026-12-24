@@ -116,6 +116,12 @@ impl Flow {
     /// What the peer didn't send yet counts too, so it never has more than one burst of credit.
     fn grant(&mut self) -> bool
         ensures { (self.new.book ≡ self.old.book) × (self.new.rate ≡ self.old.rate) × (self.old.limit ≤ self.new.limit) }
+        ensures held {
+            elim self.old.rate [
+                | Some bucket ↦ self.new.limit ≤ max self.old.limit (self.old.book.received + specs.there bucket)
+                | None ↦ self.new.limit ≡ self.old.book.max
+            ]
+        }
     {
         let max = self.book.max();
         let limit = match &self.rate {

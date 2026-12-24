@@ -3,7 +3,7 @@
 //! It is a part of `kuic`'s `connection`, whose code around the streams it repeats, as named below.
 
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, VecDeque},
     num::NonZeroU64,
     sync::{Arc, Mutex},
     task::{Poll, Waker},
@@ -11,6 +11,7 @@ use std::{
 };
 
 use bytes::Bytes;
+use rustc_hash::FxHashMap;
 
 use super::{
     datagram::DatagramState,
@@ -250,10 +251,11 @@ pub struct Endpoint {
     next: u64,
     is_window_full: bool,
     woken: Woken,
-    waiters: HashMap<Wake, kio::Waiter>,
+    waiters: FxHashMap<Wake, kio::Waiter>,
     /// What readers have at hand, with a copy in one piece.
-    leases: HashMap<u64, (recv::Lease, Vec<u8>)>,
-    groups: HashMap<u64, send::Group>,
+    /// Each with its bytes in one piece, if `kuic` has them in more.
+    leases: FxHashMap<u64, (recv::Lease, Vec<u8>)>,
+    groups: FxHashMap<u64, send::Group>,
     opened: u64,
     /// The latest of each stream.
     reports: Reports,
@@ -325,9 +327,9 @@ impl Endpoint {
             next: 0,
             is_window_full: false,
             woken: Woken::default(),
-            waiters: HashMap::new(),
-            leases: HashMap::new(),
-            groups: HashMap::new(),
+            waiters: Default::default(),
+            leases: Default::default(),
+            groups: Default::default(),
             opened: 0,
             reports: Reports::default(),
         })
@@ -913,17 +915,24 @@ impl Endpoint {
             return Ok(None);
         };
         let lease = lease?;
-        let bytes: Vec<u8> = lease.chunks().flatten().copied().collect();
         let result = Lease {
-            len: bytes.len(),
+            len: lease.chunks().map(<[u8]>::len).sum(),
             fin: lease.is_fin(),
         };
+        let mut bytes = Vec::new();
+        if lease.chunks().nth(1).is_some() {
+            lease.chunks().for_each(|it| bytes.extend_from_slice(it));
+        }
         self.leases.insert(id.0, (lease, bytes));
         Ok(Some(result))
     }
 
     pub fn leased(&self, id: VarInt) -> &[u8] {
-        self.leases.get(&id.0).map_or(&[], |(_, bytes)| bytes)
+        match self.leases.get(&id.0) {
+            Some((lease, bytes)) if bytes.is_empty() => lease.chunks().next().unwrap_or_default(),
+            Some((_, bytes)) => bytes,
+            None => &[],
+        }
     }
 
     fn hand_back(&mut self, id: VarInt, read: usize, window: Option<u64>) -> Option<recv::Lease> {

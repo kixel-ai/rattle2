@@ -3,6 +3,8 @@
 use kuic_base::range_set::RangeSet;
 use kuic_buffer::send_buffer::{Frame, SendBuffer};
 
+ghost { from native.Bool use ltb };
+
 #[derive(Drop)]
 pub struct Outgoing {
     /// The peer's limit for the stream.
@@ -57,6 +59,8 @@ impl Outgoing {
             (result.start ≤ result.end) × (result.end ≤ self.new.buffer.offset)
                 × (result.start < result.end → self.new.buffer.acked ≤ result.start)
         }
+        ensures fits { 16 ≤ space → specs.frame_size result ≤ space }
+        ensures due { (o : ℕ) → specs.is_due self.new o ≡ specs.is_due self.old o && not (specs.within (result.start, result.end) o) }
     {
         self.buffer.poll_transmit(space)
     }
@@ -77,6 +81,10 @@ impl Outgoing {
     /// The transport took these.
     pub(crate) fn ack(&mut self, start: u64, end: u64)
         ensures { self.new.written ≡ self.old.written }
+        ensures due {
+            (o : ℕ) → specs.is_due self.new o
+                ≡ specs.is_due self.old o && not (specs.within (start, end) o && ltb o self.old.buffer.unsent)
+        }
     {
         self.buffer.ack(start..end);
         // The buffer forgot what a reset dropped, but it was delivered if it was sent before.
@@ -89,6 +97,11 @@ impl Outgoing {
     /// These were lost, so what of them wasn't acknowledged is sent again.
     pub(crate) fn retransmit(&mut self, start: u64, end: u64)
         ensures { self.new.written ≡ self.old.written }
+        ensures due {
+            (o : ℕ) → specs.is_due self.new o
+                ≡ specs.is_due self.old o
+                    || (specs.within (start, end) o && ltb o self.old.buffer.unsent && not (specs.is_acked self.old.buffer o))
+        }
     {
         self.buffer.retransmit(start..end);
     }
@@ -98,6 +111,7 @@ impl Outgoing {
         ensures {
             elim result [
                 | Some frame ↦ (frame.start ≤ frame.end) × (frame.end ≤ self.now.buffer.offset) × (self.now.buffer.acked ≤ frame.start)
+                    × (16 ≤ space → specs.frame_size frame ≤ space)
                 | None ↦ ⊤
             ]
         }
@@ -150,7 +164,11 @@ impl Outgoing {
         self.buffer.is_fully_acked()
     }
 
-    pub fn has_unsent(&self) -> bool {
+    /// Whether any byte is due.
+    pub fn has_unsent(&self) -> bool
+        ensures none { result ≡ false → (o : ℕ) → specs.is_due self.now o ≡ false }
+        ensures some { (o : ℕ) → specs.is_due self.now o ≡ true → result ≡ true }
+    {
         self.buffer.has_unsent_data()
     }
 

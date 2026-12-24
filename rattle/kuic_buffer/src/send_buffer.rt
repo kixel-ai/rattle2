@@ -160,6 +160,7 @@ impl SendBuffer {
             (o : ℕ) → specs.covers self.new.retransmits o ≡ not (specs.within (result.start, result.end) o) && specs.covers self.old.retransmits o
         }
         ensures sent { self.new.unsent ≡ max self.old.unsent result.end }
+        ensures next { self.old.unsent < result.end → result.start ≡ self.old.unsent }
         ensures same { specs.SameAcks self.old self.new × (self.new.offset ≡ self.old.offset) × (self.new.pieces ≡ self.old.pieces) }
     {
         if let Some(range) = self.retransmits.pop_min() {

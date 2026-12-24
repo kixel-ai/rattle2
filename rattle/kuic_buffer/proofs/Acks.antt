@@ -14,6 +14,7 @@ from Rattle.kuic_buffer.crate.needs use
     send_buffer-impl-SendBuffer-acked_after_gap-acked-finite-goal,
     send_buffer-impl-SendBuffer-poll_transmit-fit-frame-requires-goal,
     send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-lost-goal,
+    send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-next-goal,
     send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-sent-goal,
     send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-goal,
     send_buffer-impl-SendBuffer-retransmit-acked-finite-goal,
@@ -237,6 +238,15 @@ send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-sent known =
       ∙ first_in (range.start, range.end) known.borrow-pop_min.new (range.end - 1)
         (inside_range (range.start, range.end) (range.end - 1) (omega some) (omega some))) in
     omega (ap (λ (self : send_buffer-SendBuffer Spans). self.unsent) known.end-self, known.fit-frame.ensures.value.2, last.1, some)
+
+pub send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-next {𝓁} : send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-next-goal {𝓁}
+send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-next known past =
+    let range = known.in-Some.field-0 in
+    let (is, some) = rw known.in-Some.is at known.pop_min.ensures.value in
+    let last = known.ranges.self-invariant.lost (range.end - 1) (ap (λ (lost : Intervals). covers lost (range.end - 1)) is
+      ∙ first_in (range.start, range.end) known.borrow-pop_min.new (range.end - 1)
+        (inside_range (range.start, range.end) (range.end - 1) (omega some) (omega some))) in
+    omega (past, known.fit-frame.ensures.value.2, last.1, some)
 
 -- The first range without its front.
 less_front : (start middle end : ℕ) (rest : Intervals) (o : ℕ) → start ≤ middle → middle ≤ end → Apart ((start, end) ∷ rest)

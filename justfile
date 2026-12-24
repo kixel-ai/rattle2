@@ -526,6 +526,22 @@ qmux-record:
     quest gate cargo run --profile fuzz --manifest-path parity/qmux/Cargo.toml -- record >.tmp/qmux/moq.txt
     mv .tmp/qmux/moq.txt rattle/qmux/moq.txt
 
+# Compare rattle/kuic_streams with moq's own kuic, on this many random scripts of each kind. It gets moq from GitHub.
+kuic-streams count="1000000":
+    parity/kuic_streams/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_streams/Cargo.toml -- {{ count }}
+
+# Compare what a packet's streams cost there and in kuic, with swole (sim counts instructions, bench times).
+kuic-streams-bench mode *args:
+    parity/kuic_streams/fetch.sh
+    cd parity/kuic_streams && nix develop ../..#bench --command quest gate swole {{ mode }} {{ args }} -- --bench streams
+
+# Record what kuic itself answers, which `just ci` compares with rattle/kuic_streams. Then run `just mir kuic_streams`.
+kuic-streams-record:
+    parity/kuic_streams/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_streams/Cargo.toml -- record >.tmp/kuic_streams/moq.txt
+    mv .tmp/kuic_streams/moq.txt rattle/kuic_streams/moq.txt
+
 # Compare the kernels on vectors with hand-written Rust, and with themselves on each set of registers (sim, bench, or wasm in wasmtime).
 simd-bench mode *args:
     nix develop .#bench --command quest gate mir2rs/tests/simd_bench.sh {{ mode }} {{ args }}

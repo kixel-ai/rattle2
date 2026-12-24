@@ -1,0 +1,83 @@
+//! The fields ahead of the size in a keyframe of VP8 (RFC 6386, 9.1) and VP9 (6.2 of its bitstream specification).
+
+use rbsp::bits::BitReader;
+
+/// Why a frame has no header.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum VpxError {
+    /// It ends inside the header.
+    Truncated,
+    /// VP9's first two bits are wrong.
+    Marker,
+    /// The bytes that each keyframe has are wrong.
+    StartCode,
+}
+
+impl From<rbsp::Error> for VpxError {
+    /// No field is refused for its value.
+    fn from(_: rbsp::Error) -> VpxError {
+        VpxError::Truncated
+    }
+}
+
+/// The width and the height of a VP8 keyframe, either of which can be 0, or `None` of another frame.
+pub fn vp8(frame: &[u8]) -> Result<Option<(u32, u32)>, VpxError> {
+    let [tag, _, _, ..] = frame else { return Err(VpxError::Truncated) };
+    if tag % 2 != 0 {
+        return Ok(None);
+    }
+    let [_, _, _, a, b, c, w, wide, h, high, ..] = frame else { return Err(VpxError::Truncated) };
+    if *a != 0x9d || *b != 0x01 || *c != 0x2a {
+        return Err(VpxError::StartCode);
+    }
+    // The top 2 bits only say how to scale it up.
+    let width = *wide as u32 % 64 * 256 + *w as u32;
+    let height = *high as u32 % 64 * 256 + *h as u32;
+    Ok(Some((width, height)))
+}
+
+/// More than the header of a VP9 keyframe has up to its size.
+const LEAD: usize = 16;
+
+/// The width and the height of a VP9 keyframe, or `None` of another frame.
+pub fn vp9(frame: &[u8]) -> Result<Option<(u32, u32)>, VpxError>
+    ensures { (w h : ℕ) → result ≡ Ok (Some (w, h)) → (1 ≤ w) × (1 ≤ h) }
+{
+    let mut r = BitReader::new(frame.split_at(frame.len().min(LEAD)).0)?;
+    if r.bits(2)? != 2 {
+        return Err(VpxError::Marker);
+    }
+    let low = r.flag()?;
+    let high = r.flag()?;
+    if low && high {
+        r.skip(1)?;
+    }
+    // `show_existing_frame`, and which.
+    if r.flag()? {
+        r.skip(3)?;
+        return Ok(None);
+    }
+    let is_inter = r.flag()?;
+    r.skip(2)?;
+    if is_inter {
+        return Ok(None);
+    }
+    if r.bits(24)? != 0x49_8342 {
+        return Err(VpxError::StartCode);
+    }
+    // The depth, the colour space and what each has.
+    if high {
+        r.skip(1)?;
+    }
+    if r.bits(3)? != 7 {
+        r.skip(1)?;
+        if low {
+            r.skip(3)?;
+        }
+    } else if low {
+        r.skip(1)?;
+    }
+    let width = r.bits(16)? + 1;
+    let height = r.bits(16)? + 1;
+    Ok(Some((width, height)))
+}

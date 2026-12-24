@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_session.crate.given use
+    announcing-announce_cases-given, announcing-impl-Side-read-given,
     cases-impl-Pair-accept-given, cases-impl-Pair-drive-given, cases-impl-Pair-lane-given, cases-impl-Pair-lane_to-given, cases-impl-Pair-settle-given,
     cases-impl-Pair-write-given, cases-pair_cases-given, cases-peer_cases-given, cases-read-given,
     session-impl-Session-advance-given,
@@ -18,8 +19,8 @@ from Rattle.moq_session.crate.given use
     life-life_cases-given,
     hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
     session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude_one-given, session-impl-Session-held-given,
-    session-impl-Session-evicted-given, session-impl-Session-has_turn-given, session-impl-Session-is_quiet-given,
-    session-impl-Session-leave_turn-given, session-impl-Session-wait_turn-given, session-impl-Session-offer-given, session-impl-Session-unpublish-given,
+    session-impl-Session-evicted-given, session-impl-Session-is_quiet-given,
+    session-impl-Session-offer-given, session-impl-Session-unpublish-given,
     track_ledger-table-Table-is_parametric-goal
 from Rattle.moq_session.specs use Keeps, Whole
 from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
@@ -67,21 +68,8 @@ session-impl-Session-advance = record {
   streams = λ now. Whole now.self.old;
 }
 
-abbrev pub session-impl-Session-has_turn {𝓁} : session-impl-Session-has_turn-given {𝓁, _}
-session-impl-Session-has_turn = record { waits = λ _. 0 ≤ 0; }
-
-abbrev pub session-impl-Session-wait_turn {𝓁} : session-impl-Session-wait_turn-given {𝓁, _}
-session-impl-Session-wait_turn = record { waits = λ _. 0 ≤ 0; }
-
-abbrev pub session-impl-Session-leave_turn {𝓁} : session-impl-Session-leave_turn-given {𝓁, _}
-session-impl-Session-leave_turn = record {
-  waits = λ now. Whole now.self.old;
-  waits-measure = λ now. length now.self.starved;
-}
-
 abbrev pub session-impl-Session-admit {𝓁} : session-impl-Session-admit-given {𝓁, _}
 session-impl-Session-admit = record {
-  waits = λ _. 0 ≤ 0;
   turns = λ now. Whole now.self.old;
 }
 
@@ -154,6 +142,24 @@ cases-peer_cases = record {
   events-measure = λ now. now.turns;
   writes = λ _. 0 ≤ 0;
   bytes = λ _. 0 ≤ 0;
+}
+
+abbrev pub announcing-impl-Side-read {𝓁} : announcing-impl-Side-read-given {𝓁, _}
+announcing-impl-Side-read = record {
+  news = λ _. 0 ≤ 0;
+  news-measure = λ now. now.left;
+}
+
+abbrev pub announcing-announce_cases {𝓁} : announcing-announce_cases-given {𝓁, _}
+announcing-announce_cases = record {
+  groups = λ _. 0 ≤ 0;
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
+  waits = λ _. 0 ≤ 0;
+  withdraw-2 = λ _. 0 ≤ 0;
+  withdraw-2-measure = λ now. now.withdraw-end - now.at;
+  tokens = λ _. 0 ≤ 0;
+  tokens-measure = λ now. length now.side.tokens;
 }
 
 abbrev pub control-impl-Session-tell_connection {𝓁} : control-impl-Session-tell_connection-given {𝓁, _}

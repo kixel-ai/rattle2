@@ -1,0 +1,235 @@
+-- Which of our files the steps of a proof read.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed, same_some
+from Rattle.snek_ledger.specs.Steps use Has, at
+from Rattle.snek_ledger.types use
+    File, command-AN_ANTT as AN_ANTT, command-AN_BODIES as AN_BODIES, command-AN_CHECKED_LOGIC as AN_CHECKED_LOGIC,
+    command-AN_CONTRACTS as AN_CONTRACTS, command-AN_CRATE_NAME as AN_CRATE_NAME, command-AN_LOGIC_HASHES as AN_LOGIC_HASHES,
+    command-AN_SPEC as AN_SPEC, command-VERDICT as VERDICT, ledger-Input as Input, ledger-Source as Source
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_plan.specs.Crates use is_in, is_one_of, is_there
+from Rattle.snek_plan.specs.Steps use
+    all_bodies, all_typings, at_path, bodies, common, contracts, contracts_below, each_contracts, each_interface, interface, interfaces, is_antt,
+    libraries, library, library_theorems, logic, name, name_specs, made_by,
+    opens_bodies, opens_contracts, opens_interface, opens_theorem, opens_typing, opens_verdict, option, own_bodies, own_contracts, read, root, say, see, see_specs, sources, start_proof, theorem,
+    theorem_of_program, typing, verdict
+from Rattle.snek_plan.types use
+    Executable, Fast, Impls, Lemmas, Mir, Proofs, Specs, Src, crates-Crate as Crate, crates-File as CrateFile, crates-Logic as Logic,
+    crates-Part as Part, draft-Draft as Draft, steps-Making as Making, steps-Planned as Planned,
+    steps-CRATES_HASHES as CRATES_HASHES, steps-CRATES_LOGIC as CRATES_LOGIC, steps-DOT_CONTRACTS as DOT_CONTRACTS,
+    steps-DOT_LAYOUTS as DOT_LAYOUTS, steps-LINUX_HASHES as LINUX_HASHES, steps-LINUX_LOGIC as LINUX_LOGIC, steps-RTB as RTB
+from RattleGenerated.Prelude use Bool, Some, cond, false, true, ◌&&◌
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What was read stays read
+
+pub still : {A : Type 0} (list : List A) (y : A) {x : A} → Has list x → Has (list ++ [ y ]) x
+still list y there = (there.0, at_front list [ y ] there.0 (at_bound list there.0 there.1) ∙ there.1)
+
+pub last_one : {A : Type 0} (list : List A) (y : A) → Has (list ++ [ y ]) y
+last_one [] y = (0, refl)
+last_one (_ ∷ rest) y = let it = last_one rest y in (suc it.0, it.1)
+
+pub ours : Crate → CrateFile → Input
+ours one file = record { path = at_path one file.path; source = File file.digest }
+
+pub see_keeps : (one : Crate) (as_program : Bool) (part : Part) (files : List CrateFile) (it : Draft) {x : Input}
+    → Has it.inputs x → Has (see one as_program part files it).inputs x
+see_keeps _ _ _ [] _ there = there
+see_keeps one as_program part (first ∷ rest) it {x} there =
+    see_keeps one as_program part rest _ (go (is_in part first.path && is_there as_program first))
+  where
+    go : (seen : Bool) → Has (cond seen (read (at_path one first.path) (File first.digest) it) it).inputs x
+    go true = still it.inputs _ there
+    go false = there
+
+pub see_reads : (one : Crate) (as_program : Bool) (part : Part) (files : List CrateFile) (it : Draft) (file : CrateFile)
+    → Has files file → is_in part file.path ≡ true → is_there as_program file ≡ true
+    → Has (see one as_program part files it).inputs (record { path = at_path one file.path; source = File file.digest })
+see_reads _ _ _ [] _ _ there _ _ = absurd (grind_qf only there.1)
+see_reads one as_program part (first ∷ rest) it file (zero, is) inside present =
+    let same : first ≡ file = same_some is in
+    let taken : (is_in part first.path && is_there as_program first) ≡ true =
+      ap (λ it. is_in part it.path && is_there as_program it) same ∙ both _ _ inside present in
+    see_keeps one as_program part rest _
+      (subst (λ c. Has (cond c (read (at_path one first.path) (File first.digest) it) it).inputs
+          (record { path = at_path one file.path; source = File file.digest })) (sym taken)
+        (subst (λ f. Has (read (at_path one f.path) (File f.digest) it).inputs (record { path = at_path one file.path; source = File file.digest }))
+          (sym same) (last_one it.inputs _)))
+  where
+    both : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+    both a b x y = grind_qf only (x, y)
+see_reads one as_program part (first ∷ rest) it file (suc i, is) inside present =
+    see_reads one as_program part rest _ file (i, is) inside present
+
+-- ---- Nothing else of ours is read
+
+same_file : {a b : Text} → File a ≡ File b → a ≡ b
+same_file is = cc
+
+-- Each file of ours among these inputs is one of the crate's.
+abbrev pub Only : Crate → Bool → List Input → Type 0
+Only one as_program inputs =
+    (x : Input) (digest : Text) → Has inputs x → x.source ≡ File digest
+    → (file : CrateFile) × Has one.files file × (is_there as_program file ≡ true) × (x.path ≡ at_path one file.path) × (file.digest ≡ digest)
+
+mod _ (one : Crate) (as_program : Bool) where
+  -- What another step wrote is none of them.
+  theirs : {path : Text} {id : ℕ} (inputs : List Input) → Only one as_program inputs
+      → Only one as_program (inputs ++ [ record { path = path; source = ledger.Step id } ])
+  theirs inputs only x digest there from = elim (at_pushed inputs _ there.0 there.1) [
+      | inl before ↦ only x digest (there.0, before) from
+      | inr same ↦ absurd (grind_qf only (ap (λ it. it.source) same, from))
+    ]
+
+  maybe : (used : Bool) (a b : Draft) → Only one as_program a.inputs → Only one as_program b.inputs → Only one as_program (cond used a b).inputs
+  maybe true _ _ taken _ = taken
+  maybe false _ _ _ left = left
+
+  libraries_only : (names : List Text) (it : Draft) → Only one as_program it.inputs → Only one as_program (libraries names it).inputs
+  libraries_only [] _ only = only
+  libraries_only (_ ∷ rest) it only = libraries_only rest _ only
+
+  interfaces_only : (below : List Text) (before end : Text) (made : List Planned) (it : Draft)
+      → Only one as_program it.inputs → Only one as_program (each_interface below before end made it).inputs
+  interfaces_only _ _ _ [] _ only = only
+  interfaces_only below before end (first ∷ rest) it only =
+      interfaces_only below before end rest _ (maybe (is_one_of below first.name) _ it (theirs _ only) only)
+
+  sources_only : (below : List Text) (made : List Planned) (it : Draft) → Only one as_program it.inputs → Only one as_program (sources below made it).inputs
+  sources_only below made it only = interfaces_only below _ _ made _ (interfaces_only below _ _ made _ only)
+
+  contracts_only : (below : List Text) (beside : Text) (made : List Planned) (it : Draft)
+      → Only one as_program it.inputs → Only one as_program (each_contracts below beside made it).inputs
+  contracts_only _ _ [] _ only = only
+  contracts_only below beside (first ∷ rest) it only =
+      contracts_only below beside rest _ (maybe (is_one_of below first.name) _ it (theirs _ (theirs _ only)) only)
+
+  common_only : (below : List Text) (logics : Logic) (made : List Planned) (it : Draft)
+      → Only one as_program it.inputs → Only one as_program (common below logics made it).inputs
+  common_only below logics made it only =
+      contracts_only below _ made _ (sources_only below made _ (libraries_only logics.crates _ only))
+
+  bodies_only : (below : List Text) (made : List Planned) (it : Draft) → Only one as_program it.inputs → Only one as_program (all_bodies below made it).inputs
+  bodies_only _ [] _ only = only
+  bodies_only below (first ∷ rest) it only =
+      bodies_only below rest _ (maybe (is_one_of below first.name) _ it (theirs _ only) only)
+
+  typings_only : (below : List Text) (made : List Planned) (it : Draft) → Only one as_program it.inputs → Only one as_program (all_typings below made it).inputs
+  typings_only _ [] _ only = only
+  typings_only below (first ∷ rest) it only =
+      typings_only below rest _ (maybe (is_one_of below first.name) _ it (theirs _ only) only)
+
+  name_only : (part : Part) (before : Text) (files : List CrateFile) (it : Draft)
+      → Only one as_program it.inputs → Only one as_program (name one as_program part before files it).inputs
+  name_only _ _ [] _ only = only
+  name_only part before (first ∷ rest) it only =
+      name_only part before rest _
+        (maybe (is_in part first.path && is_there as_program first && is_antt first.path) _ it only only)
+
+  name_specs_only : (before : Text) (it : Draft) → Only one as_program it.inputs → Only one as_program (name_specs one as_program before it).inputs
+  name_specs_only before it only =
+      name_only Impls before one.files _ (name_only Lemmas before one.files _ (name_only Specs before one.files it only))
+
+  -- One of the crate's own files, which is there, is what a step may read.
+  see_only : (part : Part) (files : List CrateFile) (it : Draft) → ((file : CrateFile) → Has files file → Has one.files file)
+      → Only one as_program it.inputs → Only one as_program (see one as_program part files it).inputs
+  see_only _ [] _ _ only = only
+  see_only part (first ∷ rest) it own only =
+      see_only part rest _ (λ file there. own file (suc there.0, there.1))
+        (go (is_in part first.path) (is_there as_program first) refl)
+    where
+      go : (inside present : Bool) → is_there as_program first ≡ present
+          → Only one as_program (cond (inside && present) (read (at_path one first.path) (File first.digest) it) it).inputs
+      go true true is = λ x digest there from. elim (at_pushed it.inputs _ there.0 there.1) [
+          | inl before ↦ only x digest (there.0, before) from
+          | inr same ↦
+            (first, own first (0, refl), is, sym (ap (λ it. it.path) same), same_file (ap (λ it. it.source) same ∙ from))
+        ]
+      go true false _ = only
+      go false _ _ = only
+
+  see_all : (part : Part) (it : Draft) → Only one as_program it.inputs → Only one as_program (see one as_program part one.files it).inputs
+  see_all part it = see_only part one.files it (λ _ there. there)
+
+  see_specs_only : (it : Draft) → Only one as_program it.inputs → Only one as_program (see_specs one as_program it).inputs
+  see_specs_only it only = see_all Impls _ (see_all Lemmas _ (see_all Specs it only))
+
+  root_only : (it : Draft) → Only one as_program it.inputs → Only one as_program (root one as_program it).inputs
+  root_only it only = see_all Src _ only
+
+none_yet : (one : Crate) (as_program : Bool) (it : Draft) → it.inputs ≡ [] → Only one as_program it.inputs
+none_yet one as_program it is x digest there _ =
+    absurd (grind_qf only (sym (ap (λ list. at list there.0) is) ∙ there.1))
+
+-- ---- The steps
+
+-- One of the steps that prove a crate, as a library or as a program.
+pub data StepOf (logics : Logic) (made : List Planned) (one : Crate) : Bool → Draft → Type 0 where
+  an_interface : (as_program : Bool) → StepOf logics made one as_program (interface one as_program made)
+  its_bodies : (as_program : Bool) → StepOf logics made one as_program (bodies one as_program made)
+  its_contracts : StepOf logics made one false (contracts one logics made)
+  a_theorem : (checked : ℕ) → StepOf logics made one false (theorem one logics made checked)
+  a_typing : (checked : ℕ) → StepOf logics made one false (typing one logics made checked)
+  a_theorem_of_program : StepOf logics made one true (theorem_of_program one logics made)
+  a_verdict : (compiled checked : ℕ) (making : Making) → StepOf logics made one true (verdict one logics made compiled checked making)
+
+verdict_only : (one : Crate) (logics : Logic) (making : Making) → Only one true (opens_verdict one logics making).inputs
+verdict_only one logics making = go making
+  where
+    linked : (making : Making) → Only one true (logic LINUX_LOGIC LINUX_HASHES logics.linux (option AN_CRATE_NAME one.name (start_proof VERDICT (made_by one.name making)))).inputs
+    linked making =
+        let start = option AN_LOGIC_HASHES LINUX_HASHES (option AN_CHECKED_LOGIC LINUX_LOGIC (option AN_CRATE_NAME one.name (start_proof VERDICT (made_by one.name making)))) in
+        libraries_only one true logics.linux start (none_yet one true start refl)
+    go : (making : Making) → Only one true (opens_verdict one logics making).inputs
+    go Mir = linked Mir
+    go Executable = linked Executable
+    go Fast = linked Fast
+
+-- Whatever of ours such a step reads is a file of its crate, as it is there and with the hash that it has there.
+pub reads_only_its_own : {logics : Logic} {made : List Planned} {one : Crate} {as_program : Bool} {wanted : Draft}
+    → StepOf logics made one as_program wanted → Only one as_program wanted.inputs
+reads_only_its_own {made = made} {one = one} (an_interface as_program) =
+    let opens = opens_interface one in
+    root_only one as_program (sources one.below made opens) (sources_only one as_program one.below made opens (none_yet one as_program opens refl))
+reads_only_its_own {made = made} {one = one} (its_bodies as_program) =
+    let opens = opens_bodies one in
+    root_only one as_program (sources one.below made opens) (sources_only one as_program one.below made opens (none_yet one as_program opens refl))
+reads_only_its_own {logics} {made} {one} its_contracts =
+    let a = common one.below logics made (opens_contracts one) in
+    let b = name_specs one false AN_ANTT a in
+    let known : Only one false a.inputs = common_only one false one.below logics made (opens_contracts one) (none_yet one false (opens_contracts one) refl) in
+    see_specs_only one false (root one false b) (root_only one false b (name_specs_only one false AN_ANTT a known))
+reads_only_its_own {logics} {made} {one} (a_theorem checked) =
+    let a = common one.below logics made (opens_theorem one) in
+    let b = own_contracts one checked a in
+    let c = name one false Proofs AN_ANTT one.files b in
+    let known : Only one false a.inputs = common_only one false one.below logics made (opens_theorem one) (none_yet one false (opens_theorem one) refl) in
+    let more : Only one false b.inputs = theirs one false _ (theirs one false _ (theirs one false a.inputs known)) in
+    see_all one false Proofs (root one false c) (root_only one false c (name_only one false Proofs AN_ANTT one.files b more))
+reads_only_its_own {logics} {made} {one} (a_typing checked) =
+    let a = logic CRATES_LOGIC CRATES_HASHES logics.crates (opens_typing one) in
+    let b = contracts_below one.below DOT_LAYOUTS made a in
+    let start = option AN_LOGIC_HASHES CRATES_HASHES (option AN_CHECKED_LOGIC CRATES_LOGIC (opens_typing one)) in
+    let known : Only one false a.inputs = libraries_only one false logics.crates start (none_yet one false start refl) in
+    theirs one false b.inputs (contracts_only one false one.below DOT_LAYOUTS made (library AN_CONTRACTS DOT_CONTRACTS a) known)
+reads_only_its_own {logics} {made} {one} a_theorem_of_program =
+    let a = common one.below logics made (opens_theorem one) in
+    let b = name one true Proofs AN_ANTT one.files a in
+    let c = root one true (name_specs one true AN_SPEC b) in
+    let d = see one true Specs one.files c in
+    let known : Only one true a.inputs = common_only one true one.below logics made (opens_theorem one) (none_yet one true (opens_theorem one) refl) in
+    let more : Only one true c.inputs =
+      root_only one true (name_specs one true AN_SPEC b) (name_specs_only one true AN_SPEC b (name_only one true Proofs AN_ANTT one.files a known)) in
+    see_all one true Proofs (see one true Lemmas one.files d) (see_all one true Lemmas d (see_all one true Specs c more))
+reads_only_its_own {logics} {made} {one} (a_verdict compiled checked making) =
+    let a = opens_verdict one logics making in
+    let b = all_bodies one.below made (library AN_BODIES RTB a) in
+    let c = library_theorems (own_bodies one compiled b) in
+    let linked : Only one true b.inputs = bodies_only one true one.below made (library AN_BODIES RTB a) (verdict_only one logics making) in
+    theirs one true (all_typings one.below made c).inputs (typings_only one true one.below made c (theirs one true b.inputs linked))

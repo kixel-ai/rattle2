@@ -1,0 +1,119 @@
+-- When a plan is that of a proof.
+from Prim.Native.Nat use ℕ, suc, ◌<◌, ◌≤◌
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_ledger.specs.Steps use Has, at
+from Rattle.snek_ledger.types use Proven, ledger-Input as Input, ledger-Step as Step, settle-Aim as Aim, settle-Place as Place
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_plan.specs.Crates use is_one_of
+from Rattle.snek_plan.specs.Steps use bodies, contracts, interface, made_by, theorem, theorem_of_program, typing, verdict
+from Rattle.snek_plan.types use
+    Executable, Fast, Mir, covers-Subject as Subject, crates-Crate as Crate, crates-Logic as Logic, draft-Draft as Draft,
+    steps-Making as Making, steps-Planned as Planned, steps-CORE as CORE, steps-OS as OS, steps-ACCESS as ACCESS,
+    steps-GLOBAL as GLOBAL, steps-ALLOC as ALLOC, steps-HEAP as HEAP, steps-STD as STD
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, leb, eqb, true, ◌&&◌, ◌||◌
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- One step
+
+abbrev pub AreIn : List Input → List Input → Type 0
+AreIn some others = (it : Input) → Has some it → Has others it
+
+abbrev pub IsNew : List Input → ℕ → Type 0
+IsNew inputs k = (i : ℕ) (a b : Input) → i < k → at inputs i ≡ Some a → at inputs k ≡ Some b → a.path ≡ b.path → ⊥
+
+-- No two have one path.
+abbrev pub AreApart : List Input → Type 0
+AreApart inputs = (k : ℕ) → k < length inputs → IsNew inputs k
+
+-- The claim needs step `id`, which runs, reads and writes just what this one does, and sees nothing of Rattle's checkout.
+pub record Is (steps : List Step) (needs : List ℕ) (id : ℕ) (wanted : Draft) : Type 0 where
+  pub step : Step
+  pub needed : Has needs id
+  pub is_step : at steps id ≡ Some step
+  pub sealed : step.has_checkout ≡ false
+  pub command : step.command ≡ wanted.command
+  pub outputs : step.outputs ≡ wanted.outputs
+  pub no_more : AreIn step.inputs wanted.inputs
+  pub no_less : AreIn wanted.inputs step.inputs
+  pub apart : AreApart step.inputs
+
+-- ---- One crate
+
+pub record IsLibrary (steps : List Step) (needs : List ℕ) (logics : Logic) (made : List Planned) (one : Crate) (own : Planned)
+    : Type 0 where
+  pub named : own.name ≡ one.name
+  pub has_interface : Is steps needs own.interface (interface one false made)
+  pub has_bodies : Is steps needs own.bodies (bodies one false made)
+  pub has_contracts : Is steps needs own.contracts (contracts one logics made)
+  pub has_theorem : Is steps needs own.theorem (theorem one logics made own.contracts)
+  pub has_typing : Is steps needs own.typing (typing one logics made own.theorem)
+
+-- The claim names the MIR that the verdict writes.
+pub record IsProgram (steps : List Step) (aim : Aim) (logics : Logic) (made : List Planned) (one : Crate) : Type 0 where
+  pub front : ℕ
+  pub compiled : ℕ
+  pub checked : ℕ
+  pub linked : ℕ
+  pub place : Place
+  pub claims : aim.claim ≡ Proven (Some place)
+  pub wrote : (place.step ≡ linked) × (place.path ≡ made_by one.name Mir)
+  pub has_interface : Is steps aim.needs front (interface one true made)
+  pub has_bodies : Is steps aim.needs compiled (bodies one true made)
+  pub has_theorem : Is steps aim.needs checked (theorem_of_program one logics made)
+  pub has_verdict : Is steps aim.needs linked (verdict one logics made compiled checked Mir)
+
+-- The first crates are each proved as a library by these steps.
+abbrev pub AreLibraries : List Step → List ℕ → Logic → List Crate → List Planned → Type 0
+AreLibraries steps needs logics chain made =
+    (i : ℕ) (own : Planned) → at made i ≡ Some own → (one : Crate) × (at chain i ≡ Some one) × IsLibrary steps needs logics made one own
+
+-- ---- All of them
+
+abbrev pub is_letter : ℕ → Bool
+is_letter it = eqb it 95 || (leb 97 it && leb it 122) || (leb 48 it && leb it 57)
+
+abbrev pub IsName : Text → Type 0
+IsName name = (letter : ℕ) → Has name letter → is_letter letter ≡ true
+
+abbrev pub is_of_library : Text → Bool
+is_of_library name =
+    is_same name CORE || is_same name OS || is_same name ACCESS || is_same name GLOBAL || is_same name ALLOC || is_same name HEAP
+    || is_same name STD
+
+-- Among the first `count` crates, one has this name, or none has.
+abbrev pub IsSomebody : List Crate → ℕ → Text → Type 0
+IsSomebody chain count name = (i : ℕ) × (one : Crate) × (i < count) × (at chain i ≡ Some one) × (one.name ≡ name)
+
+abbrev pub IsNobody : List Crate → ℕ → Text → Type 0
+IsNobody chain count name = (i : ℕ) (one : Crate) → i < count → at chain i ≡ Some one → one.name ≡ name → ⊥
+
+pub record IsPlaced (chain : List Crate) (i : ℕ) (one : Crate) : Type 0 where
+  pub plain : IsName one.name
+  pub apart : is_of_library one.name ≡ false
+  pub alone : IsNobody chain i one.name
+  -- All that it uses comes before it.
+  pub after : (name : Text) → Has one.below name → IsSomebody chain i name
+
+pub record IsChain (chain : List Crate) : Type 0 where
+  pub last : Crate
+  pub is_last : (k : ℕ) × (length chain ≡ suc k) × (at chain k ≡ Some last)
+  pub placed : (i : ℕ) (one : Crate) → at chain i ≡ Some one → IsPlaced chain i one
+  -- The last uses all others.
+  pub whole : (i : ℕ) (one : Crate) → suc i < length chain → at chain i ≡ Some one → is_one_of last.below one.name ≡ true
+
+-- None declares a foreign function, whose contract a library's proof takes as given. A program's verdict refuses what it isn't told to.
+abbrev pub AreOurs : List Crate → Type 0
+AreOurs chain = (i : ℕ) (one : Crate) → at chain i ≡ Some one → one.is_foreign ≡ false
+
+-- The plan `steps` has all steps of a proof of these crates, and the claim needs them.
+pub record Covers (steps : List Step) (aim : Aim) (of : Subject) : Type 0 where
+  pub made : List Planned
+  pub chain : IsChain of.chain
+  pub below : AreLibraries steps aim.needs of.logic of.chain made
+  pub last :
+    ((of.as_program ≡ false) × (length made ≡ length of.chain) × (aim.claim ≡ Proven None) × AreOurs of.chain)
+    ⊎ ((of.as_program ≡ true) × (suc (length made) ≡ length of.chain)
+      × ((one : Crate) × (at of.chain (length made) ≡ Some one) × IsProgram steps aim of.logic made one))

@@ -1,0 +1,149 @@
+-- What one more order or answer does to a schedule's marks and to its run.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, same_or_not
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from Rattle.snek_ledger.types use ledger-Step as Step
+from Rattle.snek_schedule.specs.Marks use AllThere, Marked, Reads, gives_up, goes, is_open, is_there, sum, to_come
+from Rattle.snek_schedule.specs.Story use
+    AllCame, Event, IsFair, Keeps, What, absent, answer, event, failed, fits, found, has_come, heard, is_order, last, looked, may_follow, passed, started
+from Rattle.snek_schedule.types use
+    Blocked, Broken, Lacking, Looking, Missing, Passed, Refused, Reused, Running, Waiting, schedule-Mark as Mark
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, true
+from native.List use length, lengths, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub sum_set : (of : Mark → ℕ) (marks : List Mark) (id : ℕ) (from to : Mark) → at marks id ≡ Some from
+    → sum of (set marks id to) + of from ≡ sum of marks + of to
+sum_set of [] id from to there = absurd (grind_qf only there)
+sum_set of (first ∷ rest) zero from to there =
+    let same : of first ≡ of from = ap of (same_some there) in
+    omega same
+sum_set of (first ∷ rest) (suc id) from to there = omega (sum_set of rest id from to there)
+
+pub at_least : (of : Mark → ℕ) (marks : List Mark) (id : ℕ) (one : Mark) → at marks id ≡ Some one → of one ≤ sum of marks
+at_least of [] id one there = absurd (grind_qf only there)
+at_least of (first ∷ rest) zero one there =
+    let same : of first ≡ of one = ap of (same_some there) in
+    omega same
+at_least of (first ∷ rest) (suc id) one there = omega (at_least of rest id one there)
+
+pub sum_pushed : (of : Mark → ℕ) (marks : List Mark) (one : Mark) → sum of (marks ++ [ one ]) ≡ sum of marks + of one
+sum_pushed of [] one = omega
+sum_pushed of (first ∷ rest) one = omega (sum_pushed of rest one)
+
+-- ---- What was said last
+
+said_now : (h : List Event) (id : ℕ) (what : What) → last (event id what ∷ h) id ≡ Some what
+said_now h id what = grind
+
+said_before : (h : List Event) (id other : ℕ) (what : What) → other ≢ id → last (event id what ∷ h) other ≡ last h other
+said_before h id other what differs = grind
+
+came_is_last : (said : Option What) (what : What) → may_follow said what ≡ true → has_come said ≡ true → ⊥
+came_is_last said what may came = grind_qf
+
+-- What has come stays there.
+pub stays : (h : List Event) (id from : ℕ) (what : What) → may_follow (last h id) what ≡ true
+    → has_come (last h from) ≡ true → has_come (last (event id what ∷ h) from) ≡ true
+stays h id from what may came =
+    elim (same_or_not from id) [
+    | inl same ↦ absurd (came_is_last (last h id) what may (ap (λ it. has_come (last h it)) (sym same) ∙ came))
+    | inr other ↦ ap has_come (said_before h id from what other) ∙ came
+    ]
+
+there_came : (mark : Mark) (said : Option What) → fits mark said ≡ true → is_there mark ≡ true → has_come said ≡ true
+there_came mark said fit there = grind_qf
+
+pub all_came : (h : List Event) (steps : List Step) (marks : List Mark) (id : ℕ)
+    → Keeps h steps marks → AllThere steps marks id → AllCame steps h id
+all_came h steps marks id keeps all from reads =
+    let it = all from reads in
+    there_came it.0 (last h from) (keeps.fit from it.0 it.1) it.2
+
+-- ---- A step moves on
+
+-- An order or an answer about a step brings it to its next mark.
+pub goes_on : (h : List Event) (steps : List Step) (marks : List Mark) (id : ℕ) (from to : Mark) (what : What)
+    → Keeps h steps marks → at marks id ≡ Some from
+    → ((said : Option What) → fits from said ≡ true → may_follow said what ≡ true)
+    → fits to (Some what) ≡ true → gives_up to ≡ false → to_come to < to_come from
+    → (is_order what ≡ true → AllThere steps marks id)
+    → Keeps (event id what ∷ h) steps (set marks id to)
+goes_on h steps marks id from to what keeps there follows fit goes less orders =
+    let below = at_bound marks id there in
+    let may = follows (last h id) (keeps.fit id from there) in
+    record {
+      fair = (may, (λ is. all_came h steps marks id keeps (orders is)), keeps.fair);
+      fit = λ k mark is. elim (same_or_not k id) [
+        | inl same ↦
+          let one : to ≡ mark = same_some (sym (at_set_same marks id to below) ∙ sym (ap (at (set marks id to)) same) ∙ is) in
+          subst (λ it. fits it (last (event id what ∷ h) k) ≡ true) one
+            (ap (λ it. fits to (last (event id what ∷ h) it)) same ∙ ap (fits to) (said_now h id what) ∙ fit)
+        | inr other ↦
+          ap (fits mark) (said_before h id k what other) ∙ keeps.fit k mark (sym (at_set_other marks id k to other) ∙ is)
+      ];
+      missing = λ k is source reads. elim (same_or_not k id) [
+        | inl same ↦
+          let one : to ≡ Missing = same_some (sym (at_set_same marks id to below) ∙ sym (ap (at (set marks id to)) same) ∙ is) in
+          absurd (grind_qf only (one, goes))
+        | inr other ↦ stays h id source what may (keeps.missing k (sym (at_set_other marks id k to other) ∙ is) source reads)
+      ];
+      short = omega (keeps.short, sum_set to_come marks id from to there, less)
+    }
+
+waits_or_lacks : (from to : Mark) (said : Option What) → is_open from ≡ true → gives_up to ≡ true → fits from said ≡ true
+    → fits to said ≡ true
+waits_or_lacks from to said waits gives fit = grind_qf
+
+none_to_come : (to : Mark) → gives_up to ≡ true → to_come to ≡ 0
+none_to_come to gives = grind_qf
+
+-- A step that never starts is settled, and nothing is said.
+pub gave_up : (h : List Event) (steps : List Step) (marks : List Mark) (id : ℕ) (from to : Mark)
+    → Keeps h steps marks → at marks id ≡ Some from → is_open from ≡ true → gives_up to ≡ true
+    → (to ≡ Missing → AllThere steps marks id)
+    → Keeps h steps (set marks id to)
+gave_up h steps marks id from to keeps there waits gives whole =
+    let below = at_bound marks id there in
+    record {
+      fair = keeps.fair;
+      fit = λ k mark is. elim (same_or_not k id) [
+        | inl same ↦
+          let one : to ≡ mark = same_some (sym (at_set_same marks id to below) ∙ sym (ap (at (set marks id to)) same) ∙ is) in
+          subst (λ it. fits it (last h k) ≡ true) one
+            (ap (λ it. fits to (last h it)) same ∙ waits_or_lacks from to (last h id) waits gives (keeps.fit id from there))
+        | inr other ↦ keeps.fit k mark (sym (at_set_other marks id k to other) ∙ is)
+      ];
+      missing = λ k is source reads. elim (same_or_not k id) [
+        | inl same ↦
+          let one : to ≡ Missing = same_some (sym (at_set_same marks id to below) ∙ sym (ap (at (set marks id to)) same) ∙ is) in
+          all_came h steps marks id keeps (whole one) source (subst (λ it. Reads steps it source) same reads)
+        | inr other ↦ keeps.missing k (sym (at_set_other marks id k to other) ∙ is) source reads
+      ];
+      short = omega (keeps.short, sum_set to_come marks id from to there, none_to_come to gives)
+    }
+
+an_answer : (from to : Mark) (said : Option What) → goes from to ≡ true → is_open from ≡ false → fits from said ≡ true
+    → may_follow said (answer to) ≡ true
+an_answer from to said goes waits fit = grind_qf
+
+of_an_answer : (from to : Mark) → goes from to ≡ true → is_open from ≡ false
+    → (fits to (Some (answer to)) ≡ true) × (gives_up to ≡ false) × (to_come to < to_come from) × (is_order (answer to) ≡ false)
+of_an_answer from to goes waits = (grind_qf, grind_qf, grind, grind_qf)
+
+-- What a schedule is told of a step that is on its way.
+pub answered : (h : List Event) (steps : List Step) (marks : List Mark) (id : ℕ) (from to : Mark)
+    → Keeps h steps marks → at marks id ≡ Some from → goes from to ≡ true → is_open from ≡ false
+    → Keeps (heard id (Some to) h) steps (set marks id to)
+answered h steps marks id from to keeps there goes waits =
+    let it = of_an_answer from to goes waits in
+    goes_on h steps marks id from to (answer to) keeps there (λ said. an_answer from to said goes waits) it.0 it.1 it.2
+      (λ is. absurd (grind_qf only (is, it.3)))
+
+pub same_keeps : (h : List Event) {steps now : List Step} {marks then : List Mark} → now ≡ steps → then ≡ marks → Keeps h steps marks
+    → Keeps h now then
+same_keeps h {now = now} {marks = marks} same like keeps =
+    subst (Keeps h now) (sym like) (subst (λ it. Keeps h it marks) (sym same) keeps)

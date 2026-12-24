@@ -6,6 +6,9 @@
 #![never_panics]
 
 pub mod cases;
+pub mod catalogs;
+pub mod codec_cases;
+pub mod codecs;
 pub mod heads;
 pub mod streams;
 pub mod writer;
@@ -47,7 +50,24 @@ pub fn stream_cases(bytes: &[u8]) -> u64 {
     mix(cases::stream(bytes).as_slice())
 }
 
+pub fn catalog_cases(bytes: &[u8]) -> u64 {
+    mix(cases::catalog(bytes).as_slice())
+}
+
+pub fn sets_cases(bytes: &[u8]) -> u64 {
+    mix(codec_cases::sets(bytes).as_slice())
+}
+
+pub fn sizes_cases(bytes: &[u8]) -> u64 {
+    mix(codec_cases::sizes(bytes).as_slice())
+}
+
+pub fn muxer_cases(bytes: &[u8]) -> u64 {
+    mix(codec_cases::muxer(bytes).as_slice())
+}
+
 fn main() -> u8 {
     let bytes = [1, 0, 0, 5, 1, 1, 0, 4, 1, 4, 3, 1, 2, 3];
-    if write_cases(&bytes) ^ segment_cases(&bytes) ^ remux_cases(&bytes) ^ scale_cases(&bytes) ^ init_cases(&bytes) ^ pass_cases(&bytes) ^ stream_cases(&bytes) == 0 { 1 } else { 0 }
+    if write_cases(&bytes) ^ segment_cases(&bytes) ^ remux_cases(&bytes) ^ scale_cases(&bytes) ^ init_cases(&bytes) ^ pass_cases(&bytes) ^ stream_cases(&bytes) ^ catalog_cases(&bytes)
+        ^ sets_cases(&bytes) ^ sizes_cases(&bytes) ^ muxer_cases(&bytes) == 0 { 1 } else { 0 }
 }

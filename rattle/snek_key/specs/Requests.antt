@@ -1,0 +1,69 @@
+-- What a key is made of, and what it is worth.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.sha256.specs use sha256
+from Rattle.snek_key.types use request-Entry as Entry, request-Keys as Keys, request-Request as Request, request-TAG as TAG
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- One text for a list of byte strings
+
+abbrev pub part : List ℕ → List ℕ
+part bytes = little_endian 8 (length bytes) ++ bytes
+
+abbrev pub frame : List (List ℕ) → List ℕ
+frame [] = []
+frame (first ∷ rest) = part first ++ frame rest
+
+-- Each part's length can be written in 8 bytes, as that of anything in a computer's memory.
+abbrev pub AllFit : List (List ℕ) → Type 0
+AllFit [] = Unit {0}
+AllFit (first ∷ rest) = (length first < 2 ^ 64) × AllFit rest
+
+abbrev pub flat : List Entry → List (List ℕ)
+flat [] = []
+flat (first ∷ rest) = first.path ∷ first.digest ∷ flat rest
+
+-- ---- The texts that are hashed for a request
+
+abbrev pub toolchain_parts : Request → List (List ℕ)
+toolchain_parts it = [ TAG, it.compiler, it.stdlib, it.checkout, it.sandbox ]
+
+abbrev pub command_parts : Request → List (List ℕ)
+command_parts it = [ sha256 (frame it.command), sha256 (frame it.outputs) ]
+
+abbrev pub key_parts : Request → List (List ℕ)
+key_parts it = [ sha256 (frame (toolchain_parts it)), sha256 (frame (command_parts it)), sha256 (frame (flat it.files)) ]
+
+abbrev pub key : Request → List ℕ
+key it = sha256 (frame (key_parts it))
+
+abbrev pub keys : Request → Keys
+keys it = record {
+  toolchain = sha256 (frame (toolchain_parts it)); command = sha256 (frame (command_parts it)); key = key it
+}
+
+abbrev pub Fits : Request → Type 0
+Fits it = AllFit (toolchain_parts it) × AllFit it.command × AllFit it.outputs × AllFit (flat it.files)
+
+-- ---- What a collision is
+
+-- These two texts differ, and have one hash. That some two texts do is no news: there are more texts than hashes. So whoever
+-- claims this has to say which two.
+abbrev pub Collide : List ℕ → List ℕ → Type 0
+Collide a b = (a ≢ b) × (sha256 a ≡ sha256 b)
+
+-- One of the six texts that are hashed for `a` collides with the same one for `b`.
+pub data Collides (a b : Request) : Type 0 where
+  of_key : Collide (frame (key_parts a)) (frame (key_parts b)) → Collides a b
+  of_toolchain : Collide (frame (toolchain_parts a)) (frame (toolchain_parts b)) → Collides a b
+  of_commands : Collide (frame (command_parts a)) (frame (command_parts b)) → Collides a b
+  of_command : Collide (frame a.command) (frame b.command) → Collides a b
+  of_outputs : Collide (frame a.outputs) (frame b.outputs) → Collides a b
+  of_files : Collide (frame (flat a.files)) (frame (flat b.files)) → Collides a b
+
+-- `a` is `b`, or we have two texts that break SHA-256.
+abbrev pub IsSame : Request → Request → Type 0
+IsSame a b = (a ≡ b) ⊎ Collides a b

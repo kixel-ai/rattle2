@@ -1,0 +1,89 @@
+//! Which groups are a track's own, once another replaces it.
+
+use hls_grid::{ContentEnd, Media, Slot};
+
+/// Where a group is on the grid, and where its first sample is. Both are in nanoseconds.
+#[derive(Clone, Copy, Drop)]
+pub struct At {
+    pub place: u128,
+    pub media: u128,
+}
+
+/// Which groups a track lists.
+#[derive(Clone, Copy, Drop)]
+pub enum Share {
+    /// All that arrive.
+    All,
+    /// Those up to `last`, or none, as another track replaced this one. The other's first is at `theirs`, once that is known.
+    Through { last: Option<u64>, theirs: Option<At> },
+}
+
+/// What a track lists of a slot.
+#[derive(Drop)]
+pub enum Taken {
+    Whole(Slot),
+    /// Its first groups. The others are the next track's.
+    Part(Slot),
+    Nothing,
+}
+
+/// Whether a group is past those up to `last`.
+pub fn is_past(last: Option<u64>, group: Option<u64>) -> bool
+    ensures { result ≡ false → (it : ℕ) → group ≡ Some it → (end : ℕ) × (last ≡ Some end) × (it ≤ end) }
+{
+    match (last, group) {
+        (None, _) => true,
+        (Some(last), Some(group)) => group > last,
+        (Some(_), None) => false,
+    }
+}
+
+impl Share {
+    /// What it has of `slot`.
+    pub fn take(&self, slot: Slot) -> Taken
+        requires { specs.Rises None (specs.slot_groups slot) }
+        ensures { specs.Takes self.now slot result }
+    {
+        let Share::Through { last, theirs } = *self else { return Taken::Whole(slot) };
+        let Slot::Media(it) = slot else { return Taken::Whole(slot) };
+        if !is_past(last, it.groups.last()) {
+            return Taken::Whole(Slot::Media(it));
+        }
+        let (Some(last), Some(theirs), Some(first)) = (last, theirs, it.groups.first()) else { return Taken::Nothing };
+        if first > last {
+            return Taken::Nothing;
+        }
+        // The next track can't list this number again. So this one lists what it has of the segment, up to where the other's
+        // first group starts, and its last sample lasts until the other's first.
+        Taken::Part(Slot::Media(Media {
+            segment: it.segment,
+            groups: it.groups.through(last),
+            pts: it.pts,
+            media: it.media,
+            start: it.start,
+            end: theirs.place,
+            content: ContentEnd { at: theirs.media, is_declared: false },
+            is_whole: it.is_whole,
+        }))
+    }
+
+    /// The same share once `group`, at `at`, has come. If that is the first of the next track, this one ends there.
+    pub fn after(self, group: u64, at: At) -> Share
+        ensures { specs.limit result ≡ specs.limit self }
+    {
+        match self {
+            Share::Through { last, theirs: None } if is_past(last, Some(group)) => Share::Through { last, theirs: Some(at) },
+            it => it,
+        }
+    }
+
+    /// Whether another track replaces this one.
+    pub fn is_ending(&self) -> bool
+        ensures { (result ≡ false → self.now ≡ types.All) × (result ≡ true → self.now ≢ types.All) }
+    {
+        match self {
+            Share::All => false,
+            Share::Through { .. } => true,
+        }
+    }
+}

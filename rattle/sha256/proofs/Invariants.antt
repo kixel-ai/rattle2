@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, take, ◌-◌, ◌++◌, ◌≡◌, ◌≤◌, ◌∷◌, []
+from Rattle.sha256.crate.given use compress-given, schedule-given, sha256-given
+from Rattle.sha256.specs use blocks, loaded, rounds, schedule as scheduled
+from native.List use replicate
+
+abbrev pub sha256 {𝓁} : sha256-given {𝓁, _}
+sha256 = record {
+  pad = λ now. (now.padded ≡ now.args.message ++ [ 0x80 ] ++ replicate now.written 0) × (now.written ≤ now.zeros);
+  pad-measure = λ now. now.zeros - now.written;
+  blocks = λ now. (now.state ≡ blocks now.n now.padded) × (now.n ≤ now.count);
+  blocks-measure = λ now. now.count - now.n;
+}
+
+abbrev pub compress {𝓁} : compress-given {𝓁, _}
+compress = record {
+  rounds = λ now. (now.now ≡ rounds now.t now.words now.state) × (now.t ≤ 64);
+  rounds-measure = λ now. 64 - now.t;
+}
+
+abbrev pub schedule {𝓁} : schedule-given {𝓁, _}
+schedule = record {
+  load = λ now. (take now.i now.words ≡ loaded now.i now.block.now) × (now.i ≤ 16) × (length now.words ≡ 64);
+  load-measure = λ now. 16 - now.i;
+  extend = λ now. (take now.i now.words ≡ scheduled (now.i - 16) now.block.now) × (16 ≤ now.i) × (now.i ≤ 64) × (length now.words ≡ 64);
+  extend-measure = λ now. 64 - now.i;
+}

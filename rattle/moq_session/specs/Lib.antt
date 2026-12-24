@@ -2,11 +2,12 @@ pub from Rattle.core.specs.Unsafe.Slot use IsFull
 from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
 from Rattle.kio.types use clock-Instant
 from Rattle.moq_session.types use GroupOut, Publication, session-OFFERS_MAX, session-STREAMS_MAX,
-    session-Session, session-Next, session-Used, Do, Done, Close, Idle, stream-Role
+    session-Session, session-Next, Do, Done, Close, Idle, stream-Role
 from Rattle.session_control.types use Until, access-Access, access-Permit, leave-Course, leave-Leave
+from Rattle.session_parts.specs use Within
 from Rattle.session_parts.types use timers-Timers
 from Rattle.std.specs.btree use entries
-from RattleGenerated.Prelude use None, Option, Some, length, ◌*◌, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, None, Option, Some, length, ◌*◌, ◌≡◌, ◌⊎◌
 from std.Bool use false, true
 from std.Path use ap
 
@@ -14,14 +15,15 @@ from std.Path use ap
 abbrev pub Agreed : timers-Timers → access-Access → leave-Leave → Type 0
 Agreed timers access leave = (access.now.nanos ≡ timers.now.nanos) × (leave.now.nanos ≡ timers.now.nanos)
 
--- No kind of stream has more than this.
-abbrev pub Within : ℕ → session-Used → Type 0
-Within share it = (it.asks ≤ share) × (it.groups_in ≤ share) × (it.controls ≤ share) × (it.groups_out ≤ share)
+-- The announcements go by the rights as they are, or are about to be looked at.
+abbrev pub Heeded : (is_routing : Bool) → (regions : Option ℕ) → access-Access → Type 0
+Heeded is_routing regions access = is_routing ≡ false → regions ≡ Some access.epoch
 
 -- What a session is between any two steps.
 abbrev pub Whole : session-Session → Type 0
 Whole it = (it.streams.max ≡ session-STREAMS_MAX) × (length it.offers ≤ session-OFFERS_MAX)
     × Agreed it.timers it.access it.leave × Within it.share it.used × (4 * it.share ≤ session-STREAMS_MAX)
+    × Heeded it.is_routing it.regions it.access
 
 -- ---- What the peer may have
 
@@ -35,6 +37,10 @@ SendsTrack _ = ⊥
 abbrev pub Permitted : access-Access → Option access-Permit → Type 0
 Permitted _ None = ⊥
 Permitted access (Some permit) = permit.epoch ≡ access.epoch
+
+-- Nothing is left to say of announcements, and they go by the rights as they are, unless the session ends.
+abbrev pub Goes : session-Session → Type 0
+Goes it = it.is_closed ≡ false → it.closing ≡ None → it.regions ≡ Some it.access.epoch
 
 -- ---- When something is due
 

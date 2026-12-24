@@ -131,7 +131,7 @@ fn a_static_borrow() {
     for (name, params) in [("banner", vec![]), ("label", vec![("bytes", bytes)])] {
         let mut it = free(name, &params);
         it.ok = text.clone();
-        it.loans[0].lenders = vec![Arg::Static];
+        it.loans[0].lender = Some(crate::ir::Arg::Static);
         library.api.functions.push(it);
     }
     let text = self::text(&library, "static");

@@ -1,0 +1,125 @@
+-- What a key is worth: two requests that have one are the same, or two of their texts collide.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian, little_endian, of_little_endian
+from Rattle.snek_key.specs.Requests use
+    AllFit, Collide, Collides, Fits, IsSame, command_parts, flat, frame, key, key_parts, of_command, of_commands, of_files, of_key, of_outputs,
+    of_toolchain, part, toolchain_parts
+from Rattle.sha256.specs use blocks, bytes, pad, sha256
+from Rattle.snek_key.types use request-Entry as Entry, request-Request as Request
+from native.Decide use ℕ_discrete
+from native.List use drop, drop_left, get_or, length, length-append, take, take_left
+from std.List use List, List-discrete, [], append_assoc, head-eq_of_cons-eq, tail-eq_of_cons-eq, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- One list of parts for each text
+
+-- 8 bytes tell every number that fits in them.
+read_back : (count n : ℕ) → n < 256 ^ count → of_little_endian (little_endian count n) ≡ n
+read_back zero n small = omega small
+read_back (suc count) n small =
+    let rest : n / 256 < 256 ^ count = grind only (small) in
+    ap (λ it. n % 256 + 256 * it) (read_back count (n / 256) rest) ∙ omega
+
+same_length : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → little_endian 8 a ≡ little_endian 8 b → a ≡ b
+same_length a b small_a small_b is =
+    sym (read_back 8 a small_a) ∙ ap of_little_endian is ∙ read_back 8 b small_b
+
+-- What two texts that start with as many bytes each start with.
+cut : (a b rest_a rest_b : List ℕ) → length a ≡ length b → a ++ rest_a ≡ b ++ rest_b → (a ≡ b) × (rest_a ≡ rest_b)
+cut a b rest_a rest_b long is =
+    (sym (take_left a rest_a) ∙ (λ i. take (long i) (is i)) ∙ take_left b rest_b,
+      sym (drop_left a rest_a) ∙ (λ i. drop (long i) (is i)) ∙ drop_left b rest_b)
+
+pub one_frame : (a b : List (List ℕ)) → AllFit a → AllFit b → frame a ≡ frame b → a ≡ b
+one_frame [] [] _ _ _ = refl
+one_frame [] (first ∷ rest) _ _ is = absurd (grind only (ap length is))
+one_frame (first ∷ rest) [] _ _ is = absurd (grind only (ap length is))
+one_frame (a ∷ rest_a) (b ∷ rest_b) fits_a fits_b is =
+    let heads = cut (little_endian 8 (length a)) (little_endian 8 (length b)) (a ++ frame rest_a) (b ++ frame rest_b) refl
+        (sym (append_assoc (little_endian 8 (length a)) a (frame rest_a)) ∙ is
+          ∙ append_assoc (little_endian 8 (length b)) b (frame rest_b)) in
+    let long = same_length (length a) (length b) fits_a.0 fits_b.0 heads.0 in
+    let parts = cut a b (frame rest_a) (frame rest_b) long heads.1 in
+    λ i. parts.0 i ∷ one_frame rest_a rest_b fits_a.1 fits_b.1 parts.1 i
+
+-- ---- One text for each hash, or a collision
+
+long : (message : List ℕ) → length (sha256 message) ≡ 32
+unfolding sha256
+long _ = refl
+
+small_hash : (message : List ℕ) → length (sha256 message) < 2 ^ 64
+small_hash message = omega (long message)
+
+pub one_text : (a b : List ℕ) → sha256 a ≡ sha256 b → (a ≡ b) ⊎ Collide a b
+one_text a b is = elim (List-discrete ℕ_discrete a b) [ yes same ↦ inl same | no differs ↦ inr (differs, is) ]
+
+one_flat : (a b : List Entry) → flat a ≡ flat b → a ≡ b
+one_flat [] [] _ = refl
+one_flat [] (_ ∷ _) is = absurd (grind_qf only is)
+one_flat (_ ∷ _) [] is = absurd (grind_qf only is)
+one_flat (a ∷ rest_a) (b ∷ rest_b) is =
+    let later = tail-eq_of_cons-eq is in
+    λ i. record { path = head-eq_of_cons-eq is i; digest = head-eq_of_cons-eq later i }
+      ∷ one_flat rest_a rest_b (tail-eq_of_cons-eq later) i
+
+nth : ℕ → List (List ℕ) → List ℕ
+nth n list = get_or list n []
+
+mod _ (a b : Request) (fits_a : Fits a) (fits_b : Fits b) where
+  of_the_toolchain : frame (toolchain_parts a) ≡ frame (toolchain_parts b)
+      → (a.compiler ≡ b.compiler) × (a.stdlib ≡ b.stdlib) × (a.checkout ≡ b.checkout) × (a.sandbox ≡ b.sandbox)
+  unfolding nth
+  of_the_toolchain is =
+      let parts = one_frame (toolchain_parts a) (toolchain_parts b) fits_a.0 fits_b.0 is in
+      (ap (nth 1) parts, ap (nth 2) parts, ap (nth 3) parts, ap (nth 4) parts)
+
+  of_the_words : frame (command_parts a) ≡ frame (command_parts b)
+      → (sha256 (frame a.command) ≡ sha256 (frame b.command)) × (sha256 (frame a.outputs) ≡ sha256 (frame b.outputs))
+  unfolding nth
+  of_the_words is =
+      let parts = one_frame (command_parts a) (command_parts b)
+          (small_hash _, (small_hash _, tt)) (small_hash _, (small_hash _, tt)) is in
+      (ap (nth 0) parts, ap (nth 1) parts)
+
+  of_the_key : frame (key_parts a) ≡ frame (key_parts b)
+      → (sha256 (frame (toolchain_parts a)) ≡ sha256 (frame (toolchain_parts b)))
+        × (sha256 (frame (command_parts a)) ≡ sha256 (frame (command_parts b)))
+        × (sha256 (frame (flat a.files)) ≡ sha256 (frame (flat b.files)))
+  unfolding nth
+  of_the_key is =
+      let parts = one_frame (key_parts a) (key_parts b)
+          (small_hash _, (small_hash _, (small_hash _, tt))) (small_hash _, (small_hash _, (small_hash _, tt))) is in
+      (ap (nth 0) parts, ap (nth 1) parts, ap (nth 2) parts)
+
+  -- Each hash is of one text, or else those two are the collision.
+  pub one_request : key a ≡ key b → IsSame a b
+  one_request is = elim (one_text (frame (key_parts a)) (frame (key_parts b)) is) [
+    | inr it ↦ inr (of_key it)
+    | inl same ↦
+      let hashes = of_the_key same in
+      elim (one_text (frame (toolchain_parts a)) (frame (toolchain_parts b)) hashes.0) [
+      | inr it ↦ inr (of_toolchain it)
+      | inl tools ↦ elim (one_text (frame (command_parts a)) (frame (command_parts b)) hashes.1) [
+        | inr it ↦ inr (of_commands it)
+        | inl words ↦ elim (one_text (frame a.command) (frame b.command) (of_the_words words).0) [
+          | inr it ↦ inr (of_command it)
+          | inl command ↦ elim (one_text (frame a.outputs) (frame b.outputs) (of_the_words words).1) [
+            | inr it ↦ inr (of_outputs it)
+            | inl outputs ↦ elim (one_text (frame (flat a.files)) (frame (flat b.files)) hashes.2) [
+              | inr it ↦ inr (of_files it)
+              | inl files ↦
+                let four = of_the_toolchain tools in
+                inl λ i. record {
+                  compiler = four.0 i; stdlib = four.1 i; checkout = four.2 i; sandbox = four.3 i;
+                  command = one_frame a.command b.command fits_a.1 fits_b.1 command i;
+                  outputs = one_frame a.outputs b.outputs fits_a.2 fits_b.2 outputs i;
+                  files = one_flat a.files b.files (one_frame (flat a.files) (flat b.files) fits_a.3 fits_b.3 files) i
+                }
+            ]
+          ]
+        ]
+      ]
+    ]
+  ]

@@ -8,6 +8,7 @@ use crate::drafts::{
 };
 use crate::messages::{
     Anchor, Announce, AnnounceOk, AnnounceRequest, AuthError, AuthOk, AuthReply, Claim, Client, Datagram, Datagrams, DatagramsInfo,
+    DatagramsResponse,
     Fetch, Identity, Interest, Kind, Listed, Message, NodeName, Offer, PathRef, Range, RangeEdit, Read, ReadError, Refresh, Retune,
     RouteHop, Server, Setup, Subscribe, SubscribeOk, SubscribeOld, SubscribeResponse, SubscribeUpdate, Track, TrackInfo, TrackKind,
     TrackProperties, Tracks, TracksEvent, read, write,
@@ -32,7 +33,7 @@ use record::{Log, Show, call, shown};
 struct Here;
 
 shown! { hidden Decoded, Trace }
-shown! { enum Version { Lite01, Lite02, Lite03, Lite04, Lite05, Lite06, Lite07, Lite08 } }
+shown! { enum Version { Lite01, Lite02, Lite03, Lite04, Lite05, Lite06, Lite07, Kixel } }
 shown! { enum EncodeError { BoundsExceeded, TooLarge, Short, InvalidState, TooMany, Version, Unsupported } }
 shown! { enum Error { TooLong, EmptySegment, InvalidEscape, TooDeep, Wildcard, Navigation, ControlChar } }
 shown! { enum ReadError { Short, Version, TooLarge { max }, Invalid } }
@@ -40,7 +41,7 @@ shown! {
     enum Kind {
         Group, Probe, Datagram, AuthError, Control, Data, Client, Server, Setup, SessionInfo, AnnounceRequest, AnnounceInit,
         AnnounceOk, Announce, Subscribe, SubscribeUpdate, SubscribeResponse, Fetch, Track, TrackInfo, TrackProperties, Tracks,
-        TracksEvent, Datagrams, DatagramsUpdate, DatagramsInfo, Goaway, Auth, AuthReply,
+        TracksEvent, Datagrams, DatagramsUpdate, DatagramsInfo, Goaway, Auth, AuthReply, DatagramsResponse,
     }
 }
 shown! {
@@ -49,6 +50,7 @@ shown! {
         AnnounceRequest(it), AnnounceInit(it), AnnounceOk(it), Announce(it), Subscribe(it), SubscribeUpdate(it),
         SubscribeResponse(it), Fetch(it), Track(it), TrackInfo(it), TrackProperties(it), Tracks(it), TracksEvent(it), Datagrams(it),
         DatagramsUpdate(it), DatagramsInfo(it), Goaway(it), Auth(it), AuthReply(it),
+        DatagramsResponse(it),
     }
 }
 shown! { struct Read { message, consumed } }
@@ -100,7 +102,7 @@ shown! { struct Groups { start, end } }
 shown! { struct SubscribeDrop { groups } }
 shown! { struct SubscribeSkip { groups } }
 shown! { struct SubscribeOld { groups, max_age } }
-shown! { enum SubscribeResponse { Ok(it), Start(it), End(it), Drop(it), Skip(it), Old(it) } }
+shown! { enum SubscribeResponse { Ok(it), Start(it), End(it), Drop(it), Skip(it), Old(it), Path(it) } }
 shown! { struct Fetch { broadcast, track, priority, group, start_frame, end_frame } }
 shown! { struct Track { broadcast, identity, node, track } }
 shown! { struct Refresh { ratio, interval } }
@@ -116,6 +118,7 @@ shown! { enum TracksEvent { Added { name, info }, Removed { kind, name }, Finish
 shown! { struct Datagrams { id, broadcast, identity, node, track, priority } }
 shown! { struct DatagramsUpdate { priority } }
 shown! { struct DatagramsInfo { priority, timescale } }
+shown! { enum DatagramsResponse { Info(it), Path(it) } }
 
 shown! { enum Draft { Draft18, Draft20, Draft22, Draft23 } }
 shown! {
@@ -247,6 +250,8 @@ fn small(log: &mut Log<Here>) {
     both(log, Version::Lite07, Kind::AuthReply, Message::AuthReply(AuthReply::Ok(ok)));
     both(log, Version::Lite07, Kind::Control, Message::Control(ControlType::Datagrams));
     both(log, Version::Lite07, Kind::Data, Message::Data(DataType::Announce));
+    both(log, Version::Kixel, Kind::Control, Message::Control(ControlType::Datagrams));
+    both(log, Version::Kixel, Kind::Data, Message::Data(DataType::Group));
     let client = Client { versions: vec![0xff0dad02, 0xff0dad01], parameters: vec![0] };
     both(log, Version::Lite02, Kind::Client, Message::Client(client));
     both(log, Version::Lite02, Kind::Server, Message::Server(Server { version: 0xff0dad02, parameters: vec![0] }));
@@ -387,17 +392,19 @@ fn subscribing(log: &mut Log<Here>) {
     both(log, Version::Lite04, Kind::SubscribeResponse, Message::SubscribeResponse(SubscribeResponse::Ok(ok)));
     let groups = Groups { start: 5, end: 9 };
     let largest = Edge::Largest(Largest { position: at, ended: true });
-    let responses: [SubscribeResponse; 6] = [
+    let responses: [SubscribeResponse; 7] = [
         SubscribeResponse::Start(SubscribeStart { id: 0, start: Some(40), largest }),
         SubscribeResponse::Start(SubscribeStart { id: 0, start: Some(40), largest: Edge::Unknown }),
         SubscribeResponse::End(SubscribeEnd { group: 50 }),
         SubscribeResponse::Drop(SubscribeDrop { groups }),
         SubscribeResponse::Skip(SubscribeSkip { groups }),
         SubscribeResponse::Old(SubscribeOld { groups, max_age: 250 }),
+        SubscribeResponse::Path(vec![9, 300]),
     ];
     for response in responses {
         both(log, Version::Lite06, Kind::SubscribeResponse, Message::SubscribeResponse(response.clone()));
-        both(log, Version::Lite07, Kind::SubscribeResponse, Message::SubscribeResponse(response));
+        both(log, Version::Lite07, Kind::SubscribeResponse, Message::SubscribeResponse(response.clone()));
+        both(log, Version::Kixel, Kind::SubscribeResponse, Message::SubscribeResponse(response));
     }
 }
 
@@ -453,6 +460,10 @@ fn tracks(log: &mut Log<Here>) {
     both(log, Version::Lite07, Kind::Datagrams, Message::Datagrams(datagrams));
     both(log, Version::Lite07, Kind::DatagramsUpdate, Message::DatagramsUpdate(DatagramsUpdate { priority: 127 }));
     both(log, Version::Lite07, Kind::DatagramsInfo, Message::DatagramsInfo(info));
+    for response in [DatagramsResponse::Info(info), DatagramsResponse::Path(vec![9, 300]), DatagramsResponse::Path(vec![9, 9])] {
+        both(log, Version::Lite07, Kind::DatagramsResponse, Message::DatagramsResponse(response.clone()));
+        both(log, Version::Kixel, Kind::DatagramsResponse, Message::DatagramsResponse(response));
+    }
 }
 
 /// What can't be read or written.

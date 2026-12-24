@@ -1,0 +1,591 @@
+-- The blocks' pieces, as one list whose order doesn't matter, and what cells read of them. No goal is cited here.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set, at_set_other, at_set_same, same_or_not
+from Rattle.slab.specs use Accounts, All, Follows, Held, Unmoved, content, in_use, readers_of
+from Rattle.worker.crate.proofs.Lending use Changed, at_new
+from Rattle.slab.types use store-Slab, store-SliceRef
+from Rattle.worker.specs use
+    AllOut, Larger, LargerThan, Out, Releases, Sound, Unread, bytes_in, bytes_of, cells_of, count, heap_of, held, is_of, live, moved, nothing, owned,
+    pieces_of, read_block, read_cell, size_of, tagged
+from Rattle.worker.types use Empty, Heap, Slab, shelf-Block, shelf-Cell, shelf-Place
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, eqb, inl, inr, length, refl, take, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, length-append, length-set, set
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Pieces : Type 0
+Pieces = List store-SliceRef
+
+abbrev Slabs : Type 0
+Slabs = List store-Slab
+
+abbrev Blocks : Type 0
+Blocks = List shelf-Block
+
+abbrev Cells : Type 0
+Cells = List shelf-Cell
+
+abbrev Holds : Type 1
+Holds = store-SliceRef → Type 0
+
+abbrev NoneLost : ℕ → ℕ
+NoneLost = λ _. 0
+
+-- ---- Two lists with the same pieces
+
+join : (P : Holds) (a b : Pieces) → All P a → All P b → All P (a ++ b)
+join _ [] _ _ those = those
+join P (_ ∷ a) b these those = (these.0, join P a b these.1 those)
+
+part : (P : Holds) (a b : Pieces) → All P (a ++ b) → All P a × All P b
+part _ [] _ all = (_, all)
+part P (_ ∷ a) b all = let more = part P a b all.1 in ((all.0, more.0), more.1)
+
+readers_join : (k : ℕ) (a b : Pieces) → readers_of k (a ++ b) ≡ readers_of k a + readers_of k b
+readers_join _ [] _ = omega
+readers_join k (_ ∷ a) b = omega (readers_join k a b)
+
+abbrev Same : Pieces → Pieces → Type 1
+Same a b = ((k : ℕ) → readers_of k a ≡ readers_of k b) × ((P : Holds) → All P a → All P b)
+
+out_same : (slabs : Slabs) (a b : Pieces) → Same a b → Out slabs a → Out slabs b
+out_same slabs a b same out =
+    ((λ i slab at. omega (same.0 i, out.0 i slab at)), out.1, same.1 (Held slabs) out.2)
+
+swapped : (a b c : Pieces) → Same (a ++ (b ++ c)) (b ++ (a ++ c))
+swapped a b c =
+    ((λ k. omega (readers_join k a (b ++ c), readers_join k b c, readers_join k b (a ++ c), readers_join k a c)),
+      λ P all.
+        let one = part P a (b ++ c) all in
+        let two = part P b c one.1 in
+        join P b (a ++ c) two.0 (join P a c one.0 two.1))
+
+behind : (a b c : Pieces) → Same b c → Same (a ++ b) (a ++ c)
+behind a b c same =
+    ((λ k. omega (readers_join k a b, readers_join k a c, same.0 k)),
+      λ P all. let one = part P a b all in join P a c one.0 (same.1 P one.1))
+
+then : (a b c : Pieces) → Same a b → Same b c → Same a c
+then a b c one two = ((λ k. one.0 k ∙ two.0 k), λ P all. two.1 P (one.1 P all))
+
+-- ---- One block among the others
+
+abbrev rest_of : Blocks → ℕ → Pieces
+rest_of [] _ = []
+rest_of (_ ∷ rest) zero = pieces_of rest
+rest_of (first ∷ rest) (suc i) = owned first ++ rest_of rest i
+
+opened : (blocks : Blocks) (i : ℕ) (block : shelf-Block) → get_elem? blocks i ≡ Some block
+    → Same (pieces_of blocks) (owned block ++ rest_of blocks i)
+opened [] i block at = absurd (omega (at_bound [] i at))
+opened (first ∷ rest) zero block at =
+    let is : first ≡ block = grind in
+    subst (λ it. Same (owned first ++ pieces_of rest) (owned it ++ pieces_of rest)) is ((λ _. refl), λ _ all. all)
+opened (first ∷ rest) (suc i) block at =
+    then _ _ _ (behind (owned first) _ _ (opened rest i block (grind))) (swapped (owned first) (owned block) (rest_of rest i))
+
+closed : (blocks : Blocks) (i : ℕ) (block : shelf-Block) → i < length blocks
+    → Same (owned block ++ rest_of blocks i) (pieces_of (set blocks i block))
+closed [] i _ inside = absurd (omega inside)
+closed (_ ∷ _) zero _ _ = ((λ _. refl), λ _ all. all)
+closed (first ∷ rest) (suc i) block inside =
+    then _ _ _ (swapped (owned block) (owned first) (rest_of rest i)) (behind (owned first) _ _ (closed rest i block (omega inside)))
+
+-- What holds of all pieces holds of a block's.
+pub of_block : (P : Holds) (blocks : Blocks) (i : ℕ) (block : shelf-Block) → get_elem? blocks i ≡ Some block
+    → All P (pieces_of blocks) → All P (owned block)
+of_block P blocks i block at all = (part P (owned block) _ ((opened blocks i block at).1 P all)).0
+
+-- And what holds of the rest holds of each other block's.
+of_other : (P : Holds) (blocks : Blocks) (i j : ℕ) (block : shelf-Block) → get_elem? blocks j ≡ Some block → j ≢ i
+    → All P (rest_of blocks i) → All P (owned block)
+of_other P [] i j block at _ _ = absurd (omega (at_bound [] j at))
+of_other P (_ ∷ rest) zero zero block _ other _ = absurd (other refl)
+of_other P (_ ∷ rest) zero (suc j) block at _ all = of_block P rest j block (grind) all
+of_other P (first ∷ rest) (suc i) zero block at _ all =
+    let is : first ≡ block = grind in
+    subst (λ it. All P (owned it)) is (part P (owned first) _ all).0
+of_other P (first ∷ rest) (suc i) (suc j) block at other all =
+    of_other P rest i j block (grind) (λ same. other (ap suc same)) (part P (owned first) _ all).1
+
+unmoved : (slabs : Slabs) (pieces : Pieces) → Unmoved slabs slabs pieces
+unmoved _ [] = _
+unmoved slabs (_ ∷ rest) = (refl, unmoved slabs rest)
+
+-- ---- What the store gives
+
+-- The piece is out, and the blocks' stay.
+pub added_out : (old new : Slabs) (blocks : Blocks) (piece : store-SliceRef) → Follows old [ piece ] new → AllOut old blocks
+    → Out new (piece ∷ pieces_of blocks) × Unmoved old new (pieces_of blocks)
+added_out old new blocks piece added out = added NoneLost (pieces_of blocks) out
+
+pub none_out : (old new : Slabs) (blocks : Blocks) → Follows old [] new → AllOut old blocks
+    → AllOut new blocks × Unmoved old new (pieces_of blocks)
+none_out old new blocks added out = added NoneLost (pieces_of blocks) out
+
+pub released : (old new : Slabs) (place : shelf-Place) (others : Pieces) → Releases old new place → Out old (held place ++ others)
+    → Out new others × Unmoved old new others
+released old new Empty others same out =
+    (subst (λ slabs. Out slabs others) (sym same) out, subst (λ slabs. Unmoved old slabs others) (sym same) (unmoved old others))
+released old new (Slab piece) others gives out = gives NoneLost others out
+released old new (Heap _) others same out =
+    (subst (λ slabs. Out slabs others) (sym same) out, subst (λ slabs. Unmoved old slabs others) (sym same) (unmoved old others))
+
+-- ---- How many cells have a block
+
+pub count_set : (cells : Cells) (j k : ℕ) (s t : shelf-Cell) → get_elem? cells j ≡ Some s
+    → count k (set cells j t) + is_of k s.block ≡ count k cells + is_of k t.block
+count_set [] j k s t at = absurd (omega (at_bound [] j at))
+count_set (first ∷ rest) zero k s t at =
+    let is : first ≡ s = grind in
+    let same : is_of k first.block ≡ is_of k s.block = ap (λ (it : shelf-Cell). is_of k it.block) is in
+    omega same
+count_set (first ∷ rest) (suc j) k s t at = omega (count_set rest j k s t (grind))
+
+pub count_push : (cells : Cells) (k : ℕ) (cell : shelf-Cell) → cell.block ≡ None → count k (cells ++ [ cell ]) ≡ count k cells
+count_push [] k cell none = let zeroth : is_of k cell.block ≡ 0 = ap (is_of k) none in omega zeroth
+count_push (first ∷ rest) k cell none = omega (count_push rest k cell none)
+
+is_most : (k : ℕ) (block : Option ℕ) → is_of k block ≤ 1
+is_most _ None = omega
+is_most k (Some block) = grind
+
+pub count_most : (cells : Cells) (k : ℕ) → count k cells ≤ length cells
+count_most [] _ = omega
+count_most (first ∷ rest) k = omega (is_most k first.block, count_most rest k)
+
+count_there : (cells : Cells) (j k : ℕ) (cell : shelf-Cell) → get_elem? cells j ≡ Some cell → is_of k cell.block ≤ count k cells
+count_there [] j k cell at = absurd (omega (at_bound [] j at))
+count_there (first ∷ rest) zero k cell at =
+    let is : first ≡ cell = grind in
+    omega (ap (λ (it : shelf-Cell). is_of k it.block) is)
+count_there (first ∷ rest) (suc j) k cell at = omega (count_there rest j k cell (grind))
+
+pub is_it : (k : ℕ) (block : Option ℕ) → block ≡ Some k → is_of k block ≡ 1
+is_it k block is = ap (is_of k) is ∙ (let same : is_of k (Some k) ≡ 1 = grind in same)
+
+is_not : (i k : ℕ) (block : Option ℕ) → block ≡ Some k → i ≢ k → is_of i block ≡ 0
+is_not i k block is other = ap (is_of i) is ∙ (let none : is_of i (Some k) ≡ 0 = grind in none)
+
+pub is_none : (k : ℕ) (block : Option ℕ) → block ≡ None → is_of k block ≡ 0
+is_none k block is = ap (is_of k) is
+
+-- What a cell has is there, and counts it.
+pub shared_by : (cells : Cells) (blocks : Blocks) (j k : ℕ) (cell : shelf-Cell)
+    → ((i : ℕ) → count i cells ≡ cells_of (get_elem? blocks i)) → get_elem? cells j ≡ Some cell → cell.block ≡ Some k
+    → 1 ≤ cells_of (get_elem? blocks k)
+shared_by cells blocks j k cell counts at is = omega (counts k, count_there cells j k cell at, is_it k cell.block is)
+
+pub is_there : (blocks : Blocks) (k : ℕ) → 1 ≤ cells_of (get_elem? blocks k) → k < length blocks
+is_there [] k some = absurd (omega (let none : cells_of (get_elem? {A = shelf-Block} [] k) ≡ 0 = grind in none, some))
+is_there (_ ∷ rest) zero _ = omega
+is_there (_ ∷ rest) (suc k) some = omega (is_there rest k some)
+
+-- ---- How many bytes
+
+pub live_set : (blocks : Blocks) (i : ℕ) (s t : shelf-Block) → get_elem? blocks i ≡ Some s
+    → live (set blocks i t) + size_of s.place ≡ live blocks + size_of t.place
+live_set [] i s t at = absurd (omega (at_bound [] i at))
+live_set (first ∷ rest) zero s t at =
+    let is : first ≡ s = grind in
+    let same : size_of first.place ≡ size_of s.place = ap (λ (it : shelf-Block). size_of it.place) is in
+    omega same
+live_set (first ∷ rest) (suc i) s t at = omega (live_set rest i s t (grind))
+
+pub moved_set : (blocks : Blocks) (i : ℕ) (s t : shelf-Block) → get_elem? blocks i ≡ Some s
+    → moved (set blocks i t) + heap_of s.place ≡ moved blocks + heap_of t.place
+moved_set [] i s t at = absurd (omega (at_bound [] i at))
+moved_set (first ∷ rest) zero s t at =
+    let is : first ≡ s = grind in
+    let same : heap_of first.place ≡ heap_of s.place = ap (λ (it : shelf-Block). heap_of it.place) is in
+    omega same
+moved_set (first ∷ rest) (suc i) s t at = omega (moved_set rest i s t (grind))
+
+-- One block's are among them.
+pub live_most : (blocks : Blocks) (i : ℕ) (s : shelf-Block) → get_elem? blocks i ≡ Some s → size_of s.place ≤ live blocks
+live_most blocks i s at = omega (live_set blocks i s nothing at)
+
+pub moved_most_of : (blocks : Blocks) (i : ℕ) (s : shelf-Block) → get_elem? blocks i ≡ Some s → heap_of s.place ≤ moved blocks
+moved_most_of blocks i s at = omega (moved_set blocks i s nothing at)
+
+heap_most : (place : shelf-Place) → heap_of place ≤ size_of place
+heap_most Empty = omega
+heap_most (Slab _) = omega
+heap_most (Heap _) = omega
+
+pub moved_most : (blocks : Blocks) → moved blocks ≤ live blocks
+moved_most [] = omega
+moved_most (first ∷ rest) = omega (heap_most first.place, moved_most rest)
+
+-- ---- What a cell reads
+
+bytes_moved : (old new : Slabs) (place : shelf-Place) → Unmoved old new (held place) → bytes_of new place ≡ bytes_of old place
+bytes_moved _ _ Empty _ = refl
+bytes_moved _ _ (Slab _) still = ap Some still.0
+bytes_moved _ _ (Heap _) _ = refl
+
+bytes_if : (old new : Slabs) (at : Option shelf-Block) → ((block : shelf-Block) → at ≡ Some block → Unmoved old new (owned block))
+    → bytes_in new at ≡ bytes_in old at
+bytes_if _ _ None _ = refl
+bytes_if old new (Some block) still = bytes_moved old new block.place (still block refl)
+
+read_if : (old new : Slabs) (before after : Blocks) (tag : ℕ) (block : Option ℕ)
+    → ((k : ℕ) → block ≡ Some k → bytes_in new (get_elem? after k) ≡ bytes_in old (get_elem? before k))
+    → read_block new after tag block ≡ read_block old before tag block
+read_if _ _ _ _ _ None _ = refl
+read_if _ _ _ _ tag (Some k) same = ap (tagged tag) (same k refl)
+
+pub cell_if : (old new : Slabs) (before after : Blocks) (at : Option shelf-Cell)
+    → ((cell : shelf-Cell) (k : ℕ) → at ≡ Some cell → cell.block ≡ Some k → bytes_in new (get_elem? after k) ≡ bytes_in old (get_elem? before k))
+    → read_cell new after at ≡ read_cell old before at
+cell_if _ _ _ _ None _ = refl
+cell_if old new before after (Some cell) same = read_if old new before after cell.tag cell.block (λ k is. same cell k refl is)
+
+-- Only the store changed.
+pub all_still : (old new : Slabs) (blocks : Blocks) → Unmoved old new (pieces_of blocks)
+    → (k : ℕ) → bytes_in new (get_elem? blocks k) ≡ bytes_in old (get_elem? blocks k)
+all_still old new blocks still k =
+    bytes_if old new (get_elem? blocks k) (λ block at. of_block (λ piece. content new piece ≡ content old piece) blocks k block at still)
+
+-- ---- One block changes
+
+abbrev pub Replaced : (old new : Slabs) (before after : Blocks) (i : ℕ) (s t : shelf-Block) → Type 0
+Replaced old new before after i s t =
+    (get_elem? before i ≡ Some s) × (after ≡ set before i t) × AllOut new after × Unmoved old new (rest_of before i)
+
+others_still : (old new : Slabs) (before after : Blocks) (i : ℕ) (s t : shelf-Block) → Replaced old new before after i s t
+    → (k : ℕ) → k ≢ i → bytes_in new (get_elem? after k) ≡ bytes_in old (get_elem? before k)
+others_still old new before after i s t it k other =
+    ap (bytes_in new) (ap (λ all. get_elem? all k) it.1 ∙ at_set_other before i k t other)
+      ∙ bytes_if old new (get_elem? before k)
+        (λ block at. of_other (λ piece. content new piece ≡ content old piece) before i k block at other it.3)
+
+pub at_it : (old new : Slabs) (before after : Blocks) (i : ℕ) (s t : shelf-Block) → Replaced old new before after i s t
+    → get_elem? after i ≡ Some t
+at_it old new before after i s t it =
+    ap (λ all. get_elem? all i) it.1 ∙ at_set_same before i t (at_bound before i it.0)
+
+here_still : (old new : Slabs) (before after : Blocks) (i : ℕ) (s t : shelf-Block) → Replaced old new before after i s t
+    → bytes_of new t.place ≡ bytes_of old s.place → bytes_in new (get_elem? after i) ≡ bytes_in old (get_elem? before i)
+here_still old new before after i s t it same =
+    ap (bytes_in new) (at_it old new before after i s t it) ∙ same ∙ sym (ap (bytes_in old) it.0)
+
+-- Its bytes stay where they are.
+pub same_place : (slabs : Slabs) (before after : Blocks) (i : ℕ) (s t : shelf-Block) → get_elem? before i ≡ Some s
+    → after ≡ set before i t → t.place ≡ s.place → AllOut slabs before → Replaced slabs slabs before after i s t
+same_place slabs before after i s t at is place out =
+    let rest = rest_of before i in
+    let mine : Out slabs (owned t ++ rest) =
+      subst (λ place. Out slabs (held place ++ rest)) (sym place) (out_same slabs _ _ (opened before i s at) out) in
+    (at, is, subst (AllOut slabs) (sym is) (out_same slabs _ _ (closed before i t (at_bound before i at)) mine), unmoved slabs rest)
+
+-- Its piece went back to the store, and it has none now.
+pub given_back : (old new : Slabs) (before after : Blocks) (i : ℕ) (s t : shelf-Block) → get_elem? before i ≡ Some s
+    → after ≡ set before i t → owned t ≡ [] → Releases old new s.place → AllOut old before → Replaced old new before after i s t
+given_back old new before after i s t at is none gives out =
+    let rest = rest_of before i in
+    let gone = released old new s.place rest gives (out_same old _ _ (opened before i s at) out) in
+    let mine : Out new (owned t ++ rest) = subst (λ pieces. Out new (pieces ++ rest)) (sym none) gone.0 in
+    (at, is, subst (AllOut new) (sym is) (out_same new _ _ (closed before i t (at_bound before i at)) mine), gone.1)
+
+-- It had none, and gets a new one.
+pub handed_out : (old new : Slabs) (before after : Blocks) (i : ℕ) (s t : shelf-Block) (piece : store-SliceRef)
+    → get_elem? before i ≡ Some s → after ≡ set before i t → owned s ≡ [] → owned t ≡ [ piece ]
+    → Out new (piece ∷ pieces_of before) → Unmoved old new (pieces_of before) → Replaced old new before after i s t
+handed_out old new before after i s t piece at is none some out still =
+    let rest = rest_of before i in
+    let same : Same (pieces_of before) rest =
+      subst (λ pieces. Same (pieces_of before) (pieces ++ rest)) none (opened before i s at) in
+    let mine : Out new (owned t ++ rest) =
+      subst (λ pieces. Out new (pieces ++ rest)) (sym some) (out_same new (piece ∷ pieces_of before) (piece ∷ rest) (behind [ piece ] (pieces_of before) rest same) out) in
+    (at, is, subst (AllOut new) (sym is) (out_same new _ _ (closed before i t (at_bound before i at)) mine),
+      same.1 (λ piece. content new piece ≡ content old piece) still)
+
+-- ---- One block and one cell change
+
+-- So many cells have the block now.
+abbrev pub Counts : (k : ℕ) (s t : shelf-Block) (from to : Option ℕ) → Type 0
+Counts k s t from to =
+    (is_of k from + t.cells ≡ s.cells + is_of k to) × ((i : ℕ) → i ≢ k → is_of i from ≡ is_of i to) × (t.cells ≡ 0 → t.place ≡ Empty)
+
+counts_after : (before after : Blocks) (cells cells' : Cells) (k : ℕ) (s t : shelf-Block) (from to : Option ℕ)
+    → get_elem? before k ≡ Some s → after ≡ set before k t → Counts k s t from to
+    → ((i : ℕ) → count i cells' + is_of i from ≡ count i cells + is_of i to)
+    → ((i : ℕ) → count i cells ≡ cells_of (get_elem? before i))
+    → (i : ℕ) → count i cells' ≡ cells_of (get_elem? after i)
+counts_after before after cells cells' k s t from to at is counts step shared i =
+    elim (same_or_not i k) [
+      | inl same ↦
+        let now : cells_of (get_elem? after i) ≡ t.cells =
+          ap cells_of (ap (get_elem? after) same ∙ ap (λ all. get_elem? all k) is ∙ at_set_same before k t (at_bound before k at)) in
+        let was : count i cells ≡ s.cells = shared i ∙ ap cells_of (ap (get_elem? before) same ∙ at) in
+        let here : is_of i from + t.cells ≡ s.cells + is_of i to =
+          subst (λ i. is_of i from + t.cells ≡ s.cells + is_of i to) (sym same) counts.0 in
+        omega (now, was, here, step i)
+      | inr other ↦
+        let now : cells_of (get_elem? after i) ≡ cells_of (get_elem? before i) =
+          ap cells_of (ap (λ all. get_elem? all i) is ∙ at_set_other before k i t other) in
+        omega (now, shared i, step i, counts.1 i other)
+      ]
+
+unread_after : (before after : Blocks) (k : ℕ) (t : shelf-Block) → after ≡ set before k t → (t.cells ≡ 0 → t.place ≡ Empty)
+    → Unread before → Unread after
+unread_after before after k t is none unread i block at zeroth =
+    elim (at_set before k i t (sym (ap (λ all. get_elem? all i) is) ∙ at)) [
+      | inl same ↦
+        ap (λ (it : shelf-Block). it.place) same.1 ∙ none (sym (ap (λ (it : shelf-Block). it.cells) same.1) ∙ zeroth)
+      | inr other ↦ unread i block other.1 zeroth
+      ]
+
+pub sound_after : (old new : Slabs) (before after : Blocks) (cells cells' : Cells) (k : ℕ) (s t : shelf-Block) (from to : Option ℕ)
+    (bytes heap bytes' heap' : ℕ) → Sound old cells before bytes heap → Replaced old new before after k s t → Counts k s t from to
+    → ((i : ℕ) → count i cells' + is_of i from ≡ count i cells + is_of i to)
+    → bytes' + size_of s.place ≡ bytes + size_of t.place → heap' + heap_of s.place ≡ heap + heap_of t.place
+    → Sound new cells' after bytes' heap'
+sound_after old new before after cells cells' k s t from to bytes heap bytes' heap' sound it counts step more warm =
+    record {
+      out = it.2;
+      shared = counts_after before after cells cells' k s t from to it.0 it.1 counts step sound.shared;
+      unread = unread_after before after k t it.1 counts.2 sound.unread;
+      live = omega (live_set before k s t it.0, ap live it.1, sound.live, more);
+      moved = omega (moved_set before k s t it.0, ap moved it.1, sound.moved, warm);
+    }
+
+-- Whoever else has a cell reads what it read, if no other cell has the block, or if that reads the same.
+pub reads_after : (old new : Slabs) (before after : Blocks) (cells cells' : Cells) (j k : ℕ) (cell' : shelf-Cell) (s t : shelf-Block)
+    → Replaced old new before after k s t → cells' ≡ set cells j cell'
+    → ((count k (set cells j (record { tag = 0; block = None })) ≡ 0) ⊎ (bytes_of new t.place ≡ bytes_of old s.place))
+    → j < length cells
+    → (other : ℕ) → other ≢ j → read_cell new after (get_elem? cells' other) ≡ read_cell old before (get_elem? cells other)
+reads_after old new before after cells cells' j k cell' s t it is how inside other apart =
+    let same : get_elem? cells' other ≡ get_elem? cells other = ap (λ all. get_elem? all other) is ∙ at_set_other cells j other cell' apart in
+    ap (read_cell new after) same
+      ∙ cell_if old new before after (get_elem? cells other)
+        (λ cell m at has. elim (same_or_not m k) [
+          | inr away ↦ others_still old new before after k s t it m away
+          | inl here ↦ elim how [
+            | inr still ↦
+              subst (λ m. bytes_in new (get_elem? after m) ≡ bytes_in old (get_elem? before m)) (sym here)
+                (here_still old new before after k s t it still)
+            | inl none ↦
+              let there : get_elem? (set cells j (record { tag = 0; block = None })) other ≡ Some cell =
+                at_set_other cells j other (record { tag = 0; block = None }) apart ∙ at in
+              absurd (omega (count_there (set cells j (record { tag = 0; block = None })) other k cell there, is_it k cell.block (has ∙ ap Some here), none))
+            ]
+          ])
+
+-- What the cells count for, after one of them changed.
+recounted : (cells cells' : Cells) (j i : ℕ) (c c' : shelf-Cell) → Changed cells cells' j c c'
+    → count i cells' + is_of i c.block ≡ count i cells + is_of i c'.block
+recounted cells cells' j i c c' is = ap (λ all. count i all + is_of i c.block) is.1 ∙ count_set cells j i c c' is.0
+
+-- One cell less has the block.
+pub left : (old new : Slabs) (before after : Blocks) (cells cells' : Cells) (j k : ℕ) (c c' : shelf-Cell) (s t : shelf-Block)
+    (bytes heap bytes' heap' : ℕ) → Sound old cells before bytes heap → Changed cells cells' j c c' → c.block ≡ Some k → c'.block ≡ None
+    → Replaced old new before after k s t → t.cells + 1 ≡ s.cells → (t.cells ≡ 0 → t.place ≡ Empty)
+    → bytes' + size_of s.place ≡ bytes + size_of t.place → heap' + heap_of s.place ≡ heap + heap_of t.place
+    → Sound new cells' after bytes' heap'
+left old new before after cells cells' j k c c' s t bytes heap bytes' heap' sound is has none it fewer empty more warm =
+    sound_after old new before after cells cells' k s t c.block c'.block bytes heap bytes' heap' sound it
+      (omega (is_it k c.block has, is_none k c'.block none, fewer),
+        (λ i other. is_not i k c.block has other ∙ sym (is_none i c'.block none)), empty)
+      (λ i. recounted cells cells' j i c c' is) more warm
+
+-- One more has it.
+pub joined : (old new : Slabs) (before after : Blocks) (cells cells' : Cells) (j k : ℕ) (c c' : shelf-Cell) (s t : shelf-Block)
+    (bytes heap bytes' heap' : ℕ) → Sound old cells before bytes heap → Changed cells cells' j c c' → c.block ≡ None → c'.block ≡ Some k
+    → Replaced old new before after k s t → t.cells ≡ s.cells + 1
+    → bytes' + size_of s.place ≡ bytes + size_of t.place → heap' + heap_of s.place ≡ heap + heap_of t.place
+    → Sound new cells' after bytes' heap'
+joined old new before after cells cells' j k c c' s t bytes heap bytes' heap' sound is none has it one_more more warm =
+    sound_after old new before after cells cells' k s t c.block c'.block bytes heap bytes' heap' sound it
+      (omega (is_none k c.block none, is_it k c'.block has, one_more),
+        (λ i other. is_none i c.block none ∙ sym (is_not i k c'.block has other)), λ zeroth. absurd (omega (one_more, zeroth)))
+      (λ i. recounted cells cells' j i c c' is) more warm
+
+-- All other cells read the same, if none of them has the block, or if it reads the same.
+pub others_read : (old new : Slabs) (before after : Blocks) (cells cells' : Cells) (j k : ℕ) (c c' : shelf-Cell) (s t : shelf-Block)
+    (bytes heap : ℕ) → Sound old cells before bytes heap → Changed cells cells' j c c' → Replaced old new before after k s t
+    → (s.cells ≡ is_of k c.block) ⊎ (bytes_of new t.place ≡ bytes_of old s.place)
+    → (other : ℕ) → other ≢ j → read_cell new after (get_elem? cells' other) ≡ read_cell old before (get_elem? cells other)
+others_read old new before after cells cells' j k c c' s t bytes heap sound is it how =
+    let without : count k (set cells j (record { tag = 0; block = None })) + is_of k c.block ≡ count k cells + 0 =
+      count_set cells j k c (record { tag = 0; block = None }) is.0 in
+    let all : count k cells ≡ s.cells = sound.shared k ∙ ap cells_of it.0 in
+    reads_after old new before after cells cells' j k c' s t it is.1
+      (elim how [ inl few ↦ inl (omega (without, all, few)) | inr same ↦ inr same ]) (at_bound cells j is.0)
+
+-- And so do all, if only the block's place changed.
+pub all_read : (old new : Slabs) (before after : Blocks) (k : ℕ) (s t : shelf-Block) → Replaced old new before after k s t
+    → bytes_of new t.place ≡ bytes_of old s.place → (at : Option shelf-Cell) → read_cell new after at ≡ read_cell old before at
+all_read old new before after k s t it same at =
+    cell_if old new before after at λ _ m _ _. elim (same_or_not m k) [
+      | inl here ↦
+        subst (λ m. bytes_in new (get_elem? after m) ≡ bytes_in old (get_elem? before m)) (sym here)
+          (here_still old new before after k s t it same)
+      | inr away ↦ others_still old new before after k s t it m away
+      ]
+
+-- A cell that is empty makes room for one more to have the block.
+pub room_for_one : (cells : Cells) (j k : ℕ) (c : shelf-Cell) → get_elem? cells j ≡ Some c → c.block ≡ None → count k cells + 1 ≤ length cells
+room_for_one cells j k c at none =
+    let it : shelf-Cell = record { tag = 0; block = Some k } in
+    omega (count_set cells j k c it at, is_none k c.block none, is_it k it.block refl, count_most (set cells j it) k, length-set cells j it)
+
+-- ---- One more cell, or one more block
+
+pub reads_grown : (slabs : Slabs) (blocks : Blocks) (cells : Cells) (cell : shelf-Cell) → cell.block ≡ None
+    → (i : ℕ) → read_cell slabs blocks (get_elem? (cells ++ [ cell ]) i) ≡ read_cell slabs blocks (get_elem? cells i)
+reads_grown slabs blocks [] cell none zero = ap (read_block slabs blocks cell.tag) none
+reads_grown slabs blocks [] cell none (suc i) = grind
+reads_grown _ _ (_ ∷ _) _ _ zero = refl
+reads_grown slabs blocks (_ ∷ rest) cell none (suc i) = reads_grown slabs blocks rest cell none i
+
+pub pieces_grown : (blocks : Blocks) → pieces_of (blocks ++ [ nothing ]) ≡ pieces_of blocks
+pieces_grown [] = refl
+pieces_grown (first ∷ rest) = ap (λ more. owned first ++ more) (pieces_grown rest)
+
+live_grown : (blocks : Blocks) → live (blocks ++ [ nothing ]) ≡ live blocks
+live_grown [] = refl
+live_grown (first ∷ rest) = ap (λ more. size_of first.place + more) (live_grown rest)
+
+moved_grown : (blocks : Blocks) → moved (blocks ++ [ nothing ]) ≡ moved blocks
+moved_grown [] = refl
+moved_grown (first ∷ rest) = ap (λ more. heap_of first.place + more) (moved_grown rest)
+
+cells_grown : (blocks : Blocks) (i : ℕ) → cells_of (get_elem? (blocks ++ [ nothing ]) i) ≡ cells_of (get_elem? blocks i)
+cells_grown [] zero = refl
+cells_grown [] (suc i) = grind
+cells_grown (_ ∷ _) zero = refl
+cells_grown (_ ∷ rest) (suc i) = cells_grown rest i
+
+unread_grown : (blocks : Blocks) → Unread blocks → Unread (blocks ++ [ nothing ])
+unread_grown [] _ zero block at _ = sym (ap (λ (it : shelf-Block). it.place) (let is : nothing ≡ block = grind in is))
+unread_grown [] _ (suc i) block at _ = grind
+unread_grown (first ∷ rest) unread zero block at none = unread 0 block at none
+unread_grown (first ∷ rest) unread (suc i) block at none = unread_grown rest (λ i block at. unread (suc i) block at) i block at none
+
+bytes_grown : (slabs : Slabs) (blocks : Blocks) (i : ℕ) → bytes_in slabs (get_elem? (blocks ++ [ nothing ]) i) ≡ bytes_in slabs (get_elem? blocks i)
+bytes_grown slabs [] zero = refl
+bytes_grown slabs [] (suc i) = grind
+bytes_grown slabs (_ ∷ _) zero = refl
+bytes_grown slabs (_ ∷ rest) (suc i) = bytes_grown slabs rest i
+
+-- A block more that no cell has changes nothing.
+abbrev pub Grown : Blocks → Blocks → Type 0
+Grown before after = (after ≡ before) ⊎ (after ≡ before ++ [ nothing ])
+
+pub sound_grown : (slabs : Slabs) (before after : Blocks) (cells : Cells) (bytes heap : ℕ) → Grown before after
+    → Sound slabs cells before bytes heap → Sound slabs cells after bytes heap
+sound_grown slabs before after cells bytes heap how sound =
+    elim how [
+      | inl same ↦ subst (λ blocks. Sound slabs cells blocks bytes heap) (sym same) sound
+      | inr more ↦
+        subst (λ blocks. Sound slabs cells blocks bytes heap) (sym more)
+          (record {
+            out = subst (Out slabs) (sym (pieces_grown before)) sound.out;
+            shared = λ i. sound.shared i ∙ sym (cells_grown before i);
+            unread = unread_grown before sound.unread;
+            live = sound.live ∙ sym (live_grown before);
+            moved = sound.moved ∙ sym (moved_grown before);
+          })
+      ]
+
+pub bytes_same : (slabs : Slabs) (before after : Blocks) → Grown before after
+    → (k : ℕ) → bytes_in slabs (get_elem? after k) ≡ bytes_in slabs (get_elem? before k)
+bytes_same slabs before after how k =
+    elim how [
+      | inl same ↦ ap (λ blocks. bytes_in slabs (get_elem? blocks k)) same
+      | inr more ↦ ap (λ blocks. bytes_in slabs (get_elem? blocks k)) more ∙ bytes_grown slabs before k
+      ]
+
+pub sound_cells : (slabs : Slabs) (blocks : Blocks) (cells : Cells) (cell : shelf-Cell) (bytes heap : ℕ) → cell.block ≡ None
+    → Sound slabs cells blocks bytes heap → Sound slabs (cells ++ [ cell ]) blocks bytes heap
+sound_cells slabs blocks cells cell bytes heap none sound =
+    record {
+      out = sound.out;
+      shared = λ i. count_push cells i cell none ∙ sound.shared i;
+      unread = sound.unread;
+      live = sound.live;
+      moved = sound.moved;
+    }
+
+-- ---- All groups left the slabs
+
+none_held : (blocks : Blocks) → ((i : ℕ) (block : shelf-Block) → get_elem? blocks i ≡ Some block → owned block ≡ []) → pieces_of blocks ≡ []
+none_held [] _ = refl
+none_held (first ∷ rest) all =
+    ap (λ pieces. pieces ++ pieces_of rest) (all 0 first refl) ∙ none_held rest (λ i block at. all (suc i) block at)
+
+not_larger : (place : shelf-Place) → Larger 4294967295 place → held place ≡ []
+not_larger Empty _ = refl
+not_larger (Slab _) larger = absurd (omega larger)
+not_larger (Heap _) _ = refl
+
+-- A group moved from its slab to the heap.
+pub carried : (old new : Slabs) (cells : Cells) (before after : Blocks) (bytes heap k : ℕ) (piece : store-SliceRef) (s : shelf-Block) (own : List ℕ)
+    → Sound old cells before bytes heap → Changed before after k s (record { place = Heap own; cells = s.cells }) → s.place ≡ Slab piece
+    → own ≡ content old piece → length own ≡ piece.len → Releases old new s.place
+    → Sound new cells after bytes (heap + length own) × ((at : Option shelf-Cell) → read_cell new after at ≡ read_cell old before at)
+carried old new cells before after bytes heap k piece s own sound block is own_is all gives =
+    let t : shelf-Block = record { place = Heap own; cells = s.cells } in
+    let it = given_back old new before after k s t block.0 block.1 refl gives sound.out in
+    let size : size_of s.place ≡ piece.len = ap size_of is in
+    let warm : heap_of s.place ≡ 0 = ap heap_of is in
+    let used : s.cells ≡ 0 → ⊥ = λ none. let same : Slab piece ≡ Empty = sym is ∙ sound.unread k s block.0 none in grind only same in
+    (sound_after old new before after cells cells k s t None None bytes heap bytes (heap + length own) sound it
+        (omega, (λ _ _. refl), λ none. absurd (used none)) (λ _. refl) (omega (size, all)) (omega warm),
+      all_read old new before after k s t it (ap Some own_is ∙ sym (ap (bytes_of old) is)))
+
+-- And there it counts, as it did before.
+pub still_counted : (blocks : Blocks) (k : ℕ) (piece : store-SliceRef) (s : shelf-Block) (own : List ℕ) → get_elem? blocks k ≡ Some s
+    → s.place ≡ Slab piece → length own ≡ piece.len → moved blocks + length own ≤ live blocks
+still_counted blocks k piece s own at is all =
+    let t : shelf-Block = record { place = Heap own; cells = s.cells } in
+    omega (live_set blocks k s t at, moved_set blocks k s t at, moved_most (set blocks k t), ap size_of is, ap heap_of is, all)
+
+-- Those that were looked at are larger still.
+pub larger_on : (size k : ℕ) (before after : Blocks) (s t : shelf-Block) → Changed before after k s t → Larger size t.place
+    → LargerThan size k before → LargerThan size (k + 1) after
+larger_on size k before after s t is this those i block inside at =
+    elim (at_set before k i t (sym (ap (λ all. get_elem? all i) is.1) ∙ at)) [
+      | inl same ↦ subst (λ (it : shelf-Block). Larger size it.place) (sym same.1) this
+      | inr other ↦ those i block (elim (same_or_not i k) [ inl same ↦ absurd (other.0 same) | inr apart ↦ grind only (inside, apart) ]) other.1
+      ]
+
+-- If no piece is out, no slab has readers.
+unread : (slabs : Slabs) → ((i : ℕ) (slab : store-Slab) → get_elem? slabs i ≡ Some slab → slab.readers ≡ 0) → in_use slabs ≡ 0
+unread [] _ = refl
+unread (first ∷ rest) all =
+    let none : cond {A = ℕ} (eqb first.readers 0) 0 1 ≡ 0 = ap (λ (n : ℕ). cond {A = ℕ} (eqb n 0) 0 1) (all 0 first refl) in
+    omega (none, unread rest (λ i slab at. all (suc i) slab at))
+
+-- And none is out if each has more bytes than there can be.
+pub all_moved : (slabs : Slabs) (blocks : Blocks) → AllOut slabs blocks → LargerThan 4294967295 (length blocks) blocks → in_use slabs ≡ 0
+all_moved slabs blocks out larger =
+    let none : pieces_of blocks ≡ [] =
+      none_held blocks (λ i block at. not_larger block.place (larger i block (at_bound blocks i at) at)) in
+    let out : Out slabs [] = subst (Out slabs) none out in
+    unread slabs (λ i slab at. sym (out.0 i slab at))
+
+-- A new piece in a block that no cell had, for one cell.
+pub stored : (before new : Slabs) (cells cells' : Cells) (blocks grown after : Blocks) (bytes heap j k tag : ℕ) (c : shelf-Cell) (piece : store-SliceRef)
+    → Sound before cells blocks bytes heap → Follows before [ piece ] new → Grown blocks grown → get_elem? grown k ≡ Some nothing
+    → Changed cells cells' j c (record { tag = tag; block = Some k }) → c.block ≡ None
+    → after ≡ set grown k (record { place = Slab piece; cells = 1 })
+    → Sound new cells' after (bytes + piece.len) heap
+      × ((other : ℕ) → other ≢ j → read_cell new after (get_elem? cells' other) ≡ read_cell before blocks (get_elem? cells other))
+      × (read_cell new after (get_elem? cells' j) ≡ Some (tag, content new piece))
+stored before new cells cells' blocks grown after bytes heap j k tag c piece sound added grows at cell none is =
+    let c' : shelf-Cell = record { tag = tag; block = Some k } in
+    let t : shelf-Block = record { place = Slab piece; cells = 1 } in
+    let sound = sound_grown before blocks grown cells bytes heap grows sound in
+    let out = added_out before new grown piece added sound.out in
+    let it = handed_out before new grown after k nothing t piece at is refl refl out.0 out.1 in
+    (joined before new grown after cells cells' j k c c' nothing t bytes heap (bytes + piece.len) heap sound cell none refl it refl (omega) refl,
+      (λ other apart.
+        others_read before new grown after cells cells' j k c c' nothing t bytes heap sound cell it (inl (sym (is_none k c.block none))) other apart
+          ∙ cell_if before before blocks grown (get_elem? cells other) (λ _ k _ _. bytes_same before blocks grown grows k)),
+      ap (read_cell new after) (at_new cells cells' j c c' cell) ∙ ap (λ block. tagged tag (bytes_in new block)) (at_it before new grown after k nothing t it))

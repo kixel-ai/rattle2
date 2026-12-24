@@ -2,9 +2,25 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.session_parts.crate.given use
+    share-impl-Turns-has-given, share-impl-Turns-leave-given, share-impl-Turns-next-given, share-impl-Turns-wait-given,
     timers-impl-Timers-advance-given, timers-impl-Timers-clear-given, timers-impl-Timers-due-given
 from Rattle.session_parts.specs use Earliest, Later
-from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌, ◌≤◌
+
+abbrev pub share-impl-Turns-has {𝓁} : share-impl-Turns-has-given {𝓁, _}
+share-impl-Turns-has = record { waits = λ _. 0 ≤ 0; }
+
+abbrev pub share-impl-Turns-wait {𝓁} : share-impl-Turns-wait-given {𝓁, _}
+share-impl-Turns-wait = record { waits = λ _. 0 ≤ 0; }
+
+abbrev pub share-impl-Turns-leave {𝓁} : share-impl-Turns-leave-given {𝓁, _}
+share-impl-Turns-leave = record {
+  waits = λ _. 0 ≤ 0;
+  waits-measure = λ now. length now.self.waits;
+}
+
+abbrev pub share-impl-Turns-next {𝓁} : share-impl-Turns-next-given {𝓁, _}
+share-impl-Turns-next = record { waits = λ _. 0 ≤ 0; }
 
 -- The rest is as late as those that stay.
 abbrev pub timers-impl-Timers-clear {𝓁} : timers-impl-Timers-clear-given {𝓁, _}

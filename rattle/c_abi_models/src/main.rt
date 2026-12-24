@@ -1,0 +1,53 @@
+//! Keeps the contracts of what `c_abi_raw` declares, with a body for each, and calls each function that C can call. So the proof of
+//! this program has no axiom, and Rattle's interpreter can run it.
+//!
+//! `mir2llvm` puts the C function that `snek.toml` names in the place of each body here. That it keeps the same contract is taken
+//! as given, in `imports.axioms`, and only tested.
+
+#![targets("x86_64-linux")]
+
+use c_abi_raw::{Point, Sample, Span, Visit};
+
+mod calls;
+
+#[unsafe(defines(c_abi_raw::call))]
+fn call(visit: &mut Visit<'_>) {
+    let _ = visit;
+}
+
+#[unsafe(defines(c_abi_raw::is_odd))]
+fn is_odd(small: i8) -> bool {
+    small & 1 == 1
+}
+
+#[unsafe(defines(c_abi_raw::first))]
+fn first(values: &[u32]) -> u32 {
+    values[0]
+}
+
+#[unsafe(defines(c_abi_raw::later))]
+fn later(sample: Sample, by: u64) -> Sample {
+    Sample { time: sample.time + by, ..sample }
+}
+
+#[unsafe(defines(c_abi_raw::swapped))]
+fn swapped(point: Point) -> Point {
+    Point { x: point.y, y: point.x }
+}
+
+#[unsafe(defines(c_abi_raw::shifted))]
+fn shifted(by: u64, span: Span) -> Span {
+    Span { start: span.start + by, end: span.end + by, ..span }
+}
+
+/// Prints `mir/calls.txt`.
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[unconfined]
+fn main() -> u8 {
+    recorded();
+    0
+}

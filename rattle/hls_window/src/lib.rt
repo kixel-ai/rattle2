@@ -8,5 +8,5 @@ pub mod listing;
 pub mod window;
 
 pub use cursor::{Cursor, Lost, Next};
-pub use listing::{Listing, Row, max_groups, target_duration};
-pub use window::{Expiry, MAX_ROWS, Phase, Window};
+pub use listing::{Before, Listing, Row, max_groups, target_duration};
+pub use window::{Expiry, MAX_ROWS, Phase, Window, evicts};

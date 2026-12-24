@@ -1,42 +1,148 @@
 pub mod Allows
-from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌++◌, ◌∷◌
-from Rattle.slab.specs use Accounts, content
-from Rattle.slab.types use store-Slab, store-SliceRef
-from Rattle.worker.types use shelf-Cell
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, eqb, length, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
+from Rattle.slab.specs use Accounts, Unmoved, content
+from Rattle.slab.types use store-Slab, store-SliceRef, store-StreamSlab
+from Rattle.worker.types use Empty, Heap, Slab, shelf-Block, shelf-Cell, shelf-Place, shelf-Shelf
 from native.List use get_elem?
 
--- ---- What the cells have
+-- ---- What the blocks have
 
-abbrev pub held : Option store-SliceRef → List store-SliceRef
-held None = []
-held (Some piece) = [ piece ]
+abbrev pub held : shelf-Place → List store-SliceRef
+held Empty = []
+held (Slab piece) = [ piece ]
+held (Heap _) = []
 
-abbrev pub owned : shelf-Cell → List store-SliceRef
-owned cell = held cell.piece
+abbrev pub owned : shelf-Block → List store-SliceRef
+owned block = held block.place
 
-abbrev pub pieces_of : List shelf-Cell → List store-SliceRef
+abbrev pub pieces_of : List shelf-Block → List store-SliceRef
 pieces_of [] = []
-pieces_of (cell ∷ rest) = owned cell ++ pieces_of rest
+pieces_of (block ∷ rest) = owned block ++ pieces_of rest
 
--- These are all pieces that are out, and none was lost. So a slab that no cell reads can be used again, and one that a
--- cell reads is not.
+-- These are all pieces that are out, and none was lost. So a slab that no block reads can be used again, and one that a
+-- block reads is not.
 abbrev pub Out : List store-Slab → List store-SliceRef → Type 0
 Out slabs = Accounts slabs (λ _. 0)
 
-abbrev pub AllOut : List store-Slab → List shelf-Cell → Type 0
-AllOut slabs cells = Out slabs (pieces_of cells)
+abbrev pub AllOut : List store-Slab → List shelf-Block → Type 0
+AllOut slabs blocks = Out slabs (pieces_of blocks)
+
+-- What a place had in a slab went back there, and nothing else moved.
+abbrev pub Releases : (old new : List store-Slab) → shelf-Place → Type 0
+Releases old new Empty = new ≡ old
+Releases old new (Slab piece) =
+    (lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (piece ∷ others) → Accounts new lost others × Unmoved old new others
+Releases old new (Heap _) = new ≡ old
+
+-- One that no cell has.
+abbrev pub nothing : shelf-Block
+nothing = record { place = Empty; cells = 0 }
+
+-- And such a one keeps no bytes.
+abbrev pub Unread : List shelf-Block → Type 0
+Unread blocks = (i : ℕ) (block : shelf-Block) → get_elem? blocks i ≡ Some block → block.cells ≡ 0 → block.place ≡ Empty
+
+-- ---- How many bytes there are
+
+abbrev pub size_of : shelf-Place → ℕ
+size_of Empty = 0
+size_of (Slab piece) = piece.len
+size_of (Heap bytes) = length bytes
+
+abbrev pub heap_of : shelf-Place → ℕ
+heap_of Empty = 0
+heap_of (Slab _) = 0
+heap_of (Heap bytes) = length bytes
+
+-- Those of all groups that a cell has, each once.
+abbrev pub live : List shelf-Block → ℕ
+live [] = 0
+live (block ∷ rest) = size_of block.place + live rest
+
+abbrev pub moved : List shelf-Block → ℕ
+moved [] = 0
+moved (block ∷ rest) = heap_of block.place + moved rest
+
+-- Each of the first `count` that is in a slab has more bytes than that.
+abbrev pub Larger : ℕ → shelf-Place → Type 0
+Larger _ Empty = ⊤
+Larger size (Slab piece) = (size < piece.len) × (piece.len < 2 ^ 32)
+Larger _ (Heap _) = ⊤
+
+abbrev pub LargerThan : ℕ → ℕ → List shelf-Block → Type 0
+LargerThan size count blocks = (i : ℕ) (block : shelf-Block) → i < count → get_elem? blocks i ≡ Some block → Larger size block.place
+
+-- ---- Which cell has which block
+
+abbrev pub is_of : ℕ → Option ℕ → ℕ
+is_of _ None = 0
+is_of index (Some block) = cond (eqb block index) 1 0
+
+abbrev pub count : ℕ → List shelf-Cell → ℕ
+count _ [] = 0
+count index (cell ∷ rest) = is_of index cell.block + count index rest
+
+abbrev pub block_at : List shelf-Block → ℕ → Option shelf-Block
+block_at blocks index = get_elem? blocks index
+
+abbrev pub cell_at : List shelf-Cell → ℕ → Option shelf-Cell
+cell_at cells index = get_elem? cells index
+
+abbrev pub cells_of : Option shelf-Block → ℕ
+cells_of None = 0
+cells_of (Some block) = block.cells
+
+-- All that the shelf promises itself.
+abbrev pub Sound : List store-Slab → List shelf-Cell → List shelf-Block → ℕ → ℕ → Type 0
+Sound slabs cells blocks bytes heap = record {
+  out : AllOut slabs blocks;
+  shared : (i : ℕ) → count i cells ≡ cells_of (get_elem? blocks i);
+  unread : Unread blocks;
+  live : bytes ≡ live blocks;
+  moved : heap ≡ moved blocks;
+}
+
+-- ---- What a cell reads
+
+abbrev pub bytes_of : List store-Slab → shelf-Place → Option (List ℕ)
+bytes_of _ Empty = None
+bytes_of slabs (Slab piece) = Some (content slabs piece)
+bytes_of _ (Heap bytes) = Some bytes
+
+abbrev pub bytes_in : List store-Slab → Option shelf-Block → Option (List ℕ)
+bytes_in _ None = None
+bytes_in slabs (Some block) = bytes_of slabs block.place
+
+abbrev pub tagged : ℕ → Option (List ℕ) → Option (ℕ × List ℕ)
+tagged _ None = None
+tagged tag (Some bytes) = Some (tag, bytes)
+
+abbrev pub read_block : List store-Slab → List shelf-Block → ℕ → Option ℕ → Option (ℕ × List ℕ)
+read_block _ _ _ None = None
+read_block slabs blocks tag (Some index) = tagged tag (bytes_in slabs (get_elem? blocks index))
+
+abbrev pub read_cell : List store-Slab → List shelf-Block → Option shelf-Cell → Option (ℕ × List ℕ)
+read_cell _ _ None = None
+read_cell slabs blocks (Some cell) = read_block slabs blocks cell.tag cell.block
 
 -- The number and the bytes of the group in a cell.
-abbrev pub read_piece : List store-Slab → ℕ → Option store-SliceRef → Option (ℕ × List ℕ)
-read_piece _ _ None = None
-read_piece slabs tag (Some piece) = Some (tag, content slabs piece)
+abbrev pub reads : shelf-Shelf → ℕ → Option (ℕ × List ℕ)
+reads shelf index = read_cell shelf.store.slabs shelf.blocks (get_elem? shelf.cells index)
 
-abbrev pub read : List store-Slab → shelf-Cell → Option (ℕ × List ℕ)
-read slabs cell = read_piece slabs cell.tag cell.piece
+-- The slabs are as large, and as many may be in use.
+abbrev pub SameBounds : store-StreamSlab → store-StreamSlab → Type 0
+SameBounds old new = (new.size ≡ old.size) × (new.limit ≡ old.limit)
 
-abbrev pub read_at : List store-Slab → Option shelf-Cell → Option (ℕ × List ℕ)
-read_at _ None = None
-read_at slabs (Some cell) = read slabs cell
+abbrev pub Bounded : shelf-Shelf → shelf-Shelf → Type 0
+Bounded old new = SameBounds old.store new.store
 
-abbrev pub reads : List store-Slab → List shelf-Cell → ℕ → Option (ℕ × List ℕ)
-reads slabs cells index = read_at slabs (get_elem? cells index)
+-- Groups moved from their slabs to the heap, which no cell sees.
+abbrev pub Moves : shelf-Shelf → shelf-Shelf → Type 0
+Moves old new = record {
+  reads : (index : ℕ) → reads new index ≡ reads old index;
+  cells : new.cells ≡ old.cells;
+  blocks : length new.blocks ≡ length old.blocks;
+  live : new.live ≡ old.live;
+  bounds : Bounded old new;
+}

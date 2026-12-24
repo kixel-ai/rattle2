@@ -140,12 +140,16 @@ impl<'a> Collector<'a> {
         let traits = traits(it);
         match self.types.get(it.name.as_str()) {
             Some(Type::Object(_)) => {
-                // Rust shares what isn't `Send` on its own thread alone, whatever it says of `Sync`.
+                if !it.is_send {
+                    return Err(
+                        "it isn't `Send`, and no handle has a value that stays on one thread"
+                            .into(),
+                    );
+                }
                 let object = Object {
                     path,
                     docs,
-                    sync: plant!(it.is_sync && it.is_send, "object-sync" => true),
-                    send: it.is_send,
+                    sync: plant!(it.is_sync, "object-sync" => true),
                     copy: it.is_copy,
                     lifetimes: it.lifetimes.len(),
                     variants: Vec::new(),
@@ -415,22 +419,18 @@ impl<'a> Collector<'a> {
         self.add(owner, function)
     }
 
-    /// Whether the glue may drop another value in a call. One that uses a value which isn't `Send` first drops each that other
-    /// threads left to this one. One that takes what borrows ends that borrow, which may be the last use of the lender.
+    /// Whether the glue may drop another value in a call. One that takes what borrows ends that borrow, which may be the last
+    /// use of the lender.
     fn is_dropping(&self, owner: Option<&str>, function: &Function) -> bool {
         let receiver = owner.and_then(|it| self.types.get(it));
         let receiver = receiver.filter(|_| function.receiver.is_some());
-        let types = (function.params.iter().map(|it| &it.ty)).chain([&function.ok]);
-        let types = types.chain(&function.err).chain(receiver);
-        let mut used = types.flat_map(|it| self.objects(it));
         // A copy leaves the borrow to its handle.
         let ends = |ty: &Type| {
             let mut objects = self.objects(ty).into_iter();
             !has_reference(ty)
                 && objects.any(|i| self.object(i).traits.borrows && !self.object(i).copy)
         };
-        used.any(|i| !self.object(i).send)
-            || function.params.iter().any(|it| ends(&it.ty))
+        function.params.iter().any(|it| ends(&it.ty))
             || (function.receiver == Some(Receiver::Owned) && receiver.is_some_and(ends))
     }
 
@@ -559,12 +559,15 @@ impl<'a> Collector<'a> {
             };
             functions.push(Raw {
                 path: self.path(&[&it.name, &take]),
-                docs: match it.is_enum {
-                    true => format!(
+                docs: match (it.is_enum, self.object(i).copy) {
+                    (true, true) => {
+                        format!("The fields of `{}::{name}`, or none if it is another variant.", it.name)
+                    }
+                    (true, false) => format!(
                         "The fields of `{0}::{name}`, or none if it is another variant, which is then lost: ask {0}'s `which` first.",
                         it.name
                     ),
-                    false => "Its fields.".into(),
+                    (false, _) => "Its fields.".into(),
                 },
                 receiver: Some(own.clone()),
                 params: Vec::new(),
@@ -636,8 +639,22 @@ impl<'a> Collector<'a> {
                     slot.rust()
                 ));
             }
+            let lenders = lifetimes.lenders(slot);
+            if let [one, two, ..] = lenders[..] {
+                let name = |it| match it {
+                    Arg::Param(n) => params[n].name.as_str(),
+                    _ => "self",
+                };
+                return Err(format!(
+                    "its result borrows from both `{}` and `{}`, and a borrow is of one value",
+                    name(one),
+                    name(two)
+                ));
+            }
+            // Its caller can choose a lifetime that no argument has, so it can be `'static` too.
+            let is_static = || (!lifetimes_of(slot).is_empty()).then_some(Arg::Static);
             loans.push(Loan {
-                lenders: lifetimes.lenders(slot),
+                lender: lenders.first().copied().or_else(is_static),
                 strict,
             });
         }
@@ -657,7 +674,9 @@ impl<'a> Collector<'a> {
             return Err("its result has a type that borrows inside another".into());
         }
         if holds {
-            self.check_lenders(&raw, &params, receiver, &loans, holder)?;
+            for loan in &loans {
+                self.check_lender(&raw, &params, loan.lender, holder)?;
+            }
         }
         Ok(Function {
             path: raw.path,
@@ -719,18 +738,9 @@ impl<'a> Collector<'a> {
         if is_optional && matches!(own, Type::Ref(Mutability::Mut, _)) {
             return Err("C has no optional `&mut` of a value".into());
         }
-        let inner = match value {
-            Type::Option(it) => &**it,
-            ty => ty,
-        };
         for i in self.objects(value) {
             let object = self.object(i);
             let name = object.name();
-            if !object.send && *inner != Type::Object(i) {
-                return Err(format!(
-                    "it has {name}, which isn't `Send`, inside another type"
-                ));
-            }
             if is_borrow && !object.copy {
                 return Err(format!("it borrows what holds {name}, which isn't `Copy`"));
             }
@@ -757,14 +767,21 @@ impl<'a> Collector<'a> {
         let mut found = Ok(());
         crate::ir::each(ty, &mut |it| match it {
             Type::Closure(_) => found = Err("C can't take a callback back".to_string()),
-            Type::Ref(_, it) => {
-                if let Some(i) =
-                    (self.objects(it).into_iter()).find(|i| self.object(*i).traits.borrows)
-                {
-                    found = Err(format!(
-                        "it borrows {}, which borrows itself",
-                        self.object(i).name()
-                    ));
+            Type::Ref(m, it) => {
+                for i in self.objects(it) {
+                    let object = self.object(i);
+                    // A `Copy` one crosses as its copy, and one in another value as its clone.
+                    let is_lent = matches!(**it, Type::Object(_)) && !object.copy;
+                    let why = if object.traits.borrows {
+                        ", which borrows itself"
+                    } else if is_lent && !object.sync {
+                        ", which isn't `Sync`"
+                    } else if is_lent && *m == Mutability::Mut {
+                        " as a `&mut`"
+                    } else {
+                        continue;
+                    };
+                    found = Err(format!("it borrows {}{why}", object.name()));
                 }
             }
             _ => {}
@@ -772,50 +789,41 @@ impl<'a> Collector<'a> {
         found
     }
 
-    /// A handle of what the call returns keeps a borrow of each of these for as long as it lives, which only some can give.
-    fn check_lenders(
+    /// A handle of what the call returns keeps a borrow of this for as long as it lives, which only some can give.
+    fn check_lender(
         &self,
         raw: &Raw,
         params: &[Param],
-        receiver: Option<Receiver>,
-        loans: &[Loan],
+        lender: Option<Arg>,
         holder: &Type,
     ) -> Result<()> {
         if let Type::Object(i) = holder
-            && !(self.object(*i).send && self.object(*i).sync)
+            && !self.object(*i).sync
         {
-            return Err("it isn't `Send` and `Sync`, and borrows".into());
+            return Err("it isn't `Sync`, and borrows".into());
         }
-        for lender in loans.iter().flat_map(|it| &it.lenders) {
-            let (name, ty) = match lender {
-                Arg::Static => continue,
-                Arg::Receiver => {
-                    let name = raw.path.iter().rev().nth(1);
-                    let ty = name.and_then(|it| self.types.get(it.as_str())).cloned();
-                    let ty = ty.unwrap_or(Type::Unit);
-                    let ty = match receiver {
-                        Some(Receiver::Ref) => Type::Ref(Mutability::Not, Box::new(ty)),
-                        Some(Receiver::Mut) => Type::Ref(Mutability::Mut, Box::new(ty)),
-                        _ => ty,
-                    };
-                    ("self", ty)
-                }
-                Arg::Param(n) => (params[*n].name.as_str(), params[*n].ty.clone()),
-            };
-            let refused = |why: &str| Err(format!("its result borrows from `{name}`, {why}"));
-            match &ty {
-                Type::Ref(Mutability::Not, it) => {
-                    if let Type::Object(i) = **it
-                        && !(self.object(i).send && self.object(i).sync)
-                    {
-                        return refused("which isn't `Send` and `Sync`");
-                    }
-                }
-                Type::Ref(Mutability::Mut, _) => return refused("which it has as a `&mut`"),
-                _ => return refused("which isn't a reference"),
+        let own;
+        let (name, ty) = match lender {
+            None | Some(Arg::Static) => return Ok(()),
+            Some(Arg::Receiver) => {
+                own = raw
+                    .receiver
+                    .as_ref()
+                    .map_or(Ok(Type::Unit), |it| self.ty(it))?;
+                ("self", &own)
             }
-        }
-        Ok(())
+            Some(Arg::Param(n)) => (params[n].name.as_str(), &params[n].ty),
+        };
+        let why = match ty {
+            Type::Ref(Mutability::Not, it) => match **it {
+                Type::Object(i) if self.object(i).traits.borrows => "which borrows itself",
+                Type::Object(i) if !self.object(i).sync => "which isn't `Sync`",
+                _ => return Ok(()),
+            },
+            Type::Ref(Mutability::Mut, _) => "which it has as a `&mut`",
+            _ => "which isn't a reference",
+        };
+        Err(format!("its result borrows from `{name}`, {why}"))
     }
 }
 
@@ -920,7 +928,7 @@ impl Lifetimes {
             .into_iter()
             .chain(params.map(|(n, it)| (Arg::Param(n), &it.1)))
         {
-            for it in lifetimes(surface) {
+            for it in lifetimes_of(surface) {
                 match it {
                     Some(name) => all.named.push((name, arg)),
                     None => all.elided.push(arg),
@@ -933,7 +941,7 @@ impl Lifetimes {
         all
     }
 
-    /// Each argument that a value of this type in the result may borrow from.
+    /// Each argument that a value of this type in the result may borrow from, if any.
     fn lenders(&self, surface: &Surface) -> Vec<Arg> {
         let mut found: Vec<Arg> = Vec::new();
         let mut add = |all: &[Arg]| {
@@ -943,7 +951,7 @@ impl Lifetimes {
                 }
             }
         };
-        for it in lifetimes(surface) {
+        for it in lifetimes_of(surface) {
             let name = match (it, &self.receiver) {
                 (Some(name), _) => name,
                 (None, Some(Some(name))) => name.clone(),
@@ -958,23 +966,19 @@ impl Lifetimes {
                     continue;
                 }
             };
+            // None is `'static`'s, nor of one that the caller chooses.
             let of: Vec<Arg> = (self.named.iter())
-                .filter(|it| it.0 == name)
+                .filter(|it| it.0 == name && name != "'static")
                 .map(|it| it.1)
                 .collect();
-            // Its caller can choose a lifetime that no argument has, so it can be `'static` too.
-            if name == "'static" || of.is_empty() {
-                add(&[Arg::Static]);
-                continue;
-            }
-            add(plant!(&of[..], "loan-first" => &of[..1]));
+            add(plant!(&of[..], "loan-first" => &of[..of.len().min(1)]));
         }
         found
     }
 }
 
 /// The lifetimes in a type, with `None` for each that has no name. A callback's own aren't the call's.
-fn lifetimes(surface: &Surface) -> Vec<Option<String>> {
+fn lifetimes_of(surface: &Surface) -> Vec<Option<String>> {
     let own: Vec<Option<String>> = match surface {
         Surface::Slice { lifetime, .. }
         | Surface::Str { lifetime }
@@ -985,7 +989,8 @@ fn lifetimes(surface: &Surface) -> Vec<Option<String>> {
     };
     let own = own.into_iter().map(|it| it.filter(|it| it != "'_"));
     let parts = surface.parts();
-    own.chain(parts.into_iter().flat_map(lifetimes)).collect()
+    own.chain(parts.into_iter().flat_map(lifetimes_of))
+        .collect()
 }
 
 #[cfg(test)]

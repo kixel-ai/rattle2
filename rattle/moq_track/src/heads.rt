@@ -8,7 +8,7 @@ use track_engine::engine::Engine;
 use track_engine::read::Step;
 use track_ledger::table::Id;
 
-const ENTRY: u64 = 1720;
+const ENTRY: u64 = 1712;
 const LOST: u64 = 72;
 const GAP: u64 = 160;
 const SLOT: u64 = 104;
@@ -124,6 +124,15 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
         'tracks: for index in 0..TRACKS {
             let it = tracks[index];
             tell(words, engine.group_size(it.track, it.next.saturating_sub(1)));
+            // moq-net's largest position: the newest group at its newest frame, and at the first while there is none.
+            match engine.newest(it.track, u64::MAX) {
+                Some(it) => {
+                    tell(words, it.key);
+                    tell(words, it.frames.saturating_sub(1));
+                    tell(words, it.is_finished as u64);
+                }
+                None => tell(words, u64::MAX),
+            }
         }
     }
 }
@@ -145,7 +154,7 @@ fn write(engine: &mut Engine, it: &mut Written, size: u64) -> u64 {
     let Some(group) = it.group else { return 5 };
     let mut bytes = Vec::new();
     bytes.resize_with_copies((size % 65536) as usize, 0);
-    engine.write(group, bytes.as_slice(), true);
+    engine.write(group, bytes.as_slice(), 0);
     6
 }
 
@@ -173,7 +182,7 @@ fn take(engine: &mut Engine, reader: Id, frames: u64) -> (u64, bool) {
             }
             Step::Wait(_) => return (count.saturating_mul(8).saturating_add(16), true),
             Step::Shed(_) => 17,
-            Step::Dropped(_) => 18,
+            Step::Dropped { key: _, is_late: _ } => 18,
             _ => 19,
         };
         engine.close_reader(reader);

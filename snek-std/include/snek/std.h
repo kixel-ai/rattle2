@@ -46,16 +46,14 @@ typedef struct snek_u128 {
 /** Why a call failed a check of a handle, before it ran any of the crate's code: a borrow or move that Rust's borrow checker
  * would refuse. A function that can fail one takes a status last, through which it writes the failure, and then returns a
  * zeroed value to ignore. Passed null, it aborts with the message instead, which <library>_status_message also gives. It
- * writes nothing if it doesn't fail, so start with 0. */
+ * writes nothing if it doesn't fail, so start with 0. No status is 4 or 7. */
 typedef int32_t snek_status;
 enum {
 	SNEK_STATUS_MOVED = 1,
 	SNEK_STATUS_EXCLUSIVE = 2,
 	SNEK_STATUS_BORROWED = 3,
-	SNEK_STATUS_THREAD = 4,
 	SNEK_STATUS_LENT = 5,
 	SNEK_STATUS_OUTLIVED = 6,
-	SNEK_STATUS_NOT_SEND = 7,
 };
 
 /** A borrow that C holds between calls, `&T` or `&mut T`: a value with nothing to free, which every use checks against what
@@ -103,14 +101,6 @@ typedef struct snek_str_arg {
 		snek_str_ref loan;
 	};
 } snek_str_arg;
-
-/** What a free on another thread calls, if any, once it queued a drop for the thread that passed it: see
- * <library>_thread_wake. drop releases data once, and either function may be null. */
-typedef struct snek_wake {
-	void (*wake)(void *data);
-	void (*drop)(void *data);
-	void *data;
-} snek_wake;
 
 #ifdef __cplusplus
 }

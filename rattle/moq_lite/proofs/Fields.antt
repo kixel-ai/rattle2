@@ -3,11 +3,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Fields ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.moq_coding.specs use flag, from_option, optional, prefixed, varint
+from Rattle.moq_coding.specs use first_type, flag, from_option, optional, prefixed, varint
 from Rattle.moq_coding.specs.Lemmas.Varints use not_empty, same_hop, small
 use Rattle.moq_lite.crate.needs as needs
+from Rattle.moq_coding.types use
+    Kixel, Lite01, Lite02, Lite03, Lite04, Lite05, Lite06, Lite07, lite-Version as Version
 from Rattle.moq_lite.specs.Fields use control_type, data_type, estimate, groups, has_excluded, last_group, node, or_zero, pin
 from Rattle.moq_lite.specs.Messages use datagram_type, sent_sequence
 from Rattle.moq_lite.types use
@@ -162,117 +164,249 @@ probe-decode_rtt-returns-clause-inverse known rtt is fits =
     let one = known.varint.ensures.inverse (estimate rtt) [] (grind (auto, append_assoc, append-nil)) (grind auto) in
     grind (auto, append_assoc, append-nil, one)
 
+-- A stream's number fits in one byte in every version, over a Kixel link too.
+offset : (version : Version) → first_type version ≤ 32
+offset Lite01 = omega
+offset Lite02 = omega
+offset Lite03 = omega
+offset Lite04 = omega
+offset Lite05 = omega
+offset Lite06 = omega
+offset Lite07 = omega
+offset Kixel = omega
+
 pub stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse {𝓁} : needs.stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse-goal {𝓁}
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Session rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Session) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Session) omega) in
+    let kind = first_type known.args.version + control_type Session in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Announce rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Announce) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Announce) omega) in
+    let kind = first_type known.args.version + control_type Announce in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Subscribe rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Subscribe) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Subscribe) omega) in
+    let kind = first_type known.args.version + control_type Subscribe in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Fetch rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Fetch) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Fetch) omega) in
+    let kind = first_type known.args.version + control_type Fetch in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Probe rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Probe) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Probe) omega) in
+    let kind = first_type known.args.version + control_type Probe in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Goaway rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Goaway) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Goaway) omega) in
+    let kind = first_type known.args.version + control_type Goaway in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Track rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Track) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Track) omega) in
+    let kind = first_type known.args.version + control_type Track in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Auth rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Auth) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Auth) omega) in
+    let kind = first_type known.args.version + control_type Auth in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Tracks rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Tracks) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Tracks) omega) in
+    let kind = first_type known.args.version + control_type Tracks in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Datagrams rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Datagrams) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Datagrams) omega) in
+    let kind = first_type known.args.version + control_type Datagrams in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
+
+pub stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse {𝓁} : needs.stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse-goal {𝓁}
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Session rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Session in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Session) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Announce rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Announce in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Announce) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Subscribe rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Subscribe in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Subscribe) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Fetch rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Fetch in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Fetch) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Probe rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Probe in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Probe) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Goaway rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Goaway in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Goaway) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Track rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Track in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Track) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Auth rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Auth in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Auth) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Tracks rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Tracks in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Tracks) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-ControlType-decode-returns-in_err-ok_or-clause-inverse known Datagrams rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + control_type Datagrams in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Datagrams) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 
 pub stream-impl-ControlType-decode-returns-clause-inverse {𝓁} : needs.stream-impl-ControlType-decode-returns-clause-inverse-goal {𝓁}
 stream-impl-ControlType-decode-returns-clause-inverse known Session rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Session) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Session) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Session in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Session) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-ControlType-decode-returns-clause-inverse known Announce rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Announce) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Announce) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Announce in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Announce) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-ControlType-decode-returns-clause-inverse known Subscribe rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Subscribe) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Subscribe) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Subscribe in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Subscribe) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-ControlType-decode-returns-clause-inverse known Fetch rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Fetch) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Fetch) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Fetch in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Fetch) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-ControlType-decode-returns-clause-inverse known Probe rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Probe) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Probe) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Probe in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Probe) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-ControlType-decode-returns-clause-inverse known Goaway rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Goaway) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Goaway) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Goaway in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Goaway) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-ControlType-decode-returns-clause-inverse known Track rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Track) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Track) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Track in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Track) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-ControlType-decode-returns-clause-inverse known Auth rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Auth) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Auth) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Auth in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Auth) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-ControlType-decode-returns-clause-inverse known Tracks rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Tracks) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Tracks) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Tracks in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Tracks) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-ControlType-decode-returns-clause-inverse known Datagrams rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (control_type Datagrams) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Datagrams) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + control_type Datagrams in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (control_type Datagrams) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 
 pub stream-impl-DataType-decode-returns-in_err-varint-clause-inverse {𝓁} : needs.stream-impl-DataType-decode-returns-in_err-varint-clause-inverse-goal {𝓁}
 stream-impl-DataType-decode-returns-in_err-varint-clause-inverse known Group rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (data_type Group) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Group) omega) in
+    let kind = first_type known.args.version + data_type Group in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-DataType-decode-returns-in_err-varint-clause-inverse known Setup rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (data_type Setup) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Setup) omega) in
+    let kind = first_type known.args.version + data_type Setup in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
 stream-impl-DataType-decode-returns-in_err-varint-clause-inverse known Announce rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (data_type Announce) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Announce) omega) in
+    let kind = first_type known.args.version + data_type Announce in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
     grind (auto, append_assoc, append-nil, one)
+
+pub stream-impl-DataType-decode-returns-in_err-ok_or-clause-inverse {𝓁} : needs.stream-impl-DataType-decode-returns-in_err-ok_or-clause-inverse-goal {𝓁}
+stream-impl-DataType-decode-returns-in_err-ok_or-clause-inverse known Group rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + data_type Group in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (data_type Group) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-DataType-decode-returns-in_err-ok_or-clause-inverse known Setup rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + data_type Setup in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (data_type Setup) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
+stream-impl-DataType-decode-returns-in_err-ok_or-clause-inverse known Announce rest is =
+    let form = known.args.r.old.form in
+    let kind = first_type known.args.version + data_type Announce in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (data_type Announce) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 
 pub stream-impl-DataType-decode-returns-clause-inverse {𝓁} : needs.stream-impl-DataType-decode-returns-clause-inverse-goal {𝓁}
 stream-impl-DataType-decode-returns-clause-inverse known Group rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (data_type Group) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Group) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + data_type Group in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (data_type Group) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-DataType-decode-returns-clause-inverse known Setup rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (data_type Setup) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Setup) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + data_type Setup in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (data_type Setup) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 stream-impl-DataType-decode-returns-clause-inverse known Announce rest is =
     let form = known.args.r.old.form in
-    let one = known.varint.ensures.inverse (data_type Announce) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Announce) omega) in
-    grind (auto, append_assoc, append-nil, one)
+    let kind = first_type known.args.version + data_type Announce in
+    let one = known.varint.ensures.inverse kind rest (grind (auto, append_assoc, append-nil)) (small form kind (grind (offset known.args.version))) in
+    let two = known.read_stream_type.ensures.inverse (data_type Announce) (grind one) in
+    grind (auto, append_assoc, append-nil, one, two)
 
 pub track-decode_timescale-returns-in_err-units-clause-inverse {𝓁} : needs.track-decode_timescale-returns-in_err-units-clause-inverse-goal {𝓁}
 track-decode_timescale-returns-in_err-units-clause-inverse known none is fits =
@@ -509,29 +643,30 @@ subscribe-impl-Message-a-for-SubscribeStart-encode_msg-returns known  =
     let zero = small known.args.w.old.form 0 omega in
     grind (auto, append_assoc, append-nil, zero)
 
-pub datagram-impl-Datagram-a-decode-returns-in_err-kind-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-in_err-kind-clause-inverse-goal {𝓁}
-datagram-impl-Datagram-a-decode-returns-in_err-kind-clause-inverse known it is fits =
+pub datagram-impl-Datagram-a-decode-returns-in_err-varint_if-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-in_err-varint_if-clause-inverse-goal {𝓁}
+datagram-impl-Datagram-a-decode-returns-in_err-varint_if-clause-inverse known it is fits =
     let form = known.args.r.old.form in
-    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    let one = known.varint_if.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form (first_type known.args.version) (grind (offset known.args.version)))) in
     grind (auto, append_assoc, append-nil, one)
 
-pub datagram-impl-Datagram-a-decode-returns-then-unwrap_or-ne0-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-then-unwrap_or-ne0-clause-inverse-goal {𝓁}
-datagram-impl-Datagram-a-decode-returns-then-unwrap_or-ne0-clause-inverse known it is fits =
+pub datagram-impl-Datagram-a-decode-returns-then-not-eq-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-then-not-eq-clause-inverse-goal {𝓁}
+datagram-impl-Datagram-a-decode-returns-then-not-eq-clause-inverse known it is fits =
     let form = known.args.r.old.form in
-    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
-    grind (auto, append_assoc, append-nil, one)
+    let one = known.varint_if.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form (first_type known.args.version) (grind (offset known.args.version)))) in
+    let two = known.read_stream_type.ensures.inverse 0 (grind (auto, one)) in
+    grind (auto, append_assoc, append-nil, one, two)
 
 pub datagram-impl-Datagram-a-decode-returns-in_err-subscribe-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-in_err-subscribe-clause-inverse-goal {𝓁}
 datagram-impl-Datagram-a-decode-returns-in_err-subscribe-clause-inverse known it is fits =
     let form = known.args.r.old.form in
-    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    let one = known.varint_if.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form (first_type known.args.version) (grind (offset known.args.version)))) in
     let two = known.varint-subscribe.ensures.inverse it.subscribe ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now)) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
     grind (auto, append_assoc, append-nil, one, two)
 
 pub datagram-impl-Datagram-a-decode-returns-in_err-sequence-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-in_err-sequence-clause-inverse-goal {𝓁}
 datagram-impl-Datagram-a-decode-returns-in_err-sequence-clause-inverse known it is fits =
     let form = known.args.r.old.form in
-    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    let one = known.varint_if.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form (first_type known.args.version) (grind (offset known.args.version)))) in
     let two = known.varint-subscribe.ensures.inverse it.subscribe ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now)) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
     let three = known.varint_if-sequence.ensures.inverse (sent_sequence known.args.version it.sequence) ((varint form (it.timestamp)) ++ it.payload.now) (grind (auto, append_assoc, append-nil, two)) (grind auto) (grind auto) in
     grind (auto, append_assoc, append-nil, one, three, two)
@@ -539,7 +674,7 @@ datagram-impl-Datagram-a-decode-returns-in_err-sequence-clause-inverse known it 
 pub datagram-impl-Datagram-a-decode-returns-in_err-timestamp-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-in_err-timestamp-clause-inverse-goal {𝓁}
 datagram-impl-Datagram-a-decode-returns-in_err-timestamp-clause-inverse known it is fits =
     let form = known.args.r.old.form in
-    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    let one = known.varint_if.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form (first_type known.args.version) (grind (offset known.args.version)))) in
     let two = known.varint-subscribe.ensures.inverse it.subscribe ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now)) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
     let three = known.varint_if-sequence.ensures.inverse (sent_sequence known.args.version it.sequence) ((varint form (it.timestamp)) ++ it.payload.now) (grind (auto, append_assoc, append-nil, two)) (grind auto) (grind auto) in
     let four = known.varint-timestamp.ensures.inverse it.timestamp it.payload.now (grind (auto, append_assoc, append-nil, three)) (grind auto) in
@@ -548,7 +683,7 @@ datagram-impl-Datagram-a-decode-returns-in_err-timestamp-clause-inverse known it
 pub datagram-impl-Datagram-a-decode-returns-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-clause-inverse-goal {𝓁}
 datagram-impl-Datagram-a-decode-returns-clause-inverse known it is fits =
     let form = known.args.r.old.form in
-    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    let one = known.varint_if.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form (first_type known.args.version) (grind (offset known.args.version)))) in
     let two = known.varint-subscribe.ensures.inverse it.subscribe ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now)) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
     let three = known.varint_if-sequence.ensures.inverse (sent_sequence known.args.version it.sequence) ((varint form (it.timestamp)) ++ it.payload.now) (grind (auto, append_assoc, append-nil, two)) (grind auto) (grind auto) in
     let four = known.varint-timestamp.ensures.inverse it.timestamp it.payload.now (grind (auto, append_assoc, append-nil, three)) (grind auto) in

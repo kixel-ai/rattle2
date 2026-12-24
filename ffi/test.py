@@ -8,7 +8,7 @@ import sys
 
 import rattle2_moq as moq
 
-VERSIONS = {f"Lite0{number}": moq.Version[f"LITE0{number}"] for number in range(1, 9)}
+VERSIONS = {f"Lite0{number}": moq.Version[f"LITE0{number}"] for number in range(1, 8)} | {"Kixel": moq.Version.KIXEL}
 KINDS = {"Group": moq.Kind.GROUP, "Probe": moq.Kind.PROBE, "Datagram": moq.Kind.DATAGRAM, "AuthError": moq.Kind.AUTH_ERROR}
 
 

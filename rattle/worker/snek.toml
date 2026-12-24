@@ -21,10 +21,11 @@ exports = [
   "worker::engine::impl-Engine::taken",
   "worker::engine::impl-Engine::track",
   "worker::cases::worker_cases",
+  "worker::quiet::quiet_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
-interpreted = ["worker::cases::worker_cases"]
+interpreted = ["worker::cases::worker_cases", "worker::quiet::quiet_cases"]
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]

@@ -55,6 +55,8 @@ struct GroupClock {
     highest: Vec<Shown>,
     /// The last decode time.
     last: Option<i128>,
+    /// It released a frame before it knew the group's first picture, since no more were to come.
+    is_forced: bool,
     step: u64,
     /// The last decode time of the group before.
     prior_decode: Option<i128>,
@@ -93,6 +95,7 @@ impl GroupClock {
             slots: Vec::new(),
             highest: Vec::new(),
             last: None,
+            is_forced: false,
             step: 1,
             prior_decode: None,
             prior_step: None,
@@ -215,6 +218,9 @@ impl GroupClock {
         let earliest = match self.earliest {
             Some(it) => it,
             None => {
+                if self.held.len() <= self.depth as usize {
+                    self.is_forced = true;
+                }
                 let Some(first) = self.slots.first().copied() else { return Err(MuxError::Presentation) };
                 self.step = self.lead_step(first);
                 self.earliest = Some(first);
@@ -294,6 +300,19 @@ impl Clock {
     {
         let group = std::mem::replace(&mut self.group, GroupClock::new(depth));
         self.group = group.next(depth);
+    }
+
+    /// Starts the first group after some that no depth was declared for, whose times it doesn't know.
+    pub fn restart(self, depth: u8) -> Clock
+        ensures { result.group.held ≡ [] }
+    {
+        Clock { group: GroupClock::new(depth), shift: self.shift }
+    }
+
+    /// Whether the group was cut short before its first picture was known. Then its frames may have other decode times than those
+    /// of the whole group, so no more of it can follow.
+    pub fn is_forced(&self) -> bool {
+        self.group.is_forced
     }
 
     /// Keeps the frames ahead of the group's first picture behind this tick, where what is written ends.

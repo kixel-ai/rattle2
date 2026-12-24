@@ -1,0 +1,49 @@
+//! Runs each case of `spike` as often as asked. It is Rust and Rattle, so that all compilers get one program.
+
+use std::io::Read;
+
+fn number(at: usize) -> u64 {
+    let words: Vec<String> = std::env::args().collect();
+    match words.get(at) {
+        Some(word) => match word.parse::<u64>() {
+            Ok(it) => it,
+            Err(_) => panic!("not a number"),
+        },
+        None => panic!("how many rounds?"),
+    }
+}
+
+fn digit(it: u8) -> u8 {
+    if it <= b'9' { it.wrapping_sub(b'0') } else { it.wrapping_sub(b'a' - 10) }
+}
+
+/// The lines of standard input, each with the bytes of one case in hexadecimal.
+fn cases() -> Vec<Vec<u8>> {
+    let mut text = String::new();
+    if std::io::stdin().read_to_string(&mut text).is_err() {
+        panic!("no cases");
+    }
+    let mut cases: Vec<Vec<u8>> = Vec::new();
+    for line in text.lines() {
+        let digits = line.as_bytes();
+        let mut bytes: Vec<u8> = Vec::new();
+        let mut at = 0;
+        while at + 1 < digits.len() {
+            bytes.push(digit(digits[at]).wrapping_mul(16).wrapping_add(digit(digits[at + 1])));
+            at += 2;
+        }
+        cases.push(bytes);
+    }
+    cases
+}
+
+fn main() {
+    let cases = cases();
+    let mut all = 0u64;
+    for _ in 0..number(1) {
+        for case in &cases {
+            all = all.wrapping_add(spike::tally(case));
+        }
+    }
+    println!("{all}");
+}

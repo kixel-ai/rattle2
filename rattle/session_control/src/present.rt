@@ -1,6 +1,7 @@
 //! The tokens that we present, and what the peer makes of them.
 
 use kio::clock::Instant;
+use kixel_net::Prefixes;
 use moq_coding::SessionError;
 use moq_coding::coding::{DecodeError, Decoder};
 use moq_lite::{AuthOk, AuthReply};
@@ -84,6 +85,14 @@ impl Credential {
     /// The peer has no verdict on it yet.
     pub fn is_undecided(&self) -> bool {
         self.grant.is_none() && self.refusal.is_none()
+    }
+
+    /// The peer said what it makes of it, and knows what a token is.
+    fn is_answered(&self) -> bool {
+        match self.denied {
+            Some(code) => code != SessionError::Unsupported.to_code(),
+            None => self.grant.is_some(),
+        }
     }
 
     /// Reads a reply. An error ends the session.
@@ -245,6 +254,34 @@ impl Credentials {
             }
         }
         false
+    }
+
+    /// All paths that the peer lets us publish to, or subscribe to, by whatever token. `None` while it hasn't said what the
+    /// connection itself may do, which may be more, or if it takes no tokens. It narrows by itself what we do beyond that.
+    pub fn granted(&self, is_publish: bool, now: Instant) -> Option<Prefixes> {
+        let mut is_known = false;
+        let mut all = Vec::new();
+        'list: for it in self.list.iter() {
+            if let Some(rights) = it.granted(now) {
+                let paths = if is_publish { &rights.publish } else { &rights.subscribe };
+                paths.add_to(&mut all);
+            }
+            is_known = is_known || it.token.is_empty() && it.is_answered();
+        }
+        if is_known { Some(Prefixes::from_vec(all)) } else { None }
+    }
+
+    /// Whether what the peer lets us do is still to come: it has yet to decide on a token, or has given nothing so far.
+    pub fn is_open(&self, now: Instant) -> bool {
+        'list: for it in self.list.iter() {
+            if it.is_undecided() {
+                return true;
+            }
+        }
+        match (self.granted(true, now), self.granted(false, now)) {
+            (Some(publish), Some(subscribe)) => publish.is_empty() && subscribe.is_empty(),
+            _ => false,
+        }
     }
 
     /// Whether the peer has yet to decide on a token that isn't empty, for which what it doesn't allow yet has to wait.

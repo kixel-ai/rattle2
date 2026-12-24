@@ -2567,7 +2567,7 @@ An event of one track looks at each other route, and at the lists of that track 
 
 ### Where a front differs
 
-- In three places, a track keeps less of a source that it has left. `just parity` [changes these lines](parity/origin/patch.sh) in moq's front, so that all else can be compared.
+- In three places, a track deals otherwise with a source that it has left or that has ended. `just parity` [changes these lines](parity/origin/patch.sh) in moq's front, so that all else can be compared.
 - It numbers the sources itself, and never takes one that nobody waits for.
 - It says when nobody waits for an answer any more, and what becomes of the readers and of those who asked for the broadcast when it ends. moq's caller finds out by asking.
 - It bounds the tracks and the other routes, and moq's callers do.

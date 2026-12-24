@@ -3,8 +3,8 @@
 //! - 0: time goes on by 50 ms, and as much again for each of the rest.
 //! - 1: the token changes, and the live connection can take one.
 //! - 2: the token changes, and it can't.
-//! - 3 and 4: the peer accepts or refuses what it was last asked, the token or the new connection. For the latter the rest picks how long to
-//!   wait, in 32nds of the longest.
+//! - 3 and 4: the peer accepts or refuses what it was last asked, the token or the new connection. For the latter the rest
+//!   picks how long to wait, in 32nds of the longest.
 //! - 5: a connection that was replaced leaves, by the rest.
 //! - 6: the live connection ends by itself.
 //! - 7: the relay stops within a second, if the rest is odd.
@@ -17,7 +17,7 @@ use kio::clock::Instant;
 use moq_rotate::leaving::Leaving;
 use moq_rotate::rotation::{Act, Lost, Renewal, Rotation};
 
-use crate::text::{put, put_word};
+use crate::text::{millis, put, put_word};
 
 const PATIENCE: Duration = Duration::from_millis(1000);
 
@@ -29,8 +29,9 @@ pub fn run(script: &[u8]) -> String {
         let rest = script[at] / 8;
         match script[at] % 8 {
             0 => {
-                now = now.saturating_add(Duration::from_millis(50 * (rest as u64 + 1)));
-                wait(&mut out, &mut link, now);
+                let next = now.saturating_add(Duration::from_millis(50 * (rest as u64 + 1)));
+                wait(&mut out, &mut link, next);
+                now = next;
             }
             1 => change(&mut out, &mut link, true),
             2 => change(&mut out, &mut link, false),
@@ -49,6 +50,8 @@ pub fn run(script: &[u8]) -> String {
                     if let Some(it) = link.failed(id, now, (rest as u32) << 27) {
                         put(&mut out, "drop", it);
                     }
+                    // The wait may be over at once.
+                    wait(&mut out, &mut link, now);
                 }
                 None => {
                     let act = link.answered(false);
@@ -67,13 +70,21 @@ pub fn run(script: &[u8]) -> String {
                 }
                 Lost::Ends(ended, leaving) => {
                     put(&mut out, "ends", ended);
-                    finish(&mut out, leaving);
+                    finish(&mut out, leaving, now);
                     return out;
                 }
             },
             _ => {
                 if rest % 2 == 1 {
-                    finish(&mut out, link.stop(now, PATIENCE, now.saturating_add(PATIENCE)));
+                    let pending = replacement(&link);
+                    let mut leaving = link.stop(now, PATIENCE, now.saturating_add(PATIENCE));
+                    // One that isn't set up has no peer to tell, so it is closed at once.
+                    if let Some(id) = pending {
+                        if let Some(it) = leaving.left(id) {
+                            put(&mut out, "drop", it.link);
+                        }
+                    }
+                    finish(&mut out, leaving, now);
                     return out;
                 }
             }
@@ -107,13 +118,21 @@ fn follow(out: &mut String, link: &mut Rotation<u64>, act: Act) {
     }
 }
 
-/// Does what is due by now.
-fn wait(out: &mut String, link: &mut Rotation<u64>, now: Instant) {
-    let act = link.due(now);
-    follow(out, link, act);
-    for _ in 0..link.leaving().legs().len() {
-        let Some(it) = link.overdue(now) else { break };
-        put(out, "close", it.link);
+/// Lets time go on to `end`, and does what is due as soon as it is.
+fn wait(out: &mut String, link: &mut Rotation<u64>, end: Instant) {
+    // Each step closes one that leaves, or ends the only wait.
+    for _ in 0..link.leaving().legs().len().saturating_add(1) {
+        let Some(at) = link.wake() else { return };
+        if at > end {
+            return;
+        }
+        match link.overdue(at) {
+            Some(it) => put(out, "close", it.link),
+            None => {
+                let act = link.due(at);
+                follow(out, link, act);
+            }
+        }
     }
 }
 
@@ -133,18 +152,15 @@ fn tell(out: &mut String, link: &Rotation<u64>) {
         Renewal::Replacing(_) => "replacing",
         Renewal::Waiting(_) => "waiting",
     });
-    if let Some(at) = link.wake() {
-        put(out, "wake", at.to_nanos());
-    }
     put(out, "leaving", link.leaving().legs().len() as u64);
     out.push('\n');
 }
 
-/// What still leaves, and when it is closed.
-fn finish(out: &mut String, leaving: Leaving<u64>) {
+/// What still leaves, and when it is closed at the latest.
+fn finish(out: &mut String, leaving: Leaving<u64>, now: Instant) {
     out.push('\n');
     for leg in leaving.legs() {
         put(out, "leg", leg.link);
-        put(out, "by", leg.by.to_nanos());
+        put(out, "in", millis(leg.by.saturating_duration_since(now)));
     }
 }

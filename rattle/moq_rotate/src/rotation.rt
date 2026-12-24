@@ -167,6 +167,7 @@ impl<L> Rotation<L> {
         self.backoff = Backoff::new();
         true
     }
+
     /// The replacement of this number couldn't be set up. This gives it back to be closed, and the old connection serves on. `die`
     /// picks how long to wait before the next dial.
     pub fn failed(&mut self, id: u64, now: Instant, die: u32) -> Option<L>

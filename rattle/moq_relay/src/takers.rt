@@ -1,6 +1,6 @@
-//! Runs a relay that takes over on a script. The first byte has how many listeners the old relay announces, up to 3, and from 128 on, that
-//! a link follows. Each of these is two bytes: its role with its count, and its place. Then comes how many sockets arrive. Each other
-//! byte pair asks for a listener by its role and its place.
+//! Runs a relay that takes over on a script. The first byte says how many listeners the old relay announces, by the byte
+//! modulo 4, and from 128 on, that a link follows. Each of these is two bytes: its role with its count, and its place. Then
+//! comes how many sockets arrive. Each other byte pair asks for a listener by its role and its place.
 
 use moq_handoff::taker::{Arriving, Claim, Entry, Held, Place, Role, batches};
 

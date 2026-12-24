@@ -7,9 +7,8 @@ from Rattle.core.types use time-Duration as Duration
 from Rattle.kio.types use clock-Instant as Instant
 from Rattle.moq_drain.specs.Table use at
 from Rattle.moq_drain.types use
-    AcceptedLink, Client, Close, Cut, DialedLink, Ending, Fresh, Goaway, Pending, Release, Told, drain-Drain as Drain, drain-Phase as Phase, drain-Role as Role, drain-Session as Session,
-    drain-Step as Step,
-    drain-Window as Window
+    AcceptedLink, Client, Close, Cut, DialedLink, Ending, Fresh, Goaway, Pending, Release, Told, drain-Drain as Drain, drain-Phase as Phase, drain-Role as Role,
+    drain-Session as Session, drain-Step as Step, drain-Window as Window
 
 abbrev pub is_late : Option Window → Instant → Bool
 is_late None _ = false

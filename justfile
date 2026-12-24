@@ -313,6 +313,20 @@ archive-record:
     ARCHIVE_COUNT=5000 ARCHIVE_RECORD="$PWD/.tmp/archive/answers" quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity
     cat .tmp/archive/answers/* >rattle/moq_archive/moq.txt
 
+# Compare what a relay does when it is replaced or stopped, and when a link's token changes, with moq-relay's own code, on this many
+# random scripts of each kind. It gets moq from GitHub.
+handoff count="1000":
+    parity/handoff/fetch.sh
+    cd .tmp/handoff/moq && HANDOFF_COUNT={{ count }} nix develop --command quest gate cargo test -p moq-relay --features test-support --lib parity:: -- --nocapture
+
+# Record what moq-relay does, which `just ci` compares with rattle/moq_relay. Then run `just mir moq_relay`.
+handoff-record:
+    parity/handoff/fetch.sh
+    rm -rf .tmp/handoff/answers
+    mkdir -p .tmp/handoff/answers
+    cd .tmp/handoff/moq && HANDOFF_COUNT=200 HANDOFF_RECORD="{{ justfile_directory() }}/.tmp/handoff/answers" nix develop --command quest gate cargo test -p moq-relay --features test-support --lib parity::
+    cat .tmp/handoff/answers/* >rattle/moq_relay/moq.txt
+
 # Check that Rattle refuses planted bugs in rattle/moq_archive. `just mir moq_archive` proves it.
 archive-bugs: toolchain
     quest gate python3 -I rattle/moq_archive/bugs.py

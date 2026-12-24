@@ -2,7 +2,7 @@ import Statement
 import VarintInput
 
 /-!
-The bytes of `varint.wasm` do what `Spec` says. `Wasm` is what `wasm2lean` lifted from those bytes: `Wasm.f3` is `value`,
+The bytes of `varint.wasm` do what `Spec` says. `Wasm` is what `wasm2lean` lifted from those bytes: `Wasm.f2` is `value`,
 `Wasm.f0` is `rest`, and `Wasm.f1` is the reader that both call. The kernel checks its equations against the bytes.
 -/
 open Wasm2Lean Leaf
@@ -165,23 +165,23 @@ theorem reads {σ : Type} (host : Host σ) (fuel : Nat) (mem : Mem) (world : Wor
 theorem value_correct : Returns "value" Spec.value := by
   intro σ host fuel mem world stack at_ count allowed
   have exported : Wasm.module.exports.find? (fun it => it.kind == 0 && it.name == "value".toList.map Char.toNat)
-      = some ⟨"value".toList.map Char.toNat, 0, 3⟩ := by decide
+      = some ⟨"value".toList.map Char.toNat, 0, 2⟩ := by decide
   have run : call host (fuel + 2) Wasm.bytes "value" [.i32 at_, .i32 count] ⟨mem, [.i32 stack], world⟩
-      = some (Wasm.f3 host (fuel + 2) mem world stack at_ count) := by
+      = some (Wasm.f2 host (fuel + 2) mem world stack at_ count) := by
     exact call_eq Wasm.decode_eq exported
   have back : stack - 16#32 + 16#32 = stack := BitVec.sub_add_cancel _ _
-  rw [run, Wasm.f3.eq_succ, Wasm.f3.n0.eq, if_zero]
+  rw [run, Wasm.f2.eq_succ, Wasm.f2.n0.eq, if_zero]
   by_cases empty : count.toNat = 0
-  · rw [ite_eq_left empty, Wasm.f3.n2.eq, back, empty]
+  · rw [ite_eq_left empty, Wasm.f2.n2.eq, back, empty]
     exact ⟨0#64, mem, rfl, rfl, Mem.EqOn.refl _ _⟩
   obtain ⟨after, got, same, left⟩ := reads host fuel mem world stack at_ count allowed empty
   obtain ⟨inside, ends, room, stacked, apart⟩ := allowed
   have size := same.size
   have out : (stack - 16#32).toNat = stack.toNat - 16 := by
     have := stack.isLt; rw [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
-  rw [ite_eq_right empty, Wasm.f3.n1.eq, unless_zero, ite_eq_right (by rw [eq_iff, BitVec.toNat_ofNat]; omega),
+  rw [ite_eq_right empty, Wasm.f2.n1.eq, unless_zero, ite_eq_right (by rw [eq_iff, BitVec.toNat_ofNat]; omega),
     Nat.add_zero, Mem.load8_eq_some (by omega), some_optK, got, returned, out, Nat.add_zero,
-    Mem.load64_eq_some (by omega), some_optK, Mem.load32_eq_some (by omega), some_optK, Wasm.f3.n2.eq, back, if_zero]
+    Mem.load64_eq_some (by omega), some_optK, Mem.load32_eq_some (by omega), some_optK, Wasm.f2.n2.eq, back, if_zero]
   refine ⟨_, after, rfl, ?_, by rwa [show stack.toNat - 16 + 16 = stack.toNat by omega] at same⟩
   unfold Spec.value
   cases it : Spec.read (input mem at_.toNat count.toNat) with
@@ -222,14 +222,14 @@ theorem rest_correct : Returns "rest" Spec.rest := by
 theorem only : (Wasm.module.exports.filter (·.kind == 0)).map (·.name) = ["rest", "value"].map (·.toList.map Char.toNat) := by
   decide
 
-/-- A new instance keeps the promises about the stack, for any input above it, in the memory that it starts with. -/
+/-- A new instance keeps the promises about the stack, for any input above it, in memory that a host has grown for it. -/
 theorem fresh : Wasm.module.globals = [⟨.i32, true, .i32Const 1048576#32 ;; .nil⟩]
-    ∧ Wasm.module.mems.map (·.min) = [17]
-    ∧ ∀ (mem : Mem) (at_ count : BitVec 32), mem.size = 17 * Mem.pageSize → 1048576 ≤ at_.toNat →
-      at_.toNat + count.toNat ≤ mem.size → Allowed mem 1048576#32 at_ count := by
-  refine ⟨by decide, by decide, fun mem at_ count size above inside => ?_⟩
+    ∧ Wasm.module.mems.map (·.min) = [16]
+    ∧ ∀ (mem : Mem) (at_ count : BitVec 32), 16 * Mem.pageSize ≤ mem.size → 1048576 ≤ at_.toNat →
+      at_.toNat + count.toNat ≤ mem.size → at_.toNat + count.toNat < 2 ^ 32 → Allowed mem 1048576#32 at_ count := by
+  refine ⟨by decide, by decide, fun mem at_ count size above inside ends => ?_⟩
   have : (1048576#32).toNat = 1048576 := by decide
-  constructor <;> simp only [size, Mem.pageSize, this] at * <;> omega
+  constructor <;> simp only [Mem.pageSize, this] at * <;> omega
 
 end Varint
 

@@ -389,15 +389,17 @@ theorem datagram_reads : DatagramReads := by
 /-- The module exports no other function, so none of them traps. -/
 theorem only : (Wasm.module.exports.filter (·.kind == 0)).map (·.name) = ["datagram", "group"].map (·.toList.map Char.toNat) := by decide
 
-/-- A new instance keeps the promises about the stack, for any input and numbers above it, in the memory that it starts with. -/
+/-- A new instance keeps the promises about the stack, for any input and numbers above it, in memory that a host has grown
+for it. -/
 theorem fresh : Wasm.module.globals = [⟨.i32, true, .i32Const 1048576#32 ;; .nil⟩]
-    ∧ Wasm.module.mems.map (·.min) = [17]
-    ∧ ∀ (numbers : Nat) (mem : Mem) (at_ count out : BitVec 32), mem.size = 17 * Mem.pageSize → 1048576 ≤ at_.toNat →
-      at_.toNat + count.toNat ≤ mem.size → 1048576 ≤ out.toNat → out.toNat + 8 * numbers ≤ mem.size →
+    ∧ Wasm.module.mems.map (·.min) = [16]
+    ∧ ∀ (numbers : Nat) (mem : Mem) (at_ count out : BitVec 32), 16 * Mem.pageSize ≤ mem.size → 1048576 ≤ at_.toNat →
+      at_.toNat + count.toNat ≤ mem.size → at_.toNat + count.toNat < 2 ^ 32 → 1048576 ≤ out.toNat →
+      out.toNat + 8 * numbers ≤ mem.size → out.toNat + 8 * numbers < 2 ^ 32 →
       Allowed numbers mem 1048576#32 at_ count out := by
-  refine ⟨by decide, by decide, fun numbers mem at_ count out size above inside aboveOut room => ?_⟩
+  refine ⟨by decide, by decide, fun numbers mem at_ count out size above inside ends aboveOut room small => ?_⟩
   have : (1048576#32).toNat = 1048576 := by decide
-  constructor <;> simp only [size, Mem.pageSize, this] at * <;> omega
+  constructor <;> simp only [Mem.pageSize, this] at * <;> omega
 
 end Lite
 

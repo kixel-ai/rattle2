@@ -2,7 +2,7 @@
 //! value for as long as Python reads it.
 
 use crate::class::{data, make};
-use crate::{Class, Made, Obj, Owned, ffi};
+use crate::{Class, Made, Obj, Owned, Raised, ffi};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::{ManuallyDrop, MaybeUninit};
 
@@ -26,9 +26,6 @@ struct Keep {
 }
 
 static EXPORTER: Class = Class::new();
-
-/// The format of an [`Exporter`]'s buffer that never changes. Each `memoryview` keeps the pointer, and nothing else has this one.
-static FORMAT: [u8; 2] = *b"B\0";
 
 /// Bytes that a call borrowed from a value, and the borrow.
 pub struct Lent {
@@ -102,19 +99,14 @@ unsafe extern "C" fn get_buffer(object: Obj, out: *mut ffi::Py_buffer, flags: c_
     // SAFETY: CPython calls this attached, for an instance. The buffer that it fills keeps a reference to that.
     unsafe {
         let exporter = &*data::<Exporter>(object);
-        let status = ffi::PyBuffer_FillInfo(
+        ffi::PyBuffer_FillInfo(
             out,
             object,
             exporter.start.cast(),
             exporter.len.cast_signed(),
             c_int::from(!exporter.is_writable),
             flags,
-        );
-        if status == 0 && !exporter.is_writable && !(*out).format.is_null() {
-            (*out).format = FORMAT.as_ptr().cast_mut().cast();
-            (*out).internal = object.cast();
-        }
-        status
+        )
     }
 }
 
@@ -140,28 +132,28 @@ pub(crate) unsafe fn define() -> Made<()> {
     unsafe { make::<Exporter>(&EXPORTER, name, dealloc, &slots) }
 }
 
-/// The bytes of a `memoryview` of an [`Exporter`] that never change, or of a part of one, and what keeps them.
-pub(crate) unsafe fn ours(object: Obj) -> Option<(*const [u8], Owned)> {
-    // SAFETY: the caller's contract. A buffer with this format is an exporter's, which `internal` has: a `memoryview` copies both.
+/// The bytes of a `memoryview` that never change, and what keeps them: an [`Exporter`], or the `bytes` that it is of. One of any
+/// other memory has none, as another thread may write to that, and neither has one with gaps.
+pub(crate) unsafe fn frozen(object: Obj) -> Made<Option<(*const [u8], Owned)>> {
+    // SAFETY: the caller's contract. A `memoryview` keeps its memory while there is a buffer of it, and `obj` says whose it is.
     unsafe {
         if ffi::PyMemoryView_Check(object) == 0 {
-            return None;
+            return Ok(None);
         }
         let mut buffer = MaybeUninit::<ffi::Py_buffer>::uninit();
         if ffi::PyObject_GetBuffer(object, buffer.as_mut_ptr(), ffi::PyBUF_FULL_RO) != 0 {
-            // What reads it next says why.
-            ffi::PyErr_Clear();
-            return None;
+            return Err(Raised);
         }
         let mut buffer = buffer.assume_init();
-        let is_ours = std::ptr::eq(buffer.format.cast(), FORMAT.as_ptr())
-            && ffi::PyBuffer_IsContiguous(&buffer, b'C' as c_char) != 0;
-        let found = is_ours.then(|| {
-            let bytes =
-                std::ptr::slice_from_raw_parts(buffer.buf.cast(), buffer.len.cast_unsigned());
-            (bytes, Owned::to(buffer.internal.cast()))
-        });
+        let is_whole = ffi::PyBuffer_IsContiguous(&buffer, b'C' as c_char) != 0;
+        let bytes = std::ptr::slice_from_raw_parts(buffer.buf.cast(), buffer.len.cast_unsigned());
+        let of = Owned::new(ffi::PyObject_GetAttrString(object, c"obj".as_ptr()));
         ffi::PyBuffer_Release(&mut buffer);
-        found
+        let of = of?;
+        // A subclass of `bytes` may have a buffer of other memory.
+        let is_frozen = ffi::PyBytes_CheckExact(of.get()) != 0
+            || (crate::of(of.get()) == EXPORTER.get()
+                && !(*data::<Exporter>(of.get())).is_writable);
+        Ok((is_whole && is_frozen).then_some((bytes, of)))
     }
 }

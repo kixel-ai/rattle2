@@ -1,6 +1,6 @@
 //! What Rust takes: Python's arguments as Rust's values.
 
-use crate::view::ours;
+use crate::view::frozen;
 use crate::{Made, Obj, Owned, Raised, ffi, raise, unexpected};
 
 /// The arguments of a call by position and by name, each given once.
@@ -138,11 +138,11 @@ pub unsafe fn text<'a>(object: Obj, at: &str) -> Made<&'a str> {
     }
 }
 
-/// Bytes that stay as they are while Rust reads them: those of a `bytes` or of a `memoryview` that [`crate::view`] made are read
-/// in place, and those of any other buffer, which another thread may write to, are copied first.
+/// Bytes that Rust reads in place, as they never change: those of a `bytes`, or of a `memoryview` of one or of what
+/// [`crate::view`] made. Another buffer is refused, as only a copy of it is safe to read, and the caller has to ask for that.
 pub struct Bytes<'a> {
     bytes: &'a [u8],
-    /// What keeps them, unless the argument itself does.
+    /// What keeps them, unless the argument itself does. A thread may release a `memoryview` meanwhile.
     _keep: Option<Owned>,
 }
 
@@ -151,34 +151,26 @@ impl Bytes<'_> {
         // SAFETY: the caller's contract: the object outlives the call. What `_keep` has is alive for as long as this is.
         unsafe {
             if ffi::PyBytes_Check(object) != 0 {
-                return Self::of(object, None);
+                let (mut start, mut len) = (std::ptr::null_mut(), 0);
+                if ffi::PyBytes_AsStringAndSize(object, &mut start, &mut len) != 0 {
+                    return Err(Raised);
+                }
+                return Ok(Self {
+                    bytes: std::slice::from_raw_parts(start.cast(), len.cast_unsigned()),
+                    _keep: None,
+                });
             }
-            if let Some((bytes, keep)) = ours(object) {
+            if let Some((bytes, keep)) = frozen(object)? {
                 return Ok(Self {
                     bytes: &*bytes,
                     _keep: Some(keep),
                 });
             }
-            // This would also take a list of numbers.
             if ffi::PyObject_CheckBuffer(object) == 0 {
-                return Err(unexpected(at, "bytes, bytearray or memoryview", object));
+                return Err(unexpected(at, "bytes or memoryview", object));
             }
-            let copy = Owned::new(ffi::PyBytes_FromObject(object))?;
-            Self::of(copy.get(), Some(copy))
-        }
-    }
-
-    unsafe fn of(object: Obj, keep: Option<Owned>) -> Made<Self> {
-        let (mut start, mut len) = (std::ptr::null_mut(), 0);
-        // SAFETY: the caller's contract: a `bytes`, which never changes.
-        unsafe {
-            if ffi::PyBytes_AsStringAndSize(object, &mut start, &mut len) != 0 {
-                return Err(Raised);
-            }
-            Ok(Self {
-                bytes: std::slice::from_raw_parts(start.cast(), len.cast_unsigned()),
-                _keep: keep,
-            })
+            let message = format!("{at} may change or has gaps: copy it with bytes()");
+            Err(raise(ffi::PyExc_TypeError, &message))
         }
     }
 
@@ -187,7 +179,7 @@ impl Bytes<'_> {
     }
 }
 
-/// Bytes for Rust to own.
+/// Bytes for Rust to own, which are a copy.
 pub unsafe fn bytes(object: Obj, at: &str) -> Made<Vec<u8>> {
     // SAFETY: the caller's contract.
     Ok(unsafe { Bytes::read(object, at) }?.get().to_vec())

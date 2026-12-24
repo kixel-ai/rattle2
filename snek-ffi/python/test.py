@@ -103,7 +103,7 @@ def test_arguments():
     with Raises(TypeError, "argument 'version' must be Version, not int"):
         read(6, group, b"")
     for wrong in "text", [1, 2], None, 3:
-        with Raises(TypeError, "argument 'bytes' must be bytes, bytearray or memoryview"):
+        with Raises(TypeError, "argument 'bytes' must be bytes or memoryview, not"):
             read(lite, group, wrong)
     write = lambda *fields: moq_wire.write(lite, moq_wire.Message.Group(moq_wire.Group(*fields)))
     for wrong in -1, 2**64, 2**200, -(2**200):
@@ -139,16 +139,29 @@ def cache(*frames):
 
 
 def test_buffers():
-    it, group = cache(b"bytes", bytearray(b"array"), memoryview(b"a view")[2:], memoryview(b"b.y.t.e.s")[::2])
-    chunks = [bytes(it.chunk(group, n)) for n in range(4)]
-    assert chunks == [b"bytes", b"array", b"view", b"bytes"], chunks
+    it, group = cache(b"bytes", memoryview(b"a view")[2:], memoryview(b"cast").cast("b"))
+    chunks = [bytes(it.chunk(group, n)) for n in range(3)]
+    assert chunks == [b"bytes", b"view", b"cast"], chunks
     first = it.chunk(group, 0)
     assert first.readonly and first == b"bytes" and hash(first) == hash(b"bytes") and first[1:3] == b"yt"
     with Raises(TypeError, "read-only"):
         first[0] = 1
     # A view of Rust's crosses to another value, whole or in part.
-    other, there = cache(first, first[1:], first[::2], first.cast("b"))
-    assert [bytes(other.chunk(there, n)) for n in range(4)] == [b"bytes", b"ytes", b"bts", b"bytes"]
+    other, there = cache(first, first[1:], first.cast("b"))
+    assert [bytes(other.chunk(there, n)) for n in range(3)] == [b"bytes", b"ytes", b"bytes"]
+    # What only a copy could cross for, the caller has to copy: memory that may change, that of another package, or with gaps.
+    released = memoryview(b"released")
+    released.release()
+    theirs = moq_wire.write(moq_wire.Version.LITE07, moq_wire.Message.Goaway(""))
+    for wrong in bytearray(b"array"), memoryview(bytearray(b"array")).toreadonly(), theirs, first[::2], memoryview(b"gaps")[::2]:
+        with Raises(TypeError, "argument 'bytes' may change or has gaps: copy it with bytes()"):
+            other.push(there, wrong)
+        assert other.push(there, bytes(wrong))
+    with Raises(ValueError, "released"):
+        other.push(there, released)
+    # Rust owns the fields of what it takes and the text of what it gives, so those are copies, and each function says so.
+    assert "Rust gets a copy of the text, bytes and lists in `message`." in moq_wire.write.__doc__
+    assert "Returns a copy of Rust's text." in moq_wire.join_paths.__doc__ and "copy" not in slab.Cache.push.__doc__
     assert moq_wire.write(moq_wire.Version.LITE07, moq_wire.Message.Group(moq_wire.Group(1, 2, 3))) != b""
     assert it.chunk(group, 9) is None
 
@@ -189,11 +202,11 @@ def test_writes():
         store.publish(4)
     with Raises(slab.BorrowError, "StreamSlab.allocated(): a handle is borrowed exclusively by what StreamSlab.tail() returned"):
         store.allocated()
-    # Of a view that may change, a call takes a copy.
-    it, group = cache(tail[:4])
-    tail[:4] = b"gone"
-    assert it.chunk(group, 0) == b"rust"
-    tail[:4] = b"rust"
+    # What may change is never read in place, also through a view that can't.
+    for wrong in tail, tail[:4], tail.toreadonly():
+        with Raises(TypeError, "copy it with bytes()"):
+            slab.store_cases(wrong)
+    del wrong
     tail.release()
     piece = store.publish(4)
     assert store.get(piece) == b"rust" and piece.len() == 4
@@ -218,7 +231,6 @@ def test_release():
         store = slab.StreamSlab.new(len(ops), 2)
         piece = store.append_whole(ops)
         assert piece is not None
-        # Only the package that made a view reads it in place. Any other copies it first.
         view, done = store.get(piece), []
 
         def run(n):

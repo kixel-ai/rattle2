@@ -11,7 +11,7 @@ mod stub;
 #[cfg(test)]
 mod test;
 
-use crate::direct::{Direct, Given, Kind, built, is_leaf, names, owned};
+use crate::direct::{Direct, Given, Kind, built, is_leaf, names};
 use crate::ir::{Api, Enum, Field, Function, Mutability, Receiver, Type};
 use crate::name::snake;
 use crate::package::{Files, Library};
@@ -556,7 +556,7 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
         let (ty, pass) = match ty {
             Type::Ref(_, inner) if **inner == Type::Str => (ty.clone(), o.to_string()),
             Type::Ref(_, inner) if **inner == Type::Slice => (ty.clone(), format!("{o}.get()")),
-            Type::Ref(_, inner) => (owned(inner), format!("&{o}")),
+            Type::Ref(_, inner) => ((**inner).clone(), format!("&{o}")),
             Type::Option(inner) if matches!(&**inner, Type::Ref(_, it) if **it == Type::Slice) => {
                 (ty.clone(), format!("{o}.as_ref().map(|it| it.get())"))
             }
@@ -607,7 +607,7 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
         lines.push(run);
         lines.push("let out = rt::checked(W, out)?;".into());
         let ok = |v: &str| match self.direct.lending(function) {
-            None => self.give(&owned(&function.ok), v),
+            None => self.give(&function.ok, v),
             Some(it) => {
                 let lender = match it.lender {
                     crate::ir::Arg::Param(n) => format!("o{n}"),
@@ -625,7 +625,7 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
                 "match out {{\n\t\t\tOk(v) => {},\n\t\t\tErr(e) => Err(rt::fail({}, {}?)),\n\t\t}}",
                 ok("v"),
                 self.class(&Registered::Error(err.clone())),
-                self.give(&owned(err), "e")
+                self.give(err, "e")
             ),
         });
         // The lender's object outlives the lines that shadow it with its handle.
@@ -684,8 +684,46 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
         }
     }
 
+    /// What crosses as a copy in a value of this type, such as `text and lists`. Rust owns its bytes, so it only takes a copy of
+    /// Python's, but Python gets a view of those.
+    fn copies(&self, ty: &Type, is_taken: bool) -> Option<String> {
+        let (mut text, mut bytes, mut lists) = (false, false, false);
+        let (mut found, mut left) = (Vec::new(), vec![ty.clone()]);
+        while let Some(ty) = left.pop() {
+            crate::ir::each(&ty, &mut |it| match it {
+                Type::String => text = true,
+                Type::Vec => bytes = is_taken,
+                Type::List(..) => lists = true,
+                Type::Record(_) | Type::Enum(_) if !found.contains(it) => {
+                    let parts = self.direct.fields().into_iter().filter(|(of, _)| of == it);
+                    left.extend(parts.flat_map(|(_, all)| all).map(|it| it.ty.clone()));
+                    found.push(it.clone());
+                }
+                _ => {}
+            });
+        }
+        let all = [(text, "text"), (bytes, "bytes"), (lists, "lists")];
+        let all: Vec<&str> = all.iter().filter(|it| it.0).map(|it| it.1).collect();
+        let (last, others) = all.split_last()?;
+        Some(match others {
+            [] => last.to_string(),
+            _ => format!("{} and {last}", others.join(", ")),
+        })
+    }
+
     /// A function's documentation, with what Python adds to it.
     fn about(&self, owner: Option<&Type>, function: &Function) -> String {
+        let receiver = function.receiver.and(owner);
+        let this = receiver.map(|it| (it, format!("this `{}`", self.name_of(it))));
+        let params = function.params.iter();
+        let params = params.map(|it| (&it.ty, format!("`{}`", parameter(&it.name))));
+        let mut copied: Vec<String> = (this.into_iter().chain(params))
+            .filter_map(|(ty, name)| Some((self.copies(ty, true)?, name)))
+            .map(|(what, name)| format!("Rust gets a copy of the {what} in {name}."))
+            .collect();
+        let returned = self.copies(&function.ok, false);
+        copied.extend(returned.map(|it| format!("Returns a copy of Rust's {it}.")));
+        let copied = copied.join(" ");
         let lent = match self.direct.lending(function) {
             None => String::new(),
             Some(it) => {
@@ -707,9 +745,14 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
         };
         let raises = match &function.err {
             None => String::new(),
-            Some(it) => format!("Raises `{}`.", self.exception(it)),
+            Some(it) => {
+                let copied = self.copies(it, false);
+                let copied = copied.map(|it| format!(", with a copy of Rust's {it}"));
+                let copied = copied.unwrap_or_default();
+                format!("Raises `{}`{copied}.", self.exception(it))
+            }
         };
-        let parts = [function.docs.trim(), &lent, &raises];
+        let parts = [function.docs.trim(), &copied, &lent, &raises];
         let parts: Vec<&str> = parts.into_iter().filter(|it| !it.is_empty()).collect();
         parts.join("\n\n")
     }

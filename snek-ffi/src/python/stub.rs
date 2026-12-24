@@ -1,22 +1,13 @@
 //! The types of a package, for a type checker and for whoever reads them: its `__init__.pyi`.
 
 use super::{Registered, Result, Writer, docstring, escape, field, parameter, variant};
-use crate::direct::{Kind, owned};
+use crate::direct::Kind;
 use crate::ir::{Field, Function, Type};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 /// The names of Python's own types that a stub says, which a field or a method of the same name would hide.
-const BUILTINS: [&str; 8] = [
-    "bool",
-    "bytearray",
-    "bytes",
-    "int",
-    "list",
-    "memoryview",
-    "str",
-    "tuple",
-];
+const BUILTINS: [&str; 7] = ["bool", "bytes", "int", "list", "memoryview", "str", "tuple"];
 
 struct Types<'a> {
     writer: &'a Writer<'a>,
@@ -89,7 +80,7 @@ impl Types<'_> {
             "{indent}def {}({}) -> {}:{body}",
             escape(function.name()),
             params.join(", "),
-            self.gives(&owned(&function.ok))
+            self.gives(&function.ok)
         );
     }
 
@@ -134,7 +125,7 @@ impl Writer<'_> {
             names.insert(escape(it.name()));
             names.extend(owner.map(|it| self.name_of(&it).to_string()));
         }
-        for (_, fields) in self.fields() {
+        for (_, fields) in self.direct.fields() {
             names.extend(fields.iter().map(|it| field(&it.name)));
         }
         let types = Types {
@@ -143,12 +134,12 @@ impl Writer<'_> {
                 .filter(|it| names.contains(*it))
                 .collect(),
         };
-        let [bytes, bytearray, memoryview] =
-            ["bytes", "bytearray", "memoryview"].map(|it| types.builtin(it));
+        let [bytes, memoryview] = ["bytes", "memoryview"].map(|it| types.builtin(it));
         let mut out = format!(
             "\"\"\"The Rust crate {}. Rattle proved its MIR, and the rest is only tested. Written by `snek ffi`. Do not edit.\"\"\"\n\n\
              import builtins as _builtins\nimport enum as _enum\nimport typing as _typing\n\n{}\n\
-             _Bytes: _typing.TypeAlias = {bytes} | {bytearray} | {memoryview}\n\n\
+             # A `memoryview` of `bytes`, or of what this package returned. Of another buffer, take `bytes()`.\n\
+             _Bytes: _typing.TypeAlias = {bytes} | {memoryview}\n\n\
              class BorrowError(RuntimeError):\n\t\"\"\"A call broke a rule of Rust's borrows, and did nothing.\"\"\"\n\n\
              class RustError(Exception):\n\t\"\"\"A call returned an error. Each type of error has a class of its own below this one.\"\"\"\n\
              \terror: _typing.Any\n\tdef __init__(self, error: _typing.Any) -> None: ...\n",
@@ -232,14 +223,5 @@ impl Writer<'_> {
             types.function(&mut out, None, it, "");
         }
         Ok(out)
-    }
-
-    fn fields(&self) -> impl Iterator<Item = (Type, &[Field])> {
-        let records =
-            (self.api.records.iter().enumerate()).map(|(i, it)| (Type::Record(i), &it.fields[..]));
-        let enums = (self.api.enums.iter().enumerate()).flat_map(|(i, it)| {
-            (it.variants.iter()).map(move |it| (Type::Enum(i), &it.fields[..]))
-        });
-        records.chain(enums)
     }
 }

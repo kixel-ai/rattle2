@@ -137,7 +137,7 @@ def replay(module, calls, cases, everything):
         answers = (folder / f"{name}.txt").read_text().splitlines()
         for at, (case, answer) in enumerate(itertools.zip_longest(inputs, answers)):
             # The same bytes in place, copied from a buffer that may change, and as a part of another.
-            for it in (case, bytearray(case), memoryview(b"." + case)[1:]) if at % 16 == 0 else (case,):
+            for it in (case, memoryview(b"." + case)[1:]) if at % 16 == 0 else (case,):
                 got = function(it)
                 if type(got) is not int or got != int(answer):
                     sys.exit(f"line {at + 1} of {module.__name__}'s cases.txt: {name} gives {got} and not {answer}")

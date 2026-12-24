@@ -67,9 +67,11 @@ fn each_object_that_it_lacks_is_refused_by_name() {
         error.contains("waits::live's result: it is an object that borrows"),
         "{error}"
     );
-    let error = refused(|api| api["functions"][0]["loans"][0]["strict"] = json!(true));
-    assert!(
-        error.contains("waits::live's result: it borrows an object that isn't `Clone`"),
-        "{error}"
-    );
+    for ty in [json!("Slice"), json!("Str"), json!({ "Object": 1 })] {
+        let error = of_live("ok", json!({ "Ref": ["Not", ty] }));
+        assert!(
+            error.contains("waits::live's result: it is a borrow that no view can hold"),
+            "{error}"
+        );
+    }
 }

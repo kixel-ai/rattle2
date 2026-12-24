@@ -150,20 +150,17 @@ impl Direct<'_> {
             if function.holds {
                 return refuse(&at("result"), "it is an object that borrows");
             }
-            if function.strict() {
-                return refuse(&at("result"), "it borrows an object that isn't `Clone`");
-            }
             for it in &function.params {
                 self.param(&it.ty)
                     .map_err(|why| format!("{}: {why}", at(&it.name)))?;
             }
             let given = |ty: &Type, part: &str| {
-                (self.value(&owned(ty), true)).map_err(|why| format!("{}: {why}", at(part)))
+                (self.value(ty, true)).map_err(|why| format!("{}: {why}", at(part)))
             };
             match (&function.ok, self.lending(function)) {
                 (_, Some(_)) => {}
-                (ok, None) if has_mut(ok) => {
-                    return refuse(&at("result"), "it is a `&mut` that no view can hold");
+                (ok, None) if has_ref(ok) => {
+                    return refuse(&at("result"), "it is a borrow that no view can hold");
                 }
                 (ok, None) => given(ok, "result")?,
             }
@@ -179,7 +176,7 @@ impl Direct<'_> {
     }
 
     /// The fields of each record and variant that crosses by value.
-    fn fields(&self) -> Vec<(Type, &[Field])> {
+    pub fn fields(&self) -> Vec<(Type, &[Field])> {
         let records = self.api.records.iter().enumerate();
         let records = records.map(|(i, it)| (Type::Record(i), &it.fields[..]));
         let enums = self.api.enums.iter().enumerate();
@@ -240,8 +237,8 @@ impl Direct<'_> {
 
     // ---- The call
 
-    /// The bytes that a view can keep reading after the call, with the borrow of the one object that they are of. All else that a
-    /// function returns borrowed is copied.
+    /// The bytes that a view can keep reading after the call, with the borrow of the one object that they are of. Any other
+    /// borrow is refused, as only a copy of what it is of could cross.
     pub fn lending(&self, function: &Function) -> Option<Lending> {
         let bytes = match &function.ok {
             Type::Option(inner) => inner,
@@ -269,8 +266,8 @@ impl Direct<'_> {
         })
     }
 
-    /// The statements and the last expression of a closure that makes the call, which gives a `Result` of what [`owned`] says and
-    /// of `rt::Status`. Of the arguments, `given` has the receiver first. `rt` is the binding's runtime, `W` names the function
+    /// The statements and the last expression of a closure that makes the call, which gives a `Result` of what the function
+    /// returns, or of a `rt::Lent`, and of `rt::Status`. Of the arguments, `given` has the receiver first. `rt` is the binding's runtime, `W` names the function
     /// and `what` is that name.
     pub fn body(
         &self,
@@ -365,45 +362,16 @@ impl Direct<'_> {
                     _ => format!("rt::Lent::{kind}({v}, {guard})"),
                 }
             }
-            _ => self.copied(&function.ok, v),
+            _ => v.to_string(),
         };
         lines.push(match &function.err {
             None => format!("Ok({})", ok("out")),
-            Some(err) => format!(
-                "Ok(match out {{ Ok(v) => Ok({}), Err(e) => Err({}) }})",
-                ok("v"),
-                self.copied(err, "e")
+            Some(_) => format!(
+                "Ok(match out {{ Ok(v) => Ok({}), Err(e) => Err(e) }})",
+                ok("v")
             ),
         });
         lines.join("\n\t\t\t")
-    }
-
-    /// `e`, whose borrows end with the call, as a value of the type that [`owned`] gives.
-    fn copied(&self, ty: &Type, e: &str) -> String {
-        match ty {
-            Type::Ref(_, inner) if matches!(**inner, Type::Str) => format!("{e}.to_string()"),
-            Type::Ref(_, inner) if matches!(**inner, Type::Slice | Type::List(..)) => {
-                format!("{e}.to_vec()")
-            }
-            Type::Ref(..) => format!("(*{e}).clone()"),
-            Type::Option(inner) if has_ref(inner) => {
-                format!("{e}.map(|v| {})", self.copied(inner, "v"))
-            }
-            Type::List(_, inner) if has_ref(inner) => {
-                format!(
-                    "{e}.into_iter().map(|v| {}).collect::<::std::vec::Vec<_>>()",
-                    self.copied(inner, "v")
-                )
-            }
-            Type::Tuple(elements) if elements.iter().any(has_ref) => {
-                let elements = elements.iter().enumerate();
-                let all: String = elements
-                    .map(|(n, it)| self.copied(it, &format!("t.{n}")) + ", ")
-                    .collect();
-                format!("{{ let t = {e}; ({all}) }}")
-            }
-            _ => e.into(),
-        }
     }
 
     /// The call, or what stands for one.
@@ -500,34 +468,10 @@ pub fn is_leaf(function: &Function) -> bool {
     plant!(is_leaf, "always-leaf" => true)
 }
 
-/// `ty` as a value that owns all it has.
-pub fn owned(ty: &Type) -> Type {
-    match ty {
-        Type::Ref(_, inner) => match &**inner {
-            Type::Str => Type::String,
-            Type::Slice => Type::Vec,
-            Type::List(Collection::Slice, it) => Type::List(Collection::Vec, Box::new(owned(it))),
-            it => owned(it),
-        },
-        Type::Option(it) => Type::Option(Box::new(owned(it))),
-        Type::List(collection, it) => Type::List(*collection, Box::new(owned(it))),
-        Type::Tuple(all) => Type::Tuple(all.iter().map(owned).collect()),
-        ty => ty.clone(),
-    }
-}
-
-fn has(ty: &Type, is: fn(&Type) -> bool) -> bool {
-    let mut found = false;
-    crate::ir::each(ty, &mut |it| found |= is(it));
-    found
-}
-
 fn has_ref(ty: &Type) -> bool {
-    has(ty, |it| matches!(it, Type::Ref(..)))
-}
-
-fn has_mut(ty: &Type) -> bool {
-    has(ty, |it| matches!(it, Type::Ref(Mutability::Mut, _)))
+    let mut found = false;
+    crate::ir::each(ty, &mut |it| found |= matches!(it, Type::Ref(..)));
+    found
 }
 
 /// The arguments, unless a test plants a mistake that rustc can't see: two of one type in each other's place.

@@ -103,9 +103,10 @@ mir2rs-third-party *names: toolchain
     rattle/corpus/fetch.sh
     quest gate rattle/corpus.py --third-party {{ names }}
 
-# Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
+# Look for undefined behavior and leaks in the generated crates with Miri, or only in tests with these names or of a crate, as with `-E 'package(slab)'`.
+[positional-arguments]
 miri *args:
-    nix develop .#nightly --command quest gate mir2rs/tests/miri.sh {{ args }}
+    nix develop .#nightly --command quest gate mir2rs/tests/miri.sh "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:

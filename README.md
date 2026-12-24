@@ -1648,6 +1648,7 @@ just first-programs             # translate Rattle's first programs, and compare
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
 just mir2rs-third-party         # do the same with programs that others wrote, from GitHub
 just miri                       # look for undefined behavior and leaks with Miri
+just miri -E 'package(slab)'    # do that for one crate, which costs far less than all, or for tests by name
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just snek-bugs                  # check that the tests of `snek` see mistakes in it
 just stdlib                     # prove the standard library from source instead, which takes minutes

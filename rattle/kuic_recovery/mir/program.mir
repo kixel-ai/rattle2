@@ -37202,7 +37202,7 @@ fn "kuic_sent::store::Store::impl-Drop::drop"(_0: non_null) -> unit {
     term t6 = impl "core::ops::impl-Drop-for-T"<t1>
     term t7 = impl "kuic_sent::packet::SentPacket::impl-Drop"
     term t8 = impl "std::collections::btree_map::impl-Drop-for-BTreeMap-K-V"<t1, t2, t6, t7, t3>
-    term t9 = impl "kuic_sent::chunks::Chunks::impl-Drop"
+    term t9 = impl "kuic_sent::chunks::impl-Drop-for-Chunks"
     let _1: non_null
     let _2: non_null
     let _3: usize
@@ -37214,7 +37214,7 @@ fn "kuic_sent::store::Store::impl-Drop::drop"(_0: non_null) -> unit {
     _1 = address_of *(_0: t0).0.0
     _5 = call "std::collections::btree_map::impl-Drop-for-BTreeMap-K-V::drop"<t1, t2, t6, t7, t3>(_1)
     _1 = address_of *(_0: t0).0.1
-    _5 = call "kuic_sent::chunks::Chunks::impl-Drop::drop"(_1)
+    _5 = call "kuic_sent::chunks::impl-Drop-for-Chunks::drop"(_1)
     return 0:unit
 }
 
@@ -52035,17 +52035,16 @@ fn kuic_sent::store::last_sparse(_0: non_null) -> t1 {
     return _1
 }
 
-impl "kuic_sent::chunks::Chunks::impl-Drop" {
+impl "kuic_sent::chunks::impl-Drop-for-Chunks" {
     trait #bb6fbcc5043d0a1c
     term t0 = kuic_sent::chunks::Chunks
-    term t1 = impl "kuic_sent::chunks::Chunks::impl-Drop"
+    term t1 = impl "kuic_sent::chunks::impl-Drop-for-Chunks"
     part t0
-    method "kuic_sent::chunks::Chunks::impl-Drop::drop"
+    method "kuic_sent::chunks::impl-Drop-for-Chunks::drop"
     method core::ops::Drop::drops_nothing<t0, t1>
 }
 
-fn "kuic_sent::chunks::Chunks::impl-Drop::drop"(_0: non_null) -> unit {
-    hint inline
+fn "kuic_sent::chunks::impl-Drop-for-Chunks::drop"(_0: non_null) -> unit {
     term t0 = kuic_sent::chunks::Chunks
     term t1 = kuic_sent::chunk::Chunk
     term t2 = std::collections::vec_deque::VecDeque<t1>
@@ -52053,14 +52052,20 @@ fn "kuic_sent::chunks::Chunks::impl-Drop::drop"(_0: non_null) -> unit {
     term t4 = impl "std::collections::vec_deque::impl-Drop-for-VecDeque-T"<t1, t3>
     let _1: non_null
     let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _1 = address_of *(_0: t0).0.0
-    _5 = call "std::collections::vec_deque::impl-Drop-for-VecDeque-T::drop"<t1, t3>(_1)
+    let _3: unit
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _1 = address_of *(_0: t0)
+    _2 = address_of *(_1: t0)
+    _3 = call "kuic_sent::chunks::impl-Chunks::clear"(_2)
+    _4 = address_of *(_0: t0).0.0
+    _8 = call "std::collections::vec_deque::impl-Drop-for-VecDeque-T::drop"<t1, t3>(_4)
     return 0:unit
 }
 
@@ -63278,6 +63283,49 @@ impl "kuic_sent::chunk::Chunk::impl-Drop" {
     part t0
     method "kuic_sent::chunk::Chunk::impl-Drop::drop"
     method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+fn "kuic_sent::chunks::impl-Chunks::clear"(_0: non_null) -> unit {
+    term t0 = u64
+    term t1 = kuic_sent::packet::SentPacket
+    term t2 = generated_5515cc7a453fbe40<t0, t1>
+    term t3 = core::option::Option<t2>
+    term t4 = kuic_sent::chunks::Chunks
+    term t5 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t6 = impl "kuic_sent::packet::SentPacket::impl-Drop"
+    term t7 = impl "core::ops::impl-Drop-for-A-B"<t0, t1, t5, t6>
+    term t8 = impl "core::option::Option::impl-Drop"<t2, t7>
+    let _1: bool
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: t3
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    block {
+        loop {
+            with_storage _3: t3 {
+                _4 = address_of *(_0: t4)
+                _5 = call "kuic_sent::chunks::impl-Chunks::pop"(_4)
+                store *(_3: t3) = _5
+                _2 = address_of *(_3: t3)
+                _1 = call "core::option::impl-Option-T::is_some"<t2>(_2)
+                _6 = address_of *(_3: t3)
+                _10 = call "core::option::Option::impl-Drop::drop"<t2, t7>(_6)
+            }
+            cond _1 {
+            } else {
+                exit 1
+            }
+        }
+    }
+    return 0:unit
 }
 
 fn alloc::alloc::allocate_bytes(_0: usize, _1: usize) -> raw_pointer {

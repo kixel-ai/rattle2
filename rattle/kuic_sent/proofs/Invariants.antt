@@ -5,7 +5,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_sent.specs.Flight use sent
 from Rattle.kuic_sent.specs.Sent use Same
-from Rattle.kuic_sent.crate.given use flight-impl-Outstanding-discard-given, chunks-impl-Chunks-is_sparse-given, chunks-impl-Chunks-place-given, sent-impl-SentPackets-forget_controller-given, store-impl-Store-compact-given
+from Rattle.kuic_sent.crate.given use flight-impl-Outstanding-discard-given, chunks-impl-Chunks-is_sparse-given, chunks-impl-Chunks-clear-given, chunks-impl-Chunks-place-given, sent-impl-SentPackets-forget_controller-given, store-impl-Store-compact-given
 from Rattle.kuic_sent.specs.Chunks use all, all, flat
 from Rattle.kuic_sent.specs.Entries use Rising
 from Rattle.kuic_sent.types use chunk-Chunk
@@ -28,6 +28,10 @@ chunks-impl-Chunks-is_sparse = record {
   count = λ now. now.at ≤ length now.args.self.now.list;
   count-measure = λ now. length now.args.self.list - now.at;
 }
+
+-- A value goes at a time.
+abbrev pub chunks-impl-Chunks-clear {𝓁} : chunks-impl-Chunks-clear-given {𝓁, _}
+chunks-impl-Chunks-clear = record { values = λ _. Unit {0}; values-measure = λ now. length (flat now.self.list); }
 
 -- The values move one by one, and stay in order.
 abbrev pub store-impl-Store-compact {𝓁} : store-impl-Store-compact-given {𝓁, _}

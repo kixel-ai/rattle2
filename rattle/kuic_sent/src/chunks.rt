@@ -10,10 +10,15 @@ const SPARSE: u64 = 4;
 const SPARE: u64 = 128;
 
 /// The chunks, each with a value.
-#[derive(Drop)]
 pub struct Chunks {
     list: VecDeque<Chunk>,
     ghost ordered: { specs.Ordered list },
+}
+
+impl Drop for Chunks {
+    fn drop(&mut self) {
+        self.clear();
+    }
 }
 
 impl Chunks {
@@ -22,6 +27,13 @@ impl Chunks {
         ensures { result.list ≡ [] }
     {
         Chunks { list: VecDeque::new() }
+    }
+
+    /// Drops every value. A slot would leak its own, which is safe, so nothing but this contract says that none stays.
+    fn clear(&mut self)
+        ensures { self.new.list ≡ [] }
+    {
+        'values: while self.pop().is_some() {}
     }
 
     pub(crate) fn is_empty(&self) -> bool

@@ -110,21 +110,42 @@ impl Order {
 
     /// Adds a track, and gives its place here. It may be that of one that is gone.
     pub fn add(&mut self, name: Vec<u8>, kind: Kind) -> usize
-        ensures kept { specs.Keeps self.old self.new }
-        ensures queue { self.new.queued ≡ self.old.queued }
-        ensures added { self.old.queued ≡ [] → specs.Left self.new (length self.old.lanes) kind.muxer [] [] }
+        ensures kept { specs.Survives self.old self.new }
+        ensures added { specs.Unqueued self.old.queued result → specs.Left self.new result (specs.track_of kind.muxer) [] [] }
+        ensures written { self.new.is_written ≡ self.old.is_written }
     {
         let lane = Lane::new(name, kind);
         let mut place = 0;
-        'lanes: while place < self.lanes.len() && !self.lanes[place].is_gone() {
+        'lanes: while place < self.lanes.len() && !(self.lanes[place].is_gone() && self.is_spent(place)) {
             place += 1;
         }
         if place < self.lanes.len() { self.lanes[place] = lane } else { self.lanes.push(lane) }
         place
     }
 
+    /// Nothing of a track is left to give out.
+    pub fn is_spent(&self, track: usize) -> bool
+        ensures { result ≡ true → (who : _) (frames bytes : _) → specs.Left self.now track who frames bytes → (frames ≡ []) × (bytes ≡ []) }
+    {
+        self.is_drained(track) && !self.is_queued(track)
+    }
+
+    /// A fragment of a track waits for the init segment.
+    fn is_queued(&self, track: usize) -> bool
+        ensures { result ≡ false → specs.Unqueued self.now.queued track }
+    {
+        let mut is_queued = false;
+        'queued: for it in self.queued.iter() {
+            is_queued = is_queued || it.track == track;
+        }
+        is_queued
+    }
+
     /// Forgets a track, with what it read and its fragments that wait for the init segment.
-    pub fn remove(&mut self, track: usize) {
+    pub fn remove(&mut self, track: usize)
+        ensures others { specs.Others self.old track self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
+    {
         let Some(lane) = self.lanes.get_mut(track) else { return };
         lane.clear();
         let all = std::mem::replace(&mut self.queued, VecDeque::new());
@@ -136,34 +157,49 @@ impl Order {
     }
 
     /// Takes on what the catalog says of a track now.
-    pub fn configure(&mut self, track: usize, kind: Kind) {
+    pub fn configure(&mut self, track: usize, kind: Kind)
+        ensures kept { specs.Keeps self.old self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
+    {
         if let Some(lane) = self.lanes.get_mut(track) {
             lane.configure(kind);
         }
     }
 
     /// The init segment can declare a track.
-    pub fn describe(&mut self, track: usize) {
+    pub fn describe(&mut self, track: usize)
+        ensures kept { specs.Keeps self.old self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
+    {
         if let Some(lane) = self.lanes.get_mut(track) {
             lane.describe();
         }
     }
 
     /// A track left. What it read is still written, at the end of its group. True if no more of that group can follow.
-    pub fn leave(&mut self, track: usize) -> Result<bool, Refusal> {
+    pub fn leave(&mut self, track: usize) -> Result<bool, Refusal>
+        ensures kept { (it : _) → result ≡ Ok it → specs.Keeps self.old self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
+    {
         let Some(lane) = self.lanes.get_mut(track) else { return Err(Refusal::NoTrack) };
         lane.leave().map_err(Refusal::Mux)
     }
 
     /// A track failed. What it read is still written.
-    pub fn lose(&mut self, track: usize) {
+    pub fn lose(&mut self, track: usize)
+        ensures kept { specs.Keeps self.old self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
+    {
         if let Some(lane) = self.lanes.get_mut(track) {
             lane.lose();
         }
     }
 
     /// A track goes on from another source, by this name, once something describes that.
-    pub fn rejoin(&mut self, track: usize, name: Vec<u8>) -> Result<(), Refusal> {
+    pub fn rejoin(&mut self, track: usize, name: Vec<u8>) -> Result<(), Refusal>
+        ensures kept { (it : _) → result ≡ Ok it → specs.Keeps self.old self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
+    {
         let Some(lane) = self.lanes.get_mut(track) else { return Err(Refusal::NoTrack) };
         lane.rejoin(name).map_err(Refusal::Mux)
     }
@@ -192,7 +228,9 @@ impl Order {
     }
 
     /// A track has nothing left to write.
-    pub fn is_drained(&self, track: usize) -> bool {
+    pub fn is_drained(&self, track: usize) -> bool
+        ensures { result ≡ true → specs.Empty self.now track }
+    {
         match self.lanes.get(track) {
             Some(lane) => lane.is_drained(),
             None => true,
@@ -376,7 +414,15 @@ impl Order {
     }
 
     /// What is next, if it's the init segment, a fragment that waited for that, or the end of a stream that has none.
-    pub fn open(&mut self) -> Result<Option<Step>, Refusal> {
+    pub fn open(&mut self) -> Result<Option<Step>, Refusal>
+        ensures fragment { (track : ℕ) (cut : _) → result ≡ Ok (Some (types.Fragment track cut)) → specs.Gives self.old track cut self.new }
+        ensures again { result ≢ Ok (Some types.Again) }
+        ensures wait { result ≢ Ok (Some types.Wait) }
+        ensures init { result ≡ Ok (Some types.Init) → specs.Keeps self.old self.new }
+        ensures done { result ≡ Ok (Some types.Done) → self.new.is_written ≡ false }
+        ensures none { result ≡ Ok None → specs.Keeps self.old self.new × (self.new.is_written ≡ self.old.is_written) }
+        ensures settled { result ≡ Ok None → self.new.is_written ≡ true → self.new.queued ≡ [] }
+    {
         if self.is_written {
             return Ok(match self.queued.pop_front() {
                 Some(it) => Some(Step::Fragment(it.track, it.cut)),

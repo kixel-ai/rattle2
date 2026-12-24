@@ -1,12 +1,13 @@
 -- What each track has that isn't written yet.
 from Prim.Native.Nat use ℕ, ◌<◌
-from Rattle.mux_cut.specs use IsWritten, info_of
-from Rattle.mux_cut.types use export-Cut as Cut, muxer-Muxer as Muxer
+from Rattle.mux_cut.specs use IsWritten
+pub from Rattle.mux_cut.specs use track_of
+from Rattle.mux_cut.types use export-Cut as Cut
 from Rattle.mux_order.types use
     lane-Event as Event, lane-Lane as Lane, order-Candidate as Candidate, order-Order as Order, order-Queued as Queued
 from Rattle.mux_timing.specs use held_sizes, sizes
 from Rattle.mux_timing.types use clock-Clock as Clock
-from Rattle.mux_write.types use Written
+from Rattle.mux_write.types use Info, Written
 from native.List use get_elem?, length
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -21,9 +22,9 @@ clock_sizes (some it) = held_sizes it
 abbrev pub lane_sizes : Lane → List ℕ
 lane_sizes it = sizes it.run ++ (sizes it.pending ++ clock_sizes it.clock)
 
--- It is still the same track.
+-- It is still the same track. What the catalog says of its decoder may change.
 abbrev pub Goes : (old new : Lane) → Type 0
-Goes old new = (new.muxer ≡ old.muxer) × (new.track.muxer ≡ old.track.muxer)
+Goes old new = (track_of new.muxer ≡ track_of old.muxer) × (track_of new.track.muxer ≡ track_of old.track.muxer)
 
 -- No frame came, and none was written.
 abbrev pub Same : (old new : Lane) → Type 0
@@ -47,55 +48,77 @@ abbrev pub Added : (old : Lane) → Event → (new : Lane) → Type 0
 Added old event new = Grew old (event_sizes event) (event_bytes event) new
 
 -- A fragment of frames with these sizes, that has these bytes.
-abbrev pub IsCut : Muxer → (sequence : ℕ) → (gone own : List ℕ) → Cut → Type 0
-IsCut muxer sequence gone own it =
-    (base : ℕ) × (written : Written) × IsWritten (info_of muxer sequence) base gone own written × (it.bytes ≡ written.bytes)
+abbrev pub IsCut : Info → (sequence : ℕ) → (gone own : List ℕ) → Cut → Type 0
+IsCut who sequence gone own it =
+    (base : ℕ) × (written : Written)
+      × IsWritten (record { track = who.track; timescale = who.timescale; sequence = sequence; is_video = who.is_video; }) base gone own written
+      × (it.bytes ≡ written.bytes)
 
 -- The first frames went into this fragment, at least one, and the rest are left.
 abbrev pub Cuts : (old : Lane) → (sequence : ℕ) → Cut → (new : Lane) → Type 0
 Cuts old sequence it new =
     (gone own : List ℕ) × (0 < length gone) × (lane_sizes old ≡ gone ++ lane_sizes new) × (old.payload ≡ own ++ new.payload)
-      × IsCut old.track.muxer sequence gone own it × Goes old new
+      × IsCut (track_of old.track.muxer) sequence gone own it × Goes old new
 
 -- The best track so far is one of those before `end`.
 abbrev pub Before : (best : Option Candidate) → (end : ℕ) → Type 0
 Before best end = (it : Candidate) → best ≡ some it → it.track < end
 
 -- The fragments of this track that wait for the init segment have these frames and bytes.
-abbrev pub Waits : List Queued → (track : ℕ) → Muxer → (frames bytes : List ℕ) → Type 0
+abbrev pub Waits : List Queued → (track : ℕ) → Info → (frames bytes : List ℕ) → Type 0
 Waits [] _ _ frames bytes = (frames ≡ []) × (bytes ≡ [])
-Waits (it ∷ rest) track muxer frames bytes =
+Waits (it ∷ rest) track who frames bytes =
     ((it.track ≡ track) × (sequence : ℕ) × (gone own later after : List ℕ) × (frames ≡ gone ++ later) × (bytes ≡ own ++ after)
-        × IsCut muxer sequence gone own it.cut × Waits rest track muxer later after)
-      ⊎ ((it.track ≢ track) × Waits rest track muxer frames bytes)
+        × IsCut who sequence gone own it.cut × Waits rest track who later after)
+      ⊎ ((it.track ≢ track) × Waits rest track who frames bytes)
 
--- A track that is written as `muxer` says has these frames and bytes, which no fragment has that was given out.
-abbrev pub Has : List Lane → List Queued → (track : ℕ) → Muxer → (frames bytes : List ℕ) → Type 0
-Has lanes queued track muxer frames bytes =
-    (lane : Lane) × (waiting own : List ℕ) × (get_elem? lanes track ≡ some lane) × (lane.track.muxer ≡ muxer)
-      × Waits queued track muxer waiting own × (frames ≡ waiting ++ lane_sizes lane) × (bytes ≡ own ++ lane.payload)
+-- The track that a file calls `who` has these frames and bytes, which no fragment has that was given out.
+abbrev pub Has : List Lane → List Queued → (track : ℕ) → Info → (frames bytes : List ℕ) → Type 0
+Has lanes queued track who frames bytes =
+    (lane : Lane) × (waiting own : List ℕ) × (get_elem? lanes track ≡ some lane) × (track_of lane.track.muxer ≡ who)
+      × Waits queued track who waiting own × (frames ≡ waiting ++ lane_sizes lane) × (bytes ≡ own ++ lane.payload)
 
-abbrev pub Left : Order → (track : ℕ) → Muxer → (frames bytes : List ℕ) → Type 0
+abbrev pub Left : Order → (track : ℕ) → Info → (frames bytes : List ℕ) → Type 0
 Left it = Has it.lanes it.queued
 
 -- No track got a frame or gave one out.
 abbrev pub Keeps : (old new : Order) → Type 0
-Keeps old new = (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) → Left old track muxer frames bytes → Left new track muxer frames bytes
+Keeps old new = (track : ℕ) (who : Info) (frames bytes : List ℕ) → Left old track who frames bytes → Left new track who frames bytes
+
+-- No frame came, and none is lost: a track is only gone if it had nothing.
+abbrev pub Survives : (old new : Order) → Type 0
+Survives old new =
+    (track : ℕ) (who : Info) (frames bytes : List ℕ) → Left old track who frames bytes
+    → Left new track who frames bytes ⊎ ((frames ≡ []) × (bytes ≡ []))
+
+-- All but this track have what they had.
+abbrev pub Others : (old : Order) → (gone : ℕ) → (new : Order) → Type 0
+Others old gone new =
+    (track : ℕ) (who : Info) (frames bytes : List ℕ) → track ≢ gone → Left old track who frames bytes → Left new track who frames bytes
+
+-- No fragment of this track waits for the init segment.
+abbrev pub Unqueued : List Queued → (track : ℕ) → Type 0
+Unqueued [] _ = Unit {0}
+Unqueued (it ∷ rest) track = (it.track ≢ track) × Unqueued rest track
 
 -- This track got what the event has, and no other one got anything.
 abbrev pub Gets : (old : Order) → (to : ℕ) → Event → (new : Order) → Type 0
 Gets old to event new =
-    (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) → Left old track muxer frames bytes
-    → ((track ≡ to) × Left new track muxer (frames ++ event_sizes event) (bytes ++ event_bytes event))
-      ⊎ ((track ≢ to) × Left new track muxer frames bytes)
+    (track : ℕ) (who : Info) (frames bytes : List ℕ) → Left old track who frames bytes
+    → ((track ≡ to) × Left new track who (frames ++ event_sizes event) (bytes ++ event_bytes event))
+      ⊎ ((track ≢ to) × Left new track who frames bytes)
 
 -- This fragment has the first frames of its track that weren't given out, and what is left is all the others.
 abbrev pub Gives : (old : Order) → (from_ : ℕ) → Cut → (new : Order) → Type 0
 Gives old from_ cut new =
-    (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) → Left old track muxer frames bytes
+    (track : ℕ) (who : Info) (frames bytes : List ℕ) → Left old track who frames bytes
     → ((track ≡ from_) × (sequence : ℕ) × (gone own later after : List ℕ) × (frames ≡ gone ++ later) × (bytes ≡ own ++ after)
-          × IsCut muxer sequence gone own cut × Left new track muxer later after)
-      ⊎ ((track ≢ from_) × Left new track muxer frames bytes)
+          × IsCut who sequence gone own cut × Left new track who later after)
+      ⊎ ((track ≢ from_) × Left new track who frames bytes)
+
+-- This track, if there is one, holds nothing.
+abbrev pub Empty : Order → (track : ℕ) → Type 0
+Empty it track = (lane : Lane) → get_elem? it.lanes track ≡ some lane → (lane_sizes lane ≡ []) × (lane.payload ≡ [])
 
 abbrev pub Drained : List Lane → Type 0
 Drained [] = Unit {0}
@@ -103,4 +126,4 @@ Drained (it ∷ rest) = (lane_sizes it ≡ []) × (it.payload ≡ []) × Drained
 
 -- Every frame was given out.
 abbrev pub Over : Order → Type 0
-Over it = (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) → Left it track muxer frames bytes → (frames ≡ []) × (bytes ≡ [])
+Over it = (track : ℕ) (who : Info) (frames bytes : List ℕ) → Left it track who frames bytes → (frames ≡ []) × (bytes ≡ [])

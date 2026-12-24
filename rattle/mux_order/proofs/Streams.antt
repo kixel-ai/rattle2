@@ -6,10 +6,11 @@ from RattleGenerated.Prelude use Err, None, Ok, Some, [], false, length, refl, t
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same
 use Rattle.mux_order.crate.needs as needs
-from Rattle.mux_cut.types use export-Cut as Cut, muxer-Muxer as Muxer
-from Rattle.mux_order.specs use Added, Cuts, Drained, event_bytes, event_sizes, Goes, Has, IsCut, Same, Waits, lane_sizes
+from Rattle.mux_cut.types use export-Cut as Cut
+from Rattle.mux_order.specs use Added, Cuts, Drained, event_bytes, event_sizes, Goes, Has, IsCut, Keeps, Same, Unqueued, Waits, lane_sizes, track_of
 from Rattle.mux_order.types use Again, Done, Fragment, lane-Event as Event, lane-Lane as Lane, order-Order as Order, order-Queued as Queued
 from Rattle.moq_mux_core.specs.Lemmas.Stamped use subst_both
+from Rattle.mux_write.types use Info
 from native.List use get_elem?, set
 from std.List use List, append-nil, append_assoc
 from Prim.Native.Nat use suc, zero
@@ -27,11 +28,11 @@ there lanes at track a b is same = ap (λ n. get_elem? (set lanes at b) n) same 
 
 -- A lane that changes, and no frame goes in or out.
 pub same_lane : (lanes : List Lane) (queued : List Queued) (at : ℕ) (a b : Lane) → get_elem? lanes at ≡ Some a → Same a b
-    → (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) → Has lanes queued track muxer frames bytes → Has (set lanes at b) queued track muxer frames bytes
-same_lane lanes queued at a b is same track muxer frames bytes has = elim (same_or track at) [
+    → (track : ℕ) (who : Info) (frames bytes : List ℕ) → Has lanes queued track who frames bytes → Has (set lanes at b) queued track who frames bytes
+same_lane lanes queued at a b is same track who frames bytes has = elim (same_or track at) [
     inl here ↦
       let one : has.0 ≡ a = one_there lanes at (sym (ap (λ n. get_elem? lanes n) here) ∙ has.3) is in
-      (b, has.1, has.2, there lanes at track a b is here, same.2.1 ∙ ap (λ l. l.track.muxer) (sym one) ∙ has.4, has.5,
+      (b, has.1, has.2, there lanes at track a b is here, same.2.1 ∙ ap (λ l. track_of l.track.muxer) (sym one) ∙ has.4, has.5,
        has.6 ∙ ap (λ l. has.1 ++ lane_sizes l) one ∙ ap (λ l. has.1 ++ l) (sym same.0),
        has.7 ∙ ap (λ l. has.2 ++ l.payload) one ∙ ap (λ l. has.2 ++ l) (sym same.1))
     | inr other ↦ (has.0, has.1, has.2, at_set_other lanes at track b other ∙ has.3, has.4, has.5, has.6, has.7)
@@ -39,13 +40,13 @@ same_lane lanes queued at a b is same track muxer frames bytes has = elim (same_
 
 -- A lane that gets a frame, and no other one does.
 pub added_lane : (lanes : List Lane) (queued : List Queued) (at : ℕ) (a b : Lane) (event : Event) → get_elem? lanes at ≡ Some a → Added a event b
-    → (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) → Has lanes queued track muxer frames bytes
-    → ((track ≡ at) × Has (set lanes at b) queued track muxer (frames ++ event_sizes event) (bytes ++ event_bytes event))
-      ⊎ ((track ≢ at) × Has (set lanes at b) queued track muxer frames bytes)
-added_lane lanes queued at a b event is added track muxer frames bytes has = elim (same_or track at) [
+    → (track : ℕ) (who : Info) (frames bytes : List ℕ) → Has lanes queued track who frames bytes
+    → ((track ≡ at) × Has (set lanes at b) queued track who (frames ++ event_sizes event) (bytes ++ event_bytes event))
+      ⊎ ((track ≢ at) × Has (set lanes at b) queued track who frames bytes)
+added_lane lanes queued at a b event is added track who frames bytes has = elim (same_or track at) [
     inl here ↦
       let one : has.0 ≡ a = one_there lanes at (sym (ap (λ n. get_elem? lanes n) here) ∙ has.3) is in
-      inl (here, (b, has.1, has.2, there lanes at track a b is here, added.2.1 ∙ ap (λ l. l.track.muxer) (sym one) ∙ has.4, has.5,
+      inl (here, (b, has.1, has.2, there lanes at track a b is here, added.2.1 ∙ ap (λ l. track_of l.track.muxer) (sym one) ∙ has.4, has.5,
        ap (λ l. l ++ event_sizes event) (has.6 ∙ ap (λ l. has.1 ++ lane_sizes l) one) ∙ append_assoc has.1 (lane_sizes a) (event_sizes event)
          ∙ ap (λ l. has.1 ++ l) (sym added.0),
        ap (λ l. l ++ event_bytes event) (has.7 ∙ ap (λ l. has.2 ++ l.payload) one) ∙ append_assoc has.2 a.payload (event_bytes event) ∙ ap (λ l. has.2 ++ l) (sym added.1)))
@@ -53,55 +54,55 @@ added_lane lanes queued at a b event is added track muxer frames bytes has = eli
   ]
 
 -- A fragment that joins those that wait.
-waits_then : (queued : List Queued) (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) (it : Queued) (sequence : ℕ) (gone own : List ℕ)
-    → Waits queued track muxer frames bytes → it.track ≡ track → IsCut muxer sequence gone own it.cut
-    → Waits (queued ++ [ it ]) track muxer (frames ++ gone) (bytes ++ own)
-waits_then [] track muxer frames bytes it sequence gone own waits here cut =
+waits_then : (queued : List Queued) (track : ℕ) (who : Info) (frames bytes : List ℕ) (it : Queued) (sequence : ℕ) (gone own : List ℕ)
+    → Waits queued track who frames bytes → it.track ≡ track → IsCut who sequence gone own it.cut
+    → Waits (queued ++ [ it ]) track who (frames ++ gone) (bytes ++ own)
+waits_then [] track who frames bytes it sequence gone own waits here cut =
     inl (here, sequence, gone, own, [], [], ap (λ l. l ++ gone) waits.0 ∙ sym (append-nil gone), ap (λ l. l ++ own) waits.1 ∙ sym (append-nil own),
       cut, (refl, refl))
-waits_then (first ∷ rest) track muxer frames bytes it sequence gone own waits here cut = elim waits [
+waits_then (first ∷ rest) track who frames bytes it sequence gone own waits here cut = elim waits [
     inl own_ ↦ inl (own_.0, own_.1, own_.2, own_.3, own_.4 ++ gone, own_.5 ++ own,
       ap (λ l. l ++ gone) own_.6 ∙ append_assoc own_.2 own_.4 gone, ap (λ l. l ++ own) own_.7 ∙ append_assoc own_.3 own_.5 own, own_.8,
-      waits_then rest track muxer own_.4 own_.5 it sequence gone own own_.9 here cut)
-    | inr other ↦ inr (other.0, waits_then rest track muxer frames bytes it sequence gone own other.1 here cut)
+      waits_then rest track who own_.4 own_.5 it sequence gone own own_.9 here cut)
+    | inr other ↦ inr (other.0, waits_then rest track who frames bytes it sequence gone own other.1 here cut)
   ]
 
-waits_other : (queued : List Queued) (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) (it : Queued)
-    → Waits queued track muxer frames bytes → it.track ≢ track → Waits (queued ++ [ it ]) track muxer frames bytes
-waits_other [] track muxer frames bytes it waits other = inr (other, waits)
-waits_other (first ∷ rest) track muxer frames bytes it waits other = elim waits [
-    inl own ↦ inl (own.0, own.1, own.2, own.3, own.4, own.5, own.6, own.7, own.8, waits_other rest track muxer own.4 own.5 it own.9 other)
-    | inr not_ ↦ inr (not_.0, waits_other rest track muxer frames bytes it not_.1 other)
+waits_other : (queued : List Queued) (track : ℕ) (who : Info) (frames bytes : List ℕ) (it : Queued)
+    → Waits queued track who frames bytes → it.track ≢ track → Waits (queued ++ [ it ]) track who frames bytes
+waits_other [] track who frames bytes it waits other = inr (other, waits)
+waits_other (first ∷ rest) track who frames bytes it waits other = elim waits [
+    inl own ↦ inl (own.0, own.1, own.2, own.3, own.4, own.5, own.6, own.7, own.8, waits_other rest track who own.4 own.5 it own.9 other)
+    | inr not_ ↦ inr (not_.0, waits_other rest track who frames bytes it not_.1 other)
   ]
 
 -- A lane whose fragment waits for the init segment.
 pub queued_lane : (lanes : List Lane) (queued : List Queued) (at sequence : ℕ) (a b : Lane) (cut : Cut) → get_elem? lanes at ≡ Some a
     → Cuts a sequence cut b
-    → (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) → Has lanes queued track muxer frames bytes
-    → Has (set lanes at b) (queued ++ [ record { track = at; cut = cut; } ]) track muxer frames bytes
-queued_lane lanes queued at sequence a b cut is cuts track muxer frames bytes has = elim (same_or track at) [
+    → (track : ℕ) (who : Info) (frames bytes : List ℕ) → Has lanes queued track who frames bytes
+    → Has (set lanes at b) (queued ++ [ record { track = at; cut = cut; } ]) track who frames bytes
+queued_lane lanes queued at sequence a b cut is cuts track who frames bytes has = elim (same_or track at) [
     inl here ↦
       let one : has.0 ≡ a = one_there lanes at (sym (ap (λ n. get_elem? lanes n) here) ∙ has.3) is in
-      let same : a.track.muxer ≡ muxer = ap (λ l. l.track.muxer) (sym one) ∙ has.4 in
+      let same : track_of a.track.muxer ≡ who = ap (λ l. track_of l.track.muxer) (sym one) ∙ has.4 in
       (b, has.1 ++ cuts.0, has.2 ++ cuts.1, there lanes at track a b is here, cuts.6.1 ∙ same,
-       waits_then queued track muxer has.1 has.2 _ sequence cuts.0 cuts.1 has.5 (sym here) (subst (λ m. IsCut m sequence cuts.0 cuts.1 cut) same cuts.5),
+       waits_then queued track who has.1 has.2 _ sequence cuts.0 cuts.1 has.5 (sym here) (subst (λ m. IsCut m sequence cuts.0 cuts.1 cut) same cuts.5),
        has.6 ∙ ap (λ l. has.1 ++ lane_sizes l) one ∙ ap (λ l. has.1 ++ l) cuts.3 ∙ sym (append_assoc has.1 cuts.0 (lane_sizes b)),
        has.7 ∙ ap (λ l. has.2 ++ l.payload) one ∙ ap (λ l. has.2 ++ l) cuts.4 ∙ sym (append_assoc has.2 cuts.1 b.payload))
     | inr other ↦
       (has.0, has.1, has.2, at_set_other lanes at track b other ∙ has.3, has.4,
-       waits_other queued track muxer has.1 has.2 _ has.5 (λ same. other (sym same)), has.6, has.7)
+       waits_other queued track who has.1 has.2 _ has.5 (λ same. other (sym same)), has.6, has.7)
   ]
 
 -- A lane whose fragment is given out, when none waits.
 pub given_lane : (lanes : List Lane) (at sequence : ℕ) (a b : Lane) (cut : Cut) → get_elem? lanes at ≡ Some a → Cuts a sequence cut b
-    → (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) → Has lanes [] track muxer frames bytes
+    → (track : ℕ) (who : Info) (frames bytes : List ℕ) → Has lanes [] track who frames bytes
     → ((track ≡ at) × (number : ℕ) × (gone own later after : List ℕ) × (frames ≡ gone ++ later) × (bytes ≡ own ++ after)
-          × IsCut muxer number gone own cut × Has (set lanes at b) [] track muxer later after)
-      ⊎ ((track ≢ at) × Has (set lanes at b) [] track muxer frames bytes)
-given_lane lanes at sequence a b cut is cuts track muxer frames bytes has = elim (same_or track at) [
+          × IsCut who number gone own cut × Has (set lanes at b) [] track who later after)
+      ⊎ ((track ≢ at) × Has (set lanes at b) [] track who frames bytes)
+given_lane lanes at sequence a b cut is cuts track who frames bytes has = elim (same_or track at) [
     inl here ↦
       let one : has.0 ≡ a = one_there lanes at (sym (ap (λ n. get_elem? lanes n) here) ∙ has.3) is in
-      let same : a.track.muxer ≡ muxer = ap (λ l. l.track.muxer) (sym one) ∙ has.4 in
+      let same : track_of a.track.muxer ≡ who = ap (λ l. track_of l.track.muxer) (sym one) ∙ has.4 in
       inl (here, sequence, cuts.0, cuts.1, lane_sizes b, b.payload,
        has.6 ∙ ap (λ l. l ++ lane_sizes has.0) has.5.0 ∙ ap lane_sizes one ∙ cuts.3,
        has.7 ∙ ap (λ l. l ++ has.0.payload) has.5.1 ∙ ap (λ l. l.payload) one ∙ cuts.4,
@@ -111,19 +112,19 @@ given_lane lanes at sequence a b cut is cuts track muxer frames bytes has = elim
   ]
 
 -- What `given_lane` says, by other names for the same.
-gives_as : {lanes : List Lane} {at given track : ℕ} {muxer : Muxer} {frames bytes : List ℕ} {it cut : Cut} (new : List Lane) (queued : List Queued)
+gives_as : {lanes : List Lane} {at given track : ℕ} {who : Info} {frames bytes : List ℕ} {it cut : Cut} (new : List Lane) (queued : List Queued)
     → new ≡ lanes → queued ≡ [] → at ≡ given → it ≡ cut
     → ((track ≡ at) × (number : ℕ) × (gone own later after : List ℕ) × (frames ≡ gone ++ later) × (bytes ≡ own ++ after)
-          × IsCut muxer number gone own it × Has lanes [] track muxer later after)
-      ⊎ ((track ≢ at) × Has lanes [] track muxer frames bytes)
+          × IsCut who number gone own it × Has lanes [] track who later after)
+      ⊎ ((track ≢ at) × Has lanes [] track who frames bytes)
     → ((track ≡ given) × (number : ℕ) × (gone own later after : List ℕ) × (frames ≡ gone ++ later) × (bytes ≡ own ++ after)
-          × IsCut muxer number gone own cut × Has new queued track muxer later after)
-      ⊎ ((track ≢ given) × Has new queued track muxer frames bytes)
-gives_as {track} {muxer} {frames} {bytes} new queued lanes_ queued_ at_ cut_ gives = elim gives [
-    inl own ↦ inl (own.0 ∙ at_, own.1, own.2, own.3, own.4, own.5, own.6, own.7, subst (λ c. IsCut muxer own.1 own.2 own.3 c) cut_ own.8,
-      subst_both (λ l q. Has l q track muxer own.4 own.5) (sym lanes_) (sym queued_) own.9)
+          × IsCut who number gone own cut × Has new queued track who later after)
+      ⊎ ((track ≢ given) × Has new queued track who frames bytes)
+gives_as {track} {who} {frames} {bytes} new queued lanes_ queued_ at_ cut_ gives = elim gives [
+    inl own ↦ inl (own.0 ∙ at_, own.1, own.2, own.3, own.4, own.5, own.6, own.7, subst (λ c. IsCut who own.1 own.2 own.3 c) cut_ own.8,
+      subst_both (λ l q. Has l q track who own.4 own.5) (sym lanes_) (sym queued_) own.9)
     | inr other ↦ inr (subst (λ n. track ≢ n) at_ other.0,
-      subst_both (λ l q. Has l q track muxer frames bytes) (sym lanes_) (sym queued_) other.1)
+      subst_both (λ l q. Has l q track who frames bytes) (sym lanes_) (sym queued_) other.1)
   ]
 
 drained_at : (lanes : List Lane) (at : ℕ) (it : Lane) → Drained lanes → get_elem? lanes at ≡ Some it → (lane_sizes it ≡ []) × (it.payload ≡ [])
@@ -132,33 +133,33 @@ drained_at (first ∷ rest) zero it all is =
     let one : first ≡ it = grind_qf only is in (sym (ap lane_sizes one) ∙ all.0, sym (ap (λ l. l.payload) one) ∙ all.1)
 drained_at (first ∷ rest) (suc at) it all is = drained_at rest at it all.2 is
 
-pub all_out : (lanes : List Lane) (track : ℕ) (muxer : Muxer) (frames bytes : List ℕ) → Drained lanes → Has lanes [] track muxer frames bytes
+pub all_out : (lanes : List Lane) (track : ℕ) (who : Info) (frames bytes : List ℕ) → Drained lanes → Has lanes [] track who frames bytes
     → (frames ≡ []) × (bytes ≡ [])
-all_out lanes track muxer frames bytes all has =
+all_out lanes track who frames bytes all has =
     let empty = drained_at lanes track has.0 all has.3 in
     (has.6 ∙ ap (λ l. l ++ lane_sizes has.0) has.5.0 ∙ empty.0, has.7 ∙ ap (λ l. l ++ has.0.payload) has.5.1 ∙ empty.1)
 
 pub order-impl-Order-stop-lanes-preserved {𝓁} : needs.order-impl-Order-stop-lanes-preserved-goal {𝓁}
-order-impl-Order-stop-lanes-preserved known track muxer frames bytes has =
+order-impl-Order-stop-lanes-preserved known track who frames bytes has =
     let was = known.lanes.self-lanes in
     let new : known.borrow-deref_mut.new ≡ set was known.lanes.track known.borrow-stop.new = grind (auto, known.deref_mut.ensures, known.end-value) in
     let is : get_elem? was known.lanes.track ≡ Some known.element-value.value = grind (auto, known.deref_mut.ensures, known.element-value.is) in
-    subst (λ l. Has l known.args.self.old.queued track muxer frames bytes) (sym new)
-      (same_lane was _ known.lanes.track known.element-value.value known.borrow-stop.new is known.stop.ensures.value track muxer frames bytes
-        (known.lanes.invariant track muxer frames bytes has))
+    subst (λ l. Has l known.args.self.old.queued track who frames bytes) (sym new)
+      (same_lane was _ known.lanes.track known.element-value.value known.borrow-stop.new is known.stop.ensures.value track who frames bytes
+        (known.lanes.invariant track who frames bytes has))
 
 pub order-impl-Order-begin-lanes-preserved {𝓁} : needs.order-impl-Order-begin-lanes-preserved-goal {𝓁}
-order-impl-Order-begin-lanes-preserved known track muxer frames bytes has =
+order-impl-Order-begin-lanes-preserved known track who frames bytes has =
     let was = known.lanes.self-lanes in
     let new : known.borrow-deref_mut.new ≡ set was known.lanes.track known.borrow-begin.new = grind (auto, known.deref_mut.ensures, known.end-value) in
     let is : get_elem? was known.lanes.track ≡ Some known.element-value.value = grind (auto, known.deref_mut.ensures, known.element-value.is) in
     let same : Same known.element-value.value known.borrow-begin.new = grind (auto, known.begin.ensures.value) in
-    subst (λ l. Has l known.args.self.old.queued track muxer frames bytes) (sym new)
-      (same_lane was _ known.lanes.track known.element-value.value known.borrow-begin.new is same track muxer frames bytes
-        (known.lanes.invariant track muxer frames bytes has))
+    subst (λ l. Has l known.args.self.old.queued track who frames bytes) (sym new)
+      (same_lane was _ known.lanes.track known.element-value.value known.borrow-begin.new is same track who frames bytes
+        (known.lanes.invariant track who frames bytes has))
 
 pub order-impl-Order-push-returns-clause-taken {𝓁} : needs.order-impl-Order-push-returns-clause-taken-goal {𝓁}
-order-impl-Order-push-returns-clause-taken known ok track muxer frames bytes has =
+order-impl-Order-push-returns-clause-taken known ok track who frames bytes has =
     let old = known.args.self.old in
     let lanes : known.args.self.new.lanes ≡ set old.lanes known.args.track known.borrow-push.new =
       ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.end-value) in
@@ -167,33 +168,33 @@ order-impl-Order-push-returns-clause-taken known ok track muxer frames bytes has
     let added : Added known.element-value.value known.args.event known.borrow-push.new =
       known.push.ensures.taken (grind (auto, known.map_err.ensures.value, ok)) in
     subst (λ (l : List Lane). ((track ≡ known.args.track)
-        × Has l known.args.self.new.queued track muxer (frames ++ event_sizes known.args.event) (bytes ++ event_bytes known.args.event))
-          ⊎ ((track ≢ known.args.track) × Has l known.args.self.new.queued track muxer frames bytes)) (sym lanes)
+        × Has l known.args.self.new.queued track who (frames ++ event_sizes known.args.event) (bytes ++ event_bytes known.args.event))
+          ⊎ ((track ≢ known.args.track) × Has l known.args.self.new.queued track who frames bytes)) (sym lanes)
       (subst (λ (q : List Queued). ((track ≡ known.args.track)
-          × Has (set old.lanes known.args.track known.borrow-push.new) q track muxer (frames ++ event_sizes known.args.event) (bytes ++ event_bytes known.args.event))
-            ⊎ ((track ≢ known.args.track) × Has (set old.lanes known.args.track known.borrow-push.new) q track muxer frames bytes)) (sym queued)
-        (added_lane old.lanes old.queued known.args.track known.element-value.value known.borrow-push.new known.args.event is added track muxer frames bytes has))
+          × Has (set old.lanes known.args.track known.borrow-push.new) q track who (frames ++ event_sizes known.args.event) (bytes ++ event_bytes known.args.event))
+            ⊎ ((track ≢ known.args.track) × Has (set old.lanes known.args.track known.borrow-push.new) q track who frames bytes)) (sym queued)
+        (added_lane old.lanes old.queued known.args.track known.element-value.value known.borrow-push.new known.args.event is added track who frames bytes has))
 
 pub order-impl-Order-push-returns-clause-left {𝓁} : needs.order-impl-Order-push-returns-clause-left-goal {𝓁}
-order-impl-Order-push-returns-clause-left known ok track muxer frames bytes has =
+order-impl-Order-push-returns-clause-left known ok track who frames bytes has =
     let old = known.args.self.old in
     let lanes : known.args.self.new.lanes ≡ set old.lanes known.args.track known.borrow-push.new =
       ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.end-value) in
     let queued : known.args.self.new.queued ≡ old.queued = ap (λ (s : Order). s.queued) known.end-self in
     let is : get_elem? old.lanes known.args.track ≡ Some known.element-value.value = grind (auto, known.deref_mut.ensures, known.element-value.is) in
     let same : Same known.element-value.value known.borrow-push.new = known.push.ensures.left (grind (auto, known.map_err.ensures.value, ok)) in
-    subst_both (λ l q. Has l q track muxer frames bytes) (sym lanes) (sym queued)
-      (same_lane old.lanes old.queued known.args.track known.element-value.value known.borrow-push.new is same track muxer frames bytes has)
+    subst_both (λ l q. Has l q track who frames bytes) (sym lanes) (sym queued)
+      (same_lane old.lanes old.queued known.args.track known.element-value.value known.borrow-push.new is same track who frames bytes has)
 
 pub order-impl-Order-choose-returns-then-all_finished-clause-done {𝓁} : needs.order-impl-Order-choose-returns-then-all_finished-clause-done-goal {𝓁}
-order-impl-Order-choose-returns-then-all_finished-clause-done known ok written track muxer frames bytes has =
+order-impl-Order-choose-returns-then-all_finished-clause-done known ok written track who frames bytes has =
     let old = known.args.self.old in
     let queued : old.queued ≡ [] = known.requires (sym (ap (λ (s : Order). s.is_written) known.end-self) ∙ written) in
     let drained : Drained old.lanes = grind (auto, known.all_drained.ensures.value, known.if-all_drained.branch, ok) in
-    all_out old.lanes track muxer frames bytes drained (subst (λ q. Has old.lanes q track muxer frames bytes) queued has)
+    all_out old.lanes track who frames bytes drained (subst (λ q. Has old.lanes q track who frames bytes) queued has)
 
 pub order-impl-Order-advance-returns-clause-fragment {𝓁} : needs.order-impl-Order-advance-returns-clause-fragment-goal {𝓁}
-order-impl-Order-advance-returns-clause-fragment known given cut ok track muxer frames bytes has =
+order-impl-Order-advance-returns-clause-fragment known given cut ok track who frames bytes has =
     let old = known.args.self.old in
     let new = known.args.self.new in
     let is : get_elem? old.lanes known.args.track ≡ Some known.element-value.value = grind (auto, known.deref_mut.ensures, known.element-value.is) in
@@ -212,7 +213,7 @@ order-impl-Order-advance-returns-clause-fragment known given cut ok track muxer 
             let same_cut : wrote ≡ cut = grind_qf only (result, direct.0) in
             let lanes : new.lanes ≡ set old.lanes known.args.track known.borrow-advance.new = way.deliver.ensures.value.0 ∙ place in
             let gives = given_lane old.lanes known.args.track old.sequence known.element-value.value known.borrow-advance.new wrote is cuts
-              track muxer frames bytes (subst (λ q. Has old.lanes q track muxer frames bytes) queued has) in
+              track who frames bytes (subst (λ q. Has old.lanes q track who frames bytes) queued has) in
             gives_as new.lanes new.queued lanes (direct.2 ∙ queued) same_track same_cut gives
           | inr waits ↦ absurd (grind_qf only (result, waits.0))
         ]
@@ -220,7 +221,7 @@ order-impl-Order-advance-returns-clause-fragment known given cut ok track muxer 
     ]
 
 pub order-impl-Order-advance-returns-clause-again {𝓁} : needs.order-impl-Order-advance-returns-clause-again-goal {𝓁}
-order-impl-Order-advance-returns-clause-again known ok track muxer frames bytes has =
+order-impl-Order-advance-returns-clause-again known ok track who frames bytes has =
     let old = known.args.self.old in
     let new = known.args.self.new in
     let is : get_elem? old.lanes known.args.track ≡ Some known.element-value.value = grind (auto, known.deref_mut.ensures, known.element-value.is) in
@@ -234,16 +235,16 @@ order-impl-Order-advance-returns-clause-again known ok track muxer frames bytes 
         elim way.deliver.ensures.value.2 [
           inl direct ↦ absurd (grind_qf only (way.value-is, ok, direct.0))
           | inr waits ↦
-            subst_both (λ l q. Has l q track muxer frames bytes) (sym (way.deliver.ensures.value.0 ∙ place)) (sym waits.1)
+            subst_both (λ l q. Has l q track who frames bytes) (sym (way.deliver.ensures.value.0 ∙ place)) (sym waits.1)
               (queued_lane old.lanes old.queued known.args.track old.sequence known.element-value.value known.borrow-advance.new wrote is cuts
-                track muxer frames bytes has)
+                track who frames bytes has)
         ]
       | inr way ↦
         let same : Same known.element-value.value known.borrow-advance.new =
           known.advance.ensures.none (grind (auto, known.map_err.ensures.value, known.in_ok-map_err.is, way.in-None.is)) in
-        subst_both (λ l q. Has l q track muxer frames bytes) (sym (ap (λ (s : Order). s.lanes) way.end-self ∙ place))
+        subst_both (λ l q. Has l q track who frames bytes) (sym (ap (λ (s : Order). s.lanes) way.end-self ∙ place))
           (sym (ap (λ (s : Order). s.queued) way.end-self))
-          (same_lane old.lanes old.queued known.args.track known.element-value.value known.borrow-advance.new is same track muxer frames bytes has)
+          (same_lane old.lanes old.queued known.args.track known.element-value.value known.borrow-advance.new is same track who frames bytes has)
     ]
 
 before_end : (lanes more : List Lane) (at : ℕ) (it : Lane) → get_elem? lanes at ≡ Some it → get_elem? (lanes ++ more) at ≡ Some it
@@ -255,17 +256,186 @@ at_end : (lanes : List Lane) (it : Lane) → get_elem? (lanes ++ [ it ]) (length
 at_end [] it = refl
 at_end (first ∷ lanes) it = at_end lanes it
 
-pub order-impl-Order-add-returns-clause-kept {𝓁} : needs.order-impl-Order-add-returns-clause-kept-goal {𝓁}
-order-impl-Order-add-returns-clause-kept known track muxer frames bytes has =
+-- A track that changes, and has what it had.
+changed_ : (old new : Order) (at : ℕ) (a b : Lane) → get_elem? old.lanes at ≡ Some a → new.lanes ≡ set old.lanes at b → new.queued ≡ old.queued
+    → Same a b → Keeps old new
+changed_ old new at a b is lanes queued same track who frames bytes has =
+    subst_both (λ l q. Has l q track who frames bytes) (sym lanes) (sym queued) (same_lane old.lanes old.queued at a b is same track who frames bytes has)
+
+unchanged : (old new : Order) → new.lanes ≡ old.lanes → new.queued ≡ old.queued → Keeps old new
+unchanged old new lanes queued track who frames bytes has = subst_both (λ l q. Has l q track who frames bytes) (sym lanes) (sym queued) has
+
+pub order-impl-Order-configure-returns-clause-kept {𝓁} : needs.order-impl-Order-configure-returns-clause-kept-goal {𝓁}
+order-impl-Order-configure-returns-clause-kept known = elim known.after-match-get_mut.branch [
+    inl way ↦ changed_ known.args.self.old known.args.self.new known.args.track way.in-Some.field-0.old way.in-Some.field-0.new
+      (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is))
+      (ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is))
+      (ap (λ (s : Order). s.queued) known.end-self) way.configure.ensures.value
+    | inr way ↦ unchanged known.args.self.old known.args.self.new
+      (ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
+      (ap (λ (s : Order). s.queued) known.end-self)
+  ]
+
+pub order-impl-Order-describe-returns-clause-kept {𝓁} : needs.order-impl-Order-describe-returns-clause-kept-goal {𝓁}
+order-impl-Order-describe-returns-clause-kept known = elim known.after-match-get_mut.branch [
+    inl way ↦ changed_ known.args.self.old known.args.self.new known.args.track way.in-Some.field-0.old way.in-Some.field-0.new
+      (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is))
+      (ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is))
+      (ap (λ (s : Order). s.queued) known.end-self) way.describe.ensures.value
+    | inr way ↦ unchanged known.args.self.old known.args.self.new
+      (ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
+      (ap (λ (s : Order). s.queued) known.end-self)
+  ]
+
+pub order-impl-Order-lose-returns-clause-kept {𝓁} : needs.order-impl-Order-lose-returns-clause-kept-goal {𝓁}
+order-impl-Order-lose-returns-clause-kept known = elim known.after-match-get_mut.branch [
+    inl way ↦ changed_ known.args.self.old known.args.self.new known.args.track way.in-Some.field-0.old way.in-Some.field-0.new
+      (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is))
+      (ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is))
+      (ap (λ (s : Order). s.queued) known.end-self) way.lose.ensures.value
+    | inr way ↦ unchanged known.args.self.old known.args.self.new
+      (ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
+      (ap (λ (s : Order). s.queued) known.end-self)
+  ]
+
+pub order-impl-Order-leave-returns-clause-kept {𝓁} : needs.order-impl-Order-leave-returns-clause-kept-goal {𝓁}
+order-impl-Order-leave-returns-clause-kept known it ok =
+    changed_ known.args.self.old known.args.self.new known.args.track known.in-Some.field-0.old known.in-Some.field-0.new
+      (grind (auto, known.deref_mut.ensures, known.get_mut-lane.ensures, known.in-Some.is))
+      (ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.get_mut-lane.ensures, known.in-Some.is))
+      (ap (λ (s : Order). s.queued) known.end-self)
+      (known.leave.ensures.value it (grind (auto, known.map_err.ensures.value, ok)))
+
+pub order-impl-Order-rejoin-returns-clause-kept {𝓁} : needs.order-impl-Order-rejoin-returns-clause-kept-goal {𝓁}
+order-impl-Order-rejoin-returns-clause-kept known it ok =
+    changed_ known.args.self.old known.args.self.new known.args.track known.in-Some.field-0.old known.in-Some.field-0.new
+      (grind (auto, known.deref_mut.ensures, known.get_mut-lane.ensures, known.in-Some.is))
+      (ap (λ (s : Order). s.lanes) known.end-self ∙ grind (auto, known.deref_mut.ensures, known.get_mut-lane.ensures, known.in-Some.is))
+      (ap (λ (s : Order). s.queued) known.end-self)
+      (known.rejoin.ensures.value it (grind (auto, known.map_err.ensures.value, ok)))
+
+pub order-impl-Order-is_drained-returns {𝓁} : needs.order-impl-Order-is_drained-returns-goal {𝓁}
+order-impl-Order-is_drained-returns known holds_ lane is = elim known.match-get.branch [
+    inl way ↦
+      let one : way.in-Some.field-0.now ≡ lane = grind (auto, known.deref.ensures, known.get.ensures, way.in-Some.is, is) in
+      let empty = way.is_drained.ensures.value (sym way.value-is ∙ holds_) in
+      (sym (ap lane_sizes one) ∙ empty.0, sym (ap (λ (l : Lane). l.payload) one) ∙ empty.1)
+    | inr way ↦ absurd (grind (auto, known.deref.ensures, known.get.ensures, way.in-None.is, at_bound known.args.self.now.lanes known.args.track is))
+  ]
+
+waits_none : (queued : List Queued) (track : ℕ) (who : Info) (frames bytes : List ℕ) → Unqueued queued track → Waits queued track who frames bytes
+    → (frames ≡ []) × (bytes ≡ [])
+waits_none [] track who frames bytes none_ waits = waits
+waits_none (it ∷ rest) track who frames bytes none_ waits = elim waits [
+    inl own ↦ absurd (none_.0 own.0)
+    | inr other ↦ waits_none rest track who frames bytes none_.1 other.1
+  ]
+
+none_waits : (queued : List Queued) (track : ℕ) (who : Info) → Unqueued queued track → Waits queued track who [] []
+none_waits [] track who none_ = (refl, refl)
+none_waits (it ∷ rest) track who none_ = inr (none_.0, none_waits rest track who none_.1)
+
+spent : (lanes : List Lane) (queued : List Queued) (track : ℕ) (who : Info) (frames bytes : List ℕ)
+    → ((lane : Lane) → get_elem? lanes track ≡ Some lane → (lane_sizes lane ≡ []) × (lane.payload ≡ [])) → Unqueued queued track
+    → Has lanes queued track who frames bytes → (frames ≡ []) × (bytes ≡ [])
+spent lanes queued track who frames bytes empty none_ has =
+    let own = empty has.0 has.3 in
+    let waits = waits_none queued track who has.1 has.2 none_ has.5 in
+    (has.6 ∙ ap (λ l. l ++ lane_sizes has.0) waits.0 ∙ own.0, has.7 ∙ ap (λ l. l ++ has.0.payload) waits.1 ∙ own.1)
+
+pub order-impl-Order-is_spent-returns {𝓁} : needs.order-impl-Order-is_spent-returns-goal {𝓁}
+order-impl-Order-is_spent-returns known holds_ who frames bytes has = elim known.after-if-is_drained.branch [
+    inl way ↦ spent known.args.self.now.lanes known.args.self.now.queued known.args.track who frames bytes
+      (known.is_drained.ensures.value way.if-is_drained.is) (way.is_queued.ensures.value way.if-not-is_queued.is) has
+    | inr way ↦ absurd (grind_qf only (way.value-is, holds_))
+  ]
+
+-- Without one that isn't of this track, the others wait on.
+waits_less : (before after : List Queued) (it : Queued) (track : ℕ) (who : Info) (frames bytes : List ℕ) → it.track ≢ track
+    → Waits (before ++ (it ∷ after)) track who frames bytes → Waits (before ++ after) track who frames bytes
+waits_less [] after it track who frames bytes other waits = elim waits [ inl own ↦ absurd (other own.0) | inr rest ↦ rest.1 ]
+waits_less (first ∷ before) after it track who frames bytes other waits = elim waits [
+    inl own ↦ inl (own.0, own.1, own.2, own.3, own.4, own.5, own.6, own.7, own.8, waits_less before after it track who own.4 own.5 other own.9)
+    | inr rest ↦ inr (rest.0, waits_less before after it track who frames bytes other rest.1)
+  ]
+
+pub order-impl-Order-remove-queued-preserved {𝓁} : needs.order-impl-Order-remove-queued-preserved-goal {𝓁}
+order-impl-Order-remove-queued-preserved known track who frames bytes other waits =
+    let it = known.in-Some-next.field-0 in
+    let before = known.queued.self-queued in
+    let after = known.borrow-next.new in
+    let split : known.queued.queued-iterator ≡ it ∷ after = grind (auto, known.next.ensures, known.in-Some-next.is) in
+    let waits_ : Waits (before ++ (it ∷ after)) track who frames bytes =
+      subst (λ l. Waits (before ++ l) track who frames bytes) split (known.queued.invariant track who frames bytes other waits) in
+    elim known.if-track-track.branch [
+      inl way ↦ subst (λ l. Waits l track who frames bytes)
+        (sym (append_assoc before [ it ] after) ∙ ap (λ l. l ++ after) (sym (way.self-queued-is ∙ way.push_back.ensures.value))) waits_
+      | inr way ↦ subst (λ l. Waits (l ++ after) track who frames bytes) (sym way.self-queued-is)
+        (waits_less before after it track who frames bytes (λ same. other (sym same ∙ way.if-track-track.is)) waits_)
+    ]
+
+pub order-impl-Order-remove-returns-clause-others {𝓁} : needs.order-impl-Order-remove-returns-clause-others-goal {𝓁}
+order-impl-Order-remove-returns-clause-others known track who frames bytes other has =
     let old = known.args.self.old in
-    let lanes : known.args.self.new.lanes ≡ old.lanes ++ [ known.new.result ] = ap (λ (s : Order). s.lanes) known.end-self ∙ known.push.ensures.value in
-    subst_both (λ l q. Has l q track muxer frames bytes) (sym lanes) (sym (ap (λ (s : Order). s.queued) known.end-self))
-      (has.0, has.1, has.2, before_end old.lanes _ track has.0 has.3, has.4, has.5, has.6, has.7)
+    let place : known.borrow-deref_mut.new ≡ set old.lanes known.args.track known.in-Some.field-0.new =
+      grind (auto, known.deref_mut.ensures, known.get_mut-lane.ensures, known.in-Some.is) in
+    let lanes : known.args.self.new.lanes ≡ set old.lanes known.args.track known.in-Some.field-0.new = ap (λ (s : Order). s.lanes) known.end-self ∙ place in
+    let none_ : known.queued.queued-iterator ≡ [] = grind (auto, known.next.ensures, known.in-None-next.is) in
+    let waits : Waits known.queued.self-queued track who has.1 has.2 =
+      subst (λ l. Waits l track who has.1 has.2) (ap (λ l. known.queued.self-queued ++ l) none_ ∙ append-nil known.queued.self-queued)
+        (known.queued.invariant track who has.1 has.2 other has.5) in
+    subst_both (λ l q. Has l q track who frames bytes) (sym lanes) (sym (ap (λ (s : Order). s.queued) known.end-self))
+      (has.0, has.1, has.2, at_set_other old.lanes known.args.track track known.in-Some.field-0.new other ∙ has.3, has.4, waits, has.6, has.7)
+
+pub order-impl-Order-add-returns-clause-kept {𝓁} : needs.order-impl-Order-add-returns-clause-kept-goal {𝓁}
+order-impl-Order-add-returns-clause-kept known track who frames bytes has =
+    let old = known.args.self.old in
+    let at = known.lanes.place in
+    let queued = sym (ap (λ (s : Order). s.queued) known.end-self) in
+    elim known.if-place-len-2.branch [
+      inl way ↦
+        let lanes : known.args.self.new.lanes ≡ set old.lanes at known.new-lane.result =
+          ap (λ (s : Order). s.lanes) known.end-self ∙ way.self-lanes-is ∙ grind (auto, way.deref_mut.ensures, way.end-value) in
+        elim (same_or track at) [
+          inl here ↦ elim known.not-then-place-len.branch [
+              inl end ↦ absurd (grind (auto, end.if-place-len.is, end, known.len-2.ensures, way.if-place-len-2.is))
+              | inr there_ ↦ inr (there_.is_spent.ensures.value there_.if-is_spent.is who frames bytes (subst (λ n. Has old.lanes old.queued n who frames bytes) here has))
+            ]
+          | inr other ↦ inl (subst_both (λ l q. Has l q track who frames bytes) (sym lanes) queued
+              (has.0, has.1, has.2, at_set_other old.lanes at track known.new-lane.result other ∙ has.3, has.4, has.5, has.6, has.7))
+        ]
+      | inr way ↦
+        let lanes : known.args.self.new.lanes ≡ old.lanes ++ [ known.new-lane.result ] =
+          ap (λ (s : Order). s.lanes) known.end-self ∙ way.self-lanes-is ∙ way.push.ensures.value in
+        inl (subst_both (λ l q. Has l q track who frames bytes) (sym lanes) queued
+          (has.0, has.1, has.2, before_end old.lanes _ track has.0 has.3, has.4, has.5, has.6, has.7))
+    ]
 
 pub order-impl-Order-add-returns-clause-added {𝓁} : needs.order-impl-Order-add-returns-clause-added-goal {𝓁}
 order-impl-Order-add-returns-clause-added known none_ =
     let old = known.args.self.old in
-    let lane = known.new.result in
-    let lanes : known.args.self.new.lanes ≡ old.lanes ++ [ lane ] = ap (λ (s : Order). s.lanes) known.end-self ∙ known.push.ensures.value in
-    subst_both (λ l q. Has l q (length old.lanes) known.args.kind.muxer [] []) (sym lanes) (sym (ap (λ (s : Order). s.queued) known.end-self ∙ none_))
-      (lane, [], [], at_end old.lanes lane, known.new.ensures.value.3, (refl, refl), sym known.new.ensures.value.0, sym known.new.ensures.value.1)
+    let lane = known.new-lane.result in
+    let at = known.lanes.place in
+    let new = known.args.self.new in
+    let is : get_elem? new.lanes at ≡ Some lane = elim known.if-place-len-2.branch [
+        inl way ↦
+          let lanes : new.lanes ≡ set old.lanes at lane =
+            ap (λ (s : Order). s.lanes) known.end-self ∙ way.self-lanes-is ∙ grind (auto, way.deref_mut.ensures, way.end-value) in
+          ap (λ l. get_elem? l at) lanes ∙ at_set_same old.lanes at lane (grind (auto, way.if-place-len-2.is, known.len-2.ensures))
+        | inr way ↦
+          let lanes : new.lanes ≡ old.lanes ++ [ lane ] = ap (λ (s : Order). s.lanes) known.end-self ∙ way.self-lanes-is ∙ way.push.ensures.value in
+          let end : at ≡ length old.lanes = grind (auto, way.if-place-len-2.is, known.len-2.ensures, known.lanes.invariant) in
+          ap (λ l. get_elem? l at) lanes ∙ ap (λ n. get_elem? (old.lanes ++ [ lane ]) n) end ∙ at_end old.lanes lane
+      ] in
+    (lane, [], [], is, known.new-lane.ensures.value.3,
+     subst (λ q. Waits q at (track_of known.args.kind.muxer) [] []) (sym (ap (λ (s : Order). s.queued) known.end-self))
+       (none_waits old.queued at (track_of known.args.kind.muxer) none_),
+     sym known.new-lane.ensures.value.0, sym known.new-lane.ensures.value.1)
+
+pub order-impl-Order-next-returns-clause-wait {𝓁} : needs.order-impl-Order-next-returns-clause-wait-goal {𝓁}
+order-impl-Order-next-returns-clause-wait known ok = elim known.match-open.branch [
+    inl way ↦ absurd (grind_qf only (known.open.ensures.wait, known.in_ok-open.is, way.in-Some.is, way.value-is, ok))
+    | inr way ↦ λ track who frames bytes has.
+      let first = known.open.ensures.none (known.in_ok-open.is ∙ ap Ok way.in-None.is) in
+      way.choose.ensures.wait (sym way.value-is ∙ ok) track who frames bytes (first.0 track who frames bytes has)
+  ]

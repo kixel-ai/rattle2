@@ -69,7 +69,7 @@ pub struct Lane {
 
 impl Lane {
     pub fn new(name: Vec<u8>, kind: Kind) -> Lane
-        ensures { (specs.lane_sizes result ≡ []) × (result.payload ≡ []) × (result.muxer ≡ kind.muxer) × (result.track.muxer ≡ kind.muxer) }
+        ensures { (specs.lane_sizes result ≡ []) × (result.payload ≡ []) × (result.muxer ≡ kind.muxer) × (specs.track_of result.track.muxer ≡ specs.track_of kind.muxer) }
     {
         Lane {
             name,
@@ -93,7 +93,9 @@ impl Lane {
     }
 
     /// Forgets the track, with all that it has.
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self)
+        ensures { (specs.lane_sizes self.new ≡ []) × (self.new.payload ≡ []) }
+    {
         *self = Lane {
             is_described: true,
             is_finished: true,
@@ -121,7 +123,9 @@ impl Lane {
     }
 
     /// Takes on what the catalog says now.
-    pub fn configure(&mut self, kind: Kind) {
+    pub fn configure(&mut self, kind: Kind)
+        ensures { specs.Same self.old self.new }
+    {
         let own = kind.muxer;
         self.muxer = Muxer { cadence: own.cadence, depth: own.depth, may_reorder: own.may_reorder, ..self.muxer };
         self.deepest = kind.deepest;
@@ -129,12 +133,16 @@ impl Lane {
     }
 
     /// The init segment can declare it.
-    pub fn describe(&mut self) {
+    pub fn describe(&mut self)
+        ensures { specs.Same self.old self.new }
+    {
         self.is_described = true;
     }
 
     /// Ends its group and reads no more. True if no more of that group can follow.
-    pub fn leave(&mut self) -> Result<bool, MuxError> {
+    pub fn leave(&mut self) -> Result<bool, MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.Same self.old self.new }
+    {
         self.close()?;
         self.is_finished = true;
         Ok(match &self.clock {
@@ -144,12 +152,16 @@ impl Lane {
     }
 
     /// Reads no more. What it has is still written.
-    pub fn lose(&mut self) {
+    pub fn lose(&mut self)
+        ensures { specs.Same self.old self.new }
+    {
         self.is_finished = true;
     }
 
     /// Reads on from another source, by this name, once something describes that.
-    pub fn rejoin(&mut self, name: Vec<u8>) -> Result<(), MuxError> {
+    pub fn rejoin(&mut self, name: Vec<u8>) -> Result<(), MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.Same self.old self.new }
+    {
         self.close()?;
         self.name = name;
         self.is_finished = false;

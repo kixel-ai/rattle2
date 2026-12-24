@@ -84,6 +84,7 @@ fanout: 598 functions, 497 of the library, 2 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64::swap
 h264_transform: 160 functions, 126 of the library, 0 only for 64 bits
 hls: 519 functions, 457 of the library, 0 only for 64 bits
+kernels: 44 functions, 42 of the library, 0 only for 64 bits
 kodecs_h264: 1012 functions, 797 of the library, 0 only for 64 bits
 kodecs_h265: 1090 functions, 772 of the library, 0 only for 64 bits
 kodecs_rtmp_wire: 634 functions, 525 of the library, 0 only for 64 bits
@@ -93,6 +94,8 @@ kuic_buffer: 956 functions, 816 of the library, 0 only for 64 bits
 kuic_ids: 832 functions, 613 of the library, 0 only for 64 bits
 kuic_recovery: 2041 functions, 1131 of the library, 0 only for 64 bits
 kuic_wire: 1195 functions, 793 of the library, 0 only for 64 bits
+loudness: 565 functions, 561 of the library, 1 only for 64 bits
+  core::num::elementary::faithful::next_one
 moq_archive: 993 functions, 778 of the library, 0 only for 64 bits
 moq_auth: 1476 functions, 1147 of the library, 0 only for 64 bits
 moq_jitter: 967 functions, 664 of the library, 0 only for 64 bits
@@ -106,6 +109,7 @@ moq_route: 2311 functions, 1493 of the library, 0 only for 64 bits
 moq_session: 1921 functions, 1067 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
 moq_track: 1209 functions, 843 of the library, 0 only for 64 bits
+moq_webrtc: 1566 functions, 1182 of the library, 0 only for 64 bits
 moq_wire: 3150 functions, 1534 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
 shard: 2274 functions, 1303 of the library, 0 only for 64 bits

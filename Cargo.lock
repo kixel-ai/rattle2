@@ -1002,6 +1002,8 @@ dependencies = [
  "kio",
  "rand",
  "rand_pcg",
+ "snek",
+ "snek_ledger",
 ]
 
 [[package]]
@@ -1664,6 +1666,13 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "loom",
+]
+
+[[package]]
+name = "snek_ledger"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]

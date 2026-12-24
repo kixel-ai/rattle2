@@ -497,8 +497,9 @@ The slowest tests with one thread have a list of the recorded cases that Miri ru
 | The 16 of `moq_wire::interpreter` | 47 each | 9 to 41 | 585 | 80 |
 | The 10 of `moq_archive::interpreter` | 96 each | 5 to 22 | 337 | 13 |
 | The 6 of `moq_relay::interpreter` | 117 each | 9 to 17 | 286 | 18 |
+| The 11 of `moq_mux_fmp4::interpreter` | 25 each | 5 to 28 | about 1,100 | 185 |
 
-No test lost a region. About 1 second of each is Miri's own start. Part of the gain isn't from fewer cases: Miri took 13 seconds a test to go through a file of 270 KB, so a list says where each case starts, and the two H.26x tests sort the text that they compare [in fewer steps](generated/sorted.rs).
+No test lost a region. `sets_cases` of `moq_mux_fmp4` has a list from `--all`. About 1 second of each is Miri's own start. Part of the gain isn't from fewer cases: Miri took 13 seconds a test to go through a file of 270 KB, so a list says where each case starts, and the two H.26x tests sort the text that they compare [in fewer steps](generated/sorted.rs).
 
 ### On a Mac
 

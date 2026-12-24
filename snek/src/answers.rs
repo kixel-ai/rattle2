@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 #[cfg(test)]
 mod test;
 
-/// What of a program is printed, and run in the interpreter. The `[rs]` of a `snek.toml` has these lists.
+/// What of a program is printed, and run in the interpreter. The `[rs]` or the `[c]` of a `snek.toml` has these lists.
 #[derive(Debug, Clone, Default)]
 pub struct Wanted {
     /// The functions whose MIR is there only to read.

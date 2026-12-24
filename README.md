@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [185 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [198 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](snek-ffi/python/test.py) calls `sum` from Python |
@@ -85,7 +85,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Every sample that goes into that ring arrives | **Tested**, [as below](#without-a-lock) |
 | [`snek_ledger`](#the-ledger-in-rattle) calls a crate `proven` only if a process finished on exactly the inputs of each step that this needs, and none was a trial. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any history of runs, [as below](#the-ledger-in-rattle) |
 | [`snek_plan`](#the-plan-in-rattle) calls it `proven` only if the plan is also a whole proof of the crates that it is given. So such a process read each of their files under `src/`, `specs/`, `lemmas/` and `proofs/` with the hash that the file has there, but for those of a library that only its own program has. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any plan, [as below](#the-plan-in-rattle) |
-| The ledger gives the same answers as the Rust `snek`, which still decides, and so does `snek_plan` for the plans that `snek` makes | **Tested**, [as below](#the-plan-in-rattle) |
+| [`snek_schedule`](#the-schedule-in-rattle) starts each step of a plan at most once, and only after all steps below it passed or were found in the cache. It always ends, and then has said of each step above a failed one that it is blocked, and never started it | **Proven** by Rattle, about its MIR, for any plan that it takes and any answers, [as below](#the-schedule-in-rattle) |
+| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, and `snek_schedule` | **Tested**, [as below](#the-schedule-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -107,6 +108,10 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
 | [`mir2llvm`](#straight-to-llvm) writes LLVM's IR without `rustc`, and its objects compute what the MIR says | **Tested**, [as below](#straight-to-llvm) |
+| [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](rattle/c_abi_models/imports.axioms), and if its callers keep each `requires` |
+| `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls) |
+| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](rattle/cpython_models/imports.axioms) |
+| It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
@@ -671,13 +676,13 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 | **SATD, transform and quantization give what [the matrices](rattle/h264_transform/specs/Lib.antt) say,** with vectors and without, and four at once, so all are equal. `satd16x16` is the sum over its 16 blocks | **Proven** |
 | **A run of varints** has as many values as fit, each as `kuic_base` [specifies it](#quic-base), and stops only at the end of either slice, with vectors and without | **Proven** ([`ReadsAll`](rattle/wire_simd/specs/Lib.antt)). The values after the run can be anything |
 | **A mask** changes each byte by the right one of the key, with vectors and without | **Proven** (`masked`) |
-| The Rust does what Rattle's interpreter does, on each set of registers | **Tested** on 192 and 238 inputs with SSE2, [AVX2 and FMA](#avx2-and-fma-in-a-build-for-any-x86-64), NEON in QEMU, `simd128` and loops, with debug checks. SSE2 also runs in release, AddressSanitizer and Miri, and the loops in Miri and on armv7 |
+| The Rust does what Rattle's interpreter does, on each set of registers | **Tested** on 192 and 254 inputs with SSE2, [AVX2 and FMA](#avx2-and-fma-in-a-build-for-any-x86-64), NEON in QEMU, `simd128` and loops, with debug checks. SSE2 also runs in release, AddressSanitizer and Miri, and the loops in Miri and on armv7 |
 | It does what the original does | **Tested** against `kodecs-h264`'s source on 200,000 random blocks and 20,000 macroblocks, and against other varint and mask code on 50,000 runs and 2,000 lengths. The RFCs' examples pass too |
 | Our tests see a wrong instruction | **Tested** by seven planted mistakes in `mir2rs`, such as lanes in another order |
 
 **Rattle's proof says nothing about the instructions.** They are ours, and only tested.
 
-A script that `just rs-bench` has replaced compared them with loops over the lanes (`--cfg mir2rs_scalar`), many of which LLVM still turns into vectors. Each is the median of five runs in turn, with their range. Both hosts also did other work, but the counts of instructions never changed. All are of a macroblock, which is 16 blocks, or of a run of 1,000 varints. "By hand" is the scalar source of `kodecs-h264` that we ported, or, for all 16 and for both steps, what [replaced it](https://github.com/moq-dev/kodecs/pull/456), which picks AVX2 as it runs. For varints it is the usual `match` on the length, and for the mask [tungstenite](https://github.com/snapview/tungstenite-rs)'s.
+A script that `just rs-bench` has replaced compared them with loops over the lanes (`--cfg mir2rs_scalar`), many of which LLVM still turns into vectors. Each is the median of five runs in turn, with their range. Both hosts also did other work, but the counts of instructions never changed. The rows of varints and wasm32's SATD of all 16 are from a later day with more of it, so their ranges are wider. All are of a macroblock, which is 16 blocks, or of a run of 1,000 varints. "By hand" is the scalar source of `kodecs-h264` that we ported, or, for all 16 and for both steps, what [replaced it](https://github.com/moq-dev/kodecs/pull/456), which picks AVX2 as it runs. For varints it is the usual `match` on the length, and for the mask [tungstenite](https://github.com/snapview/tungstenite-rs)'s.
 
 | x86-64, Ryzen 9 9950X, ns | Loops | SSE2 | Loops, AVX2 | AVX2 | By hand |
 |---|---:|---:|---:|---:|---:|
@@ -690,49 +695,50 @@ A script that `just rs-bench` has replaced compared them with loops over the lan
 | Quantization, 4 blocks | 187 (186–190) | 104 (104–106) | 63 (63–102) | 49 (49–50) | |
 | Both steps, a block at a time | 529 (521–594) | 267 (264–271) | 278 (269–435) | 190 (189–191) | |
 | Both steps, 4 blocks | 299 (295–305) | 156 (154–156) | 131 (131–136) | 90 (89–136) | 185 (182–193) |
-| Varints, all of one byte | 497 (494–513) | 126 (124–130) | 332 (327–334) | 82 (81–84) | 447 (437–903) |
-| Varints, 95% of one byte | 506 (501–522) | 187 (186–194) | 340 (336–343) | 181 (175–185) | 631 (600–764) |
-| Varints, half of one byte | 668 (658–684) | 475 (464–484) | 554 (547–557) | 482 (478–506) | 683 (673–859) |
+| Varints, all of one byte | 485 (476–599) | 95 (77–133) | 355 (323–389) | 101 (87–125) | 423 (413–504) |
+| Varints, 95% of one byte | 523 (483–768) | 184 (184–337) | 345 (301–534) | 269 (183–388) | 571 (557–724) |
+| Varints, half of one byte | 597 (575–968) | 404 (389–674) | 544 (506–583) | 425 (380–728) | 733 (691–941) |
 | Mask of 1,200 bytes | 16.7 (16.7–16.8) | 15 (14.5–25.4) | 13.2 (13–13.3) | 12.8 (12.7–13.1) | 15.5 (13–24) |
 
 | | ARM64, Neoverse-V3, ns: loops | NEON | By hand | wasm32, in wasmtime, cycles: loops | `simd128` | By hand |
 |---|---:|---:|---:|---:|---:|---:|
 | SATD, a block at a time | 187 (187–192) | 80 | 187 (186–187) | 1,577 (1,577–1,591) | 1,364 (1,343–1,370) | 1,399 (1,384–1,402) |
 | SATD, 4 blocks | 190 (190–191) | 56 | | 1,018 (999–1,030) | 420 (408–424) | |
-| SATD, all 16 | 208 | 48 | 43 | 2,615 (2,579–2,652) | 339 (302–346) | 229 (224–243) |
+| SATD, all 16 | 208 | 48 | 43 | 2,615 (2,579–2,652) | 307 (294–347) | 238 (221–325) |
 | Transform, a block at a time | 190 | 99 | 217 (216–217) | 1,417 (1,408–1,452) | 1,459 (1,450–1,465) | 1,426 (1,415–1,446) |
 | Transform, 4 blocks | 190 | 67 (66–67) | | 1,007 (967–1,080) | 495 (484–508) | |
 | Quantization, a block at a time | 264 | 175 (123–209) | 245 (245–249) | 1,553 (1,544–1,558) | 573 (565–593) | 1,574 (1,534–1,601) |
 | Quantization, 4 blocks | 309 | 130 (130–131) | | 1,520 (1,504–1,568) | 448 (437–454) | |
 | Both steps, a block at a time | 553 (552–554) | 245 (245–251) | | 3,077 (3,065–3,177) | 2,654 (2,629–2,656) | |
 | Both steps, 4 blocks | 503 (503–504) | 206 | 362 (362–367) | 2,847 (2,828–3,243) | 1,242 (1,075–1,261) | 2,632 (2,592–2,815) |
-| Varints, all of one byte | 225 (225–228) | 171 (171–183) | 478 (477–627) | 2,431 (2,402–2,786) | 1,183 (928–1,375) | 3,624 (3,535–4,041) |
-| Varints, 95% of one byte | 383 (383–403) | 337 (333–360) | 480 (480–481) | 5,136 (4,594–5,165) | 4,499 (4,138–4,611) | 5,472 (5,392–5,517) |
-| Varints, half of one byte | 1,174 (1,147–1,202) | 1,134 (1,125–1,136) | 893 (891–911) | 10,430 (10,304–10,818) | 10,448 (10,202–10,565) | 5,834 (4,392–7,054) |
+| Varints, all of one byte | 217 (206–229) | 170 (170–171) | 478 (478–603) | 2,441 (2,276–3,200) | 1,581 (1,334–1,947) | 4,510 (3,583–6,968) |
+| Varints, 95% of one byte | 369 (365–376) | 263 (261–271) | 481 (481–482) | 3,396 (2,926–3,504) | 1,960 (1,905–2,112) | 6,493 (5,417–7,192) |
+| Varints, half of one byte | 817 (806–832) | 788 (778–828) | 901 (884–902) | 5,211 (4,543–7,806) | 4,754 (4,448–7,409) | 6,817 (5,798–9,145) |
 | Mask of 1,200 bytes | 28.5 (28.2–28.6) | 26.5 (26.5–26.6) | 19.4 | 2,188 (1,991–2,206) | 143 (135–148) | 88 (75–91) |
 
 | Instructions | SSE2 | By hand | AVX2 | By hand | NEON | By hand | `simd128` | By hand |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| SATD, a block at a time | 1,796 | 6,356 | 1,588 | 5,556 | 1,165 | 4,285 | 4,105 | 8,554 |
-| SATD, 4 blocks | 906 | | 486 | | 596 | | 1,480 | |
-| SATD, all 16 | 870 | 536 | 320 | 534 | 444 | 552 | 1,744 | 1,332 |
-| Transform, a block at a time | 2,111 | 5,020 | 1,982 | 4,972 | 1,518 | 3,911 | 4,187 | 7,771 |
-| Transform, 4 blocks | 978 | | 502 | | 643 | | 1,640 | |
-| Quantization, a block at a time | 2,640 | 4,902 | 1,760 | 4,786 | 1,498 | 5,066 | 2,914 | 8,840 |
-| Quantization, 4 blocks | 2,213 | | 1,205 | | 1,090 | | 2,407 | |
-| Both steps, a block at a time | 4,625 | | 3,634 | | 2,926 | | 6,825 | |
-| Both steps, 4 blocks | 3,270 | 3,782 | 1,669 | 3,556 | 1,682 | 3,231 | 4,254 | 12,175 |
-| Varints, all of one byte | 4,534 | 15,021 | 3,287 | 15,021 | 3,157 | 13,018 | 10,248 | 24,025 |
-| Varints, 95% of one byte | 8,119 | 15,347 | 7,268 | 15,347 | 6,205 | 13,355 | 25,659 | 24,820 |
-| Varints, half of one byte | 17,752 | 18,340 | 17,619 | 18,340 | 14,125 | 16,511 | 56,940 | 32,960 |
-| Mask of 1,200 bytes | 421 | 400 | 255 | 180 | 473 | 316 | 1,223 | 689 |
+| SATD, a block at a time | 1,796 | 6,356 | 1,588 | 5,556 | 1,165 | 4,285 | 4,056 | 8,554 |
+| SATD, 4 blocks | 906 | | 486 | | 596 | | 1,469 | |
+| SATD, all 16 | 870 | 536 | 320 | 534 | 444 | 552 | 1,298 | 1,324 |
+| Transform, a block at a time | 2,111 | 5,020 | 1,982 | 4,972 | 1,518 | 3,911 | 4,138 | 7,771 |
+| Transform, 4 blocks | 978 | | 502 | | 643 | | 1,631 | |
+| Quantization, a block at a time | 2,640 | 4,902 | 1,760 | 4,786 | 1,498 | 5,066 | 2,800 | 8,840 |
+| Quantization, 4 blocks | 2,213 | | 1,205 | | 1,090 | | 2,347 | |
+| Both steps, a block at a time | 4,625 | | 3,634 | | 2,926 | | 6,693 | |
+| Both steps, 4 blocks | 3,270 | 3,782 | 1,669 | 3,556 | 1,682 | 3,231 | 4,236 | 12,175 |
+| Varints, all of one byte | 3,056 | 15,021 | 3,048 | 15,021 | 3,042 | 13,018 | 9,632 | 24,025 |
+| Varints, 95% of one byte | 6,530 | 15,347 | 6,522 | 15,347 | 6,342 | 13,355 | 14,947 | 24,820 |
+| Varints, half of one byte | 14,025 | 18,340 | 14,017 | 18,340 | 12,846 | 16,511 | 29,927 | 32,960 |
+| Mask of 1,200 bytes | 421 | 400 | 255 | 180 | 473 | 316 | 1,206 | 689 |
 
 `just rs-bench h264_transform wire_simd` counts the instructions of ours and of those by hand, and `--wall` takes the time.
 
-- **Four blocks at once keep up with `kodecs-h264`,** but for some SATDs. Both steps together take from about half to 84% of its time. SATD takes 85% of its time in a build for AVX2, and 1.12 times as long on ARM64, or 1.03 times by the cycles. A build for any x86-64 [picks AVX2 as it runs](#avx2-and-fma-in-a-build-for-any-x86-64), and is as fast but for that. On wasm32 it [still takes](quest/m9/simd-kernels-and-regressions.md) 1.5 times as long, all of it for the checks below.
-- **Checked numbers are what wasm32 pays for.** Rattle proved `core` for 64 bits, so on 32 `mir2rs` checks arithmetic. In a build without those checks, `satd16x16` took 225 cycles, as `kodecs-h264` does, and the run of mixed varints took 3,753, less than by hand. The checks stay until there is a proof.
+- **Four blocks at once keep up with `kodecs-h264`,** but for some SATDs. Both steps together take from about half to 84% of its time. SATD takes 85% of its time in a build for AVX2, and 1.12 times as long on ARM64, or 1.03 times by the cycles. A build for any x86-64 [picks AVX2 as it runs](#avx2-and-fma-in-a-build-for-any-x86-64), and is as fast but for that. On wasm32 it takes 1.14 to 1.24 times the cycles on a quiet core, for 2% fewer instructions. wasmtime stores four arguments of the call as 4 bytes and loads them as 8, for which the CPU waits, while `kodecs-h264`'s is inlined into the benchmark. With both inlined, they took 267 and 268 cycles.
+- **Checked numbers are what wasm32 pays for.** Rattle proved `core` for 64 bits, so on 32 `mir2rs` checks arithmetic, and will until there is a proof. The call for a failed check cost more than the check: LLVM no longer inlined small functions, and their vectors went through memory. So with `simd128` a failed check traps in place, without a message, and `satd16x16` takes 1,298 instructions instead of 1,745. Everywhere else it still panics, as more inlining made our largest modules up to 8% larger there. With `simd128`, `rattle2-moq` grew by 4% at `opt-level = 3` and shrank by 3% at `"z"`.
 - **The transform of one block is no faster than a loop on `simd128`.** It runs half the instructions, but wasmtime stores some arguments of each call as 4 bytes and loads them as 8, for which the CPU waits, in the loops too. With four blocks at once there are a quarter of the calls, and it takes half the time of the loops.
-- **Varints of mixed lengths** load 2, 4 or 8 bytes at once, and no longer one at a time. That halved their time on x86-64, where they now beat the code by hand. They [still lose to it](quest/m9/simd-kernels-and-regressions.md) on ARM64, by 1.27 times, and on wasm32, by 1.8 times.
+- **Varints of mixed lengths** beat the code by hand on each target. Where 64 bytes are left, there is room for any eight varints, so one check of the bytes is enough for all eight. Each is then a tree of two branches on its first byte and a load of 1, 2, 4 or 8 bytes, whose tag is masked off, not subtracted, as a subtraction is checked on 32 bits. On ARM64, five runs took 778 to 828 ns, and 884 to 902 by hand. A chain of three branches, which LLVM unrolled, had taken 1,155 there for 10% more instructions.
+- **At 95% of one byte, x86-64 can't tell the new loop from the last.** It runs 10% fewer instructions, and was faster in some builds and slower in others, by about a tenth. SATD, whose code did not change, differed by a third between two builds.
 
 **Why some lost to the loops**, as they did before:
 
@@ -914,8 +920,8 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | The same, 16 MiB | 44,514, 1.58 µs | 71,650 | 71,842, 2.54 µs |
 | The first is lost and comes last | 208,878, 5.52 µs | 111,904 | **160,334, 6.83 µs** |
 | Shuffled | 209,979, 5.61 µs | 141,342 | **175,868, 7.70 µs** |
-| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 73,090, 3.08 µs | 197,550 | 197,492, 4.51 µs |
-| The same, from writes of 200 bytes | 141,057, 9.85 µs | 235,727 | 235,672, 6.37 µs |
+| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 73,090, 3.08 µs | 197,550 | 197,475, 4.51 µs |
+| The same, from writes of 200 bytes | 141,057, 9.85 µs | 235,727 | 235,656, 6.37 µs |
 
 | A window of 4 MiB with gaps | `kuic` | Before | Now |
 |---|---:|---:|---:|
@@ -1211,6 +1217,8 @@ It shares the order, the line of writers and the credit with [QMux](#qmux), in `
 **Sharing its crates costs QMux nothing.** A record takes 3 to 32 instructions more than before, of 5,793 to 11,687, and 27% fewer if each is a stream of its own, as small streams no longer zero a slab of 4 KiB.
 
 ## Foreign calls
+
+**This is for programs that Rattle's own compiler makes.** [A library that C calls](#a-library-that-c-calls) gets C another way, which needs no axiom in the proof.
 
 A native relay needs a TLS stack, an AEAD, and many datagrams in one system call, and Rattle's library has none of them. [`rattle/native_ffi`](rattle/native_ffi/src/main.rt) is a spike that borrows all three. It does a TLS handshake with `rustls` and `rind`, seals QUIC packets with the keys, sends them over loopback in runs that the kernel cuts up (GSO) and joins again (GRO), and opens them. It ships nothing, and `just native-ffi` runs it.
 
@@ -1730,7 +1738,7 @@ What `std` has beside that, and whether it could replace the C and Rust that [`n
 
 ## Slabs
 
-[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, unless `set_size` changes it for new ones, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
+[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, unless `set_size` changes it for new ones, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock and no atomic, and one `unsafe` block, which takes zeroed memory from the allocator and is [proven by hand](rattle/slab/proofs/Zeroed.antt). [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
 
 ```rust
 let mut store = StreamSlab::new(64 * 1024, 16);
@@ -1748,6 +1756,7 @@ assert_eq!(store.get(&reader), Some(&b"hello"[..]));
 | The cache loses no `SliceRef`, so a slab that none of its groups is in can be used again | **Proven** (`AllOut`) |
 | Eviction and shrinking spare each track's newest group and those with a pin, expiry spares the newest ones, and the sums of what the groups cost are exact | **Proven** (`Spares`, `SparesEdges` and `Tallied`) |
 | The store never aborts for a lack of memory. A write then gets `None`, and `is_short` says that it was for that. What is out stays as it is | **Proven**, by [the list of what it may do](rattle/slab/specs/Allows.antt). [A test](slab/tests/refuse.rs) refuses it each of its first 100 allocations. The cache's own lists may still abort |
+| A new slab is all zeros, so no reader or socket ever sees what its memory held before | **Proven**, [by hand](rattle/slab/proofs/Zeroed.antt), given that the allocator's zeroed memory is zeros. For Rust's allocator that is an assumption. That our translation asks for such memory is **tested**, [with an allocator whose other memory is dirty](generated/slab/tests/zeros.rs) |
 | `append_whole` gets `None` only for more bytes than a slab has, if as many slabs as may be have readers, or for a lack of memory. The count of those slabs is exact | **Proven** |
 | No panic, no overflow and no index out of bounds, and each function ends | **Proven**, for a 32-bit and a 64-bit `usize` |
 | The translation does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer, wasm32 and armv7, and those of up to 24 bytes in Miri. [Safe Rust that makes the same calls](generated/slab/tests/interpreter.rs) to the store gets the same |
@@ -2007,11 +2016,11 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 | Bytes of .wasm | `opt-level = 3` | Gzipped | `"z"` | Gzipped |
 |---|---|---|---|---|
-| All | 643,185 | 208,065 | 454,671 | 164,089 |
-| Messages alone | 392,773 | 126,043 | 272,953 | 98,775 |
-| Cache alone | 101,167 | 37,828 | 91,895 | 36,460 |
-| `auth` alone | 211,853 | 77,914 | 177,353 | 69,139 |
-| `mux` alone | 136,506 | 51,906 | 119,017 | 48,119 |
+| All | 677,833 | 218,746 | 449,667 | 162,991 |
+| Messages alone | 411,276 | 131,231 | 272,475 | 98,695 |
+| Cache alone | 101,957 | 38,259 | 88,702 | 35,444 |
+| `auth` alone | 226,378 | 81,449 | 176,622 | 69,130 |
+| `mux` alone | 136,608 | 52,291 | 116,808 | 47,539 |
 | None: rust2's own code and `std` | 53,707 | 21,040 | 50,868 | 20,386 |
 
 It is built with `simd128`, so it needs Chrome 91, Firefox 89 or Safari 16.4. Each browser that has WebCodecs' `VideoDecoder` has it. To find a unit then takes 164 ns from Node. It took 301 ns with a loop over bytes, and 593 ns by [the search for start codes](#whole-streams) without the registers.
@@ -2402,7 +2411,7 @@ These are `swole`'s, which counts what clears memory byte by byte, so they are h
 
 ## Tracks
 
-What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock, no reference count and no `unsafe`. [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped. Only Rattle can call its datagrams and its pace so far.
+What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock and no reference count, and no `unsafe` but for [the slabs' one](#slabs). [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped. Only Rattle can call its datagrams and its pace so far.
 
 | Crate | What it has |
 |---|---|
@@ -2492,7 +2501,7 @@ What differs from `moq-net`, which the scripts leave out:
 
 Timestamps, budgets that change and the pace cost the engine 16% to 40% more for a group of one frame, 12% to 15% more for 30 frames and one reader, and nothing for 30 frames and more readers.
 
-These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 11 times as much for the recorded `ahead`, whose scripts fill new slabs with zeros most of the time, and 1.6 times for `datagrams`. `memcpy` and `memset` are 99% of `ahead`. For threads there would be [one engine each](#workers).
+These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 2.2 times as much for the recorded `ahead`, 1.8 times for `datagrams` and 1.1 times for `heads`. `memcpy` and `memset` are 98% of `ahead`. `memset` clears slabs whose memory was used before, and [counts for more than it costs](#what-a-count-of-instructions-misses). For threads there would be [one engine each](#workers).
 
 [moq#13065](https://github.com/moq-dev/moq/pull/13065) made a group dearer for one reader, from 242,000 instructions to 375,000, through a relay's whole front. The engine has no such layer, so that number isn't compared here.
 
@@ -2630,7 +2639,7 @@ These don't do the same work. `moq-net` also has timestamps and statistics, and 
 
 **A subscriber without room** leaves a group's bytes to its stream, whose flow control then holds the publisher back. Only a group that gets nowhere for a second is lost, as `EVICTED`.
 
-**What it can't do:** timestamps of frames, compression, datagrams, more than one range and fetches. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and leaves out the announcements of versions before 07, which `moq` 0.23 drops. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
+**What it can't do:** timestamps of frames, compression, datagrams, and more than one range. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and speaks no version before 07, though `moq-net` does for clients that are deployed. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
 
 The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
@@ -3127,17 +3136,17 @@ So we'd go on only for a small core where the trust in LLVM matters more than sp
 - **Rust is a poor step on the way from Rattle to C.** Its rules for `unsafe` code, such as those for aliasing, come on top of what the MIR says, and `mir2rs` has to keep them all. Without it there is no `rustc` to trust, and whoever builds a binding needs no Rust toolchain.
 - **The code is as fast as that of `mir2rs`, and slower than that of Rattle's own compiler**, which [is faster by 8% to 39% of the cycles](#what-it-builds) on five of six crates. What Rattle proved gains about 1%.
 
-`just ci` tests it when it, [`rattle-ir`](rattle-ir), `mir2rs` or the MIR of one of these crates changes. That takes 40 to 60 seconds of the processor's time, of which `moq_wire` at `-O3` is 11 and `moq_track` 9 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
+`just ci` tests it when it, [`rattle-ir`](rattle-ir), `mir2rs` or the MIR of one of these crates changes. That takes 50 to 70 seconds of the processor's time, of which `moq_wire` at `-O3` is 11, `moq_track` 9 and [all calls of C and CPython](#a-library-that-c-calls) 8 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
 
 | | How we know |
 |---|---|
 | The objects of `spike`, `boundary`, `varint`, `h264_transform`, `wire_simd`, `moq_wire` and `moq_track` compute what the MIR says | **Tested.** Every export gives what Rattle's interpreter recorded, at `-O0` and `-O3`, with no facts, with each kind alone and with all, on x86-64 Linux, ARM64 Linux and ARM64 macOS. |
-| They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 222 lines of C for allocation, `abort`, the futex and output, also runs with UndefinedBehaviorSanitizer |
+| They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 236 lines of C for allocation, `abort`, the futex, output and [a call by address](#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
 | They work on x86-64 macOS, iOS, Android and Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
 | It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
 | `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
 
-We planted nine mistakes, and `just ci` checks that a test sees each, for the right reason and in less than two minutes: `<=` for `<`, a wrong offset, the next element, a swapped lane, `nsw` on an operator that wraps, `exact` on a division, a `!range` without the last tag, a block that is never freed, and `noalias` on two equal pointers. **No translated crate sees the last one**. Only [a function that we wrote for it](mir2llvm/tests/small.mir) does, as no recorded call passes one address twice. Only `boundary` sees the `nsw`.
+We planted nine mistakes in the code, and `just ci` checks that a test sees each, for the right reason and in less than two minutes: `<=` for `<`, a wrong offset, the next element, a swapped lane, `nsw` on an operator that wraps, `exact` on a division, a `!range` without the last tag, a block that is never freed, and `noalias` on two equal pointers. **No translated crate sees the last one**. Only [a function that we wrote for it](mir2llvm/tests/small.mir) does, as no recorded call passes one address twice. Only `boundary` sees the `nsw`.
 
 ### How fast it builds
 
@@ -3267,13 +3276,111 @@ Each kind is a switch, and all are off by default. The reasons are beside the ru
 - **`noalias` is left out, as it doesn't follow.** LLVM's rule holds until the function returns. Rattle's borrow can end earlier: a function may give its `&mut` up, and then the same call may use that memory through another pointer. Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL_DETAILS.md) says that its MIR has no aliasing rules. `mirtext` would have to print which borrows last for the whole call, and Rattle would have to prove it. Only what the allocator gives has it, as `malloc`'s result does in C.
 - Address arithmetic isn't `inbounds` either. In MIR a pointer may hold any address, and only an access has to be in its block.
 
+### A library that C calls
+
+`just c c_abi_models` makes `libc_abi_models.so` or `.dylib`, and `.a`, of proven MIR, the runtime and what C they need. There is no Rust in it, and no C between a caller and the Rattle.
+
+```toml
+# rattle/c_abi_models/snek.toml
+[c]
+calls = "c_abi_models::recorded"
+sources = ["imports.c"]
+
+[c.exports]
+"c_abi::nth" = "c_abi_nth"
+
+[c.imports]
+"c_abi_raw::first" = "c_abi_first"
+```
+
+```rust
+// rattle/c_abi/src/lib.rt
+pub unsafe fn nth(values: &[u32], index: usize, mut visit: Visit<'_>) -> u32
+    requires { index < length values.now }
+```
+
+```c
+uint32_t c_abi_nth(const uint32_t *values, uintptr_t count, uintptr_t index, Visit visit);
+```
+
+- **An export is an ordinary function**, whose `requires` is what C has to keep. Beside that, a value has to be one of its type: a `bool` is 0 or 1, an enum has one of its numbers, a float isn't a NaN, and a reference or a slice leads to memory with its elements. A slice may be null if it is empty.
+- **What it calls in C is only declared**, in an `unsafe extern "Rattle"` block of [a library crate](rattle/c_abi_raw/src/lib.rt). [A thin program](rattle/c_abi_models/src/main.rt) defines each function with a small body, a model, and calls each export. Rattle proves that program without any axiom, so the contracts can be kept, and its interpreter runs it. Then `mir2llvm` calls C where a model was.
+- **What is trusted of C is in a file.** [`imports.axioms`](rattle/c_abi_models/imports.axioms) has the contract of each function, with a reason why C keeps it. `just mir`, `just c` and `just ci` compare it with the declarations, and fail if one differs or lacks a reason. `just prove` doesn't, as the program with its models needs no axiom.
+- **A callback is one value**, [`Visit<'a>`](rattle/c_abi_raw/src/lib.rt): the function and its `Context`, a type of its own. C owns that and lends it for `'a`, so nothing here can keep it for longer, free it, look into it, or give it to another function. The fields are private, and `mir2llvm_call` in the runtime takes the address of the pair. Its contract says only that it returns: what the function does is nobody's promise, and C has to pass a pair that belongs together.
+- **The types** are numbers of up to 64 bits, `bool`, `f32`, `f64`, addresses, references, slices, structs with just `repr(C)` or `repr(transparent)`, and enums with the `repr` of a number. Those with data are a `union` in C. A reference or a slice leads to one of these too, and a `Vec` or a struct in Rattle's own layout crosses only by a raw pointer. In a field, a reference leads to numbers. Any other type is refused by name, and so is a declared function without a name in C.
+- **One kind of enum is refused for `clang`'s sake**: by value, with a number of 64 bits, where only some variants have an `f64` or two `f32` after it. On x86-64, `clang` 23 passes four of those eight bytes, also between two functions in C. GCC passes all.
+
+| | How we know |
+|---|---|
+| `c_abi` keeps its contracts, whatever C is behind the declarations, as long as that keeps its own | **Proven** by Rattle, about its MIR |
+| The contracts can be kept | **Proven**, by the models |
+| [The C of `c_abi`](rattle/c_abi_models/imports.c) keeps them, ends and unwinds nothing | Assumed, and **tested** by the calls below |
+| A struct, a slice or a number is passed and returned as `clang` does it | **Tested** on 400 random signatures, each for an export and for an import, with opaque types and values without bytes too, on x86-64 Linux, macOS and Windows, ARM64 Linux, macOS and Windows, iOS, and both of Android: LLVM's text has the same parameters as `clang`'s for the same C declaration, and `clang` agrees on where each field is. On x86-64 Linux, ARM64 Linux and ARM64 macOS, each function also gets random values from C, sends them into C twice, which overwrites its own copies, and returns what C gives |
+| Both libraries answer as Rattle's interpreter does | **Tested** on the same three hosts: a C program makes the calls that it recorded, at `-O0` with AddressSanitizer and at `-O3` |
+| A library shows the names on the list and no other, and lacks none | Checked each time that one is made |
+
+We planted a length before its address, the rules of another platform for a struct, a wrong name, a library that hides nothing, and a function that C doesn't have. `just ci` checks that a test sees each, and each of four more [in CPython](#cpythons-rules-as-types).
+
+`c_abi`'s library takes 0.2 s of the processor's time to make. The shared one has 15.5 KB on x86-64 Linux, and the static one 2.5 KB.
+
+**Three limits:**
+
+- A crate can't both call a declared function and have a type that is in its signature, so types and declarations go into a crate below, as `c_abi_raw`.
+- A contract that no body in Rattle can keep has no model, and so no library. That goes for clauses about IO, which Rattle refuses for [foreign code](#foreign-calls) too.
+- `just c` takes several programs for one library, and each brings its own copy of what they share, statics included.
+
+### CPython's rules as types
+
+**An import never takes or gives a bare address where the other side has a rule about it.** [`cpython_raw`](rattle/cpython_raw/src/lib.rt) shows that for four functions of CPython's stable ABI. `mir2llvm` calls CPython's own, with no C of ours in between.
+
+```rust
+/// `PyObject *PyBytes_FromStringAndSize(const char *, Py_ssize_t)`: a new object with a copy of these bytes. Null is the `Err`.
+pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised>
+    ensures { elim result [ Ok object ↦ object ≡ Some bytes.now | Err _ ↦ ⊤ ] };
+```
+
+| CPython's rule | In Rattle | In C | What refuses a mistake |
+|---|---|---|---|
+| A strong reference is given back once, and not used after | `Owned`, which is linear | its address | the compiler |
+| A borrowed one ends with its owner | `&Object` | its address | the compiler |
+| Only a thread that holds the GIL calls | `Python<'_>`, which can't go to another thread | nothing | the compiler |
+| Null, or a length of -1, says that an exception is set | a `Result`, or a `Length` that has to become one, with a linear `Raised` | null, or -1 | the compiler |
+| A new `bytes` object has the bytes that it was made of | the `ensures` | nothing | the proof |
+
+`just cpython-bugs` plants ten mistakes, and `just ci` checks that Rattle refuses each for the right reason: a reference that is leaked, given back twice, used after that or borrowed for too long, no GIL, a call on another thread, a new object or a length that nobody looks at, an exception that nobody clears, and wrong contents. **Only the last is the proof's.** Rattle's compiler finds the others by types, moves and lifetimes, which no theorem states, so it is trusted there as `rustc` would be. None of it costs an instruction: [`length_or`](rattle/cpython_bytes/src/lib.rt) is a call, a test of the sign and `PyErr_Clear`.
+
+```toml
+# rattle/cpython_models/snek.toml
+[c]
+opaque = ["cpython_raw::Object"]
+host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
+```
+
+`host` has the names that only the process has which loads the library. Any other that is missing is an error, and so is one on the list that nothing calls.
+
+| | How we know |
+|---|---|
+| `cpython_bytes` keeps its contracts, such as that a new object has the right length and `is_kept` is true, as long as CPython keeps its own | **Proven** by Rattle, about its MIR |
+| CPython keeps [those four](rattle/cpython_models/imports.axioms) | Assumed, from its documentation |
+| `mir2llvm` calls each as CPython's `Python.h` declares it | **Tested**, by what `clang` makes of that header |
+| The library works in CPython 3.14 | **Tested** on x86-64 Linux, ARM64 Linux and ARM64 macOS, at `-O0` with AddressSanitizer and at `-O3`: it answers as Rattle's interpreter does, raises CPython's own `TypeError`, and after 1,000 calls no reference and no object is left or lost. The test sees `Py_IncRef` in the place of `Py_DecRef` |
+
+**What isn't possible, and what is there instead:**
+
+- **No proof is about CPython's object.** To Rattle, an `Object` is a list of bytes or none, which the models make on Rattle's heap. The contracts speak of that, and the real one is assumed to act alike. `opaque` makes this safe: `mir2llvm` has no layout for the type, so it refuses code that reads, copies, measures or drops one, and only its address goes through.
+- **The GIL is no ghost.** A ghost parameter in Rattle has no lifetime, and may be used again on another thread. So the token is a value without bytes, for which C passes nothing. Whoever calls an export promises to hold the GIL, as `ctypes.PyDLL` does.
+- **`unsafe` can forge** a token, an exception or a reference, and nothing notices. We found no way to have Rattle forbid it. `cpython_bytes` has none, which `just cpython-bugs` checks, and generated glue has to be the same.
+- **Nothing says that no exception is set** when a function is called. A `Raised` has to be used up at some point, and another call may come first.
+- **Contents hold only where nobody can change them**, as in `bytes`. A callee may let go of the GIL or run Python code, so a clause about a list would be false. A borrowed reference out of a list has no owner that keeps it, so take a function that gives a strong one, as `PyList_GetItemRef`.
+- **Nothing says that a call ends**, as the last `Py_DecRef` of an object may run Python code.
+
 ### What it lacks for a binding
 
-- **Functions that C calls, as `snek ffi` declares them, and calls of C's own from Rattle.** Now an export takes numbers and pointers by value and all else by address, and foreign code is refused.
-- **A rule for callbacks**, and for what a module of Rust stands in for. It refuses both.
+- **Strings, lists and objects of ours.** C calls functions whose types it has too. [The C functions of `snek ffi`](quest/m13/ffi-glue-c.md) have to be written over those.
+- **A rule for closures**, and for what a module of Rust stands in for. It refuses both.
 - **Debug information.** It writes none, so a debugger and a crash report have only the names of functions.
-- **Runs on Windows, iOS, Android and x86-64 macOS.** It is only compiled for them.
-- **Less C.** Its runtime is 222 lines that only tests cover. The goal is Rattle there too.
+- **Runs on Windows, iOS, Android and x86-64 macOS.** It is only compiled for them. `just c` makes no library for the first three, and nobody tried the one that it makes on the last.
+- **Less C.** Its runtime is 236 lines that only tests cover. The goal is Rattle there too.
 
 ## A proof of compiled bytes
 
@@ -3741,7 +3848,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle) and [its schedule](#the-schedule-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
 
 ### The ledger in Rattle
 
@@ -3772,6 +3879,30 @@ These are single runs. The MIR had the same bytes each time.
 
 **What is only tested** is that those steps are the ones that `snek` runs. [Another test](parity/tests/plan/main.rs) spoils plans, crates and claims, and has `snek` make the plan again for the crates as they are then. The Rattle has to say what `snek` says, but `proven` only if the two plans are the same. An answer that isn't `proven` rests on the ledger alone, and so does `conditional`. This found that the Rust called `specs/specs/It.antt` just `It.antt`, which no crate here has.
 
+### The schedule in Rattle
+
+[`snek_schedule`](rattle/snek_schedule) says which step to look up in the cache or to run next, takes what came of it, and tells the ledger. It starts nothing itself. **The Rust [`Session`](snek/src/session.rs) still decides.**
+
+**What is proven** is about any plan that it takes, and any order in which steps end. [Its theorems](rattle/snek_schedule/lemmas/Runs.antt) are about [a run](rattle/snek_schedule/specs/Story.antt): the orders that it gave and the answers that it took. A crate has several steps, and all of this holds of each.
+
+| Theorem | It says |
+|---|---|
+| `starts_once` | No step is started twice |
+| `starts_after_all_below` | Before a step is started, each one below it, however far, passed or was found whole in the cache |
+| `never_starts` | A step above one that failed is never started or even looked up |
+| `is_reported` | Once the plan is over, such a step is `Blocked` |
+| `none_is_forgotten` | Once the plan is over, a step whose files all came was found or ran to its end, unless nothing may run |
+| `always_ends` | A run has at most four orders and answers for each step. And if `next` gives nothing while nothing is on its way, then the plan is over |
+
+It says `Passed` only of a step that was told as passed, and `Reused` only of one that was told as whole, and the ledger then has it as done. It takes each answer that it waits for. No more run at once than may, and what the ledger proves of its history holds after each call too. An answer that it didn't ask for changes nothing, and it takes no plan in which a step reads from one that isn't before it, or in which nothing may run at once. The Rust believes such an answer, and would wait forever for such a plan. `snek` makes neither.
+
+| It trusts | For |
+|---|---|
+| Whoever drives it | That each order is carried out and answered once. If a step never ends, then neither does the plan |
+| Whoever ranks the kinds of steps | Only the order in which they start |
+
+**What is only tested** is which step goes first, that as many run at once as can, what may be reused, that a step which lacks an output isn't done, and that the ledger hears of one that is missing. [A test](parity/tests/schedule/main.rs) drives the Rust with random answers, tells the Rattle the same, and compares every order, how far each answer brings a step, and what the ledger has. It also gives the Rattle answers that nobody waits for.
+
 ### How fast a crate is
 
 `just bench` runs each function that a crate's `snek.toml` has as `interpreted`, over the inputs that Git has for the interpreter, in Rattle's own x86-64 binary at `-O3`. It fails unless each gives the interpreter's answers. The cost is what the whole process runs for one pass over them, without what it runs for none. `--json` has the same numbers.
@@ -3788,9 +3919,24 @@ Rattle's binary finds the end of its stack with a system call that Valgrind does
 
 **`just rs-inspect`** says where those instructions go. It is `swole inspect`, with the line of Rattle beside each line of generated Rust, as in `slab/mir.rs:2940 ← rattle/slab/src/store.rt:285`. With `--base COMMIT` it shows what changed since then. That works for benchmarks of ours alone, since `swole` can't build an original into its own checkout of the base. Nothing is guessed. `mir2rs` writes `mir.map` beside `mir.rs`, which says which statement of MIR each line is from. Rattle keeps no lines in its MIR, so [`rattle/lines`](rattle/lines/make.py) compiles the program again, with a compiler that writes a mark before each statement. A function has lines only if its MIR without the marks is exactly what was proven. That was so for all functions of all 32 programs. The rest says `no line of Rattle`, and names its function: the head and the end of a function, or what was made for a `#[derive]`. The marked program is only ever read, and nothing here is proven.
 
+### What a count of instructions misses
+
+Valgrind counts one instruction for each byte that `rep stosb` or `rep movsb` writes, where a processor counts one for all. glibc clears more than about 2 KiB that way, but copies up to about 8 KiB with plain vectors. So clearing 4 KiB counts as about 4,100 instructions, and copying it as about 400. When [`slab`](#slabs) stopped filling its new slabs by copies and took zeroed memory from the allocator, `datagrams` of [`moq_track`](#tracks) counted 15% more, and took 3% to 8% less CPU time in two runs. `write_send_ack` of [`kuic_buffer`](#quic-buffers) counted 37% to 51% more, and took 6% to 7% less in one. Measured alone on one core of a Core Ultra 7 270K Plus, once, by its own counters:
+
+| A reused slab of | Filled by copies | Zeroed by the allocator |
+|---|---:|---:|
+| 256 B | 239 instructions, 8 ns | 142, 6 ns |
+| 4 KiB | 939, 37 ns | 321, 38 ns |
+| 64 KiB | 1,433, 880 ns | 391, 765 ns |
+| 256 KiB | 2,795, 4.6 µs | 480, 3.5 µs |
+
+If a count rises and `memset` or `memcpy` is why, look at `--wall` too.
+
 ### A crate's `snek.toml`
 
 `snek` finds the crates by these files, so a new one edits no shared list. A port also pins its commit in the [root's](snek.toml), unless it is there already. The file has what the crate uses, and `[rs]` if Rust is made of its MIR: [what Rust can call, what Rattle's interpreter runs, and where that Rust is tested](rattle/worker/snek.toml), and whether it [picks AVX2 as it runs](#avx2-and-fma-in-a-build-for-any-x86-64). An unknown key is an error, and so are proofs without the file. The root's pins Rattle, its standard library and each commit that we ported from. A crate sees only what it names and what those use in turn, so an edit to any other makes no proof of it stale. Of one that is a program too, it sees only the library: a file that `lib.rt` doesn't reach is that program's own. `snek` doesn't complain if a crate uses one that it only has through another.
+
+**`[c]` is for a program of which `just c` makes [a library that C calls](#a-library-that-c-calls)**, [such as `c_abi_models`](rattle/c_abi_models/snek.toml). It has the functions that C can call, what a crate below declares, each with its name in C, the C files that are part of the library, the names that [only its host has](#cpythons-rules-as-types), and the types that only C knows what is in. A program has only one of `[c]`, `[rs]` and `[foreign]`. Its MIR is kept, uploaded and fetched like that of `[rs]`.
 
 **`[foreign]` is for a program that calls [foreign code](#foreign-calls)**, [such as `native_ffi`](rattle/native_ffi/snek.toml). It names the script that links that code with what Rattle writes, all files that this comes from, the committed list of axioms, and the stack that the code gets. `just prove` then links the image, proves the program with it, and fails if the verdict took other axioms than the list has. Both are steps like any other, so they run only after an edit, and one of the code, the script, the list or a declaration makes the proof `stale`. That script runs outside of `snek`'s sandbox, so it could read a file that `[foreign]` doesn't name, and nobody would notice an edit of that one. For a program without a `snek.toml`, there are `--foreign`, `--image` and `--axiom`.
 
@@ -3888,6 +4034,9 @@ just mir2wasm                   # prove the compiler to WebAssembly, and rewrite
 just mir2wasm-bugs              # check that its tests see planted bugs, which Rattle proves all the same
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just llvm                       # compare the objects of mir2llvm with Rattle's interpreter
+just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust
+just c cpython_models           # do that for a library that CPython loads
+just cpython-bugs               # check that Rattle refuses planted mistakes with CPython's references, GIL and errors
 just llvm-bench run             # compare its code with mir2rs's and Rattle's, or with `compile`, its builds
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter

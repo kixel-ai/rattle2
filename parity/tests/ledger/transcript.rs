@@ -79,7 +79,7 @@ impl<'a> Transcript<'a> {
     }
 
     /// One that isn't in the plan is past its end here too.
-    fn id(&mut self, id: StepId) {
+    pub fn id(&mut self, id: StepId) {
         let count = self.plan.steps().count();
         self.number(self.numbers.get(&id).copied().unwrap_or(count));
     }
@@ -115,11 +115,15 @@ impl<'a> Transcript<'a> {
         self.bytes.push(tag);
         self.id(id);
         if let Some(files) = files {
-            self.number(files.len());
-            for (path, digest) in files {
-                self.text(path);
-                self.bytes.extend(digest.as_bytes());
-            }
+            self.files(files);
+        }
+    }
+
+    pub fn files(&mut self, files: &Outputs) {
+        self.number(files.len());
+        for (path, digest) in files {
+            self.text(path);
+            self.bytes.extend(digest.as_bytes());
         }
     }
 

@@ -186,3 +186,36 @@ ledger-copies-words-preserved known =
 
 pub ledger-copies-returns {𝓁} : needs.ledger-copies-returns-goal {𝓁}
 ledger-copies-returns known = known.words.invariant.0 ∙ take_of_length-le known.args.words.now {i = known.words.i} omega
+
+-- ---- And of no other
+
+others_stay : (states now : List State) (id k : ℕ) (value : State) → now ≡ set states id value → (k ≡ id → ⊥) → at now k ≡ at states k
+others_stay states now id k value is other = ap (λ it. at it k) is ∙ at_set_other states id k value other
+
+pub ledger-impl-Ledger-passed-returns-clause-others {𝓁} : needs.ledger-impl-Ledger-passed-returns-clause-others-goal {𝓁}
+ledger-impl-Ledger-passed-returns-clause-others known k other =
+    ap (λ it. at it.states k) known.end-self
+    ∙ others_stay known.args.self.old.states known.borrow-deref_mut.new known.args.id k known.if-has_all.value
+        (sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it known.args.id known.if-has_all.value) known.deref_mut.ensures.before)
+        other
+
+pub ledger-impl-Ledger-found-returns-clause-others {𝓁} : needs.ledger-impl-Ledger-found-returns-clause-others-goal {𝓁}
+ledger-impl-Ledger-found-returns-clause-others known k other =
+    ap (λ it. at it.states k) known.end-self
+    ∙ others_stay known.args.self.old.states known.borrow-deref_mut.new known.args.id k (Done known.args.files)
+        (sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it known.args.id (Done known.args.files)) known.deref_mut.ensures.before)
+        other
+
+pub ledger-impl-Ledger-failed-returns-clause-others {𝓁} : needs.ledger-impl-Ledger-failed-returns-clause-others-goal {𝓁}
+ledger-impl-Ledger-failed-returns-clause-others known k other =
+    ap (λ it. at it.states k) known.end-self
+    ∙ others_stay known.args.self.old.states known.borrow-deref_mut.new known.args.id k Failed
+        (sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it known.args.id Failed) known.deref_mut.ensures.before)
+        other
+
+pub ledger-impl-Ledger-missed-returns-clause-others {𝓁} : needs.ledger-impl-Ledger-missed-returns-clause-others-goal {𝓁}
+ledger-impl-Ledger-missed-returns-clause-others known k other =
+    ap (λ it. at it.states k) known.end-self
+    ∙ others_stay known.args.self.old.states known.borrow-deref_mut.new known.args.id k Missing
+        (sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it known.args.id Missing) known.deref_mut.ensures.before)
+        other

@@ -392,8 +392,15 @@ impl Sources<'_> {
                     && !of_program.is_some_and(|it| it.contains(part));
             }
             // What a crate's proof, inputs and MIR don't come from.
-            let is_other = ["api.json", "bugs.py", "snek.toml", "LICENSE"].contains(&part)
-                || part.ends_with(".md");
+            let is_other = [
+                "api.json",
+                "bugs.py",
+                "snek.toml",
+                "LICENSE",
+                mir2llvm::AXIOMS,
+            ]
+            .contains(&part)
+                || [".md", ".c"].iter().any(|it| part.ends_with(it));
             !is_other && !is_below(part, "mir")
         };
         let files: Vec<_> = self
@@ -461,18 +468,26 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
         parts.push(it.clone());
         parts.push(manifest.chain(it).unwrap_or_default().join(" "));
     }
-    if let Some(rs) = manifest.rs(folder) {
-        parts.extend([&rs.exports, &rs.interpreted, &rs.shown].map(|it| it.join(" ")));
-        parts.extend(rs.calls.clone());
+    if let Ok(it) = wanted(manifest, folder) {
+        parts.extend([&it.exports, &it.interpreted, &it.shown].map(|it| it.join(" ")));
+        parts.extend(it.calls);
     }
     Digest::of_parts(parts.iter().map(|it| it.as_bytes()))
 }
 
 /// What is printed of a program, and run in the interpreter.
 pub fn wanted(manifest: &Manifest, folder: &str) -> Result<Wanted> {
+    if let Some(it) = manifest.c(folder) {
+        return Ok(Wanted {
+            shown: it.shown.clone(),
+            exports: it.exports.keys().cloned().collect(),
+            interpreted: it.interpreted.clone(),
+            calls: it.calls.clone(),
+        });
+    }
     let rs = manifest
         .rs(folder)
-        .with_context(|| format!("rattle/{folder} has no [rs]"))?;
+        .with_context(|| format!("rattle/{folder} has neither [rs] nor [c]"))?;
     Ok(Wanted {
         shown: rs.shown.clone(),
         exports: rs.exports.clone(),

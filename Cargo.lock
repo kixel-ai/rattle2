@@ -821,6 +821,7 @@ dependencies = [
  "mir2llvm",
  "mir2rs",
  "rattle-ir",
+ "serde_json",
  "tempfile",
  "toml",
 ]
@@ -1023,6 +1024,7 @@ dependencies = [
  "snek",
  "snek_ledger",
  "snek_plan",
+ "snek_schedule",
 ]
 
 [[package]]
@@ -1698,7 +1700,9 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "mir2llvm",
  "mir2rs",
+ "rattle-ir",
  "rustix",
  "serde",
  "serde_json",
@@ -1746,6 +1750,13 @@ dependencies = [
 
 [[package]]
 name = "snek_plan"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_schedule"
 version = "0.0.0"
 dependencies = [
  "mir2rs",

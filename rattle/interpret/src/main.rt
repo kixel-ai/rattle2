@@ -1,0 +1,47 @@
+//! Runs a function in Rattle's interpreter, from the MIR that `mirtext slice` writes: `interpret FILE FUNCTION SEED <CASES`.
+//!
+//! It is a program of its own so that an edit of `mirtext` doesn't run every function again.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+mod run;
+
+use codegen::Unit;
+use limits::CompilationConfig;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+#[unconfined]
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    match execute(&words) {
+        Ok(text) => match io::stdout().write_all(text.as_bytes()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        },
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[unconfined]
+fn execute(words: &[String]) -> Result<String, String> {
+    if words.len() != 3 {
+        return Err(String::from("usage: interpret FILE FUNCTION SEED <CASES"));
+    }
+    let path = &words[0];
+    let seed = words[2].parse::<u64>().map_err(|_| format!("{} is no seed", words[2]))?;
+    let bytes = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
+    let Ok((limits, unit)) = encoding::from_bytes::<(CompilationConfig, Unit)>(&bytes) else {
+        return Err(format!("{path} isn't what `mirtext slice` writes"));
+    };
+    let mut cases = String::new();
+    io::stdin()
+        .read_to_string(&mut cases)
+        .map_err(|error| format!("can't read the cases: {error}"))?;
+    run::run(&unit, limits, &words[1], seed, &cases)
+}

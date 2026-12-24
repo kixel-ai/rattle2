@@ -1,0 +1,13 @@
+-- What each draft of QMux has.
+from RattleGenerated.Prelude use Bool, false, true
+from Rattle.qmux_wire.types use version-Version
+
+abbrev pub uses_records : version-Version → Bool
+uses_records version-Version.QMux00 = false
+uses_records version-Version.QMux01 = true
+uses_records version-Version.QMux02 = true
+
+abbrev pub is_strict : version-Version → Bool
+is_strict version-Version.QMux00 = false
+is_strict version-Version.QMux01 = false
+is_strict version-Version.QMux02 = true

@@ -1,0 +1,17 @@
+-- The bandwidth probe.
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_probe.types use bandwidth-Phase, bandwidth-Ready
+from RattleGenerated.Prelude use None, Option, Some
+
+abbrev pub idle : bandwidth-Phase
+idle = bandwidth-Phase.Idle
+
+abbrev pub nothing : bandwidth-Ready
+nothing = bandwidth-Ready.Idle
+
+-- When it stops waiting.
+abbrev pub resumes : bandwidth-Phase → Option clock-Instant
+resumes bandwidth-Phase.Idle = None
+resumes (bandwidth-Phase.Probing _) = None
+resumes (bandwidth-Phase.Backoff resume) = Some resume
+resumes (bandwidth-Phase.Pending resume _ _) = Some resume

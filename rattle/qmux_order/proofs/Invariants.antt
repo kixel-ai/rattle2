@@ -1,0 +1,34 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.qmux_order.crate.given use admission-impl-Admission-settle-given, schedule-impl-Schedule-push_datagram-given,
+  schedule-impl-Schedule-turn-given, waits-impl-Waits-wake_everyone-given
+from Rattle.std.specs.Collections.BTree use entries
+from RattleGenerated.Prelude use ⊤, ◌≡◌
+from native.List use length
+
+abbrev pub admission-impl-Admission-settle {𝓁} : admission-impl-Admission-settle-given {𝓁, _}
+admission-impl-Admission-settle = record {
+  grants = λ _. ⊤;
+  grants-measure = λ now. length (entries now.self.grants);
+}
+
+abbrev pub schedule-impl-Schedule-push_datagram {𝓁} : schedule-impl-Schedule-push_datagram-given {𝓁, _}
+schedule-impl-Schedule-push_datagram = record {
+  full = λ _. ⊤;
+  full-measure = λ now. now.self.datagram_bytes;
+}
+
+abbrev pub schedule-impl-Schedule-turn {𝓁} : schedule-impl-Schedule-turn-given {𝓁, _}
+schedule-impl-Schedule-turn = record {
+  turns = λ _. ⊤;
+  turns-measure = λ now. now.left;
+}
+
+abbrev pub waits-impl-Waits-wake_everyone {𝓁} : waits-impl-Waits-wake_everyone-given {𝓁, _}
+waits-impl-Waits-wake_everyone = record {
+  streams = λ _. ⊤;
+  streams-measure = λ now. length (entries now.self.streams);
+}

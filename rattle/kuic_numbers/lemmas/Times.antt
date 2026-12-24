@@ -1,0 +1,53 @@
+-- The order of the times.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_ack.specs.Timestamps use Earlier
+from Rattle.kuic_base.specs.Sets use All
+from Rattle.kuic_numbers.specs.Arrivals use Rising, units, up_to_from
+from RattleGenerated.Prelude use List, None, Option, Some, [], ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌∷◌
+from native.Bits use two-pow-pos
+from native.List use get_elem?
+from native.Nat use div-le_self, div-mul-le_self, le-div_iff_mul-le
+
+pub rises_over : (low : ℕ) (all : List (ℕ × clock-Instant)) (latest : ℕ) → Rising low all latest → low ≤ latest
+rises_over low [] latest rising = rising
+rises_over low (it ∷ rest) latest rising = omega (rising.0, rises_over it.1.nanos rest latest rising.1)
+
+pub rising_from : (lower low : ℕ) (all : List (ℕ × clock-Instant)) (latest : ℕ) → lower ≤ low → Rising low all latest → Rising lower all latest
+rising_from lower low [] latest under rising = omega (under, rising)
+rising_from lower low (it ∷ rest) latest under rising = (omega (under, rising.0), rising.1)
+
+pub push : (low : ℕ) (all : List (ℕ × clock-Instant)) (latest packet : ℕ) (at : clock-Instant) → Rising low all latest → latest ≤ at.nanos
+    → Rising low (all ++ [ (packet, at) ]) at.nanos
+push low [] latest packet at rising later = (omega (rising, later), omega)
+push low (it ∷ rest) latest packet at rising later = (rising.0, push it.1.nanos rest latest packet at rising.1 later)
+
+-- The time before one is no later.
+pub step : (low at : ℕ) (all : List (ℕ × clock-Instant)) (latest : ℕ) (it : ℕ × clock-Instant) → Rising low all latest → get_elem? all at ≡ Some it
+    → (up_to_from low at all ≤ it.1.nanos) × (up_to_from low (suc at) all ≡ it.1.nanos)
+step low at [] latest it rising is = absurd (grind only (is))
+step low zero (first ∷ rest) latest it rising is = grind only (is, rising.0)
+step low (suc at) (first ∷ rest) latest it rising is = step first.1.nanos at rest latest it rising.1 (grind only (is))
+
+div_grow : (by one two : ℕ) → 0 < by → one ≤ two → one / by ≤ two / by
+div_grow by one two some up = (le-div_iff_mul-le some).1 (omega (div-mul-le_self one by, up))
+
+pub units_grow : (basis exponent one two : ℕ) → one ≤ two → units basis exponent one ≤ units basis exponent two
+units_grow basis exponent one two up =
+    div_grow (2 ^ exponent) _ _ (two-pow-pos exponent) (div_grow 1000 _ _ omega (omega up))
+
+pub units_small : (basis exponent time : ℕ) → time < 2 ^ 64 → units basis exponent time ≤ 2 ^ 62 - 1
+units_small basis exponent time small = omega (div-le_self ((time - basis) / 1000) (2 ^ exponent), small)
+
+pub append : (last : ℕ) (found : List (ℕ × ℕ)) (packet time : ℕ) → Earlier last found → All (λ (it : ℕ × ℕ). time ≤ it.1) found → time ≤ last
+    → Earlier last (found ++ [ (packet, time) ])
+append last [] packet time order after under = (under, _)
+append last (it ∷ more) packet time order after under = (order.0, append it.1 more packet time order.1 after.1 after.0)
+
+pub all_append : {A : Type 0} {P : A → Type 0} (all : List A) (it : A) → All P all → P it → All P (all ++ [ it ])
+all_append [] it holds one = (one, _)
+all_append (first ∷ rest) it holds one = (holds.0, all_append rest it holds.1 one)
+
+pub all_under : (one two : ℕ) (all : List (ℕ × ℕ)) → one ≤ two → All (λ (it : ℕ × ℕ). two ≤ it.1) all → All (λ (it : ℕ × ℕ). one ≤ it.1) all
+all_under one two [] under holds = _
+all_under one two (it ∷ rest) under holds = (omega (under, holds.0), all_under one two rest under holds.1)

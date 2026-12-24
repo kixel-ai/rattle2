@@ -1,0 +1,208 @@
+//! The relay that replaces another one.
+
+/// What a listening socket serves, by which the new relay finds it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// The QUIC port's sockets, one for each worker and generation, and perhaps its lock.
+    Quic,
+    Tcp,
+    Unix,
+    WebHttp,
+    WebHttps,
+    Internal,
+    /// The socket that relays hand each other all this over.
+    Control,
+}
+
+/// Where a socket is bound, or shall be.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub enum Place {
+    Address { is_v6: bool, ip: u128, port: u16 },
+    Path(Vec<u8>),
+}
+
+impl Place {
+    /// Whether a socket that is bound here serves a listener configured for `wanted`. Port 0 takes any port.
+    pub fn serves(&self, wanted: &Place) -> bool
+        ensures { result ≡ specs.serves self.now wanted.now }
+    {
+        match self {
+            Place::Address { is_v6, ip, port } => match wanted {
+                Place::Address { is_v6: wants_v6, ip: wants_ip, port: wants_port } => {
+                    is_v6 == wants_v6 && ip == wants_ip && (*wants_port == 0 || wants_port == port)
+                }
+                Place::Path(_) => false,
+            },
+            Place::Path(path) => match wanted {
+                Place::Path(wants_path) => path.as_slice() == wants_path.as_slice(),
+                Place::Address { .. } => false,
+            },
+        }
+    }
+}
+
+/// One listener of the old relay, and how many sockets it has.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Entry {
+    pub role: Role,
+    pub place: Place,
+    pub count: usize,
+}
+
+/// A listener with its sockets.
+#[derive(Clone, Drop)]
+pub struct Held<S> {
+    pub entry: Entry,
+    pub sockets: Vec<S>,
+}
+
+/// Sockets on their way from the old relay.
+#[derive(Clone, Drop)]
+pub struct Arriving<S> {
+    entries: Vec<Entry>,
+    /// Whether one more follows, to run a link between the two relays over. It may not come.
+    link: bool,
+    sockets: Vec<S>,
+}
+
+/// What a new relay got. It can confirm that it took over only once it has one, so never before all sockets are there.
+#[derive(Clone, Drop)]
+pub struct Taker<S> {
+    held: Vec<Held<S>>,
+    link: Option<S>,
+}
+
+/// What a listener starts from.
+#[derive(Clone, Drop)]
+pub enum Claim<S> {
+    /// The old relay's sockets.
+    Adopt(Held<S>),
+    /// Nothing: the old relay's sockets are bound elsewhere. Close these copies, and bind anew.
+    Rebind(Held<S>),
+    /// Nothing: the old relay has no such listener. Bind anew.
+    Bind,
+}
+
+/// How many bytes the old relay sends after its greeting, if up to `most` sockets ride on each. A link rides on one more.
+pub fn batches(count: usize, most: usize) -> usize
+    requires { 0 < most }
+    ensures enough { count ≤ result * most }
+    ensures tight { result * most < count + most }
+{
+    if count % most == 0 { count / most } else { count / most + 1 }
+}
+
+impl<S> Arriving<S> {
+    /// What the old relay's greeting says will come.
+    pub fn new(entries: Vec<Entry>, link: bool) -> Arriving<S>
+        ensures { (result.entries ≡ entries) × (result.sockets ≡ []) }
+    {
+        Arriving { entries, link, sockets: Vec::new() }
+    }
+
+    /// Another socket came.
+    pub fn arrive(&mut self, socket: S)
+        ensures {
+            (self.new.sockets ≡ self.old.sockets ++ [ socket ]) × (self.new.entries ≡ self.old.entries)
+            × (self.new.link ≡ self.old.link)
+        }
+    {
+        self.sockets.push(socket);
+    }
+
+    /// The old relay has sent all. If it sent more or fewer than it said, this gives back what came, to be closed.
+    pub fn finish(self) -> Result<Taker<S>, Vec<S>>
+        ensures all { (it : _) → result ≡ Ok it → specs.link_last (specs.gathered it.held) it.link ≡ self.sockets }
+        ensures each { (it : _) → result ≡ Ok it → specs.AreWhole it.held }
+        ensures refused { (it : _) → result ≡ Err it → it ≡ self.sockets }
+    {
+        let Arriving { entries, link, mut sockets } = self;
+        let Some(total) = total(&entries) else { return Err(sockets) };
+        let count = sockets.len();
+        let extra = if count == total {
+            None
+        } else if link && count > total && count - total == 1 {
+            sockets.pop()
+        } else {
+            return Err(sockets);
+        };
+        Ok(Taker { held: split(entries, sockets), link: extra })
+    }
+}
+
+/// Gives each listener its sockets, the last one first.
+fn split<S>(mut entries: Vec<Entry>, mut sockets: Vec<S>) -> Vec<Held<S>>
+    requires { specs.total entries ≡ length sockets }
+    ensures all { specs.gathered result ≡ sockets }
+    ensures each { specs.AreWhole result }
+{
+    let mut held: Vec<Held<S>> = Vec::new();
+    'split: while let Some(entry) = entries.pop() {
+        let own = sockets.split_off(sockets.len() - entry.count);
+        held.push(Held { entry, sockets: own });
+    }
+    sockets.destroy_empty();
+    held
+}
+
+/// How many sockets these listeners have, unless that is too many to count.
+fn total(entries: &[Entry]) -> Option<usize>
+    ensures { (it : _) → result ≡ Some it → it ≡ specs.total entries.now }
+{
+    let mut sum: usize = 0;
+    'sum: for entry in entries {
+        sum = sum.checked_add(entry.count)?;
+    }
+    Some(sum)
+}
+
+impl<S> Taker<S> {
+    /// The listeners that nobody has claimed yet.
+    pub fn held(&self) -> &[Held<S>]
+        ensures { result.now ≡ self.now.held }
+    {
+        self.held.as_slice()
+    }
+
+    /// The end of the link between the two relays, if it came. A second time there is none.
+    pub fn link(&mut self) -> Option<S>
+        ensures { (result ≡ self.old.link) × (self.new.link ≡ None) × (self.new.held ≡ self.old.held) }
+    {
+        self.link.take()
+    }
+
+    /// What a listener of this role at this place starts from. Whatever leaves here is in the answer.
+    pub fn claim(&mut self, role: Role, wanted: &Place) -> Claim<S>
+        ensures adopts {
+            (it : _) → result ≡ types.Adopt it
+            → specs.Leaves self.old.held self.new.held it × (it.entry.role ≡ role)
+              × (specs.serves it.entry.place wanted.now ≡ true)
+        }
+        ensures rebinds {
+            (it : _) → result ≡ types.Rebind it
+            → specs.Leaves self.old.held self.new.held it × (it.entry.role ≡ role)
+              × (specs.serves it.entry.place wanted.now ≡ false)
+        }
+        ensures binds { result ≡ types.Bind → self.new.held ≡ self.old.held }
+        ensures kept { self.new.link ≡ self.old.link }
+    {
+        let mut at = 0;
+        'search: while at < self.held.len() {
+            if self.held[at].entry.role == role {
+                let it = self.held.remove(at);
+                return if it.entry.place.serves(wanted) { Claim::Adopt(it) } else { Claim::Rebind(it) };
+            }
+            at += 1;
+        }
+        Claim::Bind
+    }
+
+    /// This relay serves on all that it claimed, so Rust sends the old one `TOOK`. This gives back what it doesn't serve, to be
+    /// closed: the old relay has these sockets too, until it exits.
+    pub fn serves(self) -> (Vec<Held<S>>, Option<S>)
+        ensures { (result.0 ≡ self.held) × (result.1 ≡ self.link) }
+    {
+        let Taker { held, link } = self;
+        (held, link)
+    }
+}

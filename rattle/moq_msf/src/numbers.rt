@@ -1,0 +1,107 @@
+//! What the numbers of a catalog mean. Times are nanoseconds.
+
+use std::num::MaybeNan;
+use std::num::casts::FloatCast;
+
+use crate::tracks::Reason;
+
+/// The largest integer that JSON has exactly in every language, and so the longest group in milliseconds.
+pub const MAX_MILLIS: u64 = 9_007_199_254_740_991;
+
+/// Nanoseconds in a millisecond.
+pub(crate) const MILLI: u128 = 1_000_000;
+
+/// A JSON number, as `serde_json` reads it. One below 0 is a float here.
+#[derive(Clone, Copy)]
+pub enum Number {
+    /// Digits alone, that fit.
+    Whole(u64),
+    /// Any other.
+    Float(MaybeNan<f64>),
+}
+
+/// Whether a catalog's version is one we read. draft-00 has the number 1, however it is written, and any text is a later
+/// draft's.
+pub fn reads_version(version: Option<Number>) -> bool
+    ensures whole { (n : _) → version ≡ Some (types.numbers-Number.Whole n) → result ≡ eqb n 1 }
+    ensures text { version ≡ None → result ≡ true }
+{
+    match version {
+        None => true,
+        Some(Number::Whole(number)) => number == 1,
+        Some(Number::Float(number)) => number == MaybeNan::new(1.0),
+    }
+}
+
+/// Reads a `maxGroupDuration`: from 0 to 2^53 - 1 milliseconds, or `None`. A fraction of a nanosecond rounds up.
+pub fn read_group(millis: Number) -> Option<u128>
+    ensures whole { (n : _) → millis ≡ types.numbers-Number.Whole n → result ≡ specs.read_group n }
+{
+    match millis {
+        Number::Whole(millis) => if millis <= MAX_MILLIS { Some(millis as u128 * MILLI) } else { None },
+        Number::Float(millis) => {
+            // Exact, as it is below 2^53.
+            if !(millis >= MaybeNan::new(0.0) && millis <= MaybeNan::new(9_007_199_254_740_991.0)) {
+                return None;
+            }
+            let whole = millis.trunc();
+            let nanos: u64 = ((millis - whole) * MaybeNan::new(1_000_000.0)).ceil().cast();
+            let whole: u64 = whole.cast();
+            Some(whole as u128 * MILLI + nanos as u128)
+        }
+    }
+}
+
+/// Writes a `maxGroupDuration`, in milliseconds that round up, so that none is understated. `None` if it can't be read again.
+pub fn write_group(nanos: u128) -> Option<u64>
+    ensures { result ≡ specs.write_group nanos }
+    ensures reads_again {
+        (millis : _) → result ≡ Some millis → specs.read_group millis ≡ Some (specs.millis_up nanos * 1000000)
+    }
+    ensures keeps_whole { (millis : _) → specs.read_group millis ≡ Some nanos → result ≡ Some millis }
+{
+    let millis = nanos.div_ceil(MILLI);
+    if millis <= MAX_MILLIS as u128 { Some(millis as u64) } else { None }
+}
+
+/// What a video track's frame rate means, if its numbers are valid: 0 says nothing, and a size of 0 is an error.
+pub fn video(
+    width: Option<u32>,
+    height: Option<u32>,
+    framerate: Option<MaybeNan<f64>>,
+) -> Result<Option<MaybeNan<f64>>, Reason>
+    ensures sized { (rate : _) → result ≡ Ok rate → (width ≢ Some 0) × (height ≢ Some 0) }
+{
+    if width == Some(0) || height == Some(0) {
+        return Err(Reason::InvalidNumber);
+    }
+    let Some(rate) = framerate else {
+        return Ok(None);
+    };
+    if rate == MaybeNan::new(0.0) {
+        return Ok(None);
+    }
+    if rate > MaybeNan::new(0.0) && rate < MaybeNan::new(f64::INFINITY) {
+        Ok(Some(rate))
+    } else {
+        Err(Reason::InvalidNumber)
+    }
+}
+
+/// An audio track's sample rate and channels: what the track says, and else what its init data does. There is no default, so
+/// `MissingAudio` asks the caller to read the init data and to try again.
+pub fn audio(rate: Option<u32>, channels: Option<&str>, derived: Option<(u32, u32)>) -> Result<(u32, u32), Reason>
+    ensures sized { (it : _) → result ≡ Ok it → 0 < it.0 × 0 < it.1 }
+{
+    // A layout such as `5.1` isn't a number of channels.
+    let channels = match channels {
+        Some(text) => text.parse::<u32>().ok(),
+        None => None,
+    };
+    let (rate, channels) = match (rate, channels, derived) {
+        (Some(rate), Some(channels), _) => (rate, channels),
+        (rate, channels, Some(derived)) => (rate.unwrap_or(derived.0), channels.unwrap_or(derived.1)),
+        _ => return Err(Reason::MissingAudio),
+    };
+    if rate == 0 || channels == 0 { Err(Reason::InvalidNumber) } else { Ok((rate, channels)) }
+}

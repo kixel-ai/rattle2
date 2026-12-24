@@ -1,0 +1,40 @@
+-- What a path sends has a number above all that is tracked.
+from RattleGenerated.Prelude use ThisTarget
+mod Path ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_paths.crate.needs as needs
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs.Chunks use Value
+from Rattle.kuic_sent.specs.Entries use Each, EndsBefore, Last
+from Rattle.kuic_sent.specs.Flight use sent
+from Rattle.kuic_sent.specs.Lemmas.Listed use each_map
+from Rattle.kuic_sent.specs.Sent use packets
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from Rattle.kuic_sent.types use sent-SentPackets
+from RattleOwnership.References use RefValue
+
+abbrev Tracked {𝓁} : (all : List (ℕ × Value {𝓁})) → Option (RefValue (sent-SentPackets {𝓁})) → Type 0
+Tracked all it = elim it [ Some it ↦ packets it.now ≡ all | None ↦ all ≡ [] ]
+
+abbrev Highest {𝓁} : (all : List (ℕ × Value {𝓁})) → Option ℕ → Type 0
+Highest all it = elim it [ Some it ↦ Last all it | None ↦ all ≡ [] ]
+
+pub path-impl-Path-C-sent-sent-requires-clause-last {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
+    → needs.path-impl-Path-C-sent-sent-requires-clause-last-goal {𝓁}
+path-impl-Path-C-sent-sent-requires-clause-last generics known =
+    let number = known.args.number in
+    let all = sent known.args.self.old.tracked known.args.space in
+    elim known.after-match-packets.branch [
+      inl some ↦
+        let place = subst (Tracked all) some.in-Some.is known.packets.ensures.value in
+        elim some.after-match-last.branch [
+          inl last ↦ subst (λ all. EndsBefore all number) place
+            (each_map (packets some.in-Some.field-0.now) (λ n below. omega (below, last.if-number-last.is)) (subst (Highest (packets some.in-Some.field-0.now)) last.in-Some-last.is some.last.ensures.value).1)
+          | inr none ↦ rw (sym place ∙ subst (Highest (packets some.in-Some.field-0.now)) none.in-None-last.is some.last.ensures.value) _
+        ]
+      | inr none ↦ rw (subst (Tracked all) none.in-None.is known.packets.ensures.value) _
+    ]

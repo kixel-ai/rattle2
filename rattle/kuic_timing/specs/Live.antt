@@ -1,0 +1,66 @@
+-- Whether both ends hear each other.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌^◌
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.core.types use time-Duration
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_timing.types use keep_alive-Contact, keep_alive-Liveness, keep_alive-Outbound
+from RattleGenerated.Prelude use Bool, cond, false, ltb, min, true
+
+-- After how long the connection is stale: two intervals, or as long as there is.
+abbrev pub long : (interval : time-Duration) → ℕ
+long interval = min (nanos interval * 2) (2 ^ 64 * 10 ^ 9 - 1)
+
+-- Since when the peer should have heard us: when it last did, or since when something waits.
+abbrev pub asked : keep_alive-Outbound → ℕ
+asked (keep_alive-Outbound.Idle acked) = acked.nanos
+asked (keep_alive-Outbound.InFlight since) = since.nanos
+
+abbrev pub in_flight : keep_alive-Outbound → Bool
+in_flight (keep_alive-Outbound.Idle _) = false
+in_flight (keep_alive-Outbound.InFlight _) = true
+
+abbrev pub due : keep_alive-Contact → ℕ
+due (keep_alive-Contact.Live it) = asked it
+due (keep_alive-Contact.Unheard it) = asked it
+due (keep_alive-Contact.Unanswered since) = since.nanos
+
+-- Whether something waits for the peer to acknowledge it.
+abbrev pub waits : keep_alive-Contact → Bool
+waits (keep_alive-Contact.Live it) = in_flight it
+waits (keep_alive-Contact.Unheard it) = in_flight it
+waits (keep_alive-Contact.Unanswered _) = true
+
+abbrev pub stale : keep_alive-Contact → Bool
+stale (keep_alive-Contact.Live _) = false
+stale (keep_alive-Contact.Unheard _) = true
+stale (keep_alive-Contact.Unanswered _) = true
+
+-- Since when the peer said nothing, or something waits, if that is before.
+abbrev pub quiet : keep_alive-Liveness → ℕ
+quiet it = cond (waits it.state) (min it.heard.nanos (due it.state)) it.heard.nanos
+
+abbrev pub out : keep_alive-Outbound → clock-Instant → keep_alive-Outbound
+out (keep_alive-Outbound.Idle _) now = keep_alive-Outbound.InFlight now
+out (keep_alive-Outbound.InFlight since) now = keep_alive-Outbound.InFlight since
+
+abbrev pub sent_at : keep_alive-Contact → clock-Instant → keep_alive-Contact
+sent_at (keep_alive-Contact.Live it) now = keep_alive-Contact.Live (out it now)
+sent_at (keep_alive-Contact.Unheard it) now = keep_alive-Contact.Unheard (out it now)
+sent_at (keep_alive-Contact.Unanswered since) now = keep_alive-Contact.Unanswered since
+
+-- Only an ACK of the path of the data says that the peer heard us there.
+abbrev pub heard_idle : (acked heard_us : clock-Instant) → (data_path : Bool) → keep_alive-Contact
+heard_idle acked heard_us data_path =
+    keep_alive-Contact.Live (keep_alive-Outbound.Idle (cond data_path (cond (ltb acked.nanos heard_us.nanos) heard_us acked) acked))
+
+abbrev pub moved : (now heard_us : clock-Instant) → (remaining : Bool) → keep_alive-Contact
+moved now heard_us remaining = keep_alive-Contact.Live (cond remaining (keep_alive-Outbound.InFlight now) (keep_alive-Outbound.Idle heard_us))
+
+abbrev pub answered_out : keep_alive-Outbound → (now heard_us : clock-Instant) → (data_path remaining : Bool) → keep_alive-Contact
+answered_out (keep_alive-Outbound.Idle acked) now heard_us data_path remaining = heard_idle acked heard_us data_path
+answered_out (keep_alive-Outbound.InFlight _) now heard_us data_path remaining = moved now heard_us remaining
+
+abbrev pub answered : keep_alive-Contact → (now heard_us : clock-Instant) → (data_path remaining : Bool) → keep_alive-Contact
+answered (keep_alive-Contact.Live it) now heard_us data_path remaining = answered_out it now heard_us data_path remaining
+answered (keep_alive-Contact.Unheard it) now heard_us data_path remaining = answered_out it now heard_us data_path remaining
+answered (keep_alive-Contact.Unanswered _) now heard_us data_path remaining = moved now heard_us remaining

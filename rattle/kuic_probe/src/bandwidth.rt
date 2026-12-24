@@ -1,0 +1,439 @@
+//! Sends data again that is in flight, to find out whether the path carries more than the application sends.
+//!
+//! A congestion controller learns nothing of a path that isn't full. So a session that wants to send more, such as a rendition that
+//! it stopped, would never find out that it can. While the controller probes, this fills the room that it gives with data that is in
+//! flight, up to the rate that the session wants. That repairs a loss too, and nothing of it is ever sent a third time. A
+//! controller that paces its own probes gets them filled at its pace.
+//!
+//! An attempt that doesn't reach the rate found what the path carries, and another would find the same. So the probe waits longer
+//! after each miss in a row. A miss shows after two rounds that raised nothing.
+
+use kio::clock::Instant;
+use kuic_frame::StreamMeta;
+use kuic_sent::{SentPacket, SentPackets};
+use std::time::Duration;
+
+/// How long the probe waits after a miss, and doubles with each in a row. It's the longest that BBR3 waits between its own.
+const BACKOFF: Duration = Duration::from_secs(3);
+/// The longest that it waits.
+const MAX_BACKOFF: Duration = Duration::from_secs(4);
+/// The most bytes before the data in a STREAM frame.
+const STREAM_HEADER: usize = 1 + 8 + 8 + 8;
+/// Parts of a byte. A rate in bytes a second earns as many each nanosecond.
+const PARTS: u128 = 1_000_000_000;
+
+/// The streams that data of packets in flight comes from.
+pub trait Streams {
+    /// Whether any of these bytes may be sent again: the stream wasn't reset or stopped, and the peer didn't acknowledge them all.
+    fn can_duplicate(&self, frame: &StreamMeta) -> bool;
+
+    /// Writes what of these fits in a packet of `max_size` bytes, and adds it to `written`.
+    fn write_duplicates(&self, packet: &mut Vec<u8>, max_size: usize, frames: &[StreamMeta], written: &mut Vec<StreamMeta>);
+}
+
+/// The probe of a connection.
+#[derive(Copy, Clone, Debug)]
+pub struct BandwidthProbe {
+    /// The rate to probe up to, in bytes a second. 0 is off.
+    target: u64,
+    phase: Phase,
+    /// The attempts in a row that didn't reach it.
+    misses: u32,
+    /// Holds all that is sent to the target, which the controller's probe may exceed.
+    pacing: Bucket,
+    /// The packet to go on from, so that all of the flight is sent again before any of it twice, the oldest first.
+    cursor: u64,
+    /// No packet before this has anything to send again. Nothing gives it back, so each packet is looked at once.
+    floor: u64,
+}
+
+#[derive(Copy, Clone, Debug)]
+enum Phase {
+    Idle,
+    Probing(Attempt),
+    Backoff { resume: Instant },
+    /// It's a miss, unless the end of the flight says otherwise. Nothing more is sent until that is acknowledged.
+    Pending { resume: Instant, estimate: u64, last: u64 },
+}
+
+#[derive(Copy, Clone, Debug)]
+struct Attempt {
+    /// The highest estimate since it began.
+    estimate: u64,
+    /// The packet whose ACK ends this round.
+    round: u64,
+    /// The rounds since the estimate last grew.
+    flat: u32,
+}
+
+/// The path at the moment.
+#[derive(Copy, Clone, Debug)]
+pub struct Path {
+    /// The connection is established, and the address of the path is validated.
+    pub usable: bool,
+    /// The bytes in flight that the controller lets a probe reach, while it probes.
+    pub probe_inflight: Option<u64>,
+    /// The controller's estimate, in bytes a second.
+    pub bandwidth_estimate: Option<u64>,
+    /// The controller paces its own probes, and reads them at the rate that they're sent.
+    pub paces_probe: bool,
+    /// The highest packet that the peer acknowledged.
+    pub acked: Option<u64>,
+    /// The next packet's number.
+    pub next: u64,
+    /// The bytes in flight.
+    pub in_flight: u64,
+    pub mtu: u16,
+}
+
+/// Whether a packet of the probe may be sent.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Ready {
+    /// Only the application limits what is sent.
+    Idle,
+    /// The target or the controller limits it, as pacing does. It may go on at this time, if that's known.
+    Blocked(Option<Instant>),
+    Send,
+}
+
+impl BandwidthProbe {
+    /// Off.
+    pub fn new(mtu: u16, now: Instant) -> BandwidthProbe
+        ensures { result.target ≡ 0 }
+    {
+        BandwidthProbe { target: 0, phase: Phase::Idle, misses: 0, pacing: Bucket::full(mtu as u64, now), cursor: 0, floor: 0 }
+    }
+
+    pub fn target(&self) -> u64
+        ensures { result ≡ self.now.target }
+    {
+        self.target
+    }
+
+    /// Whether a round goes on, which needs ACKs as dense as at first. A busy sender may never probe again to end it.
+    pub fn sampling(&self, acked: Option<u64>) -> bool {
+        match (&self.phase, acked) {
+            (Phase::Probing(attempt), Some(acked)) => acked < attempt.round,
+            (Phase::Probing(_), None) => true,
+            _ => false,
+        }
+    }
+
+    /// Probes up to another rate, and at once.
+    pub fn set_target(&mut self, bytes_per_second: u64)
+        ensures { self.new.target ≡ bytes_per_second }
+    {
+        if bytes_per_second != self.target {
+            self.target = bytes_per_second;
+            self.restart();
+        }
+    }
+
+    /// The data goes over another path, whose packets and estimates have nothing to do with those until now.
+    pub fn move_path(&mut self)
+        ensures { self.new.target ≡ self.old.target }
+    {
+        self.restart();
+        self.cursor = 0;
+        self.floor = 0;
+        self.pacing.fill();
+    }
+
+    /// Starts over, such as with another controller, whose estimate starts over too.
+    pub fn restart(&mut self)
+        ensures { (self.new.target ≡ self.old.target) × (self.new.phase ≡ specs.idle) × (self.new.misses ≡ 0) }
+    {
+        self.phase = Phase::Idle;
+        self.misses = 0;
+    }
+
+    /// When it stops waiting after a miss.
+    pub fn poll_timeout(&self) -> Option<Instant>
+        ensures { result ≡ specs.resumes self.now.phase }
+    {
+        match self.phase {
+            Phase::Backoff { resume } => Some(resume),
+            Phase::Pending { resume, .. } => Some(resume),
+            _ => None,
+        }
+    }
+
+    /// Stops waiting, if it's time.
+    pub fn handle_timeout(&mut self, now: Instant)
+        ensures { (self.new.target ≡ self.old.target) × (self.new.misses ≡ self.old.misses) }
+        ensures waits { elim (specs.resumes self.new.phase) [ Some it ↦ now.nanos < it.nanos | None ↦ ⊤ ] }
+    {
+        if let Some(resume) = self.poll_timeout() {
+            if resume.to_nanos() <= now.to_nanos() {
+                self.phase = Phase::Idle;
+            }
+        }
+    }
+
+    /// Any packet with this many bytes in flight went out.
+    pub fn on_transmit(&mut self, size: u16)
+        ensures { self.new.target ≡ self.old.target }
+    {
+        self.pacing.charge(size);
+    }
+
+    /// Whether a packet of up to `segment` bytes may be sent now, after `untracked` bytes that are built and not in flight yet.
+    pub fn ready<S: Streams>(&mut self, now: Instant, path: &Path, packets: &SentPackets, streams: &S, untracked: u64, segment: u64) -> Ready
+        ensures { self.new.target ≡ self.old.target }
+        ensures off { self.old.target ≡ 0 → result ≡ specs.nothing }
+    {
+        if self.target == 0 || !path.usable || !self.judge(path, now) {
+            return Ready::Idle;
+        }
+        let Some(inflight) = path.probe_inflight else { return Ready::Idle };
+        if !self.find_source(packets, streams) {
+            return Ready::Idle;
+        }
+        // The packet that reaches the bound may exceed it. Otherwise a flight of few packets would stay most of a packet below it, and
+        // that is all that there is to measure.
+        if path.in_flight.saturating_add(untracked) >= inflight {
+            // Before the first packet it's the application alone that is above the bound, such as when another flow fills the queue.
+            // Its samples would pass for all that the path carries.
+            return if let Phase::Idle = self.phase { Ready::Idle } else { Ready::Blocked(None) };
+        }
+        if !path.paces_probe {
+            if let Some(at) = self.pacing.delay(self.target, untracked.saturating_add(segment), path.mtu, now) {
+                return Ready::Blocked(Some(at));
+            }
+        }
+        if let Phase::Idle = self.phase {
+            self.phase = Phase::Probing(Attempt { estimate: path.bandwidth_estimate.unwrap_or(0), round: path.next, flat: 0 });
+        }
+        Ready::Send
+    }
+
+    /// Whether to probe now, after what the last attempt found.
+    ///
+    /// It's a miss after two rounds that raised nothing: the one in flight at the last raise, and another at what that allowed. Rounds
+    /// count packets and not time, so that one that is paced or acknowledged late counts in full.
+    fn judge(&mut self, path: &Path, now: Instant) -> bool
+        ensures { self.new.target ≡ self.old.target }
+    {
+        let estimate = path.bandwidth_estimate.unwrap_or(0);
+        if estimate >= self.target {
+            self.restart();
+            return false;
+        }
+        self.handle_timeout(now);
+        let probing = path.probe_inflight.is_some();
+        match self.phase {
+            Phase::Idle => probing,
+            Phase::Backoff { .. } => false,
+            Phase::Pending { resume, estimate: peak, last } => {
+                // One ACK may be of the end of the flight, and of what followed it.
+                if probing && estimate > peak {
+                    self.misses = self.misses.saturating_sub(1);
+                    self.phase = Phase::Idle;
+                    return true;
+                }
+                if !probing || reached(path.acked, last) {
+                    self.phase = Phase::Backoff { resume };
+                }
+                false
+            }
+            Phase::Probing(attempt) => {
+                let attempt = if estimate > attempt.estimate {
+                    Attempt { estimate, round: path.next, flat: 0 }
+                } else if reached(path.acked, attempt.round) {
+                    Attempt { estimate: attempt.estimate, round: path.next, flat: attempt.flat.saturating_add(1) }
+                } else {
+                    attempt
+                };
+                if probing && attempt.flat < 2 {
+                    self.phase = Phase::Probing(attempt);
+                    return true;
+                }
+                self.misses = self.misses.saturating_add(1);
+                self.phase = missed(path, attempt.estimate, now.saturating_add(backoff(self.misses)));
+                false
+            }
+        }
+    }
+
+    /// Moves to the next packet in flight that has something to send again. Returns whether there is one.
+    fn find_source<S: Streams>(&mut self, packets: &SentPackets, streams: &S) -> bool
+        ensures { (self.new.target ≡ self.old.target) × (self.new.phase ≡ self.old.phase) }
+    {
+        let found = match first_source(packets, streams, self.cursor, u64::MAX) {
+            Some(number) => Some(number),
+            None => first_source(packets, streams, self.floor, self.cursor),
+        };
+        if let Some(number) = found {
+            self.cursor = number;
+            return true;
+        }
+        // Not past the last packet that is tracked: one that is being built has a number already.
+        if let Some(last) = packets.last() {
+            self.floor = last.saturating_add(1);
+        }
+        self.cursor = self.floor;
+        false
+    }
+
+    /// Fills a packet up to `max_size` bytes with data that is in flight, and returns what of it. It goes on from the last packet, and
+    /// around once.
+    pub fn write<S: Streams>(&mut self, packets: &SentPackets, streams: &S, packet: &mut Vec<u8>, max_size: usize) -> Vec<StreamMeta>
+        ensures { self.new.target ≡ self.old.target }
+    {
+        let mut written = Vec::new();
+        let start = self.cursor;
+        if self.write_from(packets, streams, (start, u64::MAX), packet, max_size, &mut written) {
+            let _ = self.write_from(packets, streams, (self.floor, start), packet, max_size, &mut written);
+        }
+        written
+    }
+
+    /// Fills a packet from those in flight between these numbers. Returns whether there is room for more.
+    fn write_from<S: Streams>(&mut self, packets: &SentPackets, streams: &S, range: (u64, u64), packet: &mut Vec<u8>, max_size: usize, written: &mut Vec<StreamMeta>) -> bool
+        ensures { self.new.target ≡ self.old.target }
+    {
+        let (mut low, high) = range;
+        'packets: while let Some(number) = packets.next(low) {
+            if number >= high {
+                break;
+            }
+            let Some(next) = number.checked_add(1) else { break };
+            low = next;
+            let Some(sent) = packets.get(number) else { break };
+            if !is_source(sent) {
+                continue;
+            }
+            if packet.len().saturating_add(STREAM_HEADER) >= max_size {
+                return false;
+            }
+            streams.write_duplicates(packet, max_size, &sent.stream_frames, written);
+            self.cursor = next;
+        }
+        true
+    }
+}
+
+#[inline]
+fn reached(acked: Option<u64>, packet: u64) -> bool
+    ensures { result ≡ elim acked [ Some it ↦ leb packet it | None ↦ false ] }
+{
+    match acked {
+        Some(acked) => acked >= packet,
+        None => false,
+    }
+}
+
+/// How long to wait after this many misses in a row.
+fn backoff(misses: u32) -> Duration
+    ensures { specs.nanos result ≤ 4 * 10 ^ 9 }
+{
+    if misses < 2 { BACKOFF } else { MAX_BACKOFF }
+}
+
+/// The attempt is over. The first ACK of a flight may miss a raise that its end shows, so that is waited for.
+fn missed(path: &Path, estimate: u64, resume: Instant) -> Phase
+    ensures { specs.resumes result ≡ Some resume }
+{
+    if path.probe_inflight.is_some() {
+        if let (Some(last), Some(acked)) = (path.next.checked_sub(1), path.acked) {
+            if acked < last {
+                return Phase::Pending { resume, estimate, last };
+            }
+        }
+    }
+    Phase::Backoff { resume }
+}
+
+/// Whether a packet has data that was sent once.
+#[inline]
+fn is_source(sent: &SentPacket) -> bool {
+    !sent.bandwidth_probe && sent.size != 0 && !sent.stream_frames.is_empty()
+}
+
+fn any_duplicate<S: Streams>(streams: &S, frames: &[StreamMeta]) -> bool {
+    let mut left = frames;
+    'frames: while let [frame, rest @ ..] = left {
+        if streams.can_duplicate(frame) {
+            return true;
+        }
+        left = rest;
+    }
+    false
+}
+
+/// The first packet between these numbers that has something to send again.
+fn first_source<S: Streams>(packets: &SentPackets, streams: &S, low: u64, high: u64) -> Option<u64>
+    ensures { elim result [ Some it ↦ it < high | None ↦ ⊤ ] }
+{
+    let mut low = low;
+    'packets: while let Some(number) = packets.next(low) {
+        if number >= high {
+            return None;
+        }
+        let sent = packets.get(number)?;
+        if is_source(sent) && any_duplicate(streams, &sent.stream_frames) {
+            return Some(number);
+        }
+        low = number.checked_add(1)?;
+    }
+    None
+}
+
+/// Earns what may be sent at a rate, up to a short burst.
+#[derive(Copy, Clone, Debug)]
+struct Bucket {
+    /// In bytes.
+    capacity: u64,
+    /// In parts of a byte, so that none is lost between two looks.
+    credit: u128,
+    refilled: Instant,
+}
+
+impl Bucket {
+    fn full(capacity: u64, now: Instant) -> Bucket {
+        Bucket { capacity, credit: capacity as u128 * PARTS, refilled: now }
+    }
+
+    fn fill(&mut self) {
+        self.credit = self.capacity as u128 * PARTS;
+    }
+
+    fn charge(&mut self, size: u16) {
+        self.credit = self.credit.saturating_sub(size as u128 * PARTS);
+    }
+
+    /// When this many bytes may be sent at this many bytes a second, or `None` if they may now.
+    fn delay(&mut self, rate: u64, bytes: u64, mtu: u16, now: Instant) -> Option<Instant>
+        ensures { self.new.credit ≤ self.new.capacity * 10 ^ 9 }
+    {
+        let rate = rate.max(1);
+        self.capacity = burst_capacity(rate, mtu);
+        let full = self.capacity as u128 * PARTS;
+        let since = self.refilled.to_nanos();
+        let elapsed = now.to_nanos().saturating_sub(since);
+        self.refilled = Instant::from_nanos(now.to_nanos().max(since));
+        self.credit = self.credit.saturating_add(rate as u128 * elapsed as u128).min(full);
+        // A packet that is larger than the bucket may go when that is full.
+        let needed = (bytes as u128 * PARTS).min(full);
+        if needed <= self.credit {
+            return None;
+        }
+        let short = needed - self.credit;
+        // Rounded up, or it would be asked again at the same time.
+        let nanos = match u64::try_from(short.div_ceil(rate as u128)) {
+            Ok(nanos) => nanos,
+            Err(_) => u64::MAX,
+        };
+        Some(Instant::from_nanos(now.to_nanos().saturating_add(nanos)))
+    }
+}
+
+/// The bytes of 2 ms, between 10 and 256 packets while those take no more than 10 ms, and at least one packet.
+fn burst_capacity(rate: u64, mtu: u16) -> u64
+    ensures { mtu ≤ result }
+{
+    let mtu = mtu as u64;
+    let short = rate / 500;
+    let long = rate / 100;
+    long.max(mtu).min(short.max(10 * mtu).min(256 * mtu))
+}

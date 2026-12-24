@@ -1,0 +1,429 @@
+//! What both scripts do to an endpoint, and how they sum up what it answers.
+
+use crate::edge::{Cause, Config, End, Endpoint, Fail, Lease, Limits, VarInt, Version, Wake};
+use std::collections::BTreeSet;
+
+const SEED: u64 = 0xcbf29ce484222325;
+
+/// Sums up all answers.
+#[derive(Copy, Clone)]
+pub struct Hash {
+    pub value: u64,
+}
+
+impl Hash {
+    pub fn new() -> Hash {
+        Hash { value: SEED }
+    }
+
+    pub fn word(&mut self, word: u64) {
+        self.value = (self.value ^ word).wrapping_mul(0x100000001b3);
+    }
+
+    pub fn flag(&mut self, flag: bool) {
+        self.word(if flag { 1 } else { 0 });
+    }
+
+    pub fn bytes(&mut self, bytes: &[u8]) {
+        self.word(bytes.len() as u64);
+        for byte in bytes {
+            self.word(*byte as u64);
+        }
+    }
+
+    pub fn some(&mut self, word: Option<u64>) {
+        match word {
+            Some(word) => {
+                self.word(2);
+                self.word(word);
+            }
+            None => self.word(3),
+        }
+    }
+
+    pub fn fail(&mut self, fail: Fail) {
+        match fail {
+            Fail::ConnectionLost => self.word(10),
+            Fail::Closed => self.word(11),
+            Fail::Stopped(code) => self.word(100 + code.get()),
+            Fail::Reset(code) => self.word(300 + code.get()),
+            Fail::Truncated(code) => self.word(500 + code.get()),
+            Fail::Evicted => self.word(12),
+            Fail::TooLarge => self.word(13),
+            Fail::Unsupported => self.word(14),
+            Fail::NoGroup => self.word(15),
+        }
+    }
+
+    pub fn done(&mut self, result: Result<(), Fail>) {
+        match result {
+            Ok(()) => self.word(4),
+            Err(fail) => self.fail(fail),
+        }
+    }
+
+    pub fn cause(&mut self, cause: Option<Cause>) {
+        match cause {
+            None => self.word(20),
+            Some(Cause::Transport { code, frame, reason }) => {
+                self.word(21);
+                self.word(code.get());
+                self.number(frame);
+                self.bytes(reason.as_bytes());
+            }
+            Some(Cause::ConnectionClosed { code, frame, reason }) => {
+                self.word(22);
+                self.word(code.get());
+                self.number(frame);
+                self.reason(&reason);
+            }
+            Some(Cause::ApplicationClosed { code, reason }) => {
+                self.word(23);
+                self.word(code.get());
+                self.reason(&reason);
+            }
+            Some(Cause::LocallyClosed { code, reason }) => {
+                self.word(24);
+                self.word(code.get());
+                self.bytes(&reason);
+            }
+            Some(Cause::Reset) => self.word(25),
+            Some(Cause::HandshakeTimeout) => self.word(26),
+            Some(Cause::TimedOut) => self.word(27),
+        }
+    }
+
+    /// What the peer says. `kuic` replaces what isn't UTF-8, and the port leaves that to its caller.
+    fn reason(&mut self, bytes: &[u8]) {
+        if bytes.is_ascii() {
+            self.bytes(bytes);
+        }
+    }
+
+    pub fn number(&mut self, number: Option<VarInt>) {
+        match number {
+            Some(number) => self.some(Some(number.get())),
+            None => self.some(None),
+        }
+    }
+}
+
+pub fn varint(number: u64) -> VarInt {
+    match VarInt::new(number) {
+        Some(number) => number,
+        None => VarInt::from_u32(0),
+    }
+}
+
+pub fn pick(list: &[u64], at: u8) -> u64 {
+    match list.get(at as usize % list.len().max(1)) {
+        Some(it) => *it,
+        None => 0,
+    }
+}
+
+pub fn payload(seed: u64, len: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for index in 0..len {
+        out.push(((seed ^ index as u64) % 251) as u8);
+    }
+    out
+}
+
+/// A reason to close, which has to be UTF-8 for `kuic`.
+fn letters(len: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for index in 0..len {
+        out.push(97 + (index % 26) as u8);
+    }
+    out
+}
+
+/// Short ones mostly, and some of more than a record.
+pub fn length(byte: u8) -> usize {
+    if byte < 180 { byte as usize % 60 } else { (byte as usize - 170) * 300 }
+}
+
+/// An endpoint that three bytes pick. Its limits are mostly low, so that it runs into them.
+pub fn endpoint(version: u8, is_server: bool, a: u8, b: u8, c: u8) -> Option<Endpoint> {
+    let version = match version % 4 {
+        0 => Version::QMux00,
+        1 => Version::QMux01,
+        _ => Version::QMux02,
+    };
+    let second = 1_000_000_000;
+    let config = Config {
+        version,
+        is_server,
+        max_streams: varint(pick(&[100, 2, 1, 9], a)),
+        receive_window: varint(pick(&[1 << 20, 60, 300, 2000], a / 4)),
+        stream_receive_window: varint(pick(&[256 << 10, 40, 100, 900], a / 16)),
+        send_window: pick(&[8 << 20, 70, 1000, 30], a / 64),
+        ping_interval: if b % 4 == 1 { Some(2 * second) } else { None },
+        send_fairness: b / 4 % 4 != 1,
+        idle_timeout: if b / 16 % 4 == 1 { None } else { Some(pick(&[30 * second, second, 5 * second], b / 64)) },
+        max_record_size: varint(pick(&[16382, 16382, 20000, 1 << 40], c)),
+        max_datagram_frame_size: if c / 4 % 4 == 1 { None } else { Some(varint(pick(&[16382, 1200, 50], c / 4))) },
+        datagram_receive_buffer: if c / 16 % 4 == 1 { 100 } else { 1 << 20 },
+        datagram_send_buffer: if c / 16 % 4 == 2 { 100 } else { 1 << 20 },
+        handshake_timeout: if c / 64 == 1 { None } else { Some(10 * second) },
+        rtt_interval: if c / 64 == 2 { None } else { Some(second) },
+        jitter: 0,
+    };
+    let protocols = match b {
+        250 => Some(vec![String::from("moq"), String::from("webtransport")]),
+        251 => Some(vec![String::from("webtransport"), String::from("moq")]),
+        252 => Some(vec![String::from("other")]),
+        253 => Some(Vec::new()),
+        _ => None,
+    };
+    Endpoint::new(config, protocols, 0)
+}
+
+/// Everyone that the endpoint wants called again. `kuic` has no order for them.
+pub fn wakes(it: &mut Endpoint, hash: &mut Hash) {
+    for (kind, id) in woken(it) {
+        hash.word(1000 + kind as u64);
+        hash.word(id);
+    }
+}
+
+fn woken(it: &mut Endpoint) -> BTreeSet<(u8, u64)> {
+    let mut all = BTreeSet::new();
+    let mut left = 100_000u32;
+    'wakes: while left > 0 {
+        left -= 1;
+        let Some(wake) = it.next_wake() else { break };
+        all.insert(match wake {
+            Wake::Read(id) => (0, id),
+            Wake::Write(id) => (1, id),
+            Wake::End(id) => (2, id),
+            Wake::Acked(id) => (3, id),
+            Wake::Accept(uni) => (4, if uni { 1 } else { 0 }),
+            Wake::Open(uni) => (5, if uni { 1 } else { 0 }),
+            Wake::Datagram => (6, 0),
+            Wake::Stale => (7, 0),
+            Wake::Transmit => (8, 0),
+            Wake::Connected => (9, 0),
+            Wake::Closed => (10, 0),
+        });
+    }
+    all
+}
+
+/// All that can be asked without a change.
+pub fn look(it: &Endpoint, hash: &mut Hash) {
+    hash.flag(it.is_established());
+    hash.flag(it.is_drained());
+    hash.flag(it.is_stale());
+    hash.flag(it.resets_at());
+    hash.some(it.timeout());
+    hash.some(it.rtt());
+    let stats = it.stats();
+    for word in [stats.receive_window, stats.available, stats.peak, stats.held, stats.evicted] {
+        hash.word(word);
+    }
+    for word in [stats.held_by_readers, stats.held_by_evicted, stats.stalls, stats.stalled] {
+        hash.word(word);
+    }
+    hash.some(match it.max_datagram_size() {
+        Some(size) => Some(size as u64),
+        None => None,
+    });
+    if it.is_closed() {
+        hash.cause(it.cause());
+    }
+}
+
+/// The stream that a byte picks of those that are known, or one that isn't there.
+pub fn known(ids: &[VarInt], byte: u8) -> VarInt {
+    match ids.get(byte as usize % 16) {
+        Some(id) => *id,
+        None => match ids.last() {
+            Some(id) if byte < 230 => *id,
+            // Nobody may open as many, and the application only learns of others as it accepts them.
+            _ => varint(40_000 + byte as u64 % 4),
+        },
+    }
+}
+
+/// What the application of one endpoint knows.
+#[derive(Drop)]
+pub struct App {
+    pub it: Endpoint,
+    pub ids: Vec<VarInt>,
+    pub groups: Vec<u64>,
+}
+
+impl App {
+    pub fn new(it: Endpoint) -> App {
+        App { it, ids: Vec::new(), groups: Vec::new() }
+    }
+
+    fn group(&self, byte: u8) -> Option<u64> {
+        match self.groups.get(byte as usize % 4) {
+            Some(group) => Some(*group),
+            None => None,
+        }
+    }
+
+    /// Does one of the things that an application can do.
+    pub fn step(&mut self, operation: u8, a: u8, b: u8, hash: &mut Hash) {
+        let id = known(&self.ids, a);
+        let priority = (b % 5) as i64 - 2;
+        match operation {
+            0 | 1 => {
+                let group = if a < 128 { None } else { self.group(a) };
+                match self.it.open(operation == 1, group, if a % 8 < 4 { 0 } else { priority }) {
+                    Ok(Some(id)) => {
+                        hash.word(id.get());
+                        self.ids.push(id);
+                    }
+                    Ok(None) => hash.word(5),
+                    Err(fail) => hash.fail(fail),
+                }
+            }
+            2 | 3 => match self.it.accept(operation == 3) {
+                Ok(Some(id)) => {
+                    hash.word(id.get());
+                    self.ids.push(id);
+                }
+                Ok(None) => hash.word(5),
+                Err(fail) => hash.fail(fail),
+            },
+            4 | 5 | 6 | 7 => {
+                let bytes = payload(id.get() + b as u64, length(b));
+                match self.it.write(id, &bytes) {
+                    Ok(Some(count)) => hash.word(count as u64),
+                    Ok(None) => hash.word(5),
+                    Err(fail) => hash.fail(fail),
+                }
+            }
+            8 => {
+                let finished = self.it.finish(id);
+                hash.done(finished);
+            }
+            9 => {
+                // An offset has to come from the stream.
+                let keep = (b as u64).min(self.it.progress(id).offset);
+                let reset = self.it.reset(id, keep, varint(b as u64));
+                hash.done(reset);
+            }
+            10 | 11 | 12 | 13 => self.read(id, operation == 13, b, hash),
+            14 => {
+                let stopped = self.it.stop(id, varint(b as u64));
+                hash.done(stopped);
+            }
+            15 => match self.it.ended(id) {
+                Ok(None) => hash.word(5),
+                Ok(Some(End::Finished)) => hash.word(6),
+                Ok(Some(End::Stopped(code))) => hash.word(2000 + code.get()),
+                Ok(Some(End::Reset(code))) => hash.word(3000 + code.get()),
+                Err(fail) => hash.fail(fail),
+            },
+            16 => {
+                let offset = self.it.progress(id).offset.saturating_sub(b as u64 % 8);
+                match self.it.acked(id, offset) {
+                    Ok(acked) => hash.flag(acked),
+                    Err(fail) => hash.fail(fail),
+                }
+            }
+            17 => self.it.release(id),
+            18 => {
+                let set = self.it.set_priority(id, priority);
+                hash.done(set);
+            }
+            19 => {
+                if self.groups.len() < 4 {
+                    let group = self.it.open_group(priority);
+                    self.groups.push(group);
+                } else if b < 40 {
+                    if let Some(group) = self.groups.pop() {
+                        self.it.close_group(group);
+                    }
+                } else if let Some(group) = self.group(a) {
+                    self.it.set_group_priority(group, priority);
+                }
+            }
+            20 => {
+                let group = self.group(b);
+                let set = self.it.set_group(id, group);
+                hash.done(set);
+            }
+            21 => {
+                let bytes = payload(b as u64, length(b));
+                let group = if a < 128 { None } else { self.group(a) };
+                let sent = self.it.send_datagram(&bytes, group, priority);
+                hash.done(sent);
+            }
+            22 => match self.it.receive_datagram() {
+                Ok(Some(bytes)) => hash.bytes(&bytes),
+                Ok(None) => hash.word(5),
+                Err(fail) => hash.fail(fail),
+            },
+            23 => match self.it.received_reset(id) {
+                Ok(code) => hash.number(code),
+                Err(fail) => hash.fail(fail),
+            },
+            24 => {
+                let credit = self.it.set_stream_window(id, pick(&[0, 10, 200, 5000], b));
+                hash.word(credit);
+            }
+            25 => self.it.set_read_priority(id, priority),
+            26 => {
+                let limits = Limits {
+                    max_streams: if a % 8 < 2 { Some(varint(1 + b as u64 % 12)) } else { None },
+                    receive_window: if a % 8 == 2 { Some(varint(20 + b as u64 * 9)) } else { None },
+                    stream_receive_window: if a % 8 == 3 { Some(varint(20 + b as u64 * 7)) } else { None },
+                    send_window: if a % 8 == 4 { Some(10 + b as u64 * 20) } else { None },
+                    ping_interval: if a % 8 == 5 { Some(1 + b as u64 * 50_000_000) } else { None },
+                };
+                hash.flag(self.it.set_limits(limits));
+            }
+            27 => match self.it.connected() {
+                Ok(connected) => hash.flag(connected),
+                Err(fail) => hash.fail(fail),
+            },
+            28 => {
+                hash.flag(self.it.closed());
+                hash.flag(self.it.stale_changed(b % 2 == 0));
+            }
+            29 => self.it.set_backpressured(b % 2 == 0),
+            30 => match self.it.protocol() {
+                Some(name) => hash.bytes(name.as_bytes()),
+                None => hash.word(5),
+            },
+            _ => {
+                if a < 40 {
+                    self.it.close(varint(b as u64), &letters(length(b)));
+                }
+            }
+        }
+        let progress = self.it.progress(id);
+        for word in [progress.offset, progress.acked, progress.sent] {
+            hash.word(word);
+        }
+    }
+
+    /// Reads some of a stream, and gives back the credit if `keeps` doesn't say otherwise.
+    fn read(&mut self, id: VarInt, keeps: bool, byte: u8, hash: &mut Hash) {
+        let want = if byte % 4 == 0 { byte as u64 } else { 1 };
+        match self.it.lease(id, want) {
+            Ok(Some(Lease { len, fin })) => {
+                hash.flag(fin);
+                hash.bytes(self.it.leased(id));
+                let read = if byte < 160 { len } else { len / 2 };
+                let window = if byte % 32 == 5 { Some(byte as u64) } else { None };
+                if byte == 7 {
+                    // The reader holds on to it.
+                } else if keeps {
+                    self.it.restore(id, read, window);
+                } else {
+                    self.it.give_back(id, read, window);
+                }
+            }
+            Ok(None) => hash.word(5),
+            Err(fail) => hash.fail(fail),
+        }
+    }
+}

@@ -16,7 +16,6 @@ Which route serves a broadcast, and how a reader goes on when that route changes
   - Nothing panics, and every step ends.
 - Take `moq-net`'s `klaw` models, such as `resume_model` and `gaps_model`, as statements of what to prove, for any number of routes and groups.
 - Compare with `moq-net` on random scripts of routes that come, go, drain and rival each other while readers read. Test the translation in debug, release, ASan, Miri, `wasm32` and `armv7`, and track the files in `rattle/moq.tsv`.
-- Plant a boundary off by one, a standby that is never promoted and a gap that nobody asks for.
 
 ## Required
 

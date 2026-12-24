@@ -1,6 +1,6 @@
 //! Scaling lists, 6 matrices of each of 4 sizes.
 
-use crate::bits::BitReader;
+use rbsp::bits::BitReader;
 use crate::error::{ensure, ParseError};
 use crate::trace::Trace;
 

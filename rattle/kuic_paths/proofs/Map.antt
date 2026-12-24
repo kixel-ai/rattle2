@@ -1,0 +1,249 @@
+-- The map of paths keeps their order.
+from RattleGenerated.Prelude use ThisTarget
+mod Map ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_paths.crate.needs as needs
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_fields.types use id-PathId
+from Rattle.kuic_paths.specs.Lemmas.Map use above_at, at_inside, each_map, eq_false, eq_true, has_at, has_join, inserted_has, inserted_over, length_insert, not_has, numbers_length, or_false, or_mid, over_each, over_from, over_without, same, splits_at, splits_few, take_all, take_drop, take_more, without_at, none_without
+from Rattle.kuic_paths.specs.Map use Each, IsAt, Over, Splits, has, numbers, some as is_some, without
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take, true, ◌+◌, ◌++◌, ◌<◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from native.List use get_elem?
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+abbrev Found : (all : List id-PathId) (id : ℕ) → Option ℕ → Type 0
+Found all id it = elim it [ Some at ↦ IsAt all id at | None ↦ has id (numbers all) ≡ false ]
+
+-- ---- position
+
+pub map-position-paths-preserved {𝓁} : needs.map-position-paths-preserved-goal {𝓁}
+map-position-paths-preserved known =
+    let all = known.args.paths.now in
+    let it = known.element-paths.value in
+    let id = known.args.id.field-0 in
+    rw (known.at.is, one_more known.paths.at, take_more all known.paths.at it known.element-paths.is, has_join id (take known.paths.at all) [ it ], known.paths.invariant,
+      eq_false id it.field-0 (λ here. known.if-paths-id.is (sym here))) refl
+  where
+    one_more : (n : ℕ) → n + 1 ≡ suc n
+    one_more n = omega
+
+pub map-position-returns {𝓁} : needs.map-position-returns-goal {𝓁}
+map-position-returns known =
+    let all = known.args.paths.now in
+    subst (λ (all : List id-PathId). has known.args.id.field-0 (numbers all) ≡ false) (take_all all known.paths.at (omega (known.paths-test.is, known.len.ensures.value))) known.paths.invariant
+
+-- ---- count_to
+
+pub map-count_to-paths-preserved {𝓁} : needs.map-count_to-paths-preserved-goal {𝓁}
+map-count_to-paths-preserved known =
+    let all = known.args.paths.now in
+    let it = known.element-paths.value in
+    let more : take (known.paths.at + 1) all ≡ take known.paths.at all ++ [ it ] = subst (λ n. take n all ≡ take known.paths.at all ++ [ it ]) (one_more known.paths.at) (take_more all known.paths.at it known.element-paths.is) in
+    rw (known.at.is, more) (pushed (take known.paths.at all) it known.paths.invariant.0 known.if-paths-id.is, omega (known.paths-test.is, known.len.ensures.value))
+  where
+    one_more : (n : ℕ) → suc n ≡ n + 1
+    one_more n = omega
+    pushed : {id : ℕ} (all : List id-PathId) (it : id-PathId) → Each (λ n. n ≤ id) (numbers all) → it.field-0 ≤ id → Each (λ n. n ≤ id) (numbers (all ++ [ it ]))
+    pushed [] it each last = (last, _)
+    pushed (one ∷ rest) it each last = (each.0, pushed rest it each.1 last)
+
+pub map-count_to-returns {𝓁} : needs.map-count_to-returns-goal {𝓁}
+map-count_to-returns known =
+    let all = known.args.paths.now in
+    let at = known.paths.at in
+    let id = known.args.id.field-0 in
+    (take at all, drop at all, sym (take_drop all at), taken all at known.paths.invariant.1, known.paths.invariant.0,
+      elim known.after-paths.branch [
+        inl found ↦ over_from known.requires.0 all at found.element-paths.value id known.requires.1 found.element-paths.is found.if-paths-id.is
+        | inr end ↦ nothing all at (omega (end.paths-test.is, known.len.ensures.value))
+      ])
+  where
+    taken : (all : List id-PathId) (at : ℕ) → at ≤ length all → length (take at all) ≡ at
+    taken all zero few = refl
+    taken [] (suc at) few = absurd (omega few)
+    taken (it ∷ rest) (suc at) few = ap suc (taken rest at (omega few))
+    nothing : {id : ℕ} (all : List id-PathId) (at : ℕ) → length all ≤ at → Each (λ n. id < n) (numbers (drop at all))
+    nothing [] zero over = _
+    nothing [] (suc at) over = _
+    nothing (it ∷ rest) zero over = absurd (omega over)
+    nothing (it ∷ rest) (suc at) over = nothing rest at (omega over)
+
+-- ---- get
+
+found_at : (paths others : List id-PathId) (id : ℕ) (result : Option ℕ) (at : ℕ) → paths ≡ others → Found paths id result → result ≡ Some at → IsAt others id at
+found_at paths others id result at place found is = subst (λ all. IsAt all id at) place (subst (Found paths id) is found)
+
+not_at : (paths others : List id-PathId) (id low : ℕ) (result : Option ℕ) → paths ≡ others → Found paths id result → result ≡ None → low ≢ id → has id (low ∷ numbers others) ≡ false
+not_at paths others id low result place found is other =
+    rw (eq_false id low (λ here. other (sym here))) (subst (λ (all : List id-PathId). has id (numbers all) ≡ false) place (subst (Found paths id) is found))
+
+is_there : (others : List id-PathId) (id low at : ℕ) → IsAt others id at → has id (low ∷ numbers others) ≡ true
+is_there others id low at here = elim (same id low) [
+    inl is ↦ rw (eq_true id low is) refl
+    | inr other ↦ rw (eq_false id low other) (has_at others id at here)
+  ]
+
+pub map-impl-PathMap-T-get-in_bounds-value {𝓁} : needs.map-impl-PathMap-T-get-in_bounds-value-goal {𝓁}
+map-impl-PathMap-T-get-in_bounds-value generics known =
+    let here = found_at known.deref.result.now known.args.self.now.others known.args.id.field-0 known.position-at.result known.in_ok-at.field-0 known.deref.ensures.value known.position-at.ensures.value known.in_ok-at.is in
+    omega (at_inside known.args.self.now.others known.args.id.field-0 known.in_ok-at.field-0 here, known.ranges.self-invariant.even, ap (λ all. length all) known.deref-2.ensures.value)
+
+pub map-impl-PathMap-T-get-returns {𝓁} : needs.map-impl-PathMap-T-get-returns-goal {𝓁}
+map-impl-PathMap-T-get-returns generics known =
+    is_there _ _ _ _ (found_at known.deref.result.now known.args.self.now.others known.args.id.field-0 known.position-at.result known.in_ok-at.field-0 known.deref.ensures.value known.position-at.ensures.value known.in_ok-at.is)
+
+pub map-impl-PathMap-T-get_mut-in_bounds-value {𝓁} : needs.map-impl-PathMap-T-get_mut-in_bounds-value-goal {𝓁}
+map-impl-PathMap-T-get_mut-in_bounds-value generics known =
+    let here = found_at known.deref.result.now known.args.self.old.others known.args.id.field-0 known.position-at.result known.in_ok-at.field-0 known.deref.ensures.value known.position-at.ensures.value known.in_ok-at.is in
+    omega (at_inside known.args.self.old.others known.args.id.field-0 known.in_ok-at.field-0 here, known.ranges.self-invariant.even, ap (λ all. length all) known.deref_mut.ensures.before)
+
+pub map-impl-PathMap-T-get_mut-returns {𝓁} : needs.map-impl-PathMap-T-get_mut-returns-goal {𝓁}
+map-impl-PathMap-T-get_mut-returns generics known =
+    is_there _ _ _ _ (found_at known.deref.result.now known.args.self.old.others known.args.id.field-0 known.position-at.result known.in_ok-at.field-0 known.deref.ensures.value known.position-at.ensures.value known.in_ok-at.is)
+
+-- ---- after
+
+abbrev After : (all : List ℕ) (id : ℕ) → Option id-PathId → Type 0
+After all id it = elim it [
+      | Some it ↦ (id < it.field-0) × (has it.field-0 all ≡ true) × Each (λ n. id < n → it.field-0 ≤ n) all
+      | None ↦ Each (λ n. n ≤ id) all
+    ]
+
+pub map-impl-PathMap-T-after-returns-then-lowest-id {𝓁} : needs.map-impl-PathMap-T-after-returns-then-lowest-id-goal {𝓁}
+map-impl-PathMap-T-after-returns-then-lowest-id generics known =
+    let self = known.args.self.now in
+    (known.if-lowest-id.is, rw (eq_true self.lowest.field-0 self.lowest.field-0 refl) refl,
+      ((λ above. omega), each_map (numbers self.others) (λ n over above. omega over) (over_each self.lowest.field-0 self.others known.ranges.self-invariant.rising)))
+
+after_all : (low : ℕ) (all : List id-PathId) (id at : ℕ) (it : id-PathId) → Over low all → low ≤ id → Splits all id at → get_elem? all at ≡ Some it → After (low ∷ numbers all) id (Some it)
+after_all low all id at it over below splits is =
+    let parts = splits_at all id at splits in
+    let whole = subst (Over low) (sym (take_drop all at)) over in
+    let head = head_of all at it is in
+    let above : id < it.field-0 = (subst (λ (high : List id-PathId). Each (λ n. id < n) (numbers high)) head.1 parts.1).0 in
+    (above, is_there all it.field-0 low at (it, is, refl),
+      ((λ over_. absurd (omega (over_, below))),
+        subst (λ (all : List id-PathId). Each (λ n. id < n → it.field-0 ≤ n) (numbers all)) (take_drop all at)
+          (joined (take at all) (drop at all) (each_map (numbers (take at all)) (λ n less more. absurd (omega (less, more))) parts.0)
+            (from_here low (take at all) (drop at all) it head.0 head.1 whole))))
+  where
+    head_of : (all : List id-PathId) (at : ℕ) (it : id-PathId) → get_elem? all at ≡ Some it → (rest : List id-PathId) × (drop at all ≡ it ∷ rest)
+    head_of [] at it is = absurd (grind only (is))
+    head_of (first ∷ rest) zero it is = (rest, ap (λ it. it ∷ rest) (grind only (is)))
+    head_of (first ∷ rest) (suc at) it is = head_of rest at it is
+    joined : {P : ℕ → Type 0} (one two : List id-PathId) → Each P (numbers one) → Each P (numbers two) → Each P (numbers (one ++ two))
+    joined [] two first second = second
+    joined (it ∷ rest) two first second = (first.0, joined rest two first.1 second)
+    from_here : (low : ℕ) (one two : List id-PathId) (it : id-PathId) (rest : List id-PathId) → two ≡ it ∷ rest → Over low (one ++ two) → Each (λ n. id < n → it.field-0 ≤ n) (numbers two)
+    from_here low [] two it rest is over =
+        let over_ = subst (Over low) is over in
+        rw is ((λ above. omega), each_map (numbers rest) (λ n more above. omega more) (over_each it.field-0 rest over_.1))
+    from_here low (first ∷ one) two it rest is over = from_here first.field-0 one two it rest is over.1
+
+pub map-impl-PathMap-T-after-returns {𝓁} : needs.map-impl-PathMap-T-after-returns-goal {𝓁}
+map-impl-PathMap-T-after-returns generics known =
+    let self = known.args.self.now in
+    let id = known.args.id.field-0 in
+    let splits : Splits self.others id known.count_to-at.result = subst (λ all. Splits all id known.count_to-at.result) known.deref.ensures.value known.count_to-at.ensures.value in
+    elim known.if-at-len.branch [
+      inl some ↦ rw some.value-is (after_all self.lowest.field-0 self.others id known.count_to-at.result some.element-value.value known.ranges.self-invariant.rising known.if-lowest-id.is splits
+        (subst (λ all. get_elem? all known.count_to-at.result ≡ Some some.element-value.value) some.deref-then-at-len.ensures.value some.element-value.is))
+      | inr none ↦ rw none.value-is (known.if-lowest-id.is,
+        subst (λ (all : List id-PathId). Each (λ n. n ≤ id) (numbers all)) (take_all self.others known.count_to-at.result (omega (none.if-at-len.is, known.len.ensures.value))) (splits_at self.others id known.count_to-at.result splits).0)
+    ]
+
+-- ---- insert
+
+absent : {T : Type 0} (id low : ℕ) (others : List id-PathId) (it : Option T) (some : Bool) → has id (low ∷ numbers others) ≡ is_some it → some ≡ elim it [ Some _ ↦ true | None ↦ false ] → some ≡ false
+    → (has id (low ∷ numbers others) ≡ false) × (low ≢ id) × (has id (numbers others) ≡ false)
+absent id low others (Some it) some is seen none = absurd (grind only (seen, none))
+absent id low others None some is seen none =
+    let both = or_false (eqb id low) (has id (numbers others)) is in
+    (is, (λ here. clash (sym both.0 ∙ eq_true id low (sym here))), both.1)
+  where
+    clash : false ≡ true → ⊥
+    clash is = grind only (is)
+
+pub map-impl-PathMap-T-insert-invariant_of-self {𝓁} : needs.map-impl-PathMap-T-insert-invariant_of-self-goal {𝓁}
+map-impl-PathMap-T-insert-invariant_of-self generics known =
+    let self = known.args.self.old in
+    let id = known.args.id.field-0 in
+    let none = absent id self.lowest.field-0 self.others known.get.result known.is_some.result known.get.ensures.value known.is_some.ensures.value known.if-is_some.is in
+    elim known.if-id-lowest.branch [
+      inl first ↦ record {
+        rising = rw (first.self-lowest-field-0-is ∙ ap (λ (it : id-PathId). it.field-0) first.replace.ensures.unnamed-2, first.self-others-is ∙ first.insert.ensures.value, first.replace.ensures.value)
+          (first.if-id-lowest.is, known.ranges.self-invariant.rising);
+        even = omega (ap (λ all. length all) (first.self-others-is ∙ first.insert.ensures.value), ap (λ all. length all) (first.self-values-is ∙ first.insert-then-id-lowest.ensures.value),
+          length_insert self.others 0 first.replace.result omega, length_insert self.values 0 first.replace-then-id-lowest.result omega, known.ranges.self-invariant.even);
+      }
+      | inr other ↦
+        let at = other.count_to-at.result in
+        let splits : Splits self.others id at = subst (λ all. Splits all id at) other.deref.ensures.value other.count_to-at.ensures.value in
+        let few = splits_few self.others id at splits in
+        record {
+          rising = rw (other.self-lowest-field-0-is, other.self-others-is ∙ other.insert-else-id-lowest.ensures.value)
+            (inserted_over self.lowest.field-0 self.others at known.args.id known.ranges.self-invariant.rising (omega (other.if-id-lowest.is, none.1)) none.2 splits);
+          even = omega (ap (λ all. length all) (other.self-others-is ∙ other.insert-else-id-lowest.ensures.value), ap (λ all. length all) (other.self-values-is ∙ other.insert-else-id-lowest-2.ensures.value),
+            length_insert self.others at known.args.id few, length_insert self.values at known.args.value (omega (few, known.ranges.self-invariant.even)), known.ranges.self-invariant.even);
+        }
+    ]
+
+pub map-impl-PathMap-T-insert-returns {𝓁} : needs.map-impl-PathMap-T-insert-returns-goal {𝓁}
+map-impl-PathMap-T-insert-returns generics known =
+    let self = known.args.self.old in
+    let id = known.args.id.field-0 in
+    let none = absent id self.lowest.field-0 self.others known.get.result known.is_some.result known.get.ensures.value known.is_some.ensures.value known.if-is_some.is in
+    (none.0, λ n. elim known.if-id-lowest.branch [
+      inl first ↦ rw (known.end-self, first.self-lowest-field-0-is ∙ ap (λ (it : id-PathId). it.field-0) first.replace.ensures.unnamed-2, first.self-others-is ∙ first.insert.ensures.value, first.replace.ensures.value) refl
+      | inr other ↦ rw (known.end-self, other.self-lowest-field-0-is, other.self-others-is ∙ other.insert-else-id-lowest.ensures.value)
+        (ap (λ b. eqb n self.lowest.field-0 || b) (inserted_has self.others other.count_to-at.result known.args.id n) ∙ or_mid (eqb n self.lowest.field-0) (eqb n id) (has n (numbers self.others)))
+    ])
+
+-- ---- remove
+
+next_drop : (all : List id-PathId) (at : ℕ) → take at all ++ drop (at + 1) all ≡ take at all ++ drop (suc at) all
+next_drop all at =
+    let one : at + 1 ≡ suc at = omega in
+    ap (λ n. take at all ++ drop n all) one
+
+pub map-impl-PathMap-T-remove-remove-allowed {𝓁} : needs.map-impl-PathMap-T-remove-remove-allowed-goal {𝓁}
+map-impl-PathMap-T-remove-remove-allowed generics known over =
+    absurd (omega (over, at_inside known.args.self.old.others known.args.id.field-0 known.in_ok-at.field-0 (found_at known.deref.result.now known.args.self.old.others known.args.id.field-0 known.position-at.result known.in_ok-at.field-0 known.deref.ensures.value known.position-at.ensures.value known.in_ok-at.is)))
+
+pub map-impl-PathMap-T-remove-invariant_of-self {𝓁} : needs.map-impl-PathMap-T-remove-invariant_of-self-goal {𝓁}
+map-impl-PathMap-T-remove-invariant_of-self generics known =
+    let self = known.args.self.old in
+    let at = known.in_ok-at.field-0 in
+    record {
+      rising = subst (Over self.lowest.field-0) (sym (known.remove.ensures.rest ∙ next_drop self.others at)) (over_without self.lowest.field-0 self.others at known.ranges.self-invariant.rising);
+      even = omega (known.remove.ensures.len, known.remove-then-lowest-id.ensures.len, known.ranges.self-invariant.even);
+    }
+
+pub map-impl-PathMap-T-remove-returns-then-lowest-id {𝓁} : needs.map-impl-PathMap-T-remove-returns-then-lowest-id-goal {𝓁}
+map-impl-PathMap-T-remove-returns-then-lowest-id generics known =
+    let self = known.args.self.old in
+    let at = known.in_ok-at.field-0 in
+    let id = known.args.id.field-0 in
+    let here = found_at known.deref.result.now self.others id known.position-at.result at known.deref.ensures.value known.position-at.ensures.value known.in_ok-at.is in
+    (is_there self.others id self.lowest.field-0 at here,
+      rw (known.end-self, eq_false id self.lowest.field-0 (λ same. known.if-lowest-id.is (sym same)))
+        (ap (λ all. self.lowest.field-0 ∷ all) (ap numbers (known.remove.ensures.rest ∙ next_drop self.others at) ∙ without_at self.lowest.field-0 self.others id at known.ranges.self-invariant.rising here)))
+
+first_gone : (low id : ℕ) (all rest : List id-PathId) (it : id-PathId) → low ≡ id → Over low all → get_elem? all 0 ≡ Some it → rest ≡ take 0 all ++ drop 1 all
+    → it.field-0 ∷ numbers rest ≡ without id (low ∷ numbers all)
+first_gone low id [] rest it here over is gone = absurd (grind only (is))
+first_gone low id (first ∷ all) rest it here over is gone =
+    let first_ : it ≡ first = grind only (is) in
+    let others = none_without id (numbers (first ∷ all)) (each_map (numbers (first ∷ all)) (λ n more. omega (more, here)) (over_each low (first ∷ all) over)) in
+    rw (eq_true id low (sym here)) (ap₂ (λ (it : id-PathId) (rest : List id-PathId). it.field-0 ∷ numbers rest) first_ gone ∙ sym others)
+
+pub map-impl-PathMap-T-remove-returns {𝓁} : needs.map-impl-PathMap-T-remove-returns-goal {𝓁}
+map-impl-PathMap-T-remove-returns generics known =
+    let self = known.args.self.old in
+    let id = known.args.id.field-0 in
+    (rw (eq_true id self.lowest.field-0 (sym known.if-lowest-id.is)) refl,
+      rw known.end-self (first_gone self.lowest.field-0 id self.others known.borrow-remove-2.new known.remove-lowest.result known.if-lowest-id.is known.ranges.self-invariant.rising
+        known.remove-lowest.ensures.value known.remove-lowest.ensures.rest))
+
+pub map-impl-PathMap-T-len-returns {𝓁} : needs.map-impl-PathMap-T-len-returns-goal {𝓁}
+map-impl-PathMap-T-len-returns generics known = omega (known.len.ensures.value, numbers_length known.args.self.now.others)

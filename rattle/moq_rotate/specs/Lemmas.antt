@@ -1,0 +1,100 @@
+-- What the proofs need of lists of connections.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, Some, [], length, min, ℕ, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_rotate.specs.Leaving use AllLegs, Hurried, Leaves
+from Rattle.moq_rotate.types use leaving-Leg as Leg
+from native.List use drop, get_elem?, set, take
+from std.Path use ap, subst, sym, ◌∙◌
+
+mod _ {A : Type 0} where
+  pub around : (list : List A) (at : ℕ) {it : A} → get_elem? list at ≡ Some it → list ≡ take at list ++ it ∷ drop (suc at) list
+  around [] _ found = absurd (grind only found)
+  around (_ ∷ _) zero found = grind only found
+  around (first ∷ rest) (suc at) found = ap (first ∷◌) (around rest at found)
+
+  pub none_after : (list : List A) (at : ℕ) → length list ≤ at → drop at list ≡ []
+  none_after [] zero _ = refl
+  none_after [] (suc _) _ = refl
+  none_after (_ ∷ _) zero more = absurd (omega only more)
+  none_after (_ ∷ rest) (suc at) more = none_after rest at (omega only more)
+
+  after_set : (list : List A) (at : ℕ) (it : A) → drop (suc at) (set list at it) ≡ drop (suc at) list
+  after_set [] _ _ = refl
+  after_set (_ ∷ _) zero _ = refl
+  after_set (_ ∷ rest) (suc at) it = after_set rest at it
+
+  up_to_set : (list : List A) (at : ℕ) {was : A} (it : A) (rest : List A)
+      → get_elem? list at ≡ Some was
+      → take (suc at) (set list at it) ++ rest ≡ take at list ++ it ∷ rest
+  up_to_set [] _ _ _ found = absurd (grind only found)
+  up_to_set (_ ∷ _) zero _ _ _ = refl
+  up_to_set (first ∷ more) (suc at) it rest found = ap (first ∷◌) (up_to_set more at it rest found)
+
+  pub all_taken : (list : List A) (at : ℕ) → length list ≤ at → take at list ++ [] ≡ list
+  all_taken [] zero _ = refl
+  all_taken [] (suc _) _ = refl
+  all_taken (_ ∷ _) zero more = absurd (omega only more)
+  all_taken (first ∷ rest) (suc at) more = ap (first ∷◌) (all_taken rest at (omega only more))
+
+mod _ {L : Type 0} where
+  pub leaves : (old new : List (Leg L)) (at : ℕ) {it : Leg L}
+      → get_elem? old at ≡ Some it
+      → new ≡ take at old ++ drop (at + 1) old
+      → Leaves old new it
+  leaves old new at {it} found rest =
+      let next : at + 1 ≡ suc at = omega in
+      (take at old, drop (suc at) old, around old at found, rest ∙ ap (λ from. take at old ++ drop from old) next)
+
+  -- One more that holds, before the rest.
+  pub one_more : {Holds : Leg L → Type 0} (legs : List (Leg L)) (at : ℕ) {it : Leg L}
+      → get_elem? legs at ≡ Some it
+      → Holds it
+      → AllLegs Holds (drop (at + 1) legs)
+      → AllLegs Holds (drop at legs)
+  one_more {Holds} legs at found holds rest =
+      let next : at + 1 ≡ suc at = omega in
+      subst (AllLegs Holds) (sym (drop_at legs at found)) (holds, subst (λ from. AllLegs Holds (drop from legs)) next rest)
+
+  pub none_left : {Holds : Leg L → Type 0} (legs : List (Leg L)) (at : ℕ) → length legs ≤ at → AllLegs Holds (drop at legs)
+  none_left {Holds} legs at more = subst (AllLegs Holds) (sym (none_after legs at more)) _
+
+  pub all_snoc : {Holds : Leg L → Type 0} (legs : List (Leg L)) (it : Leg L)
+      → AllLegs Holds legs
+      → Holds it
+      → AllLegs Holds (legs ++ [ it ])
+  all_snoc [] _ _ last = (last, _)
+  all_snoc (_ ∷ rest) it all last = (all.0, all_snoc rest it all.1 last)
+
+  -- Hurried ones go by the deadline.
+  pub in_time : (deadline : Instant) (old new : List (Leg L))
+      → Hurried deadline old new
+      → AllLegs (λ it. it.by.nanos ≤ deadline.nanos) new
+  in_time deadline [] new hurried = subst (AllLegs (λ it. it.by.nanos ≤ deadline.nanos)) (sym hurried) _
+  in_time _ (_ ∷ _) [] hurried = absurd hurried
+  in_time deadline (_ ∷ rest) (_ ∷ others) hurried = (omega only hurried.2, in_time deadline rest others hurried.3)
+
+  pub sooner : {early late : ℕ} (legs : List (Leg L))
+      → early ≤ late
+      → AllLegs (λ it. late ≤ it.by.nanos) legs
+      → AllLegs (λ it. early ≤ it.by.nanos) legs
+  sooner [] _ _ = _
+  sooner (_ ∷ rest) before all = (omega only (before, all.0), sooner rest before all.1)
+
+  -- What one turn of `hurry` keeps.
+  pub hurry_one : (deadline : Instant) (all legs : List (Leg L)) (at : ℕ) {was : Leg L} (by : Instant)
+      → get_elem? legs at ≡ Some was
+      → by.nanos ≡ min was.by.nanos deadline.nanos
+      → ((rest : List (Leg L)) → Hurried deadline (drop at legs) rest → Hurried deadline all (take at legs ++ rest))
+      → let new = set legs at record { id = was.id; link = was.link; by = by; } in
+        (rest : List (Leg L)) → Hurried deadline (drop (at + 1) new) rest → Hurried deadline all (take (at + 1) new ++ rest)
+  hurry_one deadline all legs at {was} by found is before rest hurried =
+      let one : Leg L = record { id = was.id; link = was.link; by = by; } in
+      let next : at + 1 ≡ suc at = omega in
+      let others : Hurried deadline (drop (suc at) legs) rest =
+          subst (λ it. Hurried deadline it rest) (ap (λ from. drop from (set legs at one)) next ∙ after_set legs at one) hurried in
+      let whole = before (one ∷ rest)
+          (subst (λ it. Hurried deadline it (one ∷ rest)) (sym (drop_at legs at found)) (refl, refl, is, others)) in
+      subst (Hurried deadline all)
+        (sym (ap (λ from. take from (set legs at one) ++ rest) next ∙ up_to_set legs at one rest found)) whole

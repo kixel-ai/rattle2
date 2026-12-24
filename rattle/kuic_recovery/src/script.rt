@@ -1,0 +1,647 @@
+//! What Rattle's interpreter and the translation run, to compare them.
+//!
+//! `parity/kuic_recovery` compiles this same file as Rust, with `kuic`'s own code behind `api`. So the two run the same steps, and
+//! their answers have to be the same.
+
+use crate::api;
+
+const SEED: u64 = 0xcbf29ce484222325;
+
+pub fn fold(log: &[u64]) -> u64 {
+    let mut hash = SEED;
+    for word in log {
+        hash = (hash ^ *word).wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Takes a byte, or 0 if none is left.
+pub fn byte(rest: &mut &[u8]) -> u8 {
+    let Some((first, more)) = rest.split_first() else { return 0 };
+    *rest = more;
+    *first
+}
+
+/// Takes a number below `end`, which isn't 0.
+pub fn below(rest: &mut &[u8], end: u64) -> u64 {
+    byte(rest) as u64 % end.max(1)
+}
+
+/// Like [`below`], in the type that shows how small it is.
+pub fn small(rest: &mut &[u8], end: u8) -> u8 {
+    byte(rest) % end.max(1)
+}
+
+/// Takes 8 bytes, with 0 for those that are missing.
+fn word(rest: &mut &[u8]) -> u64 {
+    let mut bytes = [0; 8];
+    for at in 0..8 {
+        bytes[at] = byte(rest);
+    }
+    u64::from_be_bytes(bytes)
+}
+
+/// Takes a number that is mostly small, or near the end of a range that matters.
+fn number(rest: &mut &[u8]) -> u64 {
+    let kind = byte(rest);
+    let twist = below(rest, 3);
+    match kind {
+        0..=127 => kind as u64,
+        128..=159 => (kind as u64 * 256).wrapping_add(twist),
+        160..=167 => 0x3fffu64.wrapping_add(twist),
+        168..=175 => 0x0fff_ffff_ffff_ffffu64.wrapping_add(twist),
+        176..=183 => 0x3fff_ffff_ffff_ffffu64.wrapping_add(twist),
+        184..=191 => u64::MAX - twist,
+        192..=199 => 999_999u64.wrapping_add(twist),
+        200..=207 => 18_446_744_072u64.wrapping_add(twist),
+        _ => word(rest) >> (kind as u32 % 64),
+    }
+}
+
+/// Changes bits of a byte, if there is one.
+fn flip(bytes: &mut Vec<u8>, at: usize, bits: u8) {
+    if let Some(it) = bytes.get_mut(at) {
+        *it ^= bits;
+    }
+}
+
+/// So many bytes, with 0 for those that are missing.
+fn bytes_of(rest: &mut &[u8], len: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for _ in 0..len {
+        out.push(byte(rest));
+    }
+    out
+}
+
+/// The time before anything happens. `kuic` keeps some times as the difference to an earlier one.
+pub const START: u64 = 1_000_000_000;
+
+/// Packets come and are acknowledged, and others get their numbers.
+pub fn number_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut now = START;
+    let mut top = 0u64;
+    let mut received = api::Received::new(below(&mut rest, 12), byte(&mut rest));
+    let mut sending = api::Sending::new(word(&mut rest));
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=127 => {
+                let seed = byte(&mut rest);
+                // Mostly close to the highest, and else where the window ends.
+                let far = match seed {
+                    0..=199 => seed as u64 % 4,
+                    200..=239 => seed as u64 - 200 + 120,
+                    _ => number(&mut rest) % 0x1000_0000_0000,
+                };
+                let packet = if kind % 4 == 0 { top.saturating_sub(far) } else { top.saturating_add(far) };
+                let packet = packet.min(0x3fff_ffff_ffff_ffff);
+                received.take(packet, now, kind % 8 != 1, &mut log);
+                top = top.max(packet.saturating_add(1));
+            }
+            128..=151 => received.send(byte(&mut rest) as usize, &mut log),
+            152..=167 => {
+                if top > 0 {
+                    let high = (top - 1).saturating_sub(below(&mut rest, 140));
+                    received.missing(high.saturating_sub(below(&mut rest, 140)), high, &mut log);
+                }
+            }
+            168..=175 => received.ask(below(&mut rest, 5), below(&mut rest, 5)),
+            176..=179 => received.set_due(),
+            180..=183 => received.on_timeout(),
+            184..=187 => received.forget(top.saturating_sub(below(&mut rest, 9))),
+            188..=189 => received.clear(),
+            190..=239 => {
+                for _ in 0..kind % 32 {
+                    sending.send(word(&mut rest), &mut log);
+                }
+                let first = number(&mut rest) % 200;
+                sending.acked(first, first.saturating_add(below(&mut rest, 8)), &mut log);
+                let next = sending.next();
+                sending.remove(next.saturating_sub(below(&mut rest, 12)));
+                sending.newly_acked(kind, &ack(&mut rest, next.saturating_sub(1 + kind as u64 % 3), None), &mut log);
+            }
+            _ => now = now.saturating_add(kind as u64 % 8 * 1000),
+        }
+        received.note(now, &mut log);
+    }
+    fold(&log)
+}
+
+/// The largest number, how many blocks follow the first, all of them as the peer wrote them, and its counts of ECT(0), ECT(1) and CE.
+pub type Ack = (u64, u64, Vec<u8>, Option<(u64, u64, u64)>);
+
+/// An ACK of `largest` and some below it.
+fn ack(rest: &mut &[u8], largest: u64, marks: Option<(u64, u64, u64)>) -> Ack {
+    let mut blocks = Vec::new();
+    let first = largest.min(below(rest, 6)) % 64;
+    blocks.push(first as u8);
+    let mut smallest = largest.saturating_sub(first);
+    let mut more = 0u64;
+    for _ in 0..below(rest, 4) {
+        let gap = byte(rest) % 6;
+        let len = byte(rest) % 64 / (1 + gap);
+        let far = gap as u64 + 2 + len as u64;
+        if far > smallest {
+            break;
+        }
+        blocks.push(gap);
+        blocks.push(len);
+        smallest -= far;
+        more = more.saturating_add(1);
+    }
+    (largest, more, blocks, marks)
+}
+
+/// Packets are sent, and are answered or given up.
+pub fn sent_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut now = START;
+    let mut next = 0u64;
+    let mut sent = api::Sent::new();
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=111 => {
+                // Often many in a row, for a peer that is silent.
+                for _ in 0..1 + kind % 40 {
+                    now = now.saturating_add(1);
+                    let size = if kind % 8 < 6 { 1200 - kind as u16 } else { 0 };
+                    sent.insert(next, now, size, kind % 8 < 4, &mut log);
+                    next = next.saturating_add(1);
+                }
+            }
+            112..=143 => next = next.saturating_add(number(&mut rest) % 0x1_0000_0000),
+            144..=207 => {
+                let from = next.saturating_sub(below(&mut rest, 200));
+                for at in 0..1 + kind as u64 % 8 {
+                    sent.remove(from.saturating_add(at.wrapping_mul(1 + kind as u64 % 5)), &mut log);
+                }
+            }
+            _ => {
+                let low = next.saturating_sub(below(&mut rest, 250));
+                sent.take(low, low.saturating_add(below(&mut rest, 90)), &mut log);
+            }
+        }
+        sent.note(next.saturating_sub(below(&mut rest, 200)), &mut log);
+    }
+    fold(&log)
+}
+
+/// Packets are lost, and some come after all. The peer counts marks.
+pub fn lost_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut now = START;
+    let mut next = 0u64;
+    let mut counts = (0u64, 0u64, 0u64);
+    let mut lost = api::Lost::new();
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=95 => {
+                for _ in 0..1 + kind % 5 {
+                    let of = byte(&mut rest);
+                    lost.insert(next, now, of as u64 % 3, 1 + of as u16 * 5, of % 7 == 0, of % 5 != 0);
+                    next = next.saturating_add(1 + of as u64 / 64);
+                }
+            }
+            96..=143 => {
+                let largest = next.saturating_sub(below(&mut rest, 9));
+                lost.acked(&ack(&mut rest, largest, None), &mut log);
+            }
+            144..=159 => lost.expire(now, below(&mut rest, 60)),
+            160..=183 => lost.make_room(now, below(&mut rest, 200).saturating_mul(40), below(&mut rest, 200).saturating_mul(40), &mut log),
+            184..=187 => lost.forget_answers(),
+            188..=219 => {
+                let more = byte(&mut rest);
+                let (ect0, ect1, ce) = counts;
+                let ect0 = if more == 0 { ect0.saturating_sub(1) } else { ect0.saturating_add(more as u64 % 4) };
+                let ect1 = if more % 32 == 1 { ect1.saturating_add(1) } else { ect1 };
+                let ce = if more % 4 == 2 { ce.saturating_add(more as u64 / 64) } else { ce };
+                counts = (ect0, ect1 % 0x1_0000_0000, ce);
+                lost.detect(more as u64 / 16 % 4, ect0, counts.1, ce, &mut log);
+            }
+            220..=231 => {
+                let marks = if kind % 4 == 0 { None } else { Some(counts) };
+                lost.count(below(&mut rest, 3), below(&mut rest, 3), marks);
+            }
+            _ => now = now.saturating_add(kind as u64 % 32),
+        }
+        lost.note(kind as u64 % 3, &mut log);
+    }
+    fold(&log)
+}
+
+/// Frames are lost with their packets, and wait to be sent again.
+pub fn queue_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut queue = api::Queue::new(word(&mut rest));
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=159 => {
+                for _ in 0..1 + kind % 8 {
+                    queue.carry(byte(&mut rest), byte(&mut rest) as u64, number(&mut rest));
+                }
+                queue.requeue(&mut log);
+            }
+            160..=191 => {
+                let count = below(&mut rest, 6).saturating_mul(1 + kind as u64 % 32);
+                queue.retire(kind as u32 % 3, byte(&mut rest) as u64, count, below(&mut rest, 4), &mut log);
+            }
+            192..=223 => queue.pop(&mut log),
+            224..=239 => queue.forget(kind, below(&mut rest, 32)),
+            _ => {
+                for _ in 0..1 + kind % 16 {
+                    queue.path(byte(&mut rest), small(&mut rest, 4) as u32, number(&mut rest));
+                }
+            }
+        }
+        queue.note(kind % 8 == 5, &mut log);
+    }
+    fold(&log)
+}
+
+/// A packet of 1-RTT, or of the handshake with `space` 0 or 1, whose number has 1 to 4 bytes. `odd` sets reserved bits.
+fn sealed(space: u8, phase: bool, odd: u8, len: u8, secret: u8, path: u32, number: u64, payload: &[u8]) -> Vec<u8> {
+    let len = len as usize % 4 + 1;
+    let low = len as u8 - 1;
+    let mut packet = Vec::new();
+    match space % 3 {
+        2 => {
+            packet.push(0x40 | (odd % 4) << 3 | if phase { 4 } else { 0 } | low);
+            packet.extend_from_slice(&[9; 8]);
+        }
+        it => {
+            packet.push(0xc0 | it << 5 | (odd % 4) << 2 | low);
+            packet.extend_from_slice(&[0, 0, 0, 1, 8]);
+            packet.extend_from_slice(&[9; 8]);
+            packet.push(0);
+            if it == 0 {
+                packet.push(0);
+            }
+            let size = (len + 3).saturating_add(payload.len()) % 0x4000;
+            packet.push(0x40 | (size / 256) as u8);
+            packet.push((size % 256) as u8);
+        }
+    }
+    let number_at = packet.len();
+    let word = number.to_be_bytes();
+    packet.extend_from_slice(&word[8 - len..]);
+    let header_len = packet.len();
+    packet.extend_from_slice(payload);
+    api::protect(&mut packet, number_at, header_len, secret, path, number);
+    packet
+}
+
+/// Packets are sealed on several paths, while keys change and paths come and go.
+pub fn seal_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let first = byte(&mut rest);
+    let mut sealing = api::Sealing::new(first, word(&mut rest));
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        let path = byte(&mut rest) as usize % 6;
+        match kind {
+            0..=23 => sealing.open(word(&mut rest)),
+            24..=31 => sealing.close(path),
+            32..=55 => sealing.update(kind),
+            56..=79 => {
+                for _ in 0..kind {
+                    let _ = sealing.begin(path, kind as u64 * 0x0101_0101_0101_0101);
+                }
+            }
+            _ => {
+                let payload = bytes_of(&mut rest, kind as usize % 24);
+                let distance = number(&mut rest);
+                sealing.seal(path, distance, distance, &payload, &mut log);
+            }
+        }
+    }
+    sealing.finish();
+    fold(&log)
+}
+
+/// Packets are opened while keys change.
+pub fn key_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut phase = false;
+    let mut newest = 0u64;
+    // The secrets of the phase before, of this one and of the next.
+    let mut secrets = (0u8, 1u8, 2u8);
+    let mut keys = api::Keyring::new();
+    keys.install(2, 1);
+    keys.update(0, 2, Some((0, 0)), false);
+    keys.update(0, 2, Some((0, 0)), false);
+    keys.forget();
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=15 => keys.install(kind, if kind % 3 == 2 { secrets.1 } else { kind }),
+            16..=19 => keys.discard(kind),
+            20..=21 => keys.end_handshake(),
+            22..=63 => {
+                let end = if kind % 4 == 0 { None } else { Some((kind as u32 % 3, newest.saturating_sub(below(&mut rest, 4)))) };
+                secrets = (secrets.1, secrets.2, secrets.2.wrapping_add(1));
+                phase = !phase;
+                keys.install(2, secrets.1);
+                keys.update(secrets.0, secrets.2, end, kind % 8 == 7);
+            }
+            64..=71 => keys.forget(),
+            72..=87 => {
+                newest = newest.saturating_add(below(&mut rest, 40)).min(0x3fff_ffff_ffff_ffff);
+                keys.receive(kind, newest);
+            }
+            _ => {
+                let how = byte(&mut rest);
+                let path = how as u32 % 3;
+                let space = if kind < 112 { kind % 2 } else { 2 };
+                let number = newest.saturating_add(5).saturating_sub(below(&mut rest, 10));
+                // The phase of now, before or next, and the secret that goes with it, or not.
+                let is_other = how % 4 == 3;
+                let secret = match how / 32 {
+                    0 => secrets.0,
+                    1 => secrets.2,
+                    2 => how,
+                    _ => if !is_other { secrets.1 } else if how % 8 == 3 { secrets.0 } else { secrets.2 },
+                };
+                let odd = if kind % 16 == 0 { how } else { 0 };
+                let len = 4 + byte(&mut rest) as usize % 24;
+                let payload = bytes_of(&mut rest, len);
+                let mut packet = sealed(space, phase != is_other, odd, kind, if space == 2 { secret } else { space }, path, number, &payload);
+                if kind % 32 == 1 {
+                    let len = packet.len();
+                    flip(&mut packet, how as usize % len.max(1), 1 << (how % 8));
+                }
+                // The peer lost all, and says so.
+                let token = if kind % 16 == 2 { Some(how) } else { None };
+                if kind % 32 == 2 {
+                    packet.extend_from_slice(&[how; 16]);
+                }
+                let start = if how < 128 { None } else { Some(newest.saturating_sub(below(&mut rest, 4))) };
+                keys.open(&packet, path, token, start, &mut log);
+            }
+        }
+    }
+    fold(&log)
+}
+
+/// Timers are set and stopped, round trips are measured, and the peer is heard or not. A connection ends.
+pub fn clock_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut now = START;
+    let cid = bytes_of(&mut rest, 8);
+    let interval = 1000 + byte(&mut rest) as u64 * 1000;
+    let mut clock = api::Clock::new(byte(&mut rest) as u64 * 3_000_001, now, &cid, byte(&mut rest) % 2 == 0);
+    let mut life = api::Life::new();
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        let soon = now.saturating_add(small(&mut rest, 9) as u64 * 1000);
+        match kind {
+            0..=63 => clock.set(kind, soon),
+            64..=79 => clock.stop(kind),
+            80..=127 => clock.round_trip(below(&mut rest, 60).saturating_mul(1_000_007), byte(&mut rest) as u64 * 1_000_003),
+            128..=151 => clock.sent(now),
+            152..=167 => clock.timeout(now, interval),
+            168..=191 => clock.heard(now, interval, &mut log),
+            192..=223 => clock.progress(now, now.saturating_sub(small(&mut rest, 9) as u64 * 500), kind % 4 != 0, kind % 8 < 4, &mut log),
+            224..=227 => clock.draw(word(&mut rest)),
+            _ => now = now.saturating_add(byte(&mut rest) as u64 * 40),
+        }
+        clock.note(kind, now, interval, &mut log);
+        if kind % 5 == 0 {
+            life.step(byte(&mut rest), kind % 2 == 0, byte(&mut rest) as u64, &mut log);
+        }
+    }
+    fold(&log)
+}
+
+/// Milliseconds.
+fn delay(rest: &mut &[u8]) -> u64 {
+    match byte(rest) % 6 {
+        0 => 3,
+        1 => 11,
+        2 => 29,
+        3 => 47,
+        4 => 101,
+        _ => 16_383,
+    }
+}
+
+/// Each end asks the other to acknowledge less.
+pub fn frequency_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    api::count(bytes, &mut log);
+    api::sum(word(&mut rest), word(&mut rest), &mut log);
+    let peer = delay(&mut rest);
+    let config = match byte(&mut rest) {
+        0..=127 => None,
+        it => Some((below(&mut rest, 9), if it < 160 { None } else { Some(delay(&mut rest)) }, below(&mut rest, 5))),
+    };
+    let mut state = api::Frequency::new(peer, delay(&mut rest), below(&mut rest, 3), config);
+    let mut packet = 0u64;
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        let path = kind as u32 % 2;
+        let old = packet.saturating_sub(below(&mut rest, 6));
+        match kind {
+            0..=127 => {
+                // `kuic` compares delays in `f32`, so none is about 5/4 or 3/4 of another.
+                let rtt = 111_111 + byte(&mut rest) as u64 * 1_000_000;
+                let window = below(&mut rest, 200).saturating_mul(1000);
+                let seen = (rtt, 3 + kind as u32 % 4, window, 1200 + (kind % 3) as u16 * 100, kind % 16 == 0);
+                state.send(seen, kind % 8 == 1, path, packet, &mut log);
+                packet = packet.saturating_add(1);
+            }
+            128..=175 => state.acked(path, old),
+            176..=207 => state.lost(path, old),
+            208..=210 => state.forget(path),
+            211 => state.said(delay(&mut rest)),
+            _ => state.received(below(&mut rest, 40), number(&mut rest).saturating_mul(100), &mut log),
+        }
+        state.note(&mut log);
+    }
+    fold(&log)
+}
+
+/// Probes look for the largest packet that a path carries, and then it carries less.
+pub fn mtu_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut now = START;
+    let min = 1200 + byte(&mut rest) as u16 % 2 * 80;
+    let initial = min + byte(&mut rest) as u16 % 200;
+    let settings = match byte(&mut rest) {
+        0..=15 => None,
+        it => Some((1200 + it as u16 * 30, small(&mut rest, 60) as u16, below(&mut rest, 200), below(&mut rest, 90))),
+    };
+    let mut mtu = api::Mtu::new(initial, min, settings);
+    // What the path carries.
+    let mut most = 1200 + byte(&mut rest) as u16 * 20;
+    if most % 8 < 6 {
+        mtu.limit(min.max(1200 + byte(&mut rest) as u16 * 24));
+    }
+    let mut number = 0u64;
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=79 => {
+                let _ = mtu.send(now, number, &mut log);
+                number = number.saturating_add(1);
+            }
+            80..=135 => {
+                if let Some(probe) = mtu.probe() {
+                    if kind % 4 != 0 {
+                        mtu.acked(probe, most.max(mtu.size()), &mut log);
+                    } else {
+                        mtu.probe_lost();
+                    }
+                }
+            }
+            136..=183 => {
+                let size = mtu.size().saturating_sub(small(&mut rest, 3) as u16 * 100);
+                mtu.acked(number.saturating_sub(below(&mut rest, 9)), size, &mut log);
+            }
+            184..=231 => {
+                for _ in 0..1 + kind % 3 {
+                    mtu.lost(number, mtu.size().saturating_sub(small(&mut rest, 3) as u16 * 100));
+                    number = number.saturating_add(1 + small(&mut rest, 3) as u64);
+                }
+                mtu.detect(now, &mut log);
+            }
+            232..=235 => mtu.fork(),
+            _ => now = now.saturating_add(byte(&mut rest) as u64),
+        }
+        most = most.max(1200);
+        mtu.note(&mut log);
+    }
+    fold(&log)
+}
+
+/// Packets of a path are sent, acknowledged and lost, while its address changes.
+pub fn path_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut now = START;
+    let mut path = api::Trail::new(word(&mut rest), 1000 + byte(&mut rest) as u64 * 100, byte(&mut rest) < 128, now);
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        let space = byte(&mut rest);
+        let next = path.next(space);
+        let old = next.saturating_sub(below(&mut rest, 12));
+        match kind {
+            0..=79 => {
+                for _ in 0..kind % 3 {
+                    path.carry(byte(&mut rest), byte(&mut rest) as u64, byte(&mut rest) as u64);
+                }
+                for _ in 0..kind % 5 / 2 {
+                    path.stream(below(&mut rest, 8), byte(&mut rest) as u64, below(&mut rest, 50));
+                }
+                let size = 40 + byte(&mut rest) as u16 * 5;
+                path.send(space, now, size, byte(&mut rest) | kind % 2, &mut log);
+                if kind % 16 == 3 {
+                    path.ping(next);
+                }
+            }
+            80..=111 => path.acked(space, old, if kind % 4 == 0 { Some(now) } else { None }, &mut log),
+            112..=143 => path.lose(space, now, &mut log),
+            144..=151 => {
+                let ack = ack(&mut rest, next.saturating_sub(kind as u64 % 4), Some((next, 0, kind as u64 / 4)));
+                path.late(space, &ack, if kind % 2 == 0 { None } else { Some(next) }, &mut log);
+            }
+            152..=163 => path.migrate(now, byte(&mut rest) % 16, byte(&mut rest), 900 + byte(&mut rest) as u64 * 50, old),
+            164..=171 => path.validated(now, kind % 4 != 0),
+            172..=174 => path.rebuild(now, 1000 + byte(&mut rest) as u64 * 30, &mut log),
+            175..=180 => path.heard(now, kind % 4 == 0),
+            181..=184 => path.wait(now, if kind % 2 == 0 { None } else { Some(now.saturating_add(byte(&mut rest) as u64 * 10)) }),
+            185..=190 => path.observe(now, kind % 4 == 0),
+            191..=199 => path.probe(space, kind as u32 % 4, byte(&mut rest)),
+            200..=203 => path.flush(),
+            204..=207 => path.resend(space, old),
+            208..=209 => path.discard(kind % 2),
+            210 => path.end_handshake(),
+            211..=216 => path.count(byte(&mut rest) as u64 * 20, byte(&mut rest) as u64 * 9),
+            217..=228 => path.challenged(old, now, byte(&mut rest) % 16, byte(&mut rest), byte(&mut rest) as u64),
+            229..=236 => path.answer(kind % 2 == 0, &mut log),
+            237..=238 => path.report(1, if kind % 2 == 0 { None } else { Some(old) }),
+            239 => path.sent_challenge(),
+            240..=242 => path.set(kind, now),
+            243 => path.stop(),
+            _ => now = now.saturating_add(byte(&mut rest) as u64 * 20),
+        }
+        path.note(old, &mut log);
+    }
+    fold(&log)
+}
+
+/// Data in flight is sent again while the congestion controller probes.
+pub fn bandwidth_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut now = START;
+    let mut probing = api::Probing::new(word(&mut rest) | 0xf000, now);
+    let mut next = 0u64;
+    probing.set_target(500_000);
+    let mut rate = 1000 + byte(&mut rest) as u64 * 1000;
+    probing.steer(Some(rate), Some(20_000));
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=59 => {
+                let mut frames = Vec::new();
+                for _ in 0..kind % 4 {
+                    frames.push((below(&mut rest, 8), byte(&mut rest) as u64, below(&mut rest, 100)));
+                }
+                probing.send(now, byte(&mut rest) as u16 * 5, &frames);
+            }
+            60..=139 => probing.fill(now, 1 + kind as u32 % 8, below(&mut rest, 3).saturating_mul(1300), &mut log),
+            140..=179 => {
+                let old = next.saturating_sub(below(&mut rest, 9));
+                for at in 0..1 + kind as u64 % 4 {
+                    probing.acked(old.saturating_add(at));
+                }
+                next = next.saturating_add(kind as u64 % 5);
+            }
+            180..=199 => {
+                rate = if kind % 4 == 0 { byte(&mut rest) as u64 * 2100 } else { rate.saturating_add(kind as u64 % 4 * 100) };
+                let inflight = if kind % 8 == 7 { None } else { Some(number(&mut rest) % 40_000) };
+                probing.steer(if kind % 16 == 5 { None } else { Some(rate) }, inflight);
+            }
+            200..=203 => probing.set_target(below(&mut rest, 4).saturating_mul(250_000)),
+            204..=206 => probing.validate(kind % 4 != 0),
+            207..=208 => probing.close(1 << (byte(&mut rest) % 8) as u32),
+            209 => probing.restart(byte(&mut rest) % 2 == 0),
+            210..=219 => probing.timeout(now),
+            _ => now = now.saturating_add((byte(&mut rest) as u64).saturating_mul(1 << (kind as u32 % 26))),
+        }
+        probing.note(&mut log);
+    }
+    fold(&log)
+}
+
+/// Paths come and go.
+pub fn map_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut map = api::Numbers::new(byte(&mut rest) as u32 % 8, 1);
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        let id = byte(&mut rest) as u32 % 8;
+        match kind % 8 {
+            0..=2 => map.insert(id, kind as u64, &mut log),
+            3..=5 => map.remove(id, &mut log),
+            _ => map.add(id, kind as u64),
+        }
+        map.note(id, &mut log);
+    }
+    fold(&log)
+}

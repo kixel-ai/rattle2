@@ -83,6 +83,11 @@ PacketFits header_len (some number) sample len =
     × (number.1 ≡ 2 → len + number.0 < 2 ^ 14 + header_len)
     × (number.1 ≡ 4 → len + number.0 < 2 ^ 30 + header_len)
 
+-- The one call that a packet costs its key, or none for a header that isn't protected.
+abbrev pub sealed : Option (ℕ × ℕ) → (path number : ℕ) → List (ℕ × ℕ)
+sealed none _ _ = []
+sealed (some _) path number = [ (path, number) ]
+
 -- ---- What is written
 
 abbrev pub is_short : Header → Bool

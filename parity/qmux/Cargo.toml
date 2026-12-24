@@ -1,0 +1,21 @@
+# Not a member of the root's workspace: only `just qmux` needs moq's repository, which `fetch.sh` downloads.
+[workspace]
+
+[package]
+name = "parity-qmux"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Before the port in this order, which is Cargo's too: once it has seen our workspace, it takes moq's crates for ours.
+kuic = { path = "../../.tmp/qmux/moq/rs/kuic" }
+port = { package = "qmux", path = "../../generated/qmux" }
+rand = "0.10.5"
+rand_pcg = "0.10.3"
+
+# So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

@@ -1,0 +1,73 @@
+-- What is in flight to an address is what the packets that went there add up to.
+mod Flight {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs.Chunks {𝓁} use Value
+from Rattle.kuic_sent.specs.Entries use EndsBefore, Rising
+from Rattle.kuic_sent.specs.Sent {𝓁} use Fit, packets, sum
+from Rattle.kuic_sent.types {𝓁} use flight-Flight, flight-Handshake, flight-Outstanding, flight-Tracked, sent-SentPackets
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, ltb, true, ◌+◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+
+-- What a packet counts for if it went to this address.
+abbrev pub size_to : (generation : ℕ) → Value → ℕ
+size_to generation packet = cond (eqb packet.generation generation) packet.size 0
+
+abbrev pub asks_to : (generation : ℕ) → Value → ℕ
+asks_to generation packet = cond (eqb packet.generation generation) (cond packet.ack_eliciting 1 0) 0
+
+-- Whether a packet went to an address after this one.
+abbrev pub after : (generation : ℕ) → Value → ℕ
+after generation packet = cond (ltb generation packet.generation) 1 0
+
+-- The packets of a space.
+abbrev pub in_space : (main : sent-SentPackets) → Option flight-Handshake → SpaceId → List (ℕ × Value)
+in_space main handshake SpaceId.Data = packets main
+in_space main (Some both) SpaceId.Initial = packets both.initial
+in_space main (Some both) SpaceId.Handshake = packets both.handshake
+in_space main None SpaceId.Initial = []
+in_space main None SpaceId.Handshake = []
+
+abbrev pub tracked : flight-Tracked → SpaceId → List (ℕ × Value)
+tracked it space = in_space it.main it.handshake space
+
+abbrev pub sent : flight-Outstanding → SpaceId → List (ℕ × Value)
+sent it space = tracked it.tracked space
+
+-- Only this space changes.
+abbrev pub Changes : (old new : flight-Tracked) → SpaceId → List (ℕ × Value) → Type 0
+Changes old new space packets = (tracked new space ≡ packets) × ((other : SpaceId) → (other ≡ space → ⊥) → tracked new other ≡ tracked old other)
+
+-- There are no more packets than numbers, and each is no larger than a datagram.
+abbrev pub Sound : List (ℕ × Value) → Type 0
+Sound all = Rising all × EndsBefore all (2 ^ 62) × Fit all
+
+abbrev pub Bounded : (main : sent-SentPackets) → Option flight-Handshake → Type 0
+Bounded main handshake = (space : SpaceId) → Sound (in_space main handshake space)
+
+-- What the packets of all spaces add up to.
+abbrev pub total : (Value → ℕ) → flight-Tracked → ℕ
+total weigh it = sum weigh (tracked it SpaceId.Initial) + sum weigh (tracked it SpaceId.Handshake) + sum weigh (tracked it SpaceId.Data)
+
+abbrev pub Holds : flight-Flight → flight-Tracked → Type 0
+Holds flight it = (flight.bytes ≡ total (size_to flight.generation) it) × (flight.ack_eliciting ≡ total (asks_to flight.generation) it)
+
+-- A packet is among those in flight.
+abbrev pub Counts : flight-Flight → Value → Type 0
+Counts flight packet = (size_to flight.generation packet ≤ flight.bytes) × (asks_to flight.generation packet ≤ flight.ack_eliciting)
+
+abbrev pub Uncounted : (old new : flight-Flight) → Value → Type 0
+Uncounted old new packet =
+    (new.bytes + size_to old.generation packet ≡ old.bytes) × (new.ack_eliciting + asks_to old.generation packet ≡ old.ack_eliciting)
+    × (new.generation ≡ old.generation)
+
+abbrev pub UncountedBefore : (old new : Option flight-Flight) → Value → Type 0
+UncountedBefore (Some old) (Some new) packet = Uncounted old new packet
+UncountedBefore None None packet = Unit {0}
+UncountedBefore (Some old) None packet = ⊥
+UncountedBefore None (Some new) packet = ⊥
+
+-- The handshake's packets are gone, and the others stay.
+abbrev pub OnlyData : (old new : flight-Outstanding) → Type 0
+OnlyData old new =
+    (sent new SpaceId.Initial ≡ []) × (sent new SpaceId.Handshake ≡ []) × (sent new SpaceId.Data ≡ sent old SpaceId.Data)

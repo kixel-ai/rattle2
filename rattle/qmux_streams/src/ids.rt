@@ -1,0 +1,316 @@
+//! Which streams are open, and how many more may be.
+
+use kuic_base::range_set::RangeSet;
+use kuic_fields::{Dir, Side, StreamId};
+use kuic_frame::{Code, TransportError};
+
+/// No count of streams is higher (RFC 9000, section 4.6).
+pub const MAX_STREAMS: u64 = 1 << 60;
+
+/// The streams of one direction.
+#[derive(Drop)]
+pub struct Way {
+    /// How many we opened.
+    opened: u64,
+    /// How many the peer lets us open in all.
+    max: u64,
+    /// How many of ours are open.
+    open: u64,
+    /// How many each side may have open, as we want it.
+    limit: u64,
+    /// How many we let the peer open in all, and how many we told it of.
+    peer_max: u64,
+    peer_max_sent: u64,
+    /// How many of those didn't close yet, or didn't even open.
+    peer_open: u64,
+    /// How many it opened, which is one after the last.
+    peer_opened: u64,
+    /// Those before the last that nothing was sent on yet. A frame opens all before it, which must not cost us memory for each.
+    skipped: RangeSet,
+    /// How many the application accepted.
+    accepted: u64,
+    /// Whether we couldn't open one since the peer's limit rose.
+    refused: bool,
+    /// Whether to tell the peer so, and whether that didn't fit in the last record.
+    blocked: bool,
+    blocked_left: bool,
+    /// Whether to tell the peer of a new limit.
+    raise: bool,
+}
+
+#[derive(Drop)]
+pub struct Ids {
+    pub side: Side,
+    bi: Way,
+    uni: Way,
+}
+
+fn state_error(reason: &str) -> TransportError {
+    TransportError::new(Code::STREAM_STATE_ERROR, reason)
+}
+
+impl Way {
+    fn new(limit: u64) -> Way {
+        Way {
+            opened: 0,
+            max: 0,
+            open: 0,
+            limit,
+            peer_max: limit,
+            peer_max_sent: limit,
+            peer_open: limit,
+            peer_opened: 0,
+            skipped: RangeSet::new(),
+            accepted: 0,
+            refused: false,
+            blocked: false,
+            blocked_left: false,
+            raise: false,
+        }
+    }
+
+    /// Lets the peer open more, as some closed or the limit rose.
+    fn ensure(&mut self) {
+        let more = self.limit.saturating_sub(self.peer_open).min(MAX_STREAMS.saturating_sub(self.peer_max));
+        self.peer_open = self.peer_open.saturating_add(more);
+        self.peer_max = self.peer_max.saturating_add(more);
+    }
+
+    /// Whether a new limit is worth a frame: for an eighth of all, or for anything once the peer opened all it may.
+    fn plan_raise(&mut self) -> bool {
+        let more = self.peer_max.saturating_sub(self.peer_max_sent);
+        let due = more > 0 && (more > self.limit / 8 || self.peer_opened >= self.peer_max_sent);
+        if due {
+            self.raise = true;
+        }
+        due
+    }
+
+    /// Whether ours use up our own limit.
+    fn is_full(&self) -> bool {
+        self.open >= self.limit
+    }
+
+    /// The limit for a MAX_STREAMS that is sent now, if one is due.
+    pub fn send_raise(&mut self) -> Option<u64> {
+        if !self.raise {
+            return None;
+        }
+        self.raise = false;
+        self.peer_max_sent = self.peer_max;
+        Some(self.peer_max)
+    }
+
+    /// Whether a STREAMS_BLOCKED is due, which this keeps until [`Self::send_blocked`].
+    pub fn is_blocked(&mut self) -> bool {
+        if self.blocked {
+            self.blocked = false;
+            self.blocked_left = true;
+        }
+        self.blocked_left
+    }
+
+    pub fn send_blocked(&mut self) -> u64 {
+        self.blocked_left = false;
+        self.max
+    }
+}
+
+impl Ids {
+    pub fn new(side: Side, limit: u64) -> Ids {
+        Ids { side, bi: Way::new(limit), uni: Way::new(limit) }
+    }
+
+    pub fn way(&self, dir: Dir) -> &Way {
+        match dir {
+            Dir::Bi => &self.bi,
+            Dir::Uni => &self.uni,
+        }
+    }
+
+    pub fn way_mut(&mut self, dir: Dir) -> &mut Way {
+        match dir {
+            Dir::Bi => &mut self.bi,
+            Dir::Uni => &mut self.uni,
+        }
+    }
+
+    pub fn is_ours(&self, id: StreamId) -> bool {
+        id.initiator() == self.side
+    }
+
+    /// Whether it is one of ours that we never opened.
+    pub fn is_unopened(&self, id: StreamId) -> bool {
+        id.index() >= self.way(id.dir()).opened
+    }
+
+    /// Whether the peer may send on it.
+    pub fn check_receive(&self, id: StreamId) -> Result<(), TransportError> {
+        if !self.is_ours(id) {
+            return self.check_limit(id);
+        }
+        match id.dir() {
+            Dir::Uni => Err(state_error("illegal operation on send-only stream")),
+            Dir::Bi if self.is_unopened(id) => Err(state_error("operation on unopened stream")),
+            Dir::Bi => Ok(()),
+        }
+    }
+
+    /// Whether the peer may speak of what we send on it.
+    pub fn check_send(&self, id: StreamId) -> Result<(), TransportError> {
+        if self.is_ours(id) {
+            return if self.is_unopened(id) { Err(state_error("operation on unopened stream")) } else { Ok(()) };
+        }
+        self.check_limit(id)?;
+        match id.dir() {
+            Dir::Uni => Err(state_error("operation on recv-only stream")),
+            Dir::Bi => Ok(()),
+        }
+    }
+
+    /// It may only open what it was told of, not what it will be.
+    fn check_limit(&self, id: StreamId) -> Result<(), TransportError> {
+        if id.index() >= self.way(id.dir()).peer_max_sent {
+            return Err(TransportError::new(Code::STREAM_LIMIT_ERROR, ""));
+        }
+        Ok(())
+    }
+
+    /// Whether the peer may open it, or did without sending anything on it.
+    pub fn is_untouched(&self, id: StreamId) -> bool {
+        let way = self.way(id.dir());
+        !self.is_ours(id) && (id.index() >= way.peer_opened || way.skipped.contains(id.index()))
+    }
+
+    /// The peer uses a stream, which may open it and all before it.
+    pub fn touch(&mut self, id: StreamId) -> Touch {
+        let index = id.index();
+        if self.is_ours(id) {
+            return Touch::Known;
+        }
+        let way = self.way_mut(id.dir());
+        if index >= way.peer_max {
+            return Touch::Known;
+        }
+        if index < way.peer_opened {
+            return if way.skipped.remove(index..index + 1) { Touch::Started } else { Touch::Known };
+        }
+        if index > way.peer_opened {
+            way.skipped.insert(way.peer_opened..index);
+        }
+        way.peer_opened = index + 1;
+        Touch::Opened
+    }
+
+    /// The next stream that the peer opened and nobody accepted, and whether nothing was sent on it yet.
+    pub fn accept(&mut self, dir: Dir) -> Option<(StreamId, bool)> {
+        let peer = match self.side {
+            Side::Client => Side::Server,
+            Side::Server => Side::Client,
+        };
+        let way = self.way_mut(dir);
+        let index = way.accepted;
+        if index >= way.peer_opened {
+            return None;
+        }
+        let id = StreamId::new(peer, dir, index)?;
+        way.accepted = index + 1;
+        Some((id, way.skipped.remove(index..index + 1)))
+    }
+
+    /// Opens a stream of ours, if both limits have room for it.
+    pub fn open(&mut self, dir: Dir) -> Open {
+        let side = self.side;
+        let way = self.way_mut(dir);
+        if way.opened >= way.max {
+            // Once for each limit. The peer needn't hear it again.
+            let news = !way.refused;
+            way.refused = true;
+            way.blocked = way.blocked || news;
+            return Open::Blocked(news);
+        }
+        if way.is_full() {
+            return Open::Blocked(false);
+        }
+        let Some(id) = StreamId::new(side, dir, way.opened) else { return Open::Blocked(false) };
+        way.opened = way.opened.saturating_add(1);
+        way.open = way.open.saturating_add(1);
+        Open::Opened(id)
+    }
+
+    /// The peer's first limits. Says whether someone who couldn't open a stream should try again.
+    pub fn start(&mut self, dir: Dir, max: u64) -> bool {
+        let way = self.way_mut(dir);
+        let mut again = false;
+        if max > way.max {
+            way.blocked = false;
+            again = way.refused;
+            way.refused = false;
+        }
+        way.max = max;
+        again
+    }
+
+    /// The peer lets us open more. Says whether it does.
+    pub fn raise(&mut self, dir: Dir, max: u64) -> Result<bool, TransportError> {
+        if max > MAX_STREAMS {
+            return Err(TransportError::new(Code::FRAME_ENCODING_ERROR, "unrepresentable stream limit"));
+        }
+        let way = self.way_mut(dir);
+        if max <= way.max {
+            return Ok(false);
+        }
+        way.max = max;
+        way.blocked = false;
+        way.refused = false;
+        Ok(true)
+    }
+
+    /// Both halves of a stream are gone. Says whether that makes room for one of ours.
+    pub fn close(&mut self, id: StreamId) -> bool {
+        let ours = self.is_ours(id);
+        let way = self.way_mut(id.dir());
+        if !ours {
+            way.peer_open = way.peer_open.saturating_sub(1);
+            way.ensure();
+            return false;
+        }
+        let full = way.is_full();
+        way.open = way.open.saturating_sub(1);
+        full && !way.is_full()
+    }
+
+    /// Changes how many each side may have open. Says whether that makes room for one of ours.
+    pub fn set_limit(&mut self, dir: Dir, limit: u64) -> bool {
+        let way = self.way_mut(dir);
+        let full = way.is_full();
+        way.limit = limit;
+        way.ensure();
+        full && !way.is_full()
+    }
+
+    /// Whether the peer should hear of a new limit.
+    pub fn plan_raises(&mut self) -> bool {
+        let bi = self.bi.plan_raise();
+        let uni = self.uni.plan_raise();
+        bi || uni
+    }
+}
+
+/// What using a stream did.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Touch {
+    /// Nothing. It may be closed.
+    Known,
+    /// It was open, but had no state.
+    Started,
+    /// It opened just now.
+    Opened,
+}
+
+#[derive(Copy, Clone)]
+pub enum Open {
+    Opened(StreamId),
+    /// Whether the peer should hear of it.
+    Blocked(bool),
+}

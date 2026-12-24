@@ -485,7 +485,7 @@ impl<'a> Abi<'a> {
     }
 
     /// Calls `f` on `ty` and all in it, also in its records and enums.
-    fn inside(&self, ty: &Type, f: &mut dyn FnMut(&Type)) {
+    pub fn inside(&self, ty: &Type, f: &mut dyn FnMut(&Type)) {
         self.walk(ty, f, &mut Vec::new());
     }
 

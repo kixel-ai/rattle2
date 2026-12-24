@@ -84,7 +84,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`lock_free`](#without-a-lock), an audio ring whose ends never wait or allocate, gives out each sample once and in order. A cell keeps what a key determines beside that key | **Proven** by Rattle, about its MIR, [as below](#without-a-lock) |
 | Every sample that goes into that ring arrives | **Tested**, [as below](#without-a-lock) |
 | [`snek_ledger`](#the-ledger-in-rattle) calls a crate `proven` only if a process finished on exactly the inputs of each step that this needs, and none was a trial. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any history of runs, [as below](#the-ledger-in-rattle) |
-| It gives the same answers as the Rust `snek`, which still decides | **Tested**, [as below](#the-ledger-in-rattle) |
+| [`snek_plan`](#the-plan-in-rattle) calls it `proven` only if the plan is also a whole proof of the crates that it is given. So such a process read each of their files under `src/`, `specs/`, `lemmas/` and `proofs/` with the hash that the file has there, but for those of a library that only its own program has. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any plan, [as below](#the-plan-in-rattle) |
+| The ledger gives the same answers as the Rust `snek`, which still decides, and so does `snek_plan` for the plans that `snek` makes | **Tested**, [as below](#the-plan-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -109,7 +110,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
-| [`snek ffi`](#other-languages-without-rust2) gives C and C++ the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
+| [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
@@ -502,11 +503,12 @@ No test lost a region. About 1 second of each is Miri's own start. Part of the g
 
 ### On a Mac
 
-`just ci` also passes on an ARM Mac, where it sees every planted mistake too, leaks included. It names what it skips:
+`just ci` also passes on an ARM Mac, where it sees the planted mistakes too, leaks included. It names what it skips:
 
 - **armv7, and NEON on Linux**: QEMU runs Linux programs only on Linux. The debug tests use the Mac's own NEON, and the crates are still built for armv7.
 - **AVX2**, as on any ARM host.
 - **Three contracts of [`native_udp`](rattle/native_udp/src/foreign.rt)**: the [C behind them](native/src/udp.c) needs Linux's `UDP_SEGMENT` and `UDP_GRO`.
+- **AddressSanitizer in [Go](#go)**, which has none there. Go's tests run without it, and four of its planted mistakes only show with it.
 - **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](mir2rs/src/rt.rs).
 
 ### Rattle's own tests
@@ -2019,11 +2021,12 @@ It is built with `simd128`, so it needs Chrome 91, Firefox 89 or Safari 16.4. Ea
 
 ## Other languages without rust2
 
-`snek ffi` writes the C, the C++ or the [Python](#python) of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It is [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Only [`sum`](snek-ffi/rattle2_spike/src/lib.rs) uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
+`snek ffi` writes the C, the C++, the [Go](#go) or the [Python](#python) of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It is [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Only [`sum`](snek-ffi/rattle2_spike/src/lib.rs) uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
 
 ```bash
 rattle/snek.sh ffi slab --lang c --out FOLDER   # slab.h, snek/std.h and the Rust under them
 rattle/snek.sh ffi slab --lang cpp --out FOLDER # those, slab.hpp and snek/std.hpp
+rattle/snek.sh ffi slab --lang go --out FOLDER  # the C ones, and a package for cgo
 ```
 
 ```c
@@ -2042,7 +2045,7 @@ snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, 
 | Each of the 1,300 or so C++ functions over them does too, and every object and buffer is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
 | A borrow that C kept too long is refused, and not read | **Tested** there too, from [C](snek-ffi/replay/handles.c) and [C++](snek-ffi/replay/handles.cpp), with handles used after they moved or were freed, from several threads |
 | The checks behind that hold in every order of a few threads | **Tested** with [`loom`](snek-std/tests/models.rs), about small models of the runtime's own code |
-| Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 25, one at a time: swapped arguments, a wrong discriminant and a missing free in either language, a freed lender, an ignored status and [wrong leaves](#leaf-calls) among them. None hangs |
+| Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 37, one at a time: swapped arguments, a wrong discriminant and a missing free in each language, a freed lender, an ignored status and [wrong leaves](#leaf-calls) among them, and 12 in [Go](#go). None hangs |
 
 **A function has up to three forms.** The plain one takes handles and views. `_ref` takes and gives checked borrows, so what it lends isn't copied, and a later use fails with a status once the lender moved on. `_homed` runs a type that isn't `Send` on one thread of Rust's.
 
@@ -2095,6 +2098,63 @@ From C++, both made these calls and copies too:
 Ours reads with the `_ref` twin, which takes views and borrows alike. In C that takes 51 ns for a `GROUP`, where the plain function takes 41, and we don't know why. The class around it adds about 5 to either.
 
 These are medians of nine rounds on a shared Core Ultra 7 270K, and we don't know why rust2's push is slower from C. 84 of the 91 functions that rust2 has for `slab` are the same in both headers but for the prefix `snek_` for its `std_`.
+
+### Go
+
+`snek ffi --lang go` writes a package over that C, for [cgo](https://pkg.go.dev/cmd/cgo): `go/slab/` with the headers it needs. The caller builds the library, and names it in `CGO_LDFLAGS`.
+
+```go
+cache := slab.NewCache(65536, 64, 1<<20)
+defer cache.Free()
+track, err := cache.Open()
+group, err := cache.Begin(track)
+kept, err := cache.Push(group, payload)
+
+chunk, err := cache.Chunk(group, 0) // *slab.Bytes, or nil: a loan, and no copy
+err = chunk.View(func(bytes []byte) { hash.Write(bytes) }) // where they are
+bytes, err := chunk.Copy() // Go's own
+chunk.Free()
+
+message := moqwire.Message_Group{Value: moqwire.Group{Subscribe: 7, Key: 900}}
+sent, err := moqwire.Write(moqwire.Version_Lite07, moqwire.Copy[moqwire.Message](message))
+```
+
+- **Nothing is copied without a word.** What a call returns stays in Rust's memory, as a `Held[T]`: `Bytes`, `Text`, or that of a list, a struct or an enum. `Copy` makes a value of Go's own, `View` looks at its text and bytes where they are, and `Free` ends it. Each fails with `ErrFreed` after that. A value whose type has no memory, such as a number or a struct of numbers, is Go's at once.
+- **What Rust keeps a copy of**, a call takes as a `Copied[T]`, which only `Copy(value)` makes. What it only reads, it takes as a `[]byte` or a `string`, and reads it where it is. So a message that one call returned is still copied on its way into the next. [Types of our own](quest/m13/ffi-own-types.md) are to end that, for C, C++, Python and Go together.
+- **An object is a handle.** `Free` ends it, or else the garbage collector does. Rust's rules of borrowing hold while Go runs: a call that would break them, or that uses what was freed or taken, does nothing and returns `ErrBorrowed` or `ErrFreed`. It never waits. Use the pointer that a call returned: a copy of what it points to only gives `ErrFreed`. If another goroutine is in a call or a view, `Free` returns at once, and the last user frees the value.
+- **Left out**, and refused by name: what neither `moq_wire` nor `slab` has, such as callbacks, tuples, floats, types that aren't `Send` and `Sync`, a struct with bytes in it as a parameter, an error with memory, and results that keep a borrow. Rust's `==`, `Clone` and `Debug` are left out without a word.
+
+**A loan blocks its object until `Free`.** As long as Go holds the `Bytes` of a chunk, the cache can be read, and lend more, but each call that changes it, such as `Push` or `Trim`, returns `ErrBorrowed`. The `BytesMut` of `StreamSlab.Tail`, which Go writes to, blocks every other call. So free a loan as soon as it's used:
+
+- Freeing the object is always possible. Its memory then stays until the last loan ends.
+- The garbage collector ends a loan that was forgotten, but only when it next runs, which may take minutes. It can't end one too early: that needs that nothing has the loan and that no `Copy` or `View` of it runs, and until then the loan keeps its object. It ends it on a goroutine of its own, which is safe as every object is `Send` and `Sync`.
+- Only the function given to `View` may use the bytes, and none but those of a `BytesMut` may be written to. Go can't check either.
+
+**All of it is tested, and none of it proven.** [The tests](snek-ffi/go/) are part of [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer and Go's own check of pointers:
+
+- Go makes each call that Rattle's interpreter recorded of `moq_wire` and `slab`, and gets the same, both in place and as a copy. A function that no test calls fails them.
+- [Others](snek-ffi/go/uses_test.go) use objects and loans after and while another goroutine frees them, take them twice, panic in a view, and leave them to the garbage collector.
+- Each of [12 planted mistakes](snek-ffi/planted.sh) is seen, a second free, a too early finalizer, and a loan that never ends or ends at once among them. None hangs, and Go stops the tests after a minute.
+- On a Mac, where Go has no AddressSanitizer, they run without it. So nothing there finds a leak or a use after free, and 4 of the 12 mistakes are only planted on Linux.
+
+**It costs less than rust2's Go for bytes, and more for a small message or a handle.** The CPU time of the whole process for each call and the `Free` of what it returned, with a payload of 1,200 bytes, by [the same benchmark](snek-ffi/go/bench_test.go) over both:
+
+| | `snek ffi` | rust2 |
+|---|---|---|
+| Call a function of numbers | 22 ns | 24 ns |
+| Call a method | 38 ns | 41 ns |
+| Borrow a chunk of `slab`, and look at it | 182 ns | 380 ns |
+| Look at it again | 10 ns | |
+| Borrow one, look, and leave it to the garbage collector | 240 ns | |
+| Borrow one, and copy it | 282 ns | 519 ns |
+| Get a handle, and free it | 167 ns | 150 ns |
+| Get one, and leave it to the garbage collector | 258 ns | 341 ns |
+| Read a `GROUP`, and look at it | 118 ns | 92 ns |
+| Write one, and look at it | 215 ns | 147 ns |
+| Read a datagram, and look at it | 294 ns | 454 ns |
+| Write one, and look at it | 357 ns | 532 ns |
+
+These are medians of five rounds on a shared Core Ultra 7 270K, one after the other. About 85 ns of each loan, buffer or handle are its own memory in Go and the finalizer that ends it if nobody does. A callback in place of a loan took 78 ns, but could only lend for one call. rust2 makes handles in batches, which we left out, and gives a message as a copy that Go owns.
 
 ### Python
 
@@ -3566,7 +3626,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [159 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
 
 ### The ledger in Rattle
 
@@ -3578,10 +3638,24 @@ These are single runs. The MIR had the same bytes each time.
 |---|---|
 | Whoever reports a run, and the cache | That a process with these inputs did finish with status 0, and wrote these files |
 | Whoever hashes the files | The theorem is about their hashes |
-| [The plan](snek/src/plan.rs) | Which steps a crate needs, and which files each reads |
+| [The plan](snek/src/plan.rs) | Which steps a crate needs, and which files each reads. [`snek_plan`](#the-plan-in-rattle) checks that |
 | Rattle | What its own verdict is worth |
 
 **What is only tested** is that it says `proven` when it should: one that always said `unknown` would pass the proof. [One test](parity/tests/ledger/main.rs) gives the same random histories to the Rust and to [what `snek rs` makes of the Rattle](generated/snek_ledger), with steps that fail, finish out of turn, or were spoiled, such as by `--trial`. Every answer has to be the same. This found that the Rust said `conditional` of a foreign step that starts from a folder in no key, which it now refuses.
+
+### The plan in Rattle
+
+[`snek_plan`](rattle/snek_plan) checks a plan, and makes none. Given the crates of a claim, it builds [the steps of their proof](rattle/snek_plan/src/steps.rt) again, and says `proven` only if the ledger does and the plan has just those: the same commands, inputs, producers and outputs, with no checkout of Rattle's to see and no path twice. A library's claim also takes no crate with foreign functions, whose contracts nothing proves. A program's can, since its verdict refuses every axiom that it isn't told to take. Whoever made the plan needn't be trusted, so what will make plans in Rattle needs no proof of its own. **The Rust still decides, and doesn't check this.**
+
+**What is proven** is [`nothing_is_stale`](rattle/snek_plan/lemmas/Current.antt). If it says `proven`, then for each file under `src/`, `specs/`, `lemmas/` and `proofs/` of the crates, but for those that only a library's own program has, some process finished with status 0 that had that file with this hash, but for the ledger's one exception, two texts with the same SHA-256. Its command was that of the theorem or of the contracts, so an edited file, one that is missing from a step, or a trial never counts. A second theorem there, `nothing_else_is_read`, says that these steps read no other file of ours. Both rest on [what the steps of a proof are](rattle/snek_plan/specs/Plans.antt), which is a definition to read, and no theorem about Rattle.
+
+| It trusts | For |
+|---|---|
+| Whoever reads the crates | Their files and hashes, what each uses, which files only its program has, and whether it declares a foreign function |
+| Whoever names the logic | The names of the libraries that a proof may import, in their order |
+| All that the ledger trusts, but for the plan | The same |
+
+**What is only tested** is that those steps are the ones that `snek` runs. [Another test](parity/tests/plan/main.rs) spoils plans, crates and claims, and has `snek` make the plan again for the crates as they are then. The Rattle has to say what `snek` says, but `proven` only if the two plans are the same. An answer that isn't `proven` rests on the ledger alone, and so does `conditional`. This found that the Rust called `specs/specs/It.antt` just `It.antt`, which no crate here has.
 
 ### How fast a crate is
 

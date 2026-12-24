@@ -132,6 +132,8 @@
               LIBURING_LIB = "${pkgs.liburing}/lib";
             };
           };
+          # What `snek ffi --lang go` writes is tested in this shell.
+          devShells.go = pkgs.mkShell { packages = [ pkgs.go ]; };
           # `mir2llvm` writes text for just this LLVM, which has the version of rustc's own. `just llvm` and `just llvm-bench` use this shell.
           devShells.llvm =
             let

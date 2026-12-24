@@ -1,0 +1,13 @@
+-- The names that the crate's clauses use.
+
+pub mod Plans
+pub mod Crates
+pub mod Lemmas
+pub mod Steps
+unfoldable pub from Plans use *
+unfoldable pub from Crates use *
+unfoldable pub from Steps use *
+unfoldable pub from Rattle.snek_ledger.specs use Grounded, Has, IsConditional, IsProven
+pub from Rattle.snek_ledger.specs use Run
+pub from Rattle.snek_ledger.types use Conditional, Proven
+unfoldable pub from Rattle.snek_ledger.specs.Commands use is_same

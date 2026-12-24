@@ -144,6 +144,7 @@ public_fn "snek_schedule::schedule::impl-Schedule::new" {
     clause "ensures"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "snek_schedule::schedule::impl-Schedule::next" {
     doc What can start now, or nothing until something ends. If nothing is on its way either, the plan is over.
@@ -151,6 +152,7 @@ public_fn "snek_schedule::schedule::impl-Schedule::next" {
     total
     receiver "&mut self" "snek_schedule::schedule::Schedule"
     result "Option<Order>" "snek_schedule::schedule::Order"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
     clause "ensures"
@@ -166,6 +168,11 @@ public_fn "snek_schedule::schedule::impl-Schedule::found" {
     result "Option<Mark>" "snek_schedule::schedule::Mark"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "snek_schedule::schedule::impl-Schedule::ended" {
     doc Takes how a step ended, and says how far that brings it, or nothing if it isn't running.
@@ -175,6 +182,9 @@ public_fn "snek_schedule::schedule::impl-Schedule::ended" {
     parameter id "usize"
     parameter ended "Ended" "snek_schedule::schedule::Ended"
     result "Option<Mark>" "snek_schedule::schedule::Mark"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
     clause "ensures"

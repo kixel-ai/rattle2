@@ -7,7 +7,7 @@
 
 use crate::map::Map;
 use crate::types::Result;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// Around each name that may change, in what the emitter writes. No text of a program has it, since a string's bytes are
 /// escaped.
@@ -15,6 +15,9 @@ const MARK: char = '\u{1}';
 
 /// Around the number of a statement, before each line that is from it. [`fold`] takes them out.
 const STATEMENT: char = '\u{2}';
+
+/// Around the name of a function that the library calls, and around what it gives it.
+const CALL: char = '\u{3}';
 
 /// For each line of an item, the number of its statement.
 type Statements = Vec<Option<usize>>;
@@ -42,6 +45,11 @@ pub fn name(plain: &str) -> String {
     format!("{MARK}{plain}{MARK}")
 }
 
+/// The library's call of one of the functions, for which [`Folded::library`] picks a copy if there are two.
+pub fn call(name: &str, arguments: &str) -> String {
+    format!("{CALL}{name}{CALL}{arguments}{CALL}")
+}
+
 /// A type or a function.
 pub struct Item {
     /// What [`name`] made of its name, or `None` if it has to keep its own.
@@ -50,7 +58,19 @@ pub struct Item {
     pub doc: String,
     /// The path of the function that it is in MIR, if it is one.
     pub path: Option<String>,
+    pub kind: Kind,
     pub text: String,
+}
+
+/// What an item is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Function {
+        /// Whether it does what AVX2 or FMA has instructions for, and not only what it calls.
+        has_vectors: bool,
+    },
+    /// A type or a static.
+    Other,
 }
 
 /// The items that are left.
@@ -59,7 +79,28 @@ pub struct Folded {
     names: HashMap<String, String>,
     pub items: String,
     pub map: Map,
+    /// The functions, by their new names.
+    functions: HashMap<String, Function>,
 }
+
+/// A function that is left.
+struct Function {
+    text: String,
+    /// The paths and the statements of all that it stands for.
+    of: Vec<(String, Statements)>,
+    docs: String,
+    /// The names in it.
+    others: Vec<String>,
+    /// Whether it has vectors, or calls what reaches some.
+    reaches_vectors: bool,
+}
+
+/// What every function of the second copy has, or a caller into which it is inlined.
+const AVX2: &str = "#[target_feature(enable = \"avx2,fma\")]\n";
+pub const INLINE_ALWAYS: &str = "#[inline(always)]\n";
+
+/// The build for which there are two sets, as in `simd.rs`.
+const TWO_SETS: &str = "#[cfg(all(target_arch = \"x86_64\", target_feature = \"sse2\", not(target_feature = \"avx2\"), not(mir2rs_scalar)))]\n";
 
 /// The text between the names, and the names.
 fn split(text: &str) -> (Vec<&str>, Vec<&str>) {
@@ -147,7 +188,27 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
         names: HashMap::new(),
         items: String::new(),
         map: Map::default(),
+        functions: HashMap::new(),
     };
+    let mut reaches: Vec<bool> = members
+        .iter()
+        .map(|it| {
+            it.iter()
+                .any(|(item, _)| item.kind == Kind::Function { has_vectors: true })
+        })
+        .collect();
+    loop {
+        let mut has_changed = false;
+        for ((_, names), &class) in shapes.iter().zip(&classes) {
+            if !reaches[class] && names.iter().any(|&it| reaches[classes[it]]) {
+                reaches[class] = true;
+                has_changed = true;
+            }
+        }
+        if !has_changed {
+            break;
+        }
+    }
     for class in &members {
         for (item, _) in class {
             if let (Some(own), Some(first)) = (&item.name, &class[0].0.name) {
@@ -157,7 +218,7 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
         }
     }
     let mut line = 1;
-    for class in &members {
+    for (class, &reaches_vectors) in members.iter().zip(&reaches) {
         let docs: String = class.iter().map(|it| it.0.doc.as_str()).collect();
         let text = folded.text(&class[0].0.text)?;
         for (item, statements) in class {
@@ -167,6 +228,23 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
                     .add(path, line + docs.lines().count(), statements);
             }
         }
+        if let (Kind::Function { .. }, Some(name)) = (class[0].0.kind, &class[0].0.name) {
+            let own = class
+                .iter()
+                .filter_map(|(item, statements)| Some((item.path.clone()?, (*statements).clone())));
+            let mut others = Vec::new();
+            for it in split(&class[0].0.text).1 {
+                others.push(folded.text(&self::name(it))?);
+            }
+            let function = Function {
+                reaches_vectors,
+                text: text.clone(),
+                of: own.collect(),
+                docs: docs.clone(),
+                others,
+            };
+            folded.functions.insert(folded.text(name)?, function);
+        }
         let text = format!("{docs}{text}\n");
         line += text.lines().count();
         folded.items += &text;
@@ -175,6 +253,78 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
 }
 
 impl Folded {
+    /// The text of the library with the names that are left. Of each function that it calls and that reaches a vector, the
+    /// items get a second copy for AVX2 and FMA, with all that it calls there.
+    pub fn library(&mut self, text: &str) -> Result<String> {
+        let (mut out, mut entries) = (String::new(), BTreeSet::new());
+        let mut parts = text.split(CALL);
+        out += parts.next().unwrap_or_default();
+        while let (Some(name), Some(arguments), Some(rest)) =
+            (parts.next(), parts.next(), parts.next())
+        {
+            let new = self.text(name)?;
+            if self
+                .functions
+                .get(&new)
+                .is_some_and(|it| it.reaches_vectors)
+            {
+                out += &format!("simd::pick!({name}({arguments}))");
+                entries.insert(new);
+            } else {
+                out += &format!("mir::{name}({arguments})");
+            }
+            out += rest;
+        }
+        self.copy_for_avx2(entries);
+        self.text(&out)
+    }
+
+    fn copy_for_avx2(&mut self, entries: BTreeSet<String>) {
+        if entries.is_empty() {
+            return;
+        }
+        let mut chosen = entries.clone();
+        let mut left: Vec<String> = entries.iter().cloned().collect();
+        while let Some(it) = left.pop() {
+            for other in &self.functions[&it].others {
+                if self
+                    .functions
+                    .get(other)
+                    .is_some_and(|it| ALL || it.reaches_vectors)
+                    && chosen.insert(other.clone())
+                {
+                    left.push(other.clone());
+                }
+            }
+        }
+        self.items += "/// What reaches a vector, once more, and what doesn't is the same. Only a CPU with AVX2 and FMA can run these.\n";
+        self.items += TWO_SETS;
+        self.items += "pub mod avx2 {\nuse super::*;\n\n\
+            // SAFETY: only the functions here use it, which nobody may call where the CPU lacks AVX2.\n\
+            const SET: simd::Avx2 = unsafe { simd::Avx2::new() };\n\n";
+        let mut line = self.items.lines().count() + 1;
+        for name in &chosen {
+            let Function { text, of, docs, .. } = &self.functions[name];
+            // rustc takes no `inline(always)` beside a `target_feature`. A function with it is compiled as a part of its
+            // callers, which have the features. Only what the library calls is compiled by itself.
+            let plain = text.strip_prefix(INLINE_ALWAYS);
+            let (attributes, text) = match plain {
+                Some(it) if entries.contains(name) => (AVX2.to_owned(), it),
+                Some(it) => (INLINE_ALWAYS.to_owned(), it),
+                None => (AVX2.to_owned(), text.as_str()),
+            };
+            // How many lines are before the function's own, as `statements` counts them.
+            let start = docs.lines().count() + 1 - usize::from(plain.is_some());
+            for (path, statements) in of {
+                self.map.add(path, line + start, statements);
+            }
+            let text = format!("{docs}{attributes}{text}\n");
+            line += text.lines().count();
+            self.items += &text;
+        }
+        self.items += "}\n";
+    }
+
     /// The text with the names that are left.
     pub fn text(&self, text: &str) -> Result<String> {
         let mut out = String::new();
@@ -190,3 +340,5 @@ impl Folded {
         Ok(out)
     }
 }
+
+const ALL: bool = true;

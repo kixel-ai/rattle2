@@ -158,10 +158,10 @@ pub fn generate(
          mod api;\nmod mir;\n\
          #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = \"no crate needs all of it\")]\n\
          mod rt;\n\
-         #[allow(dead_code, unexpected_cfgs, unused_unsafe, reason = \"no crate needs all of it, and none declares `mir2rs_scalar`\")]\n\
+         #[allow(dead_code, unexpected_cfgs, unused_imports, unused_macros, unused_unsafe, reason = \"no crate needs all of it, and none declares `mir2rs_scalar`\")]\n\
          mod simd;\n\npub use api::*;\n";
     let api = format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
+        "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\nuse crate::mir::{{self, *}};\nuse crate::{{rt, simd}};\n\n{}",
         output.library.trim_end()
     ) + "\n";
     let [(rt, rt_text), (simd, simd_text)] = runtime();

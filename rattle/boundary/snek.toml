@@ -135,7 +135,7 @@ calls = "boundary::recorded"
 clock = "stand_ins::clock"
 codec = "stand_ins::codec"
 
-# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these, and a part of why it refuses each.
+# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these. A test in `mir2js` says why it refuses each.
 [js]
 refused = [
   "boundary::count_if",

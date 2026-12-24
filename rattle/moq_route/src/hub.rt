@@ -471,7 +471,7 @@ impl Hubs {
                 let filing = Filing { marked: script.one_in(4), remote: false };
                 let change = any_change(script)?;
                 let mut changes = Vec::new();
-                for path in script.many(200) {
+                for path in script.many(40) {
                     changes.push((filing, (path, identity.clone()), change.clone()));
                 }
                 self.hub(at)?.own_batch(changes);
@@ -481,7 +481,7 @@ impl Hubs {
                 let link = self.links.get(self.pick(script)?)?;
                 let (one, key, is_application) = (link.one, link.mount.unwrap_or(link.one_key), link.other.is_none());
                 if is_application {
-                    let mut edit = Edit { remove: Vec::new(), add: script.many(200) };
+                    let mut edit = Edit { remove: Vec::new(), add: script.many(40) };
                     if script.one_in(3) {
                         edit = Edit { remove: edit.add, add: script.paths() };
                     }

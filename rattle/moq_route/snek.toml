@@ -30,6 +30,7 @@ exports = [
   "moq_route::node::impl-Node::blocks_for",
   "moq_route::node::impl-Node::release_orphans",
   "moq_route::node::impl-Node::wire",
+  "moq_route::node::impl-Node::presented",
   "moq_route::node::impl-Node::serve",
   "moq_route::node::impl-Node::recv",
   "moq_route::node::impl-Node::reshape",
@@ -88,6 +89,28 @@ calls = "moq_route::recorded"
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/net"
+
+[[rs.benches]]
+package = "parity/net"
+name = "routes"
+pairs = [
+  [
+    "ask[*/port]",
+    "ask[*/moq]",
+  ],
+  [
+    "reclaim[*/port]",
+    "reclaim[*/moq]",
+  ],
+  [
+    "outbid[*/port]",
+    "outbid[*/moq]",
+  ],
+  [
+    "leave[*/port]",
+    "leave[*/moq]",
+  ],
+]
 
 # What it is a port of, and what compares the two.
 [oracle]

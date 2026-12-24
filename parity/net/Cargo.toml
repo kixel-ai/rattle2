@@ -26,6 +26,10 @@ name = "cases"
 harness = false
 
 [[bench]]
+name = "routes"
+harness = false
+
+[[bench]]
 name = "wire"
 harness = false
 

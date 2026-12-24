@@ -123,7 +123,7 @@ pub enum Msg {
     Claims { origin: NodeName, changes: Vec<Changed>, floor: u64 },
     /// A session closed, whose far end was at `far`.
     Dead { hop: Hop, far: NodeName },
-    /// The node sent GOAWAY.
+    /// The node sent GOAWAY, as older relays say. It is only checked.
     Drain { node: NodeName },
     /// Claims of the sender's own, on a session that has no routes.
     Announce { changes: Vec<Changed> },

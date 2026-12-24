@@ -1,0 +1,28 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+from native.List use length-map
+from Rattle.moq_handoff.crate.given use giver-Giver-is_parametric-goal, taker-impl-Taker-S-claim-given, taker-split-given, taker-total-given
+from Rattle.moq_handoff.specs.Taker use AreWhole, gathered, total
+
+pub giver-Giver-is_parametric {𝓁} : giver-Giver-is_parametric-goal {𝓁}
+giver-Giver-is_parametric = grind length-map
+
+abbrev pub taker-total {𝓁} : taker-total-given {𝓁, _}
+taker-total = record { sum = λ now. now.sum + total now.sum-iterator ≡ total now.entries.now; }
+
+abbrev pub taker-split {𝓁} : (g : _) → taker-split-given {𝓁, _} g
+taker-split _ = record {
+  split = λ now.
+    (now.sockets ++ gathered now.held ≡ now.args.sockets) × (total now.entries ≡ length now.sockets) × AreWhole now.held;
+  split-measure = λ now. length now.entries;
+}
+
+abbrev pub taker-impl-Taker-S-claim {𝓁} : (g : _) → taker-impl-Taker-S-claim-given {𝓁, _} g
+taker-impl-Taker-S-claim _ = record {
+  search = λ now. now.at ≤ length now.self.old.held;
+  search-measure = λ now. length now.self.held - now.at;
+}

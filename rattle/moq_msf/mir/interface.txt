@@ -1,0 +1,450 @@
+public_type moq_msf::inits::Entry {
+    doc An entry of `initDataList`.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "id" "String" public
+    doc What a track's `initRef` says.
+    field "kind" "String" public
+    doc Only `inline` is known, whose data is base64.
+    field "data" "String" public
+    doc The data.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_msf::inits::Entry::impl-Drop::drop"
+}
+public_type moq_msf::inits::Wired {
+    doc What a track in a catalog says of its init data.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "data" "Option<String>" public
+    doc Its `initData`, which draft-00 has.
+    field "reference" "Option<String>" public
+    doc Its `initRef`, which draft-01 has.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_msf::inits::Wired::impl-Drop::drop"
+}
+public_type moq_msf::inits::Written {
+    doc What a catalog has to say so that each track has the init data that it was given.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "entries" "Vec<Entry>" public
+    doc The list of the root, where equal data is one entry.
+    field "tracks" "Vec<Wired>" public
+    doc What each track says.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_msf::inits::Written::impl-Drop::drop"
+}
+public_fn moq_msf::inits::read {
+    doc Finds each track's init data. Refuses two entries with one identifier, a track that points nowhere or contradicts itself,
+    doc and too much in all. It accepts all else.
+    parameter entries "Vec<Entry>" "alloc::vec::Vec" "moq_msf::inits::Entry"
+    parameter tracks "Vec<Wired>" "alloc::vec::Vec" "moq_msf::inits::Wired"
+    result "Result<Vec<Option<String>>, Refused>" "alloc::vec::Vec" "std::string::String" "moq_msf::tracks::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_msf::inits::write {
+    doc Moves each track's init data into the list, and points the track there. [`read`] gives the same data again, unless it
+    doc is over [`MAX_INIT_BYTES`] in all.
+    parameter all "Vec<Option<String>>" "alloc::vec::Vec" "std::string::String"
+    result "Written" "moq_msf::inits::Written"
+    clause "ensures"
+}
+public_type moq_msf::names::Packaging {
+    doc How a track's frames are packaged.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Loc" unit
+    doc Low Overhead Container.
+    variant "Cmaf" unit
+    doc Fragmented MP4, whose init data every track needs.
+    variant "Legacy" unit
+    doc A timestamp, then the codec's payload.
+    variant "MediaTimeline" unit
+    doc A media timeline.
+    variant "EventTimeline" unit
+    doc An event timeline.
+    variant "Raw" unit
+    doc The codec's payload alone.
+    variant "Cts" unit
+    doc A composition time offset, then the codec's payload.
+    variant "Mpeg2ts" unit
+    doc Whole packets of an MPEG-2 transport stream.
+    variant "Unknown" unit
+    doc Any other, which the caller has the name of.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_fn "moq_msf::names::impl-Packaging::parse" {
+    doc Every text is some packaging. Case matters.
+    on "Packaging" "moq_msf::names::Packaging"
+    parameter text "&str"
+    result "Packaging" "moq_msf::names::Packaging"
+    clause "ensures"
+}
+public_fn "moq_msf::names::impl-Packaging::name" {
+    doc Its name in a catalog. What that parses as is the same packaging.
+    on "Packaging" "moq_msf::names::Packaging"
+    receiver "self" "moq_msf::names::Packaging"
+    result "Option<&'static str>"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_msf::names::impl-Packaging::is_container" {
+    doc Whether moq has a container for it. Any other is a timeline, a whole multiplex, or unknown.
+    on "Packaging" "moq_msf::names::Packaging"
+    receiver "self" "moq_msf::names::Packaging"
+    result "bool"
+    clause "ensures"
+}
+public_type moq_msf::names::Role {
+    doc What a track is for.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Video" unit
+    doc Pictures.
+    variant "Audio" unit
+    doc Sound.
+    variant "AudioDescription" unit
+    doc Sound that describes the pictures.
+    variant "Caption" unit
+    doc The sound as text.
+    variant "Subtitle" unit
+    doc Dialogue as text.
+    variant "SignLanguage" unit
+    doc Pictures of sign language.
+    variant "Unknown" unit
+    doc Any other, which the caller has the name of.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_fn "moq_msf::names::impl-Role::parse" {
+    doc Every text is some role. Case matters.
+    on "Role" "moq_msf::names::Role"
+    parameter text "&str"
+    result "Role" "moq_msf::names::Role"
+    clause "ensures"
+}
+public_fn "moq_msf::names::impl-Role::name" {
+    doc Its name in a catalog. What that parses as is the same role.
+    on "Role" "moq_msf::names::Role"
+    receiver "self" "moq_msf::names::Role"
+    result "Option<&'static str>"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_msf::names::is_reserved {
+    doc Whether MSF defines this member of the root, so that an extension can't have it.
+    parameter name "&str"
+    result "bool"
+}
+public_fn moq_msf::names::is_text_codec {
+    doc Whether a codec is one of text, which makes a track of an unknown role text.
+    parameter codec "&str"
+    result "bool"
+    clause "ensures"
+}
+public_type moq_msf::numbers::Number {
+    doc A JSON number, as `serde_json` reads it. One below 0 is a float here.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Whole" tuple
+    doc Digits alone, that fit.
+    field "0" "u64" private
+    variant "Float" tuple
+    doc Any other.
+    field "0" "MaybeNan<f64>" private
+    send
+    sync
+    implements "Clone"
+}
+public_fn moq_msf::numbers::reads_version {
+    doc Whether a catalog's version is one we read. draft-00 has the number 1, however it is written, and any text is a later
+    doc draft's.
+    parameter version "Option<Number>" "moq_msf::numbers::Number"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_msf::numbers::read_group {
+    doc Reads a `maxGroupDuration`: from 0 to 2^53 - 1 milliseconds, or `None`. A fraction of a nanosecond rounds up.
+    parameter millis "Number" "moq_msf::numbers::Number"
+    result "Option<u128>"
+    clause "ensures"
+}
+public_fn moq_msf::numbers::write_group {
+    doc Writes a `maxGroupDuration`, in milliseconds that round up, so that none is understated. `None` if it can't be read again.
+    parameter nanos "u128"
+    result "Option<u64>"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_msf::numbers::video {
+    doc What a video track's frame rate means, if its numbers are valid: 0 says nothing, and a size of 0 is an error.
+    parameter width "Option<u32>"
+    parameter height "Option<u32>"
+    parameter framerate "Option<MaybeNan<f64>>"
+    result "Result<Option<MaybeNan<f64>>, Reason>" "moq_msf::tracks::Reason"
+    clause "ensures"
+}
+public_fn moq_msf::numbers::audio {
+    doc An audio track's sample rate and channels: what the track says, and else what its init data does. There is no default, so
+    doc `MissingAudio` asks the caller to read the init data and to try again.
+    parameter rate "Option<u32>"
+    parameter channels "Option<&str>"
+    parameter derived "Option<(u32, u32)>"
+    result "Result<(u32, u32), Reason>" "moq_msf::tracks::Reason"
+    clause "ensures"
+}
+public_type moq_msf::tracks::Reason {
+    doc Why a catalog is refused.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "DuplicateEntry" unit
+    doc Two entries of `initDataList` have one identifier.
+    variant "TooMuchInit" unit
+    doc The tracks' init data is over [`MAX_INIT_BYTES`](crate::inits::MAX_INIT_BYTES) in all.
+    variant "MissingEntry" unit
+    doc `initRef` names no entry.
+    variant "UnknownEntry" unit
+    doc `initRef` names an entry that isn't inline.
+    variant "Conflict" unit
+    doc `initData` isn't what `initRef` leads to.
+    variant "Namespace" unit
+    doc The namespace isn't a path, or no reference from the catalog's broadcast leads there.
+    variant "MissingInit" unit
+    doc A CMAF track has no init data.
+    variant "MissingCodec" unit
+    doc A track to play has no codec.
+    variant "MissingAudio" unit
+    doc An audio track says no sample rate or channels, and nothing else does.
+    variant "InvalidNumber" unit
+    doc A size, a frame rate, a sample rate or a number of channels that can't be.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_msf::tracks::Refused {
+    doc Why a catalog is refused, and which entry or track is at fault.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "reason" "Reason" public
+    doc Which rule it broke.
+    field "at" "usize" public
+    doc The index of the entry for [`Reason::DuplicateEntry`], and of the track otherwise.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_msf::tracks::Track {
+    doc What a track says that decides what it is.
+    derive "Clone"
+    derive "Drop"
+    field "name" "String" public
+    doc Its name.
+    field "namespace" "Option<String>" public
+    doc Its broadcast from the root, or the catalog's own.
+    field "packaging" "String" public
+    doc Its packaging.
+    field "role" "Option<String>" public
+    doc Its role.
+    field "codec" "Option<String>" public
+    doc Its codec.
+    field "has_init" "bool" public
+    doc Whether it has init data.
+    field "width" "Option<u32>" public
+    doc Its width, for video.
+    field "height" "Option<u32>" public
+    doc Its height, for video.
+    field "framerate" "Option<MaybeNan<f64>>" public
+    doc Its frames in a second, for video.
+    field "samplerate" "Option<u32>" public
+    doc Its sample rate, for audio.
+    field "channel_config" "Option<String>" public
+    doc Its channels, for audio, which may be a layout such as `5.1`.
+    field "derived" "Option<(u32, u32)>" public
+    doc The sample rate and channels that its init data gives, which only [`audio`](crate::numbers::audio) asks for.
+    field "group" "Option<u64>" public
+    doc Its longest group in milliseconds, as [`write_group`](crate::numbers::write_group) rounds it.
+    send
+    sync
+    implements "Clone"
+    drop "moq_msf::tracks::Track::impl-Drop::drop"
+}
+public_type moq_msf::tracks::Kind {
+    doc What a player takes a track for.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Video" unit
+    doc Pictures.
+    variant "Audio" unit
+    doc Sound.
+    variant "Text" unit
+    doc Text, also in a packaging that moq has no container for.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_msf::tracks::Listed {
+    doc A track that a player can choose.
+    derive "Clone"
+    derive "Drop"
+    field "kind" "Kind" public
+    doc What it is.
+    field "packaging" "Packaging" public
+    doc How its frames are packaged.
+    field "broadcast" "Option<String>" public
+    doc Its broadcast as a reference from the catalog's, or the catalog's own.
+    field "framerate" "Option<MaybeNan<f64>>" public
+    doc A video's frames in a second.
+    field "audio" "Option<(u32, u32)>" public
+    doc An audio's sample rate and channels.
+    field "group" "Option<u64>" public
+    doc Its longest group in milliseconds, as [`write_group`](crate::numbers::write_group) rounds it.
+    send
+    sync
+    implements "Clone"
+    drop "moq_msf::tracks::Listed::impl-Drop::drop"
+}
+public_type moq_msf::tracks::Catalog {
+    doc What a catalog means.
+    derive "Clone"
+    derive "Drop"
+    field "tracks" "Vec<Option<Listed>>" public
+    doc What each track is, or `None` if a player leaves it out.
+    field "join_interval" "Option<u64>" public
+    doc How often a player can join, in milliseconds, if the tracks say.
+    send
+    sync
+    implements "Clone"
+    drop "moq_msf::tracks::Catalog::impl-Drop::drop"
+}
+public_fn moq_msf::tracks::fits {
+    doc Whether a catalog's JSON is short enough to read or write.
+    parameter bytes "usize"
+    result "bool"
+    clause "ensures"
+}
+public_fn moq_msf::tracks::renditions_fit {
+    doc Whether there are few enough tracks with a role, given for each track whether it has one and its packaging.
+    parameter tracks "Vec<(bool, Packaging)>" "alloc::vec::Vec" "moq_msf::names::Packaging"
+    result "bool"
+    clause "ensures"
+}
+public_fn moq_msf::tracks::place {
+    doc A namespace as a reference from the catalog's broadcast, or `None` for that itself.
+    parameter namespace "&str"
+    parameter base "&str"
+    result "Result<Option<String>, Reason>" "std::string::String" "moq_msf::tracks::Reason"
+}
+public_fn moq_msf::tracks::list {
+    doc What a catalog's tracks are. A name is the last track that has it, whatever that is, so of two tracks with one name at
+    doc most the last is listed. Any track that can't be read refuses the whole catalog.
+    doc
+    doc The caller leaves out a whole MPEG-2 multiplex, and gives the path of the catalog's broadcast.
+    parameter tracks "Vec<Track>" "alloc::vec::Vec" "moq_msf::tracks::Track"
+    parameter base "&str"
+    result "Result<Catalog, Refused>" "moq_msf::tracks::Catalog" "moq_msf::tracks::Refused"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_msf::run_tracks {
+    doc What a catalog's tracks are, by the text that `cases.rt` describes.
+    parameter bytes "&[u8]"
+    result "String" "std::string::String"
+}
+public_fn moq_msf::run_inits {
+    doc Which init data each track has, and how it is written, by the text that `cases.rt` describes.
+    parameter bytes "&[u8]"
+    result "String" "std::string::String"
+}
+public_fn moq_msf::run_values {
+    doc What single texts and numbers mean, by the text that `cases.rt` describes.
+    parameter bytes "&[u8]"
+    result "String" "std::string::String"
+}
+public_fn moq_msf::tracks_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_msf::inits_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_msf::values_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_impl moq_msf "crate::fmt::Debug" for "Entry < >"
+public_impl moq_msf "crate::fmt::Debug" for "Wired < >"
+public_impl moq_msf "crate::fmt::Debug" for "Written < >"
+public_impl moq_msf "crate::fmt::Debug" for "Packaging < >"
+public_impl moq_msf "crate::fmt::Debug" for "Role < >"
+public_impl moq_msf "crate::fmt::Debug" for "Reason < >"
+public_impl moq_msf "crate::fmt::Debug" for "Refused < >"
+public_impl moq_msf "crate::fmt::Debug" for "Kind < >"
+crate kio
+crate paths
+crate kixel_net

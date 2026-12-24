@@ -20,8 +20,15 @@ pub trait HeaderKey {
         ensures { length packet.new ≡ length packet.old };
 }
 
-/// Encrypts what is after a header. The path is a part of the nonce (RFC 10069, section 2.4).
+/// Encrypts what is after a header. The nonce is made of the path, the number and the key's own IV (RFC 10069, section 2.4).
+///
+/// Two packets with one nonce give away what is in both, and let anyone forge more. So whoever calls `encrypt` proves that the
+/// path never used this number or a later one. An impl keeps a [`Sent`](crate::Sent) to say so, and calls its cipher once for
+/// each call that it notes there, with that path and number.
 pub trait PacketKey {
+    /// The path and number of each call of `encrypt`, whether or not the cipher did its work.
+    ghost sent: { Self → List (ℕ × ℕ) };
+
     /// How many bytes its tag has.
     ghost tag: { Self → ℕ };
 
@@ -29,7 +36,9 @@ pub trait PacketKey {
         ensures { (result ≡ tag self.now) × (result ≤ 255) };
 
     /// Encrypts all between the header and the tag, and writes the tag at the end.
-    fn encrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize)
-        requires { header_len + tag self.now ≤ length packet.old }
-        ensures { length packet.new ≡ length packet.old };
+    fn encrypt(&mut self, path: PathId, number: u64, packet: &mut [u8], header_len: usize)
+        requires { header_len + tag self.old ≤ length packet.old }
+        requires fresh { specs.MaySeal (sent self.old) path.field-0 number }
+        ensures { (length packet.new ≡ length packet.old) × (tag self.new ≡ tag self.old) }
+        ensures sent { sent self.new ≡ sent self.old ++ [ (path.field-0, number) ] };
 }

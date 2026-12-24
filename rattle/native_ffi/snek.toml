@@ -1,1 +1,16 @@
 deps = ["native_crypto", "native_udp"]
+
+# The program is proven only if what it assumes of this code holds. An edit of any of it makes that proof stale.
+[foreign]
+image = "rattle/native_ffi/image.sh"
+sources = [
+  "Cargo.toml",
+  "flake.lock",
+  "flake.nix",
+  "native",
+  "rattle/native_cargo.sh",
+  "rust-toolchain.toml",
+]
+axioms = "native_ffi.verdict.axioms"
+# A TLS handshake needs more than Rattle's own 100 KiB.
+stack = 1048576

@@ -51,8 +51,10 @@ pub enum Step {
     Chunk { len: u32, last: bool },
     /// A group starts.
     Group(u64),
-    /// The group ends.
+    /// The group ends, and that was all of it.
     Finished(u64),
+    /// The group ends, but its publisher may have had more of it.
+    Cut(u64),
     /// The group's frames up to here are gone.
     Shed(u64),
     /// The group is gone, or it took too long, so its rest is left out.
@@ -132,6 +134,7 @@ impl Tracks {
             moq_track::Step::Chunk { len, last } => Poll::Ready(Step::Chunk { len, last }),
             moq_track::Step::Group(key) => Poll::Ready(Step::Group(key)),
             moq_track::Step::Finished(key) => Poll::Ready(Step::Finished(key)),
+            moq_track::Step::Cut(key) => Poll::Ready(Step::Cut(key)),
             moq_track::Step::Shed(position) => Poll::Ready(Step::Shed(position)),
             moq_track::Step::Dropped(key) => Poll::Ready(Step::Dropped(key)),
             moq_track::Step::Skipped(key) => Poll::Ready(Step::Skipped(key)),
@@ -260,6 +263,12 @@ impl Commands<'_> {
     /// Ends a group. Its last frame has to be whole, or the group is dropped.
     pub fn finish(&mut self, group: Group) -> bool {
         self.tracks.engine.finish(group)
+    }
+
+    /// Ends a group that may have had more than what came. Its readers get all that did, and then [`Step::Cut`]. As with
+    /// [`Commands::finish`], its last frame has to be whole, or the group is dropped.
+    pub fn cut(&mut self, group: Group) -> bool {
+        self.tracks.engine.cut(group)
     }
 
     /// Drops a group, which nobody can ask for again.

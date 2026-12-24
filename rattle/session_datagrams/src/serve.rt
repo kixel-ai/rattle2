@@ -42,8 +42,6 @@ pub struct Serving {
     is_ready: bool,
     /// When it had its last turn.
     turn: u64,
-    /// Before the subscriber knows what a track is, it gets nothing of it.
-    ghost informed: { is_ready ≡ true → specs.Live info },
 }
 
 impl Serving {
@@ -64,10 +62,7 @@ impl Serving {
         self.info.pipe()
     }
 
-    pub fn pipe_mut(&mut self) -> &mut Pipe
-        ensures ready { self.new.is_ready ≡ false }
-    {
-        self.is_ready = false;
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
         self.info.pipe_mut()
     }
 
@@ -102,9 +97,7 @@ impl Serving {
         self.info.is_said() && self.info.pipe().is_open() && self.info.pipe().len() == 0
     }
 
-    pub fn is_ready(&self) -> bool
-        ensures { result ≡ self.now.is_ready }
-    {
+    pub fn is_ready(&self) -> bool {
         self.is_ready
     }
 
@@ -160,11 +153,15 @@ impl Serving {
 
     /// Takes its next datagram, of at most so many bytes. After `Wait`, `waker` comes out of the tracks.
     pub fn next(&mut self, all: &mut Datagrams, waker: u64, turn: u64, body: &mut Body, most: usize) -> Served
-        requires { self.old.is_ready ≡ true }
         ensures live { result ≡ types.Datagram → specs.Live self.new.info }
         ensures same { self.new.id ≡ self.old.id }
         ensures says { result ≡ types.Datagram → specs.Tells body.new.bytes self.old.id × (length body.new.bytes ≤ most) }
     {
+        // Before the subscriber knows what a track is, it gets nothing of it. `pump` goes on once it does.
+        if !self.is_live() {
+            self.is_ready = false;
+            return Served::Wait;
+        }
         let Some(reader) = self.reader else {
             self.is_ready = false;
             return Served::Failed;

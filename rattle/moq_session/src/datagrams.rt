@@ -246,9 +246,6 @@ impl Session {
         let waker = self.streams.waker(id);
         let Some(stream) = self.streams.get_mut(id) else { return Sending::Idle };
         let Role::DatagramsOut(it, _) = &mut stream.role else { return Sending::Idle };
-        if !it.is_ready() {
-            return Sending::Idle;
-        }
         let turn = self.feeds.turn;
         match it.next(all, waker, turn, &mut self.feeds.body, self.feeds.most) {
             Served::Datagram => {

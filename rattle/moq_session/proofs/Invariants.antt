@@ -12,6 +12,8 @@ from Rattle.moq_session.crate.given use
     control-impl-Session-peer_target-given,
     control-impl-Session-owes-given,
     datagrams-impl-Session-feed-given, datagrams-impl-Session-is_used-given, datagrams-impl-Session-urgent-given,
+    feeding-impl-Scene-write-given, feeding-impl-Scene-send-given, feeding-impl-Scene-read-given, feeding-impl-Scene-rest-given,
+    feeding-feed_cases-given,
     life-impl-Ledger-allows-given,
     life-impl-Ledger-clear-given,
     life-decide-given,
@@ -206,4 +208,24 @@ naming-list_cases = record {
   steps = λ _. 0 ≤ 0;
   steps-measure = λ now. now.left;
   fresh = λ _. 0 ≤ 0;
+}
+
+abbrev pub feeding-impl-Scene-write {𝓁} : feeding-impl-Scene-write-given {𝓁, _}
+feeding-impl-Scene-write = record { fill = λ _. 0 ≤ 0; }
+
+abbrev pub feeding-impl-Scene-send {𝓁} : feeding-impl-Scene-send-given {𝓁, _}
+feeding-impl-Scene-send = record { datagrams = λ _. 0 ≤ 0; }
+
+abbrev pub feeding-impl-Scene-read {𝓁} : feeding-impl-Scene-read-given {𝓁, _}
+feeding-impl-Scene-read = record { takes = λ _. 0 ≤ 0; datagrams = λ _. 0 ≤ 0; bytes = λ _. 0 ≤ 0; }
+
+abbrev pub feeding-impl-Scene-rest {𝓁} : feeding-impl-Scene-rest-given {𝓁, _}
+feeding-impl-Scene-rest = record { rounds = λ _. 0 ≤ 0; wire = λ _. 0 ≤ 0; }
+
+abbrev pub feeding-feed_cases {𝓁} : feeding-feed_cases-given {𝓁, _}
+feeding-feed_cases = record {
+  ends = λ _. 0 ≤ 0;
+  takes = λ _. 0 ≤ 0;
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
 }

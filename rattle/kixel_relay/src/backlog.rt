@@ -62,9 +62,10 @@ struct Fill {
     retired: bool,
 }
 
-impl Fill {
-    fn new(prefix: &Path, other: &Arc<BTreeSet<Path>>, pass: Pass) -> Fill {
-        Fill { prefix: prefix.clone(), other: other.clone(), pass, after: None, retired: false }
+/// Adds a fill for each of `prefixes`, which begins with `pass`.
+fn file(fills: &mut VecDeque<Fill>, prefixes: &[Path], other: &Arc<BTreeSet<Path>>, pass: Pass) {
+    for prefix in prefixes {
+        fills.push_back(Fill { prefix: prefix.clone(), other: other.clone(), pass, after: None, retired: false });
     }
 }
 
@@ -173,7 +174,9 @@ impl Router {
     /// before it ask for.
     ///
     /// It queues the edit's marker at most, however many prefixes the edit adds and however many claims stand above them.
-    fn defer(&mut self, peer: Key, edit: Edit, moves: Moves) -> Result<(), Error> {
+    fn defer(&mut self, peer: Key, edit: Edit, moves: Moves) -> Result<(), Error>
+        ensures { length self.new.out ≤ length self.old.out + 1 }
+    {
         let Some(state) = self.peers.get_mut(&peer) else { return Err(Error::UnknownNeighbor) };
         if state.backlog.is_empty() {
             edit.apply(&mut state.asks, false)?;
@@ -203,19 +206,21 @@ impl Router {
 
     /// `edit`, already applied to what `peer` asks for, takes effect here: its marker goes out, and what it changes is left
     /// to [`Router::fill`].
-    fn begin(&mut self, peer: Key, edit: Edit, moves: Moves) {
+    fn begin(&mut self, peer: Key, edit: Edit, moves: Moves)
+        ensures { length self.new.out ≡ length self.old.out + 1 }
+    {
         let removed = Arc::new(set_of(&edit.remove));
         let added = Arc::new(set_of(&edit.add));
         if moves == Moves::Afresh {
             self.untell(peer, &edit.remove);
         }
         // Added first, so a filing both sides lie below keeps what it was resolved to.
-        for prefix in edit.add.iter() {
+        'added: for prefix in edit.add.iter() {
             if !removed.contains(prefix) {
                 self.index(prefix, peer);
             }
         }
-        for prefix in edit.remove.iter() {
+        'removed: for prefix in edit.remove.iter() {
             if !added.contains(prefix) {
                 self.unask(prefix, peer);
             }
@@ -227,20 +232,13 @@ impl Router {
                 // Of what it asked for before, only a removed prefix can overlap an added one, and the reverse, so what
                 // both sides read alike lies strictly below the other side's edit. What it is no longer shown goes first,
                 // so a peer at its cap has room for what arrives.
-                for prefix in edit.remove.iter() {
-                    fills.push_back(Fill::new(prefix, &added, Pass::Shed));
-                }
-                for prefix in edit.add.iter() {
-                    fills.push_back(Fill::new(prefix, &removed, Pass::Inside));
-                }
+                file(&mut fills, &edit.remove, &added, Pass::Shed);
+                file(&mut fills, &edit.add, &removed, Pass::Inside);
             }
             Moves::Afresh => {
                 // As the edit names them, not as the sets differ: a prefix removed and added again is another prefix to the
                 // peer, which dropped what the first one covered, so an added one reads all of its own.
-                let nothing = Arc::new(BTreeSet::new());
-                for prefix in edit.add.iter() {
-                    fills.push_back(Fill::new(prefix, &nothing, Pass::Inside));
-                }
+                file(&mut fills, &edit.add, &Arc::new(BTreeSet::new()), Pass::Inside);
                 if !edit.remove.is_empty() {
                     edited.clear = Clear::Prefixes(edit.remove);
                 }
@@ -253,7 +251,9 @@ impl Router {
     }
 
     /// Both sides drop what `prefixes` covered of what `peer` was told.
-    fn untell(&mut self, peer: Key, prefixes: &[Path]) {
+    fn untell(&mut self, peer: Key, prefixes: &[Path])
+        ensures { self.new.out ≡ self.old.out }
+    {
         let Some(state) = self.peers.get_mut(&peer) else { return };
         for prefix in prefixes {
             for (_, told) in remove_region(&mut state.told, prefix) {
@@ -291,9 +291,11 @@ impl Router {
     }
 
     /// Take steps of `peer`'s backlog until they visited about `limit` claims.
-    fn work_off(&mut self, peer: Key, limit: usize) {
+    fn work_off(&mut self, peer: Key, limit: usize)
+        ensures { length self.new.out ≤ length self.old.out + 2 * limit }
+    {
         let mut left = limit;
-        while left > 0 {
+        'steps: while left > 0 {
             if !self.filling(peer) {
                 return;
             }
@@ -330,7 +332,12 @@ impl Router {
 
     /// Take one step of `peer`'s backlog, visiting at most `limit` claims. Returns how many it visited, or 1 for a step that
     /// visits none.
-    fn advance(&mut self, peer: Key, limit: usize) -> usize {
+    fn advance(&mut self, peer: Key, limit: usize) -> usize
+        requires { 1 ≤ limit }
+        ensures { 1 ≤ result }
+        ensures told { length self.new.out ≤ length self.old.out + 2 * result }
+        ensures bounded { length self.new.out ≤ length self.old.out + 2 * limit }
+    {
         let Some(state) = self.peers.get_mut(&peer) else { return 1 };
         let Some(mut fill) = state.backlog.fills.pop_front() else {
             let Some((edit, moves)) = state.backlog.edits.pop_front() else { return 1 };
@@ -346,7 +353,7 @@ impl Router {
         };
         let due = if fill.retired { Vec::new() } else { self.due(peer, &fill, limit) };
         let visited = due.len();
-        for broadcast in due.iter() {
+        'due: for broadcast in due.iter() {
             match fill.pass {
                 // Presented at the prefix itself.
                 Pass::Above => self.export(peer, &fill.prefix, &broadcast.1),
@@ -383,7 +390,9 @@ impl Router {
     /// The next broadcasts `fill` visits for `peer`, by where each is filed, at most `limit`: every one, claimed or a lost
     /// one waiting out the debounce, that reads otherwise than on the other side of the edit. One that changes meanwhile is
     /// told as it does.
-    fn due(&self, peer: Key, fill: &Fill, limit: usize) -> Vec<Broadcast> {
+    fn due(&self, peer: Key, fill: &Fill, limit: usize) -> Vec<Broadcast>
+        ensures { length result ≤ limit }
+    {
         let mut all: BTreeSet<Broadcast> = BTreeSet::new();
         let after = fill.after.as_ref();
         let from: Option<&Path> = match after {
@@ -412,7 +421,7 @@ impl Router {
             }
         }
         let mut due = Vec::new();
-        for broadcast in all {
+        'all: for broadcast in all {
             if due.len() >= limit {
                 break;
             }

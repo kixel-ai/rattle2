@@ -335,10 +335,12 @@ impl Router {
     }
 
     /// File `broadcast` among the ones each of its claimants' ranks reaches.
-    pub(crate) fn rank_all(&mut self, broadcast: &Broadcast) {
+    pub(crate) fn rank_all(&mut self, broadcast: &Broadcast)
+        ensures { self.new.out ≡ self.old.out }
+    {
         let Some(claims) = self.claimants.get(&broadcast.0) else { return };
         let Some(origins) = claims.get(&broadcast.1) else { return };
-        for origin in origins {
+        'origins: for origin in origins {
             let ranked = self.ranked.entry(*origin).or_default();
             if !ranked.contains(broadcast) {
                 ranked.insert(broadcast.clone());

@@ -377,7 +377,9 @@ impl Router {
 
     /// The rank of the route to `origin` moved: each of `ranked`, its broadcasts that the rank reached, that it still reaches
     /// may show otherwise.
-    fn rerank_shown(&mut self, origin: NodeName, ranked: BTreeSet<Broadcast>) {
+    fn rerank_shown(&mut self, origin: NodeName, ranked: BTreeSet<Broadcast>)
+        ensures { self.new.routes ≡ self.old.routes }
+    {
         let mut kept: BTreeSet<Broadcast> = BTreeSet::new();
         for broadcast in ranked {
             if self.shared(&broadcast) || self.watched(&broadcast.0) {

@@ -19,6 +19,26 @@ fn start(floor: &Path) -> Bound<&Path>
     if floor.is_empty() { Bound::Excluded(floor) } else { Bound::Included(floor) }
 }
 
+/// Whether a lookup that begins at `from` leaves `path` out. Without one, it begins at the first path.
+fn is_past(from: Option<&Path>, path: &Path) -> bool
+    ensures { result ≡ specs.is_past from path.now.text }
+{
+    match from {
+        Some(from) => *from > *path,
+        None => false,
+    }
+}
+
+/// Where those of them begin that a lookup from `from` finds.
+fn start_from<'a>(from: Option<&'a Path>, floor: &'a Path) -> Bound<&'a Path>
+    ensures { result ≡ specs.start_from from floor }
+{
+    match from {
+        Some(path) if is_past(from, floor) => Bound::Included(path),
+        _ => start(floor),
+    }
+}
+
 /// The entries of `map` strictly below `prefix`, as one range.
 ///
 /// It is what a scan of the whole map finds, but reads only those entries and the next.
@@ -151,10 +171,7 @@ fn below_except_from<'a, V>(
 {
     let floor = prefix.floor();
     let mut found = Vec::new();
-    let mut entries = match from {
-        Some(from) if *from > floor => map.range((Bound::Included(from), Bound::Unbounded)),
-        _ => map.range((start(&floor), Bound::Unbounded)),
-    };
+    let mut entries = map.range((start_from(from, &floor), Bound::Unbounded));
     'entries: while found.len() < limit {
         let Some((path, value)) = entries.next() else { break };
         if !path.as_str().starts_with(floor.as_str()) {
@@ -198,11 +215,7 @@ pub fn reshaped<'a, V>(
     if is_itself {
         return found;
     }
-    let is_past = match from {
-        Some(from) => *from > *region,
-        None => false,
-    };
-    if !is_past {
+    if !is_past(from, region) {
         if let Some(entry) = map.get_key_value(region) {
             found.push(entry);
         }

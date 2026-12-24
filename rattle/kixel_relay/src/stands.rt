@@ -270,7 +270,9 @@ impl Router {
     }
 
     /// Tell `peer` what this node shows it of `identity` at `path` now.
-    pub(crate) fn export(&mut self, peer: Key, path: &Path, identity: &Identity) {
+    pub(crate) fn export(&mut self, peer: Key, path: &Path, identity: &Identity)
+        ensures { length self.new.out ≤ length self.old.out + 1 }
+    {
         let now = self.shown_to(peer, path, identity);
         let Some(state) = self.peers.get_mut(&peer) else { return };
         let is_broader = match &now {
@@ -326,7 +328,9 @@ impl Router {
 
     /// What `peer` is told of `identity` at `path`: what this node's reader shows of the claim there, or at a prefix it asks
     /// for, of the most specific claim above that the reader shows, lowered to it.
-    fn shown_to(&mut self, peer: Key, path: &Path, identity: &Identity) -> Option<Told> {
+    fn shown_to(&mut self, peer: Key, path: &Path, identity: &Identity) -> Option<Told>
+        ensures { self.new.out ≡ self.old.out }
+    {
         let state = self.peers.get(&peer)?;
         if !state.asks.contains(path) {
             // Inside a prefix, the claim filed at the path, which stands for itself.
@@ -367,10 +371,12 @@ impl Router {
     }
 
     /// What `peer` is shown of `identity` at the prefixes the filing at `at` is nearest to.
-    fn resolve_stand(&mut self, peer: Key, at: &Path, identity: &Identity) -> Stood {
+    fn resolve_stand(&mut self, peer: Key, at: &Path, identity: &Identity) -> Stood
+        ensures { self.new.out ≡ self.old.out }
+    {
         let tier = self.tier(at, identity, covering(at));
         // The rank of each claimant there now decides what it is told.
-        for (from, _) in tier.iter() {
+        'tier: for (from, _) in tier.iter() {
             self.rank_all(&(from.clone(), identity.clone()));
         }
         Some(Arc::new(self.stand(peer, identity, &tier)?))
@@ -482,7 +488,9 @@ impl Router {
     }
 
     /// `peer` asks for `prefix` from here on.
-    pub(crate) fn index(&mut self, prefix: &Path, peer: Key) {
+    pub(crate) fn index(&mut self, prefix: &Path, peer: Key)
+        ensures { self.new.out ≡ self.old.out }
+    {
         self.askers.entry(prefix.clone()).or_default().insert(peer);
         for above in prefix.ancestors() {
             let count = self.under.entry(above).or_default().entry(peer).or_default();
@@ -492,7 +500,9 @@ impl Router {
 
     /// `peer` no longer asks for `prefix`: what it is shown at a filing none of its prefixes lie below any more goes, once,
     /// however many did.
-    pub(crate) fn unask(&mut self, prefix: &Path, peer: Key) {
+    pub(crate) fn unask(&mut self, prefix: &Path, peer: Key)
+        ensures { self.new.out ≡ self.old.out }
+    {
         crate::index::unfile(&mut self.askers, prefix, &peer);
         for above in prefix.ancestors() {
             let Some(peers) = self.under.get_mut(&above) else { continue };

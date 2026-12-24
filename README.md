@@ -832,11 +832,40 @@ key.retire();                                                     // Without thi
 | An implementation of `PacketKey` calls its cipher once for each `encrypt`, with that path and number, and the cipher makes the nonce of them as the RFCs say | Trusted. For [`native_crypto`](#foreign-calls) that is `rustls` |
 | No two `SealingKey`s have the same secret and IV | Trusted. Rattle doesn't see secrets, so whoever derives them has to |
 | The AEAD hides and protects what it seals if no nonce comes twice | Trusted |
-| [A connection's paths](rattle/kuic_recovery/src/sealing.rt) that open, close and share a key over its phases, such as path 1 from packet 0 after path 0 has sent some, give the same packets as `kuic`'s | **Tested** by `seal_cases`, [as below](#quic-recovery) |
 
 **This holds only as long as the caller is Rattle.** A contract is no check at run time, and Rust ignores ours. Rust can forget a key, which does no harm, but could also copy one that an export hands it, or call `encrypt` with an old number. So keep the key inside: `mir2rs` refuses a public linear type.
 
 **It costs nothing.** The ghost list is gone in the Rust that we generate, where a `SealingKey` is as large as its key. To write and read back a short packet takes 6,642 instructions as before (Callgrind on a Xeon 6973P, with the tests' key), and no more through a `SealingKey`.
+
+### The keys of a connection
+
+[`kuic_keys`](rattle/kuic_keys) holds every key of a connection in one linear [`Keyring`](rattle/kuic_keys/src/keyring.rt), from the first Initial to the last key update. It ports `packet_crypto.rs` and the functions of `connection/mod.rs` that change keys, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic).
+
+```rust
+keys.install(space, level_keys, &mut session);                    // The handshake gave the keys of a level.
+let room = keys.prepare(space, &mut session);                     // Starts a key phase in time, and says if a packet has room.
+keys.seal(space, path, number, skipped, header, packet);          // Owes that `number` is above all that `path` used with this key.
+let opened = keys.open(&read, packet, &arrival, &mut session)?;   // Follows the peer into its next key phase.
+keys.on_acked(path, number);                                      // Until one of this phase is, we can't start the next.
+keys.retire();
+```
+
+| | |
+|---|---|
+| **No two packets that one key sealed have the same nonce,** at any level and in any key phase | **Proven**, as each is in a `SealingKey` |
+| **Only `seal` moves a key's numbers on.** No other call does, also none that installs, changes or drops keys ([`NoneNew`](rattle/kuic_keys/specs/State.antt)). So a connection keeps each path's counter above what every key used | **Proven**. [`sealing.rt`](rattle/kuic_recovery/src/sealing.rt) is a worked example, with paths that open and close |
+| **No key seals more packets than its limit** | **Proven**, for the limit that the crypto provider gives |
+| **Once more packets are forged than the limit allows, none opens** ([`Counts`](rattle/kuic_keys/specs/State.antt)) | **Proven**, for the limit of the last level that got its keys |
+| **We follow the peer into a key phase only after its next key opened a packet** ([`Follows`](rattle/kuic_keys/specs/State.antt)) | **Proven** |
+| **We start one only as [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001#section-6.1) allows** ([`may_start`](rattle/kuic_keys/specs/State.antt)): the handshake is confirmed, the keys of the phase before are gone, and the peer acknowledged a packet at or after one that this phase's key sealed on that path ([`Answers`](rattle/kuic_keys/specs/State.antt)) | **Proven**, given that the caller passes on only ACKs of packets that it sent |
+| No panic, overflow or read out of bounds, and every call ends | **Proven** |
+| **Two endpoints keep reading each other** while both start key phases, over a network that loses, repeats and reorders packets, and neither takes the other's update for an error | **Tested** by [`klaw`](generated/kuic_recovery/tests/keys.rs) within its bounds, below |
+| The same packets, answers, key phases and timers as `kuic`'s own functions | **Tested** by [`key_cases`](rattle/kuic_recovery/src/script.rt), [as below](#quic-recovery) |
+| The limits are right for the cipher, [`OpenKey`](rattle/kuic_keys/src/open.rt) opens only what the peer sealed, and each new key has a secret of its own | Trusted to the crypto provider |
+
+**`klaw` runs the translated keyring itself,** in five scenes of 64,348 to 205,657 states: up to three packets and two key phases from each side, on one path or two, where packets come twice, or later than the three probe timeouts after which the old keys go. It finds two planted mistakes: an update without an ACK, and old keys that are forgotten while their packets are under way.
+
+A key that opens is a type of its own, which can't seal. Both sides of the comparison get only the key updates that the RFC allows, and [our own tests](generated/kuic_recovery/tests/keys.rs) check each refusal. We haven't compared speeds.
 
 ## QUIC IDs and settings
 
@@ -877,10 +906,10 @@ Seven more crates know what a connection sent and received, and when it has to a
 | [`kuic_sent`](rattle/kuic_sent) | The packets that wait for an answer, and what of them is in flight | `slots.rs`, `sent_packets.rs`, `paths.rs` |
 | [`kuic_timing`](rattle/kuic_timing) | Timers, RTT, keep-alive, ACK frequency, counters and the phases of a connection | `timer.rs`, `paths.rs`, `keep_alive.rs`, `ack_frequency.rs`, `stats.rs`, `state.rs` |
 | [`kuic_probe`](rattle/kuic_probe) | The searches for the MTU and for more bandwidth | `mtud.rs`, `bandwidth_probe.rs` |
-| [`kuic_spaces`](rattle/kuic_spaces) | Packet number spaces, their keys, and the packets that count as lost | `spaces.rs`, `packet_crypto.rs`, `lost_packets.rs` |
+| [`kuic_spaces`](rattle/kuic_spaces) | Packet number spaces, and the packets that count as lost | `spaces.rs`, `lost_packets.rs` |
 | [`kuic_paths`](rattle/kuic_paths) | Paths, and the addresses that each was at | `paths.rs` |
 
-[`kuic_recovery`](rattle/kuic_recovery) is the program that runs them.
+[`kuic_recovery`](rattle/kuic_recovery) is the program that runs them, and [the keys](#the-keys-of-a-connection).
 
 | | |
 |---|---|
@@ -893,9 +922,8 @@ Seven more crates know what a connection sent and received, and when it has to a
 | The next deadline is the first one that is set. A connection's phase only moves forward, and it keeps its first reason to close | **Proven** |
 | The MTU rises only when a probe is acknowledged, and no probe is larger than what the peer takes | **Proven** |
 | Which packets an ACK is the first to acknowledge, and that one of a skipped number is an error ([`newly_acked`](rattle/kuic_spaces/src/numbers.rt)). What waits to be sent again. When a path asks for fewer ACKs | Only **tested**, as in the last row. No contract says what they do, only that they end and never panic |
-| What a key does. [`OpenKey`](rattle/kuic_spaces/src/keys.rt) says what we ask of one | Trusted. The tests' keys only mix bytes |
 | When a loss is found, what an ACK does to the round trip, and which timer is set then. That is `kuic`'s connection, which [isn't ported yet](quest/m10/kuic-connection.md) | Neither |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 13 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 200,000 random inputs of each kind |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 2 million random inputs of each kind |
 
 The scripts reach every function of the seven crates.
 

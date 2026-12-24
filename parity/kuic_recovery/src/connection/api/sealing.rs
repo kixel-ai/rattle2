@@ -147,9 +147,8 @@ pub(crate) struct Sealing {
     conn: Conn<Many>,
     failures: u64,
     most_failures: u64,
-    /// The first number that each path sealed in this key phase, and whether the peer acknowledged one at or after it.
-    ///
-    /// RFC 9001, section 6.1, asks for that before a key update, which `kuic`'s caller has to see to. So this is told from the RFC.
+    /// The first number that each path sealed in this key phase, and whether the peer acknowledged one at or after it. Both sides
+    /// get only the key updates that RFC 9001, section 6.1, allows.
     firsts: Vec<(usize, u64)>,
     is_answered: bool,
 }

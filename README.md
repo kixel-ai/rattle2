@@ -2591,10 +2591,10 @@ Lists of tracks had four. The random scripts found one: a second request for the
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 139,187 | 33,734 | −76% | 20,430 |
-| 30 of 64 B | 472,224 | 83,819 | −82% | 69,981 |
-| 30 of 1200 B | 475,461 | 268,045 | −44% | 142,211 |
-| 30 of 1200 B, each as it comes | 1,275,993 | 440,900 | −65% | 185,845 |
+| 1 of 64 B | 139,635 | 34,078 | −76% | 20,430 |
+| 30 of 64 B | 471,078 | 83,797 | −82% | 69,981 |
+| 30 of 1200 B | 474,170 | 267,755 | −44% | 142,211 |
+| 30 of 1200 B, each as it comes | 1,273,255 | 441,088 | −65% | 185,845 |
 
 These don't do the same work. `moq-net` also has timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 

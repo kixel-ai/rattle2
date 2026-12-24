@@ -392,6 +392,9 @@ fn a_peer_can_list_only_so_much() {
 /// An application that reads nothing holds back the peer, and then gets all.
 #[test]
 fn an_unread_listing_holds_back_the_peer() {
+    // More than an inbox holds. Miri has fewer names, which are longer.
+    let (count, len) = if cfg!(miri) { (200, 500) } else { (20_000, 0) };
+    let name = |it: usize| format!("track{it:0>len$}");
     // By default it takes 1,000 tracks, which need no second read.
     let origin = Origin {
         tracks: 20_000,
@@ -400,9 +403,7 @@ fn an_unread_listing_holds_back_the_peer() {
     };
     let mut peer = Peer::with(endpoint(origin, Rights::all()), SETUP);
     let stream = peer.list(None);
-    let said: Vec<u8> = (0..20_000)
-        .flat_map(|it| add(&format!("track{it}")))
-        .collect();
+    let said: Vec<u8> = (0..count).flat_map(|it| add(&name(it))).collect();
     let mut sent = peer.end.recv(stream, &said);
     peer.drive();
     sent += peer.end.recv(stream, &said[sent..]);
@@ -414,7 +415,7 @@ fn an_unread_listing_holds_back_the_peer() {
     peer.drive();
     assert!(peer.reads.is_empty());
     let mut names = Vec::new();
-    while names.len() < 20_000 {
+    while names.len() < count {
         let news = peer.news(stream);
         assert!(!news.is_empty(), "{} came", names.len());
         names.extend(news.into_iter().map(|it| it.1));
@@ -424,7 +425,7 @@ fn an_unread_listing_holds_back_the_peer() {
             peer.drive();
         }
     }
-    let wanted = (0..20_000).map(|it| format!("track{it}"));
+    let wanted = (0..count).map(name);
     assert!(names.into_iter().eq(wanted));
 }
 

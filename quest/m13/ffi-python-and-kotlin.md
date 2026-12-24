@@ -32,6 +32,10 @@
 - Decided 2026-12-23: ✅ ship `abi3t` again beside `cp311-abi3` (rejected: refusing free-threaded CPython, as rust2 does now).
 - Decided 2026-12-23: ✅ call Rust directly from both languages (rejected: Kotlin over the C ABI).
 
+## Required
+
+- [Python's extension in Rattle](/quest/m13/ffi-glue-direct.md) - is the pattern for Kotlin's JNI library. Python itself landed before it
+
 ## Hosts
 
 - linux - from committed or fetched MIR. The Android emulator wants KVM, so `desktop` or `fedora`

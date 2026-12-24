@@ -18,7 +18,8 @@ use core::fmt;
 #[cfg(test)]
 mod test;
 
-const RATTLE: &str = "/stdlib/rattle";
+/// Rattle's command line, in the sandbox of each step.
+pub(crate) const RATTLE: &str = "/stdlib/rattle";
 /// The threads that Rattle's Bazel rules give a proof.
 const THREADS: &str = "12";
 /// What a step that measures programs writes.
@@ -193,17 +194,17 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Whether it is part of what makes a crate proven.
-    pub fn proves(self) -> bool {
-        matches!(
-            self,
-            Kind::Interface
-                | Kind::Bodies
-                | Kind::Contracts
-                | Kind::Theorem
-                | Kind::Typing
-                | Kind::Verdict
-        )
+    /// The step of Rattle's that it runs, if it is part of what makes a crate proven.
+    pub fn proof(self) -> Option<&'static str> {
+        Some(match self {
+            Kind::Interface => "interface",
+            Kind::Bodies => "bodies",
+            Kind::Contracts => "contracts",
+            Kind::Theorem => "theorem",
+            Kind::Typing => "typing",
+            Kind::Verdict => "verdict",
+            _ => return None,
+        })
     }
 
     /// Whether a proof that takes axioms may wait for it too. It adds nothing to what is proven.
@@ -424,7 +425,7 @@ pub struct Printing {
 }
 
 /// The steps, each after those that it needs, and what they show.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Plan {
     steps: Vec<Step>,
     index: BTreeMap<Step, StepId>,
@@ -638,6 +639,17 @@ impl Plan {
     /// What outlives the run.
     pub fn exports(&self) -> &[Export] {
         &self.exports
+    }
+
+    /// The same plan with another step in this place, to see that a plan which is wrong shows nothing.
+    pub fn replaced(&self, id: StepId, step: Step) -> Self {
+        let mut plan = self.clone();
+        if let Some(it) = plan.steps.get_mut(id.0) {
+            plan.index.remove(it);
+            plan.index.insert(step.clone(), id);
+            *it = step;
+        }
+        plan
     }
 
     fn push(&mut self, step: Step) -> StepId {

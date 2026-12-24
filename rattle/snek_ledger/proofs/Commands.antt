@@ -1,0 +1,38 @@
+-- The goals of `src/command.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Commands ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+use Rattle.snek_ledger.crate.needs as needs
+from Rattle.snek_ledger.specs.Commands use Text, are_known, is_known
+from RattleGenerated.Prelude use Bool, List, Some, drop, false, length, true, ℕ, ◌&&◌, ◌+◌, ◌≡◌, ◌≤◌
+from native.List use drop_of_length-le, get_elem?
+from std.Path use ap, refl, sym, ◌∙◌
+
+known_next : (assumes : Bool) (words : List Text) (i : ℕ) (word here : Text) {is_it : Bool} → get_elem? words i ≡ Some word
+    → here ≡ word → is_it ≡ is_known assumes here
+    → are_known assumes (drop i words) ≡ (is_it && are_known assumes (drop (i + 1) words))
+known_next assumes words i word here at same is =
+    ap (are_known assumes) (drop_next words i at)
+    ∙ (λ j. (sym (is ∙ ap (is_known assumes) same)) j && are_known assumes (drop (i + 1) words))
+
+pub command-proves-returns-then-not-is_known {𝓁} : needs.command-proves-returns-then-not-is_known-goal {𝓁}
+command-proves-returns-then-not-is_known known =
+    sym (known.words.invariant.0
+      ∙ known_next known.args.assumes known.args.command.now known.words.i _ _
+          known.element-command-3.is known.deref-2.ensures.value known.is_known.ensures.value
+      ∙ ap (λ it. it && are_known known.args.assumes (drop (known.words.i + 1) known.args.command.now)) known.if-not-is_known.is)
+
+pub command-proves-words-preserved {𝓁} : needs.command-proves-words-preserved-goal {𝓁}
+command-proves-words-preserved known =
+    (known.words.invariant.0
+      ∙ known_next known.args.assumes known.args.command.now known.words.i _ _
+          known.element-command-3.is known.deref-2.ensures.value known.is_known.ensures.value
+      ∙ ap (λ it. it && are_known known.args.assumes (drop (known.words.i + 1) known.args.command.now)) known.if-not-is_known.is
+      ∙ ap (λ n. are_known known.args.assumes (drop n known.args.command.now)) (sym known.i.is),
+      omega)
+
+pub command-proves-returns {𝓁} : needs.command-proves-returns-goal {𝓁}
+command-proves-returns known =
+    sym (known.words.invariant.0
+      ∙ ap (are_known known.args.assumes) (drop_of_length-le known.args.command.now {i = known.words.i} omega))

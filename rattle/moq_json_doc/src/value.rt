@@ -49,9 +49,18 @@ pub fn view(block: &[u8]) -> Value<'_>
     value(first(block))
 }
 
+/// The values of an array, given its payload.
+#[inline(always)]
+pub fn elements(values: &[u8]) -> Elements<'_>
+    requires { specs.Contents 7 values.now }
+    ensures { result.rest.now ≡ values.now }
+{
+    Elements { rest: values }
+}
+
 /// The value of a member.
 #[inline(always)]
-fn value(it: Member<'_>) -> Value<'_>
+pub fn value(it: Member<'_>) -> Value<'_>
     requires { specs.Holds 126 it }
     ensures { (specs.tag result ≡ it.tag) × (specs.payload result ≡ it.payload.now) }
 {

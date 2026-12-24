@@ -1,0 +1,14 @@
+-- What a reader of a stream has of a group.
+
+from Prim.Native.Nat use ℕ
+from Rattle.moq_json_doc.specs.Reading use IsDocument
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- After these frames, the reader has for each its entry, or it refused it. The next has the index `length places`.
+pub data Collects : (log : List (List ℕ)) → (places : List (Option (List ℕ))) → Type 0 where
+  starts : Collects [] []
+  takes : (log : List (List ℕ)) (places : List (Option (List ℕ))) (block : List ℕ)
+      → Collects log places → IsDocument block → Collects (log ++ [ block ]) (places ++ [ some block ])
+  refuses : (log : List (List ℕ)) (places : List (Option (List ℕ))) (block : List ℕ)
+      → Collects log places → Collects (log ++ [ block ]) (places ++ [ none ])

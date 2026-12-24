@@ -25,6 +25,10 @@ swole = "=0.2.0"
 name = "cost"
 harness = false
 
+[[bench]]
+name = "window"
+harness = false
+
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
 [profile.fuzz]
 inherits = "release"

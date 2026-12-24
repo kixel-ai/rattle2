@@ -63,7 +63,7 @@ func init() {{
 	}}
 }}
 
-func bytes_(it []byte) C.snek_buf {{
+func lend_bytes(it []byte) C.snek_buf {{
 	if len(it) == 0 {{
 		return C.snek_buf{{ptr: (*C.uint8_t)(unsafe.Pointer(&empty_))}}
 	}}
@@ -636,7 +636,7 @@ impl Writer<'_> {
         }
         code += &match lends {
             Lends::Nothing => self.plain(owner, function, args, &body.takes, is_fallible)?,
-            _ => self.lent(owner, function, args, is_optional, has_view)?,
+            _ => self.lent(owner, function, args, &body.takes, is_optional, has_view)?,
         };
         let returns = match &returns[..] {
             [] => String::new(),
@@ -681,8 +681,8 @@ impl Writer<'_> {
             return Err("Go has no binding for a function of a value yet".into());
         };
         // Of a `Copy` value it takes a copy.
-        let is_shared =
-            plant!(how == Receiver::Ref, "go-exclusive" => true) || self.abi.api.objects[*i].copy;
+        let is_shared = plant!(how == Receiver::Ref, "go-exclusive" => true)
+            || (how == Receiver::Owned && self.abi.api.objects[*i].copy);
         let (begin, use_) = if is_shared {
             ("share_", "1")
         } else {
@@ -723,9 +723,18 @@ impl Writer<'_> {
             ty => ty,
         };
         let go = self.go(value)?;
+        if matches!(value, Type::Record(_)) && self.shows_bytes(value) {
+            return Err(
+                "Go has no binding for a struct with bytes in it as a parameter yet".into(),
+            );
+        }
+        let is_buffer = self.abi.ty(value) == Ty::Buf;
         // Go keeps in place what a call gets in its arguments themselves.
         let pass = match value {
-            Type::Slice | Type::Vec => format!("bytes_({name})"),
+            Type::Slice | Type::Vec => {
+                body.lowers += &format!("\t{name}_ := lend_bytes({name})\n");
+                format!("{name}_")
+            }
             Type::Bool | Type::Int(_) => self.lower(value, name),
             Type::Enum(i) if self.abi.api.enums[*i].plain() => {
                 self.lower(value, name).replace("(a, ", "(nil, ")
@@ -739,7 +748,25 @@ impl Writer<'_> {
                 format!("{name}_")
             }
         };
+        let pass = match is_buffer {
+            true => format!("{pass}.ptr, {pass}.len"),
+            false => pass,
+        };
         Ok(Given { ty: go, pass })
+    }
+
+    /// Whether cgo sees a pointer to bytes in the C value of a record. It then looks for pointers in all of the memory that
+    /// the bytes are a part of, and panics if there are any, as there may be beside an array in a struct. In a union it sees
+    /// none, and of a list it looks no further than the items.
+    fn shows_bytes(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Record(i) => {
+                (self.abi.api.records[*i].fields.iter()).any(|it| self.shows_bytes(&it.ty))
+            }
+            Type::Option(it) => self.shows_bytes(it),
+            Type::Vec | Type::String => true,
+            _ => false,
+        }
     }
 
     /// The call and what it returns, but for bytes that it lends.
@@ -755,9 +782,19 @@ impl Writer<'_> {
         let export = abi
             .export(function, owner)
             .ok_or("C has only a borrow of it")?;
-        self.fast(&export.call.name);
+        let has_buffer = export.call.params.iter().any(|(_, ty)| *ty == Ty::Buf);
+        let name = match has_buffer {
+            true => {
+                let name = format!("{}_go", export.call.name);
+                let shim = self.shim(&name, &export.call);
+                self.shims += &shim;
+                name
+            }
+            false => export.call.name.clone(),
+        };
+        self.fast(&name);
         let has_status = export.call.has_status();
-        let call = |args: &[String]| format!("C.{}({})", export.call.name, args.join(", "));
+        let call = |args: &[String]| format!("C.{name}({})", args.join(", "));
         let ok = if is_fallible { ", nil" } else { "" };
         let mut code = String::new();
         // Rust aborts on what a status would say, as `handle_` refused all that it can before.
@@ -813,9 +850,8 @@ impl Writer<'_> {
         };
         let free_error = self.free(err, "failure.c");
         code += &format!(
-            "\tif !C.{}({}) {{\n\t\tfailed := {failed}\n{free_error}\t\treturn {zero}failed\n\t}}\n{takes}",
-            export.call.name,
-            args.join(", ")
+            "\tis_ok := {}\n{takes}\tif !is_ok {{\n\t\tfailed := {failed}\n{free_error}\t\treturn {zero}failed\n\t}}\n",
+            call(&args)
         );
         code += &match &function.ok {
             Type::Unit => "\treturn nil\n".to_string(),
@@ -838,6 +874,7 @@ impl Writer<'_> {
         owner: Option<&Type>,
         function: &Function,
         args: Vec<String>,
+        takes: &str,
         is_optional: bool,
         has_view: bool,
     ) -> Result<String> {
@@ -850,10 +887,10 @@ impl Writer<'_> {
         // C's, as only its header may make a borrow of a handle.
         let shim = format!("{}_lent", plain.name);
         if !self.shims.contains(&format!(" {shim}(")) {
-            self.shims += &self.shim(&shim, &plain, &twin.export.call, function);
+            self.shims += &self.lent_shim(&shim, &plain, &twin.export.call, function);
             self.fast(&shim);
         }
-        let mut code = format!("\tout := C.{shim}({})\n", args.join(", "));
+        let mut code = format!("\tout := C.{shim}({})\n{takes}", args.join(", "));
         let copy = "append([]byte{}, lent...)";
         let lent = "\tlent := unsafe.Slice((*byte)(out.ptr), out.len)\n";
         if is_optional {
@@ -869,8 +906,23 @@ impl Writer<'_> {
         Ok(code)
     }
 
-    /// A C function that takes what the plain form does, and gives where the bytes are that its twin lends.
-    fn shim(&self, name: &str, plain: &Sig, twin: &Sig, function: &Function) -> String {
+    /// A C function that takes a buffer as a pointer and a length, which cgo doesn't look behind. No parameter of the
+    /// crate's is `p0`.
+    fn shim(&self, name: &str, plain: &Sig) -> String {
+        let all = plain.params.iter().enumerate();
+        let (params, args): (Vec<_>, Vec<_>) = all.map(|(n, (it, ty))| taken(n, it, ty)).unzip();
+        let does = if plain.ret == Ty::Void { "" } else { "return " };
+        format!(
+            "static inline {}({}) {{\n\t{does}{}({});\n}}\n",
+            header::decl(&plain.ret, name),
+            params.join(", "),
+            plain.name,
+            args.join(", ")
+        )
+    }
+
+    /// A C function that takes what [`Self::shim`]'s does, and gives where the bytes are that the twin lends.
+    fn lent_shim(&self, name: &str, plain: &Sig, twin: &Sig, function: &Function) -> String {
         let mut params = Vec::new();
         let mut args = Vec::new();
         for (n, ((it, ty), (_, to))) in plain.params.iter().zip(&twin.params).enumerate() {
@@ -878,9 +930,8 @@ impl Writer<'_> {
                 args.push("NULL".to_string());
                 continue;
             }
-            // No parameter of the crate's is `p0`.
-            let it = format!("p{n}_{it}");
-            params.push(header::decl(ty, &it));
+            let (param, it) = taken(n, it, ty);
+            params.push(param);
             args.push(match to {
                 Ty::Ref(to) => {
                     let object = to.trim_end_matches("_ref").trim_end_matches("_mut");
@@ -920,6 +971,18 @@ impl Writer<'_> {
             Ty::Int(int) => format!("C.{}", header::c_int(*int)),
             ty => format!("C.{}", header::decl(ty, "").trim_end()),
         }
+    }
+}
+
+/// What a C function of ours takes for a parameter, and gives the library's for that.
+fn taken(n: usize, name: &str, ty: &Ty) -> (String, String) {
+    let it = format!("p{n}_{name}");
+    match ty {
+        Ty::Buf => (
+            format!("const uint8_t *{it}, size_t {it}_len"),
+            format!("(snek_buf){{.ptr = {it}, .len = {it}_len}}"),
+        ),
+        ty => (header::decl(ty, &it), it),
     }
 }
 
@@ -966,9 +1029,9 @@ pub fn pascal(path: &[String]) -> String {
 /// The Go name of a parameter: `frame_start` as `frameStart`. Nothing that a body names has a `_` at its end but a value that it
 /// made of the parameter of that name.
 fn local(name: &str) -> String {
-    const TAKEN: &str = " C a append arena bool break byte case chan const continue default defer else err error failed failure \
+    const TAKEN: &str = " C a aligned append arena bool break byte case chan const continue default defer else err error failed failure \
         fallthrough false fmt for func go goto if import int interface lent len map new nil out package panic range result return \
-        select self string struct switch true type uint unsafe var view ";
+        select self string struct switch true type uint unsafe var view zero ";
     let name = pascal(&[snake(name)]);
     let mut all = name.chars();
     let first = all.next().map(|it| it.to_ascii_lowercase());

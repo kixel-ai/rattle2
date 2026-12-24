@@ -288,6 +288,25 @@ func TestEmpty(t *testing.T) {
 	same(t, "no bytes", must[[]byte](t)(stream.Get(must[*slab.SliceRef](t)(slab.NewStreamSlab(8, 2).Append([]byte("abc"))))), nil)
 }
 
+// Bytes beside a pointer of Go's, as in a pool of packets, whose memory C may not get as a whole.
+func TestBytesInside(t *testing.T) {
+	type packet struct {
+		bytes [4]byte
+		from  *string
+	}
+	it := &packet{[4]byte{1, 2, 3, 4}, some("a peer")}
+	cache, id := filled(t, "abc")
+	defer cache.Free()
+	defer id.Free()
+	same(t, "whether it fits", must[bool](t)(cache.Push(id, it.bytes[1:])), true)
+	same(t, "a chunk", must[[]byte](t)(cache.Chunk(id, 1)), []byte{2, 3, 4})
+	message := moqwire.Message_Datagram{Value: moqwire.Datagram{Payload: it.bytes[1:]}}
+	bytes := must[[]byte](t)(moqwire.Write(moqwire.Version_Lite07, message))
+	read := must[moqwire.Read](t)(moqwire.Read_(moqwire.Version_Lite07, moqwire.Kind_Datagram, bytes))
+	same(t, "a message", read.Message, moqwire.Message(message))
+	same(t, "a peer", *it.from, "a peer")
+}
+
 func panics(t *testing.T, call func()) {
 	t.Helper()
 	defer func() {

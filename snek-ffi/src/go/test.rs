@@ -13,6 +13,11 @@ fn slab() -> Api {
     library.api
 }
 
+fn method<'a>(api: &'a mut Api, name: &str) -> &'a mut crate::ir::Function {
+    let mut all = api.objects.iter_mut().flat_map(|it| &mut it.methods);
+    all.find(|it| it.name() == name).expect(name)
+}
+
 fn written(api: &Api) -> Result<crate::Files, String> {
     files(&Abi::new(api, "slab")?)
 }
@@ -76,12 +81,47 @@ fn objects() {
     assert!(error.contains("a type that borrows"), "{error}");
 }
 
+/// What a call takes is gone, also if it fails or lends something.
+#[test]
+fn taken() {
+    let mut api = slab();
+    let release = method(&mut api, "release");
+    release.err = Some(Type::Enum(0));
+    release.loans.push(Default::default());
+    let chunk = method(&mut api, "chunk");
+    chunk.params[0].ty = Type::Object(4);
+    assert!(!api.objects[4].copy);
+    api.enums.push(crate::ir::Enum {
+        path: vec!["slab".into(), "Error".into()],
+        docs: String::new(),
+        variants: vec![crate::ir::Variant {
+            name: "Gone".into(),
+            docs: String::new(),
+            discriminant: 0,
+            fields: Vec::new(),
+            tuple: false,
+        }],
+        methods: Vec::new(),
+        traits: Default::default(),
+    });
+    let files = written(&api).unwrap_or_else(|error| panic!("{error}"));
+    let code = &files[0].1;
+    for (start, ends, then) in [
+        ("StreamSlab) Release(", "piece.h.end_()", "if !is_ok {"),
+        ("Cache) Chunk(", "id.h.end_()", "return nil, nil"),
+    ] {
+        let body = code.split(start).nth(1).expect(start);
+        let body = body.split("\n}\n").next().expect("its end");
+        let at = |it: &str| body.find(it).unwrap_or_else(|| panic!("no {it} in {body}"));
+        assert!(at("C.slab_") < at(ends) && at(ends) < at(then), "{body}");
+    }
+}
+
 /// A borrow of what isn't `self`, or that a call takes, would point at freed memory.
 #[test]
 fn borrows() {
     let chunk = |api: &mut Api, change: fn(&mut crate::ir::Function)| {
-        let mut all = api.objects.iter_mut().flat_map(|it| &mut it.methods);
-        change(all.find(|it| it.name() == "chunk").expect("`chunk`"));
+        change(method(api, "chunk"));
     };
     for change in [
         (|it| it.loans[0].lenders = vec![Arg::Param(0)]) as fn(&mut crate::ir::Function),

@@ -394,7 +394,9 @@ impl<C: Controller> Path<C> {
     }
 
     /// The peer was heard at the address of now. A probe that waited for that is due now, unless the path is `silent`.
-    pub fn on_heard(&mut self, now: Instant, silent: bool) {
+    pub fn on_heard(&mut self, now: Instant, silent: bool)
+        ensures { self.new ≡ record self.old { timers = self.new.timers; heard_since_sent = true; probe_when_heard = false } }
+    {
         self.heard_since_sent = true;
         let waited = std::mem::replace(&mut self.probe_when_heard, false);
         if waited && self.pto_count > 0 && self.tracked.current().ack_eliciting() > 0 && !silent {
@@ -432,6 +434,7 @@ impl<C: Controller> Path<C> {
     /// Stops every timer.
     pub fn stop_timers(&mut self)
         ensures { (timer : _) → timing_specs.at self.new.timers.table.deadlines (timing_specs.path_timer timer) ≡ None }
+        ensures rest { self.new ≡ record self.old { timers = self.new.timers } }
     {
         self.timers = PathTimerTable::new();
     }

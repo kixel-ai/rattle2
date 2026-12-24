@@ -21,7 +21,16 @@ interpreted = ["flate::cases::flate_cases"]
 [[rs.benches]]
 package = "parity/flate"
 name = "flate"
-pairs = [["write[*/Ours]", "write[*/ZlibRs]"], ["read[*/Ours]", "read[*/ZlibRs]"]]
+pairs = [
+  [
+    "write[*/Ours]",
+    "write[*/ZlibRs]",
+  ],
+  [
+    "read[*/Ours]",
+    "read[*/ZlibRs]",
+  ],
+]
 
 # What compares it with zlib-rs, in both directions. It takes moq's tracks from moq's own encoders.
 [oracle]

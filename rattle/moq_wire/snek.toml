@@ -81,8 +81,14 @@ package = "parity/wire"
 package = "parity/wire"
 name = "wire"
 pairs = [
-  ["read_and_write[*/port]", "read_and_write[*/moq]"],
-  ["ledger_flow[*/port]", "ledger_flow[*/moq]"],
+  [
+    "read_and_write[*/port]",
+    "read_and_write[*/moq]",
+  ],
+  [
+    "ledger_flow[*/port]",
+    "ledger_flow[*/moq]",
+  ],
 ]
 
 # What it is a port of, and what compares the two.

@@ -47,3 +47,18 @@ interpreted = [
   "hls_export::media_cases",
   "hls_export::mpd_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/hls"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/hls"
+checkout = "moq.hls-export"
+answers = "moq.txt"
+count = 1000000
+
+[oracle.files."moq.hls-export"]
+"rs/moq-hls/src/export/mod.rs" = "979946439341fada229d7285c7f2036cd625b84e"
+"rs/moq-hls/src/export/rendition.rs" = "a9fd3a5fb14bd90c0b49d9b80521743cb5a3ad88"

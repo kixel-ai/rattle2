@@ -1,4 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just hls-export-record` wrote with the real crates' answers, each as hexadecimal."""
+"""Prints the inputs in `moq.txt`, which `just record hls_export` wrote with the real crates' answers, each as hexadecimal."""
 
 import pathlib
 

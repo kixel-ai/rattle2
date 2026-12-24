@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq-hls, which `just hls-export-record` wrote.
+//! Compares the translation with the answers of moq-hls, which `just record hls_export` wrote.
 
 const RECORDED: &str = include_str!("../../../rattle/hls_export/moq.txt");
 

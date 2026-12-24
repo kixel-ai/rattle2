@@ -1,1 +1,9 @@
 deps = ["kio", "kuic_base", "kuic_fields", "kuic_frame", "kuic_settings"]
+
+# What it is a port of.
+[oracle.files."moq.quic-recovery"]
+"rs/kuic/src/connection/ack_frequency.rs" = "3c386aa28a3cd13f7790e4b7d0c7f499a1ee7670"
+"rs/kuic/src/connection/keep_alive.rs" = "a76ac33f4e273efba06f1887efd029039d9592bd"
+"rs/kuic/src/connection/state.rs" = "fc657933362866d4a92f164469a9d606b8d1b176"
+"rs/kuic/src/connection/stats.rs" = "4940248241d3e13a62621078ce1e46d98fa3b285"
+"rs/kuic/src/connection/timer.rs" = "566bd9ceb273608f61c97858473fc2878c8c4795"

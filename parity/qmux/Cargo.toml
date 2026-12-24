@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just qmux` needs moq's repository, which `fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity qmux` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]
@@ -13,6 +13,13 @@ kuic = { path = "../../.tmp/qmux/moq/rs/kuic" }
 port = { package = "qmux", path = "../../generated/qmux" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "cases"
+harness = false
 
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
 [profile.fuzz]

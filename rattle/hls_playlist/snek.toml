@@ -1,1 +1,6 @@
 deps = ["hls_escape"]
+
+# What it is a port of.
+[oracle.files."moq.hls-export"]
+"rs/moq-hls/src/export/master.rs" = "ec6fc89d4e50ff1f5085ffc519b6cd5312ad7874"
+"rs/moq-hls/src/export/playlist.rs" = "46f23b08dc458aa04b4c0975d6af287824c30110"

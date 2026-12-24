@@ -1,4 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just mux-record` wrote with moq-mux's answers, each as hexadecimal. The interpreter would
+"""Prints the inputs in `moq.txt`, which `just record moq_jitter` wrote with moq-mux's answers, each as hexadecimal. The interpreter would
 need too long for those with `-long`."""
 
 import pathlib

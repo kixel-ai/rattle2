@@ -30,3 +30,35 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["fanout::cases::fanout_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/fanout"
+checkout = "moq.fanout"
+name = "fanout"
+pairs = [
+  [
+    "frame[rattle/*]",
+    "frame[moq-net/*]",
+  ],
+  [
+    "frame[rattle-per-worker/*]",
+    "frame[moq-ring/*]",
+  ],
+]
+threads = [
+  [
+    "threads[rattle/*]",
+    "threads[moq-net/*]",
+  ],
+  [
+    "threads[rattle-per-worker/*]",
+    "threads[moq-ring/*]",
+  ],
+]
+
+[[rs.benches]]
+package = "parity/relay"
+checkout = "moq.ring"
+name = "chat"
+pairs = [["chat[fanout-per-worker/*]", "chat[moq-net/*]"]]

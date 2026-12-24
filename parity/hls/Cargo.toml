@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just hls-export` needs moq's repository, which `fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity hls_export` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]
@@ -15,6 +15,13 @@ moq-hls = { path = "../../.tmp/hls/moq/rs/moq-hls", default-features = false, fe
 port = { package = "hls_export", path = "../../generated/hls_export" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "cases"
+harness = false
 
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
 [profile.fuzz]

@@ -14,7 +14,9 @@
 mod cores;
 mod drive;
 mod image;
+mod measure;
 mod mir;
+mod oracle;
 mod repo;
 mod report;
 mod rs;
@@ -24,6 +26,7 @@ mod store;
 mod test;
 #[cfg(unix)]
 mod tester;
+mod upstream;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
@@ -202,6 +205,29 @@ enum Task {
         #[arg(value_name = "CRATE")]
         program: Option<String>,
     },
+    /// Compare ports with what they were ported from, on random inputs. This proves nothing
+    ///
+    /// Gets each original from its pinned commit. Exits with 1 if any differs.
+    Parity(oracle::Parity),
+    /// Record what the originals answer, which `just ci` compares with the ports
+    ///
+    /// Without a CRATE, does so for all that have `answers` in their snek.toml.
+    Record {
+        #[arg(value_name = "CRATE")]
+        crates: Vec<String>,
+    },
+    /// List the files that changed in their repositories since we ported them, or are gone
+    ///
+    /// Exits with 1 if there are any, or if it can't tell. Without a CRATE, checks those of all.
+    Drift {
+        #[arg(value_name = "CRATE")]
+        crates: Vec<String>,
+    },
+    /// Get the original that a folder in parity/ builds, such as parity/wire, into .tmp/, for what else runs there
+    Upstream {
+        #[arg(value_name = "FOLDER")]
+        harness: String,
+    },
     /// Print the pins of Rattle for a shell to evaluate, or the commit of one, such as moq.wire
     Pins { name: Option<String> },
     /// Test the Rust of our crates, and those that use it, on this host, on others that it can be, and with sanitizers
@@ -215,6 +241,11 @@ enum Task {
     /// give again the answers that all of these compare with, and needs the toolchain.
     #[cfg(unix)]
     Test(tester::Words),
+    /// Measure how fast programs that we translate are, as Rattle's own x86-64 binaries
+    ///
+    /// Runs each function that the interpreter runs, over its recorded inputs, and fails unless it gives the interpreter's
+    /// answers. Counts instructions in Valgrind, the same on each host. A speed is measured, and never proven.
+    Bench(measure::Bench),
     /// Bootstrap through Rust and LLVM, beside Rattle's own compiler: what writes, measures or inspects the Rust that
     /// `mir2rs` makes of MIR
     ///
@@ -292,11 +323,15 @@ struct Host {
 
 impl Host {
     fn open() -> Result<Self> {
+        Host::at(Repo::find()?)
+    }
+
+    /// The same for this checkout, or for a commit's files.
+    fn at(repo: Repo) -> Result<Self> {
         ensure!(
             cfg!(all(target_os = "linux", target_arch = "x86_64")),
             "Rattle runs only on x86-64 Linux, so nothing can be proven here"
         );
-        let repo = Repo::find()?;
         let manifest = repo.manifest()?;
         let caches = caches()?;
         let pins = Repo::pins(manifest.root(), &caches)?;
@@ -1299,6 +1334,33 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 interpreted
             })
+        }
+        Task::Parity(words) => oracle::parity(&Repo::find()?, &words).map(|()| ExitCode::SUCCESS),
+        Task::Record { crates } => {
+            oracle::record(&Repo::find()?, &crates).map(|()| ExitCode::SUCCESS)
+        }
+        Task::Drift { crates } => {
+            oracle::drift(&Repo::find()?, &crates).map(|()| ExitCode::SUCCESS)
+        }
+        Task::Upstream { harness } => {
+            let repo = Repo::find()?;
+            let manifest = repo.manifest()?;
+            let is_known = manifest.sources(&harness)?.is_some();
+            anyhow::ensure!(is_known, "no snek.toml says what {harness} builds");
+            upstream::prepare(&repo.root, &manifest, &harness)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::Bench(words) => {
+            let host = Host::open()?;
+            let done = measure::run(&host, &words);
+            tidy(&host.store, limits);
+            let done = done?;
+            if words.json {
+                println!("{}", json(&done)?);
+            } else {
+                print!("{}", done.text()?);
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Task::Rs { task } => rs::run(task).map(|()| ExitCode::SUCCESS),
     }

@@ -1,1 +1,9 @@
 # It uses no other crate of ours.
+
+# What it is a port of.
+[oracle.files."moq.kongest"]
+"rs/kio/src/clock/instant.rs" = "084fefec1ffa2baf606ab2210a9e14b8923858fd"
+
+[oracle.files."moq.wire"]
+"rs/kio/src/clock/deadline.rs" = "e7d2fa8018db12be00cfd75c8cc657671a8d2b1e"
+"rs/kio/src/clock/wall.rs" = "6320859c99a74712a4384e2449fdb5641354a9cb"

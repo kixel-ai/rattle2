@@ -1,4 +1,4 @@
-//! Compares the translation with what moq-mux says, which `just av1-record` wrote.
+//! Compares the translation with what moq-mux says, which `just record av1_sequence` wrote.
 
 use av1_sequence::{Error, ObuHeader, SequenceHeader};
 

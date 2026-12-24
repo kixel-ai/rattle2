@@ -1,0 +1,196 @@
+-- Copyright 2026 Kixel
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The fixed codes' tables, as the compiler made them. Tests that compute look at each symbol, place and entry.
+from RattleGenerated.Prelude use ThisTarget
+mod Fixed {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.common.specs.Codes use Canonical, Listed, lengths_of
+from Rattle.common.specs.Lemmas.Fixed use short
+from Rattle.common.types use code-Code as Code
+from Rattle.format.specs.Bits use from_lsb
+from Rattle.format.specs.Deflate use fixed_distances, fixed_lengths
+from Rattle.format.specs.Huffman use count, word
+from Rattle.format.specs.Tables use distance_bases, distance_extras, length_bases, length_extras
+from Rattle.inflate.crate.contracts {𝓁} use
+    fixed-BACK_CODE-value, fixed-BACK_STEPS-value, fixed-BACK_TOTALS-value, fixed-CODE-value, fixed-STEPS-value,
+    fixed-TOTALS-value
+from Rattle.inflate.crate.proofs.Lemmas.Entries use whole_literal
+from Rattle.inflate.specs.Entries use Entry, Indexed, Number, Numbered, Sound, literals, step_at, total_at
+from Rattle.inflate.types use table-Step as Step
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], cases_eq, eq_of_all_below, eqb, false, get_or, get_or_past, inl, inr, leb, length, ltb, mod-lt, mod-mod-pow, not, of_all_below,
+    pow_pos, refl, replicate, subst, sym, true, ℕ, ◌%◌, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.lemmas.specs.Chained.Huffman use used
+from Rattle.lemmas.specs.Counts use below, below_most, place
+from Rattle.lemmas.specs.HeaderLaws use AllLe, code_of_lem
+from Rattle.lemmas.specs.HuffmanLaws use Code as IsCode
+from Rattle.lemmas.specs.Limits use limit
+from Rattle.lemmas.specs.Look use At, At-mod
+from Rattle.lemmas.specs.Turn use turn
+from native.Bool use all_below
+use Rattle.inflate.crate.needs {𝓁} as needs
+
+either : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true b h = inl refl
+either false b h = inr h
+
+-- ---- one symbol
+
+at_is : (ls : List ℕ) (v n x : ℕ) → Bool
+at_is ls v n x = ltb v (length ls) && eqb (get_or ls v 0) n && leb 1 n && eqb (x % 2 ^ n) (from_lsb (word ls v))
+
+at_holds : (ls : List ℕ) (v n x : ℕ) → at_is ls v n x ≡ true → At ls v n x
+unfolding at_is
+at_holds ls v n x e = record { has = grind_qf; long = grind_qf; some = grind_qf; low = grind_qf }
+
+-- ---- a code
+
+listed_is : (ls : List ℕ) (c : Code) (l k : ℕ) → Bool
+listed_is ls c l k =
+    not (leb 1 l && leb (get_or c.first l 0) k && ltb k (get_or c.first (l + 1) 0))
+    || (at_is ls (get_or c.sorted k 0) l (get_or c.words k 0) && ltb (get_or c.words k 0) (2 ^ l))
+
+canonical : (ls : List ℕ) (c : Code)
+    → lengths_of c ≡ ls
+    → AllLe 15 ls × (length ls ≤ 288) × (used ls 15 ≤ 2 ^ 15)
+    → ((l : ℕ) → l < 16 → get_or c.used l 0 ≡ limit ls l)
+    → ((l : ℕ) → l < 16 → get_or c.first (l + 1) 0 ≡ below ls (l + 1))
+    → ((v : ℕ) → v < length ls → get_or c.sorted (place ls v) 0 ≡ v)
+    → ((l : ℕ) → l < 16 → (k : ℕ) → k < 288 → listed_is ls c l k ≡ true)
+    → Canonical c
+unfolding listed_is
+canonical ls c same small useds firsts sorts lists =
+    let first : (l : ℕ) → 1 ≤ l → l ≤ 16 → get_or c.first l 0 ≡ below ls l =
+      λ l one most. let e : l - 1 + 1 ≡ l = omega in rw e at (firsts (l - 1) omega) in
+    record {
+      code = rw same (code_of_lem ls small.0 small.2);
+      few = rw same small.1;
+      measured = rw same λ l h. useds l omega;
+      first = rw same first;
+      sorted = rw same λ v h. sorts v (grind_qf (get_or_past ls v 0));
+      listed = λ l k one most low high.
+          let inside : k < 288 = omega (first (l + 1) omega omega, below_most ls (l + 1), small.1) in
+          let is = lists l omega k inside in
+          record { inside = inside; at = rw same (at_holds _ _ _ _ grind_qf); fits = grind_qf };
+    }
+
+-- ---- an entry
+
+mod _ (bases extras ls : List ℕ) (first bits i : ℕ) (step : Step) (total : ℕ) where
+  number_is : Bool
+  number_is =
+      eqb total 128
+      || (ltb 128 total
+        && ltb step.count (length bases)
+        && leb step.before bits
+        && at_is ls (first + step.count) step.before i
+        && eqb step.base (get_or bases step.count 0)
+        && eqb step.low (2 ^ get_or extras step.count 0 - 1)
+        && eqb (total - 128) (step.before + get_or extras step.count 0))
+
+  literal_is : Bool
+  literal_is =
+      ltb step.low 256
+      && leb total bits
+      && at_is ls step.low total i
+      && eqb step.base 128
+      && eqb step.before 63
+      && eqb step.count 1
+      && eqb step.run 0
+
+  -- The symbol is the same for all numbers with the same low bits.
+  mod _ (x : ℕ) (e : x % 2 ^ bits ≡ i) where
+    at_all : (v n : ℕ) → n ≤ bits → at_is ls v n i ≡ true → At ls v n x
+    at_all v n h t = At-mod ls v n i x (at_holds ls v n i t) (rw (← e) (sym (mod-mod-pow x n bits h)))
+
+    number_holds : number_is ≡ true → Numbered bases extras ls first x step total
+    unfolding number_is
+    number_holds t =
+        elim (cases_eq total 128) [
+          | inl e ↦ inl e
+          | inr n ↦
+              inr (grind_qf,
+                record {
+                  known = grind_qf;
+                  at = at_all (first + step.count) step.before grind_qf grind_qf;
+                  counts = record { base = grind_qf; mask = grind_qf; all = grind_qf };
+                })
+        ]
+
+    literal_holds : (ds : List ℕ) → IsCode ls → literal_is ≡ true → Entry ls ds x step total
+    unfolding literal_is
+    literal_holds ds c t =
+        let same : step ≡ literals step.low 1 = grind_qf in
+        inr (rw same (whole_literal ls ds step.low total x c (at_all step.low total grind_qf grind_qf) grind_qf))
+
+mod _ (ls ds : List ℕ) (bits : ℕ) (steps : List Step) (totals : List ℕ) where
+  main_is : ℕ → Bool
+  main_is i =
+      let step : Step = get_or steps i (literals 0 0) in
+      let total : ℕ = get_or totals i 0 in
+      number_is length_bases length_extras ls 257 bits i step total || literal_is length_bases length_extras ls 257 bits i step total
+
+  mains : IsCode ls → all_below (2 ^ bits) main_is ≡ true → Sound (Entry ls ds) bits steps totals
+  unfolding main_is
+  mains c all x =
+      let i : ℕ = x % 2 ^ bits in
+      let is = of_all_below (2 ^ bits) main_is all i (mod-lt x (pow_pos bits)) in
+      let step : Step = get_or steps i (literals 0 0) in
+      let total : ℕ = get_or totals i 0 in
+      elim (either (number_is length_bases length_extras ls 257 bits i step total) _ is) [
+        | inl n ↦ inl (number_holds length_bases length_extras ls 257 bits i step total x refl n)
+        | inr l ↦ literal_holds length_bases length_extras ls 257 bits i step total x refl ds c l
+      ]
+
+  back_is : ℕ → Bool
+  back_is i =
+      number_is distance_bases distance_extras ls 0 bits i (get_or steps i (literals 0 0)) (get_or totals i 0)
+
+  backs : all_below (2 ^ bits) back_is ≡ true
+      → Sound (Numbered distance_bases distance_extras ls 0) bits steps totals
+  unfolding back_is
+  backs all x =
+      let i : ℕ = x % 2 ^ bits in
+      number_holds distance_bases distance_extras ls 0 bits i (get_or steps i (literals 0 0)) (get_or totals i 0) x refl
+        (of_all_below (2 ^ bits) back_is all i (mod-lt x (pow_pos bits)))
+
+-- ---- the constants
+
+code_canonical : Canonical fixed-CODE-value
+unfolding all_below fixed_lengths replicate limit used below count turn word listed_is at_is
+code_canonical = canonical fixed_lengths fixed-CODE-value refl (short.0, omega, omega)
+  (eq_of_all_below 16 _ _ refl)
+  (eq_of_all_below 16 _ _ refl)
+  (eq_of_all_below 288 _ _ refl)
+  (λ l h. of_all_below 288 _
+    (of_all_below 16 (λ l. all_below 288 (listed_is fixed_lengths fixed-CODE-value l)) refl l h))
+
+back_canonical : Canonical fixed-BACK_CODE-value
+unfolding all_below fixed_distances replicate limit used below count turn word listed_is at_is
+back_canonical = canonical fixed_distances fixed-BACK_CODE-value refl (short.1, omega, omega)
+  (eq_of_all_below 16 _ _ refl)
+  (eq_of_all_below 16 _ _ refl)
+  (eq_of_all_below 32 _ _ refl)
+  (λ l h. of_all_below 288 _
+    (of_all_below 16 (λ l. all_below 288 (listed_is fixed_distances fixed-BACK_CODE-value l)) refl l h))
+
+main_sound : Sound (Entry fixed_lengths fixed_distances) 9 fixed-STEPS-value fixed-TOTALS-value
+unfolding all_below fixed_lengths replicate below count turn word at_is main_is number_is literal_is
+    length_bases length_extras
+main_sound = mains fixed_lengths fixed_distances 9 fixed-STEPS-value fixed-TOTALS-value code_canonical.code refl
+
+back_sound : Sound (Numbered distance_bases distance_extras fixed_distances 0) 5 fixed-BACK_STEPS-value fixed-BACK_TOTALS-value
+unfolding all_below fixed_distances replicate below count turn word at_is back_is number_is
+    distance_bases distance_extras
+back_sound = backs fixed_distances [] 5 fixed-BACK_STEPS-value fixed-BACK_TOTALS-value refl
+
+pub fixed-fixed-returns : needs.fixed-fixed-returns-goal
+unfolding fixed_lengths fixed_distances replicate
+fixed-fixed-returns known =
+    let main_room : Indexed 9 fixed-STEPS-value fixed-TOTALS-value = (omega, omega, omega) in
+    let back_room : Indexed 5 fixed-BACK_STEPS-value fixed-BACK_TOTALS-value = (omega, omega, omega) in
+    (record {
+      main = record { canonical = code_canonical; room = main_room; sound = main_sound };
+      back = record { canonical = back_canonical; room = back_room; sound = back_sound };
+      shown = ((main_room, refl), (back_room, refl));
+    }, refl, refl)

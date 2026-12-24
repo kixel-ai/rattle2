@@ -14,7 +14,8 @@ pub const WIDE: usize = REACH + 65535 + SLACK;
 /// The window has the group's end up to `start`, or what the output has already, and then the frame's next bytes.
 ///
 /// `bounded` says what a frame allocates, whatever it says its size is: in every state, the window and the segments have
-/// room for `WIDE` bytes and twice what the frame gave, at most.
+/// room for `WIDE` bytes and twice what the frame gave, at most. On top are the tables in `own`, which `spares` of `blocks`
+/// is about: a frame makes some only if one of its blocks has codes of its own.
 #[derive(Drop)]
 pub struct Flow {
     pub window: Vec<u8>,
@@ -31,9 +32,10 @@ pub struct Flow {
 
 impl Flow {
     /// Reads blocks until the input ends with one.
-    pub fn blocks(&mut self, fixed: &mut Option<Tables>, own: &mut Option<Tables>, input: &[u8]) -> Result<(), Error>
-        requires kept { specs.BothKept fixed.old own.old }
-        ensures kept { specs.BothKept fixed.new own.new }
+    pub fn blocks(&mut self, own: &mut Option<Tables>, input: &[u8]) -> Result<(), Error>
+        requires kept { specs.OwnKept own.old }
+        ensures kept { specs.OwnKept own.new }
+        ensures spares { (own.new ≡ own.old) ⊎ specs.HasOwn (specs.bits input.now) }
         ensures gives { specs.Ends (specs.flush (specs.bits input.now) (specs.text self.old)) self.old self.new result }
     {
         let mut bits = Bits { word: 0, count: 0, next: 0 };
@@ -49,22 +51,23 @@ impl Flow {
             if head & 1 == 1 {
                 return Err(Error::Invalid);
             }
-            bits = self.block(head >> 1, fixed, own, input, bits.skip(3))?;
+            bits = self.block(head >> 1, own, input, bits.skip(3))?;
         }
     }
 
     fn block(
         &mut self,
         kind: u64,
-        fixed: &mut Option<Tables>,
         own: &mut Option<Tables>,
         input: &[u8],
         bits: Bits,
     ) -> Result<Bits, Error>
         requires kind { kind < 4 }
-        requires kept { specs.BothKept fixed.old own.old }
+        requires kept { specs.OwnKept own.old }
         requires reads { specs.Reads input.now bits 0 }
-        ensures kept { specs.BothKept fixed.new own.new }
+        ensures kept { specs.OwnKept own.new }
+        ensures spares { kind ≢ 2 → own.new ≡ own.old }
+        ensures ends { specs.Ends_at kind input.now bits (specs.text self.old) result }
         ensures gives {
             specs.Takes (specs.after kind (specs.unread input.now bits) (specs.text self.old))
                 input.now (specs.position bits) self.old self.new result
@@ -73,14 +76,15 @@ impl Flow {
         if kind == 0 {
             self.stored(input, bits)
         } else {
-            self.coded(kind, fixed, own, input, bits)
+            self.coded(kind, own, input, bits)
         }
     }
 
     /// A stored block that fits nowhere has more than the frame lacks.
     fn stored(&mut self, input: &[u8], bits: Bits) -> Result<Bits, Error>
         requires reads { specs.Reads input.now bits 0 }
-        ensures {
+        ensures ends { specs.Ends_at 0 input.now bits (specs.text self.old) result }
+        ensures gives {
             specs.Takes (specs.after 0 (specs.unread input.now bits) (specs.text self.old))
                 input.now (specs.position bits) self.old self.new result
         }
@@ -98,7 +102,8 @@ impl Flow {
     /// Copies a stored block, or nothing if the window has too little room.
     fn copied(&mut self, input: &[u8], bits: Bits) -> Result<Bits, Error>
         requires reads { specs.Reads input.now bits 0 }
-        ensures { specs.Copies input.now bits self.old self.new result }
+        ensures ends { specs.Ends_at 0 input.now bits (specs.text self.old) result }
+        ensures gives { specs.Copies input.now bits self.old self.new result }
     {
         let (bits, end) = stored(input, bits, self.window.as_mut_slice(), self.end)?;
         self.end = end;
@@ -109,21 +114,23 @@ impl Flow {
     fn coded(
         &mut self,
         kind: u64,
-        fixed: &mut Option<Tables>,
         own: &mut Option<Tables>,
         input: &[u8],
         bits: Bits,
     ) -> Result<Bits, Error>
         requires kind { 0 < kind × kind < 4 }
-        requires kept { specs.BothKept fixed.old own.old }
+        requires kept { specs.OwnKept own.old }
         requires reads { specs.Reads input.now bits 0 }
-        ensures kept { specs.BothKept fixed.new own.new }
+        ensures kept { specs.OwnKept own.new }
+        ensures spares { kind ≢ 2 → own.new ≡ own.old }
+        ensures ends { specs.Ends_at kind input.now bits (specs.text self.old) result }
         ensures gives {
             specs.Takes (specs.after kind (specs.unread input.now bits) (specs.text self.old))
                 input.now (specs.position bits) self.old self.new result
         }
     {
-        let (tables, mut bits) = match tables(kind, fixed, own, input, bits) {
+        let mut place = None;
+        let (tables, mut bits) = match tables(kind, own, &mut place, input, bits) {
             Some(found) => found,
             None => return Err(Error::Invalid),
         };

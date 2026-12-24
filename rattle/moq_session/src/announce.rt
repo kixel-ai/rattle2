@@ -9,7 +9,7 @@ use moq_coding::SessionError;
 use moq_coding::coding::{DecodeError, Decoder};
 use moq_lite::AnnounceBroadcast;
 use std::time::Duration;
-use track_parts::table::Id;
+use track_ledger::table::Id;
 
 /// How long the peer may leave our Announce Stream unread. What waits for it grows with what changed and not with time, so a
 /// slow peer isn't cut off, but one that stopped reading is.

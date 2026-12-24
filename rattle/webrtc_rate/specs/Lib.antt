@@ -1,0 +1,8 @@
+-- The names that the crate's clauses use.
+pub mod Meters
+pub mod Packets
+pub mod Queues
+pub from Meters use *
+pub from Packets use *
+pub from Queues use *
+pub from Rattle.std.specs.Collections.Hashed use referent

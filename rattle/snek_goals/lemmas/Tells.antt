@@ -1,0 +1,388 @@
+-- What a line is taken for is what it says.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌
+from Rattle.snek_goals.specs.Lemmas.Pieces use first_piece, parts_of
+from Rattle.snek_goals.specs.Pieces use Ref, Text, after, has, if_empty, is, is_empty, number, pieces, ref, split, trimmed
+from Rattle.snek_goals.specs.Printed use FunctionSays, GoalSays, Says, count_line, start_of, without
+from Rattle.snek_goals.specs.Reading use
+    Name, Read, arrow, at, below, claim_in, count, count_in, counted, fact, fact_in, file_in, function, function_in, further, goal,
+    goal_in, goal_start, in_error, in_part, inside, inside_part, is_fact, is_goal, is_goal_line, is_known, is_way, known, line_in, made, most, name,
+    name_in, place, read, read_some, report, says_goal, shows, told, top, unread, when, word_in
+from Rattle.snek_goals.types use
+    Advice, Contract, Count, Detail, Empty, Error, Fact, Facts, Goal, Gone, Hint, More, Nothing, Odd, Outside, Place, Shown, Source,
+    Told, Top, Unknown, goals-Goal as GoalOf, goals-Kind as Kind, goals-Line as Line, goals-Part as Part, goals-Reader as Reader
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- Parts and what they are parts of
+
+pub after_is : (word text : Text) (rest : Ref) → after word text ≡ Some rest → text ≡ word ++ rest.now
+unfolding after
+after_is [] text rest is = grind only is
+after_is (_ ∷ _) [] rest is = absurd (grind_qf only is)
+after_is (one ∷ word) (other ∷ text) rest is = grind (after_is word text rest, is)
+
+pub after_front : (word rest : Text) → after word (word ++ rest) ≡ Some (ref rest)
+unfolding after
+after_front [] rest = refl
+after_front (one ∷ word) rest = grind (after_front word rest)
+
+abbrev whole : ℕ → Ref × Option Ref → Text
+whole _ (front, None) = front.now
+whole byte (front, Some rest) = front.now ++ byte ∷ rest.now
+
+pub split_whole : (byte : ℕ) (text : Text) → whole byte (split byte text) ≡ text
+unfolding split
+split_whole byte [] = refl
+split_whole byte (first ∷ rest) = grind (split_whole byte rest)
+
+pub split_front : (byte : ℕ) (front rest : Text) → without byte front ≡ true → split byte (front ++ byte ∷ rest) ≡ (ref front, Some (ref rest))
+unfolding split without
+split_front byte [] rest _ = grind
+split_front byte (first ∷ front) rest none = grind (split_front byte front rest, none)
+
+pub split_none : (byte : ℕ) (text : Text) → without byte text ≡ true → split byte text ≡ (ref text, None)
+unfolding split without
+split_none byte [] _ = refl
+split_none byte (first ∷ rest) none = grind (split_none byte rest, none)
+
+-- ---- What each form says
+
+abbrev comma : Bool → Text
+comma false = []
+comma true = [ 44 ]
+
+pub empty_text : (text : Text) → is_empty text ≡ true → text ≡ []
+empty_text [] _ = refl
+empty_text (_ ∷ _) is = absurd (grind_qf only is)
+
+name_in_is : (rest : Ref) (parts : Ref × Option Ref) (n rest' : Ref) (has_comma : Bool) → name_in rest parts ≡ Some (n, has_comma, rest')
+    → (whole 44 parts ≡ n.now ++ comma has_comma) × (rest' ≡ rest)
+name_in_is rest (word, None) n rest' has_comma is = grind (is, append-nil word.now)
+name_in_is rest (word, Some more) n rest' has_comma is = grind (is, empty_text more.now)
+
+word_in_is : (parts : Ref × Option Ref) (n rest : Ref) (has_comma : Bool) → word_in parts ≡ Some (n, has_comma, rest)
+    → whole 32 parts ≡ (n.now ++ comma has_comma) ++ 32 ∷ rest.now
+word_in_is (word, None) n rest has_comma is = absurd (grind_qf only is)
+word_in_is (word, Some more) n rest has_comma is =
+    let it = name_in_is more (split 44 word.now) n rest has_comma is in
+    ap (λ it. it ++ 32 ∷ more.now) (sym (split_whole 44 word.now) ∙ it.0) ∙ ap (λ it. (n.now ++ comma has_comma) ++ 32 ∷ it.now) (sym it.1)
+
+name_is : (text : Text) (n rest : Ref) (has_comma : Bool) → name text ≡ Some (n, has_comma, rest)
+    → text ≡ (n.now ++ comma has_comma) ++ 32 ∷ rest.now
+name_is text n rest has_comma is = sym (split_whole 32 text) ∙ word_in_is (split 32 text) n rest has_comma is
+
+abbrev GoalText : Text → GoalOf → Option ℕ → Type 0
+GoalText text goal None = text ≡ goal.name.now ++ (bytes " : " ++ goal.claim.now)
+GoalText text goal (Some line) =
+    (digits : Text) × (number digits ≡ Some line) × (text ≡ goal.name.now ++ (bytes ", line " ++ (digits ++ (bytes " : " ++ goal.claim.now))))
+
+-- What led to an answer.
+pub via : {A B : Type 0} (first : Option A) (next : A → Option B) (it : B) → (elim first [ None ↦ None | Some a ↦ next a ]) ≡ Some it
+    → (a : A) × (first ≡ Some a) × (next a ≡ Some it)
+via None next it is = absurd (grind_qf only is)
+via (Some a) next it is = (a, refl, is)
+
+pub same_in : {A : Type 0} {a b : A} → Some a ≡ Some b → a ≡ b
+same_in is = grind only is
+
+claim_in_is : (by_hand : Bool) (n : Ref) (parts : Ref × Option Ref) (it : GoalOf) → claim_in by_hand n parts ≡ Some it
+    → (line : ℕ) × (number parts.0.now ≡ Some line) × (claim : Ref) × (made by_hand n (Some line) claim ≡ it)
+      × (whole 32 parts ≡ parts.0.now ++ (bytes " : " ++ claim.now))
+claim_in_is by_hand n (digits, None) it is = absurd (grind_qf only is)
+claim_in_is by_hand n (digits, Some more) it is =
+    let (claim, claim_is, then) = via (after (bytes ": ") more.now) _ it is in
+    let (line, line_is, made_is) = via (number digits.now) _ it then in
+    (line, line_is, claim, same_in made_is, ap (λ it. digits.now ++ 32 ∷ it) (after_is (bytes ": ") more.now claim claim_is))
+
+goal_in_is : (by_hand : Bool) (found : Option Name) (it : GoalOf) → goal_in by_hand found ≡ Some it
+    → (n : Ref) × (has_comma : Bool) × (rest : Ref) × (found ≡ Some (n, has_comma, rest))
+      × (it.is_by_hand ≡ by_hand) × GoalText ((n.now ++ comma has_comma) ++ 32 ∷ rest.now) it it.line
+goal_in_is by_hand None it is = absurd (grind_qf only is)
+goal_in_is by_hand (Some (n, false, rest)) it is =
+    let (claim, claim_is, made_is) = via (after (bytes ": ") rest.now) _ it is in
+    let (by_hand_is, said) = subst (λ it. (it.is_by_hand ≡ by_hand) × GoalText ((n.now ++ []) ++ 32 ∷ rest.now) it it.line) (same_in made_is)
+        (refl, ap (λ it. it ++ 32 ∷ rest.now) (append-nil n.now) ∙ ap (λ it. n.now ++ 32 ∷ it) (after_is (bytes ": ") rest.now claim claim_is)) in
+    (n, false, rest, refl, by_hand_is, said)
+goal_in_is by_hand (Some (n, true, rest)) it is =
+    let (digits, digits_is, then) = via (after (bytes "line ") rest.now) _ it is in
+    let parts = split 32 digits.now in
+    let (line, line_is, claim, made_is, whole_is) = claim_in_is by_hand n parts it then in
+    let (by_hand_is, said) = subst (λ it. (it.is_by_hand ≡ by_hand) × GoalText ((n.now ++ [ 44 ]) ++ 32 ∷ rest.now) it it.line) made_is
+        (refl, (parts.0.now, line_is,
+          append_assoc n.now [ 44 ] (32 ∷ rest.now)
+            ∙ ap (λ it. n.now ++ 44 ∷ 32 ∷ it) (after_is (bytes "line ") rest.now digits digits_is
+              ∙ ap (λ it. bytes "line " ++ it) (sym (split_whole 32 digits.now) ∙ whole_is)))) in
+    (n, true, rest, refl, by_hand_is, said)
+
+goal_is : (by_hand : Bool) (text : Text) (it : GoalOf) → goal by_hand text ≡ Some it → (it.is_by_hand ≡ by_hand) × GoalText text it it.line
+goal_is by_hand text it is =
+    let (n, has_comma, rest, found, by_hand_is, said) = goal_in_is by_hand (name text) it is in
+    (by_hand_is, subst (λ it'. GoalText it' it it.line) (sym (name_is text n rest has_comma found)) said)
+
+fact_in_is : (found : Option Name) (n claim : Ref) → fact_in found ≡ Some (n, claim)
+    → (rest : Ref) × (found ≡ Some (n, false, rest)) × ((rest.now ≡ bytes ": " ++ claim.now) ⊎ ((claim.now ≡ []) × (rest.now ≡ bytes ":")))
+fact_in_is None n claim is = absurd (grind_qf only is)
+fact_in_is (Some (_, true, _)) n claim is = absurd (grind_qf only is)
+fact_in_is (Some (n', false, rest)) n claim is =
+    let (more, more_is, then) = via (after (bytes ":") rest.now) _ (n, claim) is in
+    go more (after_is (bytes ":") rest.now more more_is) (is_empty more.now) refl then
+  where
+    go : (more : Ref) → rest.now ≡ bytes ":" ++ more.now → (empty : Bool) → is_empty more.now ≡ empty
+        → cond {A = Option (Ref × Ref)} empty (Some (n', more)) (elim (after (bytes " ") more.now) [ None ↦ None | Some claim ↦ Some (n', claim) ]) ≡ Some (n, claim)
+        → (rest' : Ref) × (◌≡◌ {A = Option Name} (Some (n', false, rest)) (Some (n, false, rest'))) × ((rest'.now ≡ bytes ": " ++ claim.now) ⊎ ((claim.now ≡ []) × (rest'.now ≡ bytes ":")))
+    go more rest_is true empty then =
+      (rest, grind only then, inr (grind (then, empty_text more.now empty), rest_is ∙ ap (λ it. bytes ":" ++ it) (empty_text more.now empty)))
+    go more rest_is false empty then =
+      let (it, it_is, last) = via (after (bytes " ") more.now) _ (n, claim) then in
+      let more_is = after_is (bytes " ") more.now it it_is in
+      (rest, grind only last, inl (rest_is ∙ ap (λ it. bytes ":" ++ it) (more_is ∙ ap (λ (it : Ref). bytes " " ++ it.now) (grind only last))))
+
+abbrev FactText : Text → Text → Text → Type 0
+FactText text n claim = (text ≡ n ++ (bytes " : " ++ claim)) ⊎ ((claim ≡ []) × (text ≡ n ++ bytes " :"))
+
+fact_is : (text : Text) (n claim : Ref) → fact text ≡ Some (n, claim) → FactText text n.now claim.now
+fact_is text n claim is =
+    let (rest, found, said) = fact_in_is (name text) n claim is in
+    let text_is : text ≡ n.now ++ 32 ∷ rest.now = name_is text n rest false found ∙ ap (λ it. it ++ 32 ∷ rest.now) (append-nil n.now) in
+    elim said [
+      | inl it ↦ inl (text_is ∙ ap (λ it. n.now ++ 32 ∷ it) it)
+      | inr (none, it) ↦ inr (none, text_is ∙ ap (λ it. n.now ++ 32 ∷ it) it)
+    ]
+
+function_in_is : (parts : Ref × Option Ref) (n : Ref) → function_in parts ≡ Some n
+    → (rest : Text) × (whole 96 parts ≡ n.now ++ (bytes "` has goals that " ++ rest))
+function_in_is (_, None) n is = absurd (grind_qf only is)
+function_in_is (name, Some more) n is = go (after (bytes " has goals that ") more.now) refl is
+  where
+    go : (found : Option Ref) → after (bytes " has goals that ") more.now ≡ found → cond (has found) (Some name) None ≡ Some n
+        → (rest : Text) × (whole 96 (name, Some more) ≡ n.now ++ (bytes "` has goals that " ++ rest))
+    go None _ is = absurd (grind_qf only is)
+    go (Some rest) found is =
+      let first : name.now ++ 96 ∷ more.now ≡ name.now ++ (bytes "` has goals that " ++ rest.now) =
+        ap (λ it. name.now ++ 96 ∷ it) (after_is (bytes " has goals that ") more.now rest found) in
+      (rest.now, first ∙ ap (λ it. it.now ++ (bytes "` has goals that " ++ rest.now)) (same_in is))
+
+function_is : (message : Text) (found : Option Ref) → function message ≡ found → FunctionSays message found
+function_is message None _ = _
+function_is message (Some n) is =
+    let (rest, rest_is, then) = via (after (bytes "`") message) _ n is in
+    let (last, whole_is) = function_in_is (split 96 rest.now) n then in
+    (last, after_is (bytes "`") message rest rest_is ∙ ap (λ it. bytes "`" ++ it) (sym (split_whole 96 rest.now) ∙ whole_is))
+
+spaces_before : (text : Text) → (front : Text) × (text ≡ front ++ trimmed text)
+unfolding trimmed
+spaces_before [] = ([], refl)
+spaces_before (first ∷ rest) = go (eqb first 32) (spaces_before rest)
+  where
+    go : (space : Bool) → (front : Text) × (rest ≡ front ++ trimmed rest) → (front : Text) × (first ∷ rest ≡ front ++ cond space (trimmed rest) (first ∷ rest))
+    go true (front, is) = (first ∷ front, ap (λ it. first ∷ it) is)
+    go false _ = ([], refl)
+
+abbrev At : Text → Ref → ℕ → ℕ → Type 0
+At text file line column =
+    (lines : Text) × (columns : Text) × (number lines ≡ Some line) × (number columns ≡ Some column)
+      × (text ≡ file.now ++ (bytes ":" ++ (lines ++ (bytes ":" ++ columns))))
+
+line_in_is : (file' : Ref) (parts : Ref × Option Ref) (file : Ref) (line column : ℕ) → line_in file' parts ≡ Some (file, line, column)
+    → At (file'.now ++ 58 ∷ whole 58 parts) file line column
+line_in_is file' (_, None) file line column is = absurd (grind_qf only is)
+line_in_is file' (lines, Some columns) file line column is = go (number lines.now) (number columns.now) refl refl is
+  where
+    go : (l c : Option ℕ) → number lines.now ≡ l → number columns.now ≡ c → at file' l c ≡ Some (file, line, column)
+        → At (file'.now ++ 58 ∷ whole 58 (lines, Some columns)) file line column
+    go None _ _ _ is = absurd (grind_qf only is)
+    go (Some l) None _ _ is = absurd (grind_qf only is)
+    go (Some l) (Some c) l_is c_is is =
+      (lines.now, columns.now, l_is ∙ grind only is, c_is ∙ grind only is,
+        ap (λ it. it ++ 58 ∷ (lines.now ++ 58 ∷ columns.now)) (grind only is))
+
+file_in_is : (parts : Ref × Option Ref) (file : Ref) (line column : ℕ) → file_in parts ≡ Some (file, line, column) → At (whole 58 parts) file line column
+file_in_is (_, None) file line column is = absurd (grind_qf only is)
+file_in_is (file', Some rest) file line column is =
+    subst (λ it. At (file'.now ++ 58 ∷ it) file line column) (split_whole 58 rest.now) (line_in_is file' (split 58 rest.now) file line column is)
+
+place_is : (text : Text) (file : Ref) (line column : ℕ) → place text ≡ Some (file, line, column) → At text file line column
+place_is text file line column is = subst (λ it. At it file line column) (split_whole 58 text) (file_in_is (split 58 text) file line column is)
+
+-- ---- What a line is taken for is what it says
+
+pub on : {A B : Type 0} (P : B → Type 0) (found : Option A) (none : B) (some : A → B) → (found ≡ None → P none)
+    → ((a : A) → found ≡ Some a → P (some a)) → P (elim found [ None ↦ none | Some a ↦ some a ])
+on P None none some if_none _ = if_none refl
+on P (Some a) none some _ if_some = if_some a refl
+
+pub on_cond : {B : Type 0} (P : B → Type 0) (is : Bool) (this that : B) → (is ≡ true → P this) → (is ≡ false → P that) → P (cond is this that)
+on_cond P true this that if_yes _ = if_yes refl
+on_cond P false this that _ if_no = if_no refl
+
+fact_tells : (now : Reader) (line : Text) → Says (bytes "      " ++ line) (is_known now (fact line)).1
+fact_tells now line = go (fact line) refl
+  where
+    go : (found : Option (Ref × Ref)) → fact line ≡ found → Says (bytes "      " ++ line) (is_known now found).1
+    go None _ = _
+    go (Some (n, claim)) found = elim (fact_is line n claim found) [
+      | inl it ↦ inl (ap (λ it. bytes "      " ++ it) it)
+      | inr (none, it) ↦ inr (none, ap (λ it. bytes "      " ++ it) it)
+    ]
+
+further_tells : (now : Reader) (line : Text) → Says (bytes "      " ++ line) (further now line).1
+further_tells now line =
+    let P : Read → Type 0 = λ it. Says (bytes "      " ++ line) it.1 in
+    on P (after (bytes "-- no longer known: ") line) _ _
+      (λ _. on P (after (bytes "-- ") line) _ _
+        (λ _. on_cond P (is_way line) _ _
+          (λ _. on_cond P (is_fact now.last) _ _ (λ _. _) (λ _. _))
+          (λ _. fact_tells now line))
+        (λ note is. on_cond (Says (bytes "      " ++ line)) (is_goal now.last) _ _
+          (λ _. ap (λ it. bytes "      " ++ it) (after_is (bytes "-- ") line note is)) (λ _. _)))
+      (λ names is. ap (λ it. bytes "      " ++ it) (after_is (bytes "-- no longer known: ") line names is))
+
+known_tells : (now : Reader) (line : Text) → Says (bytes "    " ++ line) (known now line).1
+known_tells now line =
+    let P : Read → Type 0 = λ it. Says (bytes "    " ++ line) it.1 in
+    on_cond P (has (after (bytes "-- the contract of ") line)) _ _ (λ _. _)
+      (λ _. on P (after (bytes "given ") line) _ _
+        (λ _. on P (after (bytes "  ") line) _ _
+          (λ _. on_cond P now.has_goal _ _ (λ _. _) (λ _. _))
+          (λ more is. subst (λ it. Says (bytes "    " ++ it) (further now more.now).1) (sym (after_is (bytes "  ") line more is))
+            (further_tells now more.now)))
+        (λ rest _. on_cond (Says (bytes "    " ++ line)) (has (fact rest.now)) _ _ (λ _. _) (λ _. _)))
+
+starts_is : (line : Text) (by_hand : Bool) (rest : Ref) → goal_start line ≡ Some (by_hand, rest) → bytes "    " ++ line ≡ start_of by_hand ++ rest.now
+starts_is line by_hand rest is = go (after (bytes "goal ") line) refl is
+  where
+    go : (found : Option Ref) → after (bytes "goal ") line ≡ found
+        → ◌≡◌ {A = Option (Bool × Ref)} (elim found [
+            | Some rest ↦ Some (false, rest)
+            | None ↦ elim (after (bytes "by hand ") line) [ None ↦ None | Some rest ↦ Some (true, rest) ]
+          ]) (Some (by_hand, rest))
+        → bytes "    " ++ line ≡ start_of by_hand ++ rest.now
+    go (Some rest') found is =
+      ap (λ it. bytes "    " ++ it) (after_is (bytes "goal ") line rest' found)
+        ∙ ap (λ (it : Bool × Ref). start_of it.0 ++ it.1.now) (same_in is)
+    go None _ is =
+      let (rest', found, same) = via (after (bytes "by hand ") line) _ (by_hand, rest) is in
+      ap (λ it. bytes "    " ++ it) (after_is (bytes "by hand ") line rest' found)
+        ∙ ap (λ (it : Bool × Ref). start_of it.0 ++ it.1.now) (same_in same)
+
+within : (it : GoalOf) (line : Option ℕ) {rest : Text} → GoalText rest it line → GoalSays (start_of it.is_by_hand ++ rest) it line
+within it None is = ap (λ rest. start_of it.is_by_hand ++ rest) is
+within it (Some line) (digits, line_is, is) = (digits, line_is, ap (λ rest. start_of it.is_by_hand ++ rest) is)
+
+goal_tells : (now : Reader) (text : Text) (by_hand : Bool) (rest : Ref) → text ≡ start_of by_hand ++ rest.now
+    → Says text (is_goal_line now (goal by_hand rest.now)).1
+goal_tells now text by_hand rest is = go (goal by_hand rest.now) refl
+  where
+    go : (found : Option GoalOf) → goal by_hand rest.now ≡ found → Says text (is_goal_line now found).1
+    go None _ = _
+    go (Some it) found =
+      let (by_hand_is, said) = goal_is by_hand rest.now it found in
+      subst (λ text. GoalSays text it it.line) (sym (is ∙ ap (λ by_hand. start_of by_hand ++ rest.now) (sym by_hand_is))) (within it it.line said)
+
+part_tells : (part : Part) (now : Reader) (line : Text) → Says (bytes "    " ++ line) (inside_part part now line).1
+part_tells Facts now line =
+    on (λ (it : Read). Says (bytes "    " ++ line) it.1) (goal_start line) _ _ (λ _. known_tells now line)
+      (λ found is. goal_tells now (bytes "    " ++ line) found.0 found.1 (starts_is line found.0 found.1 is))
+part_tells Contract now line = on (λ (it : Read). Says (bytes "    " ++ line) it.1) (goal_start line) _ _ (λ _. _) (λ _ _. _)
+part_tells part now line = on (λ (it : Read). Says (bytes "    " ++ line) it.1) (goal_start line) _ _ (λ _. _) (λ _ _. _)
+
+inside_tells : (now : Reader) (text : Text) → Says text (inside now text).1
+inside_tells now text =
+    on (λ (it : Read). Says text it.1) (after (bytes "    ") text) _ _ (λ _. _)
+      (λ line is. subst (λ it. Says it (inside_part now.part now line.now).1) (sym (after_is (bytes "    ") text line is))
+        (part_tells now.part now line.now))
+
+told_tells : (now : Reader) (text : Text) → Says text (told now text).1
+told_tells now text = on_cond (Says text) (says_goal text) _ _ (λ _. _) (λ _. _)
+
+below_tells : (now : Reader) (goals : Bool) (text : Text) → Says text (below now goals text).1
+below_tells now goals text = on_cond (λ (it : Read). Says text it.1) goals _ _ (λ _. inside_tells (in_part now Facts) text) (λ _. told_tells (in_part now Told) text)
+
+top_tells : (now : Reader) (goals : Bool) (text : Text) → Says text (top now goals text (arrow text)).1
+top_tells now goals text = go (arrow text) refl
+  where
+    go : (found : Option (Option (Ref × ℕ × ℕ))) → arrow text ≡ found → Says text (top now goals text found).1
+    go None _ = below_tells now goals text
+    go (Some None) _ = _
+    go (Some (Some (file, line, column))) is =
+      let (rest, rest_is, then) = via (after (bytes "--> ") (trimmed text)) _ (Some (file, line, column)) is in
+      let (lines, columns, line_is, column_is, said) = place_is rest.now file line column (same_in then) in
+      let (front, whole_is) = spaces_before text in
+      (front, lines, columns, line_is, column_is,
+        whole_is ∙ ap (λ it. front ++ it) (after_is (bytes "--> ") (trimmed text) rest rest_is ∙ ap (λ it. bytes "--> " ++ it) said))
+
+in_error_tells : (part : Part) (now : Reader) (text : Text) → Says text (in_error part now text).1
+in_error_tells Outside now text = _
+in_error_tells Odd now text = _
+in_error_tells (Top goals) now text = top_tells now goals text
+in_error_tells (Shown goals left) now text =
+    on_cond (λ (it : Read). Says text it.1) (ltb 0 left && shows left text) _ _ (λ _. _) (λ _. below_tells now goals text)
+in_error_tells Told now text = told_tells now text
+in_error_tells Facts now text = inside_tells now text
+in_error_tells Contract now text = inside_tells now text
+in_error_tells Advice now text = inside_tells now text
+
+-- The digits of a line that counts errors.
+abbrev pub Counts : Text → ℕ → Type 0
+Counts text count = (digits : Text) × (many : Bool) × (number digits ≡ Some count) × (text ≡ count_line digits many)
+
+ending : (digits : Ref) (last : Ref) (n : ℕ) → when (is_empty last.now || is (bytes "s") last.now) (number digits.now) ≡ Some n
+    → (many : Bool) × (number digits.now ≡ Some n)
+      × (bytes "found " ++ (digits.now ++ (bytes " error" ++ last.now)) ≡ count_line digits.now many)
+ending digits last n so = go (after (bytes "s") last.now) refl so
+  where
+    line : Text → Text
+    line last = bytes "found " ++ (digits.now ++ (bytes " error" ++ last))
+    go : (found : Option Ref) → after (bytes "s") last.now ≡ found
+        → when (is_empty last.now || if_empty found) (number digits.now) ≡ Some n
+        → (many : Bool) × (number digits.now ≡ Some n) × (line last.now ≡ count_line digits.now many)
+    go found found_is is = elim_empty (is_empty last.now) refl found found_is is
+      where
+        elim_empty : (none : Bool) → is_empty last.now ≡ none → (found : Option Ref) → after (bytes "s") last.now ≡ found
+            → when (none || if_empty found) (number digits.now) ≡ Some n
+            → (many : Bool) × (number digits.now ≡ Some n) × (line last.now ≡ count_line digits.now many)
+        elim_empty true none _ _ is = (false, is, ap line (empty_text last.now none))
+        elim_empty false _ None _ is = absurd (grind_qf only is)
+        elim_empty false _ (Some rest) found is =
+          let ends : is_empty rest.now ≡ true = grind (is) in
+          (true, grind (is), ap line (after_is (bytes "s") last.now rest found ∙ ap (λ it. bytes "s" ++ it) (empty_text rest.now ends)))
+
+pub count_is : (text : Text) (n : ℕ) → count text ≡ Some n → Counts text n
+count_is text n so =
+    let (rest, rest_is, then) = via (after (bytes "found ") text) _ n so in
+    let (digits, last, whole_is, when_is) = in_parts (split 32 rest.now) then in
+    let (many, n_is, line_is) = ending digits last n when_is in
+    (digits.now, many, n_is,
+      after_is (bytes "found ") text rest rest_is ∙ ap (λ it. bytes "found " ++ it) (sym (split_whole 32 rest.now) ∙ whole_is) ∙ line_is)
+  where
+    in_parts : (parts : Ref × Option Ref) → count_in parts ≡ Some n
+        → (digits : Ref) × (last : Ref) × (whole 32 parts ≡ digits.now ++ (bytes " error" ++ last.now))
+          × (when (is_empty last.now || is (bytes "s") last.now) (number digits.now) ≡ Some n)
+    in_parts (_, None) is = absurd (grind_qf only is)
+    in_parts (digits, Some more) is =
+      let (last, last_is, then) = via (after (bytes "error") more.now) _ n is in
+      (digits, last, ap (λ it. digits.now ++ 32 ∷ it) (after_is (bytes "error") more.now last last_is), then)
+
+count_tells : (now : Reader) (text : Text) (n : ℕ) → count text ≡ Some n → Says text (counted now n)
+count_tells now text n is =
+    let (digits, many, n_is, said) = count_is text n is in
+    on_cond (Says text) (leb n most && eqb n now.errors) _ _ (λ _. (n, digits, many, omega, n_is, said))
+      (λ _. on_cond (Says text) (ltb most n && eqb now.errors most) _ _ (λ _. (n, digits, many, omega, n_is, said)) (λ _. _))
+
+some_tells : (now : Reader) (text : Text) → Says text (read_some now text).1
+some_tells now text =
+    let P : Read → Type 0 = λ it. Says text it.1 in
+    on P (count text) _ _
+      (λ _. on P (after (bytes "error: ") text) _ _ (λ _. in_error_tells now.part now text)
+        (λ message is. (after_is (bytes "error: ") text message is, function_is message.now (function message.now) refl)))
+      (λ n is. count_tells now text n is)
+
+pub tells : (now : Reader) (text : Text) → Says text (read now text).1
+tells now [] = refl
+tells now (first ∷ rest) = some_tells now (first ∷ rest)

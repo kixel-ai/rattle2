@@ -127,6 +127,7 @@ paths = [
   "rattle/loudness/mir/**",
   "rattle/rbsp/mir/**",
   "rattle/slab/mir/**",
+  "rattle/snek_goals/mir/**",
   "rattle/snek_ledger/mir/**",
   "rattle/snek_plan/mir/**",
   "rattle/snek_schedule/mir/**",

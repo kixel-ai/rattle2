@@ -86,7 +86,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`snek_ledger`](#the-ledger-in-rattle) calls a crate `proven` only if a process finished on exactly the inputs of each step that this needs, and none was a trial. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any history of runs, [as below](#the-ledger-in-rattle) |
 | [`snek_plan`](#the-plan-in-rattle) calls it `proven` only if the plan is also a whole proof of the crates that it is given. So such a process read each of their files under `src/`, `specs/`, `lemmas/` and `proofs/` with the hash that the file has there, but for those of a library that only its own program has. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any plan, [as below](#the-plan-in-rattle) |
 | [`snek_schedule`](#the-schedule-in-rattle) starts each step of a plan at most once, and only after all steps below it passed or were found in the cache. It always ends, and then has said of each step above a failed one that it is blocked, and never started it | **Proven** by Rattle, about its MIR, for any plan that it takes and any answers, [as below](#the-schedule-in-rattle) |
-| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, and `snek_schedule` | **Tested**, [as below](#the-schedule-in-rattle) |
+| [`snek_goals`](#the-goals-in-rattle) reads what Rattle prints of a crate that it refuses. Each line is there once and in order, and says what it is read as. A goal is read, or its line is shown as one that can't be | **Proven** by Rattle, about its MIR, for any text, [as below](#the-goals-in-rattle) |
+| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_schedule` and `snek_goals` | **Tested**, [as below](#the-schedule-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -3796,6 +3797,32 @@ It says `Passed` only of a step that was told as passed, and `Reused` only of on
 | Whoever ranks the kinds of steps | Only the order in which they start |
 
 **What is only tested** is which step goes first, that as many run at once as can, what may be reused, that a step which lacks an output isn't done, and that the ledger hears of one that is missing. [A test](parity/tests/schedule/main.rs) drives the Rust with random answers, tells the Rattle the same, and compares every order, how far each answer brings a step, and what the ledger has. It also gives the Rattle answers that nobody waits for.
+
+### The goals in Rattle
+
+[`snek_goals`](rattle/snek_goals) reads what Rattle and AnTT print of a crate that they refuse: errors, goals, what those may use, and what can't be read. `parse` gives each line with its kind, borrows from the text and copies none of it. **The Rust [`goals`](snek/src/goals.rs) still decides.**
+
+**What is proven** is about any bytes at all, so also about garbled ones. `parse` gives exactly [what its specification reads](rattle/snek_goals/specs/Reading.antt), always ends and never panics, though a process may run out of memory. These theorems say what that comes to, beside [what Rattle prints](rattle/snek_goals/specs/Printed.antt), written down without a word of how it is read:
+
+| Theorem | It says |
+|---|---|
+| [`every_line`, `no_ends`](rattle/snek_goals/lemmas/Shown.antt) | The lines, with the ends of lines between them, are the text. None has such an end in it, so each line of the text is there once, in order |
+| [`says_so`](rattle/snek_goals/lemmas/Shown.antt) | What a line is read as is what is on it: the name, line and claim of a goal, the name and type of a fact, an error's message, a place, a count |
+| [`goal_seen`](rattle/snek_goals/lemmas/Shown.antt) | Wherever a line is a goal as Rattle prints them, the report has that goal, or shows the line as `Unknown`. It is never passed over |
+| [`error_seen`, `has_them`](rattle/snek_goals/lemmas/Shown.antt) | Each line that starts an error is one. If its message says that goals are open, then a goal is below it, or the error is marked as lacking them |
+| [`closed`](rattle/snek_goals/lemmas/Shown.antt) | If no line of a report says anything, the text has only empty lines, and lines that count 0 errors |
+| [`uses_means`, `uses_all`, `among_listed`](rattle/snek_goals/lemmas/Uses.antt) | A goal may use a fact exactly if it isn't by hand, is below the fact, and no line between starts an error or has the fact's name among those that are gone |
+| [`printed`](rattle/snek_goals/lemmas/Reads.antt) | An error as Rattle prints it, with its place, facts, goals and hints, is read as just those. So it isn't right to call everything `Unknown` |
+| [`few_lines`](rattle/snek_goals/lemmas/Shown.antt) | There is at most one line more than the text has bytes, which bounds the memory: each takes 80 bytes |
+
+| It trusts | For |
+|---|---|
+| Our reading of Rattle's printer, at the commit that we pin | That its goals and errors have these forms. One in a new form is below an error that is marked, or is itself `Unknown`, unless it is below an error whose message doesn't say that goals are open |
+| Whoever calls it | That nothing `Unknown` or marked is taken for closed |
+
+**What is only tested** is that the Rust reads the same, that an empty line ends an error, how a closure's contract and a place that can't be read are taken, and the time. [A test](parity/tests/goals/main.rs) puts a report together from the lines and compares all of it with the Rust's, for [what Rattle printed of nine crates](snek/tests/refused), whole and garbled, and for random texts.
+
+**What it costs,** as Rust at `-O3`: 17 instructions for each byte of what Rattle printed, where the Rust `goals` takes 23. At worst **the time grows with the square of the length**, since each fact looks for the line that ends it. A megabyte of 83,334 facts in one error took 3.4 s of CPU time. No crate of ours comes near that, and nothing proves a bound on time.
 
 ### How fast a crate is
 

@@ -1,0 +1,467 @@
+-- What a report comes to, whatever the text is: no line is lost, and no goal is overlooked.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.snek_goals.specs.Lemmas.Pieces use first_piece, parts_of
+from Rattle.snek_goals.specs.Lemmas.Tells use Counts, after_front, count_is, on_cond, split_front, split_none, tells, via
+from Rattle.snek_goals.specs.Pieces use Ref, Text, after, has, is_empty, number, number_from, onto_first, pieces, ref, split, trimmed, with_digit
+from Rattle.snek_goals.specs.Printed use Says, Unbroken, count_line, error_line, goal_line, joined, start_of, texts, without
+from Rattle.snek_goals.specs.Reading use
+    Name, Read, arrow, below, claim_in, count_in, counted, ends, found_in, function, goal, goal_in, has_goals, in_error, in_part, inside, inside_part, is_goal_line, is_margin, line, made, most, name, name_in, reach, read, read_all,
+    report, settled, settled_kind, shows, source_in, start, told, top, uses, with, word_in
+from Rattle.snek_goals.types use
+    Advice, Contract, Count, Detail, Empty, Error, Fact, Facts, Goal, Gone, Hint, InGoal, More, Nothing, Odd, Outside, Place, Shown,
+    Source, Told, Top, Unknown, goals-Below as Below, goals-Goal as GoalOf, goals-Kind as Kind, goals-Line as Line,
+    goals-Part as Part, goals-Reader as Reader
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- Every line is there once, in order
+
+settled_texts : (lines : List Line) → texts (settled lines) ≡ texts lines
+unfolding settled texts
+settled_texts [] = refl
+settled_texts (first ∷ rest) = ap (λ it. first.text ∷ it) (settled_texts rest)
+
+read_texts : (now : Reader) (parts : List Ref) → texts (read_all now parts) ≡ parts
+unfolding read_all texts
+read_texts now [] = refl
+read_texts now (first ∷ rest) = ap (λ it. first ∷ it) (read_texts (read now first.now).0 rest)
+
+report_texts : (text : Text) → texts (report text) ≡ pieces 10 text
+unfolding report
+report_texts text = settled_texts (read_all start (pieces 10 text)) ∙ read_texts start (pieces 10 text)
+
+joined_pieces : (text : Text) → joined (pieces 10 text) ≡ text
+unfolding joined pieces
+joined_pieces [] = refl
+joined_pieces (first ∷ rest) =
+    subst (λ parts. joined (cond (eqb first 10) (ref [] ∷ parts) (onto_first first parts)) ≡ first ∷ rest) (sym (first_piece 10 rest))
+      (go (split 10 rest).0 (parts_of 10 (split 10 rest).1) (eqb first 10) refl (ap joined (sym (first_piece 10 rest)) ∙ joined_pieces rest))
+  where
+    go : (one : Ref) (more : List Ref) (ends : Bool) → eqb first 10 ≡ ends → joined (one ∷ more) ≡ rest
+        → joined (cond ends (ref [] ∷ one ∷ more) (onto_first first (one ∷ more))) ≡ first ∷ rest
+    go one more true is before = ap (λ it. it ∷ joined (one ∷ more)) (sym (grind is)) ∙ ap (λ it. first ∷ it) before
+    go one [] false _ before = ap (λ it. first ∷ it) before
+    go one (_ ∷ _) false _ before = ap (λ it. first ∷ it) before
+
+-- A report has the text's lines, and with the ends of lines between them they are the text.
+pub every_line : (text : Text) → joined (texts (report text)) ≡ text
+every_line text = ap joined (report_texts text) ∙ joined_pieces text
+
+piece_unbroken : (text : Text) → Unbroken (pieces 10 text)
+unfolding Unbroken pieces without
+piece_unbroken [] = (refl, _)
+piece_unbroken (first ∷ rest) = go (pieces 10 rest) (eqb first 10) refl (piece_unbroken rest)
+  where
+    go : (parts : List Ref) (ends : Bool) → eqb first 10 ≡ ends → Unbroken parts → Unbroken (cond ends (ref [] ∷ parts) (onto_first first parts))
+    go parts true _ all = (refl, all)
+    go [] false _ _ = _
+    go (one ∷ more) false is (none, all) = (ap (λ it. not it && without 10 one.now) is ∙ none, all)
+
+-- None has the end of a line in it, so there is no other way to take the text apart.
+pub no_ends : (text : Text) → Unbroken (texts (report text))
+no_ends text = subst Unbroken (sym (report_texts text)) (piece_unbroken text)
+
+pub only_way : (first : Ref) (rest : List Ref) → Unbroken (first ∷ rest) → pieces 10 (joined (first ∷ rest)) ≡ first ∷ rest
+unfolding Unbroken joined
+only_way first [] (none, _) = first_piece 10 first.now ∙ ap (λ it. it.0 ∷ parts_of 10 it.1) (split_none 10 first.now none)
+only_way first (next ∷ rest) (none, more) =
+    first_piece 10 (first.now ++ 10 ∷ joined (next ∷ rest))
+      ∙ ap (λ it. it.0 ∷ parts_of 10 it.1) (split_front 10 first.now (joined (next ∷ rest)) none)
+      ∙ ap (λ it. first ∷ it) (only_way next rest more)
+
+as_many : (text : Text) → length (pieces 10 text) ≤ suc (length text)
+unfolding pieces
+as_many [] = omega
+as_many (first ∷ rest) = go (pieces 10 rest) (eqb first 10) (as_many rest)
+  where
+    go : (parts : List Ref) (ends : Bool) → length parts ≤ suc (length rest)
+        → length (cond ends (ref [] ∷ parts) (onto_first first parts)) ≤ suc (suc (length rest))
+    go _ true less = omega
+    go [] false less = omega
+    go (_ ∷ _) false less = omega
+
+texts_length : (lines : List Line) → length (texts lines) ≡ length lines
+unfolding texts
+texts_length [] = refl
+texts_length (_ ∷ rest) = ap suc (texts_length rest)
+
+-- So the memory for them is bounded by the text's length.
+pub few_lines : (text : Text) → length (report text) ≤ length text + 1
+few_lines text =
+    omega (sym (texts_length (report text)) ∙ ap length (report_texts text), as_many text)
+
+-- ---- What holds of each line
+
+unfoldable pub Each : (Line → Type 0) → List Line → Type 0
+Each _ [] = ⊤
+Each P (first ∷ rest) = P first × Each P rest
+
+-- What holds however a line is read, and stays so when those below it are known, holds of all of a report.
+each : (P : Line → Type 0) → ((now : Reader) (text : Ref) → P (line text (read now text.now).1))
+    → ((one : Line) (found : Below) (rest : List Line) → P one → P (line one.text (settled_kind one.kind found rest)))
+    → (now : Reader) (parts : List Ref) → Each P (settled (read_all now parts))
+unfolding Each read_all settled
+each P is stays now [] = _
+each P is stays now (first ∷ rest) =
+    let next = (read now first.now).0 in
+    (stays (line first (read now first.now).1) (found_in (settled (read_all next rest))) (settled (read_all next rest)) (is now first),
+      each P is stays next rest)
+
+still_says : (one : Line) (found : Below) (rest : List Line) → Says one.text.now one.kind → Says one.text.now (settled_kind one.kind found rest)
+still_says one found rest is = go one.kind found.uses is
+  where
+    go : (kind : Kind) (uses : Bool) → Says one.text.now kind
+        → Says one.text.now (settled_kind kind (record { has_goal = found.has_goal; uses = uses }) rest)
+    go (Fact _ _ _) true is = is
+    go (Fact _ _ _) false _ = _
+    go More true _ = _
+    go More false _ = _
+    go Unknown _ _ = _
+    go Empty _ is = is
+    go (Count _) _ is = is
+    go (Error _ _ _) _ is = is
+    go (Place _ _ _) _ is = is
+    go Source _ _ = _
+    go Detail _ _ = _
+    go (Gone _) _ is = is
+    go (Goal _) _ is = is
+    go (Hint _) _ is = is
+
+-- What a report says of a line is what is on it.
+pub says_so : (text : Text) → Each (λ it. Says it.text.now it.kind) (report text)
+unfolding report
+says_so text = each (λ it. Says it.text.now it.kind) (λ now text. tells now text.now) still_says start (pieces 10 text)
+
+-- ---- No goal is overlooked
+
+-- A name as Rattle prints them.
+abbrev pub IsName : Text → Type 0
+IsName name = (without 32 name ≡ true) × (without 44 name ≡ true) × (is_empty name ≡ false)
+
+pub name_reads : (n rest : Text) → IsName n → name (n ++ 32 ∷ rest) ≡ Some (ref n, false, ref rest)
+name_reads n rest (no_space, no_comma, some) =
+    ap word_in (split_front 32 n rest no_space) ∙ ap (name_in (ref rest)) (split_none 44 n no_comma)
+      ∙ ap (λ it. cond {A = Option Name} it None (Some (ref n, false, ref rest))) some
+
+pub without_end : (byte last : ℕ) (text : Text) → without byte text ≡ true → eqb last byte ≡ false → without byte (text ++ [ last ]) ≡ true
+unfolding without
+without_end byte last [] _ isnt = grind isnt
+without_end byte last (first ∷ rest) none isnt = grind (without_end byte last rest, none, isnt)
+
+name_reads_comma : (n rest : Text) → IsName n → name (n ++ 44 ∷ 32 ∷ rest) ≡ Some (ref n, true, ref rest)
+name_reads_comma n rest (no_space, no_comma, some) =
+    ap name (sym (append_assoc n [ 44 ] (32 ∷ rest)))
+      ∙ ap word_in (split_front 32 (n ++ [ 44 ]) rest (without_end 32 44 n no_space refl))
+      ∙ ap (name_in (ref rest)) (split_front 44 n [] no_comma)
+      ∙ ap (λ it. cond {A = Option Name} it None (Some (ref n, true, ref rest))) some
+
+digits_only : (value : ℕ) (digits : Text) (n : ℕ) → number_from value digits ≡ Some n → without 32 digits ≡ true
+unfolding number_from with_digit without
+digits_only value [] n _ = refl
+digits_only value (first ∷ rest) n is =
+    let later : (more : ℕ) → number_from more rest ≡ Some n → without 32 rest ≡ true = λ more. digits_only more rest n in
+    let (more, more_is, then) = via (with_digit value first) _ n is in
+    let first_is : eqb first 32 ≡ false = grind only more_is in
+    ap (λ it. not it && without 32 rest) first_is ∙ later more then
+
+pub no_spaces : (digits : Text) (n : ℕ) → number digits ≡ Some n → without 32 digits ≡ true
+unfolding number without
+no_spaces [] n is = refl
+no_spaces (first ∷ rest) n is = digits_only 0 (first ∷ rest) n is
+
+abbrev pub Digits : Option Text → Option ℕ → Type 0
+Digits None None = ⊤
+Digits (Some digits) (Some line) = number digits ≡ Some line
+Digits _ _ = ⊥
+
+pub goal_reads : (by_hand : Bool) (n claim : Text) (digits : Option Text) (line : Option ℕ) → IsName n → Digits digits line
+    → (rest : Text) × (goal_line by_hand n digits claim ≡ start_of by_hand ++ rest)
+      × (goal by_hand rest ≡ Some (made by_hand (ref n) line (ref claim)))
+unfolding after
+goal_reads by_hand n claim None None is_name _ =
+    (n ++ (bytes " : " ++ claim), refl, ap (goal_in by_hand) (name_reads n (bytes ": " ++ claim) is_name))
+goal_reads by_hand n claim (Some digits) (Some line) is_name line_is =
+    (n ++ (bytes ", line " ++ (digits ++ (bytes " : " ++ claim))), refl, ap (goal_in by_hand) (name_reads_comma n _ is_name)
+      ∙ ap (claim_in by_hand (ref n)) (split_front 32 digits (bytes ": " ++ claim) (no_spaces digits line line_is))
+      ∙ ap (λ it. elim it as (λ _. Option GoalOf) [ None ↦ None | Some line ↦ Some (made by_hand (ref n) (Some line) (ref claim)) ]) line_is)
+goal_reads by_hand n claim None (Some line) is_name line_is = elim line_is [ ]
+goal_reads by_hand n claim (Some digits) None is_name line_is = elim line_is [ ]
+
+-- Whether a kind is that of this goal, or of a line that is shown since it can't be read.
+abbrev pub Sees : GoalOf → Kind → Type 0
+Sees goal kind = (kind ≡ Goal goal) ⊎ (kind ≡ Unknown)
+
+unindented : (now : Reader) (by_hand : Bool) (rest : Text) → read now (start_of by_hand ++ rest) ≡ in_error now.part now (start_of by_hand ++ rest)
+unfolding after
+unindented now true rest = refl
+unindented now false rest = refl
+
+isnt_place : (by_hand : Bool) (rest : Text) → arrow (start_of by_hand ++ rest) ≡ None
+unfolding after trimmed
+isnt_place true rest = refl
+isnt_place false rest = refl
+
+isnt_source : (left : ℕ) (by_hand : Bool) (rest : Text) → shows left (start_of by_hand ++ rest) ≡ false
+unfolding split number
+isnt_source left true rest = go (eqb left 2)
+  where
+    go : (second : Bool) → cond second (source_in (split 32 (start_of true ++ rest))) (is_margin (start_of true ++ rest)) ≡ false
+    go true = refl
+    go false = refl
+isnt_source left false rest = go (eqb left 2)
+  where
+    go : (second : Bool) → cond second (source_in (split 32 (start_of false ++ rest))) (is_margin (start_of false ++ rest)) ≡ false
+    go true = refl
+    go false = refl
+
+among : (now : Reader) (by_hand : Bool) (rest : Text) → inside now (start_of by_hand ++ rest) ≡ inside_part now.part now (drop 4 (start_of by_hand ++ rest))
+unfolding after
+among now true rest = refl
+among now false rest = refl
+
+of_part : (part : Part) (now : Reader) (by_hand : Bool) (rest : Text) (it : GoalOf) → goal by_hand rest ≡ Some it
+    → Sees it (inside_part part now (drop 4 (start_of by_hand ++ rest))).1
+unfolding after
+of_part Facts now true rest it is = inl (ap (λ it. (is_goal_line now it).1) is)
+of_part Facts now false rest it is = inl (ap (λ it. (is_goal_line now it).1) is)
+of_part Outside now true rest it is = inr refl
+of_part Outside now false rest it is = inr refl
+of_part (Top _) now true rest it is = inr refl
+of_part (Top _) now false rest it is = inr refl
+of_part (Shown _ _) now true rest it is = inr refl
+of_part (Shown _ _) now false rest it is = inr refl
+of_part Odd now true rest it is = inr refl
+of_part Odd now false rest it is = inr refl
+of_part Told now true rest it is = inr refl
+of_part Told now false rest it is = inr refl
+of_part Contract now true rest it is = inr refl
+of_part Contract now false rest it is = inr refl
+of_part Advice now true rest it is = inr refl
+of_part Advice now false rest it is = inr refl
+
+inside_sees : (now : Reader) (by_hand : Bool) (rest : Text) (it : GoalOf) → goal by_hand rest ≡ Some it → Sees it (inside now (start_of by_hand ++ rest)).1
+inside_sees now by_hand rest it is = subst (λ read. Sees it read.1) (sym (among now by_hand rest)) (of_part now.part now by_hand rest it is)
+
+told_sees : (now : Reader) (by_hand : Bool) (rest : Text) (it : GoalOf) → goal by_hand rest ≡ Some it → Sees it (told now (start_of by_hand ++ rest)).1
+unfolding after
+told_sees now true rest it is = inr (ap (λ it. cond (has it) Unknown Detail) is)
+told_sees now false rest it is = inr (ap (λ it. cond (has it) Unknown Detail) is)
+
+below_sees : (now : Reader) (goals by_hand : Bool) (rest : Text) (it : GoalOf) → goal by_hand rest ≡ Some it
+    → Sees it (below now goals (start_of by_hand ++ rest)).1
+below_sees now true by_hand rest it is = inside_sees (in_part now Facts) by_hand rest it is
+below_sees now false by_hand rest it is = told_sees (in_part now Told) by_hand rest it is
+
+error_sees : (part : Part) (now : Reader) (by_hand : Bool) (rest : Text) (it : GoalOf) → goal by_hand rest ≡ Some it
+    → Sees it (in_error part now (start_of by_hand ++ rest)).1
+error_sees Outside now by_hand rest it is = inr refl
+error_sees Odd now by_hand rest it is = inr refl
+error_sees (Top goals) now by_hand rest it is =
+    subst (λ found. Sees it (top now goals (start_of by_hand ++ rest) found).1) (sym (isnt_place by_hand rest)) (below_sees now goals by_hand rest it is)
+error_sees (Shown goals left) now by_hand rest it is =
+    subst (λ shown. Sees it (cond {A = Read} (ltb 0 left && shown) (in_part now (Shown goals (left - 1)), Source)
+        (below now goals (start_of by_hand ++ rest))).1) (sym (isnt_source left by_hand rest))
+      (on_cond (λ (read : Read). Sees it read.1) (ltb 0 left && false) _ _ (λ so. absurd (grind so)) (λ _. below_sees now goals by_hand rest it is))
+error_sees Told now by_hand rest it is = told_sees now by_hand rest it is
+error_sees Facts now by_hand rest it is = inside_sees now by_hand rest it is
+error_sees Contract now by_hand rest it is = inside_sees now by_hand rest it is
+error_sees Advice now by_hand rest it is = inside_sees now by_hand rest it is
+
+read_sees : (now : Reader) (by_hand : Bool) (n claim : Text) (digits : Option Text) (line : Option ℕ) → IsName n → Digits digits line
+    → Sees (made by_hand (ref n) line (ref claim)) (read now (goal_line by_hand n digits claim)).1
+read_sees now by_hand n claim digits line is_name line_is =
+    let (rest, text_is, is) = goal_reads by_hand n claim digits line is_name line_is in
+    let it = made by_hand (ref n) line (ref claim) in
+    subst (λ text. Sees it (read now text).1) (sym text_is)
+      (subst (λ read. Sees it read.1) (sym (unindented now by_hand rest)) (error_sees now.part now by_hand rest it is))
+
+still_sees : (it : GoalOf) (kind : Kind) (found : Below) (rest : List Line) → Sees it kind → Sees it (settled_kind kind found rest)
+still_sees it kind found rest (inl is) = inl (ap (λ kind. settled_kind kind found rest) is)
+still_sees it kind found rest (inr is) = inr (ap (λ kind. settled_kind kind found rest) is)
+
+-- Wherever a line of a text is a goal as Rattle prints them, the report has that goal there, or shows the line as one that it can't read.
+pub goal_seen : (text : Text) (by_hand : Bool) (n claim : Text) (digits : Option Text) (line : Option ℕ) → IsName n → Digits digits line
+    → Each (λ it. it.text.now ≡ goal_line by_hand n digits claim → Sees (made by_hand (ref n) line (ref claim)) it.kind) (report text)
+unfolding report
+goal_seen text by_hand n claim digits line is_name line_is =
+    let goal = made by_hand (ref n) line (ref claim) in
+    each (λ it. it.text.now ≡ goal_line by_hand n digits claim → Sees goal it.kind)
+      (λ now text is. subst (λ text. Sees goal (read now text).1) (sym is) (read_sees now by_hand n claim digits line is_name line_is))
+      (λ one found rest sees is. still_sees goal one.kind found rest (sees is)) start (pieces 10 text)
+
+-- ---- No error is overlooked, and none lacks its goals unseen
+
+error_reads : (now : Reader) (message : Text) → (read now (error_line message)).1 ≡ Error (ref message) (function message) (has_goals message)
+unfolding after
+error_reads now message = refl
+
+-- Every line that starts an error is one, with its message.
+pub error_seen : (text message : Text) → Each (λ it. it.text.now ≡ error_line message → (lacks : Bool) × (it.kind ≡ Error (ref message) (function message) lacks)) (report text)
+unfolding report
+error_seen text message =
+    each (λ it. it.text.now ≡ error_line message → (lacks : Bool) × (it.kind ≡ Error (ref message) (function message) lacks))
+      (λ now text is. (has_goals message, ap (λ text. (read now text).1) is ∙ error_reads now message))
+      (λ one found rest seen is. let (lacks, kind_is) = seen is in (lacks && not found.has_goal, ap (λ kind. settled_kind kind found rest) kind_is))
+      start (pieces 10 text)
+
+-- Whether a goal is there before the next error.
+unfoldable pub GoalBelow : List Line → Type 0
+GoalBelow [] = ⊥
+GoalBelow (first ∷ rest) = elim first.kind [ Error _ _ _ ↦ ⊥ | Goal _ ↦ ⊤ | _ ↦ GoalBelow rest ]
+
+-- An error with goals that isn't said to lack them has one.
+abbrev pub HasThem : Line → List Line → Type 0
+HasThem one rest = elim one.kind [ Error message _ lacks ↦ has_goals message.now ≡ true → lacks ≡ false → GoalBelow rest | _ ↦ ⊤ ]
+
+unfoldable pub EachAbove : (Line → List Line → Type 0) → List Line → Type 0
+EachAbove _ [] = ⊤
+EachAbove P (first ∷ rest) = P first rest × EachAbove P rest
+
+goal_below : (lines : List Line) → (found_in lines).has_goal ≡ true → GoalBelow lines
+unfolding GoalBelow
+goal_below [] is = absurd (grind_qf only is)
+goal_below (first ∷ rest) is = go first.kind (goal_below rest) is
+  where
+    go : (kind : Kind) → ((found_in rest).has_goal ≡ true → GoalBelow rest) → (with kind (found_in rest)).has_goal ≡ true
+        → elim kind as (λ _. Type 0) [ Error _ _ _ ↦ ⊥ | Goal _ ↦ ⊤ | _ ↦ GoalBelow rest ]
+    go (Error _ _ _) _ is = absurd (grind_qf only is)
+    go (Goal _) _ _ = _
+    go Unknown later is = later is
+    go Empty later is = later is
+    go (Count _) later is = later is
+    go (Place _ _ _) later is = later is
+    go Source later is = later is
+    go Detail later is = later is
+    go (Fact _ _ _) later is = later is
+    go More later is = later is
+    go (Gone _) later is = later is
+    go (Hint _) later is = later is
+
+flag_is : (now : Reader) (text : Text) (message : Ref) (found : Option Ref) (goals : Bool) → (read now text).1 ≡ Error message found goals
+    → goals ≡ has_goals message.now
+flag_is now text message found goals is =
+    let (text_is, _) = subst (Says text) is (tells now text) in
+    grind only (sym is ∙ ap (λ text. (read now text).1) text_is ∙ error_reads now message.now)
+
+abbrev Flagged : Kind → Type 0
+Flagged kind = (message : Ref) (found : Option Ref) (goals : Bool) → kind ≡ Error message found goals → goals ≡ has_goals message.now
+
+settled_has : (one : Ref) (kind : Kind) (rest : List Line) → Flagged kind → HasThem (line one (settled_kind kind (found_in rest) rest)) rest
+settled_has one (Error message found goals) rest flag = λ goals_are lacks.
+    goal_below rest (go goals (found_in rest).has_goal (flag message found goals refl ∙ goals_are) lacks)
+  where
+    go : (goals has : Bool) → goals ≡ true → (goals && not has) ≡ false → has ≡ true
+    go goals has is lacks = grind (is, lacks)
+settled_has one (Fact n claim _) rest _ = go (found_in rest).uses
+  where
+    go : (uses : Bool) → HasThem (line one (cond uses (Fact n claim (reach n.now rest)) Unknown)) rest
+    go true = _
+    go false = _
+settled_has one More rest _ = go (found_in rest).uses
+  where
+    go : (uses : Bool) → HasThem (line one (cond uses More Unknown)) rest
+    go true = _
+    go false = _
+settled_has one (Goal _) rest _ = _
+settled_has one Unknown rest _ = _
+settled_has one Empty rest _ = _
+settled_has one (Count _) rest _ = _
+settled_has one (Place _ _ _) rest _ = _
+settled_has one Source rest _ = _
+settled_has one Detail rest _ = _
+settled_has one (Gone _) rest _ = _
+settled_has one (Hint _) rest _ = _
+
+read_has_them : (now : Reader) (parts : List Ref) → EachAbove HasThem (settled (read_all now parts))
+unfolding EachAbove read_all settled
+read_has_them now [] = _
+read_has_them now (first ∷ rest) = 
+    (settled_has first (read now first.now).1 (settled (read_all (read now first.now).0 rest)) (flag_is now first.now),
+      read_has_them (read now first.now).0 rest)
+
+pub has_them : (text : Text) → EachAbove HasThem (report text)
+unfolding report
+has_them text = read_has_them start (pieces 10 text)
+
+-- ---- What closes a crate
+
+-- A line that says nothing, or that there is no error.
+abbrev pub Quiet : Line → Type 0
+Quiet one = elim one.kind [ Empty ↦ ⊤ | Count more ↦ more ≡ 0 | _ ↦ ⊥ ]
+
+abbrev pub Silent : Line → Type 0
+Silent one = (one.text.now ≡ []) ⊎ Counts one.text.now 0
+
+count_reads : (now : Reader) (digits : Text) (many : Bool) (n : ℕ) → number digits ≡ Some n
+    → read now (count_line digits many) ≡ (in_part now Outside, counted now n)
+unfolding after
+count_reads now digits many n is = go many
+  where
+    counts : Text → Option ℕ → Read
+    counts text found = elim found as (λ _. Read) [ None ↦ in_error now.part now text | Some n ↦ (in_part now Outside, counted now n) ]
+    go : (many : Bool) → read now (count_line digits many) ≡ (in_part now Outside, counted now n)
+    go true = ap (λ it. counts (count_line digits true) (count_in it)) (split_front 32 digits (bytes "errors") (no_spaces digits n is))
+      ∙ ap (counts (count_line digits true)) is
+    go false = ap (λ it. counts (count_line digits false) (count_in it)) (split_front 32 digits (bytes "error") (no_spaces digits n is))
+      ∙ ap (counts (count_line digits false)) is
+
+quiet_count : (now : Reader) (n : ℕ) (found : Below) (rest : List Line) (text : Ref) → now.errors ≡ 0
+    → Quiet (line text (settled_kind (counted now n) found rest)) → n ≡ 0
+quiet_count now n found rest text none quiet = go (leb n most && eqb n now.errors) refl (ltb most n && eqb now.errors most) refl quiet
+  where
+    go : (same : Bool) → (leb n most && eqb n now.errors) ≡ same → (rest_of : Bool) → (ltb most n && eqb now.errors most) ≡ rest_of
+        → Quiet (line text (settled_kind (cond same (Count 0) (cond rest_of (Count (n - most)) Unknown)) found rest)) → n ≡ 0
+    go true is _ _ _ = grind (is, none)
+    go false _ true is _ = absurd (grind (is, none))
+    go false _ false _ quiet = elim quiet [ ]
+
+quiet_read : (now : Reader) (text : Ref) → now.errors ≡ 0 → (found : Below) (rest : List Line)
+    → Quiet (line text (settled_kind (read now text.now).1 found rest)) → ((read now text.now).0.errors ≡ 0) × Silent (line text Empty)
+quiet_read now text none found rest = go (read now text.now).1 refl (tells now text.now)
+  where
+    go : (kind : Kind) → (read now text.now).1 ≡ kind → Says text.now kind → Quiet (line text (settled_kind kind found rest))
+        → ((read now text.now).0.errors ≡ 0) × Silent (line text Empty)
+    go Empty _ is _ = (ap (λ text. (read now text).0.errors) is ∙ none, inl is)
+    go (Count more) kind_is (n, digits, many, _, n_is, is) quiet =
+      let reads = ap (read now) is ∙ count_reads now digits many n n_is in
+      let counted_is : counted now n ≡ Count more = sym (ap (λ it. it.1) reads) ∙ kind_is in
+      let n_none = quiet_count now n found rest text none (subst (λ kind. Quiet (line text (settled_kind kind found rest))) (sym counted_is) quiet) in
+      (ap (λ it. it.0.errors) reads ∙ none, inr (digits, many, n_is ∙ ap Some n_none, is))
+    go (Fact n claim _) _ _ quiet = loud found.uses quiet
+      where
+        loud : (uses : Bool) → Quiet (line text (cond uses (Fact n claim (reach n.now rest)) Unknown))
+            → ((read now text.now).0.errors ≡ 0) × Silent (line text Empty)
+        loud true quiet = elim quiet [ ]
+        loud false quiet = elim quiet [ ]
+    go More _ _ quiet = loud found.uses quiet
+      where
+        loud : (uses : Bool) → Quiet (line text (cond uses More Unknown)) → ((read now text.now).0.errors ≡ 0) × Silent (line text Empty)
+        loud true quiet = elim quiet [ ]
+        loud false quiet = elim quiet [ ]
+    go Unknown _ _ quiet = elim quiet [ ]
+    go (Error _ _ _) _ _ quiet = elim quiet [ ]
+    go (Place _ _ _) _ _ quiet = elim quiet [ ]
+    go Source _ _ quiet = elim quiet [ ]
+    go Detail _ _ quiet = elim quiet [ ]
+    go (Gone _) _ _ quiet = elim quiet [ ]
+    go (Goal _) _ _ quiet = elim quiet [ ]
+    go (Hint _) _ _ quiet = elim quiet [ ]
+
+quiet_all : (now : Reader) (parts : List Ref) → now.errors ≡ 0 → Each Quiet (settled (read_all now parts)) → Each Silent (settled (read_all now parts))
+unfolding Each read_all settled
+quiet_all now [] _ _ = _
+quiet_all now (first ∷ more) none (quiet, later) =
+    let next = (read now first.now).0 in let rest = settled (read_all next more) in
+    let (none', silent) = quiet_read now first none (found_in rest) rest quiet in
+    (silent, quiet_all next more none' later)
+
+-- If a report says nothing of any line, there is nothing in the text but that there are no errors.
+pub closed : (text : Text) → Each Quiet (report text) → Each Silent (report text)
+unfolding report
+closed text = quiet_all start (pieces 10 text) refl

@@ -129,6 +129,7 @@ qmux: 2009 functions, 1094 of the library, 0 only for 64 bits
 rangemap: 874 functions, 791 of the library, 0 only for 64 bits
 rbsp: 45 functions, 42 of the library, 0 only for 64 bits
 slab: 688 functions, 569 of the library, 0 only for 64 bits
+snek_goals: 389 functions, 353 of the library, 0 only for 64 bits
 snek_ledger: 490 functions, 400 of the library, 0 only for 64 bits
 snek_plan: 607 functions, 422 of the library, 0 only for 64 bits
 snek_schedule: 443 functions, 383 of the library, 0 only for 64 bits

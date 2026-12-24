@@ -76,6 +76,9 @@ opt-level = 3
 opt-level = 3
 
 # The comparison in `parity` hashes tens of thousands of requests, which takes 20 times as long without. Overflows are still checked.
+[profile.dev.package.snek_goals]
+opt-level = 1
+
 [profile.dev.package.snek_ledger]
 opt-level = 1
 

@@ -3,13 +3,27 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.worker.crate.given use
     engine-impl-Engine-poll-given, engine-impl-Engine-send-given, engine-impl-Engine-serve-given, engine-impl-Engine-track-given,
-    engine-impl-Engine-next_message-given, engine-impl-Engine-drop_before-given
-from Rattle.worker.specs use AllOut
-from RattleGenerated.Prelude use ◌-◌, ◌≤◌, ◌≡◌
+    engine-impl-Engine-next_message-given, engine-impl-Engine-drop_before-given, shelf-impl-Shelf-move_up_to-given
+from Rattle.worker.specs use LargerThan, Moves, Sound
+from Rattle.worker.types use shelf-Shelf
+from RattleGenerated.Prelude use ◌*◌, ◌-◌, ◌≤◌
+
+-- What a loop has to remember of a shelf.
+abbrev Whole : shelf-Shelf → Type 0
+Whole shelf = Sound shelf.store.slabs shelf.cells shelf.blocks shelf.live shelf.moved × (2 * shelf.moved ≤ shelf.store.size * shelf.store.limit)
+
+abbrev pub shelf-impl-Shelf-move_up_to {𝓁} : shelf-impl-Shelf-move_up_to-given {𝓁, _}
+shelf-impl-Shelf-move_up_to = record {
+  blocks = λ now. record {
+    whole : Whole now.self.old;
+    moves : Moves now.args.self.old now.self.old;
+    larger : LargerThan now.args.size now.index now.self.old.blocks;
+  };
+}
 
 abbrev pub engine-impl-Engine-serve {𝓁} : engine-impl-Engine-serve-given {𝓁, _}
 engine-impl-Engine-serve = record {
-  scan = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells;
+  scan = λ now. Whole now.self.old.shelf;
   scan-measure = λ now. now.log.next - now.cursor.next;
 }
 
@@ -21,19 +35,19 @@ engine-impl-Engine-next_message = record {
 
 abbrev pub engine-impl-Engine-drop_before {𝓁} : engine-impl-Engine-drop_before-given {𝓁, _}
 engine-impl-Engine-drop_before = record {
-  groups = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells;
+  groups = λ now. Whole now.self.old.shelf;
   groups-measure = λ now. now.floor - now.sequence;
 }
 
 abbrev pub engine-impl-Engine-poll {𝓁} : engine-impl-Engine-poll-given {𝓁, _}
-engine-impl-Engine-poll = record { ready = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells; }
+engine-impl-Engine-poll = record { ready = λ now. Whole now.self.old.shelf; }
 
 abbrev pub engine-impl-Engine-send {𝓁} : engine-impl-Engine-send-given {𝓁, _}
-engine-impl-Engine-send = record { due = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells; }
+engine-impl-Engine-send = record { due = λ now. Whole now.self.old.shelf; }
 
 abbrev pub engine-impl-Engine-track {𝓁} : engine-impl-Engine-track-given {𝓁, _}
 engine-impl-Engine-track = record {
-  cells = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells;
+  cells = λ now. Whole now.self.old.shelf;
   cells-measure = λ now. now.cells-end - now.cells-counter;
   peers = λ _. 0 ≤ 0;
   peers-measure = λ now. now.peers-end - now.peers-counter;

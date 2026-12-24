@@ -1,14 +1,17 @@
-# [L] Port moq-lite's announcements as proven steps on the route layer
+# [M] Tell a peer which tracks a broadcast has, and hear it from one
 
 ## Goal
 
-`moq-lite` publisher and subscriber announcements (`AnnounceServe`, `AnnounceRun`, `routed`, `Announced`, `AnnouncePrefix`, `SourceServe`, `TracksRecv`, `route_stream`) run as proven sans-IO `&mut self` steps on top of `rattle/kixel_node`, `rattle/moq_lite`, and `rattle/session_parts`, and interoperate both ways with `moq-net`.
+A `moq-lite` session of [`moq_session`](/README.md#sessions) answers TRACKS for the broadcasts that it announces, and asks a peer for them, as proven sans-IO `&mut self` steps that interoperate both ways with `moq-net`'s `TracksServe` and `TracksRecv`. [Announcements](/README.md#sessions), the rest of the issue below, are done. This quest's advisor ruled that the two are split, as each is a protocol of its own on streams of its own: see the decisions in https://github.com/kixel-ai/rattle2/pull/151.
 
 ## Plan
 
-- Split into ~3 crates of under 1,000 lines each on `rattle/kixel_node`, `rattle/moq_lite`, and `rattle/session_parts`, modelling one stream per announcement interest with explicit states, pending owed notifications, and memory bounds. `rattle/session_parts` and the stream table are those of [the first path of a session](/README.md#sessions).
-- **Prove** `#![never_panics]`, `#[total]`, bounded buffering per interest, protocol-legal message ordering, and single finish/reset per stream.
-- **Check** two endpoints in a `klaw` model and run bidirectional in-memory interop tests against `moq-net`'s `lite` announcements across debug, release, ASan, and Miri.
+- One crate of under 1,000 lines on `rattle/session_parts`, with the messages of `rattle/moq_lite/src/tracks.rt`, and one stream in both directions for each listing (`ControlType::Tracks`, 8) in `rattle/moq_session`'s table.
+- **The publisher** says the tracks that there are, SYNCED, and then each change, until the broadcast ends. Changes that a slow peer never read collapse. A newer listing of the same broadcast replaces the older one. The application gives what a track says of itself, which `rattle/moq_session/src/hear.rt` now makes up, and offers a track under its broadcast's identity, so that a listing or a SUBSCRIBE that names one can be answered.
+- **The subscriber** refuses a track that is listed twice, one that goes without having been there, and a second SYNCED. TRACKS_INCOMPLETE comes only between peers whose SETUPs both allow it. How many tracks a peer may list, and the bytes of their names, have a limit.
+- Datagram tracks are listed like others. The session can't send datagrams yet.
+- **Prove** `#![never_panics]`, `#[total]`, those limits, that SYNCED comes once and nothing follows the end, and, as in `session_routes`, that nothing is owed when there is nothing to write.
+- **Check** two endpoints in `generated/moq_session/tests/model.rs`, random scripts, and talks with `moq-net` in `parity/wire/tests`, across debug, release, ASan and Miri.
 
 ## Closes
 

@@ -1,0 +1,99 @@
+-- Counts of the claims on each slot. One owner has how many there are, and each claim adds to what is taken of them.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Threads.Algebra.Parts use Composition, Owned, composing, invalid
+from RattleGenerated.Prelude use Bool, List, [], cond, false, leb, true, ℕ, ◌+◌, ◌-◌, ◌&&◌, ◌∷◌
+from RattleOwnership.Model use Model, listed, number, number_of, pair, unlisted
+from std.List use map
+
+abbrev pub add : List ℕ → List ℕ → List ℕ
+add [] ys = ys
+add (x ∷ xs) [] = x ∷ xs
+add (x ∷ xs) (y ∷ ys) = (x + y) ∷ add xs ys
+
+abbrev pub less : List ℕ → List ℕ → List ℕ
+less [] _ = []
+less (x ∷ xs) [] = x ∷ xs
+less (x ∷ xs) (y ∷ ys) = (x - y) ∷ less xs ys
+
+-- Whether no slot has more claims than there are.
+abbrev pub fits : List ℕ → List ℕ → Bool
+fits [] _ = true
+fits (x ∷ xs) [] = leb x 0 && fits xs []
+fits (x ∷ xs) (y ∷ ys) = leb x y && fits xs ys
+
+-- One claim, on this slot.
+abbrev pub one : ℕ → List ℕ
+one zero = [ 1 ]
+one (suc slot) = 0 ∷ one slot
+
+pub data Part : Type 0 where
+  broken : Part
+  owner : (live taken : List ℕ) → Part
+  claims : (taken : List ℕ) → Part
+
+abbrev pub join : Part → Part → Part
+join broken _ = broken
+join (owner _ _) broken = broken
+join (owner _ _) (owner _ _) = broken
+join (owner live s) (claims t) = cond (fits (add s t) live) (owner live (add s t)) broken
+join (claims _) broken = broken
+join (claims s) (owner live t) = cond (fits (add s t) live) (owner live (add s t)) broken
+join (claims s) (claims t) = claims (add s t)
+
+-- ---- As models, which are trees of numbers
+
+abbrev pub written : List ℕ → Model
+written counts = listed (map number counts)
+
+abbrev pub read : Model → List ℕ
+read it = map number_of (unlisted it)
+
+abbrev pub encode : Part → Model
+encode broken = invalid
+encode (owner live taken) = pair (number 0) (pair (written live) (written taken))
+encode (claims taken) = pair (number 1) (written taken)
+
+abbrev pub decode : Model → Part
+decode (pair (number zero) (pair live taken)) = owner (read live) (read taken)
+decode (pair (number (suc _)) taken) = claims (read taken)
+decode _ = broken
+
+abbrev pub composition : Composition
+composition = composing λ a b. encode (join (decode a) (decode b))
+
+-- ---- What contracts see
+
+abbrev pub whole : List ℕ → Model
+whole live = encode (owner live [])
+
+abbrev pub claimed : List ℕ → Model
+claimed taken = encode (claims taken)
+
+abbrev pub live_in : Model → List ℕ
+live_in (pair _ (pair live _)) = read live
+live_in _ = []
+
+abbrev pub taken_in : Model → List ℕ
+taken_in (pair _ taken) = read taken
+taken_in _ = []
+
+-- What is taken of a whole, while a claim is joined to it.
+abbrev pub rest_in : Model → List ℕ
+rest_in (pair _ (pair _ taken)) = read taken
+rest_in _ = []
+
+pub record Counts : Type 0 where
+  pub name : ℕ
+  pub counts : List ℕ
+
+abbrev pub live_of : Owned → Counts
+live_of it = record { name = it.name; counts = live_in it.part }
+
+abbrev pub taken_of : Owned → Counts
+taken_of it = record { name = it.name; counts = taken_in it.part }
+
+abbrev pub more : Counts → List ℕ → Counts
+more it counts = record { name = it.name; counts = add it.counts counts }
+
+abbrev pub fewer : Counts → List ℕ → Counts
+fewer it counts = record { name = it.name; counts = less it.counts counts }

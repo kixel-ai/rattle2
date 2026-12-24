@@ -6,21 +6,8 @@
 
 use bytes::store16;
 use common::{Bits, SLACK, copy, copy_short};
-use crate::table::{NUMBER, Step, Table};
-use crate::tables::{AWAY, Tables, distances, lengths, literals};
-
-/// What a loop keeps at hand of a table.
-#[derive(Clone, Copy)]
-struct View<'a> {
-    table: &'a Table,
-    mask: u64,
-    steps: &'a [Step],
-    totals: &'a [u8],
-    ghost room: { specs.HasRoom table.now table.now.bits },
-    ghost same: {
-        (mask ≡ 2 ^ table.now.bits - 1) × (steps.now ≡ table.now.steps) × (totals.now ≡ table.now.totals)
-    },
-}
+use crate::table::{NUMBER, Step, View};
+use crate::tables::{AWAY, Views, distances, lengths, literals};
 
 /// Literals or a short match, with no branch on which it is.
 #[inline(always)]
@@ -40,19 +27,6 @@ fn write(window: &mut [u8], end: usize, step: &Step, distance: usize) -> usize
     )
 }
 
-#[inline(always)]
-fn view(table: &Table) -> View<'_>
-    requires { specs.HasRoom table.now table.now.bits }
-    ensures { result.table.now ≡ table.now }
-{
-    View {
-        table,
-        mask: table.mask(),
-        steps: table.steps.as_slice(),
-        totals: table.totals.as_slice(),
-    }
-}
-
 /// A place in the input and the output, with the index of the next entry and its total.
 #[derive(Clone, Copy)]
 struct Place {
@@ -64,9 +38,10 @@ struct Place {
 
 #[inline(always)]
 fn place(view: View<'_>, bits: Bits, end: usize) -> Place
+    requires { specs.Shown view }
     ensures same { (result.bits ≡ bits) × (result.end ≡ end) }
     ensures fits { result.at < length view.steps.now × result.total < 2 ^ 8 }
-    ensures looked { (input : List ℕ) → specs.Reads input bits 12 → specs.Looked view.table.now input result }
+    ensures looked { (input : List ℕ) → specs.Reads input bits 12 → specs.Looked (specs.table view) input result }
 {
     let at = (bits.word & view.mask) as usize;
     Place {
@@ -80,16 +55,17 @@ fn place(view: View<'_>, bits: Bits, end: usize) -> Place
 /// Takes an entry that is a whole step. The next lookup comes first, since everything waits for it.
 #[inline(always)]
 fn whole(main: View<'_>, p: Place, window: &mut [u8]) -> Option<Place>
-    requires filled { (ds : List ℕ) × specs.HasEntries main.table.now ds }
-    requires looked { (input : List ℕ) × specs.Looked main.table.now input p }
+    requires shown { specs.Shown main }
+    requires filled { (ds : List ℕ) × specs.HasEntries (specs.table main) ds }
+    requires looked { (input : List ℕ) × specs.Looked (specs.table main) input p }
     requires whole { p.total < 128 × 25 ≤ p.bits.count × p.bits.count < 64 }
     requires room { 128 < p.end × p.end + 34 ≤ length window.old }
     ensures {
         (ds input : List ℕ) (n : ℕ)
-        → specs.HasEntries main.table.now ds
-        → specs.Looked main.table.now input p
+        → specs.HasEntries (specs.table main) ds
+        → specs.Looked (specs.table main) input p
         → specs.Reads input p.bits (37 + n)
-        → specs.Moves main.table.now ds input p window.old 25 34 (12 + n) window.new result
+        → specs.Moves (specs.table main) ds input p window.old 25 34 (12 + n) window.new result
     }
 {
     let mut next = place(main, p.bits.skip(p.total), p.end);
@@ -105,12 +81,13 @@ fn whole(main: View<'_>, p: Place, window: &mut [u8]) -> Option<Place>
 /// Takes a match whose length is at `p`, and whose distance is at `q`.
 #[inline(always)]
 fn split(main: View<'_>, back: View<'_>, p: Place, q: Place, window: &mut [u8]) -> Option<Place>
-    requires split { (input : List ℕ) × specs.Splits main.table.now back.table.now input p q }
+    requires shown { specs.Shown main × specs.Shown back }
+    requires split { (input : List ℕ) × specs.Splits (specs.table main) (specs.table back) input p q }
     requires room { p.end + 322 ≤ length window.old }
     ensures {
         (input : List ℕ)
-        → specs.Splits main.table.now back.table.now input p q
-        → specs.Moves main.table.now (specs.lengths_of back.table.now.code) input p window.old 48 258 12 window.new
+        → specs.Splits (specs.table main) (specs.table back) input p q
+        → specs.Moves (specs.table main) (specs.lengths_of back.code.now) input p window.old 48 258 12 window.new
             result
     }
 {
@@ -131,7 +108,7 @@ fn split(main: View<'_>, back: View<'_>, p: Place, q: Place, window: &mut [u8]) 
 /// Goes on while the tables have the symbols, the input has eight bytes and the output has room.
 #[inline(never)]
 fn fast(
-    tables: &Tables,
+    tables: &Views<'_>,
     input: &[u8],
     bits: Bits,
     window: &mut [u8],
@@ -144,7 +121,7 @@ fn fast(
     ensures { specs.Went tables.now input.now 0 0 bits (take end window.old) window.new result }
 {
     let (stop, last) = (input.len() - 8, window.len() - SLACK);
-    let (main, back) = (view(&tables.main), view(&tables.back));
+    let (main, back) = (tables.main, tables.back);
     let mut p = place(main, bits, end);
     'steps: while p.bits.next <= stop && p.end <= last {
         p.bits = p.bits.refill(input);
@@ -176,7 +153,7 @@ enum Found {
 
 /// The entry for the bits, also if the table has none.
 #[inline(always)]
-fn find(tables: &Tables, bits: Bits) -> Found
+fn find(tables: &Views<'_>, bits: Bits) -> Found
     requires { specs.Ready tables.now }
     ensures {
         (input : List ℕ)
@@ -184,7 +161,7 @@ fn find(tables: &Tables, bits: Bits) -> Found
         → specs.Finds tables.now (specs.num input (specs.position bits)) result
     }
 {
-    let p = place(view(&tables.main), bits, 0);
+    let p = place(tables.main, bits, 0);
     if p.total != NUMBER as u64 {
         return Found::Entry(tables.main.steps[p.at], p.total as u8);
     }
@@ -204,7 +181,7 @@ fn find(tables: &Tables, bits: Bits) -> Found
 /// Takes an entry of any kind.
 #[inline(always)]
 fn any(
-    tables: &Tables,
+    tables: &Views<'_>,
     bits: Bits,
     step: Step,
     total: u8,
@@ -256,7 +233,7 @@ pub struct Part {
 /// Decodes a block's data until it ends or the window is full, or says that it isn't valid. The block goes on from there
 /// with the same tables, once there is room.
 pub fn symbols(
-    tables: &Tables,
+    tables: &Views<'_>,
     input: &[u8],
     mut bits: Bits,
     window: &mut [u8],

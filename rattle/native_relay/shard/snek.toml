@@ -6,6 +6,7 @@ deps = [
   "moq_coding",
   "moq_lite",
   "moq_track",
+  "track_engine",
   "worker",
 ]
 

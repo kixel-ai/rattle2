@@ -1,0 +1,87 @@
+//! What happens to a track's groups when another source feeds it: moq-net's `model/resume/fetch.rs` and `recover.rs`, for one
+//! copy that all sources write to.
+
+use crate::engine::{Engine, Event};
+use crate::parts::Cached;
+use std::collections::VecDeque;
+use track_ledger::table::Id;
+use track_parts::group::Came;
+
+/// How often one source is asked for the rest of a group. moq-net's limit for each route.
+const ASKS: u32 = 2;
+
+impl Engine {
+    /// The track has another source, which is asked for each group that the last one didn't finish and a reader is in, as
+    /// `retry` does. The live edge stays unless it was asked for: its subscription goes on where `came` says. Nothing may
+    /// write for the last source any more. Does nothing if evicted groups can't be asked for.
+    #[total]
+    pub fn reroute(&mut self, track: Id) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        if !it.fills {
+            return;
+        }
+        let order = std::mem::replace(&mut it.order, VecDeque::new());
+        let mut at = 0;
+        'groups: while at < order.len() {
+            let Some(id) = order.get(at) else { break };
+            self.ask_anew(*id);
+            at += 1;
+        }
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        it.order = order;
+        let Some(latest) = it.latest else { return };
+        if let Some(Cached { asked: true, .. }) = self.groups.get(latest) {
+            self.ask_anew(latest);
+        }
+    }
+
+    /// The first ask doesn't count if no source answered one before, for then it is still the reader's own.
+    #[total]
+    fn ask_anew(&mut self, id: Id) {
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.asks = cached.answered as u32;
+        }
+        self.ask_again(id);
+    }
+
+    /// Asks the source for the rest of a group that it didn't finish, by another `Fetch`. `begin` then gives the group again,
+    /// and `came` says from where it goes on. If no reader is in it, or this source was asked twice already, it is dropped, and
+    /// the next one who comes to it asks for all of it. False then, and if it is gone or finished.
+    #[total]
+    pub fn retry(&mut self, id: Id) -> bool {
+        if let Some(cached) = self.groups.get_mut(id) {
+            if cached.asks >= ASKS && cached.group.is_open() {
+                self.abort(id);
+                return false;
+            }
+            cached.asks = cached.asks.saturating_add(1);
+        }
+        self.ask_again(id)
+    }
+
+    #[total]
+    fn ask_again(&mut self, id: Id) -> bool {
+        let Some(cached) = self.groups.get_mut(id) else { return false };
+        if !cached.group.is_open() {
+            return false;
+        }
+        if cached.readers == 0 {
+            self.abort(id);
+            return false;
+        }
+        let (track, key) = (cached.track, cached.key);
+        cached.again = true;
+        if !cached.asked {
+            cached.asked = true;
+            self.refresh(id);
+        }
+        self.events.push_back(Event::Fetch { track, key });
+        true
+    }
+
+    /// How much of a group came: so many whole frames, and so many bytes of the next one.
+    #[total]
+    pub fn came(&self, id: Id) -> Option<Came> {
+        Some(self.groups.get(id)?.group.came())
+    }
+}

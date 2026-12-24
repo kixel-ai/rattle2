@@ -1,0 +1,27 @@
+//! The scripts of the crates below, for `mir2rs` exports no function of another crate.
+
+use crate::words::mixed;
+use track_datagrams::script;
+use track_demand::script as ranges;
+
+/// What readers ask for together, as `parity/wire/moq-net/asked.rs` does it with moq-net's own track.
+#[total]
+pub fn asked_trace(bytes: &[u8]) -> Vec<u8> {
+    ranges::asked_trace(bytes)
+}
+
+#[total]
+pub fn asked_cases(bytes: &[u8]) -> u64 {
+    mixed(&asked_trace(bytes))
+}
+
+/// A track's datagrams, as `parity/wire/moq-net/datagrams.rs` does it.
+#[total]
+pub fn datagram_trace(bytes: &[u8]) -> Vec<u8> {
+    script::datagram_trace(bytes)
+}
+
+#[total]
+pub fn datagram_cases(bytes: &[u8]) -> u64 {
+    mixed(&datagram_trace(bytes))
+}

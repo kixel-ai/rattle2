@@ -170,7 +170,20 @@ pub fn print_model() {
 
 /// The same for moq-net's cache.
 pub fn print_track() {
-    print_scripts(&mut Pcg64Mcg::seed_from_u64(10), &TRACK, 240, 90);
+    print_scripts(&mut Pcg64Mcg::seed_from_u64(10), &TRACK, 160, 90);
+    // What random ones rarely do: a route that fails a group for good, and a group that comes back below one that is gone.
+    for (wanted, script) in [
+        (
+            "moves",
+            "0000040006000e00040006000e00040006000e00040006000e000000",
+        ),
+        ("late", "2d0000000000000000002a0000100a00ce90"),
+    ] {
+        let script = unhex(script);
+        for (name, run, _) in TRACK.iter().filter(|it| it.0 == wanted) {
+            println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
+        }
+    }
 }
 
 fn print_scripts(

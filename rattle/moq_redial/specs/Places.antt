@@ -1,0 +1,29 @@
+-- Which redirects are allowed.
+from RattleGenerated.Prelude use false, true, ℕ, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Rattle.moq_redial.types use
+    Downgrade, Encrypted, Host, Ignore, Local, Malformed, Other, Pin, Plain, SameHost, There, place-Address as Address,
+    place-Named as Named, place-Place as Place, place-Redirect as Redirect, place-Refusal as Refusal, place-Tier as Tier
+from std.Bool use Bool
+
+abbrev pub rank : Tier → ℕ
+rank Other = 0
+rank Plain = 1
+rank Encrypted = 2
+
+-- A redirect from the first place to the second breaks no rule.
+pub record Allows (rule : Redirect) (from : Place) (is_pinned : Bool) (to : Place) : Type 0 where
+  pub follows : rule ≢ Ignore
+  pub scheme : rank from.tier ≤ rank to.tier
+  pub reach : to.is_local ≡ true → from.is_local ≡ true
+  pub host : rule ≡ SameHost → to.host ≡ from.host
+  pub pin : is_pinned ≡ true → from.tier ≡ Encrypted → to.host ≡ from.host
+
+-- What a refusal says is so.
+abbrev pub Breaks : Redirect → Place → Bool → Named → Refusal → Type 0
+Breaks _ _ _ to Malformed = to ≡ Malformed
+Breaks rule from _ to Downgrade = (it : Address) × (to ≡ There it) × (rule ≢ Ignore) × (rank it.place.tier < rank from.tier)
+Breaks rule from _ to Local =
+    (it : Address) × (to ≡ There it) × (rule ≢ Ignore) × (it.place.is_local ≡ true) × (from.is_local ≡ false)
+Breaks rule from _ to Host = (it : Address) × (to ≡ There it) × (rule ≡ SameHost) × (it.place.host ≢ from.host)
+Breaks rule from is_pinned to Pin =
+    (it : Address) × (to ≡ There it) × (rule ≢ Ignore) × (is_pinned ≡ true) × (from.tier ≡ Encrypted) × (it.place.host ≢ from.host)

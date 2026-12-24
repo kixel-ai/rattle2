@@ -1,0 +1,336 @@
+-- A reader has the writer's window, whichever groups it lost.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_window.specs.Frames use Frame, header, pop, push
+from Rattle.moq_json_window.specs.Window use
+    Agrees, Grows, Has, Matches, Reader, Reads, Sends, Whole, Writer, begun, end_of, joins, jumps, most_index, pops, pushes, told,
+    window
+from native.List use
+    drop, drop-append, drop-append_of_le, drop-drop, drop-length, drop_left, drop_of_length-le, length, length-append, length-drop,
+    length-map, length-replicate, lengths, replicate, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+Entries : Type 0
+Entries = List (List ℕ)
+
+-- ---- Lists of places
+
+pub same_length : (places : List (Option (List ℕ))) (entries : List (List ℕ)) → Matches places entries
+    → length places ≡ length entries
+same_length [] [] _ = refl
+same_length [] (_ ∷ _) bad = absurd bad
+same_length (_ ∷ _) [] bad = absurd bad
+same_length (none ∷ places) (_ ∷ entries) rest = grind (same_length places entries rest)
+same_length (some _ ∷ places) (_ ∷ entries) (_, rest) = grind (same_length places entries rest)
+
+pub both : (places others : List (Option (List ℕ))) (entries more : List (List ℕ))
+    → Matches places entries → Matches others more → Matches (places ++ others) (entries ++ more)
+both [] others [] more _ rest = rest
+both [] _ (_ ∷ _) _ bad _ = absurd bad
+both (_ ∷ _) _ [] _ bad _ = absurd bad
+both (none ∷ places) others (_ ∷ entries) more one rest = both places others entries more one rest
+both (some _ ∷ places) others (_ ∷ entries) more (is, one) rest = (is, both places others entries more one rest)
+
+without : (n : ℕ) (places : List (Option (List ℕ))) (entries : List (List ℕ))
+    → Matches places entries → Matches (drop n places) (drop n entries)
+without zero places entries is = is
+without (suc n) [] [] is = is
+without (suc n) [] (_ ∷ _) bad = absurd bad
+without (suc n) (_ ∷ _) [] bad = absurd bad
+without (suc n) (none ∷ places) (_ ∷ entries) is = without n places entries is
+without (suc n) (some _ ∷ places) (_ ∷ entries) (_, is) = without n places entries is
+
+missed_places : (n : ℕ) (entries : List (List ℕ)) → length entries ≡ n → Matches (replicate n none) entries
+unfolding replicate
+missed_places zero [] _ = tt
+missed_places zero (_ ∷ _) long = absurd (omega long)
+missed_places (suc n) [] long = absurd (omega long)
+missed_places (suc n) (_ ∷ entries) long = missed_places n entries (omega long)
+
+themselves : (entries : List (List ℕ)) → Matches (map some entries) entries
+themselves [] = tt
+themselves (_ ∷ entries) = (refl, themselves entries)
+
+-- ---- One frame
+
+pub reader_end : (writer : Writer) (reader : Reader) → Agrees writer reader → end_of reader ≡ length writer.log
+reader_end writer reader (front, inside, matches) =
+    omega (front, inside, same_length reader.places (window writer) matches, length-drop writer.offset writer.log)
+
+pub grown_length : (before after : Writer) → Grows before after → length before.log ≤ length after.log
+grown_length before after grows = omega (ap length grows.appends ∙ length-append before.log grows.more)
+
+-- The reader is told of all that the writer did since.
+pub advances : (seen after : Writer) (had : Reader) (missing : ℕ)
+    → Agrees seen had → Grows seen after → end_of had + missing ≤ length after.log
+    → Agrees after (told had after.offset missing (drop (end_of had + missing) after.log))
+advances seen after had missing agrees grows room =
+    let (front, inside, matches) = agrees in
+    let ends : end_of had ≡ length seen.log = reader_end seen had agrees in
+    let all : drop seen.offset after.log ≡ window seen ++ grows.more =
+      ap (drop seen.offset) grows.appends ∙ drop-append_of_le seen.offset seen.log grows.more inside in
+    let new : grows.more ≡ drop (end_of had) after.log =
+      sym (ap₂ drop ends grows.appends ∙ drop_left seen.log grows.more) in
+    let rest : drop missing grows.more ≡ drop (end_of had + missing) after.log =
+      ap (drop missing) new ∙ drop-drop missing (end_of had) after.log in
+    let long : length (take missing grows.more) ≡ missing =
+      grind only (lengths, ap length new, room, length-drop (end_of had) after.log) in
+    let later : Matches (replicate missing none ++ map some (drop missing grows.more)) grows.more =
+      rw (take-append-drop missing grows.more) at
+        (both (replicate missing none) (map some (drop missing grows.more)) (take missing grows.more) (drop missing grows.more)
+          (missed_places missing (take missing grows.more) long) (themselves (drop missing grows.more))) in
+    let places : List (Option (List ℕ)) =
+      had.places ++ (replicate missing none ++ map some (drop (end_of had + missing) after.log)) in
+    let joined : Matches places (drop seen.offset after.log) =
+      rw (all, sym rest) (both had.places _ (window seen) grows.more matches later) in
+    let cut : Matches (drop (after.offset - had.front) places) (drop (after.offset - had.front) (drop seen.offset after.log)) =
+      without (after.offset - had.front) places (drop seen.offset after.log) joined in
+    let same : drop (after.offset - had.front) (drop seen.offset after.log) ≡ window after =
+      drop-drop (after.offset - had.front) seen.offset after.log
+      ∙ ap (λ n. drop n after.log) {y = after.offset} (omega (front, grows.forward)) in
+    (refl, grows.inside, rw same at cut)
+
+-- What is new in a header.
+fresh_is : (had offset start : ℕ) (log : List (List ℕ))
+    → drop (had - start) (drop start log) ≡ drop (had + (start - had)) log
+fresh_is had offset start log = drop-drop (had - start) start log ∙ ap (λ n. drop n log) omega
+
+header_read : (seen before after : Writer) (had reader : Reader) (offset start : ℕ) (entries : List (List ℕ))
+    → Agrees seen had → Grows seen after → Sends before (header offset start entries) after
+    → reader ≡ told had offset (start - end_of had) (drop (end_of had - start) entries)
+    → Agrees after reader
+header_read seen before after had reader offset start entries agrees grows (_, at, low, high, are, _) is =
+    let ends = reader_end seen had agrees in
+    let room : end_of had + (start - end_of had) ≤ length after.log =
+      omega (ends, grown_length seen after grows, high) in
+    let same : reader ≡ told had after.offset (start - end_of had) (drop (end_of had + (start - end_of had)) after.log) =
+      is ∙ ap₂ (λ offset fresh. told had offset (start - end_of had) fresh) at
+        (ap (drop (end_of had - start)) are ∙ fresh_is (end_of had) offset start after.log) in
+    subst (Agrees after) (sym same) (advances seen after had (start - end_of had) agrees grows room)
+
+-- A header of an older state is taken only if nothing changed since.
+older_is_same : (seen before after : Writer) (had reader : Reader) (offset start : ℕ) (entries : List (List ℕ))
+    → Agrees seen had → Grows after seen → Sends before (header offset start entries) after
+    → Reads (some had) (header offset start entries) reader → Grows seen after
+older_is_same seen before after had reader offset start entries agrees grows (_, at, low, high, are, _) (_, _, front, ends, _) =
+    let long : start + length entries ≡ length after.log =
+      omega (ap length are ∙ length-drop start after.log, high) in
+    let none_more : length grows.more ≡ 0 =
+      omega (ends, reader_end seen had agrees, long, ap length grows.appends ∙ length-append after.log grows.more) in
+    let same : seen.log ≡ after.log = grows.appends ∙ ap (◌++◌ after.log) (is_nil grows.more none_more) ∙ append-nil after.log in
+    record {
+      more = [];
+      appends = sym same ∙ sym (append-nil seen.log);
+      forward = omega (front, at, agrees.0);
+      inside = omega (at, low, high);
+    }
+  where
+    is_nil : (list : List (List ℕ)) → length list ≡ 0 → list ≡ []
+    is_nil [] _ = refl
+    is_nil (_ ∷ _) long = absurd (omega long)
+
+-- A reader that begins at a header had nothing of the window there.
+first_read : (before after : Writer) (reader : Reader) (offset start : ℕ) (entries : List (List ℕ))
+    → Sends before (header offset start entries) after → Reads none (header offset start entries) reader → Agrees after reader
+first_read before after reader offset start entries sends (_, _, _, _, is) =
+    let (grows, at, low, high, are, small) = sends in
+    let seen : Writer = record { log = take offset after.log; offset = offset } in
+    let had : Reader = begun none offset in
+    let long : length (take offset after.log) ≡ offset = grind only (lengths, low, high) in
+    let nothing : drop offset (take offset after.log) ≡ [] = drop_of_length-le (take offset after.log) (omega long) in
+    let agrees : Agrees seen had = (refl, omega long, rw nothing tt) in
+    let on : Grows seen after = record {
+      more = drop offset after.log;
+      appends = sym (take-append-drop offset after.log);
+      forward = omega at;
+      inside = grows.inside;
+    } in
+    header_read seen before after had reader offset start entries agrees on sends is
+
+push_read : (seen after : Writer) (had reader : Reader) (entry : List ℕ)
+    → Agrees seen had → Sends seen (push entry) after → Reads (some had) (push entry) reader → Agrees after reader
+push_read seen after had reader entry agrees (appends, stays, _) (reader', is', _, is) =
+    let same : reader' ≡ had = grind only is' in
+    let (front, inside, matches) = agrees in
+    let ends = reader_end seen had agrees in
+    let grows : Grows seen after = record {
+      more = [ entry ];
+      appends = appends;
+      forward = omega stays;
+      inside = omega (stays, inside, ap length appends ∙ length-append seen.log [ entry ]);
+    } in
+    let new : drop (end_of had + 0) after.log ≡ [ entry ] =
+      ap₂ drop {x = end_of had + 0} {y = length seen.log} (omega ends) appends ∙ drop_left seen.log [ entry ] in
+    let there : reader ≡ told had after.offset 0 (drop (end_of had + 0) after.log) =
+      is ∙ rw (same, new, stays, sym front) refl in
+    subst (Agrees after) (sym there) (advances seen after had 0 agrees grows (omega (ends, grown_length seen after grows)))
+
+pop_read : (seen after : Writer) (had reader : Reader) (count : ℕ)
+    → Agrees seen had → Sends seen (pop count) after → Reads (some had) (pop count) reader → Agrees after reader
+pop_read seen after had reader count agrees (same_log, moves, inside') (reader', is', _, is) =
+    let same : reader' ≡ had = grind only is' in
+    let (front, inside, matches) = agrees in
+    let ends = reader_end seen had agrees in
+    let grows : Grows seen after = record {
+      more = [];
+      appends = same_log ∙ sym (append-nil seen.log);
+      forward = omega moves;
+      inside = inside';
+    } in
+    let new : drop (end_of had + 0) after.log ≡ [] =
+      drop_of_length-le after.log (omega (ends, ap length same_log)) in
+    let there : reader ≡ told had after.offset 0 (drop (end_of had + 0) after.log) =
+      is ∙ rw (same, new, moves, front) refl in
+    subst (Agrees after) (sym there) (advances seen after had 0 agrees grows (omega (ends, ap length same_log)))
+
+-- **A reader's places are the writer's window** after each frame that it takes. So it has the writer's entries, each once, in
+-- order and at its index, and never more than the window, but for those that it was told it missed.
+pub converges : (Kept : (offset start : ℕ) → Type 0) (writer : Writer) (reader : Reader)
+    → Has Kept writer reader → Agrees writer reader
+converges Kept writer reader (joins before _ _ offset start entries _ sends reads) =
+    first_read before writer reader offset start entries sends reads
+converges Kept writer reader (jumps seen before _ had _ offset start entries has way _ sends reads) =
+    let agrees = converges Kept seen had has in
+    let grows : Grows seen writer = elim way [
+      | inl on ↦ on
+      | inr back ↦ older_is_same seen before writer had reader offset start entries agrees back sends reads
+      ] in
+    header_read seen before writer had reader offset start entries agrees grows sends reads.4
+converges Kept writer reader (pushes seen _ had _ entry has sends reads) =
+    push_read seen writer had reader entry (converges Kept seen had has) sends reads
+converges Kept writer reader (pops seen _ had _ count has sends reads) =
+    pop_read seen writer had reader count (converges Kept seen had has) sends reads
+
+-- ---- What follows
+
+-- The entries that it has.
+pub kept : List (Option (List ℕ)) → List (List ℕ)
+kept [] = []
+kept (none ∷ places) = kept places
+kept (some entry ∷ places) = entry ∷ kept places
+
+pub kept_length : (places : List (Option (List ℕ))) → length (kept places) ≤ length places
+unfolding kept
+kept_length [] = omega
+kept_length (none ∷ places) = omega (kept_length places)
+kept_length (some _ ∷ places) = omega (kept_length places)
+
+pub never_more : (Kept : (offset start : ℕ) → Type 0) (writer : Writer) (reader : Reader)
+    → Has Kept writer reader → length (kept reader.places) ≤ length (window writer)
+never_more Kept writer reader has =
+    omega (kept_length reader.places, same_length reader.places (window writer) (converges Kept writer reader has).2)
+
+-- If each header has the whole window, then a reader never misses an entry of it.
+abbrev pub Full : List (Option (List ℕ)) → Type 0
+Full [] = Unit {0}
+Full (none ∷ _) = ⊥
+Full (some _ ∷ places) = Full places
+
+pub full_entries : (places : List (Option (List ℕ))) (entries : List (List ℕ))
+    → Matches places entries → Full places → places ≡ map some entries
+full_entries [] [] _ _ = refl
+full_entries [] (_ ∷ _) bad _ = absurd bad
+full_entries (_ ∷ _) [] bad _ = absurd bad
+full_entries (none ∷ _) (_ ∷ _) _ bad = absurd bad
+full_entries (some had ∷ places) (entry ∷ entries) (is, rest) full =
+    ap₂ (λ entry places. some entry ∷ places) is (full_entries places entries rest full)
+
+full_both : (places others : List (Option (List ℕ))) → Full places → Full others → Full (places ++ others)
+full_both [] others _ rest = rest
+full_both (none ∷ _) _ bad _ = absurd bad
+full_both (some _ ∷ places) others one rest = full_both places others one rest
+
+full_drop : (n : ℕ) (places : List (Option (List ℕ))) → Full places → Full (drop n places)
+full_drop zero places full = full
+full_drop (suc _) [] full = full
+full_drop (suc _) (none ∷ _) bad = absurd bad
+full_drop (suc n) (some _ ∷ places) full = full_drop n places full
+
+full_new : (entries : List (List ℕ)) → Full (map some entries)
+full_new [] = tt
+full_new (_ ∷ entries) = full_new entries
+
+-- What it missed left the window too.
+full_told : (had : Reader) (offset : ℕ) (fresh : List (List ℕ)) → had.front ≤ offset → Full had.places
+    → Full (told had offset (offset - end_of had) fresh).places
+unfolding replicate
+full_told had offset fresh front full = split omega
+  where
+    split : (offset ≤ end_of had) ⊎ (end_of had ≤ offset) → Full (told had offset (offset - end_of had) fresh).places
+    split (inl within) =
+      let none_missed : 0 ≡ offset - end_of had = omega within in
+      subst (λ missed. Full (told had offset missed fresh).places) none_missed
+        (full_drop (offset - had.front) (had.places ++ map some fresh)
+          (full_both had.places (map some fresh) full (full_new fresh)))
+    split (inr beyond) =
+      let gone : List (Option (List ℕ)) = had.places ++ replicate (offset - end_of had) none in
+      let long : length gone ≡ offset - had.front =
+        length-append had.places (replicate (offset - end_of had) none)
+        ∙ ap (◌+◌ (length had.places)) (length-replicate (offset - end_of had) none)
+        ∙ omega (beyond, front) in
+      let left : map some fresh ≡ drop (offset - had.front) (had.places ++ (replicate (offset - end_of had) none ++ map some fresh)) =
+        sym (ap₂ drop (sym long) (sym (append_assoc {A = Option (List ℕ)} had.places (replicate (offset - end_of had) none) (map some fresh)))
+          ∙ drop_left gone (map some fresh)) in
+      subst Full left (full_new fresh)
+
+full_header : (had reader : Reader) (offset start : ℕ) (entries : List (List ℕ)) → had.front ≤ offset → Full had.places
+    → start ≡ offset → reader ≡ told had offset (start - end_of had) (drop (end_of had - start) entries) → Full reader.places
+full_header had reader offset start entries front full whole is =
+    subst (λ reader. Full reader.places)
+      (ap (λ start. told had offset (start - end_of had) (drop (end_of had - start) entries)) (sym whole) ∙ sym is)
+      (full_told had offset (drop (end_of had - offset) entries) front full)
+
+always_full : (writer : Writer) (reader : Reader) → Has Whole writer reader → Full reader.places
+unfolding replicate
+always_full writer reader (joins _ _ _ offset start entries whole _ (_, _, front, _, is)) =
+    full_header (begun none offset) reader offset start entries front tt whole is
+always_full writer reader (jumps seen _ _ had _ offset start entries has _ whole _ (_, _, front, _, is)) =
+    full_header had reader offset start entries front (always_full seen had has) whole is
+always_full writer reader (pushes seen _ had _ entry has _ (reader', is', _, is)) =
+    let same : reader' ≡ had = grind only is' in
+    subst (λ reader. Full reader.places)
+      (ap (λ had. told had had.front 0 [ entry ]) (sym same) ∙ sym is)
+      (full_drop (had.front - had.front) (had.places ++ [ some entry ])
+        (full_both had.places [ some entry ] (always_full seen had has) tt))
+always_full writer reader (pops seen _ had _ count has _ (reader', is', _, is)) =
+    let same : reader' ≡ had = grind only is' in
+    subst (λ reader. Full reader.places)
+      (ap (λ had. told had (had.front + count) 0 []) (sym same) ∙ sym is)
+      (full_drop (had.front + count - had.front) (had.places ++ []) (full_both had.places [] (always_full seen had has) tt))
+
+-- **Then it has exactly the writer's window.**
+pub exactly : (writer : Writer) (reader : Reader) → Has Whole writer reader → reader.places ≡ map some (window writer)
+exactly writer reader has =
+    full_entries reader.places (window writer) (converges Whole writer reader has).2 (always_full writer reader has)
+
+-- A reader takes each frame that isn't older than what it has.
+pub header_taken : (Kept : (offset start : ℕ) → Type 0) (seen before after : Writer) (had : Reader) (offset start : ℕ) (entries : List (List ℕ))
+    → Has Kept seen had → Grows seen after → Sends before (header offset start entries) after
+    → (reader : Reader) × Reads (some had) (header offset start entries) reader
+header_taken Kept seen before after had offset start entries has grows (_, at, low, high, are, small) =
+    let agrees = converges Kept seen had has in
+    let long : start + length entries ≡ length after.log = omega (ap length are ∙ length-drop start after.log, high) in
+    (_, (low, omega (long, small), omega (agrees.0, grows.forward, at),
+      omega (long, reader_end seen had agrees, grown_length seen after grows), refl))
+
+pub joined : (before after : Writer) (offset start : ℕ) (entries : List (List ℕ))
+    → Sends before (header offset start entries) after
+    → (reader : Reader) × Reads none (header offset start entries) reader
+joined before after offset start entries (_, at, low, high, are, small) =
+    let long : start + length entries ≡ length after.log = omega (ap length are ∙ length-drop start after.log, high) in
+    (_, (low, omega (long, small), omega, omega (low), refl))
+
+pub push_taken : (Kept : (offset start : ℕ) → Type 0) (seen after : Writer) (had : Reader) (entry : List ℕ)
+    → Has Kept seen had → Sends seen (push entry) after → (reader : Reader) × Reads (some had) (push entry) reader
+push_taken Kept seen after had entry has (appends, _, small) =
+    (_, (had, refl, omega (reader_end seen had (converges Kept seen had has), ap length appends ∙ length-append seen.log [ entry ], small), refl))
+
+pub pop_taken : (Kept : (offset start : ℕ) → Type 0) (seen after : Writer) (had : Reader) (count : ℕ)
+    → Has Kept seen had → Sends seen (pop count) after → (reader : Reader) × Reads (some had) (pop count) reader
+pop_taken Kept seen after had count has (same, moves, inside) =
+    let agrees = converges Kept seen had has in
+    (_, (had, refl, omega (reader_end seen had agrees, agrees.0, ap length same, moves, inside), refl))

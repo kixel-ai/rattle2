@@ -11,7 +11,7 @@ from Rattle.flate_flush.specs.Keeps use
 from Rattle.flate_flush.specs.Steps use flush_done, flush_head, flush_longer, unless_last
 from Rattle.flate_inflate.specs use Leads, Wrong, after, onto
 from Rattle.flate_inflate.types use Refused
-from Rattle.format.specs.Bits use bits
+from Rattle.format.specs.Bits use bits, lsb
 from Rattle.format.specs.Parser use and_then, if◌then◌else◌
 from Rattle.lemmas.specs.Base use
     Bool, List, Option, [], and_mask, ap, append-nil, append_assoc, bit_and, drop, drop-take, drop_all, drop_at, false, inl, inr, length, lengths,
@@ -30,15 +30,22 @@ from std.Path use ap₂
 
 -- ---- a block
 
+pub splits : {input : List ℕ} {b : Bits} {head : ℕ}
+    → Reads input b 64
+    → 3 ≤ b.count
+    → head ≡ bit_and b.word 7
+    → unread input b ≡ lsb 3 head ++ ahead input (position b + 3)
+splits {input = input} {b = b} r three is =
+    rw (is ∙ and_mask b.word 3 ∙ buffer-peek r.buffered 3 omega) (ahead-split input (position b) 3 omega)
+
 pub headed : {input : List ℕ} {b : Bits} {head : ℕ} (out : List ℕ)
     → Reads input b 64
     → 3 ≤ b.count
     → head ≡ bit_and b.word 7
     → flush (unread input b) out
       ≡ and_then (block (head / 2) (ahead input (position b + 3)) out) (unless_last (head % 2))
-headed {input = input} {b = b} out r three is =
-    rw (is ∙ and_mask b.word 3 ∙ buffer-peek r.buffered 3 omega) (
-      ap (λ bs. flush bs out) (ahead-split input (position b) 3 omega) ∙ flush_head _ _ out omega)
+headed {b = b} out r three is =
+    ap (λ bs. flush bs out) (splits r three is) ∙ flush_head _ _ out (omega (is, and_mask b.word 3))
 
 pub last_fails : (d : Decoded) (final : ℕ) → final ≡ 1 → and_then d (unless_last final) ≡ none
 unfolding and_then pick

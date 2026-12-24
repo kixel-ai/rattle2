@@ -1,0 +1,13 @@
+//! The publisher's half of an Announce Stream since moq-lite-07: it answers the prefixes that the peer asks for from the
+//! origin's node. A port of moq-net's `lite/publisher/routed.rs`, without its mounts and exact paths.
+//!
+//! It does no IO and has no lock. The peer's edits go in with [`Answer::request`], what the node says with [`Answer::take`],
+//! and [`Answer::step`] writes one message at a time while there is room.
+
+#![total]
+#![never_panics]
+
+pub mod answer;
+pub mod out;
+
+pub use answer::Answer;

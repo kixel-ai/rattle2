@@ -1,5 +1,6 @@
 //! What the peer may do here now.
 
+ghost { use Rattle.kixel_net.specs as prefixes };
 ghost { use Rattle.paths.specs as paths };
 
 use kio::clock::Instant;
@@ -9,7 +10,7 @@ use session_parts::control::Verdicts;
 use session_parts::pipe::Pipe;
 use session_tracks::wire::VERSION;
 use std::time::Duration;
-use track_parts::table::Id;
+use track_ledger::table::Id;
 
 /// Paths of this side that the peer may publish to, and those that it may subscribe to.
 ///
@@ -129,6 +130,35 @@ impl Access {
             }
         }
         false
+    }
+
+    /// Which change of the rights was the last. Nobody lives to see 2^64 of them.
+    pub fn epoch(&self) -> u64
+        ensures { result ≡ self.now.epoch }
+    {
+        self.epoch
+    }
+
+    /// All paths that the peer may subscribe to, by whatever source.
+    pub fn subscribe(&self) -> Prefixes
+        ensures { (path : _) → prefixes.grants result.members path ≡ specs.gives self.now.held path }
+    {
+        let mut all = Vec::new();
+        'held: for it in self.held.iter() {
+            'prefixes: for prefix in it.rights.subscribe.as_slice() {
+                all.push(prefix.clone());
+            }
+        }
+        Prefixes::from_vec(all)
+    }
+
+    /// All that it may publish to.
+    pub fn publish(&self) -> Prefixes {
+        let mut all = Vec::new();
+        'held: for it in self.held.iter() {
+            it.rights.publish.add_to(&mut all);
+        }
+        Prefixes::from_vec(all)
     }
 
     /// The rights of a source, and until when it has them.

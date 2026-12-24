@@ -9,7 +9,7 @@ Deleting the repository isn't part of this. That can't be undone, so it is the m
 ## Plan
 
 - **The web:** `rattle2-moq`'s TypeScript comes from `snek js`. Move [`ffi/test.ts`](/ffi/test.ts) and `ffi/measure.*` to it. Drop the `wasm32-wasip1` build of the bindings, and the facade in Rust that only rust2 still needed. [`snek ffi pack`](/quest/m13/ffi-release.md) packs it for npm.
-- **The flake:** remove the `rust2` input and `rust2-ffi` from [`flake.nix`](/flake.nix), and what [`ffi`](/ffi) and [`python`](/python) still run of it. `git grep rust2` then finds only text about where code came from.
+- **The flake:** remove the `rust2` input and `rust2-ffi` from [`flake.nix`](/flake.nix), and what [`ffi`](/ffi) and [`snek-ffi/python/measure.sh`](/snek-ffi/python/measure.sh) still run of it. `git grep rust2` then finds only text about where code came from.
 - Run `just ci` on Linux and on macOS, and build every package again.
 - **The ledger:** go through [the table](/quest/m13/README.md#where-rust2s-parts-go) once more against rust2's `main`. Port or name whatever landed there since `4c9ccf9e`.
 - **Who else uses it:** search the repositories of `kixel-ai`, `moq-dev` and `kixelated`. On 2026-12-23 these did:

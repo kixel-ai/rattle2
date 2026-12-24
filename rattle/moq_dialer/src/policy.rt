@@ -1,0 +1,1065 @@
+//! The policy, one step at a time.
+
+use kio::clock::Instant;
+use moq_redial::pacing::{Retry, after, elapsed};
+use moq_redial::place::{Address, Named};
+use moq_redial::trail::Trail;
+
+use crate::action::{Action, End, Fate, Flight, Goaway, News, Session, Verdict, Why};
+use crate::config::{Config, Invalid};
+use crate::session::{Answer, Cap, Deadline, Duty, Fact, Live, Need, Old, Peer, Probe, Probing, Stage, earliest, is_due};
+
+pub mod state;
+
+/// How long an address gets before the next one is tried. An address that answers nothing would hold up the others.
+pub const ATTEMPT: u64 = 5_000_000_000;
+
+pub(crate) enum Phase {
+    /// Walk over the addresses from the first.
+    Start,
+    /// Dial the address with this index.
+    Next(usize),
+    Signing { index: usize, deadline: Option<Deadline>, answer: Answer },
+    Dialing { index: usize, deadline: Option<Deadline>, flight: Flight },
+    Live(Live),
+    /// Wait before the next walk. After a restart, the window for giving up starts when the wait ends.
+    Backoff { until: Instant, is_restart: bool },
+    Over(End),
+}
+
+/// The connection to one peer.
+///
+/// It is linear. [`Policy::next`] ends it after its last action, and [`Policy::end`] at any time. Both give back every session first.
+pub struct Policy {
+    config: Config,
+    /// The addresses of the caller.
+    given: Vec<Address>,
+    /// Where a peer sent us, which is then the only address. A failed walk forgets it.
+    moved: Option<Address>,
+    retry: Retry,
+    /// The last failure since a session was healthy, to say so when the policy gives up.
+    last: Option<Why>,
+    /// Why the last dial or session ended, since one was established.
+    failure: Option<Why>,
+    trail: Trail,
+    phase: Phase,
+    /// The last failure of this walk that may not last.
+    walk: Option<Why>,
+    /// Whether a session was ever established.
+    is_established: bool,
+    /// The caller wants another session. The next dial is that.
+    is_wanted: bool,
+    /// The credentials are gone for good, by Rust's number of the error.
+    revoked: Option<u64>,
+    old: Option<Old>,
+    news: Vec<News>,
+    /// The number of the next dial, probe or question.
+    next_id: u64,
+    ghost indexed: { specs.Indexed (specs.count moved given) phase },
+    ghost some: { 0 < length given },
+    ghost over: { specs.is_over phase ≡ true → old ≡ None },
+    ghost runs: { specs.Runs old phase },
+    ghost numbered: { specs.Numbered next_id phase old },
+    ghost two: { specs.sessions phase old news ≤ 2 },
+    ghost persists: { specs.Persists config is_established phase },
+    ghost once: { specs.Once config is_wanted phase old },
+    ghost slows: { specs.Slows config retry },
+}
+
+/// What comes next.
+pub enum Next {
+    Do(Policy, Action),
+    /// The policy is over, and has nothing left.
+    Done(End),
+}
+
+/// A session that is no longer the live one.
+struct Ended {
+    peer: Peer,
+    index: usize,
+    since: Instant,
+    stage: Stage,
+}
+
+impl Policy {
+    pub fn new(config: Config, given: Vec<Address>, now: Instant) -> Result<Policy, Invalid>
+        ensures starts { (it : _) → result ≡ Ok it → it ≡ specs.begun config given now }
+        ensures refuses { (why : _) → result ≡ Err why → (given ≡ []) ⊎ (config.backoff.healthy ≡ 0) }
+    {
+        if given.is_empty() {
+            return Err(Invalid::Empty);
+        }
+        if config.backoff.healthy == 0 {
+            return Err(Invalid::Healthy);
+        }
+        Ok(Policy {
+            config,
+            given,
+            moved: None,
+            retry: Retry::new(&config.backoff, now),
+            last: None,
+            failure: None,
+            trail: Trail::new(),
+            phase: Phase::Start,
+            walk: None,
+            is_established: false,
+            is_wanted: false,
+            revoked: None,
+            old: None,
+            news: Vec::new(),
+            next_id: 0,
+        })
+    }
+
+    /// The one thing to do next. `die` is a random number, for the waits.
+    pub fn next(mut self, now: Instant, die: u32) -> Next
+        ensures goes { specs.Nexts now self result }
+        ensures toils { specs.Slowly now self → specs.Lowers now self result }
+    {
+        if self.news.is_empty() {
+            if let Some(action) = self.turn(now, die) {
+                return Next::Do(self, action);
+            }
+        }
+        if !self.news.is_empty() {
+            let news = self.news.remove(0);
+            return Next::Do(self, Action::News(news));
+        }
+        if let Phase::Over(end) = &self.phase {
+            let end = *end;
+            self.vanish();
+            return Next::Done(end);
+        }
+        let at = self.wake();
+        Next::Do(self, Action::Wait(at))
+    }
+
+    /// Nothing is left of a policy that is over.
+    fn vanish(self)
+        requires { (specs.is_over self.phase ≡ true) × (self.news ≡ []) }
+    {
+        let Policy { phase, old, news, .. } = self;
+        match phase {
+            Phase::Over(_) => {}
+            _phase => unreachable!(),
+        }
+        match old {
+            None => {}
+            Some(_old) => unreachable!(),
+        }
+        news.destroy_empty();
+    }
+
+    /// Stops the policy, and gives back its sessions to be closed. Rust stops the dial, probe or question that is in flight.
+    pub fn end(self) -> Vec<Session> {
+        let Policy { phase, old, mut news, .. } = self;
+        let mut sessions = Vec::new();
+        match phase {
+            Phase::Live(live) => {
+                let Live { peer, probe, .. } = live;
+                let Peer { session, .. } = peer;
+                sessions.push(session);
+                if let Some(probe) = probe {
+                    land(probe.end());
+                }
+            }
+            Phase::Signing { index: _, deadline: _, answer } => land(answer.flight()),
+            Phase::Dialing { index: _, deadline: _, flight } => land(Some(flight)),
+            Phase::Start | Phase::Next(_) | Phase::Backoff { .. } | Phase::Over(_) => {}
+        }
+        if let Some(old) = old {
+            let Old { peer, .. } = old;
+            let Peer { session, .. } = peer;
+            sessions.push(session);
+        }
+        'news: while let Some(it) = news.pop() {
+            match it {
+                News::Release(session, _) => sessions.push(session),
+                News::Abandon(flight) => land(Some(flight)),
+                News::Leave(_) | News::Migrating | News::Retired | News::Offline(_) | News::Retrying(_) => {}
+            }
+        }
+        news.destroy_empty();
+        sessions
+    }
+
+    // ---- What Rust tells
+
+    /// The dial of this number gave a session. `is_silent` says that the peer's version has no answer to a credential. If this gives
+    /// `false`, the dial isn't the one in flight, so close the session.
+    pub fn connected(&mut self, now: Instant, id: u64, is_silent: bool) -> bool
+        ensures { specs.Connects now id is_silent self.old self.new result }
+    {
+        let Phase::Dialing { index, deadline, flight } = &self.phase else { return false };
+        if flight.id() != id {
+            return false;
+        }
+        let (index, deadline) = (*index, *deadline);
+        let Some(flight) = self.enter(Phase::Start) else { unreachable!() };
+        let live = Live {
+            peer: Peer { session: flight.connect(), goaway: None, closed: None, is_idle: false },
+            since: now,
+            index,
+            is_silent,
+            is_accepted: false,
+            is_synced: false,
+            stage: Stage::Pending(deadline),
+            probe: None,
+        };
+        self.walk = None;
+        nothing(self.enter(Phase::Live(live)));
+        true
+    }
+
+    /// The dial of this number failed, by Rust's number of the error.
+    pub fn failed(&mut self, now: Instant, id: u64, why: u64, verdict: Verdict, die: u32)
+        ensures { specs.Fails now id why verdict self.old self.new }
+    {
+        let Phase::Dialing { index, deadline: _, flight } = &self.phase else { return };
+        if flight.id() != id {
+            return;
+        }
+        let index = *index;
+        land(self.enter(Phase::Start));
+        self.missed(now, index, Why::Said(why), verdict, die);
+    }
+
+    /// Whether the probe of this number reached the address over the better transport. If this gives `true`, it is the dial in flight
+    /// now. First do what `next` says until that waits, as the live session has to leave before another one can use its credentials.
+    /// Only then go on with the handshake, and answer with `connected` or `failed`. If this gives `false`, drop the probe.
+    pub fn probed(&mut self, now: Instant, id: u64, is_reached: bool, die: u32) -> bool
+        ensures { specs.Probes now id is_reached self.old self.new result }
+    {
+        let Phase::Live(live) = &mut self.phase else { return false };
+        let Some(probe) = &mut live.probe else { return false };
+        let Probing::Dialing { deadline: _, flight } = &probe.state else { return false };
+        if flight.id() != id {
+            return false;
+        }
+        // If the peer has told us to go, or has closed the session, that comes first, so its redirect isn't lost.
+        let is_gone = live.peer.goaway.is_some() || live.peer.closed.is_some();
+        if !is_reached || (is_gone && !matches!(live.stage, Stage::Handoff)) {
+            land(probe.fail(now, die));
+            return false;
+        }
+        let Some(flight) = probe.fail(now, die) else { unreachable!() };
+        let index = live.index;
+        self.leave(now);
+        let deadline = self.connect_by(now);
+        nothing(self.enter(Phase::Dialing { index, deadline, flight }));
+        true
+    }
+
+    /// The credentials for the question of this number are there. If this gives `false`, that question isn't open any more, so drop them.
+    pub fn signed(&mut self, id: u64) -> bool
+        ensures { specs.Answered id None self.old self.new result }
+    {
+        self.answered(id, None)
+    }
+
+    /// There are none, by Rust's number of the error. That ends the policy, or skips a probe.
+    pub fn unsigned(&mut self, id: u64, why: u64) -> bool
+        ensures { specs.Answered id (Some why) self.old self.new result }
+    {
+        self.answered(id, Some(why))
+    }
+
+    fn answered(&mut self, id: u64, refused: Option<u64>) -> bool
+        ensures { specs.Answered id refused self.old self.new result }
+    {
+        match &mut self.phase {
+            Phase::Signing { index: _, deadline: _, answer } => answer.settle(id, refused),
+            Phase::Live(live) => {
+                let Some(probe) = &mut live.probe else { return false };
+                let Probing::Signing { deadline: _, answer } = &mut probe.state else { return false };
+                answer.settle(id, refused)
+            }
+            _ => false,
+        }
+    }
+
+    /// The live session runs on a fallback, so the policy looks for the better transport from time to time.
+    pub fn fallback(&mut self, now: Instant, id: u64, die: u32)
+        ensures { specs.FallsBack now id self.old self.new }
+    {
+        if self.config.is_direct || self.config.is_once {
+            return;
+        }
+        let Phase::Live(live) = &mut self.phase else { return };
+        if live.peer.session.id() != id {
+            return;
+        }
+        if let Some(probe) = std::mem::replace(&mut live.probe, Some(Probe::new(now, die))) {
+            if let Some(flight) = probe.end() {
+                self.news.push(News::Abandon(flight));
+            }
+        }
+    }
+
+    /// The peer accepted this session's credential.
+    pub fn accepted(&mut self, id: u64)
+        ensures { self.new ≡ specs.accepted id self.old }
+    {
+        if let Phase::Live(live) = &mut self.phase {
+            if live.peer.session.id() == id {
+                live.is_accepted = true;
+            }
+        }
+    }
+
+    /// This session has all that its peer announced at first.
+    pub fn synced(&mut self, id: u64)
+        ensures { self.new ≡ specs.synced id self.old }
+    {
+        if let Phase::Live(live) = &mut self.phase {
+            if live.peer.session.id() == id {
+                live.is_synced = true;
+            }
+        }
+    }
+
+    /// Whether this session carries nothing now. Say so each time that this changes.
+    pub fn idle(&mut self, id: u64, is_idle: bool)
+        ensures { self.new ≡ specs.heard id (types.Idle is_idle) self.old }
+    {
+        self.hear(id, Fact::Idle(is_idle));
+    }
+
+    /// The peer told us to leave this session. Only the first time counts.
+    pub fn goaway(&mut self, id: u64, goaway: Goaway)
+        ensures { self.new ≡ specs.heard id (types.Goes goaway) self.old }
+    {
+        self.hear(id, Fact::Goes(goaway));
+    }
+
+    /// This session closed, by Rust's number of the error.
+    pub fn closed(&mut self, id: u64, why: u64)
+        ensures { self.new ≡ specs.heard id (types.Closes why) self.old }
+    {
+        self.hear(id, Fact::Closes(why));
+    }
+
+    /// The caller wants another session, such as one with new credentials. The policy dials it as soon as nothing goes before that, and
+    /// the old session serves until then.
+    pub fn handover(&mut self)
+        ensures { self.new ≡ record self.old { is_wanted = specs.may_want self.old || self.old.is_wanted; } }
+    {
+        if !self.config.is_once && matches!(self.phase, Phase::Live(_) | Phase::Dialing { .. } | Phase::Signing { .. }) {
+            self.is_wanted = true;
+        }
+    }
+
+    /// No dial can have credentials any more, by Rust's number of the error. The next walk ends the policy.
+    pub fn revoked(&mut self, why: u64)
+        ensures { self.new ≡ record self.old { revoked = specs.or_else self.old.revoked (Some why); } }
+    {
+        if self.revoked.is_none() {
+            self.revoked = Some(why);
+        }
+    }
+
+    // ---- What Rust may ask
+
+    /// The addresses of the next walk: how many there are, and each of them.
+    pub fn count(&self) -> usize
+        ensures { result ≡ specs.count self.now.moved self.now.given }
+    {
+        if self.moved.is_some() { 1 } else { self.given.len() }
+    }
+
+    pub fn address(&self, index: usize) -> Address
+        requires { index < specs.count self.now.moved self.now.given }
+        ensures { specs.At self.now index result }
+    {
+        match self.moved {
+            Some(it) => it,
+            None => self.given[index],
+        }
+    }
+
+    /// The number of the newest session, and whether it is established.
+    pub fn live(&self) -> Option<(u64, bool)>
+        ensures { result ≡ specs.live self.now.phase }
+    {
+        match &self.phase {
+            Phase::Live(live) => Some((live.peer.session.id(), live.stage.is_established())),
+            _ => None,
+        }
+    }
+
+    /// The number of the session before it, and when its time is up. While no other session is established, that time counts only if its
+    /// peer told it to go.
+    pub fn old(&self) -> Option<(u64, Instant)>
+        ensures { result ≡ specs.old self.now.old }
+    {
+        match &self.old {
+            Some(old) => Some((old.peer.session.id(), old.cap.at())),
+            None => None,
+        }
+    }
+
+    // ---- Steps
+
+    /// Rust said this of the session with this number, if there still is one.
+    fn hear(&mut self, id: u64, fact: Fact)
+        ensures { self.new ≡ specs.heard id fact self.old }
+    {
+        if let Phase::Live(live) = &mut self.phase {
+            live.peer.hear(id, fact);
+        }
+        if let Some(old) = &mut self.old {
+            old.peer.hear(id, fact);
+        }
+    }
+
+    /// Goes on to `phase` from one without a session, and gives the dial or question that was in flight.
+    fn enter(&mut self, phase: Phase) -> Option<Flight>
+        requires { specs.is_live self.old.phase ≡ false }
+        requires { specs.Fits self.old phase }
+        ensures enters { self.new ≡ record self.old { phase = phase; } }
+        ensures flight { result ≡ specs.in_flight self.old.phase }
+    {
+        let old = std::mem::replace(&mut self.phase, phase);
+        match old {
+            Phase::Signing { index: _, deadline: _, answer } => answer.flight(),
+            Phase::Dialing { index: _, deadline: _, flight } => Some(flight),
+            Phase::Start => None,
+            Phase::Next(_) => None,
+            Phase::Backoff { until: _, is_restart: _ } => None,
+            Phase::Over(_) => None,
+            Phase::Live(_live) => unreachable!(),
+        }
+    }
+
+    /// Nothing serves in place of the old session any more, so its time stops, unless its peer gave it.
+    fn stop(&mut self)
+        ensures { self.new ≡ record self.old { old = specs.stopped self.old.old; } }
+    {
+        if let Some(old) = &mut self.old {
+            old.cap = old.cap.stopped();
+        }
+    }
+
+    /// Takes the live session, whose probe ends with it.
+    fn unseat(&mut self) -> Ended
+        requires { specs.is_live self.old.phase ≡ true }
+        ensures { (it : _) → self.old.phase ≡ types.Live it → specs.Unseats it self.old self.new result }
+    {
+        self.stop();
+        match std::mem::replace(&mut self.phase, Phase::Start) {
+            Phase::Live(live) => {
+                let Live { peer, since, index, stage, probe, .. } = live;
+                if let Some(probe) = probe {
+                    if let Some(flight) = probe.end() {
+                        self.news.push(News::Abandon(flight));
+                    }
+                }
+                Ended { peer, index, since, stage }
+            }
+            _other => unreachable!(),
+        }
+    }
+
+    /// Does what is due, and gives the action if that isn't news.
+    fn turn(&mut self, now: Instant, die: u32) -> Option<Action>
+        requires { self.old.news ≡ [] }
+        ensures { specs.Turn now self.old self.new result }
+    {
+        if let Some(id) = self.heed(now) {
+            return Some(Action::Finish(id));
+        }
+        if self.news.is_empty() {
+            self.follow();
+        }
+        if self.news.is_empty() { self.go(now, die) } else { None }
+    }
+
+    /// Goes on with the phase, or says what comes of its deadline.
+    fn go(&mut self, now: Instant, die: u32) -> Option<Action>
+        requires { self.old.news ≡ [] }
+        ensures { specs.Step now self.old self.new result }
+    {
+        match &self.phase {
+            Phase::Start => self.start(now),
+            Phase::Next(index) => self.dial(now, *index),
+            Phase::Signing { .. } => self.sign(now, die),
+            Phase::Dialing { index, deadline, flight } => {
+                let index = *index;
+                let Some(deadline) = *deadline else { return None };
+                if now < deadline.at {
+                    return None;
+                }
+                let why = deadline.why(flight.id());
+                self.abandon(Phase::Start);
+                self.missed(now, index, why, Verdict::Retry, die);
+                None
+            }
+            Phase::Live(_) => self.serve(now, die),
+            Phase::Backoff { until, is_restart } => {
+                if now < *until {
+                    return None;
+                }
+                let is_restart = *is_restart;
+                self.resume(now, is_restart)
+            }
+            Phase::Over(_) => None,
+        }
+    }
+
+    /// What becomes of the old session: it may finish once the live one has all that it had, and it is gone when it closed or its time
+    /// is up.
+    fn heed(&mut self, now: Instant) -> Option<u64>
+        requires { self.old.news ≡ [] }
+        ensures { specs.Heeds now self.old self.new result }
+    {
+        let Some(old) = &mut self.old else { return None };
+        let mut is_serving = false;
+        if let Phase::Live(live) = &self.phase {
+            if live.stage.is_established() {
+                is_serving = true;
+                if live.peer.closed.is_some() {
+                    old.cap = old.cap.stopped();
+                } else if live.is_synced && old.peer.is_idle && !old.is_closing && old.peer.closed.is_none() {
+                    old.is_closing = true;
+                    return Some(old.peer.session.id());
+                }
+            }
+        }
+        let fate = if old.peer.closed.is_some() {
+            Fate::Closed
+        } else if is_due(old.cap.due(), now) {
+            Fate::Overdue
+        } else {
+            return None;
+        };
+        self.retire(fate);
+        self.news.push(News::Retired);
+        if !is_serving {
+            self.news.push(News::Offline(None));
+        }
+        None
+    }
+
+    /// Gives back the old session, if there is one.
+    fn retire(&mut self, fate: Fate)
+        ensures { self.new ≡ record self.old { old = None; news = self.old.news ++ specs.gives_back self.old.old fate; } }
+    {
+        if let Some(old) = self.old.take() {
+            let Old { peer, .. } = old;
+            self.release(peer, fate);
+        }
+    }
+
+    fn release(&mut self, peer: Peer, fate: Fate)
+        requires { specs.sessions self.old.phase self.old.old self.old.news ≤ 1 }
+        ensures {
+            self.new ≡ record self.old { news = self.old.news ++ [ types.Release peer.session (specs.fate_of peer.closed fate) ]; }
+        }
+    {
+        let Peer { session, closed, .. } = peer;
+        let fate = if closed.is_some() { Fate::Closed } else { fate };
+        self.news.push(News::Release(session, fate));
+    }
+
+    /// Leaves the dial or question that is in flight.
+    fn abandon(&mut self, phase: Phase)
+        requires { specs.is_live self.old.phase ≡ false }
+        requires { specs.Fits self.old phase }
+        ensures {
+            self.new
+            ≡ record self.old { phase = phase; news = self.old.news ++ specs.abandons (specs.in_flight self.old.phase); }
+        }
+    {
+        if let Some(flight) = self.enter(phase) {
+            self.news.push(News::Abandon(flight));
+        }
+    }
+
+    /// The peer of a session that we left may still send us elsewhere. While nothing is live, that decides where the next dial goes.
+    fn follow(&mut self)
+        ensures { specs.Follows self.old self.new }
+    {
+        if matches!(self.phase, Phase::Live(_)) {
+            return;
+        }
+        let Some(old) = &mut self.old else { return };
+        let Some(from) = old.watch else { return };
+        let Some(goaway) = old.peer.goaway else { return };
+        old.watch = None;
+        let Ok(Some(to)) = self.config.redirect.target(goaway.to, &from, self.config.is_pinned) else { return };
+        // A wait goes on, and what comes after it goes to the new address.
+        if matches!(self.phase, Phase::Next(_) | Phase::Signing { .. } | Phase::Dialing { .. }) {
+            self.walk = None;
+            self.abandon(Phase::Start);
+        }
+        self.moved = Some(to);
+    }
+
+    fn start(&mut self, now: Instant) -> Option<Action>
+        requires { (self.old.phase ≡ types.Start) × (self.old.news ≡ []) }
+        ensures { specs.Starts now self.old self.new result }
+    {
+        if let Some(why) = self.revoked {
+            self.finish(End::Failed(Why::Said(why)));
+            return None;
+        }
+        self.dial(now, 0)
+    }
+
+    fn connect_by(&self, now: Instant) -> Option<Deadline>
+        ensures { result ≡ specs.connect_by self.now.config now }
+    {
+        match self.config.connect {
+            Some(connect) => Some(Deadline { at: after(now, connect), is_slow: false }),
+            None => None,
+        }
+    }
+
+    /// Asks for a dial of the address with this index, or first for its credentials. That wait counts for the dial's deadline too.
+    fn dial(&mut self, now: Instant, index: usize) -> Option<Action>
+        requires { (specs.in_flight self.old.phase ≡ None) × (specs.is_live self.old.phase ≡ false) × (self.old.news ≡ []) }
+        requires { index < specs.count self.old.moved self.old.given }
+        ensures { specs.Dials now index self.old self.new result }
+    {
+        self.is_wanted = false;
+        // Cutting the last one short would only make a failure of a slow connect.
+        let is_slow = index + 1 < self.count() && match self.config.connect {
+            Some(connect) => ATTEMPT < connect,
+            None => true,
+        };
+        let deadline = if is_slow { Some(Deadline { at: after(now, ATTEMPT), is_slow: true }) } else { self.connect_by(now) };
+        self.ask(index, deadline, self.config.is_signed)
+    }
+
+    fn ask(&mut self, index: usize, deadline: Option<Deadline>, is_signed: bool) -> Option<Action>
+        requires { (specs.in_flight self.old.phase ≡ None) × (specs.is_live self.old.phase ≡ false) × (self.old.news ≡ []) }
+        requires { index < specs.count self.old.moved self.old.given }
+        ensures { specs.Asks index deadline is_signed self.old self.new result }
+    {
+        let address = self.address(index).id;
+        let Some(flight) = launch(&mut self.next_id) else {
+            self.finish(End::Spent);
+            return None;
+        };
+        let id = flight.id();
+        if is_signed {
+            nothing(self.enter(Phase::Signing { index, deadline, answer: Answer::Asked(flight) }));
+            return Some(Action::Sign { id, address, is_probe: false, why: self.failure });
+        }
+        nothing(self.enter(Phase::Dialing { index, deadline, flight }));
+        Some(Action::Dial { id, address })
+    }
+
+    /// Goes on from the answer to a question for credentials.
+    fn sign(&mut self, now: Instant, die: u32) -> Option<Action>
+        requires { (specs.is_signing self.old.phase ≡ true) × (self.old.news ≡ []) }
+        ensures { specs.Step now self.old self.new result }
+    {
+        let Phase::Signing { index, deadline, answer } = &self.phase else { unreachable!() };
+        let (index, deadline) = (*index, *deadline);
+        if let Some(it) = deadline {
+            if it.at <= now {
+                let id = answer.id();
+                self.abandon(Phase::Start);
+                self.missed(now, index, it.why(id), Verdict::Retry, die);
+                // With an answer there was nothing to abandon, so no news leads to the next address.
+                return match &self.phase {
+                    Phase::Next(index) if self.news.is_empty() => self.dial(now, *index),
+                    _ => None,
+                };
+            }
+        }
+        match answer {
+            Answer::Asked(_) => None,
+            Answer::Refused { id: _, why } => {
+                let why = *why;
+                self.finish(End::Failed(Why::Said(why)));
+                None
+            }
+            Answer::Signed(_) => self.ask(index, deadline, false),
+        }
+    }
+
+    /// The live session.
+    fn serve(&mut self, now: Instant, die: u32) -> Option<Action>
+        requires { (specs.is_live self.old.phase ≡ true) × (self.old.news ≡ []) }
+        ensures { specs.Step now self.old self.new result }
+    {
+        let is_free = self.old.is_none();
+        let Phase::Live(live) = &mut self.phase else { unreachable!() };
+        live.sit_out(&self.config, now);
+        match live.duty(&self.config, now, self.is_wanted && is_free) {
+            Duty::Establish(stage) => {
+                live.stage = stage;
+                let id = live.peer.session.id();
+                self.is_established = true;
+                self.failure = None;
+                if let Some(old) = &mut self.old {
+                    old.cap = old.cap.started(now, self.config.handover);
+                }
+                Some(Action::Established(id))
+            }
+            Duty::Drained(goaway) => {
+                self.drained(now, goaway, die);
+                None
+            }
+            Duty::Dropped(why) => {
+                self.dropped(now, why, die);
+                None
+            }
+            Duty::HandOver => {
+                self.is_wanted = false;
+                if !self.leave(now) {
+                    // As for a restart: nothing failed, but the caller could ask for this again and again.
+                    self.back_off(now, None, true, die);
+                }
+                None
+            }
+            Duty::Unanswered(deadline) => {
+                let ended = self.unseat();
+                let why = deadline.why(ended.peer.session.id());
+                let index = ended.index;
+                self.release_ended(ended, Fate::Unanswered);
+                self.missed(now, index, why, Verdict::Retry, die);
+                None
+            }
+            Duty::Nothing => {
+                if live.stage.is_established() && is_free { self.probe(now, die) } else { None }
+            }
+        }
+    }
+
+    fn release_ended(&mut self, ended: Ended, fate: Fate)
+        requires { specs.sessions self.old.phase self.old.old self.old.news ≤ 1 }
+        ensures { self.new ≡ specs.released self.old ended fate }
+    {
+        let Ended { peer, .. } = ended;
+        self.release(peer, fate);
+    }
+
+    /// Looks for the better transport, if it is time.
+    fn probe(&mut self, now: Instant, die: u32) -> Option<Action>
+        requires { (specs.is_serving self.old.phase ≡ true) × (self.old.news ≡ []) × (self.old.old ≡ None) }
+        requires { (live : _) → self.old.phase ≡ types.Live live → specs.LiveRests now self.old live }
+        ensures { specs.Step now self.old self.new result }
+    {
+        let Phase::Live(live) = &self.phase else { unreachable!() };
+        let address = self.address(live.index).id;
+        let Phase::Live(live) = &mut self.phase else { unreachable!() };
+        let Some(probe) = &mut live.probe else { return None };
+        let (deadline, is_signed) = match probe.step(now, die) {
+            Need::Nothing => return None,
+            Need::Abandon(flight) => {
+                self.news.push(News::Abandon(flight));
+                return None;
+            }
+            Need::Ask => {
+                let deadline = match self.config.connect {
+                    Some(connect) => Some(after(now, connect)),
+                    None => None,
+                };
+                (deadline, self.config.is_signed)
+            }
+            Need::Dial(deadline) => (deadline, false),
+        };
+        let Some(flight) = launch(&mut self.next_id) else {
+            if let Some(probe) = live.probe.take() {
+                nothing(probe.end());
+            }
+            return None;
+        };
+        let id = flight.id();
+        if is_signed {
+            nothing(probe.enter(Probing::Signing { deadline, answer: Answer::Asked(flight) }));
+            return Some(Action::Sign { id, address, is_probe: true, why: None });
+        }
+        nothing(probe.enter(Probing::Dialing { deadline, flight }));
+        Some(Action::Probe { id, address })
+    }
+
+    /// The dial of the address with this index failed: goes on to the next one, or ends the walk.
+    fn missed(&mut self, now: Instant, index: usize, why: Why, verdict: Verdict, die: u32)
+        requires { (self.old.phase ≡ types.Start) × (index < specs.count self.old.moved self.old.given) }
+        ensures { specs.Missed now index why verdict self.old self.new }
+    {
+        self.failure = Some(why);
+        match verdict {
+            Verdict::Settled => return self.walked(now, why, false, die),
+            Verdict::Retry => self.walk = Some(why),
+            Verdict::Unusable => {}
+        }
+        if index + 1 < self.count() {
+            nothing(self.enter(Phase::Next(index + 1)));
+            return;
+        }
+        // An address that can never work doesn't end the policy if another one may.
+        match self.walk {
+            Some(why) => self.walked(now, why, false, die),
+            None => self.walked(now, why, true, die),
+        }
+    }
+
+    /// No address gave a session.
+    fn walked(&mut self, now: Instant, why: Why, is_hopeless: bool, die: u32)
+        requires { self.old.phase ≡ types.Start }
+        ensures { specs.Walked now why is_hopeless self.old self.new }
+    {
+        self.walk = None;
+        if is_hopeless || self.config.is_once || self.is_fast() {
+            return self.finish(End::Failed(why));
+        }
+        self.news.push(News::Retrying(why));
+        self.last = Some(why);
+        // The caller's own addresses may still answer.
+        self.moved = None;
+        self.back_off(now, self.config.backoff.window, false, die);
+    }
+
+    /// Whether a failure ends the policy. Before any session was established, it is more likely a mistake than an outage.
+    fn is_fast(&self) -> bool
+        ensures { result ≡ specs.is_fast self.now.config self.now.is_established }
+    {
+        !self.config.is_patient && !self.is_established
+    }
+
+    /// Scores a session that served until now.
+    fn settle(&mut self, now: Instant, since: Instant) -> bool
+        ensures says { result ≡ specs.is_healthy self.old.config now since }
+        ensures settles { self.new ≡ specs.settled now since self.old }
+    {
+        let is_healthy = self.retry.settle(&self.config.backoff, now, elapsed(since, now));
+        if is_healthy {
+            self.last = None;
+        }
+        is_healthy
+    }
+
+    /// Leaves the live session for another one, while it serves. Says whether it was healthy.
+    fn leave(&mut self, now: Instant) -> bool
+        requires { (specs.is_live self.old.phase ≡ true) × (self.old.config.is_once ≡ false) }
+        ensures leaves { (it : _) → self.old.phase ≡ types.Live it → specs.Leaves now it self.old self.new }
+        ensures says { (it : _) → self.old.phase ≡ types.Live it → result ≡ specs.is_healthy self.old.config now it.since }
+    {
+        let ended = self.unseat();
+        let Ended { peer, index, since, stage } = ended;
+        self.news.push(News::Leave(peer.session.id()));
+        let is_healthy = self.settle(now, since);
+        let from = self.address(index);
+        let is_watched = !self.config.is_direct && !matches!(stage, Stage::Handoff) && !from.is_fixed;
+        let watch = if is_watched { Some(from.place) } else { None };
+        let cap = Cap::Ours { at: after(now, self.config.handover), is_running: false };
+        self.replace(Old { peer, cap, is_closing: false, watch });
+        self.news.push(News::Migrating);
+        is_healthy
+    }
+
+    /// This is the old session now. The one before it has no more time.
+    fn replace(&mut self, old: Old)
+        requires { (specs.is_over self.old.phase ≡ false) × specs.Runs (Some old) self.old.phase }
+        requires { (self.old.config.is_once ≡ false) × (specs.sessions self.old.phase self.old.old self.old.news ≤ 1) }
+        requires { specs.Numbered self.old.next_id self.old.phase (Some old) }
+        ensures { self.new ≡ record self.old { old = Some old; news = self.old.news ++ specs.gives_back self.old.old types.Overdue; } }
+    {
+        self.retire(Fate::Overdue);
+        match std::mem::replace(&mut self.old, Some(old)) {
+            None => {}
+            Some(_old) => unreachable!(),
+        }
+    }
+
+    /// The live session's peer told it to go.
+    fn drained(&mut self, now: Instant, goaway: Goaway, die: u32)
+        requires { (specs.is_serving self.old.phase ≡ true) × (self.old.news ≡ []) }
+        requires { (live : _) × (self.old.phase ≡ types.Live live) × (live.peer.goaway ≡ Some goaway) }
+        ensures { specs.Step now self.old self.new None }
+    {
+        let ended = self.unseat();
+        // It counts from when the GOAWAY established the session, if it did.
+        let at = if let Stage::Observed(at) = ended.stage { at } else { now };
+        let from = self.address(ended.index);
+        let to = if self.config.is_direct {
+            None
+        } else {
+            match self.config.redirect.target(goaway.to, &from.place, self.config.is_pinned) {
+                Ok(to) => to,
+                Err(refusal) => return self.quit(ended, End::Refused(refusal)),
+            }
+        };
+        if to.is_some() && from.is_fixed {
+            return self.quit(ended, End::Fixed);
+        }
+        if self.config.is_once {
+            return self.quit(ended, End::Clean);
+        }
+        // Two peers can send us back and forth forever, each after a healthy session. So a loop doesn't count as healthy.
+        if elapsed(ended.since, at) >= self.config.backoff.settled() {
+            self.trail = Trail::new();
+        }
+        let mut is_loop = false;
+        if let Some(to) = to {
+            if to.place.endpoint != from.place.endpoint {
+                is_loop = self.trail.depart(from.place.endpoint, to.place.endpoint);
+            }
+            self.moved = Some(to);
+        }
+        let is_healthy = !is_loop && self.settle(at, ended.since);
+        let span = match goaway.deadline {
+            Some(deadline) => deadline.min(self.config.handover),
+            None => self.config.handover,
+        };
+        let Ended { peer, .. } = ended;
+        self.replace(Old { peer, cap: Cap::Peer(after(at, span)), is_closing: false, watch: None });
+        self.news.push(News::Migrating);
+        if is_healthy {
+            return;
+        }
+        // A peer that restarts drains each new session until it is gone. All of them serve, so that is no failure, but it waits too.
+        if self.config.is_direct || matches!(goaway.to, Named::Nothing) {
+            return self.back_off(at, None, true, die);
+        }
+        let why = if is_loop { Why::Loop } else { Why::Redirected };
+        self.failure = Some(why);
+        self.news.push(News::Retrying(why));
+        self.last = Some(why);
+        self.back_off(at, self.config.backoff.window, false, die);
+    }
+
+    /// Ends the policy together with its live session.
+    fn quit(&mut self, ended: Ended, end: End)
+        requires { (self.old.phase ≡ types.Start) × (specs.sessions self.old.phase self.old.old self.old.news ≤ 1) }
+        ensures { self.new ≡ specs.finished (specs.released self.old ended types.Dropped) end }
+    {
+        self.release_ended(ended, Fate::Dropped);
+        self.finish(end);
+    }
+
+    /// The live session closed.
+    fn dropped(&mut self, now: Instant, why: u64, die: u32)
+        requires { (live : _) × (self.old.phase ≡ types.Live live) × specs.Calls self.old.config now false live (types.Dropped why) }
+        requires { self.old.news ≡ [] }
+        ensures { specs.Step now self.old self.new None }
+    {
+        let why = Why::Said(why);
+        let ended = self.unseat();
+        self.trail = Trail::new();
+        let is_healthy = ended.stage.is_established() && self.settle(now, ended.since);
+        self.failure = Some(why);
+        self.release_ended(ended, Fate::Closed);
+        // Until a session was established, this is how a peer refuses one.
+        if self.config.is_once || self.is_fast() {
+            return self.finish(End::Failed(why));
+        }
+        let is_back = matches!(&self.old, Some(old) if !old.is_closing);
+        if is_back {
+            self.news.push(News::Migrating);
+            self.news.push(News::Retrying(why));
+        } else {
+            self.news.push(News::Offline(Some(why)));
+        }
+        if !is_healthy {
+            self.last = Some(why);
+        }
+        self.back_off(now, self.config.backoff.window, false, die);
+    }
+
+    /// Waits before the next walk, unless the window has passed.
+    fn back_off(&mut self, now: Instant, window: Option<u64>, is_restart: bool, die: u32)
+        requires { self.old.phase ≡ types.Start }
+        requires { (specs.is_fast self.old.config self.old.is_established ≡ false) × (self.old.config.is_once ≡ false) }
+        ensures { specs.Sits now window is_restart self.old self.new }
+    {
+        match self.retry.until(window, now, die) {
+            Some(until) => nothing(self.enter(Phase::Backoff { until, is_restart })),
+            None => self.finish(End::Exhausted(self.last)),
+        }
+    }
+
+    /// The wait is over.
+    fn resume(&mut self, now: Instant, is_restart: bool) -> Option<Action>
+        requires { specs.Waited now self.old.phase is_restart × (self.old.news ≡ []) }
+        ensures { specs.Step now self.old self.new result }
+    {
+        if is_restart {
+            // Only the time counts in which the peer doesn't answer.
+            self.retry.start = now;
+        } else if self.retry.is_spent(self.config.backoff.window, now) {
+            // Checked now and not before the wait, which a device may have slept through.
+            self.finish(End::Exhausted(self.last));
+            return None;
+        }
+        self.retry.delay = self.config.backoff.grown(self.retry.delay);
+        nothing(self.enter(Phase::Start));
+        self.start(now)
+    }
+
+    /// Ends the policy, with nothing in flight.
+    fn finish(&mut self, end: End)
+        requires { (specs.in_flight self.old.phase ≡ None) × (specs.is_live self.old.phase ≡ false) }
+        ensures { self.new ≡ specs.finished self.old end }
+    {
+        self.retire(Fate::Dropped);
+        nothing(self.enter(Phase::Over(end)));
+    }
+
+    /// When to call `next` again though nothing happened.
+    fn wake(&self) -> Option<Instant>
+        ensures { result ≡ specs.wakes self.now }
+    {
+        let old = match &self.old {
+            Some(old) => old.cap.due(),
+            None => None,
+        };
+        let own = match &self.phase {
+            Phase::Signing { index: _, deadline, answer: _ } => at(*deadline),
+            Phase::Dialing { index: _, deadline, flight: _ } => at(*deadline),
+            Phase::Backoff { until, is_restart: _ } => Some(*until),
+            Phase::Live(live) => {
+                if !live.stage.is_established() {
+                    earliest(live.healthy_at(&self.config), at(live.deadline()))
+                } else {
+                    match &live.probe {
+                        Some(probe) if self.old.is_none() => probe.wake(),
+                        _ => None,
+                    }
+                }
+            }
+            Phase::Start | Phase::Next(_) | Phase::Over(_) => None,
+        };
+        earliest(own, old)
+    }
+}
+
+/// The next number, if one is left.
+fn launch(next_id: &mut u64) -> Option<Flight>
+    ensures { specs.Launches next_id.old next_id.new result }
+{
+    let id = *next_id;
+    *next_id = id.checked_add(1)?;
+    Some(Flight::new(id))
+}
+
+fn at(deadline: Option<Deadline>) -> Option<Instant>
+    ensures { result ≡ specs.time deadline }
+{
+    match deadline {
+        Some(it) => Some(it.at),
+        None => None,
+    }
+}
+
+/// Nothing was in flight. Only an answer ends a flight without Rust being told.
+fn nothing(flight: Option<Flight>)
+    requires { flight ≡ None }
+{
+    match flight {
+        None => {}
+        Some(_flight) => unreachable!(),
+    }
+}
+
+/// What was in flight is no more, as Rust has said or as it ends with the policy.
+fn land(flight: Option<Flight>) {
+    if let Some(flight) = flight {
+        flight.land();
+    }
+}

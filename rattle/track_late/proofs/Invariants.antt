@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_late.crate.given use arrivals-impl-Arrivals-newest-given, arrivals-trim-given
+from RattleGenerated.Prelude use ◌≤◌
+
+abbrev pub arrivals-impl-Arrivals-newest {𝓁} : arrivals-impl-Arrivals-newest-given {𝓁, _}
+arrivals-impl-Arrivals-newest = record {
+  marks = λ _. 0 ≤ 0;
+  marks-measure = λ now. now.end;
+}
+
+abbrev pub arrivals-trim {𝓁} : arrivals-trim-given {𝓁, _}
+arrivals-trim = record {
+  marks = λ _. 0 ≤ 0;
+  marks-measure = λ now. now.left;
+}

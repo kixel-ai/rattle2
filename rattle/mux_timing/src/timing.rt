@@ -30,6 +30,8 @@ pub enum MuxError {
     Duration(DurationError),
     /// A frame is shown before more earlier frames than the declared depth.
     Reordered,
+    /// The declared depth is more than the codec can reach.
+    Depth,
     /// The times leave no decode time at or before the one when a frame is shown.
     Presentation,
     /// Two times in one tick leave no free tick between them.

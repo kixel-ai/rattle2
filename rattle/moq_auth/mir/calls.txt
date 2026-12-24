@@ -1,0 +1,106 @@
+{"call":"Claims::validate","args":[{"root":"demo","publish":["a"],"subscribe":[]}],"result":{"Ok":null}}
+{"call":"Claims::validate","args":[{"root":"demo","publish":[],"subscribe":[]}],"result":{"Err":{"code":"UselessToken","message":"no publish or subscribe allowed; token is useless"}}}
+{"call":"Claims::validate","args":[{"root":"demo","publish":["a/**"],"subscribe":[]}],"result":{"Err":{"code":"InvalidPrefix","message":"`a/**` is a wildcard: grants are prefixes, and `a` covers `a` and every path beneath it"}}}
+{"call":"Claims::authorize","args":[{"root":"demo","publish":["a"],"subscribe":["","b"]},"demo/a/b"],"result":{"Ok":{"publish":[""],"subscribe":[""]}}}
+{"call":"Claims::authorize","args":[{"root":"demo","publish":["a"],"subscribe":[]},"demo"],"result":{"Ok":{"publish":["a"],"subscribe":[]}}}
+{"call":"Claims::authorize","args":[{"root":"demo","publish":["a"],"subscribe":[]},"other"],"result":{"Err":{"code":"RootMismatch","message":"path \"other\" does not overlap the token root"}}}
+{"call":"Claims::authorize","args":[{"root":"demo","publish":["a"],"subscribe":[]},"demo/b"],"result":{"Err":{"code":"NoAccess","message":"token grants no access to path \"demo/b\""}}}
+{"call":"Scope::validate","args":[{"root":"demo","publish":["a"],"subscribe":[]}],"result":{"Ok":null}}
+{"call":"Scope::validate","args":[{"root":"demo","publish":[],"subscribe":[]}],"result":{"Err":{"code":"UselessScope","message":"no publish or subscribe allowed; key scope is useless"}}}
+{"call":"Scope::validate","args":[{"root":"a//b","publish":["a"],"subscribe":[]}],"result":{"Err":{"code":"InvalidRoot","message":"invalid root \"a//b\" contains an empty segment"}}}
+{"call":"Scope::allows","args":[{"root":"demo","publish":["a"],"subscribe":[]},{"root":"demo/a","publish":["b"],"subscribe":[]}],"result":true}
+{"call":"Scope::allows","args":[{"root":"demo","publish":["a"],"subscribe":[]},{"root":"demo","publish":["b"],"subscribe":[]}],"result":false}
+{"call":"Scope::authorize","args":[{"root":"demo","publish":["a"],"subscribe":[""]},{"root":"demo/a","publish":["b"],"subscribe":["c"]},"demo/a"],"result":{"Ok":{"publish":["b"],"subscribe":["c"]}}}
+{"call":"Scope::authorize","args":[{"root":"demo","publish":["a"],"subscribe":[]},{"root":"demo","publish":["b"],"subscribe":[]},"demo"],"result":{"Err":{"code":"ScopeExceeded","message":"token capabilities exceed the key scope"}}}
+{"call":"Grant::validate","args":[{"publish":["a"],"subscribe":[""],"dial":[],"accept":["b"],"root":"demo","mounts":[],"expires":"2000000000","revalidate":"1000000000","tier":"gold","label":"a/b","metadata":[]},"1"],"result":{"Ok":null}}
+{"call":"Grant::validate","args":[{"publish":["a"],"subscribe":[""],"dial":[],"accept":["b"],"root":"demo","mounts":[],"expires":"2000000000","revalidate":"1000000000","tier":"gold","label":"a/b","metadata":[]},"2000000000"],"result":{"Err":{"code":"GrantExpired","message":"grant has already expired"}}}
+{"call":"Grant::validate","args":[{"publish":["a"],"subscribe":[""],"dial":[],"accept":["b"],"root":"demo","mounts":[],"expires":"2000000000","revalidate":"999999999","tier":"gold","label":"a/b","metadata":[]},"1"],"result":{"Err":{"code":"ShortRevalidate","message":"grant asks to be revalidated more often than once a second"}}}
+{"call":"Grant::validate","args":[{"publish":["a"],"subscribe":[""],"dial":[],"accept":["b"],"root":"demo","mounts":[],"expires":null,"revalidate":"1000000000","tier":"gold","label":"a/b","metadata":[]},"1"],"result":{"Err":{"code":"UnboundedRevalidate","message":"grant asks to be revalidated but never expires"}}}
+{"call":"Grant::validate","args":[{"publish":["a"],"subscribe":[""],"dial":[],"accept":["b"],"root":"demo","mounts":[["shared","other/shared"]],"expires":"2000000000","revalidate":"1000000000","tier":"gold","label":"a/b","metadata":[["user","né"]]},"1"],"result":{"Ok":null}}
+{"call":"Grant::validate","args":[{"publish":["a"],"subscribe":[""],"dial":[],"accept":["b"],"root":"demo","mounts":[["a//b","c"]],"expires":"2000000000","revalidate":"1000000000","tier":"gold","label":"a/b","metadata":[]},"1"],"result":{"Err":{"code":"InvalidGrant","message":"auth server answered a grant this relay cannot read: mount \"a//b\": path contains an empty segment"}}}
+{"call":"check_prefix","args":["demo/a"],"result":{"Ok":null}}
+{"call":"check_root","args":["demo/a"],"result":{"Ok":null}}
+{"call":"check_signable","args":["demo/a"],"result":{"Ok":null}}
+{"call":"refused_root","args":["demo/a"],"result":"demo/a"}
+{"call":"check_prefix","args":[""],"result":{"Ok":null}}
+{"call":"check_root","args":[""],"result":{"Ok":null}}
+{"call":"check_signable","args":[""],"result":{"Ok":null}}
+{"call":"refused_root","args":[""],"result":""}
+{"call":"check_prefix","args":["a//b"],"result":{"Err":{"code":"InvalidPrefix","message":"invalid prefix: empty path segment"}}}
+{"call":"check_root","args":["a//b"],"result":{"Err":{"code":"InvalidRoot","message":"invalid root \"a//b\" contains an empty segment"}}}
+{"call":"check_signable","args":["a//b"],"result":{"Err":{"code":"InvalidRoot","message":"invalid root \"a//b\" contains an empty segment"}}}
+{"call":"refused_root","args":["a//b"],"result":"a/b"}
+{"call":"check_prefix","args":["a/**"],"result":{"Err":{"code":"InvalidPrefix","message":"`a/**` is a wildcard: grants are prefixes, and `a` covers `a` and every path beneath it"}}}
+{"call":"check_root","args":["a/**"],"result":{"Ok":null}}
+{"call":"check_signable","args":["a/**"],"result":{"Ok":null}}
+{"call":"refused_root","args":["a/**"],"result":"a/**"}
+{"call":"check_tier","args":["gold"],"result":{"Ok":null}}
+{"call":"check_token_id","args":["gold"],"result":{"Ok":null}}
+{"call":"check_detail","args":["gold"],"result":{"Ok":null}}
+{"call":"check_tier","args":["gold/eu-1"],"result":{"Ok":null}}
+{"call":"check_token_id","args":["gold/eu-1"],"result":{"Ok":null}}
+{"call":"check_detail","args":["gold/eu-1"],"result":{"Err":{"code":"InvalidDetail","message":"invalid refusal detail \"gold/eu-1\": use 1 to 32 of 'a-z', '0-9', '_', and '-'"}}}
+{"call":"check_tier","args":[""],"result":{"Ok":null}}
+{"call":"check_token_id","args":[""],"result":{"Err":{"code":"InvalidTokenId","message":"token ID must not be empty"}}}
+{"call":"check_detail","args":[""],"result":{"Err":{"code":"InvalidDetail","message":"invalid refusal detail \"\": use 1 to 32 of 'a-z', '0-9', '_', and '-'"}}}
+{"call":"check_tier","args":["né"],"result":{"Err":{"code":"InvalidTier","message":"invalid stats tier \"né\": use segments of ASCII letters, digits, '.', '_', and '-' joined by '/'"}}}
+{"call":"check_token_id","args":["né"],"result":{"Err":{"code":"InvalidTokenId","message":"token ID contains invalid characters (only printable ASCII without spaces allowed)"}}}
+{"call":"check_detail","args":["né"],"result":{"Err":{"code":"InvalidDetail","message":"invalid refusal detail \"né\": use 1 to 32 of 'a-z', '0-9', '_', and '-'"}}}
+{"call":"check_rate","args":["0"],"result":{"Err":{"code":"InvalidRate","message":"rate must be a positive integer of at most 9007199254740991 bits per second"}}}
+{"call":"check_rate","args":["1"],"result":{"Ok":null}}
+{"call":"check_rate","args":["9007199254740991"],"result":{"Ok":null}}
+{"call":"check_rate","args":["9007199254740992"],"result":{"Err":{"code":"InvalidRate","message":"rate must be a positive integer of at most 9007199254740991 bits per second"}}}
+{"call":"read_pattern","args":["foo/**"],"result":{"Ok":"foo"}}
+{"call":"read_pattern","args":["**"],"result":{"Ok":""}}
+{"call":"read_pattern","args":["foo"],"result":{"Ok":"foo"}}
+{"call":"read_pattern","args":["a/*/b"],"result":{"Err":{"code":"InvalidPrefix","message":"`a/*/b` holds a wildcard: grants are prefixes, each covering one path and every path beneath it"}}}
+{"call":"write_pattern","args":["foo"],"result":{"Ok":"foo/**"}}
+{"call":"write_pattern","args":[""],"result":{"Ok":"**"}}
+{"call":"write_pattern","args":["foo/**"],"result":{"Err":{"code":"InvalidPrefix","message":"`foo/**` is a wildcard: grants are prefixes, and `foo` covers `foo` and every path beneath it"}}}
+{"call":"Fields::read","args":[{"put":["a"],"get":null,"publish":null,"subscribe":null}],"result":{"Ok":{"publish":["a"],"subscribe":[]}}}
+{"call":"Fields::read","args":[{"put":null,"get":null,"publish":["a/**"],"subscribe":["**"]}],"result":{"Ok":{"publish":["a"],"subscribe":[""]}}}
+{"call":"Fields::read","args":[{"put":["a"],"get":null,"publish":["a/**"],"subscribe":null}],"result":{"Err":{"code":"Conflict","message":"mixes the legacy put/get fields with publish/subscribe"}}}
+{"call":"parse_link","args":["peer"],"result":{"Ok":"Peer"}}
+{"call":"parse_link","args":["upstream"],"result":{"Ok":"Upstream"}}
+{"call":"parse_link","args":["Peer"],"result":{"Err":{"code":"InvalidLink","message":"expected peer or upstream"}}}
+{"call":"read_link","args":[null,true],"result":{"Ok":"Peer"}}
+{"call":"read_link","args":["Upstream",null],"result":{"Ok":"Upstream"}}
+{"call":"read_link","args":["Upstream",true],"result":{"Ok":"Upstream"}}
+{"call":"read_link","args":[null,null],"result":{"Ok":null}}
+{"call":"from_seconds","args":["3"],"result":"3000000000"}
+{"call":"from_seconds","args":["18446744073709551615"],"result":null}
+{"call":"expiry_seconds","args":["1999999999"],"result":"1"}
+{"call":"not_before_seconds","args":["1000000001"],"result":"2"}
+{"call":"cadence_seconds","args":["1500000000"],"result":"2"}
+{"call":"Lease::new","args":["100000000000","10000000000","5","0"],"result":{"object":"lease"}}
+{"call":"Lease::next","args":[{"object":"lease"}],"result":"10000000005"}
+{"call":"Lease::expires","args":[{"object":"lease"}],"result":"100000000005"}
+{"call":"Lease::due","args":[{"object":"lease"},"6"],"result":null}
+{"call":"Lease::due","args":[{"object":"lease"},"10000000005"],"result":"Revalidate"}
+{"call":"Lease::failed","args":[{"object":"lease"},"10000000006",1000],"result":"1000000000"}
+{"call":"Lease::next","args":[{"object":"lease"}],"result":"11000000006"}
+{"call":"Lease::immediate","args":[{"object":"lease"}],"result":null}
+{"call":"Lease::next","args":[{"object":"lease"}],"result":null}
+{"call":"Lease::epoch","args":[{"object":"lease"}],"result":"0"}
+{"call":"Lease::renew","args":[{"object":"lease"},null,null,"10000000007","10000000000"],"result":null}
+{"call":"Lease::epoch","args":[{"object":"lease"}],"result":"1"}
+{"call":"Lease::expires","args":[{"object":"lease"}],"result":null}
+{"call":"Lease::revalidate","args":[{"object":"lease"}],"result":null}
+{"call":"Lease::due","args":[{"object":"lease"},"10000000008"],"result":"Revalidate"}
+{"call":"Lease::closed","args":[{"object":"lease"}],"result":null}
+{"call":"Lease::close","args":[{"object":"lease"},"goodbye","7","18446744073709551615"],"result":{"reason":"goodbye","sent":"7","received":"18446744073709551615","detail":null}}
+{"call":"Lease::refuse","args":[{"object":"lease"},"Forbidden","quota"],"result":{"reason":"goodbye","sent":"7","received":"18446744073709551615","detail":null}}
+{"call":"Lease::closed","args":[{"object":"lease"}],"result":{"reason":"goodbye","sent":"7","received":"18446744073709551615","detail":null}}
+{"call":"Lease::new","args":["5",null,"0","0"],"result":{"object":"refused"}}
+{"call":"Lease::due","args":[{"object":"refused"},"5"],"result":"Expired"}
+{"call":"Lease::refuse","args":[{"object":"refused"},"Forbidden","quota"],"result":{"reason":"forbidden","sent":"0","received":"0","detail":"quota"}}
+{"call":"claims","args":["64656d6f0a612c0a0a64656d6f2f610a622c0a0a64656d6f"],"result":{"object":"claims"}}
+{"call":"Answer::bytes","args":[{"object":"claims"}],"result":"616c6c6f7773207965730a7075626c697368205b612f625d0a7375627363726962650a"}
+{"call":"text","args":["676f6c64"],"result":{"object":"text"}}
+{"call":"Answer::bytes","args":[{"object":"text"}],"result":"3d726f6f7420676f6c640a3d7369676e61626c6520676f6c640a3d7469657220676f6c640a3d746f6b656e20676f6c640a3d64657461696c20676f6c640a6c696e6b2065787065637465642070656572206f7220757073747265616d0a726561736f6e20676f6c640a3d7061747465726e20676f6c642f2a2a0a7265667573656420676f6c640a"}
+{"call":"grant","args":["64656d6f0a612c0a0a64656d6f2f610a622c0a0a64656d6f"],"result":{"object":"grant"}}
+{"call":"Answer::bytes","args":[{"object":"grant"}],"result":"3d76616c6964200a"}
+{"call":"wire","args":["64656d6f0a612c0a0a64656d6f2f610a622c0a0a64656d6f"],"result":{"object":"wire"}}
+{"call":"Answer::bytes","args":[{"object":"wire"}],"result":"7075626c6973680a7375627363726962650a3d6c696e6b200a"}
+{"call":"lease","args":["313030203130203520300a6166746572203230"],"result":{"object":"lease of a text"}}
+{"call":"Answer::bytes","args":[{"object":"lease of a text"}],"result":"6e6578742031350a65787069726573203130350a65706f636820300a636c6f736564206e6f0a6e6578742031350a65787069726573203130350a65706f636820300a636c6f736564206e6f0a"}

@@ -1,4 +1,4 @@
-deps = ["clock", "codec", "parcel"]
+deps = ["clock", "codec", "parcel", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -15,6 +15,10 @@ exports = [
   "boundary::vectors",
   "boundary::zoo",
   "boundary::levels",
+  "boundary::aliases::halvings",
+  "boundary::aliases::logged",
+  "boundary::aliases::longest",
+  "boundary::aliases::opened",
   "boundary::count_cases",
   "boundary::deposit_cases",
   "boundary::digit_cases",
@@ -122,6 +126,9 @@ interpreted = [
   "boundary::values::values_cases",
   "boundary::parcels::parcels_cases",
 ]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "boundary::recorded"
 
 # Rattle proves the crate with its own crates, and Rust runs it with these modules. The tests compare the two.
 [rs.stand-ins]

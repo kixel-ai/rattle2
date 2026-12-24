@@ -1,4 +1,4 @@
-deps = ["kuic_base"]
+deps = ["kuic_base", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -18,3 +18,6 @@ interpreted = [
   "wire_simd::cases::varints_cases",
   "wire_simd::cases::mask_cases",
 ]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "wire_simd::recorded"

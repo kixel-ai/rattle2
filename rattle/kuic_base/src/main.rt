@@ -6,13 +6,23 @@
 
 mod api;
 pub mod array_range_set;
+mod calls;
 pub mod coding;
+pub mod plain;
 pub mod range_set;
 pub mod script;
 pub mod store;
 pub mod varint;
 
+/// Prints `mir/calls.txt`.
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     let bytes = [0, 2, 9, 4, 16, 5, 7, 6, 9, 3, 12, 3];
     if script::sets_cases(&bytes) == script::varint_cases(&bytes) ^ script::codec_cases(&bytes) { 1 } else { 0 }
 }

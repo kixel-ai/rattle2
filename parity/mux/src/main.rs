@@ -124,15 +124,17 @@ fn outcome(name: &str, answer: &[u8]) -> String {
                 "avc1", "avc3", "hvc1", "hev1", "av01", "vp08", "vp09", "Opus", "mp4a", "fLaC",
             ];
             let has = |it: &&str| answer.windows(4).any(|word| word == it.as_bytes());
-            entries
-                .into_iter()
-                .filter(has)
-                .collect::<Vec<_>>()
-                .join(" ")
+            let found: Vec<&str> = entries.into_iter().filter(has).collect();
+            match found[..] {
+                [one] => one.into(),
+                _ => format!("{} codecs", found.len()),
+            }
         }
         _ if name == "pass" => match answer.windows(4).filter(|it| it == b"trak").count() {
             0 => format!("error {}", answer[answer.len() - 1]),
-            tracks if answer.windows(4).any(|it| it == b"edts") => format!("{tracks} tracks, edited"),
+            tracks if answer.windows(4).any(|it| it == b"edts") => {
+                format!("{tracks} tracks, edited")
+            }
             tracks => format!("{tracks} tracks"),
         },
         Some(error) if name == "stream" && !matches!(error, 0 | 3) => format!("error {error}"),
@@ -304,9 +306,10 @@ fn record(target: &Target) {
         let most = match (target.name, outcome.contains("minutes")) {
             ("jitter", true) => 40,
             ("jitter", false) => 400,
+            ("scale", _) => 40,
+            ("init" | "pass" | "stream", _) => 8,
             _ if outcome.contains("error") => 12,
             ("write" | "segment" | "remux", _) => 80,
-            ("pass", _) => 20,
             _ => 250,
         };
         let count = outcomes.entry(outcome).or_default();

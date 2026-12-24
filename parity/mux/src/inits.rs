@@ -12,9 +12,7 @@ use crate::scripts;
 
 /// The tracks of moq-mux's own files.
 static FIXTURES: LazyLock<Vec<Moov>> = LazyLock::new(|| {
-    let mut files = vec![PathBuf::from(
-        ".tmp/mux/moq/rs/moq-mux/src/container",
-    )];
+    let mut files = vec![PathBuf::from(".tmp/mux/moq/rs/moq-mux/src/container")];
     let mut all = Vec::new();
     while let Some(path) = files.pop() {
         if path.is_dir() {
@@ -152,8 +150,7 @@ fn publish(random: &mut Pcg64Mcg) -> Vec<u8> {
     };
     if random.random_bool(0.2) {
         ftyp.minor_version = number(random);
-        ftyp.compatible_brands
-            .truncate(random.random_range(0..4));
+        ftyp.compatible_brands.truncate(random.random_range(0..4));
     }
     let count = [0, 2, 1, 1, 1, 1, 1, 1, 1, 1][random.random_range(0..10)];
     let moov = Moov {

@@ -21,9 +21,9 @@ for crate in bytes common format inflate lemmas; do
 done
 rm "$work"/a/*/BUILD.bazel "$work"/b/*/snek.toml
 if [ "${1:-}" = --write ]; then
-	(cd "$work" && diff -ruN a b >patch) || [ $? = 1 ]
+	(cd "$work" && diff -ruN a b >all.patch) || [ $? = 1 ]
 	# Without the times of the files.
-	sed -E 's/^(---|\+\+\+) ([^\t]+)\t.*/\1 \2/; /^diff /d' "$work/patch" >rattle/zlib/changes.patch
+	sed -E 's/^(---|\+\+\+) ([^\t]+)\t.*/\1 \2/; /^diff /d' "$work/all.patch" >rattle/zlib/changes.patch
 	exit
 fi
 patch --quiet --directory "$work/a" --strip 1 <rattle/zlib/changes.patch

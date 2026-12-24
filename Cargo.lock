@@ -885,6 +885,7 @@ name = "moq_mux_core"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "moq_mux_core",
  "record",
 ]
 

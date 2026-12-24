@@ -807,7 +807,7 @@ With `avx2 = true` in the `[rs]` of [a crate's `snek.toml`](#a-crates-snektoml),
 
 | Claim | How we know |
 |---|---|
-| Both copies give what Rattle's interpreter gives, bit for bit | **Tested** on the recorded inputs of all five crates that opt in, with both copies in one build, in debug, release and AddressSanitizer. The tests switch by `allow_avx2`, which only their Cargo feature `sets` exports |
+| Both copies give what Rattle's interpreter gives, bit for bit | **Tested** on the recorded inputs of all six crates that opt in, with both copies in one build, in debug, release and AddressSanitizer. The tests switch by `allow_avx2`, which only their Cargo feature `sets` exports |
 | A CPU without AVX2, or with AVX2 and no FMA, never reaches the second copy | **Tested** on the same inputs in QEMU, as `qemu64` and as Haswell without FMA (`--target no-avx2,no-fma`), which stop at any such instruction |
 | The second copy has the instructions, and the first has none of them | **Tested** by [reading the assembly](mir2rs/tests/sets.rs) of `rbsp` and `loudness` |
 | Our tests see a mistake in the choice | **Tested** by three planted ones: a copy without its `target_feature`, a choice that ignores FMA, and a first copy that calls into the second |
@@ -829,12 +829,15 @@ Instructions on a Ryzen 9 9950X, by `just rs-bench`:
 | Mask of 4 bytes | 69 | 81 | 72 | 62 |
 | Start code after 30,000 bytes | 23,534 | 13,236 | 13,229 | 9,817 |
 | Start code after 24 bytes | 124 | 133 | 126 | 316 |
+| All units of a keyframe of 60,000 bytes | 47,357 | 22,966 | | |
+| All units of frames of 20 to 275 bytes | 250,217 | 178,114 | | |
 | Decibels of 480 samples | 65,263 | 3,491 | 3,297 | 29,456 |
 | Gains of 480 levels | 43,418 | 2,501 | 2,492 | 36,536 |
 
 - **The choice takes 7 to 12 instructions a call**, which is all that a call of a few bytes notices. It is one load of a byte that the first call sets.
 - **The four-block kernels stay up to 20% behind a build for AVX2** in instructions. Each call takes a few hundred bytes, which the caller, still compiled for SSE2, copies 16 at a time. The rest is within 5%, but for the two shortest inputs.
-- **It isn't the default, since it costs size.** The code of the four kernels grows from 278 to 593 bytes (the search in `rbsp`), 14,348 to 18,188 (`loudness`), 11,759 to 16,317 (`h264_transform`) and 2,610 to 4,781 (`wire_simd`). Of 49 crates 24 reach a vector, 19 of them only as they compare slices, look for a byte that isn't ASCII, or take a cube root. There it grew `moq_wire` from 616 to 1,155 KB and took 1.9 times as long to compile, and most of moq's benchmarks got slower, by up to 3.9%.
+- **It isn't the default, since it costs size.** The code grows from 278 to 593 bytes (the search in `rbsp`), 14,348 to 18,188 (`loudness`), 11,759 to 16,317 (`h264_transform`) 2,610 to 4,781 (`wire_simd`), and 53,028 to 63,860 (`moq_mux_core`, for the search in it). Of 50 crates 27 reach a vector, 19 of them only as they compare slices, look for a byte that isn't ASCII, or take a cube root. There it grew `moq_wire` from 616 to 1,155 KB and took 1.9 times as long to compile, and most of moq's benchmarks got slower, by up to 3.9%.
+- **`kodecs_h264` and `kodecs_h265` don't opt in.** Their parser is one export, so the search in it would double all of it: from 84 to 167 KB for H.264, which also takes 1.4 times as long to compile. The search itself halves on a keyframe, but we estimate that a whole parse gains no more than 2.5%.
 - **What only the first copy calls stays small** because the copies share no function. When they shared those without a vector, LLVM no longer inlined them, and the varints took a fifth more instructions in both.
 
 ## Ranges

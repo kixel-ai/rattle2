@@ -1,0 +1,80 @@
+from RattleGenerated.Prelude use
+    List, None, Option, Poll, Some, [], cond, drop, length, take, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from Rattle.cancellation.types use stream-End, stream-Stream
+from Rattle.slab.specs use Accounts, Unmoved, content
+from Rattle.slab.types use store-Slab, store-SliceRef
+from RattleOwnership.References use RefValue
+
+abbrev pub Slabs : Type 0
+Slabs = List store-Slab
+
+-- ---- The stream
+
+abbrev pub Reads : (old : List ℕ) → Option (RefValue (List ℕ)) → (new : List ℕ) → Type 0
+Reads old None new = new ≡ old
+Reads old (Some bytes) new =
+    (bytes.now ≡ take (length bytes.now) old) × (new ≡ drop (length bytes.now) old) × (length bytes.now ≤ length old)
+
+-- Each read takes some of this, or finds the end.
+abbrev pub left : stream-Stream → ℕ
+left stream = 2 * length stream.rest.now + cond stream.is_quiet 1 0
+
+-- ---- The store
+
+abbrev pub one : Option store-SliceRef → List store-SliceRef
+one None = []
+one (Some piece) = [ piece ]
+
+abbrev pub read_by : Slabs → Option store-SliceRef → List ℕ
+read_by _ None = []
+read_by slabs (Some piece) = content slabs piece
+
+-- Since `first`, this piece came out of the store, and nothing else changed for anyone: whoever could account for all other
+-- pieces still can, with this one more, and each of them reads the same.
+abbrev pub Holds : (first : Slabs) → Option store-SliceRef → (now : Slabs) → List ℕ → Type 0
+Holds first piece now got =
+    (lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts first lost others
+    → Accounts now lost (one piece ++ others) × Unmoved first now others × (read_by now piece ≡ got)
+
+-- ---- The contract of both versions
+
+-- No piece is out, and the peer was told to stop.
+abbrev pub LetGo : (old new : Slabs) → stream-Stream → Type 0
+LetGo old new stream = Holds old None new [] × (stream.end ≡ Some stream-End.Stopped)
+
+abbrev pub Received : ℕ → Slabs → stream-Stream → Option store-SliceRef → Slabs → stream-Stream → Type 0
+Received _ old _ None new stream = LetGo old new stream
+Received need old before (Some piece) new after =
+    Holds old (Some piece) new (take need before.rest.now) × (need ≤ length before.rest.now) × (after.end ≡ Some stream-End.Read)
+
+-- ---- How far a receiver is
+
+-- It has the first `have` of all bytes, and the stream has the rest.
+abbrev pub Going : (need : ℕ) → (first : Slabs) → (all : List ℕ) → Option store-SliceRef → (now : Slabs) → (rest : List ℕ)
+    → (have : ℕ) → Type 0
+Going need first all piece now rest have =
+    (have ≤ need) × (have ≤ length all) × (rest ≡ drop have all) × Holds first piece now (take have all)
+
+abbrev pub Emptied : (old : Slabs) → Option store-SliceRef → (new : Slabs) → Type 0
+Emptied old piece new = (first : Slabs) (got : List ℕ) → Holds first piece old got → Holds first None new []
+
+abbrev pub Ends : (need have : ℕ) → Option store-SliceRef → (old : Slabs) → Option store-SliceRef → stream-End → (new : Slabs)
+    → Type 0
+Ends need have piece old result stream-End.Read new = (have ≡ need) × (result ≡ piece) × (piece ≢ None) × (new ≡ old)
+Ends _ _ piece old result stream-End.Stopped new = (result ≡ None) × Emptied old piece new
+
+abbrev pub closed : Option stream-End → Option stream-End
+closed None = Some stream-End.Stopped
+closed (Some end) = Some end
+
+-- What a driver gives that stops after a while: the result, or `None` if it stopped first.
+abbrev pub Outcome : ℕ → Slabs → stream-Stream → Option (Option store-SliceRef) → Slabs → stream-Stream → Type 0
+Outcome need old before (Some result) new after = Received need old before result new after
+Outcome _ old _ None new after = LetGo old new after
+
+-- ---- Futures
+
+-- The last result of a future that gave this output, or none.
+abbrev pub as_poll : {T : Type 0} → Option T → Poll T
+as_poll None = Poll.Pending
+as_poll (Some output) = Poll.Ready output

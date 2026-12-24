@@ -96,6 +96,24 @@ pub struct Entry {
     pub deps: Vec<String>,
     /// What Rust is made of its MIR, if any is.
     pub rs: Option<Rs>,
+    /// The foreign code of a program, if it calls any.
+    pub foreign: Option<Foreign>,
+}
+
+/// The foreign code that a program is joined to, and what its proof takes as given of that. `snek` links the image from what
+/// Rattle writes, so a changed source is no matter of trust.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Foreign {
+    /// The script that links it, by its path in the checkout. It gets the file to write the image to, and finds what Rattle
+    /// wrote for that link in .tmp/proofs/NAME.foreign.
+    pub image: String,
+    /// All files and folders in the checkout that the image comes from, besides that script and what Rattle wrote.
+    pub sources: Vec<String>,
+    /// The file in the crate's folder with the axioms that the verdict may take, each with a line on why it holds.
+    pub axioms: String,
+    /// How many bytes of stack the foreign code can count on.
+    pub stack: u32,
 }
 
 /// The Rust of a program. The `mir2rs` library reads the exports and the stand-ins too.
@@ -156,6 +174,10 @@ pub enum Error {
     Cycle(Vec<String>),
     /// This crate has a stand-in for one that it doesn't use.
     NoStandIn(String, String),
+    /// This crate names a file or folder that could be anywhere.
+    BadPath(String, String),
+    /// We would translate this crate, which calls foreign code.
+    ForeignRs(String),
     /// No crate has this name. Those that there are come with it.
     Unknown(String, Vec<String>),
     /// No upstream has a pin of this name. Those that there are come with it.
@@ -184,6 +206,18 @@ impl fmt::Display for Error {
                 write!(
                     f,
                     "rattle/{it} has a stand-in for `{name}`, which it doesn't use"
+                )
+            }
+            Error::BadPath(it, path) => {
+                write!(
+                    f,
+                    "rattle/{it} names `{path}`, which isn't a plain path to something below"
+                )
+            }
+            Error::ForeignRs(it) => {
+                write!(
+                    f,
+                    "rattle/{it} has both [rs] and [foreign], and mir2rs translates no foreign call"
                 )
             }
             Error::Unknown(it, known) => {
@@ -258,6 +292,19 @@ fn check_word(word: &str) -> Result<(), Error> {
     }
 }
 
+impl Foreign {
+    fn check(&self, folder: &str) -> Result<(), Error> {
+        let paths = self.sources.iter().chain([&self.image, &self.axioms]);
+        for path in paths {
+            let is_plain = |it: &str| !it.is_empty() && it != "." && it != "..";
+            if !path.split('/').all(is_plain) {
+                return Err(Error::BadPath(folder.to_owned(), path.clone()));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Root {
     fn check(&self) -> Result<(), Error> {
         check_word(&self.repository)?;
@@ -313,6 +360,12 @@ impl Manifest {
             root,
         };
         for (folder, entry) in &manifest.crates {
+            if let Some(foreign) = &entry.foreign {
+                foreign.check(folder)?;
+                if entry.rs.is_some() {
+                    return Err(Error::ForeignRs(folder.clone()));
+                }
+            }
             let chain = manifest.walk(folder)?;
             for name in entry.rs.iter().flat_map(|it| it.stand_ins.keys()) {
                 if !chain.iter().any(|it| it != folder && name_of(it) == name) {
@@ -411,6 +464,11 @@ impl Manifest {
     /// The Rust that is made of this folder's crate, if any is.
     pub fn rs(&self, folder: &str) -> Option<&Rs> {
         self.crates.get(folder)?.rs.as_ref()
+    }
+
+    /// The foreign code of this folder's crate, if it says that it has any.
+    pub fn foreign(&self, folder: &str) -> Option<&Foreign> {
+        self.crates.get(folder)?.foreign.as_ref()
     }
 
     /// All crates' folders.

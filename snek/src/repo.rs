@@ -5,8 +5,8 @@ use snek::Digest;
 use snek::answers::Wanted;
 use snek::explain::Record;
 use snek::ledger::Target;
-use snek::manifest::{Entry, Manifest, Root};
-use snek::plan::{Crate, Logic, Tools};
+use snek::manifest::{self, Entry, Manifest, Root};
+use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -36,6 +36,15 @@ pub struct Pins {
 
 /// The file beside a program's answers with the hashes of all that those and its MIR come from.
 pub const SOURCES_FILE: &str = "sources.sha256";
+
+/// Our own files and folders in rattle/ that print a program, and run the interpreter.
+const PRINTING: [&str; 5] = [
+    "print.sh",
+    "interpret.sh",
+    "steps.py",
+    "mirtext",
+    "interpret",
+];
 
 /// The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
 const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
@@ -141,17 +150,64 @@ impl Repo {
         })
     }
 
-    /// The files of `rattle/print.sh`, and of what it uses.
+    /// Reads what the crate in this folder of rattle/ says of its foreign code. Also returns what it names that isn't there, which
+    /// makes a proof stale, and without which there is no new one.
+    pub fn foreign(
+        &self,
+        folder: &str,
+        declared: &manifest::Foreign,
+        store: &Store,
+    ) -> Result<(Foreign, Vec<String>)> {
+        let (mut sources, mut missing) = (BTreeMap::new(), Vec::new());
+        for path in declared.sources.iter().chain([&declared.image]) {
+            let mut found = BTreeMap::new();
+            for file in self.listed(path)? {
+                // Git still knows one that was just deleted.
+                if fs::symlink_metadata(self.root.join(&file)).is_ok() {
+                    read_into(&self.root, &file, store, &mut found)?;
+                }
+            }
+            if found.is_empty() {
+                missing.push(path.clone());
+            }
+            sources.append(&mut found);
+        }
+        let axioms = format!("rattle/{folder}/{}", declared.axioms);
+        let list = match fs::read(self.root.join(&axioms)) {
+            Ok(it) => Some(store.add_bytes(&it)?),
+            Err(it) if it.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(axioms);
+                None
+            }
+            Err(it) => return Err(it).with_context(|| format!("can't read {axioms}")),
+        };
+        let foreign = Foreign {
+            image: declared.image.clone(),
+            sources,
+            axioms: (declared.axioms.clone(), list),
+            stack: declared.stack,
+        };
+        Ok((foreign, missing))
+    }
+
+    /// The files below this path that Git knows or would add.
+    fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
+        let listed = output(
+            Command::new("git")
+                .args(["--literal-pathspecs", "ls-files", "-coz"])
+                .args(["--exclude-standard", "--", path])
+                .current_dir(&self.root),
+        )?;
+        Ok(listed.split_terminator('\0').map(str::to_owned).collect())
+    }
+
+    /// The files of `rattle/print.sh` and `rattle/interpret.sh`, and of what they use.
     pub fn printing(&self, store: &Store) -> Result<BTreeMap<String, Digest>> {
         let ours = self.root.join("rattle");
         let mut files = BTreeMap::new();
-        for file in ["print.sh", "steps.py"] {
-            files.insert(
-                file.to_owned(),
-                store.add_bytes(&fs::read(ours.join(file))?)?,
-            );
+        for file in PRINTING {
+            read_into(&ours, file, store, &mut files)?;
         }
-        read_into(&ours, "mirtext", store, &mut files)?;
         Ok(files
             .into_iter()
             .map(|it| (format!("/ours/{}", it.0), it.1))
@@ -176,15 +232,9 @@ impl Repo {
 
     /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.
     pub fn sources(&self) -> Result<Sources<'_>> {
-        let listed = output(
-            Command::new("git")
-                .args(["ls-files", "-coz", "--exclude-standard", "--", "rattle"])
-                .current_dir(&self.root),
-        )?;
-        let files = listed.split_terminator('\0').map(str::to_owned);
         Ok(Sources {
             repo: self,
-            files: files.collect(),
+            files: self.listed("rattle")?,
             hashes: BTreeMap::new(),
         })
     }
@@ -265,7 +315,10 @@ impl Sources<'_> {
             if inside == "cases.py" {
                 return !has_own_cases;
             }
-            if ["print.sh", "steps.py"].contains(&inside) || is_below(inside, "mirtext") {
+            if PRINTING
+                .iter()
+                .any(|it| inside == *it || is_below(inside, it))
+            {
                 return true;
             }
             let Some(own) = owner(inside).filter(|it| chain.iter().any(|used| used == it)) else {

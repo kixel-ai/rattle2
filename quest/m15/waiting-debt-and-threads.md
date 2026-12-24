@@ -15,7 +15,6 @@ Determine where Rattle's waiting and thread-coordination primitives (`std::sync:
 ## Related
 
 - [Port and prove moq-hls's export](/quest/m11/moq-media-packaging/hls-export.md) - leveled locks vs single-owner design
-- [Relay cluster links, handoff and shutdown](/quest/m11/moq-edge-protocols-and-relay/relay-handoff.md) - graceful worker drain and shutdown
 
 ## Hosts
 

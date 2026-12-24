@@ -118,7 +118,10 @@ def memory(process):
 async def locked(port, process):
     """Each thread gave up what the relay started with. Only Rattle says that it did so before it heard of a peer."""
     await (await publisher(port, NAME[0])).close()
-    threads = [it.read_text() for it in Path(f"/proc/{process.pid}/task").glob("*/status")]
+    # The main thread and the workers, of which some may still have to start.
+    while len(threads := list(Path(f"/proc/{process.pid}/task").glob("*/status"))) < int(process.args[2]) + 1:
+        await asyncio.sleep(0.01)
+    threads = [it.read_text() for it in threads]
     for it in threads:
         has = dict(line.split(":\t") for line in it.splitlines() if line.startswith(("Cap", "NoNewPrivs")))
         assert has["NoNewPrivs"] == "1" and {has[it] for it in ("CapInh", "CapPrm", "CapEff")} == {"0" * 16}, has

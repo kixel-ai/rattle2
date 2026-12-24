@@ -1,11 +1,55 @@
--- What a rendition lists, and what its playlist says of it.
+-- What a rendition's playlist and manifest say of its rows.
 
 from Prim.Native.Nat use ℕ
+from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_mpd.specs use Text, read
+from Rattle.hls_mpd.types use mpd-Span as Span
 pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
-from RattleGenerated.Prelude use List, Some, ◌≡◌
+from Rattle.hls_playlist.specs use Query, SaysFirst, segment_url
+pub from Rattle.hls_rendition.specs use KeepRows, OnlyLeave, Finds, entries, map, uninit
+from Rattle.hls_rendition.specs use Entry, IsPlaylist, all_shown, newest_track, tag_of
+from Rattle.hls_rendition.types use listed-Playlist as Playlist, track-Track as Track, tracks-Tracks as Tracks
+from Rattle.hls_window.specs use NoneAt, get_elem?, starts_at
+from Rattle.hls_window.types use listing-Row as Row
+from RattleGenerated.Prelude use List, None, Option, Some, [], false, true, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+
+-- ---- The playlist
+
+-- The URL of each segment.
+abbrev pub entry_urls : Option Token → Query → List Entry → List (List ℕ)
+entry_urls _ _ [] = []
+entry_urls generation query (it ∷ rest) =
+    segment_url generation (tag_of it) it.row.segment query ∷ entry_urls generation query rest
+
+-- It says the number of its first segment, and its URLs are those of rows in turn, past which there are only gaps.
+abbrev pub ReadsTracks : Tracks → Query → Option (List ℕ) → Type 0
+ReadsTracks _ _ None = ⊤
+ReadsTracks it query (Some text) = (playlist : Playlist) × IsPlaylist it playlist × SaysFirst playlist.sequence text
+    × Reads (entry_urls it.generation query (all_shown playlist.rows)) text
 
 -- ---- The manifest
+
+abbrev pub newest_rows : Tracks → List Row
+newest_rows it = elim (newest_track it) [ None ↦ [] | Some track ↦ track.lister.window.rows ]
+
+-- Each span of the DASH manifest starts where a row with media does.
+abbrev pub AreSpans : List Row → List Span → Type 0
+AreSpans _ [] = ⊤
+AreSpans rows (span ∷ spans) =
+    ((index : ℕ) × (row : Row) × (get_elem? rows index ≡ Some row) × (starts_at span.start row ≡ true)) × AreSpans rows spans
+
+abbrev pub tag_in : Track → Row → List ℕ
+tag_in track row = (tag_of (record { row = row; track = track; is_inherited = false })).text
+
+-- The number of a row whose media starts in this millisecond, if it has this tag.
+abbrev pub ServesAt : (tag : List ℕ) (millis : ℕ) → Track → Option ℕ → Type 0
+ServesAt tag millis track (Some segment) = (index : ℕ) × (row : Row) × (get_elem? track.lister.window.rows index ≡ Some row)
+    × (starts_at millis row ≡ true) × (row.segment ≡ segment) × (tag_in track row ≡ tag)
+ServesAt tag millis track None = NoneAt millis track.lister.window.rows ⊎ ((index : ℕ) × (row : Row)
+    × (get_elem? track.lister.window.rows index ≡ Some row) × (starts_at millis row ≡ true) × (tag_in track row ≢ tag))
+
+abbrev pub ServesNewest : (tag : List ℕ) (millis : ℕ) → Tracks → Option ℕ → Type 0
+ServesNewest tag millis it result = elim (newest_track it) [ None ↦ result ≡ None | Some track ↦ ServesAt tag millis track result ]
 
 -- It is read from the first byte to the last, and ends outside of any tag, name or reference.
 abbrev pub IsManifest : List ℕ → Type 0

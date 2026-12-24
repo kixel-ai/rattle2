@@ -24,12 +24,16 @@ impl Rendition {
     }
 
     /// How long the newest track serves a group after it is replaced, in nanoseconds.
-    pub fn set_max_age(&mut self, max_age: Option<u128>) {
+    pub fn set_max_age(&mut self, max_age: Option<u128>)
+        ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+    {
         self.tracks.set_max_age(max_age);
     }
 
     /// The init segment of the newest track, once it is built.
-    pub fn set_init(&mut self, init: Option<Token>) {
+    pub fn set_init(&mut self, init: Option<Token>)
+        ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old.tracks)) (specs.map specs.uninit (specs.entries self.new.tracks)) }
+    {
         self.tracks.set_init(init);
     }
 
@@ -44,7 +48,9 @@ impl Rendition {
     }
 
     /// `EXT-X-TARGETDURATION` is at least this, and never less than it was.
-    pub fn raise_target_duration(&mut self, target: u64) {
+    pub fn raise_target_duration(&mut self, target: u64)
+        ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+    {
         self.tracks.raise_target(target);
     }
 
@@ -52,7 +58,9 @@ impl Rendition {
     ///
     /// The one before it still lists the segment that waits for its end. While `is_waiting`, all that comes is of that one, and
     /// what the new one reads has to wait.
-    pub fn replace(&mut self, source: Source) {
+    pub fn replace(&mut self, source: Source)
+        ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+    {
         self.tracks.replace(source);
     }
 
@@ -62,69 +70,95 @@ impl Rendition {
     }
 
     /// The catalog no longer has it. It still lists the segment that waits for its end.
-    pub fn retire(&mut self) {
+    pub fn retire(&mut self)
+        ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+    {
         self.tracks.retire();
     }
 
     /// Another run of the publisher starts. The playlist drops all rows, and a discontinuity comes before the next.
-    pub fn restart(&mut self, generation: Option<Token>) {
+    pub fn restart(&mut self, generation: Option<Token>)
+        ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old.tracks)) (specs.map specs.uninit (specs.entries self.new.tracks)) }
+    {
         self.tracks.restart(generation);
     }
 
     /// Another rendition lists what the publisher sends from now on, so this one ends with what it has.
-    pub fn cut(&mut self) {
+    pub fn cut(&mut self)
+        ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+    {
         self.tracks.cut();
     }
 
     /// A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
     /// its newest so far at `reach`. `size` is what its keyframe says of the picture.
-    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<Size>) {
+    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<Size>)
+        ensures { specs.KeepRows self.old.tracks self.new.tracks }
+    {
         self.tracks.group(start, pts, media, reach, size);
     }
 
     /// The newest group has a frame at `at`.
-    pub fn reach(&mut self, at: Timestamp) {
+    pub fn reach(&mut self, at: Timestamp)
+        ensures { specs.KeepRows self.old.tracks self.new.tracks }
+    {
         self.tracks.reach(at);
     }
 
     /// The newest group ended at `at`.
-    pub fn end(&mut self, at: Timestamp) {
+    pub fn end(&mut self, at: Timestamp)
+        ensures { specs.KeepRows self.old.tracks self.new.tracks }
+    {
         self.tracks.end(at);
     }
 
     /// The content stopped at `at`, as a marker says, which is the only frame of the group at `start` if it is one of its own.
-    pub fn stop(&mut self, start: Option<u64>, at: Timestamp) {
+    pub fn stop(&mut self, start: Option<u64>, at: Timestamp)
+        ensures { specs.KeepRows self.old.tracks self.new.tracks }
+    {
         self.tracks.stop(start, at);
     }
 
     /// Groups are missing after the newest.
-    pub fn break_continuity(&mut self) {
+    pub fn break_continuity(&mut self)
+        ensures { specs.KeepRows self.old.tracks self.new.tracks }
+    {
         self.tracks.break_continuity();
     }
 
     /// The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
-    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>) {
+    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>)
+        ensures { specs.KeepRows self.old.tracks self.new.tracks }
+    {
         self.tracks.finish(reach, end);
     }
 
     /// The track that is read failed. So there is no playlist anymore, unless another track goes on.
-    pub fn fail(&mut self) {
+    pub fn fail(&mut self)
+        ensures { specs.KeepRows self.old.tracks self.new.tracks }
+    {
         self.tracks.fail();
     }
 
     /// The catalog failed, so there is no playlist anymore, unless it is complete. None says that it ended.
-    pub fn fail_all(&mut self) {
+    pub fn fail_all(&mut self)
+        ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+    {
         self.tracks.fail_all();
     }
 
     /// The row for the URL of segment `segment` under `tag`, which says the groups to fetch and of which track.
-    pub fn segment(&self, tag: &[u8], segment: u64) -> Option<Listed<'_>> {
+    pub fn segment(&self, tag: &[u8], segment: u64) -> Option<Listed<'_>>
+        ensures { specs.Finds tag.now segment (specs.entries self.now.tracks) result }
+    {
         self.tracks.find(tag, segment)
     }
 
     /// The media playlist. `None` until there is a segment whose init segment is known, and for a track that failed. A `query` is
     /// added to each URL.
-    pub fn media_playlist(&self, clock: Option<Clock>, query: Option<&[u8]>) -> Option<Vec<u8>> {
+    pub fn media_playlist(&self, clock: Option<Clock>, query: Option<&[u8]>) -> Option<Vec<u8>>
+        ensures { specs.ReadsTracks self.now.tracks query result }
+    {
         let is_finished = match self.tracks.phase() {
             Phase::Live => false,
             Phase::Ended => true,
@@ -181,7 +215,9 @@ impl Rendition {
     }
 
     /// The segments of the DASH manifest: those of the newest track with media that lasts a millisecond.
-    pub fn timeline(&self) -> Vec<Span> {
+    pub fn timeline(&self) -> Vec<Span>
+        ensures { specs.AreSpans (specs.newest_rows self.now.tracks) result }
+    {
         let mut all = Vec::new();
         if self.tracks.phase() == Phase::Failed {
             return all;
@@ -200,14 +236,12 @@ impl Rendition {
     }
 
     /// The segment that starts at `millis` milliseconds, as the manifest names it.
-    pub fn segment_at(&self, tag: &[u8], millis: u64) -> Option<u64> {
+    pub fn segment_at(&self, tag: &[u8], millis: u64) -> Option<u64>
+        ensures { specs.ServesNewest tag.now millis self.now.tracks result }
+    {
         let track = self.tracks.newest()?;
-        let row = track.window().find_at(millis)?;
-        let tag_is = match &row.cut {
-            Some(cut) => cut.bytes() == tag,
-            None => track.source().tag.bytes() == tag,
-        };
-        if tag_is { Some(row.segment) } else { None }
+        let listed = Listed { row: track.window().find_at(millis)?, track, is_inherited: false };
+        if listed.tag().bytes() == tag { Some(listed.row.segment) } else { None }
     }
 
     /// How far back the DASH manifest lets a player seek, in nanoseconds: the depth of the window, or what it has if the track

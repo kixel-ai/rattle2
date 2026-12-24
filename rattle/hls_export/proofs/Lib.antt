@@ -1,8 +1,87 @@
-from RattleGenerated.Prelude use ThisTarget
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.hls_export.specs use entry_urls, AreSpans, ServesAt
+from Rattle.hls_rendition.specs use all_shown, IsNewest, newest_track
+from Rattle.hls_rendition.types use track-Track as Track, tracks-Tracks as Tracks
+from RattleGenerated.Prelude use ThisTarget, None, Option, Some
 mod proofs ⦃this_target : ThisTarget⦄ where
+mod Lists
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Clone use all_equal, same as same_clone
+from Rattle.hls_export.crate.needs use rendition-impl-Rendition-media_playlist-listed-preserved-goal, rendition-impl-Rendition-media_playlist-returns-goal, rendition-impl-Rendition-timeline-spans-preserved-goal, rendition-impl-Rendition-timeline-returns-goal, rendition-impl-Rendition-segment_at-returns-goal
+from Rattle.hls_export.crate.proofs.Lists use entries-more, here, segments-more, spans-more
+from Rattle.hls_playlist.specs use segment_url, segment_urls
+from Rattle.hls_window.specs use length, starts_at, FindsAt, get_elem?
+from RattleGenerated.Prelude use [], inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from RattleOwnership.References use RefValue
 from native.List use length-append
 from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub rendition-impl-Rendition-media_playlist-listed-preserved {𝓁} : rendition-impl-Rendition-media_playlist-listed-preserved-goal {𝓁}
+rendition-impl-Rendition-media_playlist-listed-preserved known =
+    let (done, all, urls) = known.listed.invariant in
+    let generation = known.args.self.now.tracks.generation in
+    let query = known.args.query in
+    let it = known.in-Some.field-0 in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let tag = known.clone-2.ensures.value.1 (all_equal same_clone) ∙ known.tag.ensures.value in
+    (done ++ [ it ], all ∙ ap (λ left. done ++ left) next ∙ sym (append_assoc done [ it ] _),
+        ap (segment_urls generation query) known.push.ensures.value ∙ segments-more generation query known.listed.segments _
+            ∙ ap (λ front. front ++ [ segment_url generation known.clone-2.result it.row.now.segment query ]) urls
+            ∙ ap (λ tag. entry_urls generation query (all_shown done) ++ [ segment_url generation tag it.row.now.segment query ]) tag
+            ∙ sym (entries-more generation query done it))
+
+pub rendition-impl-Rendition-timeline-spans-preserved {𝓁} : rendition-impl-Rendition-timeline-spans-preserved-goal {𝓁}
+rendition-impl-Rendition-timeline-spans-preserved known =
+    let (before, is, spans) = known.spans.invariant in
+    let row = known.in-Some-next.field-0.now in
+    let next = (rw known.in-Some-next.is at known.next.ensures.value).lower in
+    let rows = known.in-Some.field-0.now.lister.window.rows in
+    let whole : rows ≡ before ++ (row ∷ known.borrow-next.new) = is ∙ ap (λ left. before ++ left) next in
+    (before ++ [ row ], whole ∙ sym (append_assoc before [ row ] _), elim known.after-match-content.branch [
+      | inl way ↦
+          let gives = rw way.in-Ok.is at way.try_from.ensures.value in
+          let starts : starts_at way.in-Ok.field-0 row ≡ true = rw way.in-Some-content.is (grind (gives)) in
+          rw (way.all-is ∙ way.push.ensures.value)
+              (spans-more rows known.spans.all _ spans ((length before, row, here before known.borrow-next.new row whole, starts), _))
+      | inr way ↦ rw way.all-is spans
+    ])
+
+-- The newest track, once a caller has it.
+newest-is : (it : Tracks) (track : RefValue Track) {result : Option (RefValue Track)} → IsNewest (newest_track it) result → result ≡ Some track
+    → newest_track it ≡ Some track.now
+newest-is it track {result} newest is = go (newest_track it) (subst (IsNewest (newest_track it)) is newest)
+  where
+    go : (one : Option Track) → IsNewest one (Some track) → one ≡ Some track.now
+    go None never = absurd never
+    go (Some one) same = ap Some (sym same)
+
+pub rendition-impl-Rendition-timeline-returns {𝓁} : rendition-impl-Rendition-timeline-returns-goal {𝓁}
+rendition-impl-Rendition-timeline-returns known =
+    let it = known.args.self.now.tracks in
+    let (_, _, spans) = known.spans.invariant in
+    let newest = newest-is it known.in-Some.field-0 known.newest-track.ensures.value known.in-Some.is in
+    subst (λ newest. AreSpans (elim newest [ None ↦ [] | Some track ↦ track.lister.window.rows ]) known.spans.all) (sym newest) spans
+
+pub rendition-impl-Rendition-segment_at-returns {𝓁} : rendition-impl-Rendition-segment_at-returns-goal {𝓁}
+rendition-impl-Rendition-segment_at-returns known =
+    let it = known.args.self.now.tracks in
+    let tag = known.args.tag.now in
+    let millis = known.args.millis in
+    let track = known.in_ok-track.field-0 in
+    let newest = newest-is it track known.newest-track.ensures.value known.in_ok-track.is in
+    let ((index, there), starts) = subst (FindsAt millis known.window.result.now.rows) known.in_ok-find_at.is known.find_at.ensures.value in
+    let row = known.in_ok-find_at.field-0.now in
+    let at = ap (λ it. get_elem? it.rows index) (sym known.window.ensures.value) ∙ there in
+    let text = known.bytes.ensures.value ∙ ap (λ it. it.text) known.tag.ensures.value in
+    subst (λ newest. elim newest [ None ↦ known.if-eq.value ≡ None | Some track ↦ ServesAt tag millis track known.if-eq.value ]) (sym newest)
+      (elim known.if-eq.branch [
+        | inl same ↦ subst (ServesAt tag millis track.now) (sym same.value-is) (index, row, at, starts, refl,
+            sym text ∙ same_if_list_eq _ known.bytes.result.now tag (sym known.eq.ensures.value ∙ same.if-eq.is) (λ x y same. grind (same)))
+        | inr other ↦ subst (ServesAt tag millis track.now) (sym other.value-is) (inr (index, row, at, starts, λ is.
+            let on : known.eq.result ≡ true = known.eq.ensures.value ∙ rw (text ∙ is) (list_eq_itself _ tag (λ x. grind)) in
+            cc (on, other.if-eq.is)))
+      ])

@@ -4,7 +4,23 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_export.crate.given as given
-from RattleGenerated.Prelude use ⊤
+from Rattle.hls_export.specs use AreSpans, entry_urls
+from Rattle.hls_playlist.specs use segment_urls
+from Rattle.hls_rendition.specs use all_shown
+from RattleGenerated.Prelude use ⊤, ◌++◌, ◌≡◌
 
 abbrev pub cases-put {𝓁} : given.cases-put-given {𝓁, _}
 cases-put = record { bytes = λ now. ⊤; bytes-measure = λ now. now.rest; }
+
+abbrev pub rendition-impl-Rendition-media_playlist {𝓁} : given.rendition-impl-Rendition-media_playlist-given {𝓁, _}
+rendition-impl-Rendition-media_playlist = record {
+  listed = λ now. (done : _) × (now.playlist.rows ≡ done ++ now.listed-iterator)
+      × (segment_urls now.self.now.tracks.generation now.query now.segments
+        ≡ entry_urls now.self.now.tracks.generation now.query (all_shown done));
+}
+
+abbrev pub rendition-impl-Rendition-timeline {𝓁} : given.rendition-impl-Rendition-timeline-given {𝓁, _}
+rendition-impl-Rendition-timeline = record {
+  spans = λ now. (before : _) × (now.track.now.lister.window.rows ≡ before ++ now.spans-iterator)
+      × AreSpans now.track.now.lister.window.rows now.all;
+}

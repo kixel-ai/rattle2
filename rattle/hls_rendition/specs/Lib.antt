@@ -397,6 +397,15 @@ pub record IsPlaylist (it : Tracks) (result : Playlist) : Type 0 where
       → result.discontinuity ≡ first.row.discontinuity
   pub order : Pairs Precedes (all_shown result.rows)
 
+-- The track whose segments the manifest has: the newest, once that is read.
+abbrev pub newest_track : Tracks → Option Track
+newest_track it = elim it.next [ None ↦ Some it.now | Some _ ↦ None ]
+
+abbrev pub IsNewest : Option Track → Option (RefValue Track) → Type 0
+IsNewest None None = ⊤
+IsNewest (Some one) (Some other) = other.now ≡ one
+IsNewest _ _ = ⊥
+
 abbrev pub Unserved : (tag : List ℕ) (segment : ℕ) → Entry → Type 0
 Unserved tag segment it = it.row.segment ≡ segment → (tag_of it).text ≢ tag
 

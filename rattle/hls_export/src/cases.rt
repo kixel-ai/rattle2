@@ -329,12 +329,12 @@ pub fn export(bytes: &[u8]) -> Vec<u8> {
                 let media = track.late(&mut script);
                 let reach = track.seconds(script.byte() as u64 / 128 * 2).saturating_add(media);
                 if let (Some(pts), Some(media), Some(reach)) = (track.after(0), track.after(media), track.after(reach)) {
-                    start += 1;
+                    start = start.saturating_add(1);
                     export.group(start, pts, media, reach);
                     // More groups than one request fetches.
                     let count = if script.is_crowd() { 1_100 } else { 0 };
                     for _ in 0..count {
-                        start += 1;
+                        start = start.saturating_add(1);
                         export.group(start, pts, media, reach);
                     }
                 }
@@ -432,7 +432,7 @@ impl Feed {
         if bits % 16 == 1 {
             self.size = SIZES[(bits / 16 % 3) as usize];
         }
-        self.start += 1 + (bits % 3) as u64;
+        self.start = self.start.saturating_add(1 + (bits % 3) as u64);
         Some(Sent {
             start: self.start,
             pts: self.track.after(0)?,
@@ -518,7 +518,7 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
             20 => {
                 // A marker is a group of its own.
                 feed.track.next(&mut script);
-                feed.start += 1;
+                feed.start = feed.start.saturating_add(1);
                 if let Some(at) = feed.track.after(0) {
                     it.stop(Some(feed.start), at);
                 }

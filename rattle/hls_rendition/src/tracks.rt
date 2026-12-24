@@ -82,7 +82,9 @@ impl Tracks {
     }
 
     /// The run of the publisher.
-    pub fn generation(&self) -> &Option<Token> {
+    pub fn generation(&self) -> &Option<Token>
+        ensures { result.now ≡ self.now.generation }
+    {
         &self.generation
     }
 
@@ -302,7 +304,9 @@ impl Tracks {
     }
 
     /// The track whose segments the manifest has: the newest. `None` until that one is read.
-    pub fn newest(&self) -> Option<&Track> {
+    pub fn newest(&self) -> Option<&Track>
+        ensures { specs.IsNewest (specs.newest_track self.now) result }
+    {
         match &self.next {
             Some(_) => None,
             None => Some(&self.now),

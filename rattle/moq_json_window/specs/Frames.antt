@@ -1,0 +1,78 @@
+-- What the blocks of frames say.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.moq_json_doc.specs.Document use Members, add, end, flat, one
+from Rattle.moq_json_doc.specs.Reading use Is
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- An entry is a value as a block, whatever key it is under.
+abbrev pub entries_of : Members → List (List ℕ)
+entries_of end = []
+entries_of (add _ tag bytes inner rest) = one [] tag (bytes ++ flat inner) ∷ entries_of rest
+
+-- A header names the window's first index and that of the first entry that it has, and has all from there on.
+pub data Frame : Type 0 where
+  header : (offset start : ℕ) (entries : List (List ℕ)) → Frame
+  push : (entry : List ℕ) → Frame
+  pop : (count : ℕ) → Frame
+
+-- "offset", "start", "records", "push" and "pop".
+abbrev pub offset_key : List ℕ
+offset_key = [ 111, 102, 102, 115, 101, 116 ]
+abbrev pub start_key : List ℕ
+start_key = [ 115, 116, 97, 114, 116 ]
+abbrev pub records_key : List ℕ
+records_key = [ 114, 101, 99, 111, 114, 100, 115 ]
+abbrev pub push_key : List ℕ
+push_key = [ 112, 117, 115, 104 ]
+abbrev pub pop_key : List ℕ
+pop_key = [ 112, 111, 112 ]
+
+-- The tag and the payload that a key has, or that are in a place.
+abbrev pub field : (key : List ℕ) → Members → Option (ℕ × List ℕ)
+field _ end = none
+field key (add name tag bytes inner rest) = cond (text_eq name key) (some (tag, bytes ++ flat inner)) (field key rest)
+
+abbrev pub place : ℕ → Members → Option (ℕ × List ℕ)
+place _ end = none
+place zero (add _ tag bytes inner _) = some (tag, bytes ++ flat inner)
+place (suc n) (add _ _ _ _ rest) = place n rest
+
+-- No start, and null, stand for the offset.
+abbrev pub Starts : Option (ℕ × List ℕ) → (offset start : ℕ) → Type 0
+Starts none offset start = start ≡ offset
+Starts (some (tag, payload)) offset start =
+    ((tag ≡ 0) × (start ≡ offset)) ⊎ ((tag ≡ 3) × (payload ≡ little_endian 8 start))
+
+-- What the three fields of a header say.
+pub record Says (offset_field start_field records_field : Option (ℕ × List ℕ)) (offset start : ℕ) (records : List ℕ)
+    : Type 0 where
+  pub offset_is : offset_field ≡ some (3, little_endian 8 offset)
+  pub start_is : Starts start_field offset start
+  pub records_are : records_field ≡ some (7, records)
+  pub small : (offset < 2 ^ 64) × (start < 2 ^ 64)
+
+-- A header is an object, whose other members say nothing, or an array of its three fields, as `serde` has it.
+pub data Fields (block : List ℕ) (offset start : ℕ) (records : List ℕ) : Type 0 where
+  named : (m : Members) → Is 7 127 (add [] 8 [] m end) block
+      → Says (field offset_key m) (field start_key m) (field records_key m) offset start records
+      → Fields block offset start records
+  placed : (m : Members) → Is 7 127 (add [] 7 [] m end) block → place 3 m ≡ none
+      → Says (place 0 m) (place 1 m) (place 2 m) offset start records
+      → Fields block offset start records
+
+abbrev pub IsFrame : (block : List ℕ) → Frame → Type 0
+IsFrame block (header offset start entries) =
+    (m : Members) × Fields block offset start (flat m) × Is 7 126 m (flat m) × (entries ≡ entries_of m)
+IsFrame block (push entry) =
+    (tag : ℕ) × (bytes : List ℕ) × (inner : Members)
+    × Is 7 127 (add [] 8 [] (add push_key tag bytes inner end) end) block
+    × (entry ≡ one [] tag (bytes ++ flat inner))
+IsFrame block (pop count) =
+    Is 7 127 (add [] 8 [] (add pop_key 3 (little_endian 8 count) end end) end) block × (count < 2 ^ 64)

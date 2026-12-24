@@ -32,7 +32,7 @@ const METADATA: &str = r#"{
   ]}
 }"#;
 
-const FILES: [&str; 30] = [
+const FILES: [&str; 33] = [
     "app/Cargo.toml",
     "app/benches/fast.rs",
     "app/run.sh",
@@ -60,6 +60,9 @@ const FILES: [&str; 30] = [
     "rattle/deep/low/src/cases.rt",
     "rattle/deep/low/src/lib.rt",
     "rattle/deep/low/src/notes.txt",
+    "rattle/other/moq.txt",
+    "rattle/part/moq.txt",
+    "rattle/part/notes.txt",
     "rattle/record/src/calls.rt",
     "record/src/lib.rs",
     "record/tests/own.rs",
@@ -69,12 +72,24 @@ fn workspace() -> Workspace {
     let zeros = "0".repeat(64);
     let root: Root = toml::from_str(&format!(
         "targets = [\"host\"]\nrepository = \"a/b\"\n[rattle]\ncommit = \"{}\"\ncompiler = \"{zeros}\"\n\
-         [rattle.stdlib]\nrelease = \"r\"\nsha256 = \"{zeros}\"\n[upstream]\n",
+         [rattle.stdlib]\nrelease = \"r\"\nsha256 = \"{zeros}\"\n\
+         [upstream.moq]\nurl = \"u\"\n[upstream.moq.pins]\nall = \"{0}\"\n",
         "0".repeat(40)
     ))
     .unwrap();
-    let entry: Entry = toml::from_str("[rs]\nexports = []").unwrap();
-    let manifest = Manifest::new(root, [("deep/low".to_owned(), entry)].into()).unwrap();
+    // `low` has the Rust of the library `part`, and not of `other`.
+    let answers =
+        "[oracle]\nharness = \"parity/it\"\ncheckout = \"moq.all\"\nanswers = \"moq.txt\"";
+    let entries = [
+        ("deep/low", "deps = [\"part\"]\n[rs]\nexports = []"),
+        ("other", answers),
+        ("part", answers),
+    ];
+    let entries = entries.map(|(folder, text)| {
+        let entry: Entry = toml::from_str(text).unwrap();
+        (folder.to_owned(), entry)
+    });
+    let manifest = Manifest::new(root, entries.into()).unwrap();
     let metadata = serde_json::from_str(METADATA).unwrap();
     Workspace::new(metadata, FILES.map(str::to_owned).into(), &manifest).unwrap()
 }
@@ -115,6 +130,7 @@ fn a_key_has_each_file_that_a_test_reads() {
         "rattle/deep/low/answers.txt",
         "rattle/deep/low/mir/calls.txt",
         "rattle/deep/low/src/cases.rt",
+        "rattle/part/moq.txt",
     ];
     let mut low = set(&of_low);
     let mut app = low.clone();

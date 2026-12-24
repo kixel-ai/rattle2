@@ -211,10 +211,31 @@ pub fn benchmark(root: &Path, name: &str) -> Result<String, String> {
     Ok(modules.iter().fold(text, flat))
 }
 
+/// The files of `mir2rs`, by name. Our object has one copy of each function, so nothing picks between two, but the tests can still
+/// ask for either.
+fn rust(own: &Crate) -> Result<BTreeMap<&'static str, String>, String> {
+    let files = mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)?;
+    let mut texts: BTreeMap<&str, String> = files.into_iter().collect();
+    for (file, from, to) in [
+        ("api.rs", "mir::pick!(f", "(mir::f"),
+        ("lib.rs", "#[cfg(feature = \"sets\")]\n", ""),
+    ] {
+        if let Some(text) = texts.get_mut(file) {
+            *text = text.replace(from, to);
+        }
+    }
+    // The copies come last.
+    if let Some(text) = texts.get_mut("mir.rs")
+        && let Some(start) = text.find("/// Calls a function, or its copy for AVX2")
+    {
+        text.truncate(start);
+    }
+    Ok(texts)
+}
+
 /// Writes `mir2rs`'s files, and beside its `lib.rs` a `c.rs` that exports the same C functions as our object.
 pub fn write_rust(own: &Crate, out: &Path) -> Result<(), String> {
-    let files = mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)?;
-    let texts: BTreeMap<&str, String> = files.into_iter().collect();
+    let texts = rust(own)?;
     let mut exports =
         "#![allow(clippy::all, improper_ctypes_definitions)]\nuse crate::mir::*;\n".to_string();
     for (name, function) in functions(&texts["mir.rs"]) {
@@ -251,8 +272,7 @@ pub fn write(
     root: &Path,
     out: &Path,
 ) -> Result<Vec<String>, String> {
-    let files = mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)?;
-    let texts: BTreeMap<&str, String> = files.into_iter().collect();
+    let texts = rust(own)?;
     let functions = functions(&texts["mir.rs"]);
     let mut api = String::new();
     let mut ours = "#![allow(clippy::all, dead_code, non_snake_case, improper_ctypes, unsafe_op_in_unsafe_fn, unused_unsafe)]\n\

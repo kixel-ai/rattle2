@@ -93,6 +93,9 @@ pub fn outline(library: &Library) -> Result<String> {
     Ok(lines.map(|it| format!("{}\n", it.trim_end())).collect())
 }
 
+/// The private member of each class. What `apart` makes of a method called `raw` isn't this.
+const RAW: &str = "c_raw";
+
 /// How C++ names what a library exports, which the header and what tests it agree on.
 pub struct Names<'a> {
     abi: &'a Abi<'a>,
@@ -151,7 +154,7 @@ impl<'a> Names<'a> {
             Type::Record(i) => {
                 let it = &api.records[*i];
                 let own = match it.opaque {
-                    Some(_) => strings(&["raw"]),
+                    Some(_) => strings(&["raw", RAW]),
                     None => it.fields.iter().map(|it| escape(&it.name)).collect(),
                 };
                 (own, &it.methods)
@@ -168,7 +171,9 @@ impl<'a> Names<'a> {
                 (strings(&VARIANT), &api.enums[*i].methods)
             }
             Type::Object(i) => (
-                strings(&["raw", "drop", "clone", "as_ref", "as_mut"]),
+                strings(&[
+                    "raw", RAW, "drop", "clone", "as_ref", "as_mut", "ref", "ref_mut",
+                ]),
                 &api.objects[*i].methods,
             ),
             _ => {
@@ -728,7 +733,7 @@ inline ::snek_buf give(auto &it) {{
         let class = format!("{library}::{name}");
         self.declare(format!(
             "{}class {name} {{
-	::std::unique_ptr<::{c}, ::snek::detail::freeing<&::{c}_free>> raw_;
+	::std::unique_ptr<::{c}, ::snek::detail::freeing<&::{c}_free>> c_raw;
 
 public:
 	/** For the C functions: takes over a handle that one returned. */
@@ -738,10 +743,10 @@ public:
             comment(&it.docs, "")
         ));
         self.define(format!(
-            "inline {class}::{name}(::{c} *raw) noexcept : raw_(raw) {{}}
+            "inline {class}::{name}(::{c} *raw) noexcept : c_raw(raw) {{}}
 
 inline ::{c} *{class}::raw() const {{
-	return ::{library}::detail::held(raw_.get(), \"{class}\");
+	return ::{library}::detail::held(c_raw.get(), \"{class}\");
 }}
 "
         ));
@@ -750,9 +755,11 @@ inline ::{c} *{class}::raw() const {{
                 "	/** Drops the value now, and says if it can't. The destructor leaves one that something borrows until that ends. */
 	void drop();",
             );
+            // Its handle stays, as a checked borrow may still lead there. Rust then says that the value is gone.
+            let after = plant!("", "cpp-drop-frees" => "\tc_raw.reset();\n");
             self.define(format!(
-                "inline void {class}::drop() {{\n\t::snek_status c_status = 0;\n\t::{c}_drop(raw(), &c_status);\n\t\
-                 {library}::detail::check(c_status, \"{class}::drop\");\n\traw_.reset();\n}}\n"
+                "inline void {class}::drop() {{\n\t::snek_status c_status = 0;\n\t::{c}_drop(this->raw(), &c_status);\n\t\
+                 {library}::detail::check(c_status, \"{class}::drop\");\n{after}}}\n"
             ));
         }
         if it.traits.clone {
@@ -803,7 +810,7 @@ inline ::{c} *{class}::raw() const {{
             };
             match m {
                 Receiver::Ref => self.declare(format!(
-                    "template <>\nclass ref<{name}> {{\n\t{raw} raw_;\n\npublic:"
+                    "template <>\nclass ref<{name}> {{\n\t{raw} c_raw;\n\npublic:"
                 )),
                 _ => self.declare(format!(
                     "template <>\nclass ref_mut<{name}> : public ref<{name}> {{\npublic:"
@@ -814,7 +821,7 @@ inline ::{c} *{class}::raw() const {{
             ));
             let full = format!("snek::{class}<{name}>");
             let [init, read] = match m {
-                Receiver::Ref => ["raw_(raw)", "raw_"],
+                Receiver::Ref => ["c_raw(raw)", "c_raw"],
                 _ => ["ref(raw.shared)", "{ref::raw()}"],
             };
             self.define(format!(
@@ -865,13 +872,13 @@ inline ::{c} *{class}::raw() const {{
                 let c = abi.record(*i);
                 let class = format!("{}::{name}", abi.prefix);
                 self.declare(format!(
-                    "{docs}class {name} {{\n\t::{c} raw_;\n\npublic:\n\
+                    "{docs}class {name} {{\n\t::{c} c_raw;\n\npublic:\n\
                      \t/** For the C functions, which alone make one. */\n\
                      \texplicit {name}(const ::{c} &raw) noexcept;\n\tconst ::{c} &raw() const noexcept;"
                 ));
                 self.define(format!(
-                    "inline {class}::{name}(const ::{c} &raw) noexcept : raw_(raw) {{}}\n\n\
-                     inline const ::{c} &{class}::raw() const noexcept {{\n\treturn raw_;\n}}\n"
+                    "inline {class}::{name}(const ::{c} &raw) noexcept : c_raw(raw) {{}}\n\n\
+                     inline const ::{c} &{class}::raw() const noexcept {{\n\treturn c_raw;\n}}\n"
                 ));
             }
             Type::Record(i) => {
@@ -1112,20 +1119,17 @@ inline ::{c} *{class}::raw() const {{
             };
             match &sig.params[0].1 {
                 Ty::Ref(_) if matches!(place, Place::Borrow(..)) => {
-                    args.push(("raw()".into(), Cost::Nothing));
+                    args.push(("this->raw()".into(), Cost::Nothing));
                 }
                 Ty::Ref(_) => {
                     let part = match receiver {
                         Receiver::Mut => "as_mut",
                         _ => "as_ref",
                     };
-                    args.push((format!("{part}().raw()"), Cost::Throws));
+                    args.push((format!("this->{part}().raw()"), Cost::Throws));
                 }
                 Ty::Handle { .. } => {
-                    args.push(("raw()".into(), Cost::Throws));
-                    if is_moved {
-                        after.push("raw_.reset();".to_string());
-                    }
+                    args.push(("this->raw()".into(), Cost::Throws));
                 }
                 _ => {
                     before.push(format!("auto c_self = {};", self.lower(ty, value)));
@@ -1133,8 +1137,6 @@ inline ::{c} *{class}::raw() const {{
                     if receiver == Receiver::Mut {
                         let new = self.lift(ty, "c_self", "true");
                         after.push(format!("{value} = {new};"));
-                    } else if is_moved {
-                        after.push(gone("(*this)", "self"));
                     }
                 }
             }
@@ -1159,9 +1161,6 @@ inline ::{c} *{class}::raw() const {{
             }
             params.push(format!("{}{own}", self.param(&param.ty)));
             args.push(self.argument(&param.ty, &own));
-            if self.moves(&param.ty) {
-                after.push(gone(&own, &own));
-            }
             if param.ty.written() {
                 let out = written(param);
                 let new = self.lift(param.ty.base(), &format!("c_{out}"), "true");
@@ -1464,14 +1463,6 @@ fn body(mut lines: Vec<String>) -> String {
         lines.insert(0, ARENA.into());
     }
     lines.iter().map(|it| format!("\t{it}\n")).collect()
-}
-
-/// Has what a call moved out of `e` end now, with its handles.
-fn gone(e: &str, name: &str) -> String {
-    plant!(
-        format!("[[maybe_unused]] const auto c_gone_{name} = ::std::move({e});"),
-        "cpp-moved-stays" => String::new()
-    )
 }
 
 /// Swaps the first two arguments of one type.

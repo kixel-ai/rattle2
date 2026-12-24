@@ -35,7 +35,7 @@ cpp-argument-swap | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
 cpp-tag | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
 cpp-status | handles.cpp | moves: this isn.t so
 cpp-free-items | boundary.cpp | LeakSanitizer
-cpp-moved-stays | handles.cpp | parts: this isn.t so
+cpp-drop-frees | handles.cpp | heap-use-after-free
 cpp-lent-taken | boundary.cpp | AddressSanitizer
 cpp-given-stays | handles.cpp | AddressSanitizer
 cpp-empty-null | messages.cpp | messages: this isn.t so

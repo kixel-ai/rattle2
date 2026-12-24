@@ -66,10 +66,28 @@ static void moves() {
 	}());
 	THROWS(journal.bytes(), SNEK_STATUS_MOVED);
 	THROWS(std::move(journal).finish(), SNEK_STATUS_MOVED);
-	THROWS(journal.drop(), SNEK_STATUS_MOVED);
+	// There is nothing left to drop.
+	journal.drop();
+	Journal next = std::move(journal);
+	THROWS(next.bytes(), SNEK_STATUS_MOVED);
 	THROWS(journal.as_ref(), SNEK_STATUS_MOVED);
+	THROWS(journal.drop(), SNEK_STATUS_MOVED);
 	journal = Journal::new_();
 	journal.push(1);
+
+	// A borrow of a value that is gone finds that out, however it went.
+	snek::ref<Journal> borrow = journal;
+	journal.drop();
+	THROWS(borrow.bytes(), SNEK_STATUS_MOVED);
+	journal = Journal::new_();
+	borrow = journal;
+	(void)std::move(journal).finish();
+	THROWS(borrow.bytes(), SNEK_STATUS_MOVED);
+	journal = Journal::new_();
+	borrow = journal;
+	next = Journal::new_();
+	next.append(std::move(journal));
+	THROWS(borrow.bytes(), SNEK_STATUS_MOVED);
 
 	// A call that is refused takes nothing.
 	Journal one = Journal::new_(), other = Journal::new_();
@@ -263,7 +281,7 @@ static void values() {
 	THROWS(event.which(), SNEK_STATUS_MOVED);
 	event = boundary::Event::new_closed();
 	event.drop();
-	THROWS(event.as_ref(), SNEK_STATUS_MOVED);
+	THROWS(event.as_ref().which(), SNEK_STATUS_MOVED);
 
 	CHECK((snek::u128{1, 2} == snek::u128{1, 2}) && !(snek::i128{1, -2} == snek::i128{1, 2}));
 	auto wide = boundary::Wide{1, {std::numeric_limits<uint64_t>::max(), 0}};
@@ -307,7 +325,9 @@ static void parts() {
 	THROWS(boundary::last_shelf(std::move(shelves)), SNEK_STATUS_MOVED);
 	CHECK(shelves.size() == 2);
 	shelves[1] = shelf();
-	CHECK(boundary::last_shelf(std::move(shelves)) && shelves.empty());
+	CHECK(boundary::last_shelf(std::move(shelves)));
+	THROWS(shelves[0].drop(), 0);
+	THROWS(boundary::last_shelf(std::move(shelves)), SNEK_STATUS_MOVED);
 }
 
 static void callbacks() {

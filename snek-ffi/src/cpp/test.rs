@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ir::Api;
+use std::process::Command;
 
 /// The library written by hand, whose functions a test may change.
 fn library() -> Library {
@@ -24,9 +25,26 @@ fn free(name: &str, params: &[(&str, Type)]) -> Function {
     it
 }
 
-fn text(library: &Library) -> String {
-    let abi = Abi::new(&library.api, &library.name).expect("an ABI");
-    header(&abi).expect("a header")
+/// The C++ header, once a compiler took it.
+fn text(library: &Library, test: &str) -> String {
+    let folder = std::env::temp_dir().join(format!("snek-ffi-{}-{test}", std::process::id()));
+    let all = crate::files(library).expect("C").into_iter();
+    for (path, text) in all.chain(files(library).expect("C++")) {
+        let path = folder.join(path);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        std::fs::write(path, text).expect("a file");
+    }
+    let header = folder.join("include/lent.hpp");
+    let compiled = Command::new("c++")
+        .args(["-std=c++23", "-fsyntax-only", "-Wall", "-x", "c++", "-I"])
+        .args([&folder.join("include"), &header])
+        .output()
+        .expect("a C++ compiler");
+    let text = std::fs::read_to_string(header).expect("a header");
+    std::fs::remove_dir_all(folder).expect("to remove it");
+    let errors = String::from_utf8_lossy(&compiled.stderr);
+    assert!(compiled.status.success(), "{errors}");
+    text
 }
 
 fn refusal(library: &Library) -> String {
@@ -40,34 +58,44 @@ fn has(text: &str, line: &str) {
 
 /// A method that would hide a member that every class has gets another name, and calls the C function of its own.
 #[test]
-fn a_method_like_a_member() {
+fn methods_like_members() {
+    let push = |library: &Library| {
+        let mut all = library.api.objects[0].methods.iter();
+        all.find(|it| it.name() == "push").expect("push").clone()
+    };
     let mut library = library();
-    let push = &mut library.api.objects[0].methods;
-    let push = push
-        .iter_mut()
-        .find(|it| it.name() == "push")
-        .expect("push");
-    push.path[2] = "raw".into();
-    let text = text(&library);
+    for name in [
+        "raw", "c_raw", "clone", "ref_mut", "Page", "delete", "debug",
+    ] {
+        let mut it = push(&library);
+        it.path[2] = name.into();
+        library.api.objects[0].methods.push(it);
+    }
+    let text = text(&library, "methods");
     has(&text, "\tvoid raw_(::std::uint8_t byte);");
     has(&text, "\t::lent_Page *raw() const;");
     has(&text, "::lent_Page_raw(");
 }
 
-/// A parameter doesn't hide a variable of the body.
+/// A parameter hides neither a variable of the body nor a member that it calls.
 #[test]
-fn a_parameter_like_a_variable() {
-    let mut library = library();
-    let number = Type::Int(Int::U64);
+fn parameters_like_what_a_body_uses() {
     let names = [
-        ("c_out", number.clone()),
-        ("c_status", number.clone()),
-        ("class", number),
+        "c_out", "c_status", "c_raw", "class", "raw", "as_ref", "as_mut", "lent", "snek", "std",
+        "it0", "check",
     ];
-    library.api.functions.push(free("named", &names));
+    let all: Vec<(&str, Type)> = (names.iter())
+        .map(|it| (*it, Type::Int(Int::U64)))
+        .collect();
+    let mut library = library();
+    let named = free("named", &all);
+    for it in &mut library.api.objects[0].methods {
+        it.params.extend(named.params.clone());
+    }
+    library.api.functions.push(named);
     has(
-        &text(&library),
-        "named(::std::uint64_t c_out_, ::std::uint64_t c_status_, ::std::uint64_t class_)",
+        &text(&library, "parameters"),
+        "named(::std::uint64_t c_out_, ::std::uint64_t c_status_, ::std::uint64_t c_raw_, ::std::uint64_t class_",
     );
 }
 
@@ -106,7 +134,7 @@ fn a_static_borrow() {
         it.loans[0].lenders = vec![Arg::Static];
         library.api.functions.push(it);
     }
-    let text = self::text(&library);
+    let text = self::text(&library, "static");
     has(&text, "\n::snek::ref<::snek::text> banner();");
     has(
         &text,

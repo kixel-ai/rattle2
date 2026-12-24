@@ -62,7 +62,8 @@ struct i128 {
 };
 
 /** A checked borrow of a `T`, `&T` in Rust. Copy it freely. One that Rust returned fails with an error once what lent it moved on.
- * One made of a C++ object must not outlive that object, as a reference to it. */
+ * One made of a C++ object must not outlive that object, or the one that it moved into, and assigning to that ends it too. But it
+ * may outlive the value: it fails once that dropped or a call took it. */
 template <class T>
 class ref;
 

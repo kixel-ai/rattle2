@@ -75,7 +75,7 @@ class ref_mut<::boundary::Noisy>;
 } // namespace snek
 namespace boundary {
 class Journal {
-	::std::unique_ptr<::boundary_Journal, ::snek::detail::freeing<&::boundary_Journal_free>> raw_;
+	::std::unique_ptr<::boundary_Journal, ::snek::detail::freeing<&::boundary_Journal_free>> c_raw;
 public:
 	explicit Journal(::boundary_Journal *raw) noexcept;
 	::boundary_Journal *raw() const;
@@ -92,7 +92,7 @@ public:
 	::std::optional<::boundary::Journal> take();
 };
 class Acked {
-	::std::unique_ptr<::boundary_Acked, ::snek::detail::freeing<&::boundary_Acked_free>> raw_;
+	::std::unique_ptr<::boundary_Acked, ::snek::detail::freeing<&::boundary_Acked_free>> c_raw;
 public:
 	explicit Acked(::boundary_Acked *raw) noexcept;
 	::boundary_Acked *raw() const;
@@ -102,7 +102,7 @@ public:
 	::std::uint16_t size() const;
 };
 class Part {
-	::std::unique_ptr<::boundary_Part, ::snek::detail::freeing<&::boundary_Part_free>> raw_;
+	::std::unique_ptr<::boundary_Part, ::snek::detail::freeing<&::boundary_Part_free>> c_raw;
 public:
 	explicit Part(::boundary_Part *raw) noexcept;
 	::boundary_Part *raw() const;
@@ -117,7 +117,7 @@ public:
 	::std::optional<::std::vector<::boundary::Acked>> into_acks() const;
 };
 class Event {
-	::std::unique_ptr<::boundary_Event, ::snek::detail::freeing<&::boundary_Event_free>> raw_;
+	::std::unique_ptr<::boundary_Event, ::snek::detail::freeing<&::boundary_Event_free>> c_raw;
 public:
 	explicit Event(::boundary_Event *raw) noexcept;
 	::boundary_Event *raw() const;
@@ -132,7 +132,7 @@ public:
 	::std::optional<::std::tuple<::boundary::Journal, ::boundary::Signal>> into_noted() &&;
 };
 class Address {
-	::std::unique_ptr<::boundary_Address, ::snek::detail::freeing<&::boundary_Address_free>> raw_;
+	::std::unique_ptr<::boundary_Address, ::snek::detail::freeing<&::boundary_Address_free>> c_raw;
 public:
 	explicit Address(::boundary_Address *raw) noexcept;
 	::boundary_Address *raw() const;
@@ -142,7 +142,7 @@ public:
 	static ::boundary::Address none();
 };
 class Counter {
-	::std::unique_ptr<::boundary_Counter, ::snek::detail::freeing<&::boundary_Counter_free>> raw_;
+	::std::unique_ptr<::boundary_Counter, ::snek::detail::freeing<&::boundary_Counter_free>> c_raw;
 public:
 	explicit Counter(::boundary_Counter *raw) noexcept;
 	::boundary_Counter *raw() const;
@@ -153,7 +153,7 @@ public:
 	static ::boundary::Counter new_();
 };
 class Reader {
-	::std::unique_ptr<::boundary_Reader, ::snek::detail::freeing<&::boundary_Reader_free>> raw_;
+	::std::unique_ptr<::boundary_Reader, ::snek::detail::freeing<&::boundary_Reader_free>> c_raw;
 public:
 	explicit Reader(::boundary_Reader *raw) noexcept;
 	::boundary_Reader *raw() const;
@@ -162,7 +162,7 @@ public:
 	::snek::bytes rest() const;
 };
 class Loan {
-	::std::unique_ptr<::boundary_Loan, ::snek::detail::freeing<&::boundary_Loan_free>> raw_;
+	::std::unique_ptr<::boundary_Loan, ::snek::detail::freeing<&::boundary_Loan_free>> c_raw;
 public:
 	explicit Loan(::boundary_Loan *raw) noexcept;
 	::boundary_Loan *raw() const;
@@ -173,7 +173,7 @@ public:
 	::snek::bytes notes() const;
 };
 class Shared {
-	::std::unique_ptr<::boundary_Shared, ::snek::detail::freeing<&::boundary_Shared_free>> raw_;
+	::std::unique_ptr<::boundary_Shared, ::snek::detail::freeing<&::boundary_Shared_free>> c_raw;
 public:
 	explicit Shared(::boundary_Shared *raw) noexcept;
 	::boundary_Shared *raw() const;
@@ -185,7 +185,7 @@ public:
 	static ::boundary::Shared new_();
 };
 class Vault {
-	::std::unique_ptr<::boundary_Vault, ::snek::detail::freeing<&::boundary_Vault_free>> raw_;
+	::std::unique_ptr<::boundary_Vault, ::snek::detail::freeing<&::boundary_Vault_free>> c_raw;
 public:
 	explicit Vault(::boundary_Vault *raw) noexcept;
 	::boundary_Vault *raw() const;
@@ -195,7 +195,7 @@ public:
 	static ::boundary::Vault new_();
 };
 class Bag {
-	::std::unique_ptr<::boundary_Bag, ::snek::detail::freeing<&::boundary_Bag_free>> raw_;
+	::std::unique_ptr<::boundary_Bag, ::snek::detail::freeing<&::boundary_Bag_free>> c_raw;
 public:
 	explicit Bag(::boundary_Bag *raw) noexcept;
 	::boundary_Bag *raw() const;
@@ -204,7 +204,7 @@ public:
 	::snek::ref_mut<::boundary::Bag> as_mut();
 };
 class Slip {
-	::std::unique_ptr<::boundary_Slip, ::snek::detail::freeing<&::boundary_Slip_free>> raw_;
+	::std::unique_ptr<::boundary_Slip, ::snek::detail::freeing<&::boundary_Slip_free>> c_raw;
 public:
 	explicit Slip(::boundary_Slip *raw) noexcept;
 	::boundary_Slip *raw() const;
@@ -218,7 +218,7 @@ public:
 };
 bool operator==(const ::boundary::Slip &a, const ::boundary::Slip &b);
 class Shelf {
-	::std::unique_ptr<::boundary_Shelf, ::snek::detail::freeing<&::boundary_Shelf_free>> raw_;
+	::std::unique_ptr<::boundary_Shelf, ::snek::detail::freeing<&::boundary_Shelf_free>> c_raw;
 public:
 	explicit Shelf(::boundary_Shelf *raw) noexcept;
 	::boundary_Shelf *raw() const;
@@ -230,7 +230,7 @@ public:
 	::std::tuple<::boundary::Journal, ::boundary::Column> into_parts() &&;
 };
 class Noisy {
-	::std::unique_ptr<::boundary_Noisy, ::snek::detail::freeing<&::boundary_Noisy_free>> raw_;
+	::std::unique_ptr<::boundary_Noisy, ::snek::detail::freeing<&::boundary_Noisy_free>> c_raw;
 public:
 	explicit Noisy(::boundary_Noisy *raw) noexcept;
 	::boundary_Noisy *raw() const;
@@ -240,7 +240,7 @@ public:
 	static ::boundary::Noisy new_(::std::uint64_t amount);
 };
 class Column {
-	::boundary_Column raw_;
+	::boundary_Column c_raw;
 public:
 	explicit Column(const ::boundary_Column &raw) noexcept;
 	const ::boundary_Column &raw() const noexcept;
@@ -271,7 +271,7 @@ struct Stamp {
 };
 bool operator==(const ::boundary::Stamp &a, const ::boundary::Stamp &b);
 class Weight {
-	::boundary_Weight raw_;
+	::boundary_Weight c_raw;
 public:
 	explicit Weight(const ::boundary_Weight &raw) noexcept;
 	const ::boundary_Weight &raw() const noexcept;
@@ -317,7 +317,7 @@ struct Wide {
 };
 bool operator==(const ::boundary::Wide &a, const ::boundary::Wide &b);
 class Code {
-	::boundary_Code raw_;
+	::boundary_Code c_raw;
 public:
 	explicit Code(const ::boundary_Code &raw) noexcept;
 	const ::boundary_Code &raw() const noexcept;
@@ -447,7 +447,7 @@ void turn(::boundary::Kind &kind);
 namespace snek {
 template <>
 class ref<::boundary::Journal> {
-	::boundary_Journal_ref raw_;
+	::boundary_Journal_ref c_raw;
 public:
 	explicit ref(::boundary_Journal_ref raw) noexcept;
 	ref(const ::boundary::Journal &from);
@@ -469,7 +469,7 @@ public:
 };
 template <>
 class ref<::boundary::Event> {
-	::boundary_Event_ref raw_;
+	::boundary_Event_ref c_raw;
 public:
 	explicit ref(::boundary_Event_ref raw) noexcept;
 	ref(const ::boundary::Event &from);
@@ -487,7 +487,7 @@ public:
 };
 template <>
 class ref<::boundary::Counter> {
-	::boundary_Counter_ref raw_;
+	::boundary_Counter_ref c_raw;
 public:
 	explicit ref(::boundary_Counter_ref raw) noexcept;
 	ref(const ::boundary::Counter &from);
@@ -505,7 +505,7 @@ public:
 };
 template <>
 class ref<::boundary::Loan> {
-	::boundary_Loan_ref raw_;
+	::boundary_Loan_ref c_raw;
 public:
 	explicit ref(::boundary_Loan_ref raw) noexcept;
 	ref(const ::boundary::Loan &from);
@@ -523,7 +523,7 @@ public:
 };
 template <>
 class ref<::boundary::Shared> {
-	::boundary_Shared_ref raw_;
+	::boundary_Shared_ref c_raw;
 public:
 	explicit ref(::boundary_Shared_ref raw) noexcept;
 	ref(const ::boundary::Shared &from);
@@ -542,7 +542,7 @@ public:
 };
 template <>
 class ref<::boundary::Vault> {
-	::boundary_Vault_ref raw_;
+	::boundary_Vault_ref c_raw;
 public:
 	explicit ref(::boundary_Vault_ref raw) noexcept;
 	ref(const ::boundary::Vault &from);
@@ -560,7 +560,7 @@ public:
 };
 template <>
 class ref<::boundary::Bag> {
-	::boundary_Bag_ref raw_;
+	::boundary_Bag_ref c_raw;
 public:
 	explicit ref(::boundary_Bag_ref raw) noexcept;
 	ref(const ::boundary::Bag &from);
@@ -577,7 +577,7 @@ public:
 };
 template <>
 class ref<::boundary::Shelf> {
-	::boundary_Shelf_ref raw_;
+	::boundary_Shelf_ref c_raw;
 public:
 	explicit ref(::boundary_Shelf_ref raw) noexcept;
 	ref(const ::boundary::Shelf &from);
@@ -595,7 +595,7 @@ public:
 };
 template <>
 class ref<::boundary::Noisy> {
-	::boundary_Noisy_ref raw_;
+	::boundary_Noisy_ref c_raw;
 public:
 	explicit ref(::boundary_Noisy_ref raw) noexcept;
 	ref(const ::boundary::Noisy &from);

@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{ErrorKind, IoSlice, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -29,7 +30,10 @@ struct Parcel {
 
 impl Parcel {
     fn new() -> Self {
-        Self { batch: Batch::new(), streams: Vec::new() }
+        Self {
+            batch: Batch::new(),
+            streams: Vec::new(),
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -89,7 +93,10 @@ impl Mail {
     }
 
     fn may_sleep(&self, worker: usize) -> bool {
-        self.bells[worker].word.compare_exchange(0, ASLEEP, Ordering::AcqRel, Ordering::Relaxed).is_ok()
+        self.bells[worker]
+            .word
+            .compare_exchange(0, ASLEEP, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
     }
 }
 
@@ -118,7 +125,9 @@ impl Relay {
             let events = self.poll.wait(if may_sleep { -1 } else { 0 })?;
             self.collect();
             for _ in 0..self.again.len() {
-                let Some((slot, ends)) = self.again.pop_front() else { break };
+                let Some((slot, ends)) = self.again.pop_front() else {
+                    break;
+                };
                 self.read(slot, ends, &mut buffer);
             }
             for (token, flags) in events {
@@ -142,7 +151,9 @@ impl Relay {
                 is_busy = true;
             }
             while let Some((address, port)) = self.shard.next_datagram(&mut out) {
-                self.socket.send_to(&out, (Ipv4Addr::from(address), port)).ok();
+                self.socket
+                    .send_to(&out, (Ipv4Addr::from(address), port))
+                    .ok();
                 is_busy = true;
             }
             if !is_busy {
@@ -209,7 +220,9 @@ impl Relay {
 
     fn accept(&mut self) {
         while let Some(listener) = &self.listener {
-            let Ok((stream, SocketAddr::V4(address))) = listener.accept() else { return };
+            let Ok((stream, SocketAddr::V4(address))) = listener.accept() else {
+                return;
+            };
             if stream.set_nonblocking(true).is_err() || stream.set_nodelay(true).is_err() {
                 continue;
             }
@@ -224,11 +237,16 @@ impl Relay {
     }
 
     fn open(&mut self, stream: TcpStream, address: u32) {
-        let Some(slot) = self.shard.open(address) else { return };
+        let Some(slot) = self.shard.open(address) else {
+            return;
+        };
         if self.streams.len() <= slot as usize {
             self.streams.resize_with(slot as usize + 1, || None);
         }
-        let is_watched = self.poll.watch(&stream, STREAMS + slot as u64, poll::STREAM).is_ok();
+        let is_watched = self
+            .poll
+            .watch(&stream, STREAMS + slot as u64, poll::STREAM)
+            .is_ok();
         self.streams[slot as usize] = Some(stream);
         if !is_watched {
             self.close(slot);
@@ -242,7 +260,9 @@ impl Relay {
 
     fn read(&mut self, slot: u32, ends: bool, buffer: &mut [u8]) {
         for _ in 0..TURNS {
-            let Some(Some(stream)) = self.streams.get_mut(slot as usize) else { return };
+            let Some(Some(stream)) = self.streams.get_mut(slot as usize) else {
+                return;
+            };
             match stream.read(buffer) {
                 Ok(0) => return self.close(slot),
                 Ok(count) => {
@@ -264,12 +284,14 @@ impl Relay {
     }
 
     fn write(&mut self, slot: u32) {
-        let Some(Some(stream)) = self.streams.get_mut(slot as usize) else { return };
+        let Some(Some(stream)) = self.streams.get_mut(slot as usize) else {
+            return;
+        };
         let (front, body) = (self.shard.front(slot), self.shard.body(slot));
         if front.is_empty() && body.is_empty() {
             return;
         }
-        match stream.write_vectored(&[IoSlice::new(front), IoSlice::new(body)]) {
+        match send(stream, front, body) {
             Ok(0) => self.close(slot),
             Ok(count) => self.shard.wrote(slot, count),
             Err(error) => match error.kind() {
@@ -282,41 +304,93 @@ impl Relay {
 
     fn datagrams(&mut self, buffer: &mut [u8]) {
         for _ in 0..TURNS * 4 {
-            let Ok((count, SocketAddr::V4(from))) = self.socket.recv_from(buffer) else { return };
-            self.shard.receive_datagram((from.ip().to_bits(), from.port()), &buffer[..count]);
+            let Ok((count, SocketAddr::V4(from))) = self.socket.recv_from(buffer) else {
+                return;
+            };
+            self.shard
+                .receive_datagram((from.ip().to_bits(), from.port()), &buffer[..count]);
         }
+    }
+}
+
+/// Sends both with one `sendmsg`, as Rattle's `write_vectored` does. Rust's makes a `writev`.
+fn send(stream: &TcpStream, front: &[u8], body: &[u8]) -> io::Result<usize> {
+    let mut parts = [IoSlice::new(front), IoSlice::new(body)];
+    // SAFETY: a message of zeros is one with no address, parts or control bytes.
+    let mut message: libc::msghdr = unsafe { mem::zeroed() };
+    // `IoSlice` has the layout of an `iovec`.
+    message.msg_iov = parts.as_mut_ptr().cast();
+    message.msg_iovlen = parts.len();
+    // SAFETY: `message` and the parts that it points to live through the call, which only reads them.
+    match unsafe { libc::sendmsg(stream.as_raw_fd(), &message, libc::MSG_NOSIGNAL) } {
+        ..0 => Err(io::Error::last_os_error()),
+        count => Ok(count.cast_unsigned()),
     }
 }
 
 /// A timer that fires ten times a second.
 fn timer() -> io::Result<File> {
     // SAFETY: the call takes no pointer.
-    let timer = poll::owned(unsafe { libc::timerfd_create(libc::CLOCK_MONOTONIC, libc::TFD_NONBLOCK | libc::TFD_CLOEXEC) })?;
-    let period = libc::timespec { tv_sec: 0, tv_nsec: 100_000_000 };
-    let times = libc::itimerspec { it_interval: period, it_value: period };
+    let timer = poll::owned(unsafe {
+        libc::timerfd_create(
+            libc::CLOCK_MONOTONIC,
+            libc::TFD_NONBLOCK | libc::TFD_CLOEXEC,
+        )
+    })?;
+    let period = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 100_000_000,
+    };
+    let times = libc::itimerspec {
+        it_interval: period,
+        it_value: period,
+    };
     // SAFETY: `times` lives through the call, which only reads it, and Linux takes a null pointer for the last one.
-    match unsafe { libc::timerfd_settime(std::os::fd::AsRawFd::as_raw_fd(&timer), 0, &times, std::ptr::null_mut()) } {
+    match unsafe { libc::timerfd_settime(timer.as_raw_fd(), 0, &times, std::ptr::null_mut()) } {
         0 => Ok(timer.into()),
         _ => Err(io::Error::last_os_error()),
     }
 }
 
 fn main() -> io::Result<()> {
-    let words: Vec<usize> = env::args().skip(1).map(|it| it.parse().expect("a number")).collect();
-    let [port, workers] = words[..] else { panic!("usage: relay PORT WORKERS") };
+    let words: Vec<usize> = env::args()
+        .skip(1)
+        .map(|it| it.parse().expect("a number"))
+        .collect();
+    let [port, workers] = words[..] else {
+        panic!("usage: relay PORT WORKERS")
+    };
     assert!((1..=16).contains(&workers), "there can be 1 to 16 workers");
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port as u16))?;
     listener.set_nonblocking(true)?;
-    println!("native_relay: 127.0.0.1:{} with {workers} workers", listener.local_addr()?.port());
-    let node = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or(Duration::ZERO).as_nanos() as u64;
+    println!(
+        "native_relay: 127.0.0.1:{} with {workers} workers",
+        listener.local_addr()?.port()
+    );
+    let node = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_nanos() as u64;
     let bell = || -> io::Result<Bell> {
         // SAFETY: the call takes no pointer.
-        let count = poll::owned(unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) })?;
-        Ok(Bell { word: AtomicU32::new(0), count: count.into() })
+        let count =
+            poll::owned(unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) })?;
+        Ok(Bell {
+            word: AtomicU32::new(0),
+            count: count.into(),
+        })
     };
-    let empty = |_| Mutex::new(Box { parcel: Parcel::new(), is_full: false, is_waited_for: false });
+    let empty = |_| {
+        Mutex::new(Box {
+            parcel: Parcel::new(),
+            is_full: false,
+            is_waited_for: false,
+        })
+    };
     let mail = Arc::new(Mail {
-        boxes: (0..workers).map(|_| (0..workers).map(empty).collect()).collect(),
+        boxes: (0..workers)
+            .map(|_| (0..workers).map(empty).collect())
+            .collect(),
         bells: (0..workers).map(|_| bell()).collect::<io::Result<_>>()?,
     });
     let mut listener = Some(listener);
@@ -331,7 +405,12 @@ fn main() -> io::Result<()> {
         poll.watch(&timer, TIMER, poll::READS)?;
         poll.watch(&mail.bells[worker].count, BELL, poll::READS)?;
         poll.watch(&socket, DATAGRAMS, poll::READS)?;
-        let setup = Setup { worker: worker as u32, workers: workers as u32, port: socket.local_addr()?.port(), node };
+        let setup = Setup {
+            worker: worker as u32,
+            workers: workers as u32,
+            port: socket.local_addr()?.port(),
+            node,
+        };
         let mail = mail.clone();
         threads.push(thread::spawn(move || {
             let relay = Relay {

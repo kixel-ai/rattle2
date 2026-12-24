@@ -26,13 +26,26 @@ impl Poll {
     pub fn new() -> io::Result<Self> {
         // SAFETY: the call takes no pointer.
         let descriptor = owned(unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) })?;
-        Ok(Self { descriptor, events: vec![libc::epoll_event { events: 0, u64: 0 }; 256] })
+        Ok(Self {
+            descriptor,
+            events: vec![libc::epoll_event { events: 0, u64: 0 }; 256],
+        })
     }
 
     pub fn watch(&self, descriptor: &impl AsRawFd, token: u64, flags: i32) -> io::Result<()> {
-        let mut event = libc::epoll_event { events: flags.cast_unsigned(), u64: token };
+        let mut event = libc::epoll_event {
+            events: flags.cast_unsigned(),
+            u64: token,
+        };
         // SAFETY: `event` lives through the call, which only reads it.
-        match unsafe { libc::epoll_ctl(self.descriptor.as_raw_fd(), libc::EPOLL_CTL_ADD, descriptor.as_raw_fd(), &mut event) } {
+        match unsafe {
+            libc::epoll_ctl(
+                self.descriptor.as_raw_fd(),
+                libc::EPOLL_CTL_ADD,
+                descriptor.as_raw_fd(),
+                &mut event,
+            )
+        } {
             0 => Ok(()),
             _ => Err(io::Error::last_os_error()),
         }
@@ -48,6 +61,8 @@ impl Poll {
             return Err(error);
         }
         let events = self.events[..count.max(0) as usize].to_vec();
-        Ok(events.into_iter().map(|it| (it.u64, it.events.cast_signed())))
+        Ok(events
+            .into_iter()
+            .map(|it| (it.u64, it.events.cast_signed())))
     }
 }

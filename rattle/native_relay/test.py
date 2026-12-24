@@ -44,6 +44,8 @@ async def many(port, _):
     paths = [f"live/{it}" for it in range(8)]
     publishers = [await publisher(port, path) for path in paths]
     tracks = [(paths[it % 8], ["video", "audio"][it // 8]) for it in range(16)]
+    for path in paths:
+        await (await reader(port, path)).close()
     readers = []
     for number in range(24):
         peer = await reader(port, *tracks[number % 16])
@@ -225,8 +227,45 @@ async def hostile(port, _):
     return f"{len(bad)} refused, 300 of noise"
 
 
+async def limits(port, process):
+    """A peer that wants more than its share loses its connection, or the group that is too large."""
+    source = await publisher(port, NAME[0])
+    greedy = await reader(port, NAME[0])
+    for id in range(5000, 5000 + 1023):
+        greedy.writer.write(subscribe(id, *NAME, "video"))
+    await greedy.until(lambda: len(greedy.answers) == 1024 and all(it[0] for it in greedy.answers.values()))
+    greedy.writer.write(subscribe(9999, *NAME, "video"))
+    await greedy.until(lambda: greedy.is_closed)
+    claims = await publisher(port, "live/0")
+    for key in range(1, 1024):
+        claims.writer.write(start(f"live/{key}", NAME[1]))
+    # All of these are known.
+    last = await reader(port, "live/1023")
+    claims.writer.write(start("live/1024", NAME[1]))
+    await claims.until(lambda: claims.is_closed)
+
+    stays = await reader(port, NAME[0])
+    id = await source.publishes(*NAME, "video", False)
+    part = payload("limits", 0, 50000)
+    before = memory(process)
+    # The first is too large to forward, and the second would never end.
+    for number in range(6):
+        source.writer.write(group(id, 1, part, number, number == 5))
+    for number in range(2400):
+        source.writer.write(group(id, 2, part, number, False))
+        await source.writer.drain()
+    source.writer.write(group(id, 3, b"small enough"))
+    await stays.until(lambda: stays.groups.get(stays.id))
+    assert stays.groups[stays.id] == [(3, b"small enough")]
+    grown = memory(process) - before
+    assert grown <= 64 + 32, f"the relay grew by {grown} MiB"
+    for peer in (source, greedy, claims, last, stays):
+        await peer.close()
+    return f"120 MB of one group cost {grown} MiB"
+
+
 async def run(program, workers):
-    for case in (many, datagrams, slow, leaves, hostile):
+    for case in (many, datagrams, slow, leaves, hostile, limits):
         with subprocess.Popen([program, "0", str(workers)], stdout=subprocess.PIPE, text=True) as process:
             try:
                 port = int(process.stdout.readline().split(":")[2].split()[0])

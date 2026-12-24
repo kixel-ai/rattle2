@@ -5,8 +5,8 @@ Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel
   stdlib   checks the logic and proves the standard library, from Rattle's source in this folder, into /stdlib
   prove    proves the crates at /crates/CRATE with /stdlib, into /proofs. Each can use those before it. If the last one
            has a src/main.rt (it may have a src/lib.rt too), it gets a verdict, which writes the MIR that it covers to /proofs/CRATE.mir. With
-           --executable, a second verdict writes /proofs/CRATE, and with --o3 one that is as fast as Rattle can make it. With --library, its src/main.rt is left out. With --tests, the last one is a library, which is
-           proved with its #[test] functions, and they run. With --unproved, it only compiles the program, into
+           --executable, a second verdict writes /proofs/CRATE, and with --o3 one that is as fast as Rattle can make it. With
+           --library, its src/main.rt is left out. With --tests, the last one is a library, which is proved with its #[test] functions, and they run. With --unproved, it only compiles the program, into
            /proofs/CRATE-unproved, and proves nothing
   trial    looks for open goals in the last crate alone, with AnTT's cache of the last trial, and proves nothing. With
            --only, just in the functions whose names start so, and not in those that they call. All that it writes stays

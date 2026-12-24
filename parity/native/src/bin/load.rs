@@ -26,12 +26,26 @@ fn text(it: &[u8]) -> Vec<u8> {
 
 fn announce() -> Vec<u8> {
     // The path with no base, the identity, which nobody minted, the epoch, and a claim that costs nothing.
-    let start = [&[0, 0][..], &text(PATH), &text(IDENTITY), &[0, 1, 0, 0, 0, 128, 0]].concat();
+    let start = [
+        &[0, 0][..],
+        &text(PATH),
+        &text(IDENTITY),
+        &[0, 1, 0, 0, 0, 128, 0],
+    ]
+    .concat();
     record(&[&[0, 3, 0][..], &text(&start)].concat())
 }
 
 fn subscribe(id: u8) -> Vec<u8> {
-    let body = [&[id][..], &text(PATH), &text(IDENTITY), &[0, 0], &text(TRACK), &[1, 128, 0, 0, 0, 0]].concat();
+    let body = [
+        &[id][..],
+        &text(PATH),
+        &text(IDENTITY),
+        &[0, 0],
+        &text(TRACK),
+        &[1, 128, 0, 0, 0, 0],
+    ]
+    .concat();
     record(&[&[2, 2][..], &text(&body)].concat())
 }
 
@@ -46,7 +60,10 @@ impl Stream {
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
         stream.write_all(first)?;
         stream.set_nonblocking(true)?;
-        Ok(Self { stream, input: Vec::new() })
+        Ok(Self {
+            stream,
+            input: Vec::new(),
+        })
     }
 
     /// Calls `take` with each record that is there.
@@ -72,8 +89,13 @@ impl Stream {
 }
 
 fn main() -> io::Result<()> {
-    let words: Vec<usize> = env::args().skip(1).map(|it| it.parse().expect("a number")).collect();
-    let [port, viewers, bytes] = words[..] else { panic!("usage: load PORT VIEWERS BYTES") };
+    let words: Vec<usize> = env::args()
+        .skip(1)
+        .map(|it| it.parse().expect("a number"))
+        .collect();
+    let [port, viewers, bytes] = words[..] else {
+        panic!("usage: load PORT VIEWERS BYTES")
+    };
     let port = port as u16;
     let mut publisher = Stream::connect(port, &announce())?;
     // The home worker has to hear of it before it hears of any viewer.

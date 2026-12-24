@@ -330,8 +330,8 @@ impl Rust<'_> {
                     return String::new();
                 };
                 let arms = variants.iter().enumerate().map(|(n, it)| {
-                    let n = plant!(n, "wrong-variant" => n ^ 1);
-                    format!("{path}::{} {{ .. }} => {n}, ", ident(&it.name))
+                    let number = plant!(n, "wrong-variant" => n ^ 1);
+                    format!("{path}::{} {{ .. }} => {number}, ", ident(&it.name))
                 });
                 format!("match {all} {{ {}}}", arms.collect::<String>())
             }

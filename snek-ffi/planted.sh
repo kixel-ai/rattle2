@@ -34,14 +34,12 @@ lent-forever | handles.c | heap-use-after-free
 early-end | handles.c | borrows: this isn.t so
 wrong-variant | boundary.c | of boundary.s calls.txt: this isn.t so
 swapped-variants | boundary.c | is no variant
-cpp-argument-swap | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
-cpp-tag | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
+cpp-argument-swap | boundary.cpp | of boundary.s calls.txt: this isn.t so
+cpp-empty-none | handles.cpp | borrows: this isn.t so
 cpp-status | handles.cpp | moves: this isn.t so
-cpp-free-items | boundary.cpp | LeakSanitizer
-cpp-drop-frees | handles.cpp | heap-use-after-free
-cpp-lent-taken | boundary.cpp | AddressSanitizer
-cpp-given-stays | handles.cpp | AddressSanitizer
-cpp-empty-null | messages.cpp | messages: this isn.t so
+cpp-silent-copy | handles.cpp | stays: this isn.t so
+cpp-freed-twice | handles.cpp | heap-use-after-free
+cpp-given-kept | handles.cpp | heap-use-after-free
 go-swap | go | of calls.txt: got
 go-exclusive | go | got <nil>, not slab: the object is borrowed
 go-moved | go | a handle.s value was moved out

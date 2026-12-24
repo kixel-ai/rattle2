@@ -14,11 +14,7 @@
 pub mod abi;
 pub mod call;
 pub mod collect;
-pub mod cpp {
-    pub fn files(_: &crate::Library) -> Result<crate::Files, String> {
-        Err("not yet".into())
-    }
-}
+pub mod cpp;
 pub mod glue;
 pub mod go {
     pub fn files(_: &crate::Library) -> Result<crate::Files, String> {

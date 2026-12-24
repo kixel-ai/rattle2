@@ -1,4 +1,4 @@
-// What the tests of the C functions share.
+// What the tests of the C functions and of the C++ classes share.
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -9,10 +9,10 @@
 static const char *at = "the start";
 static snek_status status;
 
-#define CHECK(condition) \
+#define CHECK(...) \
 	do { \
-		if (!(condition)) { \
-			fprintf(stderr, "%s: this isn't so: %s (%s:%d, status %d)\n", at, #condition, __FILE__, __LINE__, status); \
+		if (!(__VA_ARGS__)) { \
+			fprintf(stderr, "%s: this isn't so: %s (%s:%d, status %d)\n", at, #__VA_ARGS__, __FILE__, __LINE__, status); \
 			/* What it leaks now says nothing. */ \
 			_Exit(1); \
 		} \
@@ -84,7 +84,7 @@ HELPER void cases(const char *folder, const char *name, uint64_t (*answer)(const
 	for (; count < CASES && getline(&line[0], &size[0], files[0]) > 0; count++) {
 		CHECK(getline(&line[1], &size[1], files[1]) > 0);
 		size_t len = strcspn(line[0], "\n") / 2;
-		uint8_t *bytes = malloc(len + 1);
+		uint8_t *bytes = (uint8_t *)malloc(len + 1);
 		CHECK(bytes);
 		for (size_t i = 0; i < len; i++) CHECK(sscanf(line[0] + 2 * i, "%2hhx", &bytes[i]) == 1);
 		CHECK(answer(bytes, len) == strtoull(line[1], NULL, 10));

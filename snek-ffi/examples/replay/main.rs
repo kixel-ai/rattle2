@@ -7,6 +7,7 @@
 //! `replay go FOLDER OUT` writes the crate's Go package to the Go module in OUT, and a test that makes the same calls with it.
 
 mod c;
+mod cpp;
 #[path = "../../replay/refused.rs"]
 mod refused;
 mod walk;
@@ -69,6 +70,7 @@ fn write() -> Result<(), Error> {
     if is_outline {
         let outline = match language.as_str() {
             "c" => library.outline()?,
+            "cpp" => snek_ffi::cpp::outline(&library)?,
             _ => return Err(usage.into()),
         };
         print!("{outline}");
@@ -92,6 +94,7 @@ fn write() -> Result<(), Error> {
     let abi = Abi::new(&library.api, &library.name)?;
     let program = match language.as_str() {
         "c" => c::program(&abi, &calls, &answered)?,
+        "cpp" => cpp::program(&abi, &calls, &answered)?,
         _ => return Err(usage.into()),
     };
     print!("{program}");

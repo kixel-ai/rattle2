@@ -14,6 +14,26 @@ struct C<'a>(&'a Abi<'a>);
 pub fn program(abi: &Abi, calls: &[Value], answered: &[&Function]) -> Result<String> {
     let lib = &abi.prefix;
     let mut walk = Walk::new(abi.api, C(abi));
+    let (mut functions, mut body) = steps(&mut walk, calls, lib)?;
+    for it in answered {
+        let (name, call) = (it.name(), abi.name(&it.path));
+        writeln!(functions, "ANSWERS({call}, {lib})")?;
+        writeln!(body, "\tcases(folder, \"{name}\", {call}_of);")?;
+    }
+    Ok(format!(
+        "// Written by snek-ffi/examples/replay.\n#include \"{lib}.h\"\n#include \"test.h\"\n\n{functions}\n\
+         int main(int argc, char **argv) {{\n\tCHECK(argc == 2);\n\tconst char *folder = argv[1];\n\t(void)folder;\n\t\
+         CHECK({lib}_contract() == {});\n\tCHECK(strlen({lib}_status_message(SNEK_STATUS_MOVED)) > 0 && !{lib}_status_holder());\n{body}}}\n",
+        abi.rt("contract").to_uppercase()
+    ))
+}
+
+/// A function for each call, and for each value that no call has, and what calls all of them. C++ shares it.
+pub fn steps<L: Language>(
+    walk: &mut Walk<L>,
+    calls: &[Value],
+    lib: &str,
+) -> Result<(String, String)> {
     // Each is a function of its own, as compilers take long for a large one.
     let mut blocks = Vec::new();
     for (n, call) in calls.iter().enumerate() {
@@ -38,17 +58,7 @@ pub fn program(abi: &Abi, calls: &[Value], answered: &[&Function]) -> Result<Str
         )?;
         writeln!(body, "\tat = \"{at}\";\n\tstep_{n}();")?;
     }
-    for it in answered {
-        let (name, call) = (it.name(), abi.name(&it.path));
-        writeln!(functions, "ANSWERS({call}, {lib})")?;
-        writeln!(body, "\tcases(folder, \"{name}\", {call}_of);")?;
-    }
-    Ok(format!(
-        "// Written by snek-ffi/examples/replay.\n#include \"{lib}.h\"\n#include \"test.h\"\n\n{functions}\n\
-         int main(int argc, char **argv) {{\n\tCHECK(argc == 2);\n\tconst char *folder = argv[1];\n\t(void)folder;\n\t\
-         CHECK({lib}_contract() == {});\n\tCHECK(strlen({lib}_status_message(SNEK_STATUS_MOVED)) > 0 && !{lib}_status_holder());\n{body}}}\n",
-        abi.rt("contract").to_uppercase()
-    ))
+    Ok((functions, body))
 }
 
 /// The digits of a number that C takes, of this type.
@@ -393,7 +403,7 @@ impl Language for C<'_> {
             } else {
                 format!("out{}", n - inputs)
             };
-            write!(body, "\t(void){name};\n")?;
+            writeln!(body, "\t(void){name};")?;
         }
         write!(
             text.globals,

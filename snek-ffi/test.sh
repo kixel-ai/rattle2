@@ -20,7 +20,7 @@ trap 'rm -rf "$out"' EXIT
 # build script wrote. `built` is where. Cargo has one path for each, whatever their features, so only one run does this at a time.
 # Those with planted mistakes have a target directory of their own, as other commands build the right ones without this lock.
 features=("$@") planted=()
-[[ " $* " != *planted* ]] || features+=(--target-dir "$PWD/.tmp/target-planted") planted=(--features planted)
+[[ " $* " != *planted* ]] || features+=(--target-dir "$PWD/.tmp/target-planted/asan") planted=(--features planted)
 exec 9>.tmp/snek-ffi.lock
 build() {
 	flock 9
@@ -74,8 +74,10 @@ run() {
 replay() {
 	local crate=${1%.*}
 	"$writer" "${1##*.}" "rattle/$crate" >"$out/$1"
-	# A value that hides its fields may have nothing that tells one from another.
-	program "$1" "$out/$1" -Wno-unused-variable
+	# A value that hides its fields may have nothing that tells one from another, and what is written here is no example.
+	local quiet=(-Wno-unused-variable)
+	[ "${1##*.}" = c ] || quiet+=(-Wno-missing-field-initializers -Wno-pessimizing-move -Wno-redundant-move -Wno-tautological-compare)
+	program "$1" "$out/$1" "${quiet[@]}"
 	run "$1" "rattle/$crate/mir"
 }
 # Handles, borrows and threads, as no recorded call has them. It ignores what refused calls return.
@@ -128,7 +130,7 @@ go() {
 
 jobs=()
 all=()
-for it in "${crates[@]}" handles messages; do all+=("$it.c"); done
+for it in "${crates[@]}" handles messages; do all+=("$it.c" "$it.cpp"); done
 for it in ${PROGRAMS:-"${all[@]}"}; do
 	case $it in go) go & ;; handles.* | messages.*) "${it%.*}" "$it" & ;; *) replay "$it" & ;; esac
 	jobs+=($!)
@@ -149,7 +151,7 @@ if ! comm -13 "$out/called" "$out/exported" >"$out/uncalled" || [ -s "$out/uncal
 fi
 
 # The same of the C++ headers. Only GCC compiles inline functions that nothing calls.
-if false && c++ -Werror -fkeep-inline-functions -E -x c++ /dev/null >/dev/null 2>&1; then
+if c++ -Werror -fkeep-inline-functions -E -x c++ /dev/null >/dev/null 2>&1; then
 	functions() {
 		nm -C --defined-only "$@" | sed -nE 's/^[0-9a-f]* [TW] //p' | grep -v ' std::' | grep -E "^($(IFS='|' && echo "${crates[*]}")|lent|snek::ref(_mut)?<)" | sort -u
 	}

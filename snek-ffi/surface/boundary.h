@@ -726,6 +726,10 @@ boundary_Acked boundary_Vec_Acked_get(boundary_Vec_Acked_ref self, size_t index,
 
 BOUNDARY_MUST_USE boundary_Vec_Acked *boundary_Vec_Acked_clone(boundary_Vec_Acked_ref self, snek_status *status);
 
+bool boundary_Vec_Acked_eq(boundary_Vec_Acked_ref self, boundary_Vec_Acked_ref other, snek_status *status);
+
+uint64_t boundary_Vec_Acked_hash(boundary_Vec_Acked_ref self, snek_status *status);
+
 void boundary_Vec_Stamp_free(boundary_Vec_Stamp *self);
 
 BOUNDARY_MUST_USE boundary_Vec_Stamp_ref boundary_Vec_Stamp_as_ref(const boundary_Vec_Stamp *self, snek_status *status);
@@ -797,6 +801,10 @@ boundary_option_Acked boundary_Acked_new(uint64_t packet, uint16_t size);
 uint64_t boundary_Acked_packet(boundary_Acked self);
 
 uint16_t boundary_Acked_size(boundary_Acked self);
+
+bool boundary_Acked_eq(boundary_Acked self, boundary_Acked other);
+
+uint64_t boundary_Acked_hash(boundary_Acked self);
 
 bool boundary_Address_is_none(boundary_Address self);
 

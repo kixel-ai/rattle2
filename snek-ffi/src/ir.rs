@@ -90,8 +90,9 @@ impl Api {
         }
     }
 
-    /// What a call copies, allocates or moves, for its documentation. Of what the crate's own code does, this says nothing.
-    pub fn costs(&self, function: &Function, name: &dyn Fn(&str) -> String) -> Vec<String> {
+    /// What a call copies, allocates or moves, and how long what it gives borrows, for its documentation. Of what the crate's own
+    /// code does, this says nothing.
+    pub fn notes(&self, function: &Function, name: &dyn Fn(&str) -> String) -> Vec<String> {
         let mut all = Vec::new();
         let own = (function.receiver == Some(Receiver::Owned)).then_some("self");
         let moved = |ty: &Type| ty.some().is_object();
@@ -132,7 +133,21 @@ impl Api {
             all.push("Moves each item of a list to a new block, as Rust and MIR lay them out in their own ways.".into());
         }
         if all.is_empty() {
-            all.push("Copies and allocates nothing.".into());
+            all.push("Passing its values copies and allocates nothing.".into());
+        }
+        if let Some(arg) = function.keeps() {
+            let name = match arg {
+                Arg::Param(n) => name(&function.params[n].name),
+                _ => "self".into(),
+            };
+            all.push(format!(
+                "What it returns keeps `{name}` borrowed until it is freed. Freeing `{name}` before is fine."
+            ));
+        }
+        if function.receiver == Some(Receiver::Mut)
+            && function.slots().any(|it| it.0.some().is_ref())
+        {
+            all.push("Any use of `self` ends what it lends.".into());
         }
         all
     }

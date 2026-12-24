@@ -384,7 +384,7 @@ impl<'a, L: Language> Walk<'a, L> {
                     }
                     None if is_name(value) => {
                         self.remember(value, ty, got, false);
-                        Ok(())
+                        self.probe(ty, got, got)
                     }
                     None => {
                         let wanted = self.plain(ty, value)?;

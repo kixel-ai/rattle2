@@ -367,11 +367,11 @@ impl Emitter<'_, '_> {
     /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones.
     fn equal_text(&mut self, name: &str, generics: &str, id: Id) -> Result<String> {
         let all = self.numbers(id, "self.0")?.unwrap_or_default();
-        let equal: Vec<String> = all
-            .iter()
-            .skip(plant!(0, "equal-part" => 1))
-            .map(|it| format!("{it} == {}", it.replacen("self", "other", 1)))
-            .collect();
+        let equal: Vec<String> =
+            (plant!(&all[..], "equal-part" => all.get(1..).unwrap_or_default()))
+                .iter()
+                .map(|it| format!("{it} == {}", it.replacen("self", "other", 1)))
+                .collect();
         let equal = match equal.is_empty() {
             true => "{ let _ = other; true }".to_string(),
             false => equal.join(" && "),

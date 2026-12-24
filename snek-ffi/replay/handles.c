@@ -7,7 +7,9 @@
 #include "test.h"
 
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -356,6 +358,12 @@ static void values(void) {
 	CHECK(boundary_Stamp_eq(one, other) && boundary_Stamp_hash(one) == boundary_Stamp_hash(other));
 	other.day = 5;
 	CHECK(!boundary_Stamp_eq(one, other));
+	// So does one that hides its fields. Six bytes of this one are padding.
+	const boundary_Acked ack = boundary_Acked_new(5, 9).value;
+	boundary_Acked same = boundary_Acked_new(5, 9).value;
+	memset((uint8_t *)&same + 10, 0xff, 6);
+	CHECK(boundary_Acked_eq(ack, same) && boundary_Acked_hash(ack) == boundary_Acked_hash(same));
+	CHECK(!boundary_Acked_eq(ack, boundary_Acked_new(5, 8).value) && !boundary_Acked_eq(ack, boundary_Acked_new(6, 9).value));
 	boundary_Vec_u32_ref numbers = boundary_Vec_u32_view((const uint32_t[]){1, 2}, 2);
 	CHECK(!boundary_Vec_u32_eq(numbers, boundary_Vec_u32_view((const uint32_t[]){1, 3}, 2), &status) && status == 0);
 }
@@ -388,12 +396,14 @@ static void *elsewhere(void *counter) {
 }
 // A borrow that a thread uses while others take what lent it is one of what was there, or fails.
 static boundary_Journal *shared;
+static atomic_int users;
 static void *uses(void *data) {
 	const boundary_Bytes_ref *lent = data;
 	for (int n = 0; n < 2000; n++) {
 		snek_status status = 0;
 		uint64_t hash = boundary_hash(*lent, &status);
-		CHECK(status == SNEK_STATUS_OUTLIVED || status == SNEK_STATUS_EXCLUSIVE || (status == 0 && hash == 7 * 31 + 7));
+		CHECK(status == SNEK_STATUS_OUTLIVED || status == SNEK_STATUS_EXCLUSIVE || (status == 0 && hash == 7 * 31));
+		if (n == 0) users++;
 	}
 	return NULL;
 }
@@ -408,6 +418,8 @@ static void threads(void) {
 	const boundary_Bytes_ref lent = boundary_Journal_bytes(boundary_Journal_as_ref(shared), &status);
 	pthread_t all[4];
 	for (int n = 0; n < 4; n++) CHECK(pthread_create(&all[n], NULL, uses, (void *)&lent) == 0);
+	// Each has used it once before it changes.
+	while (users < 4) sched_yield();
 	do {
 		status = 0;
 		boundary_Journal_push(shared, 1, &status);

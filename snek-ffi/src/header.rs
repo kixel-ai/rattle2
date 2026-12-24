@@ -1,7 +1,7 @@
 //! The C header of an [`Abi`].
 
 use crate::abi::{Abi, Own, Sig, Ty};
-use crate::ir::{Arg, Field, Form, Function, Int, Receiver, Type};
+use crate::ir::{Field, Form, Function, Int, Type};
 use crate::name::{escape, join, member, parameter};
 use std::collections::BTreeSet;
 
@@ -153,10 +153,10 @@ const char *{library}_status_holder(void);
  * The comment of each function says what passing its values copies and allocates. What the crate's own code does comes on top. */
 "
         ));
-        for i in 0..api.objects.len() {
+        for (i, object) in api.objects.iter().enumerate() {
             let name = abi.object(i);
             self.line(format!("typedef struct {name} {name};"));
-            let form = &api.objects[i].form;
+            let form = &object.form;
             let item = match (form, form.block()) {
                 (Form::String, _) => "char".to_string(),
                 (_, Some(item)) => declare(&abi.ty(item), "", abi),
@@ -383,21 +383,7 @@ const char *{library}_status_holder(void);
             }
         }
         docs += "\n\n";
-        docs += &abi.api.costs(function, &parameter).join(" ");
-        if let Some(arg) = function.keeps() {
-            let name = match arg {
-                Arg::Param(n) => parameter(&function.params[n].name),
-                _ => "self".into(),
-            };
-            docs += &format!(
-                "\nWhat it returns keeps `{name}` borrowed until it is freed. Freeing `{name}` before is fine."
-            );
-        }
-        if function.receiver == Some(Receiver::Mut)
-            && function.slots().any(|it| it.0.some().is_ref())
-        {
-            docs += "\nAny use of `self` ends what it lends.";
-        }
+        docs += &abi.api.notes(function, &parameter).join("\n");
         self.out += &comment(&docs, "");
         let is_kept =
             matches!(sig.ret, Ty::Handle { .. }) || sig.ret == Ty::Bool && function.err.is_some();

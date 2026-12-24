@@ -2,6 +2,4 @@
 
 pub mod Lemmas
 pub mod Requests
-pub mod Sha256
 unfoldable pub from Requests use *
-unfoldable pub from Sha256 use *

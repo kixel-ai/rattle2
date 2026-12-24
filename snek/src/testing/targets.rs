@@ -81,6 +81,8 @@ pub struct Target {
     pub environment: BTreeMap<String, String>,
     /// The program that runs a test.
     pub emulator: Option<&'static str>,
+    /// The CPU that QEMU emulates, if not the one that it would.
+    pub cpu: Option<&'static str>,
     /// What Cargo builds of each crate.
     pub select: Vec<&'static str>,
     /// Whether the examples in comments are tested too.
@@ -110,6 +112,7 @@ impl Target {
             triple: None,
             environment: BTreeMap::new(),
             emulator: None,
+            cpu: None,
             select: vec!["--tests"],
             has_docs: false,
             runtime: None,
@@ -154,6 +157,7 @@ impl Target {
             triple,
             environment,
             emulator,
+            cpu,
             select,
             has_docs,
             runtime,
@@ -165,7 +169,7 @@ impl Target {
             refuses: _,
         } = self;
         format!(
-            "{name:?} {tool:?} {arguments:?} {triple:?} {environment:?} {emulator:?} {select:?} {has_docs} {runtime:?} {is_only_built}"
+            "{name:?} {tool:?} {arguments:?} {triple:?} {environment:?} {emulator:?} {cpu:?} {select:?} {has_docs} {runtime:?} {is_only_built}"
         )
     }
 
@@ -246,6 +250,14 @@ pub fn all(host: &Host) -> Vec<Target> {
             it.set("RUSTFLAGS", flags)
         }
     };
+    let old = |name, cpu| Target {
+        emulator: Some("qemu-x86_64"),
+        cpu: Some(cpu),
+        listed: Runner::Avx2,
+        // The recorded inputs, in `interpreter` and `calls`. QEMU would take minutes for the random ones, which reach no other code.
+        select: vec!["--test", "[ci]*"],
+        ..vectors(name, "")
+    };
     let miri = |name| {
         Target {
             tool: Tool::Miri,
@@ -268,6 +280,10 @@ pub fn all(host: &Host) -> Vec<Target> {
         },
         vectors("scalar", "--cfg mir2rs_scalar"),
         vectors("avx2", "-Ctarget-feature=+avx2"),
+        // What a CPU without AVX2 does with a build that also has code for it, and one with AVX2 but not FMA. Only these stop at an
+        // instruction that they lack, and none of our hosts is one.
+        old("no-avx2", "qemu64"),
+        old("no-fma", "Haswell-noTSX,-fma"),
         Target {
             emulator: Some("wasmtime"),
             ..vectors("simd128", "-Ctarget-feature=+simd128").built_for("wasm32-wasip1")
@@ -338,7 +354,10 @@ pub fn all(host: &Host) -> Vec<Target> {
 pub fn foreign(host: &Host, target: &Target) -> Option<&'static str> {
     match target.name {
         "avx2" if host.arch != "x86_64" => Some("it needs an x86-64 CPU"),
-        "armv7" | "neon" if host.os != "linux" => Some("QEMU runs Linux programs only on Linux"),
+        "no-avx2" | "no-fma" if host.arch != "x86_64" => Some("it needs an x86-64 host"),
+        "armv7" | "neon" | "no-avx2" | "no-fma" if host.os != "linux" => {
+            Some("QEMU runs Linux programs only on Linux")
+        }
         _ => None,
     }
 }

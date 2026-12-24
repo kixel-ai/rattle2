@@ -1,58 +1,68 @@
--- What a rendition lists, and what its playlist says of it.
+-- What a rendition's playlist and manifest say of its rows.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
 from Rattle.hls_escape.types use text-Token as Token
-from Rattle.hls_export.types use rendition-Names as Names, rendition-Rendition as Rendition
-pub from Rattle.hls_grid.specs use Count, all_counted
-from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
-from Rattle.hls_grid.types use grid-Grid as Grid
-from Rattle.hls_mpd.types use mpd-Span as Span
+from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named
 from Rattle.hls_mpd.specs use Text, read
+from Rattle.hls_mpd.types use mpd-Span as Span
 pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
 from Rattle.hls_playlist.specs use Query, SaysFirst, segment_url
-from Rattle.hls_window.specs use Fits, get_elem?, is_gap, length, sequence, starts_at
-from Rattle.hls_window.types use listing-Listing as Listing, listing-Row as Row, window-Window as Window
-from RattleGenerated.Prelude use List, None, Option, Some, [], false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌
+pub from Rattle.hls_rendition.specs use KeepRows, OnlyLeave, Finds, entries, map, uninit
+from Rattle.hls_rendition.specs use Each, Entry, IsPlaylist, Unserved, all_shown, newest_track, tag_of
+pub from Rattle.hls_window.specs use raised
+pub from Rattle.hls_rendition.specs use counted
+from Rattle.std.specs.Collections.BTree use BTreeMap, entries as entries_of, lookup
+from Rattle.hls_rendition.types use listed-Playlist as Playlist, track-Track as Track, tracks-Tracks as Tracks
+from Rattle.hls_window.specs use NoneAt, get_elem?, starts_at
+from Rattle.hls_window.types use listing-Row as Row
 from RattleOwnership.References use RefValue
-
--- `count` is what the grid's slots leave, of which `more` rows aren't in the window yet. Those there are numbered in turn, up to
--- the gaps that must follow a skip.
-abbrev pub InTurn : Count → Listing → Window → (more : List Row) → Type 0
-InTurn count listing window more = (listing.is_started ≡ false → window.rows ++ more ≡ [])
-  × Fits window.phase count window.rows more × (length window.rows ≤ 256)
-
--- Between calls, all are there.
-abbrev pub Numbered : Grid → Listing → Window → Type 0
-Numbered grid listing window = (count : Count) × Agrees count grid.newest × InTurn count listing window []
-
--- ---- Segments
-
--- What the URL of a segment gets: its row, if it is one of those from the first number on.
-abbrev pub Serves : Rendition → (segment : ℕ) → Option (RefValue Row) → Type 0
-Serves it segment result = (index : ℕ) → segment ≡ sequence it.window + index → index < length it.window.rows
-    → (row : RefValue Row) × (result ≡ Some row) × (get_elem? it.window.rows index ≡ Some row.now) × (row.now.segment ≡ segment)
-
--- The same by the milliseconds of a row with media.
-abbrev pub ServesAt : Rendition → (millis : ℕ) → Option (RefValue Row) → Type 0
-ServesAt it millis result = (index : ℕ) (row : Row) → get_elem? it.window.rows index ≡ Some row → starts_at millis row ≡ true
-    → (found : RefValue Row) × (result ≡ Some found) × (starts_at millis found.now ≡ true)
+from RattleGenerated.Prelude use List, None, Option, Some, [], false, min, true, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 
 -- ---- The playlist
 
--- The URLs of `count` segments, from number `first` on.
-abbrev pub urls : Option Token → Token → Query → (first count : ℕ) → List (List ℕ)
-urls _ _ _ _ zero = []
-urls generation tag query first (suc count) = segment_url generation tag first query ∷ urls generation tag query (first + 1) count
+-- The URL of each segment.
+abbrev pub entry_urls : Option Token → Query → List Entry → List (List ℕ)
+entry_urls _ _ [] = []
+entry_urls generation query (it ∷ rest) =
+    segment_url generation (tag_of it) it.row.segment query ∷ entry_urls generation query rest
 
--- The first `count` rows have all the media.
-abbrev pub Leaves : List Row → (count : ℕ) → Type 0
-Leaves rows count =
-    (count ≤ length rows) × ((index : ℕ) (row : Row) → count ≤ index → get_elem? rows index ≡ Some row → is_gap row ≡ true)
+-- It says the number of its first segment, and its URLs are those of rows in turn, past which there are only gaps.
+abbrev pub ReadsTracks : Tracks → Query → Option (List ℕ) → Type 0
+ReadsTracks _ _ None = ⊤
+ReadsTracks it query (Some text) = (playlist : Playlist) × IsPlaylist it playlist × SaysFirst playlist.sequence text
+    × Reads (entry_urls it.generation query (all_shown playlist.rows)) text
 
--- It says the number of the first row, and its URLs are those of the numbers from there on.
-abbrev pub ReadsRendition : Rendition → Names → Query → List ℕ → Type 0
-ReadsRendition it names query text = (count : ℕ) × Leaves it.window.rows count × SaysFirst (sequence it.window) text
-  × Reads (urls names.generation names.tag query (sequence it.window) count) text
+-- The source and the groups of the row with this number and tag, or `None` if there is none.
+abbrev pub Fetches : (tag : List ℕ) (segment : ℕ) → List Entry → Option (ℕ × RefValue (List ℕ)) → Type 0
+Fetches tag segment rows None = Each (Unserved tag segment) rows
+Fetches tag segment rows (Some (id, groups)) = (index : ℕ) × (it : Entry) × (get_elem? rows index ≡ Some it)
+    × (it.row.segment ≡ segment) × ((tag_of it).text ≡ tag) × (id ≡ it.track.source.id) × (groups.now ≡ it.row.groups.starts)
+
+-- ---- The discontinuities by name
+
+abbrev pub held_in : BTreeMap (List ℕ) Named → (name : List ℕ) → Option Named
+held_in names name = lookup (list_cmp nat_cmp name) (entries_of names)
+
+abbrev pub named : Counts → (name : List ℕ) → Option Named
+named it name = held_in it.names name
+
+-- How many a playlist of this name goes on from: one for each restart, and what it had beside those.
+abbrev pub count_of : Counts → (name : List ℕ) → ℕ
+count_of it name = min (it.restarts + elim (named it name) [ None ↦ 0 | Some held ↦ held.more ]) 18446744073709551615
+
+abbrev pub Has : (name : List ℕ) → List (List ℕ) → Type 0
+Has _ [] = ⊥
+Has name (it ∷ rest) = (name ≡ it) ⊎ Has name rest
+
+-- Some rendition has this name.
+abbrev pub Lives : Counts → (name : List ℕ) → Type 0
+Lives it name = elim (named it name) [ None ↦ ⊥ | Some held ↦ 0 < held.renditions ]
+
+-- ---- The manifest
+
+abbrev pub newest_rows : Tracks → List Row
+newest_rows it = elim (newest_track it) [ None ↦ [] | Some track ↦ track.lister.window.rows ]
 
 -- Each span of the DASH manifest starts where a row with media does.
 abbrev pub AreSpans : List Row → List Span → Type 0
@@ -60,7 +70,18 @@ AreSpans _ [] = ⊤
 AreSpans rows (span ∷ spans) =
     ((index : ℕ) × (row : Row) × (get_elem? rows index ≡ Some row) × (starts_at span.start row ≡ true)) × AreSpans rows spans
 
--- ---- The manifest
+abbrev pub tag_in : Track → Row → List ℕ
+tag_in track row = (tag_of (record { row = row; track = track; is_inherited = false })).text
+
+-- The number of a row whose media starts in this millisecond, if it has this tag.
+abbrev pub ServesAt : (tag : List ℕ) (millis : ℕ) → Track → Option ℕ → Type 0
+ServesAt tag millis track (Some segment) = (index : ℕ) × (row : Row) × (get_elem? track.lister.window.rows index ≡ Some row)
+    × (starts_at millis row ≡ true) × (row.segment ≡ segment) × (tag_in track row ≡ tag)
+ServesAt tag millis track None = NoneAt millis track.lister.window.rows ⊎ ((index : ℕ) × (row : Row)
+    × (get_elem? track.lister.window.rows index ≡ Some row) × (starts_at millis row ≡ true) × (tag_in track row ≢ tag))
+
+abbrev pub ServesNewest : (tag : List ℕ) (millis : ℕ) → Tracks → Option ℕ → Type 0
+ServesNewest tag millis it result = elim (newest_track it) [ None ↦ result ≡ None | Some track ↦ ServesAt tag millis track result ]
 
 -- It is read from the first byte to the last, and ends outside of any tag, name or reference.
 abbrev pub IsManifest : List ℕ → Type 0

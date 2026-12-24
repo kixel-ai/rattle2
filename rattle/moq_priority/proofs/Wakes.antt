@@ -1,0 +1,247 @@
+-- Who is told of a change, from the steps that it is made of.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_or_not
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.moq_priority.crate.proofs.Homes use homes_at, homes_some, same_entries
+from Rattle.moq_priority.crate.proofs.Lists use at_set_away, at_set_here
+from Rattle.moq_priority.specs.Queue use AreDistinct, HasEntry, counts, home, homes
+from Rattle.moq_priority.specs.Slab use at, put
+from Rattle.moq_priority.specs.Wakes use
+    Balanced, Entries, Settled, SettledAt, SettledIn, SettledSoFar, Woke, named, rank_of, reranked, times, waiting
+from Rattle.moq_priority.types use priority-PriorityEntry, priority-PriorityItem
+from RattleGenerated.Prelude use List, None, Some, [], inl, inr, refl, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌
+from native.List use set
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Entry : Type 0
+Entry = priority-PriorityEntry
+
+-- ---- Counting
+
+pub times_added : (n : ℕ) (had : List ℕ) (x : ℕ) → times n (had ++ [ x ]) ≡ times n had + named n (Some x)
+times_added n [] x = omega
+times_added n (y ∷ had) x = omega (times_added n had x)
+
+pub waiting_set : (n : ℕ) (es : Entries) (k : ℕ) (e f : Entry) → at es k ≡ Some e
+    → waiting n (set es k (Some f)) + named n e.waiter ≡ waiting n es + named n f.waiter
+waiting_set _ [] _ _ _ h = absurd (grind only h)
+waiting_set _ (None ∷ _) zero _ _ h = absurd (grind only h)
+waiting_set n (Some d ∷ es) zero e f h =
+    let same : d ≡ e = grind only h in omega (ap (λ (d : Entry). named n d.waiter) same)
+waiting_set n (None ∷ es) (suc k) e f h = waiting_set n es k e f h
+waiting_set n (Some _ ∷ es) (suc k) e f h = omega (waiting_set n es k e f h)
+
+pub waiting_freed : (n : ℕ) (es : Entries) (k : ℕ) (e : Entry) → at es k ≡ Some e
+    → waiting n (set es k None) + named n e.waiter ≡ waiting n es
+waiting_freed _ [] _ _ h = absurd (grind only h)
+waiting_freed _ (None ∷ _) zero _ h = absurd (grind only h)
+waiting_freed n (Some d ∷ es) zero e h =
+    let same : d ≡ e = grind only h in omega (ap (λ (d : Entry). named n d.waiter) same)
+waiting_freed n (None ∷ es) (suc k) e h = waiting_freed n es k e h
+waiting_freed n (Some _ ∷ es) (suc k) e h = omega (waiting_freed n es k e h)
+
+pub waiting_put : (n : ℕ) (es : Entries) (k : ℕ) (f : Entry) → at es k ≡ None → f.waiter ≡ None
+    → waiting n (put es k f) ≡ waiting n es
+waiting_put n [] _ f _ quiet = omega (ap (named n) quiet)
+waiting_put n (None ∷ es) zero f _ quiet = omega (ap (named n) quiet)
+waiting_put _ (Some _ ∷ _) zero _ h _ = absurd (grind only h)
+waiting_put n (None ∷ es) (suc k) f h quiet = waiting_put n es k f h quiet
+waiting_put n (Some _ ∷ es) (suc k) f h quiet = omega (waiting_put n es k f h quiet)
+
+reranked_freed : (n : ℕ) (es new : Entries) (k : ℕ) → at new k ≡ None → reranked n (set es k None) new ≡ reranked n es new
+reranked_freed _ [] _ _ _ = refl
+reranked_freed _ (None ∷ _) [] zero _ = refl
+reranked_freed _ (Some _ ∷ _) [] zero _ = refl
+reranked_freed _ (None ∷ _) (_ ∷ _) zero _ = refl
+reranked_freed _ (Some _ ∷ _) (None ∷ _) zero _ = refl
+reranked_freed _ (Some _ ∷ _) (Some _ ∷ _) zero h = absurd (grind only h)
+reranked_freed _ (None ∷ _) [] (suc _) _ = refl
+reranked_freed _ (Some _ ∷ _) [] (suc _) _ = refl
+reranked_freed n (None ∷ es) (_ ∷ new) (suc k) h = reranked_freed n es new k h
+reranked_freed n (Some _ ∷ es) (None ∷ new) (suc k) h = reranked_freed n es new k h
+reranked_freed n (Some _ ∷ es) (Some _ ∷ new) (suc k) h = omega (reranked_freed n es new k h)
+
+-- ---- One entry changes
+
+pub settled_same : (a b : Entries) (k : ℕ) → at b k ≡ at a k → SettledAt a b k
+settled_same a b k same e f is_e is_f =
+    let one : f ≡ e = grind only (same, is_e, is_f) in inl (ap (λ e. rank_of e.location) one, ap (λ e. e.waiter) one)
+
+-- What an entry was and is, where it says so itself.
+pub settled_at : (a b : Entries) (k : ℕ) (e f : Entry) → at a k ≡ Some e → at b k ≡ Some f
+    → ((rank_of f.location ≡ rank_of e.location) × (f.waiter ≡ e.waiter))
+      ⊎ ((rank_of f.location ≢ rank_of e.location) × (f.waiter ≡ None))
+    → SettledAt a b k
+settled_at a b k e f at_a at_b it c d at_c at_d =
+    let one : e ≡ c = grind only (at_a, at_c) in
+    let other : f ≡ d = grind only (at_b, at_d) in
+    subst (λ (c : Entry). ((rank_of d.location ≡ rank_of c.location) × (d.waiter ≡ c.waiter))
+        ⊎ ((rank_of d.location ≢ rank_of c.location) × (d.waiter ≡ None))) one
+      (subst (λ (d : Entry). ((rank_of d.location ≡ rank_of e.location) × (d.waiter ≡ e.waiter))
+          ⊎ ((rank_of d.location ≢ rank_of e.location) × (d.waiter ≡ None))) other it)
+
+-- Of two steps, one left the entry alone.
+pub chained : (a b c : Entries) (k : ℕ) → (at b k ≡ at a k) ⊎ (at c k ≡ at b k) → SettledAt a b k → SettledAt b c k
+    → SettledAt a c k
+chained _ _ _ _ (inl same) _ second e f is_e is_f = second e f (same ∙ is_e) is_f
+chained _ _ _ _ (inr same) first _ e f is_e is_f = first e f is_e (sym same ∙ is_f)
+
+pub settled_one : (a b : Entries) (k : ℕ) → ((j : ℕ) → j ≢ k → at b j ≡ at a j) → SettledAt a b k → Settled a b
+settled_one a b k others here j = elim (same_or_not j k) [
+  | inl same ↦ subst (SettledAt a b) (sym same) here
+  | inr differ ↦ settled_same a b j (others j differ)
+]
+
+-- Only its priority changed first, which nobody waits for.
+pub reweighed : (a b c : Entries) (k : ℕ) (e f : Entry) → at a k ≡ Some e → b ≡ set a k (Some f) → f.location ≡ e.location
+    → f.waiter ≡ e.waiter → Settled b c → Settled a c
+reweighed a b c k e f there is where_ who told j d g is_d is_g = elim (same_or_not j k) [
+  | inl same ↦
+    let one : d ≡ e = grind only (subst (λ j. at a j ≡ Some d) same is_d, there) in
+    let made : at b j ≡ Some f = ap (at b) same ∙ ap (λ b. at b k) is ∙ at_set_here a k (Some f) e there in
+    elim (told j f g made is_g) [
+      | inl (ranks, waits) ↦ inl (ranks ∙ ap rank_of where_ ∙ sym (ap (λ (e : Entry). rank_of e.location) one),
+          waits ∙ who ∙ sym (ap (λ (e : Entry). e.waiter) one))
+      | inr (ranks, waits) ↦
+        let moved : rank_of g.location ≢ rank_of d.location = λ same.
+          ranks (same ∙ ap (λ (e : Entry). rank_of e.location) one ∙ sym (ap rank_of where_)) in
+        inr (moved, waits)
+    ]
+  | inr differ ↦ told j d g (ap (λ b. at b j) is ∙ at_set_away a k j (Some f) differ ∙ is_d) is_g
+]
+
+-- ---- A run of the list
+
+pub listed_settled : {list : List priority-PriorityItem} {a b : Entries} → SettledIn list a b → Settled a b
+listed_settled {a = a} {b = b} told k = elim (told k) [
+  | inl same ↦ settled_same a b k same
+  | inr (_, _, _, _, settled) ↦ settled
+]
+
+pub settled_next : (list : List priority-PriorityItem) (i : ℕ) (x : priority-PriorityItem) (a b c : Entries)
+    → AreDistinct list → HasAt list i x → SettledSoFar list i a b → ((j : ℕ) → j ≢ x.id → at c j ≡ at b j)
+    → SettledAt b c x.id → SettledSoFar list (i + 1) a c
+settled_next list i x a b c distinct there told others here k = elim (same_or_not k x.id) [
+  | inl same ↦
+    let untouched : at b k ≡ at a k = elim (told k) [
+      | inl it ↦ it
+      | inr (j, y, before, at_j, is, _) ↦ absurd (omega (before, distinct j i y x at_j there (is ∙ same)))
+    ] in
+    inr (i, x, omega, there, sym same,
+      chained a b c k (inl untouched) (settled_same a b k untouched) (subst (SettledAt b c) (sym same) here))
+  | inr differ ↦
+    let kept = others k differ in
+    elim (told k) [
+      | inl it ↦ inl (kept ∙ it)
+      | inr (j, y, before, at_j, is, settled) ↦
+        inr (j, y, omega before, at_j, is, chained a b c k (inr kept) settled (settled_same b c k kept))
+    ]
+]
+
+-- An item that isn't in the list is told first, and then those that are.
+pub then_listed : (list : List priority-PriorityItem) (a b c : Entries) (k : ℕ) → ((j : ℕ) → j ≢ k → at b j ≡ at a j)
+    → SettledAt a b k → ((i : ℕ) (x : priority-PriorityItem) → HasAt list i x → x.id ≢ k) → SettledIn list b c → Settled a c
+then_listed list a b c k others here away told j =
+    let first = settled_one a b k others here j in
+    elim (told j) [
+      | inl same ↦ chained a b c j (inr same) first (settled_same b c j same)
+      | inr (i, x, there, is, settled) ↦
+        chained a b c j (inl (others j λ e. away i x there (is ∙ e))) first settled
+    ]
+
+-- The other way round, where another entry was freed between the two.
+pub listed_then : (list : List priority-PriorityItem) (a b freed c : Entries) (id k : ℕ) → SettledIn list a b
+    → at freed id ≡ None → ((j : ℕ) → j ≢ id → at freed j ≡ at b j) → ((j : ℕ) → j ≢ k → at c j ≡ at freed j)
+    → SettledAt freed c k → ((i : ℕ) (x : priority-PriorityItem) → HasAt list i x → x.id ≢ k) → k ≢ id → Settled a c
+listed_then list a b freed c id k told gone rest others here away differ j = elim (same_or_not j id) [
+  | inl same ↦ λ _ _ _ is. absurd (grind only (is, others j (λ e. differ (sym e ∙ same)), ap (at freed) same, gone))
+  | inr stays ↦ elim (same_or_not j k) [
+    | inl same ↦
+      let after : SettledAt b c j = λ e f is_e is_f.
+        subst (SettledAt freed c) (sym same) here e f (rest j stays ∙ is_e) is_f in
+      elim (told j) [
+        | inl it ↦ chained a b c j (inl it) (settled_same a b j it) after
+        | inr (i, x, there, is, _) ↦ absurd (away i x there (is ∙ same))
+      ]
+    | inr kept ↦
+      let it : at c j ≡ at b j = others j kept ∙ rest j stays in
+      chained a b c j (inr it) (listed_settled told j) (settled_same b c j it)
+  ]
+]
+
+pub freed_settled : (a b freed : Entries) (id : ℕ) → Settled a b → at freed id ≡ None
+    → ((j : ℕ) → j ≢ id → at freed j ≡ at b j) → Settled a freed
+freed_settled a b freed id told gone rest j e f is_e is_f = elim (same_or_not j id) [
+  | inl same ↦ absurd (grind only (is_f, ap (at freed) same, gone))
+  | inr stays ↦ told j e f is_e (sym (rest j stays) ∙ is_f)
+]
+
+-- ---- Tickets
+
+-- Nobody waits on a new entry, and none is lost.
+abbrev pub Goes_on : (a b : Entries) → Type 0
+Goes_on a b =
+    ((k : ℕ) (e : Entry) → at a k ≡ Some e → (f : Entry) × (at b k ≡ Some f))
+    × ((k : ℕ) (f : Entry) → at a k ≡ None → at b k ≡ Some f → f.waiter ≡ None)
+
+nobody : (n : ℕ) (b : Entries) → ((k : ℕ) (f : Entry) → at b k ≡ Some f → f.waiter ≡ None) → waiting n b ≡ 0
+nobody _ [] _ = refl
+nobody n (None ∷ b) quiet = nobody n b λ k. quiet (suc k)
+nobody n (Some f ∷ b) quiet = omega (ap (named n) (quiet zero f refl), nobody n b λ k. quiet (suc k))
+
+-- Who isn't parked any more is counted as told.
+owed : (n : ℕ) (a b : Entries) → Settled a b → Goes_on a b → waiting n a ≡ waiting n b + reranked n a b
+owed n [] b _ (_, fresh) = grind (nobody n b λ k f. fresh k f (none k))
+  where
+    none : (k : ℕ) → at {T = Entry} [] k ≡ None
+    none zero = refl
+    none (suc _) = refl
+owed n (None ∷ a) [] told (kept, fresh) =
+    owed n a [] (λ k. told_nil k) ((λ k e is. let (f, there) = kept (suc k) e is in (f, grind only there)), λ k f _ is. absurd (grind only is))
+    ∙ reranked_nil a
+  where
+    told_nil : (k : ℕ) → SettledAt a [] k
+    told_nil _ _ _ _ is = absurd (grind only is)
+    reranked_nil : (a : Entries) → waiting n [] + reranked n a [] ≡ 0
+    reranked_nil [] = refl
+    reranked_nil (_ ∷ _) = refl
+owed n (Some e ∷ a) [] _ (kept, _) = let (_, there) = kept zero e refl in absurd (grind only there)
+owed n (None ∷ a) (None ∷ b) told (kept, fresh) = owed n a b (λ k. told (suc k)) ((λ k. kept (suc k)), λ k. fresh (suc k))
+owed n (None ∷ a) (Some f ∷ b) told (kept, fresh) =
+    omega (ap (named n) (fresh zero f refl refl), owed n a b (λ k. told (suc k)) ((λ k. kept (suc k)), λ k. fresh (suc k)))
+owed n (Some e ∷ a) (None ∷ _) _ (kept, _) = let (_, there) = kept zero e refl in absurd (grind only there)
+owed n (Some e ∷ a) (Some f ∷ b) told (kept, fresh) =
+    let rest = owed n a b (λ k. told (suc k)) ((λ k. kept (suc k)), λ k. fresh (suc k)) in
+    elim (told zero e f refl refl) [
+      | inl (ranks, waits) ↦ grind (sym ranks, ap (named n) waits, rest)
+      | inr (ranks, waits) ↦
+        let moved : rank_of e.location ≢ rank_of f.location = λ same. ranks (sym same) in
+        grind (moved, ap (named n) waits, rest)
+    ]
+
+pub woke : (a b : Entries) (had has : List ℕ) → Settled a b → Balanced a b had has → Goes_on a b → Woke a b had has
+woke a b had has told balance goes = ((λ n. omega (balance n, owed n a b told goes)), told)
+
+-- The same entries are there.
+pub goes_on : (a b : Entries) → counts (homes b) ≡ counts (homes a) → Goes_on a b
+goes_on a b same =
+    ((λ k e is. homes_some b k (same_entries (homes a) (homes b) same k (home e, homes_at a k e is))),
+      λ k f none is.
+        let (_, there) = homes_some a k (same_entries (homes b) (homes a) (sym same) k (home f, homes_at b k f is)) in
+        absurd (grind only (there, none)))
+
+-- A step that does nothing tells nobody.
+pub woke_nobody : (a : Entries) (had : List ℕ) → Woke a a had had
+woke_nobody a had = woke a a had had (λ k. settled_same a a k refl) (λ _. refl) (goes_on a a refl)
+
+-- One entry is there no more, and whoever is parked on it asked for that, so it isn't told.
+pub woke_without : (a b : Entries) (had has : List ℕ) (id : ℕ) (e : Entry) → at a id ≡ Some e → at b id ≡ None → Settled a b
+    → ((n : ℕ) → times n has + waiting n b + named n e.waiter ≡ times n had + waiting n a)
+    → Goes_on (set a id None) b → Woke a b had has
+woke_without a b had has id e there gone told balance goes =
+    let told_freed : Settled (set a id None) b = λ j d f is_d is_f. elim (same_or_not j id) [
+      | inl same ↦ absurd (grind only (is_f, ap (at b) same, gone))
+      | inr stays ↦ told j d f (sym (at_set_away a id j None stays) ∙ is_d) is_f
+    ] in
+    ((λ n. omega (balance n, owed n (set a id None) b told_freed goes, reranked_freed n a b id gone, waiting_freed n a id e there)),
+      told)

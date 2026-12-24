@@ -185,7 +185,7 @@ pub fn ietf_cases(bytes: &[u8]) -> u64 {
     }
 }
 
-/// As [`lite_cases`], for a message that is a value in [`messages`], and with lite-08.
+/// As [`lite_cases`], for a message that is a value in [`messages`], and also over a Kixel link.
 pub fn message_cases(bytes: &[u8]) -> u64 {
     let [version, kind, rest @ ..] = bytes else { return 0 };
     let version = match *version % 8 {
@@ -196,7 +196,7 @@ pub fn message_cases(bytes: &[u8]) -> u64 {
         4 => Version::Lite05,
         5 => Version::Lite06,
         6 => Version::Lite07,
-        _ => Version::Lite08,
+        _ => Version::Kixel,
     };
     let kind = match *kind % 33 {
         13 => Kind::Group,

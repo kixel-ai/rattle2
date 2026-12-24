@@ -1,0 +1,35 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ietf_tracks.crate.given use
+    alias-impl-Aliases-leave-given, group_in-head-given, group_in-impl-GroupIn-hear-given,
+    subscribe-impl-Subscription-skip-given, subscribe-refused-given, wire-largest-given
+from Rattle.ietf_tracks.types use alias-PARKED_MAX
+from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
+
+abbrev pub alias-impl-Aliases-leave {𝓁} : alias-impl-Aliases-leave-given {𝓁, _}
+alias-impl-Aliases-leave = record {
+  parked = λ now. length now.self.old.parked ≤ length now.args.self.old.parked;
+  parked-measure = λ now. length now.self.parked - now.at;
+}
+
+abbrev pub group_in-head {𝓁} : group_in-head-given {𝓁, _}
+group_in-head = record {
+  bytes = λ _. 0 ≤ 0;
+  bytes-measure = λ now. length now.rest;
+}
+
+abbrev pub group_in-impl-GroupIn-hear {𝓁} : group_in-impl-GroupIn-hear-given {𝓁, _}
+group_in-impl-GroupIn-hear = record {
+  rest = λ _. 0 ≤ 0;
+  rest-measure = λ now. now.left;
+}
+
+abbrev pub subscribe-impl-Subscription-skip {𝓁} : subscribe-impl-Subscription-skip-given {𝓁, _}
+subscribe-impl-Subscription-skip = record { runs = λ _. 0 ≤ 0; }
+
+abbrev pub subscribe-refused {𝓁} : subscribe-refused-given {𝓁, _}
+subscribe-refused = record { properties = λ _. 0 ≤ 0; }
+
+abbrev pub wire-largest {𝓁} : wire-largest-given {𝓁, _}
+wire-largest = record { empty = λ _. 0 ≤ 0; }

@@ -16,15 +16,17 @@ fn agrees(answers: &str, function: fn(&[u8]) -> u64) {
 fn agrees_on(answers: &str, function: fn(&[u8]) -> u64, is_run: fn(&str) -> bool) {
     assert_eq!(CASES.lines().count(), 203);
     assert_eq!(answers.lines().count(), 203);
-    for (case, answer) in CASES.lines().zip(answers.lines()) {
-        if !is_run(case) {
-            continue;
+    record::each_set(boundary::allow_avx2, || {
+        for (case, answer) in CASES.lines().zip(answers.lines()) {
+            if !is_run(case) {
+                continue;
+            }
+            let bytes: Box<[u8]> = (0..case.len() / 2)
+                .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
+                .collect();
+            assert_eq!(function(&bytes).to_string(), answer, "{case}");
         }
-        let bytes: Box<[u8]> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        assert_eq!(function(&bytes).to_string(), answer, "{case}");
-    }
+    });
 }
 
 macro_rules! agree {

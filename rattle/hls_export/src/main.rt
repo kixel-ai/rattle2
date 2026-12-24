@@ -5,12 +5,14 @@
 mod api;
 pub mod cases;
 pub mod clock;
+pub mod counts;
 pub mod export;
 pub mod rendition;
 
 pub use clock::Clock;
-pub use export::{groups, groups_at, manifest, multivariant, rendition_uri, timestamp, token};
-pub use rendition::{Names, Rendition};
+pub use counts::Counts;
+pub use export::{groups, groups_at, manifest, multivariant, rendition_uri, size, source, timestamp, token};
+pub use rendition::Rendition;
 
 /// Folds bytes into a hash.
 fn mix(bytes: &[u8]) -> u64 {
@@ -29,6 +31,10 @@ pub fn export_cases(bytes: &[u8]) -> u64 {
     mix(cases::export(bytes).as_slice())
 }
 
+pub fn replace_cases(bytes: &[u8]) -> u64 {
+    mix(cases::replace(bytes).as_slice())
+}
+
 pub fn media_cases(bytes: &[u8]) -> u64 {
     mix(cases::media(bytes).as_slice())
 }
@@ -44,5 +50,6 @@ pub fn mpd_cases(bytes: &[u8]) -> u64 {
 fn main() -> u8 {
     let bytes = [6, 13, 3, 1, 2, 0];
     let texts = media_cases(&bytes) ^ master_cases(&bytes) ^ mpd_cases(&bytes);
-    if grid_cases(&bytes) ^ export_cases(&bytes) ^ texts == 0 { 1 } else { 0 }
+    let tracks = export_cases(&bytes) ^ replace_cases(&bytes);
+    if grid_cases(&bytes) ^ tracks ^ texts == 0 { 1 } else { 0 }
 }

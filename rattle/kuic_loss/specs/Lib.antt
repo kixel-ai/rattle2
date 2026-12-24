@@ -1,0 +1,10 @@
+-- The names that the crate's clauses use.
+mod specs {𝓁} where
+
+pub mod Flight
+pub mod Lemmas
+pub mod Once
+pub mod Timer
+pub from Flight use *
+pub from Once {𝓁} use History, sends
+pub from Timer {𝓁} use AllDated, Armed, Arms, Drained, Excused, Joined, Quiet, Sends, Timed

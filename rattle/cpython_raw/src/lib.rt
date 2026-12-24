@@ -1,0 +1,143 @@
+//! Four functions of CPython's stable ABI, and its rules about them as types and contracts. `mir2llvm` calls CPython's own, with no
+//! C of ours in between.
+//!
+//! - A strong reference is an [`Owned`], which has to be used up: given back once, or passed on.
+//! - A borrowed one is a `&Object`, which can't outlive the reference that it is from.
+//! - Whoever holds the GIL has a [`Python`], and each function asks for it.
+//! - What may fail gives a [`Raised`] then, which has to be used up too. No null and no -1 is seen outside this crate.
+//!
+//! Rattle's compiler refuses code that breaks one of those, unless it is `unsafe`, and its proofs go on from the contracts.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+ghost { from RattleIntegers.Integer use negsuc };
+
+use core::marker::{Model, PhantomData};
+
+/// An object of Python's. Only CPython knows what is in one, so `mir2llvm` refuses code that looks inside, or needs its size. What
+/// this has there is for the models of the functions below. A clause sees the bytes of a `bytes` object, and `None` of any other.
+#[derive(Drop)]
+pub struct Object {
+    bytes: Option<Vec<u8>>,
+}
+
+impl Model for Object {
+    ghost Value = { Option (List ℕ) };
+    ghost Object = { λ bytes. bytes };
+}
+
+/// A strong reference. [`Py_DecRef`] takes it back, or a function that gives it to Python does.
+#[repr(transparent)]
+pub struct Owned {
+    object: Box<Object>,
+}
+
+impl Model for Owned {
+    ghost Value = { Option (List ℕ) };
+    ghost Owned = { λ object. object };
+}
+
+impl Owned {
+    #[total]
+    pub fn as_object(&self) -> &Object
+        ensures { result.now ≡ self.now }
+    {
+        &self.object
+    }
+}
+
+/// That this thread holds the GIL. It has no bytes, so C passes nothing for it. A function that Python calls takes one, which it
+/// can't keep for longer than the call or give to another thread.
+#[derive(Clone, Copy)]
+pub struct Python<'py> {
+    held: PhantomData<&'py *mut ()>,
+}
+
+/// That an exception is set. It has no bytes either. [`PyErr_Clear`] takes it, or a function that gives it to Python does.
+pub struct Raised {
+    set: (),
+}
+
+impl Model for Raised {
+    ghost Value = { Unit };
+    ghost Raised = { λ _. tt };
+}
+
+/// A length, or -1 with an exception that is set.
+#[repr(transparent)]
+pub struct Length {
+    number: isize,
+}
+
+impl Length {
+    /// The only way to use one, which tells the two apart.
+    #[total]
+    pub fn finish(self) -> Result<usize, Raised>
+        ensures { elim self.number [ pos length ↦ result ≡ Ok length | negsuc _ ↦ result ≡ Err tt ] }
+    {
+        let Length { number } = self;
+        if number < 0 { Err(Raised { set: () }) } else { Ok(number as usize) }
+    }
+}
+
+unsafe extern "Rattle" {
+    /// `PyObject *PyBytes_FromStringAndSize(const char *, Py_ssize_t)`: a new object with a copy of these bytes. Null is the `Err`.
+    #[never_panics]
+    pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised>
+        ensures { elim result [ Ok object ↦ object ≡ Some bytes.now | Err _ ↦ ⊤ ] };
+
+    /// `Py_ssize_t PyBytes_Size(PyObject *)`: how many bytes it has. It raises a `TypeError` for any other object.
+    #[never_panics]
+    pub safe fn PyBytes_Size(python: Python<'_>, object: &Object) -> Length
+        ensures { result.number ≡ specs.size_of object.now };
+
+    /// `void Py_DecRef(PyObject *)`: gives a reference back.
+    #[never_panics]
+    pub safe fn Py_DecRef(python: Python<'_>, object: Owned);
+
+    /// `void PyErr_Clear(void)`: drops the exception that is set.
+    #[never_panics]
+    pub safe fn PyErr_Clear(python: Python<'_>, raised: Raised);
+}
+
+/// What the models of those functions are made of. All of it is `unsafe`, as a crate that calls it can forge what the types stand for:
+/// that it holds the GIL, or that an exception is set. No proof and no translator would notice.
+pub mod model {
+    use super::{Length, Object, Owned, Python, Raised};
+    use core::marker::PhantomData;
+
+    #[total]
+    pub unsafe fn python() -> Python<'static> {
+        Python { held: PhantomData }
+    }
+
+    #[total]
+    pub unsafe fn clear(raised: Raised) {
+        let Raised { set: _ } = raised;
+    }
+
+    #[total]
+    pub unsafe fn length(number: isize) -> Length
+        ensures { result.number ≡ number }
+    {
+        Length { number }
+    }
+
+    pub unsafe fn object(bytes: Option<Vec<u8>>) -> Owned
+        ensures { result ≡ bytes }
+    {
+        Owned { object: Box::new(Object { bytes }) }
+    }
+
+    #[total]
+    pub unsafe fn bytes(object: &Object) -> Option<&[u8]>
+        ensures { elim result [ Some bytes ↦ object.now ≡ Some bytes.now | None ↦ object.now ≡ None ] }
+    {
+        object.bytes.as_deref()
+    }
+
+    pub unsafe fn free(object: Owned) {
+        let Owned { object: _ } = object;
+    }
+}

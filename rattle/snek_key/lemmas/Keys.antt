@@ -4,7 +4,7 @@ from Rattle.core.specs.Numbers.Bits use big_endian, little_endian, of_little_end
 from Rattle.snek_key.specs.Requests use
     AllFit, Collide, Collides, Fits, IsSame, command_parts, flat, frame, key, key_parts, of_command, of_commands, of_files, of_key, of_outputs,
     of_toolchain, part, toolchain_parts
-from Rattle.snek_key.specs.Sha256 use blocks, bytes, pad, sha256
+from Rattle.sha256.specs use blocks, bytes, pad, sha256
 from Rattle.snek_key.types use request-Entry as Entry, request-Request as Request
 from native.Decide use ℕ_discrete
 from native.List use drop, drop_left, get_or, length, length-append, take, take_left

@@ -1,0 +1,41 @@
+-- When something that asks for an ACK was last sent.
+mod Dates where
+
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_spaces.specs.Spaces use Lends, SameDates, last_asked, numbers_at
+from Rattle.kuic_spaces.types use numbers-NumberSpace, spaces-Spaces
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, refl, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleOwnership.References use MutValue
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub same_dates_refl : (it : spaces-Spaces) → SameDates it it
+unfolding SameDates
+same_dates_refl it = λ space. refl
+
+pub same_dates_then : (one two three : spaces-Spaces) → SameDates one two → SameDates two three → SameDates one three
+unfolding SameDates
+same_dates_then one two three first second = λ space. second space ∙ first space
+
+same : (a b : SpaceId) → (a ≡ b) ⊎ (a ≢ b)
+same a b = grind_qf
+
+abbrev asked : Option numbers-NumberSpace → Option clock-Instant
+asked it = elim it [ Some numbers ↦ numbers.time_of_last_ack_eliciting | None ↦ None ]
+
+pub lends_dates : (old new : spaces-Spaces) (space : SpaceId) (it : MutValue numbers-NumberSpace) → Lends old new space (Some it)
+    → it.new.time_of_last_ack_eliciting ≡ it.old.time_of_last_ack_eliciting → SameDates old new
+unfolding SameDates
+lends_dates old new space it (was, is, others) kept = λ any. elim (same any space) [
+    inl here ↦ subst (λ at. last_asked new at ≡ last_asked old at) (sym here) (ap asked is ∙ ap (λ time. time) kept ∙ sym (ap asked was))
+    | inr other ↦ ap asked (others any other)
+  ]
+
+-- Something else of 1-RTT changed.
+pub same_dates_data : (old new : spaces-Spaces) → new.handshake ≡ old.handshake → new.data.time_of_last_ack_eliciting ≡ old.data.time_of_last_ack_eliciting → SameDates old new
+unfolding SameDates
+same_dates_data old new handshake data_ = elim [
+    SpaceId.Data ↦ data_
+    | SpaceId.Initial ↦ ap (λ it. asked (elim it [ Some both ↦ Some both.initial | None ↦ None ])) handshake
+    | SpaceId.Handshake ↦ ap (λ it. asked (elim it [ Some both ↦ Some both.handshake | None ↦ None ])) handshake
+  ]

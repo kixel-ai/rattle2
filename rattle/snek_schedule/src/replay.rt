@@ -1,0 +1,129 @@
+//! Reads a plan and what a schedule of it is asked and told, and writes its answers: how `snek` in Rust is compared with this.
+//!
+//! No contract says that the bytes are read right. Only that comparison does.
+
+use crate::schedule::{Ended, Found, Kind, Mark, Order, Policy, Schedule};
+use snek_key::request::Entry;
+use snek_ledger::ledger::{Ledger, State};
+use snek_ledger::replay::{Reader, hashed};
+
+fn schedule(reader: &mut Reader<'_>) -> Option<Option<Schedule>> {
+    let Ledger { toolchain, steps, states: _ } = reader.ledger()?;
+    let mut kinds = Vec::new();
+    'kinds: for _ in 0..steps.len() {
+        kinds.push(Kind { rank: reader.number()?, is_reusable: reader.flag()? });
+    }
+    let policy = match reader.byte()? {
+        0 => Policy::Reuse,
+        1 => Policy::Afresh,
+        _ => Policy::OnlyLook,
+    };
+    Some(Schedule::new(toolchain, steps, kinds, policy, reader.number()?))
+}
+
+fn files(reader: &mut Reader<'_>) -> Option<Vec<Entry>> {
+    let count = reader.number()?;
+    let mut files = Vec::new();
+    'files: for _ in 0..count {
+        let path = reader.text()?;
+        let digest = reader.digest()?;
+        files.push(Entry { path, digest });
+    }
+    Some(files)
+}
+
+/// Does all that the bytes say to one schedule, up to the first thing that they don't say whole. After the plan come each step's rank
+/// and whether it is reusable, the policy and how many may run at once. Then each is
+///
+/// - 0, for what is next,
+/// - 1 or 2 and a step, for what the cache has, with files for 1,
+/// - 3, 4 or 5 and a step, for one that passed, with files, was refused, or broke,
+/// - or 6, for how far each step is, and what the ledger has of it.
+pub fn replay(bytes: &[u8]) -> Vec<u8> {
+    let mut reader = Reader { bytes, at: 0 };
+    let mut out = Vec::new();
+    let Some(made) = schedule(&mut reader) else {
+        return out;
+    };
+    let Some(mut schedule) = made else {
+        out.push(255);
+        return out;
+    };
+    // Each takes a byte at least.
+    'events: for _ in 0..bytes.len() {
+        if one(&mut reader, &mut schedule, &mut out).is_none() {
+            return out;
+        }
+    }
+    out
+}
+
+fn one(reader: &mut Reader<'_>, schedule: &mut Schedule, out: &mut Vec<u8>) -> Option<()> {
+    match reader.byte()? {
+        0 => match schedule.next() {
+            None => out.push(0),
+            Some(Order::Look(id)) => {
+                out.push(1);
+                number(id, out);
+            }
+            Some(Order::Run(id)) => {
+                out.push(2);
+                number(id, out);
+            }
+        },
+        1 => {
+            let id = reader.number()?;
+            say(schedule.found(id, Found::Whole(files(reader)?)), out);
+        }
+        2 => say(schedule.found(reader.number()?, Found::Nothing), out),
+        3 => {
+            let id = reader.number()?;
+            say(schedule.ended(id, Ended::Passed(files(reader)?)), out);
+        }
+        4 => say(schedule.ended(reader.number()?, Ended::Refused), out),
+        5 => say(schedule.ended(reader.number()?, Ended::Broken), out),
+        _ => {
+            'marks: for i in 0..schedule.marks.len() {
+                say(Some(schedule.marks[i]), out);
+                out.push(if i < schedule.ledger.states.len() { state(&schedule.ledger.states[i]) } else { 255 });
+            }
+        }
+    }
+    Some(())
+}
+
+/// Writes how far a step is, or 0 if an answer about it wasn't waited for.
+fn say(mark: Option<Mark>, out: &mut Vec<u8>) {
+    out.push(match mark {
+        None => 0,
+        Some(Mark::Waiting) => 1,
+        Some(Mark::Looking) => 2,
+        Some(Mark::Lacking) => 3,
+        Some(Mark::Running) => 4,
+        Some(Mark::Reused) => 5,
+        Some(Mark::Passed) => 6,
+        Some(Mark::Refused) => 7,
+        Some(Mark::Broken) => 8,
+        Some(Mark::Missing) => 9,
+        Some(Mark::Blocked) => 10,
+    });
+}
+
+fn state(state: &State) -> u8 {
+    match state {
+        State::Open => 0,
+        State::Done(_) => 1,
+        State::Failed => 2,
+        State::Missing => 3,
+    }
+}
+
+fn number(it: usize, out: &mut Vec<u8>) {
+    out.push((it % 256) as u8);
+    out.push((it / 256 % 256) as u8);
+}
+
+/// A hash of what `replay` writes, for the interpreter, which only prints numbers.
+pub fn replayed(bytes: &[u8]) -> u64 {
+    hashed(&replay(bytes))
+}

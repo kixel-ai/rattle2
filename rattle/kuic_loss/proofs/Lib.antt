@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Sent
+pub mod Timeout
+pub mod Timer
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_loss.specs.Lemmas.Timer use all_dated, arms_drains, arms_joined, joined_asks, joined_silent
+from Rattle.kuic_sent.specs.Lemmas.Drains use drains_refl, drains_then, same_drains
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_data, same_dates_refl, same_dates_then
+
+pub ruleset default_tactic =
+    (auto, all_dated, arms_drains, arms_joined, drains_refl, drains_then, joined_asks, joined_silent, same_dates_data, same_dates_refl, same_dates_then,
+     same_drains)

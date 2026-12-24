@@ -11,10 +11,15 @@ path = "../lib.rs"
 [dependencies]
 stand-ins = { workspace = true }
 
+[features]
+# For its own tests, `allow_avx2`, by which they run both sets of vector registers.
+sets = []
+
 [build-dependencies]
 mir2rs = { workspace = true }
 
 [dev-dependencies]
+boundary = { path = ".", features = ["sets"] }
 record = { workspace = true }
 
 [lints]

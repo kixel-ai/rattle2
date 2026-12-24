@@ -2,7 +2,7 @@ import Varints
 
 /-!
 What starts a group's stream and a datagram in moq-lite, from its drafts alone. Nothing here knows of WebAssembly, `wasm2lean`,
-Rattle or the code. A version is the number of its draft, from 1 to 8.
+Rattle or the code. A version is the number of its draft, from 1 to 7.
 -/
 namespace Spec
 
@@ -30,7 +30,7 @@ structure Group where
 
 /-- GROUP: Subscribe ID, Group Sequence or Group Start, and since moq-lite-06 Frame Start. Gives what is behind it too. -/
 def group (version : Nat) (bytes : List Nat) : Option (Group × List Nat) :=
-  if version < 1 ∨ 8 < version then none
+  if version < 1 ∨ 7 < version then none
   else if version < 6 then
     match varints version 2 bytes with
     | some ([subscribe, key], rest) => some (⟨subscribe, key, 0⟩, rest)
@@ -50,7 +50,7 @@ structure Datagram where
 /-- A datagram, which came with moq-lite-05: Subscribe ID, Group Sequence and Timestamp. In moq-lite-07 a Type came before
 these, which has to be 0, and the sequence went. Gives the payload too. -/
 def datagram (version : Nat) (bytes : List Nat) : Option (Datagram × List Nat) :=
-  if version < 5 ∨ 8 < version then none
+  if version < 5 ∨ 7 < version then none
   else if version < 7 then
     match varints version 3 bytes with
     | some ([subscribe, sequence, timestamp], payload) => some (⟨subscribe, some sequence, timestamp⟩, payload)

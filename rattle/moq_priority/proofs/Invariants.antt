@@ -5,14 +5,17 @@ from Prim.Native.Nat use suc, zero
 from Rattle.moq_priority.contracts {𝓁} use slab-Entry-read
 from Rattle.moq_priority.crate.given {𝓁} use
     claims-impl-Roll-check-given, claims-impl-Roll-claim-given, claims-impl-Roll-new-given, claims-impl-Roll-release-given,
+    cases-impl-Session-deliver-given, cases-impl-Session-end-given, cases-queue_cases-given, export-impl-Drop-for-Queue-drop-given,
     priority-impl-PriorityState-update_indices_from-given,
     slab-Slab-is_parametric-goal
+from Rattle.moq_priority.specs.Cases use AllOf
 from Rattle.moq_priority.specs.Claims use add, claimed, less, live_in, one, rest_in, whole
 from Rattle.moq_priority.specs.Queue use counts, homes, renumbered
 from Rattle.moq_priority.specs.Slab use Chain, link, links, occupied
+from Rattle.moq_priority.specs.Wakes use Balanced, SettledSoFar
 from Rattle.moq_priority.types use slab-Entry
 from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
-from RattleGenerated.Prelude use List, [], drop, refl, ℕ, ◌≡◌, ◌≤◌, ◌∷◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, length, refl, ℕ, ⊤, ◌-◌, ◌≡◌, ◌≤◌, ◌∷◌
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of, unlisted
 from std.List use map
@@ -70,5 +73,29 @@ priority-impl-PriorityState-update_indices_from = record {
       (now.args.start ≤ now.idx)
       × (renumbered (homes now.self.old.entries) (drop now.idx now.args.self.old.vec) now.idx
           ≡ renumbered (homes now.args.self.old.entries) (drop now.args.start now.args.self.old.vec) now.args.start)
-      × (counts (homes now.self.old.entries) ≡ counts (homes now.args.self.old.entries));
+      × (counts (homes now.self.old.entries) ≡ counts (homes now.args.self.old.entries))
+      × SettledSoFar now.args.self.old.vec now.idx now.args.self.old.entries now.self.old.entries
+      × Balanced now.args.self.old.entries now.self.old.entries now.args.tickets.old now.tickets.old;
+  loop-idx-measure = λ now. length now.args.self.vec - now.idx;
 }
+
+abbrev pub export-impl-Drop-for-Queue-drop : export-impl-Drop-for-Queue-drop-given
+export-impl-Drop-for-Queue-drop = record { left = λ _. ⊤; left-measure = λ now. length now.tickets }
+
+-- How many tickets nobody took yet.
+abbrev left_in : {A : Type 0} → Option (List A) → ℕ
+left_in None = 0
+left_in (Some list) = length list
+
+abbrev pub cases-impl-Session-deliver : cases-impl-Session-deliver-given
+cases-impl-Session-deliver = record { woken = λ now. ⊤; woken-measure = λ now. left_in now.self.export.tickets }
+
+abbrev pub cases-impl-Session-end : cases-impl-Session-end-given
+cases-impl-Session-end = record {
+  ranks = λ now. AllOf now.self.queue.roll.name now.self.streams;
+  streams = λ now. AllOf now.queue.roll.name now.streams;
+  streams-measure = λ now. length now.streams;
+}
+
+abbrev pub cases-queue_cases : cases-queue_cases-given
+cases-queue_cases = record { steps = λ _. ⊤; steps-measure = λ now. length now.left; more = λ _. ⊤ }

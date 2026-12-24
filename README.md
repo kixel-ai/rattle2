@@ -67,7 +67,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
-| The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header, three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
+| The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
@@ -627,7 +627,7 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 | What a key does. [`HeaderKey` and `PacketKey`](rattle/kuic_packet/src/crypto.rt) say what we ask of one, such as that it keeps a packet's length | Trusted. The tests' keys only mix bytes |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_wire/moq.txt) in debug, release, AddressSanitizer, Miri, wasm32 and armv7, and by `just kuic-wire` on 2 million random inputs of each kind |
 
-`just kuic-wire-bugs` plants 33 bugs, such as a length that is trusted, a sample past the end of its packet, and a parameter that may come twice. Rattle refuses each in the function that has it.
+`just kuic-wire-bugs` plants 34 bugs, such as a length that is trusted, a sample past the end of its packet, and a parameter that may come twice. Rattle refuses each in the function that has it.
 
 **It differs from `kuic` in shape, not in its answers:**
 
@@ -1589,16 +1589,21 @@ So we'd go on only for a small core where the trust in LLVM matters more than sp
 | Leaf | The code | What its exports do, by a definition that knows nothing of the code |
 |---|---|---|
 | [`varint`](wasm2lean/varint/Statement.lean) | [`rattle/varint`](rattle/varint), over `moq_coding` | `value` gives the number, or 0 if there is none, and `rest` how many bytes are left and one more. [Both forms](wasm2lean/Varints.lean) are [RFC 9000's](https://www.rfc-editor.org/rfc/rfc9000#section-16) and [moq-transport's](https://www.ietf.org/archive/id/draft-ietf-moq-transport-19.html#section-1.4.1) |
-| [`packet`](wasm2lean/packet/Statement.lean) | `read_layout` of [`kuic_packet`](rattle/kuic_packet/src/decode.rt) | `header` gives the kind, version, Length and where the connection IDs and the token are, for a short header and each long one, by [RFC 8999 and RFC 9000](wasm2lean/packet/Spec.lean), or nothing if the packet is malformed |
+| [`packet`](wasm2lean/packet/Statement.lean) | `read_layout` of [`kuic_packet`](rattle/kuic_packet/src/decode.rt) | `header` gives the kind, version, Length and where the connection IDs and the token are, for a short header and each long one, by [RFC 8999 and RFC 9000](wasm2lean/packet/Spec.lean), or nothing if the header ends early or is [refused](#what-packet-refuses) |
 | [`auth`](wasm2lean/auth/Statement.lean) | `Role::of`, `lease::due` and `paths::ends_segment` of [`moq_auth`](rattle/moq_auth) | `asked` gives the grant of the role that asks, `ends` whether a segment ends where a prefix did, and `due` what a lease has to do, by [their rules](wasm2lean/auth/Spec.lean) |
 | [`lite`](wasm2lean/lite/Statement.lean) | `Group` and `Datagram` of [`moq_lite`](rattle/moq_lite) | `group` and `datagram` give the fields before the frames and the payload, in each version from 1 to 8, by [its drafts](wasm2lean/lite/Spec.lean), or nothing if they end early |
 
 - None of them traps, and all end. They are all the functions that the modules export.
 - They call nothing outside, put the stack pointer back, and change only the numbers that they return in memory and a few bytes below the stack pointer: 16, 128, none and 48.
 
+<a id="what-packet-refuses"></a>`packet` refuses more than the RFCs do, as `kuic` does, and its definition says so:
+
+- A connection ID of more than 20 bytes in any version. That is version 1's limit, and other versions may have longer ones.
+- A fixed bit of 0 in any version, unless the caller allows it. A client should ignore that bit in a Version Negotiation.
+
 **What stays out**, so only Rattle's proof speaks of it, on MIR:
 
-- `packet`: the loop over the 0-RTT packets of a datagram, and copying connection IDs. A short header's own ID isn't in the claim, as only the receiver knows its length.
+- `packet`: the loop over the 0-RTT packets of a datagram, copying connection IDs, and whether an Initial or a Handshake has as many bytes as its Length says. A short header's own ID isn't in the claim, as only the receiver knows its length.
 - `auth`: the walk along a path and a prefix, which is a loop. `ends` takes what that found: the byte behind the prefix, and whether the prefix escapes it.
 - `lite`: a datagram's payload is only said to be all the rest.
 
@@ -1627,7 +1632,7 @@ So we'd go on only for a small core where the trust in LLVM matters more than sp
 |---|---|---|---|---|
 | The module, in bytes | 16,213 | 16,755 | 177 | 16,914 |
 | The functions that the proof is about | 1,574 | 2,023 | 85 | 2,275 |
-| Our Lean: definition, statement, proof, in lines | 26, 37, 239 | 99, 57, 762 | 45, 48, 81 | 70, 56, 535 |
+| Our Lean: definition, statement, proof, in lines | 26, 37, 239 | 104, 57, 762 | 45, 48, 81 | 70, 56, 535 |
 | Lines of [`Leaf.lean`](wasm2lean/Leaf.lean) that it uses, of 523 without its tactics | 122 | 315 | 26 | 261 |
 | Lean that `wasm2lean` wrote | 321 KB | 409 KB | 18 KB | 383 KB |
 | Checking the equations | 8 s | 8 s | 1 s | 8 s |

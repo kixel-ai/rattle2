@@ -1,8 +1,13 @@
 import Varints
 
 /-!
-What a QUIC packet's header says, and where its parts are, from RFC 8999 and RFC 9000 alone. Nothing here knows of WebAssembly,
+What a QUIC packet's header says, and where its parts are, from RFC 8999 and RFC 9000. Nothing here knows of WebAssembly,
 `wasm2lean`, Rattle or the code.
+
+In two places it refuses more than they do, as `kuic` does:
+
+- A connection ID of more than 20 bytes in any version. Only version 1 has that limit, and RFC 8999 allows 255.
+- A fixed bit of 0 in any version, unless it is `greased`. A client has to ignore that bit in a Version Negotiation.
 -/
 namespace Spec
 
@@ -33,8 +38,8 @@ inductive Header where
   | long (version : Nat) (dst src : Span) (kind : Kind) (read : Nat)
   deriving DecidableEq
 
-/-- RFC 9000, section 17.2: a byte says how many bytes a connection ID has, which is at most 20. Gives where the ID is in a
-packet of `size` bytes, and what is behind it. -/
+/-- RFC 9000, section 17.2: a byte says how many bytes a connection ID has, which is at most 20 in version 1, and here in all.
+Gives where the ID is in a packet of `size` bytes, and what is behind it. -/
 def connectionId (size : Nat) : List Nat → Option (Span × List Nat)
   | [] => none
   | length :: rest =>
@@ -77,9 +82,9 @@ def long (size first : Nat) (rest : List Nat) : Option Header :=
         | none => none
         | some (kind, rest) => some (.long version dst src kind (size - rest.length))
 
-/-- The header at the start of a datagram, or nothing if it is malformed. The bit 0x80 says that it is long, 0x40 is the fixed
-bit, and 0x20 is a short header's spin bit: sections 17.2 and 17.3.1. The fixed bit may only be 0 where it is `greased`: RFC
-9287. That is so in a Version Negotiation too, whose sender should set it. -/
+/-- The header at the start of a datagram, or nothing if it ends early or is refused. The bit 0x80 says that it is long, 0x40 is
+the fixed bit, and 0x20 is a short header's spin bit: sections 17.2 and 17.3.1. The fixed bit may only be 0 where it is
+`greased`: RFC 9287. The Length isn't held against the bytes that are left, but for 0-RTT, which is read whole. -/
 def header (greased : Bool) : List Nat → Option Header
   | [] => none
   | first :: rest =>

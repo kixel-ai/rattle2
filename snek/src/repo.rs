@@ -6,6 +6,7 @@ use snek::answers::Wanted;
 use snek::explain::Record;
 use snek::ledger::Target;
 use snek::manifest::{self, Entry, Manifest, Root};
+use snek::modules;
 use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -136,10 +137,12 @@ impl Repo {
                 read_into(folder, part, store, &mut files)?;
             }
         }
-        let mut is_foreign = false;
+        let (mut is_foreign, mut sources) = (false, BTreeMap::new());
         for (path, digest) in &files {
             if path.starts_with("src/") {
-                is_foreign |= declares_foreign(&fs::read(store.file(*digest)?)?);
+                let text = fs::read(store.file(*digest)?)?;
+                is_foreign |= declares_foreign(&text);
+                sources.insert(path.clone(), String::from_utf8_lossy(&text).into_owned());
             }
         }
         Ok(Crate {
@@ -147,6 +150,7 @@ impl Repo {
             files,
             below: Vec::new(),
             is_foreign,
+            of_program: modules::of_program(&sources),
         })
     }
 
@@ -236,6 +240,7 @@ impl Repo {
             repo: self,
             files: self.listed("rattle")?,
             hashes: BTreeMap::new(),
+            of_programs: BTreeMap::new(),
         })
     }
 
@@ -297,6 +302,8 @@ pub struct Sources<'a> {
     repo: &'a Repo,
     files: BTreeSet<String>,
     hashes: BTreeMap<String, Digest>,
+    /// What only the program of a crate has, by the crate's folder.
+    of_programs: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Sources<'_> {
@@ -308,6 +315,12 @@ impl Sources<'_> {
             let owners = manifest.crates().filter(|it| is_below(file, it));
             owners.max_by_key(|it| it.len())
         };
+        for it in &chain {
+            if !self.of_programs.contains_key(it) {
+                let found = self.of_program(it)?;
+                self.of_programs.insert(it.clone(), found);
+            }
+        }
         let own_cases = format!("rattle/{folder}/cases.py");
         let has_own_cases = self.files.contains(&own_cases);
         let is_source = |file: &str| {
@@ -328,6 +341,12 @@ impl Sources<'_> {
                 .strip_prefix(own)
                 .unwrap_or(inside)
                 .trim_start_matches('/');
+            // Of a crate below, only what a step sees of a library.
+            if own != folder {
+                let of_program = self.of_programs.get(own);
+                return PARTS.iter().any(|it| is_below(part, it))
+                    && !of_program.is_some_and(|it| it.contains(part));
+            }
             // What a crate's proof, inputs and MIR don't come from.
             let is_other =
                 ["bugs.py", "snek.toml", "LICENSE"].contains(&part) || part.ends_with(".md");
@@ -344,11 +363,8 @@ impl Sources<'_> {
             let digest = match self.hashes.get(&file) {
                 Some(it) => *it,
                 None => {
-                    let path = self.repo.root.join(&file);
-                    // Git still knows one that was just deleted.
-                    let bytes = match fs::read(&path) {
-                        Err(it) if it.kind() == std::io::ErrorKind::NotFound => continue,
-                        it => it.with_context(|| format!("can't read {}", path.display()))?,
+                    let Some(bytes) = read(&self.repo.root.join(&file))? else {
+                        continue;
                     };
                     let digest = Digest::of(&bytes);
                     self.hashes.insert(file.clone(), digest);
@@ -358,6 +374,29 @@ impl Sources<'_> {
             text.push_str(&format!("{digest}  {file}\n"));
         }
         Ok(text)
+    }
+
+    fn of_program(&self, folder: &str) -> Result<BTreeSet<String>> {
+        let folder = format!("rattle/{folder}/");
+        let mut sources = BTreeMap::new();
+        for file in &self.files {
+            let own = file.strip_prefix(&folder).filter(|it| is_below(it, "src"));
+            if let Some(own) = own
+                && let Some(text) = read(&self.repo.root.join(file))?
+            {
+                sources.insert(own.to_owned(), String::from_utf8_lossy(&text).into_owned());
+            }
+        }
+        Ok(modules::of_program(&sources))
+    }
+}
+
+/// A file that Git knows, unless it was just deleted.
+fn read(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(it) => Ok(Some(it)),
+        Err(it) if it.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(it) => Err(it).with_context(|| format!("can't read {}", path.display())),
     }
 }
 

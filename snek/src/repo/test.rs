@@ -125,6 +125,11 @@ fn program() -> (TempDir, Repo) {
     for (path, text) in [
         ("snek.toml", ROOT),
         ("rattle/a/snek.toml", ""),
+        // What only its own program has, which `p` isn't made of.
+        ("rattle/a/src/main.rt", "mod cases;"),
+        ("rattle/a/src/cases.rt", ""),
+        ("rattle/a/cases.py", ""),
+        ("rattle/a/moq.txt", ""),
         ("rattle/a/inner/snek.toml", "deps = [\"a\"]"),
         ("rattle/a/inner/src/lib.rt", ""),
         (

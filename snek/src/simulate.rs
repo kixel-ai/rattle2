@@ -44,6 +44,7 @@ pub fn library(name: &str) -> Crate {
         files: files.into(),
         below: Vec::new(),
         is_foreign: false,
+        of_program: BTreeSet::new(),
     }
 }
 

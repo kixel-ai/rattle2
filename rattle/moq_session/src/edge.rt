@@ -8,13 +8,20 @@ use moq_lite::{Anchor, Position, Range};
 use moq_track::config::Config;
 use moq_track::engine::{Engine, Taken};
 use moq_track::read::Step as Found;
-use std::time::Duration;
 use std::slot::{self, Slot};
+use std::time::Duration;
 use track_parts::table::Id;
 
 /// A stream of the session, until `next` said how both of its halves ended.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Stream(Id);
+
+impl Stream {
+    /// What tells it from any other that this endpoint has or had.
+    pub fn serial(self) -> u64 {
+        self.0.serial()
+    }
+}
 
 /// A track in the engine, until it is closed.
 #[derive(Clone, Copy, PartialEq, Eq)]

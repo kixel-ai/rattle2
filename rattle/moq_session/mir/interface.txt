@@ -16,6 +16,11 @@ public_type moq_session::edge::Stream {
     send
     sync
 }
+public_fn "moq_session::edge::impl-Stream::serial" {
+    on "Stream" "moq_session::edge::Stream"
+    receiver "self" "moq_session::edge::Stream"
+    result "u64"
+}
 public_type moq_session::edge::Track {
     derive "Clone"
     derive "Copy"

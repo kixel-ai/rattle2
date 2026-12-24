@@ -1940,6 +1940,28 @@ fn "moq_session::edge::impl-Endpoint::wrote"(_0: non_null, _1: t0, _2: usize) ->
     return 0:unit
 }
 
+fn "moq_session::edge::impl-Stream::serial"(_0: t0) -> u64 {
+    term t0 = moq_session::edge::Stream
+    term t1 = track_parts::table::Id
+    let _1: non_null
+    let _2: u64
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    with_storage _1: t0 {
+        store *(_1: t0) = _0
+        _3 = address_of *(_1: t0).0.0
+        _2 = call "track_parts::table::impl-Id::serial"(_3)
+        return _2
+    }
+}
+
 fn moq_session::cases::pair_cases(_0: t1) -> u64 {
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
@@ -8210,6 +8232,21 @@ fn "moq_session::hear::impl-Session::wrote"(_0: non_null, _1: non_null, _2: t0, 
         _22 = call "moq_session::session::impl-Session::touch"(_21, _2)
     }
     return 0:unit
+}
+
+fn "track_parts::table::impl-Id::serial"(_0: non_null) -> u64 {
+    term t0 = track_parts::table::Id
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = load *(_0: t0).0.1
+    return _1
 }
 
 impl "moq_session::edge::impl-Drop-for-Endpoint" {
@@ -26785,21 +26822,6 @@ fn "alloc::vec::block::impl-Slots-T::put"<t0>(_0: non_null, _1: usize, _2: t0) -
     _6 = address_of *(_14: t1)
     _7 = call "core::slot::impl-Slot-T::put"<t0>(_6, _2)
     return 0:unit
-}
-
-fn "track_parts::table::impl-Id::serial"(_0: non_null) -> u64 {
-    term t0 = track_parts::table::Id
-    let _1: u64
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = load *(_0: t0).0.1
-    return _1
 }
 
 fn "moq_track::sessions::impl-Engine::unfloor"(_0: non_null, _1: t0) -> unit {

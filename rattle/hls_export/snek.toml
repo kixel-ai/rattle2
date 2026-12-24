@@ -37,6 +37,7 @@ exports = [
   "hls_export::rendition::impl-Rendition::declare_rate",
   "hls_export::rendition::impl-Rendition::depth",
   "hls_export::rendition::impl-Rendition::discontinuity",
+  "hls_export::rendition::impl-Rendition::doubt",
   "hls_export::rendition::impl-Rendition::end",
   "hls_export::rendition::impl-Rendition::epoch",
   "hls_export::rendition::impl-Rendition::fail",

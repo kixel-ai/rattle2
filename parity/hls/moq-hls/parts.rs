@@ -132,3 +132,38 @@ impl Cuts {
         }
     }
 }
+
+/// What an index has of one segment, for the lockstep.
+#[cfg(test)]
+pub(crate) struct Seen {
+    pub(crate) key: FetchKey,
+    pub(crate) parts: Vec<super::Part>,
+    /// Whether these are all, or none can be had. `None` while more come.
+    pub(crate) end: Option<bool>,
+}
+
+/// Oldest first.
+#[cfg(test)]
+pub(crate) fn seen(index: &Index) -> Vec<Seen> {
+    let mut all: Vec<_> = index
+        .cuts
+        .iter()
+        .map(|(key, entry)| Seen {
+            key: key.clone(),
+            parts: entry.parts().to_vec(),
+            end: match entry {
+                Entry::Cutting(_) => None,
+                Entry::Whole(_) => Some(true),
+                Entry::Unavailable => Some(false),
+            },
+        })
+        .collect();
+    all.sort_by_key(|it| it.key.2);
+    all
+}
+
+/// Whether nothing changes in it again, and whether its reader came to the newest group.
+#[cfg(test)]
+pub(crate) fn phase(index: &Index) -> (bool, bool) {
+    (index.finished, index.caught_up)
+}

@@ -547,6 +547,7 @@ fn cut(op: u8, script: &mut Script<'_>, it: &mut Replaced) {
                 it.clear_parts();
             }
         }
+        13 => it.doubt(script.flag(3)),
         _ => it.follow_parts(is_caught_up),
     }
 }

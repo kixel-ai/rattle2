@@ -450,6 +450,10 @@ impl Replaced {
         self.rendition.clear_parts();
     }
 
+    pub fn doubt(&mut self, is_doubtful: bool) {
+        self.rendition.doubt(is_doubtful);
+    }
+
     /// The segment that waits for its parts with so many newer ones.
     fn waits(&self, which: usize) -> Option<u64> {
         let cutting = self.rendition.cutting();

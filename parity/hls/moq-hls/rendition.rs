@@ -594,6 +594,16 @@ impl Replaced {
         self.parts.clear();
     }
 
+    /// As `Follow::record_unproven` and `Follow::try_prove_pending` do it.
+    pub(crate) fn doubt(&mut self, is_doubtful: bool) {
+        if let Some(it) = self.watched.front_mut() {
+            it.follow.pending_gap = is_doubtful.then_some(0..1);
+            let claim = it.rendition.claim();
+            let open = it.follow.open(&it.rendition, &claim);
+            it.rendition.live.set_open(open);
+        }
+    }
+
     pub(crate) fn add_parts(&mut self, which: usize, parts: Vec<Part>, is_over: bool) {
         self.parts.add(which, parts, is_over.then_some(true));
     }

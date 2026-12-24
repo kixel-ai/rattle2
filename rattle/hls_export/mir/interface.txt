@@ -424,6 +424,15 @@ public_fn "hls_export::rendition::impl-Rendition::stop" {
     clause "ensures"
     clause "ensures"
 }
+public_fn "hls_export::rendition::impl-Rendition::doubt" {
+    doc Whether groups may be missing after the newest, until `break_continuity` says that they are. Until then no playlist lists the
+    doc parts of the segment that isn't complete, as it may end without groups that came after those.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter is_doubtful "bool"
+    clause "ensures"
+}
 public_fn "hls_export::rendition::impl-Rendition::break_continuity" {
     doc Groups are missing after the newest.
     on "Rendition" "hls_export::rendition::Rendition"

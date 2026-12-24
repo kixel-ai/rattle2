@@ -157,6 +157,14 @@ impl Rendition {
         self.tracks.stop(start, at);
     }
 
+    /// Whether groups may be missing after the newest, until `break_continuity` says that they are. Until then no playlist lists the
+    /// parts of the segment that isn't complete, as it may end without groups that came after those.
+    pub fn doubt(&mut self, is_doubtful: bool)
+        ensures { self.new.tracks ≡ record self.old.tracks { is_doubtful = is_doubtful } }
+    {
+        self.tracks.doubt(is_doubtful);
+    }
+
     /// Groups are missing after the newest.
     pub fn break_continuity(&mut self)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }

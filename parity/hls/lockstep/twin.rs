@@ -16,6 +16,7 @@ use moq_net::Timestamp;
 use super::super::grid::{Grid, Slot};
 use super::super::log::{note, same, same_text};
 use super::super::text::token;
+use super::beside::Parts;
 use super::{Config, Follow, Read, Rendition};
 
 /// The init segment of a rendition that has none yet, so that we see its rows too.
@@ -108,16 +109,25 @@ const MARKS: [&str; 5] = [
 /// What the playlists of a broadcast share.
 pub(crate) struct Names {
     counts: port::Counts,
-    /// The newest playlist of each name, and whether one before it had a discontinuity since. moq-hls counts that for both, and
-    /// the port for its own.
-    newest: BTreeMap<Vec<u8>, (u64, bool)>,
+    /// The playlists of each name that something still reads, or did until another joined.
+    all: BTreeMap<Vec<u8>, BTreeMap<u64, Named>>,
+}
+
+/// moq-hls counts the discontinuities of a name for all of its playlists together, and the port for each.
+#[derive(Default)]
+struct Named {
+    /// Whether another had one since.
+    is_changed: bool,
+    /// Whether the port no longer counts its own.
+    is_apart: bool,
+    is_gone: bool,
 }
 
 impl Names {
     pub(crate) fn new() -> Self {
         Self {
             counts: port::Counts::new(),
-            newest: BTreeMap::new(),
+            all: BTreeMap::new(),
         }
     }
 
@@ -127,18 +137,35 @@ impl Names {
 
     pub(crate) fn forget(&mut self) {
         self.counts.forget();
+        self.all.retain(|_, all| {
+            all.retain(|_, it| !it.is_gone);
+            !all.is_empty()
+        });
+    }
+
+    fn named(&mut self, name: &[u8], id: u64) -> &mut Named {
+        let all = self.all.get_mut(name);
+        all.and_then(|it| it.get_mut(&id)).expect("it joined")
+    }
+
+    /// Playlist `id` had a discontinuity, or nobody counts them anymore.
+    fn change(&mut self, name: &[u8], id: u64) {
+        let others = self.all.get_mut(name).into_iter().flatten();
+        others
+            .filter(|it| *it.0 != id)
+            .for_each(|it| it.1.is_changed = true);
     }
 }
 
 /// The port of one playlist, whatever tracks it goes through.
-struct Chain {
+pub(super) struct Chain {
     id: u64,
-    port: port::Rendition,
+    pub(super) port: port::Rendition,
     /// How many discontinuities it had.
     count: u64,
     /// Which of its renditions is read, and which is the newest. Each has the number of its source.
-    reading: u64,
-    newest: u64,
+    pub(super) reading: u64,
+    pub(super) newest: u64,
     /// The newest.
     rendition: Weak<Rendition>,
     /// The tag that the port has for the newest.
@@ -146,16 +173,27 @@ struct Chain {
     /// The newest left the catalog, and the port hasn't heard of it, as another may replace it at once.
     is_retired: bool,
     /// The catalog failed, so no playlist lists what moq-hls still reads.
-    is_over: bool,
+    pub(super) is_over: bool,
     /// Why the port no longer goes along.
-    apart: Option<&'static str>,
+    pub(super) apart: Option<&'static str>,
     name: Vec<u8>,
     names: Arc<Mutex<Names>>,
-    agreed: u64,
-    marks: BTreeSet<&'static str>,
+    pub(super) beside: Parts,
+    pub(super) agreed: u64,
+    pub(super) marks: BTreeSet<&'static str>,
 }
 
 impl Chain {
+    /// The port no longer goes along.
+    pub(super) fn leave_behind(&mut self, why: &'static str) {
+        if self.apart.is_none() {
+            self.apart = Some(why);
+            let mut names = lock(&self.names);
+            names.change(&self.name, self.id);
+            names.named(&self.name, self.id).is_apart = true;
+        }
+    }
+
     /// After the port did something.
     fn go_on(&mut self) {
         if !self.port.is_waiting() {
@@ -164,13 +202,13 @@ impl Chain {
         let count = self.port.discontinuity();
         let mut names = lock(&self.names);
         names.counts.reach(&self.name, count);
-        if let Some((newest, is_changed)) = names.newest.get_mut(&self.name) {
-            if *newest != self.id {
-                *is_changed |= count > self.count;
-            } else if *is_changed {
-                self.apart
-                    .get_or_insert("one before it had a discontinuity");
-            }
+        if count > self.count {
+            names.change(&self.name, self.id);
+        }
+        let is_changed = names.named(&self.name, self.id).is_changed;
+        drop(names);
+        if is_changed {
+            self.leave_behind("another of its name had a discontinuity");
         }
         self.count = count;
     }
@@ -183,7 +221,7 @@ impl Chain {
     }
 
     /// The newest left the catalog, and none replaced it.
-    fn retire(&mut self) {
+    pub(super) fn retire(&mut self) {
         if std::mem::take(&mut self.is_retired) {
             self.port.retire();
             self.go_on();
@@ -202,6 +240,7 @@ impl Drop for Chain {
     fn drop(&mut self) {
         if let Ok(mut names) = self.names.lock() {
             names.counts.leave(&self.name);
+            names.named(&self.name, self.id).is_gone = true;
         }
         note("playlist", self.agreed, self.apart.unwrap_or("to the end"));
         for mark in &self.marks {
@@ -210,8 +249,8 @@ impl Drop for Chain {
     }
 }
 
-struct Place {
-    chain: Arc<Mutex<Chain>>,
+pub(super) struct Place {
+    pub(super) chain: Arc<Mutex<Chain>>,
     /// Its number in the chain.
     turn: AtomicU64,
 }
@@ -219,7 +258,7 @@ struct Place {
 /// What a rendition has of its playlist's port.
 #[derive(Default)]
 pub(super) struct Twin {
-    place: OnceLock<Place>,
+    pub(super) place: OnceLock<Place>,
     /// The grid of its watcher.
     watcher: OnceLock<u64>,
     /// The end of its track, until the rendition ends too.
@@ -228,7 +267,7 @@ pub(super) struct Twin {
     resets: AtomicU64,
 }
 
-fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
     it.lock().expect("twin lock poisoned")
 }
 
@@ -286,9 +325,9 @@ impl Follow {
         let mut guard = lock(&place.chain);
         let it = &mut *guard;
         if watcher != self.grid.id {
-            it.apart.get_or_insert("another watcher");
+            it.leave_behind("another watcher");
         } else if rendition.media.sibling && !is_listing {
-            it.apart.get_or_insert("the broadcast of its track ended");
+            it.leave_behind("the broadcast of its track ended");
         }
         if it.apart.is_some() {
             return;
@@ -312,6 +351,9 @@ impl Follow {
             same("the track that is read", &turn, &it.reading);
             step(&mut it.port, calls, read, size);
             it.go_on();
+            if turn == it.reading {
+                it.port.doubt(self.pending_gap.is_some());
+            }
         }
         drop(guard);
         rendition.port_reset();
@@ -326,7 +368,7 @@ impl Follow {
 }
 
 impl Place {
-    fn turn(&self) -> u64 {
+    pub(super) fn turn(&self) -> u64 {
         self.turn.load(Ordering::Relaxed)
     }
 }
@@ -341,29 +383,41 @@ impl Rendition {
             let name = format!("{}/{}", self.kind.as_str(), self.name).into_bytes();
             let mut all = lock(&names);
             let count = all.counts.join(name.clone());
-            all.newest.insert(name.clone(), (id, false));
+            let others = all.all.entry(name.clone()).or_default();
+            let is_behind = others.values().any(|it| it.is_apart);
+            others.insert(id, Named::default());
             drop(all);
             let source = self.port_source(0, &self.tag);
             let mut port = port::Rendition::new(source, self.fanout.window.as_nanos(), count);
             port.raise_target_duration(self.target_duration);
             port.label(self.generation().as_deref().map(token));
+            let mut beside = Parts::default();
+            if let Some(rate) = self.port_rate() {
+                port.declare_rate(rate.to_bits());
+                beside.has_target = self.part_target.get().is_some();
+            }
+            let mut chain = Chain {
+                id,
+                port,
+                count,
+                reading: 0,
+                newest: 0,
+                rendition: Arc::downgrade(self),
+                tag: self.tag.clone(),
+                is_retired: false,
+                is_over: false,
+                apart: None,
+                name,
+                names,
+                beside,
+                agreed: 0,
+                marks: BTreeSet::new(),
+            };
+            if is_behind {
+                chain.leave_behind("another of its name left the port behind");
+            }
             Place {
-                chain: Arc::new(Mutex::new(Chain {
-                    id,
-                    port,
-                    count,
-                    reading: 0,
-                    newest: 0,
-                    rendition: Arc::downgrade(self),
-                    tag: self.tag.clone(),
-                    is_retired: false,
-                    is_over: false,
-                    apart: None,
-                    name,
-                    names,
-                    agreed: 0,
-                    marks: BTreeSet::new(),
-                })),
+                chain: Arc::new(Mutex::new(chain)),
                 turn: AtomicU64::new(0),
             }
         })
@@ -391,7 +445,7 @@ impl Rendition {
     }
 
     /// Its port, unless that is another's by now or no longer goes along.
-    fn port_as_newest(&self) -> Option<MutexGuard<'_, Chain>> {
+    pub(super) fn port_as_newest(&self) -> Option<MutexGuard<'_, Chain>> {
         let place = self.twin.place.get()?;
         let chain = lock(&place.chain);
         (chain.apart.is_none() && chain.newest == place.turn()).then_some(chain)
@@ -399,7 +453,7 @@ impl Rendition {
 
     pub(super) fn apart(&self, why: &'static str) {
         if let Some(place) = self.twin.place.get() {
-            lock(&place.chain).apart.get_or_insert(why);
+            lock(&place.chain).leave_behind(why);
         }
     }
 
@@ -442,7 +496,7 @@ impl Rendition {
     }
 
     /// Whether the window lost all rows without the port.
-    fn is_cleared(&self) -> bool {
+    pub(super) fn is_cleared(&self) -> bool {
         self.live.resets() != self.twin.resets.load(Ordering::Relaxed)
     }
 
@@ -534,11 +588,19 @@ impl Rendition {
         };
         let mut chain = lock(&place.chain);
         if place.turn() == chain.reading && !chain.is_over && !chain.port.is_finished() {
-            chain.apart.get_or_insert("it closed without an end");
+            chain.leave_behind("it closed without an end");
+        }
+        // Once it is closed without a row, the playlist lets go of it, as `port_same` says.
+        let newest = chain.rendition.upgrade();
+        drop(chain);
+        if let Some(newest) = newest
+            && !std::ptr::eq(&*newest, self)
+        {
+            newest.inherited(&newest.live.window().segments);
         }
     }
 
-    fn port_clock(&self) -> Option<port::Clock> {
+    pub(super) fn port_clock(&self) -> Option<port::Clock> {
         let wall = self.clock.as_ref()?.wall();
         let scale = wall.scale().expect("a clock has a scale").as_u64();
         Some(
@@ -551,7 +613,7 @@ impl Rendition {
     }
 
     /// Gives the port each init segment that there is, or `other` for one that isn't built.
-    fn port_with_inits(&self, other: Option<&str>) -> Option<MutexGuard<'_, Chain>> {
+    pub(super) fn port_with_inits(&self, other: Option<&str>) -> Option<MutexGuard<'_, Chain>> {
         let mut inits: Vec<_> = self
             .lineage()
             .iter()
@@ -615,7 +677,7 @@ impl Rendition {
             return;
         };
         let it = &mut *chain;
-        let playlist = it.port.media_playlist(self.port_clock(), None);
+        let playlist = it.port.media_playlist(self.port_clock(), None, None);
         match real {
             Ok(None) => same("a playlist", &None, &playlist),
             Ok(Some(real)) => {
@@ -681,7 +743,7 @@ impl Rendition {
         if !matches!(self.media_playlist(None), Ok(Some(_)))
             && let Some(chain) = self.port_with_inits(None)
         {
-            let port = chain.port.media_playlist(self.port_clock(), None);
+            let port = chain.port.media_playlist(self.port_clock(), None, None);
             same("no playlist", &None, &port);
         }
         if run.init.is_some() {
@@ -696,7 +758,7 @@ impl Rendition {
             return;
         };
         let port = &chain.port;
-        let port = port.media_playlist(self.port_clock(), query.map(str::as_bytes));
+        let port = port.media_playlist(self.port_clock(), query.map(str::as_bytes), None);
         same_text("a playlist that is read", real, &port.unwrap_or_default());
         chain.agreed += 1;
     }

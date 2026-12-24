@@ -883,7 +883,7 @@ tracks-impl-Tracks-start-invariant_of-self-2 known =
           (ap (λ it. it.source) is ∙ source' ∙ ap (λ it. it.source) init ∙ source)
           (ap (λ it. it.lister.share) is ∙ limit-all (share ∙ ap (λ it. limit it.lister.share) init ∙ ap limit all))
           passed in
-    rw known.take-next.ensures.unnamed-2 (to-tracks {𝓁} (record old { before = after.self-before; now = now; next = None; is_stale = false }) made)
+    rw known.take-next.ensures.unnamed-2 (to-tracks {𝓁} (record old { before = after.self-before; now = now; next = None; is_stale = false; is_doubtful = false }) made)
 
 pub tracks-impl-Tracks-start-returns {𝓁} : tracks-impl-Tracks-start-returns-goal {𝓁}
 tracks-impl-Tracks-start-returns known =
@@ -902,7 +902,7 @@ tracks-impl-Tracks-start-returns known =
             ])
         ]) in
     let (_, rows) = known.set_max_age.ensures.value in
-    leave-none (ap entries (known.end-self ∙ ap (λ next. record old { before = after.self-before; now = now; next = next; is_stale = false })
+    leave-none (ap entries (known.end-self ∙ ap (λ next. record old { before = after.self-before; now = now; next = next; is_stale = false; is_doubtful = false })
             known.take-next.ensures.unnamed-2)
         ∙ entries-start old known.in-Some.field-0 now after.self-before (sym known.take-next.ensures.value ∙ known.in-Some.is)
           (ap (λ it. it.lister.window.rows) known.replace-old.ensures.unnamed-2 ∙ rows

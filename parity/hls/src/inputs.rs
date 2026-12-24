@@ -145,7 +145,8 @@ fn cuts(random: &mut impl Rng, out: &mut Vec<u8>) {
             0 => out.extend([op + 10, any % 4]),
             1 => out.push(op + 11),
             2 => out.extend([op + 12, any]),
-            3..8 => out.push(op + 13),
+            3 => out.extend([op + 13, any]),
+            4..8 => out.push(op + 14),
             _ => {
                 let which = [0, 0, 0, 1, 2, any][random.random_range(0..6)];
                 let count = random.random_range(0..5) + 5 * random.random_range(0..4);

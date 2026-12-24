@@ -11,7 +11,7 @@ pub mod error;
 pub mod number;
 
 pub use crypto::{HeaderKey, PacketKey};
-pub use decode::{CidParser, FixedLength, Packet, PartialDecode, Protected};
+pub use decode::{CidParser, FixedLength, Kind, Layout, Long, Packet, PartialDecode, Protected, Span, read_layout};
 pub use encode::{Header, PartialEncode};
 pub use error::PacketError;
 pub use number::PacketNumber;

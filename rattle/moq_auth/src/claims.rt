@@ -55,8 +55,24 @@ impl Scope {
             → net.reaches (paths.names self.now.root) self.now.subscribe.members path ≡ true
         }
     {
-        covers(&self.publish, &self.root, &claims.publish.path, &claims.root)
-            && covers(&self.subscribe, &self.root, &claims.subscribe.path, &claims.root)
+        self.allows_role(claims, Role::Publish) && self.allows_role(claims, Role::Subscribe)
+    }
+
+    /// Whether every prefix `claims` grants in one role is covered by this scope in the same.
+    fn allows_role(&self, claims: &Claims, role: Role) -> bool
+        ensures {
+            result ≡ true → (path : _)
+            → net.reaches (paths.names claims.now.root)
+                (elim role [ types.Publish ↦ claims.now.publish.path.members | types.Subscribe ↦ claims.now.subscribe.path.members ]) path
+              ≡ true
+            → net.reaches (paths.names self.now.root)
+                (elim role [ types.Publish ↦ self.now.publish.members | types.Subscribe ↦ self.now.subscribe.members ]) path
+              ≡ true
+        }
+    {
+        let granted = role.of(&self.publish, &self.subscribe);
+        let requested = role.of(&claims.publish.path, &claims.subscribe.path);
+        covers(granted, &self.root, requested, &claims.root)
     }
 
     /// The access `claims` grant at `path`, if this scope allows them: what verifying a token with a scoped key and then
@@ -75,6 +91,25 @@ impl Scope {
             return Err(Error::ScopeExceeded);
         }
         claims.authorize(path)
+    }
+}
+
+/// What a token's holder may do with a path.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Role {
+    Publish,
+    Subscribe,
+}
+
+impl Role {
+    /// Of what is granted to publishers and to subscribers, what this role has.
+    pub fn of<T: Copy>(self, publish: T, subscribe: T) -> T
+        ensures { result ≡ elim self [ types.Publish ↦ publish | types.Subscribe ↦ subscribe ] }
+    {
+        match self {
+            Role::Publish => publish,
+            Role::Subscribe => subscribe,
+        }
     }
 }
 

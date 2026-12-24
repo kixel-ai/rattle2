@@ -78,7 +78,8 @@ impl-DoubleEndedIterator-for-Parts-next_back-loop-at-preserved k =
 pub strip-strip_prefix-index-requires {𝓁} : needs.strip-strip_prefix-index-requires-goal {𝓁}
 strip-strip_prefix-index-requires known =
     let slash : get_elem? known.in_ok-rest.field-0.now 0 ≡ some 47 =
-        grind (known.first.ensures.value, known.in-Some.is, known.in_47.is, known.as_bytes.ensures.same) in
+        grind (known.first.ensures.value, known.copied-next.ensures, known.in-Some.is, known.if-not-ends_segment.is,
+            known.ends_segment.ensures.value, known.as_bytes.ensures.same) in
     after_ascii known.in_ok-rest.field-0.now 0 47 (test_in known.as_bytes.ensures.is_utf8) slash omega
 
 pub escaped-returns {𝓁} : needs.escaped-returns-goal {𝓁}

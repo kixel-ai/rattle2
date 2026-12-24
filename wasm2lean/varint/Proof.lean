@@ -1,4 +1,5 @@
 import Statement
+import VarintInput
 
 /-!
 The bytes of `varint.wasm` do what `Spec` says. `Wasm` is what `wasm2lean` lifted from those bytes: `Wasm.f3` is `value`,
@@ -39,34 +40,6 @@ theorem Finds.want {σ : Type} {mem : Mem} {world : World σ} {stack : BitVec 32
   by_cases h : c
   · rw [ite_eq_left h]; exact yes h
   · rw [ite_eq_right h]; exact no h
-
-theorem ones_cases (x : BitVec 8) : (Spec.ones x.toNat = 0 ∧ x.toNat < 128)
-    ∨ (Spec.ones x.toNat = 1 ∧ 128 ≤ x.toNat ∧ x.toNat < 192) ∨ (Spec.ones x.toNat = 2 ∧ 192 ≤ x.toNat ∧ x.toNat < 224)
-    ∨ (Spec.ones x.toNat = 3 ∧ 224 ≤ x.toNat ∧ x.toNat < 240) ∨ (Spec.ones x.toNat = 4 ∧ 240 ≤ x.toNat ∧ x.toNat < 248)
-    ∨ (Spec.ones x.toNat = 5 ∧ 248 ≤ x.toNat ∧ x.toNat < 252) ∨ (Spec.ones x.toNat = 6 ∧ 252 ≤ x.toNat ∧ x.toNat < 254)
-    ∨ (Spec.ones x.toNat = 7 ∧ x.toNat = 254) ∨ (Spec.ones x.toNat = 8 ∧ x.toNat = 255) := by
-  revert x; decide
-
-theorem take_input (mem : Mem) (a n more bits first : Nat) :
-    Spec.take more bits first (input mem a n) = if n < more then none
-      else some (Spec.number (first % 2 ^ bits :: input mem a more), input mem (a + more) (n - more)) := by
-  unfold Spec.take
-  rw [length_input]
-  split
-  · rfl
-  · rw [input_take _ _ _ _ (by omega), input_drop]
-
-theorem quic_input (mem : Mem) (a n : Nat) (h : 0 < n) :
-    Spec.quic (input mem a n) = Spec.take (2 ^ ((mem.read8 a).toNat / 64) - 1) 6 (mem.read8 a).toNat
-      (input mem (a + 1) (n - 1)) := by
-  obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-  rw [input_succ]; rfl
-
-theorem leadingOnes_input (mem : Mem) (a n : Nat) (h : 0 < n) :
-    Spec.leadingOnes (input mem a n) = Spec.take (Spec.ones (mem.read8 a).toNat) (7 - Spec.ones (mem.read8 a).toNat)
-      (mem.read8 a).toNat (input mem (a + 1) (n - 1)) := by
-  obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-  rw [input_succ]; rfl
 
 /-! ### The reader -/
 
@@ -195,7 +168,7 @@ theorem value_correct : Returns "value" Spec.value := by
       = some ⟨"value".toList.map Char.toNat, 0, 3⟩ := by decide
   have run : call host (fuel + 2) Wasm.bytes "value" [.i32 at_, .i32 count] ⟨mem, [.i32 stack], world⟩
       = some (Wasm.f3 host (fuel + 2) mem world stack at_ count) := by
-    unfold call; rw [Wasm.decode_eq, Option.bind_eq_bind, Option.bind_some, exported]; rfl
+    exact call_eq Wasm.decode_eq exported
   have back : stack - 16#32 + 16#32 = stack := BitVec.sub_add_cancel _ _
   rw [run, Wasm.f3.eq_succ, Wasm.f3.n0.eq, if_zero]
   by_cases empty : count.toNat = 0
@@ -221,7 +194,7 @@ theorem rest_correct : Returns "rest" Spec.rest := by
       = some ⟨"rest".toList.map Char.toNat, 0, 0⟩ := by decide
   have run : call host (fuel + 2) Wasm.bytes "rest" [.i32 at_, .i32 count] ⟨mem, [.i32 stack], world⟩
       = some (Wasm.f0 host (fuel + 2) mem world stack at_ count) := by
-    unfold call; rw [Wasm.decode_eq, Option.bind_eq_bind, Option.bind_some, exported]; rfl
+    exact call_eq Wasm.decode_eq exported
   have back : stack - 16#32 + 16#32 = stack := BitVec.sub_add_cancel _ _
   rw [run, Wasm.f0.eq_succ, Wasm.f0.n0.eq, if_zero]
   by_cases empty : count.toNat = 0

@@ -114,8 +114,10 @@ go() {
 		export CGO_LDFLAGS="$library -Wl,-rpath,$folder"
 		nix develop "$OLDPWD#go" --command go test -asan -count=1 -timeout 60s -coverpkg=./go/... -coverprofile=covered .
 		nix develop "$OLDPWD#go" --command go tool cover -func=covered >functions
-		# Every function that a caller sees, but for those that only make text.
-		if awk '$3 == "0.0%" && $2 ~ /^[A-Z]/ && $2 !~ /^(Error|String)$/' functions | grep .; then
+		# Every function that a caller sees, but for those that only make text. The runtime is the same in each package, so there
+		# one that calls it is enough.
+		if awk '$2 ~ /^[A-Z]/ && $2 !~ /^(Error|String)$/ { sub(/.*\/snek\.go/, "snek.go"); if ($3 == "0.0%") all[$1 " " $2]; else called[$1 " " $2] }
+			END { for (it in all) if (!(it in called)) print it }' functions | grep .; then
 			echo "no test calls these functions of Go" >&2
 			exit 1
 		fi

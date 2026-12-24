@@ -19,7 +19,7 @@ Decided 2026-12-24: that PR lands first, with a harness and a pin of its own, an
    - `moq_drain`, `moq_rotate` and `moq_dial`, by `handoff`
 
 - **How:** decide for each file whether the change reaches what `rattle/` ports. Port what does, prove it again, record `moq`'s new answers, and move the file in the `[oracle]` of its crate's `snek.toml`. A pin moves only with a harness that builds that commit. Give the reason for each file that needs no change.
-- **Not here:** `moq`'s new stream assembler, of 1 KiB pages that each have a bitmap ([13204](https://github.com/moq-dev/moq/pull/13204) and [13319](https://github.com/moq-dev/moq/pull/13319)). `kuic_buffer` gets that in [a quest of its own](/quest/m10/kuic-assembler-pages.md), so give that as the reason for `assembler.rs`. Its `send_buffer.rs` belongs here.
+- **Not here:** `moq`'s new stream assembler, of 1 KiB pages that each have a bitmap ([13204](https://github.com/moq-dev/moq/pull/13204) and [13319](https://github.com/moq-dev/moq/pull/13319)). `kuic_buffer` has such pages since [PR 208](https://github.com/kixel-ai/rattle2/pull/208), so give that as the reason for `assembler.rs`. Its `send_buffer.rs` belongs here.
 
 ## Closes
 

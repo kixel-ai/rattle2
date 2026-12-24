@@ -295,7 +295,12 @@ impl fmt::Display for Given {
             By::Subscription => "subscription",
             By::Finder => "finder",
         };
-        let side = if self.is_moq { "moq" } else { "port" };
+        let side = match self.by {
+            _ if self.is_moq => "moq",
+            // moq-net has none, and `snek` looks for one beside each port.
+            By::Finder => "alone",
+            By::Nobody | By::Subscription => "port",
+        };
         write!(f, "{when}/{by}/{side}")
     }
 }

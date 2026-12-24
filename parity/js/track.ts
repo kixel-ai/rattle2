@@ -218,8 +218,8 @@ const late: Script = async (bytes, tell) => {
 		group: create(key) as any,
 	});
 	type Made = ReturnType<typeof make>;
-	const isReceived = (at(5) >> 5) % 2 === 1;
-	const free = (it: Made) => (isReceived && !it.hasEnd && it.high > it.key && it.start !== undefined && it.high > it.start ? it.high : it.high + 1);
+	// The first key after a group, which may touch it: see `received`.
+	const free = (it: Made) => (!it.hasEnd && it.high > it.key && it.start !== undefined && it.high > it.start ? it.high : it.high + 1);
 	const works = (run: () => void) => {
 		try {
 			run();
@@ -350,7 +350,7 @@ const late: Script = async (bytes, tell) => {
 		} else if ((kind === 10 || kind === 14) && it && it.key > low) {
 		} else if ((kind === 10 || kind === 14) && made.slice(0, chosen).some((it) => it.cameAgain && !it.isDropped)) {
 		} else if (kind < 8) {
-			if (it) tell(22, write(it, Math.min(it.high + (more >> 4), (above?.key ?? most) - (isReceived ? 0 : 1))) ? 1 : 0);
+			if (it) tell(22, write(it, Math.min(it.high + (more >> 4), above?.key ?? most)) ? 1 : 0);
 		} else if (kind === 8) {
 			it?.group.finish();
 			if (it) it.group = undefined;
@@ -432,6 +432,13 @@ function undrained(words: bigint[]): bigint[] {
 	return kept;
 }
 
+/** A script of `late` whose groups come from a session, for here all of a track do that a session feeds. */
+function received(line: string): string {
+	const bytes = Buffer.from(line.padEnd(12, "0"), "hex");
+	bytes[5] |= 32;
+	return bytes.toString("hex");
+}
+
 const recorded = readFileSync(new URL("../../rattle/moq_track/moq.txt", import.meta.url), "utf8");
 let seed = 1n;
 const random = () => {
@@ -444,6 +451,7 @@ for (const [name, script] of Object.entries(scripts)) {
 	for (let left = only ? 0 : Number(count ?? 0); left > 0; left--) {
 		lines.push(Buffer.from(Array.from({ length: (random() % 90) + 4 }, random)).toString("hex"));
 	}
+	if (name === "late") lines.splice(0, lines.length, ...lines.map(received));
 	const { stdout } = spawnSync("cargo", [...moqNet, name], { input: lines.join("\n"), encoding: "utf8", maxBuffer: 2 ** 30 });
 	const answers = stdout.trimEnd().split("\n");
 	let [same, drained] = [0, 0];

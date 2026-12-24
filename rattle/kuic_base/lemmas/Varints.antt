@@ -1,10 +1,12 @@
 -- Varints are read back as they were written, and no other number or length fits the same bytes.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
-from native.List use length
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from native.List use get_elem?, length
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ◌≡◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌≡◌
 
 -- Bytes start with at most one varint.
 pub unique : (x y r s : List ℕ) (v w : ℕ) → ReadsVarint x v → ReadsVarint y w → x ++ r ≡ y ++ s → (x ≡ y) × (v ≡ w) × (r ≡ s)
@@ -25,18 +27,78 @@ unique x y r s v w (inr (inr (inr a))) (inr (inl b)) same = grind_qf only (a, b,
 unique x y r s v w (inr (inr (inr a))) (inr (inr (inl b))) same = grind_qf only (a, b, same)
 unique x y r s v w (inr (inr (inr a))) (inr (inr (inr b))) same = grind_qf only (a, b, same)
 
--- What the digits after each tag make up.
-pub read1 : (a : ℕ) → a < 64 → ReadsVarint [ a ] (a % 64)
-read1 a small = inl (omega, grind_qf only small)
+-- What bytes that are read as one number make up, without the tag that the first of them has.
+abbrev pub Bytes : List ℕ → Type 0
+Bytes bytes = (at byte : ℕ) → get_elem? bytes at ≡ some byte → byte < 256
 
-pub read2 : (a b : ℕ) → 64 ≤ a → a < 128 → b < 256 → ReadsVarint [ a, b ] (a % 64 * 256 + b)
-read2 a b low high small = inr (inl (omega, grind_qf only (low, high, small)))
+uncons : (count : ℕ) (bytes : List ℕ) → length bytes ≡ suc count
+    → (first : ℕ) × (rest : List ℕ) × (bytes ≡ first ∷ rest) × (length rest ≡ count)
+uncons count [] long = absurd (grind_qf only long)
+uncons count (first ∷ rest) long = (first, rest, refl, omega long)
 
-pub read4 : (a b c d : ℕ) → 128 ≤ a → a < 192 → b < 256 → c < 256 → d < 256
-    → ReadsVarint [ a, b, c, d ] (((a % 64 * 256 + b) * 256 + c) * 256 + d)
-read4 a b c d low high sb sc sd = inr (inr (inl (omega, grind_qf only (low, high, sb, sc, sd))))
+ends : (bytes : List ℕ) → length bytes ≡ 0 → bytes ≡ []
+ends [] _ = refl
+ends (_ ∷ _) long = absurd (grind_qf only long)
 
-pub read8 : (a b c d e f g h : ℕ) → 192 ≤ a → a < 256 → b < 256 → c < 256 → d < 256 → e < 256 → f < 256 → g < 256 → h < 256
-    → ReadsVarint [ a, b, c, d, e, f, g, h ]
-        (((((((a % 64 * 256 + b) * 256 + c) * 256 + d) * 256 + e) * 256 + f) * 256 + g) * 256 + h)
-read8 a b c d e f g h low high sb sc sd se sf sg sh = inr (inr (inr (omega, grind_qf only (low, high, sb, sc, sd, se, sf, sg, sh))))
+-- The first byte of a varint is the first of all that is left.
+pub first-of : (count : ℕ) (bytes rest : List ℕ) {all : List ℕ} {head : ℕ} → length bytes ≡ suc count → all ≡ bytes ++ rest
+    → get_elem? all 0 ≡ some head → get_elem? bytes 0 ≡ some head
+first-of count [] _ long _ _ = absurd (grind_qf only long)
+first-of count (_ ∷ _) _ _ whole first = grind_qf only (whole, first)
+
+pub read1 : (bytes : List ℕ) (head : ℕ) → length bytes ≡ 1 → get_elem? bytes 0 ≡ some head → head < 64
+    → ReadsVarint bytes (of_big_endian bytes)
+read1 [] _ long _ _ = absurd (grind_qf only long)
+read1 (_ ∷ _ ∷ _) _ long _ _ = absurd (omega long)
+read1 [ a ] head _ first low =
+    let is : a ≡ head = grind_qf only first in
+    inl (omega (is, low), grind_qf only (is, low))
+
+pub read2 : (bytes : List ℕ) (head : ℕ) → length bytes ≡ 2 → Bytes bytes → get_elem? bytes 0 ≡ some head → 64 ≤ head → head < 128
+    → ReadsVarint bytes (of_big_endian bytes - 2 ^ 14)
+read2 bytes head long each first low high =
+    let (a, r0, is-a, l0) = uncons 1 bytes long in
+    let (b, r1, is-b, l1) = uncons 0 r0 l0 in
+    let is : bytes ≡ [ a, b ] = grind_qf only (is-a, is-b, ends r1 l1) in
+    let is-head : a ≡ head = grind_qf only (first, is) in
+    let sb : b < 256 = each 1 b (ap (λ it. get_elem? it 1) is) in
+    subst (λ it. ReadsVarint it (of_big_endian it - 2 ^ 14)) (sym is)
+      (inr (inl (omega (is-head, low, high, sb), grind_qf only (is-head, low, high, sb))))
+
+pub read4 : (bytes : List ℕ) (head : ℕ) → length bytes ≡ 4 → Bytes bytes → get_elem? bytes 0 ≡ some head → 128 ≤ head → head < 192
+    → ReadsVarint bytes (of_big_endian bytes - 2 ^ 31)
+read4 bytes head long each first low high =
+    let (a, r0, is-a, l0) = uncons 3 bytes long in
+    let (b, r1, is-b, l1) = uncons 2 r0 l0 in
+    let (c, r2, is-c, l2) = uncons 1 r1 l1 in
+    let (d, r3, is-d, l3) = uncons 0 r2 l2 in
+    let is : bytes ≡ [ a, b, c, d ] = grind_qf only (is-a, is-b, is-c, is-d, ends r3 l3) in
+    let is-head : a ≡ head = grind_qf only (first, is) in
+    let sb : b < 256 = each 1 b (ap (λ it. get_elem? it 1) is) in
+    let sc : c < 256 = each 2 c (ap (λ it. get_elem? it 2) is) in
+    let sd : d < 256 = each 3 d (ap (λ it. get_elem? it 3) is) in
+    subst (λ it. ReadsVarint it (of_big_endian it - 2 ^ 31)) (sym is)
+      (inr (inr (inl (omega (is-head, low, high, sb, sc, sd), grind_qf only (is-head, low, high, sb, sc, sd)))))
+
+pub read8 : (bytes : List ℕ) (head : ℕ) → length bytes ≡ 8 → Bytes bytes → get_elem? bytes 0 ≡ some head → 192 ≤ head → head < 256
+    → ReadsVarint bytes (of_big_endian bytes - 3 * 2 ^ 62)
+read8 bytes head long each first low high =
+    let (a, r0, is-a, l0) = uncons 7 bytes long in
+    let (b, r1, is-b, l1) = uncons 6 r0 l0 in
+    let (c, r2, is-c, l2) = uncons 5 r1 l1 in
+    let (d, r3, is-d, l3) = uncons 4 r2 l2 in
+    let (e, r4, is-e, l4) = uncons 3 r3 l3 in
+    let (f, r5, is-f, l5) = uncons 2 r4 l4 in
+    let (g, r6, is-g, l6) = uncons 1 r5 l5 in
+    let (h, r7, is-h, l7) = uncons 0 r6 l6 in
+    let is : bytes ≡ [ a, b, c, d, e, f, g, h ] = grind_qf only (is-a, is-b, is-c, is-d, is-e, is-f, is-g, is-h, ends r7 l7) in
+    let is-head : a ≡ head = grind_qf only (first, is) in
+    let sb : b < 256 = each 1 b (ap (λ it. get_elem? it 1) is) in
+    let sc : c < 256 = each 2 c (ap (λ it. get_elem? it 2) is) in
+    let sd : d < 256 = each 3 d (ap (λ it. get_elem? it 3) is) in
+    let se : e < 256 = each 4 e (ap (λ it. get_elem? it 4) is) in
+    let sf : f < 256 = each 5 f (ap (λ it. get_elem? it 5) is) in
+    let sg : g < 256 = each 6 g (ap (λ it. get_elem? it 6) is) in
+    let sh : h < 256 = each 7 h (ap (λ it. get_elem? it 7) is) in
+    subst (λ it. ReadsVarint it (of_big_endian it - 3 * 2 ^ 62)) (sym is)
+      (inr (inr (inr (omega (is-head, low, high, sb, sc, sd, se, sf, sg, sh), grind_qf only (is-head, low, high, sb, sc, sd, se, sf, sg, sh)))))

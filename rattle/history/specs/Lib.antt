@@ -1,4 +1,5 @@
 -- Append-only lists of which one owner has the whole, and any number of others a prefix.
+pub mod Allows
 from Prim.Native.Nat use zero, ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use Composition, Owned, composing, invalid
 pub from RattleOwnership.Model use Model

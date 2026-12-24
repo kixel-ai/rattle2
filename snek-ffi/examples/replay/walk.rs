@@ -94,6 +94,10 @@ pub trait Language {
     /// A condition: whether an optional handle or borrow is none.
     fn is_none(&self, ty: &Type, got: &str, is: bool) -> String;
     fn none(&self, ty: &Type) -> String;
+    /// An optional handle or borrow that has this one.
+    fn wrapped(&self, _ty: &Type, it: String) -> String {
+        it
+    }
     /// What an optional handle or borrow has.
     fn some(&self, _ty: &Type, got: &str) -> String {
         got.into()
@@ -150,6 +154,13 @@ pub trait Language {
     ) -> Result<(String, String)>;
 }
 
+/// A part of a program: what it tries, for a failure to say, what comes before it, and its statements.
+pub struct Block {
+    pub at: String,
+    pub globals: String,
+    pub lines: Vec<String>,
+}
+
 /// A value that later calls name.
 struct Named {
     variable: String,
@@ -193,8 +204,28 @@ impl<'a, L: Language> Walk<'a, L> {
         done.map(|()| lines)
     }
 
+    /// Every step of a program: each call, the end of what they left, and the values that no call has.
+    pub fn blocks(&mut self, calls: &[Value], library: &str) -> Result<Vec<Block>> {
+        let mut blocks = Vec::new();
+        let mut add = |it: &mut Self, at, lines| {
+            let globals = std::mem::take(&mut it.text.globals);
+            blocks.push(Block { at, globals, lines });
+        };
+        for (n, call) in calls.iter().enumerate() {
+            let at = format!("line {} of {library}'s calls.txt", n + 1);
+            let lines = self.step(call).map_err(|error| format!("{at}: {error}"))?;
+            add(self, at, lines);
+        }
+        let lines = self.rest()?;
+        add(self, format!("what is left of {library}"), lines);
+        for (name, lines) in self.samples()? {
+            add(self, format!("a {name}"), lines);
+        }
+        Ok(blocks)
+    }
+
     /// A call that the interpreter recorded.
-    pub fn step(&mut self, call: &Value) -> Result<Vec<String>> {
+    fn step(&mut self, call: &Value) -> Result<Vec<String>> {
         self.block(|it| {
             if let Some(name) = call["drop"].as_str() {
                 return it.end(&json!({ "object": name }).to_string());
@@ -213,7 +244,7 @@ impl<'a, L: Language> Walk<'a, L> {
     }
 
     /// Frees all that still has a name.
-    pub fn rest(&mut self) -> Result<Vec<String>> {
+    fn rest(&mut self) -> Result<Vec<String>> {
         self.block(|it| {
             while let Some(key) = it.named.keys().next().cloned() {
                 it.end(&key)?;
@@ -223,7 +254,7 @@ impl<'a, L: Language> Walk<'a, L> {
     }
 
     /// For each type that a caller can make by itself, the functions that every such type has.
-    pub fn samples(&mut self) -> Result<Vec<(String, Vec<String>)>> {
+    fn samples(&mut self) -> Result<Vec<(String, Vec<String>)>> {
         let mut all = Vec::new();
         let api = self.api;
         for (i, it) in api.objects.iter().enumerate() {
@@ -519,6 +550,10 @@ impl<'a, L: Language> Walk<'a, L> {
         }
         match ty.some() {
             it if it.is_plain() => Ok((self.plain(it, value)?, none())),
+            it if ty != it => {
+                let (it, left) = self.argument(it, value, is_kept)?;
+                Ok((self.language.wrapped(ty, it), left))
+            }
             Type::Object(i) => {
                 let it = self.own(*i, value)?;
                 self.spent.push((*i, it.clone()));
@@ -552,7 +587,7 @@ impl<'a, L: Language> Walk<'a, L> {
         let form = &self.api.objects[i].form;
         let is_mut = m == Mutability::Mut;
         let has_view = matches!(form, Form::String) || form.block().is_some();
-        if has_view && !is_kept && self.turn % 2 == 0 {
+        if has_view && !is_kept && self.turn.is_multiple_of(2) {
             if !is_mut {
                 return Ok((self.view(i, value)?, String::new()));
             }
@@ -650,7 +685,7 @@ impl<'a, L: Language> Walk<'a, L> {
             if is_opened && !matches!(self.api.objects[i].form, Form::List(_)) {
                 self.look(i, &lent, value)?;
             }
-            if is_opened || self.turn % 2 == 0 {
+            if is_opened || self.turn.is_multiple_of(2) {
                 return self.open(i, got, value);
             }
             self.look(i, &lent, value)?;

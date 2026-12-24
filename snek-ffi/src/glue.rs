@@ -81,6 +81,7 @@ impl Writer<'_> {
     fn write(&mut self, contract: u64) {
         let abi = self.abi;
         let library = &abi.prefix;
+        let release = plant!("rt::release(node, epoch, is_mut, ticket)", "held-forever" => "let _ = (node, epoch, is_mut, ticket);");
         self.line(format!(
             r#"#[unsafe(no_mangle)]
 pub extern "C" fn {library}_contract() -> u64 {{
@@ -95,6 +96,17 @@ pub extern "C" fn {library}_status_message(status: i32) -> *const ::std::ffi::c_
 #[unsafe(no_mangle)]
 pub extern "C" fn {library}_status_holder() -> *const ::std::ffi::c_char {{
 	rt::status_holder_ptr()
+}}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn {library}_hold(node: *const c_void, epoch: u64, is_mut: bool, status: *mut i32) -> usize {{
+	const AT: &str = "{library}_hold";
+	unsafe {{ rt::hold(node, epoch, is_mut, AT).unwrap_or_else(|it| rt::failed(status, it, AT)) }}
+}}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_mut: bool, ticket: usize) {{
+	unsafe {{ {release} }}
 }}
 
 {PLAIN}"#

@@ -41,7 +41,7 @@ use lend::Node;
 /// the nodes it holds.
 #[cfg(test)]
 pub use lend::{jam as jam_nodes, pooled};
-pub use refs::{Lent, LentMut, Ref};
+pub use refs::{Lent, LentMut, Ref, hold, release};
 // A lock in a static apart, since loom makes one anew each run.
 use std::sync::Mutex as StaticMutex;
 

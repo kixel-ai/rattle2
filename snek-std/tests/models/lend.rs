@@ -39,7 +39,7 @@ fn exiting() -> bool {
 
 /// What the runtime gives a shared borrow to give back: here, whether it went to the table.
 #[derive(Clone, Copy)]
-pub struct Ticket(bool);
+pub struct Ticket(usize);
 
 /// The runtime's note that no node names a borrow's holder: none here.
 fn unnamed(status: Status) -> Status {
@@ -116,11 +116,11 @@ use refs::{Lent, LentMut, Ref};
 /// The shared borrow of a value's node that a use of a borrow takes, as the runtime's `lib.rs` has it.
 impl Node {
     fn acquire(&self) -> Result<Ticket, Status> {
-        self.borrow.share(table(), || 0).map(Ticket)
+        self.borrow.share(table(), || 0).map(|it| Ticket(it.into()))
     }
 
     fn release(&self, ticket: Ticket) {
-        self.borrow.unshare(table(), 0, ticket.0);
+        self.borrow.unshare(table(), 0, ticket.0 != 0);
     }
 }
 

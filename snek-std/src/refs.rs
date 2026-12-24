@@ -160,6 +160,47 @@ impl Drop for Held {
     }
 }
 
+/// Hold what lent a borrow until [`release`], for the other side to read what it leads to in place, or with `is_mut` to change what
+/// a `&mut` loan leads to, which one holder at a time does. Meanwhile a call that would end the borrow fails.
+///
+/// # Safety
+/// As [`Ref::hold`], of the borrow that has this `node` and `epoch`. The value that lent it isn't freed before the release.
+pub unsafe fn hold(
+    node: *const c_void,
+    epoch: u64,
+    is_mut: bool,
+    what: &str,
+) -> Result<usize, Status> {
+    let r = Ref {
+        node,
+        epoch,
+        ..Ref::NONE
+    };
+    if r.is_owned() || is_mut && node != Lend::STATIC.node.cast() && epoch & LENT_MUT == 0 {
+        fail(what, "a borrow that can't be held like this");
+    }
+    // SAFETY: the caller's contract.
+    let held = unsafe { r.hold(if is_mut { USERS } else { USER }) }?;
+    let held = std::mem::ManuallyDrop::new(held);
+    Ok(held.ticket.map_or(0, |(_, ticket)| ticket.0))
+}
+
+/// End a [`hold`], on any thread.
+///
+/// # Safety
+/// `ticket` is what that gave for the same arguments, and it ends once.
+pub unsafe fn release(node: *const c_void, epoch: u64, is_mut: bool, ticket: usize) {
+    let lend = Lend {
+        node: node.cast(),
+        state: epoch,
+    };
+    drop(Held {
+        lend,
+        users: if is_mut { USERS } else { USER },
+        ticket: lend.node().map(|node| (node, Ticket(ticket))),
+    });
+}
+
 /// A call's shared borrow of what a [`Ref`] that Rust lent leads to.
 pub struct Lent<'a, T: ?Sized> {
     held: Held,

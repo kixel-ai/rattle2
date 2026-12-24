@@ -31,27 +31,28 @@ used-after-move | handles.c | moves: this isn.t so
 freed-twice | handles.c | heap-use-after-free
 never-freed | handles.c | holds: this isn.t so
 lent-forever | handles.c | heap-use-after-free
-early-end | handles.c | borrows: this isn.t so
+early-end | handles.c | lends: this isn.t so
+held-forever | handles.c | borrows: this isn.t so
 wrong-variant | boundary.c | of boundary.s calls.txt: this isn.t so
 swapped-variants | boundary.c | is no variant
-cpp-argument-swap | boundary.cpp | of boundary.s calls.txt: this isn.t so
+cpp-argument-swap | slab.cpp | of slab.s calls.txt: this isn.t so
 cpp-empty-none | handles.cpp | borrows: this isn.t so
 cpp-status | handles.cpp | moves: this isn.t so
 cpp-silent-copy | handles.cpp | stays: this isn.t so
 cpp-freed-twice | handles.cpp | heap-use-after-free
 cpp-given-kept | handles.cpp | heap-use-after-free
-go-swap | go | of calls.txt: got
-go-exclusive | go | got <nil>, not slab: the object is borrowed
-go-moved | go | a handle.s value was moved out
-go-leak | go | LeakSanitizer
-go-early | go | the object was freed, or taken by a call
-go-dangling | go | invalid pointer found on stack
-go-twice | go | heap-use-after-free
+go-argument-swap | go | s calls.txt: this isn.t so
+go-silent-copy | go | 1 of these were large, not 0
+go-moved | go | got <nil>, not boundary: the value was freed
+go-copied | go | got <nil>, not boundary: the value was freed
+go-equal | go | == doesn.t compile where
+go-freed-twice | go | heap-use-after-free
 go-early-end | go | heap-use-after-free
 go-forget | go | LeakSanitizer
-go-loan-stays | go | the garbage collector didn.t free it
-go-copied | go | got <nil>, not slab: the object was freed
-go-loan-ends | go | got <nil>, not slab: the object is borrowed
+go-early | go | a call failed: slab: the value was freed
+go-lender-forgotten | go | a handle was freed while a use held it
+go-read-loose | go | got <nil>, not boundary: the value is still borrowed
+go-kept | go::test::a_borrow_of_what_go_has | noescape
 '
 
 # Whether a run failed, and said this.
@@ -62,7 +63,8 @@ seen() {
 one() {
 	local mistake=$1 test=$2 message=$3 status=0
 	local features=planted
-	[[ "$test" != moq_wire.* && "$test" != messages.* ]] || features+=,moq_wire
+	[[ "$test" != messages.* ]] || features+=,moq_wire
+	[[ "$test" != slab.* ]] || features+=,slab
 	if [ "$test $(uname)" = "go Darwin" ] && [[ "$message" = LeakSanitizer || "$message" = heap-use-after-free ]]; then
 		echo "not on a Mac, where Go has no AddressSanitizer: $mistake"
 		return

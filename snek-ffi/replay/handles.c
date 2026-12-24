@@ -221,6 +221,11 @@ static void lends(void) {
 	CHECK(SAYS(lent_Page_bytes(lent_Page_as_ref(page), &status), "\1\2\3\4\5"));
 	CHECK(lent_sum_after(tail, let_go, &count, &status) == 14 && status == 0 && count == 1);
 	lent_Tail_free(tail);
+	// Alone, it lasts as long as the call.
+	page = lent_Page_new(BYTES(lent, "\1\2\3"), &status);
+	tail = lent_Page_tail(page, 1, &status);
+	CHECK(lent_sum_after(tail, let_go, &count, &status) == 5 && status == 0 && count == 2);
+	lent_Tail_free(tail);
 	CHECK(SAYS(lent_Tail_rest(lent_Tail_as_ref(other), &status), "\2\3\4\5"));
 	lent_Tail_free(other);
 }
@@ -246,9 +251,18 @@ static void borrows(void) {
 	place.ptr[1] = 9;
 	boundary_reverse(place, &status);
 	CHECK(status == 0 && SAYS(place, "\11\7"));
+	// Held, only its holder uses it.
+	uintptr_t held = boundary_hold(place.node, place.epoch, true, &status);
+	CHECK(status == 0);
+	FAILS((void)boundary_hold(place.node, place.epoch, true, &status), SNEK_STATUS_BORROWED);
+	FAILS(boundary_reverse(place, &status), SNEK_STATUS_BORROWED);
+	FAILS(boundary_Journal_push(journal, 1, &status), SNEK_STATUS_BORROWED);
+	boundary_release(place.node, place.epoch, true, held);
 	bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
 	CHECK(SAYS(bytes, "\11\7"));
 	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
+	FAILS((void)boundary_hold(place.node, place.epoch, true, &status), SNEK_STATUS_OUTLIVED);
+	ABORTS(boundary_hold(bytes.node, bytes.epoch, true, &status));
 	boundary_Journal_free(journal);
 	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
 	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
@@ -407,6 +421,13 @@ static void *uses(void *data) {
 	}
 	return NULL;
 }
+// Ends what another thread held.
+static uintptr_t held;
+static void *releases(void *data) {
+	const boundary_Bytes_ref *lent = data;
+	boundary_release(lent->node, lent->epoch, false, held);
+	return NULL;
+}
 static void threads(void) {
 	boundary_Counter *counter = boundary_Counter_new();
 	CHECK(boundary_Counter_add(boundary_Counter_as_ref(counter), 1, &status) == 1);
@@ -416,6 +437,11 @@ static void threads(void) {
 
 	shared = journal_of(0);
 	const boundary_Bytes_ref lent = boundary_Journal_bytes(boundary_Journal_as_ref(shared), &status);
+	held = boundary_hold(lent.node, lent.epoch, false, &status);
+	CHECK(status == 0 && boundary_hash(lent, &status) == 7 * 31);
+	FAILS(boundary_Journal_push(shared, 1, &status), SNEK_STATUS_BORROWED);
+	CHECK(pthread_create(&thread, NULL, releases, (void *)&lent) == 0);
+	CHECK(pthread_join(thread, NULL) == 0);
 	pthread_t all[4];
 	for (int n = 0; n < 4; n++) CHECK(pthread_create(&all[n], NULL, uses, (void *)&lent) == 0);
 	// Each has used it once before it changes.
@@ -445,7 +471,7 @@ int main(int argc, char **argv) {
 		boundary_Bytes_free(bytes);
 		boundary_Bytes_free(bytes);
 	} else {
-		CHECK(lent_contract() == LENT_CONTRACT && strlen(lent_status_message(1)) > 0 && !lent_status_holder());
+		RUNTIME(lent, LENT_CONTRACT);
 		at = "moves", moves();
 		at = "stays", stays();
 		at = "holds", holds();

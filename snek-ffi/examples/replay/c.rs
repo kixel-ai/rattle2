@@ -23,7 +23,7 @@ pub fn program(abi: &Abi, calls: &[Value], answered: &[&Function]) -> Result<Str
     Ok(format!(
         "// Written by snek-ffi/examples/replay.\n#include \"{lib}.h\"\n#include \"test.h\"\n\n{functions}\n\
          int main(int argc, char **argv) {{\n\tCHECK(argc == 2);\n\tconst char *folder = argv[1];\n\t(void)folder;\n\t\
-         CHECK({lib}_contract() == {});\n\tCHECK(strlen({lib}_status_message(SNEK_STATUS_MOVED)) > 0 && !{lib}_status_holder());\n{body}}}\n",
+         RUNTIME({lib}, {});\n{body}}}\n",
         abi.rt("contract").to_uppercase()
     ))
 }
@@ -35,28 +35,15 @@ pub fn steps<L: Language>(
     lib: &str,
 ) -> Result<(String, String)> {
     // Each is a function of its own, as compilers take long for a large one.
-    let mut blocks = Vec::new();
-    for (n, call) in calls.iter().enumerate() {
-        let at = format!("line {} of {lib}'s calls.txt", n + 1);
-        let block = walk.step(call).map_err(|error| format!("{at}: {error}"))?;
-        blocks.push((at, std::mem::take(&mut walk.text.globals), block));
-    }
-    blocks.push((
-        format!("what is left of {lib}"),
-        String::new(),
-        walk.rest()?,
-    ));
-    for (name, block) in walk.samples()? {
-        blocks.push((format!("a {name}"), String::new(), block));
-    }
     let (mut functions, mut body) = (String::new(), String::new());
-    for (n, (at, globals, block)) in blocks.iter().enumerate() {
-        let block: String = block.iter().map(|it| format!("\t{it}\n")).collect();
+    for (n, it) in walk.blocks(calls, lib)?.iter().enumerate() {
+        let lines: String = it.lines.iter().map(|it| format!("\t{it}\n")).collect();
         write!(
             functions,
-            "{globals}static void step_{n}(void) {{\n{block}}}\n"
+            "{}static void step_{n}(void) {{\n{lines}}}\n",
+            it.globals
         )?;
-        writeln!(body, "\tat = \"{at}\";\n\tstep_{n}();")?;
+        writeln!(body, "\tat = \"{}\";\n\tstep_{n}();", it.at)?;
     }
     Ok((functions, body))
 }

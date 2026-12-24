@@ -138,14 +138,20 @@ const char *{library}_status_message(snek_status status);
  * known, or for a status but SNEK_STATUS_EXCLUSIVE and SNEK_STATUS_BORROWED. */
 const char *{library}_status_holder(void);
 
+/** Hold what lent a borrow of text or of a list of numbers, whose node and epoch these are, to read it in place, whatever other
+ * threads do: until {library}_release gets what this returns, a call that would end the borrow fails. With is_mut, of a T_mut, the
+ * holder may write, and is the only one. */
+uintptr_t {library}_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status);
+void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t held);
+
 /* A `T *` is a handle: the caller owns it, and frees it once with T_free, whatever became of its value. A function that takes a
  * `T *` where Rust takes a `T` moves the value out, and leaves the handle empty. Every later use of it fails with
  * SNEK_STATUS_MOVED. Any thread may use a handle, but none while another frees it.
  *
  * A `T_ref` is a borrow, `&T`: a value with nothing to free, of which a copy is the same borrow. T_as_ref makes one of a handle,
  * and functions lend them. Each use checks it, and fails with SNEK_STATUS_OUTLIVED once what lent it was changed, moved out or
- * freed. Only text and lists of numbers can be read in place, through ptr and len, which nothing checks: only until then. Of
- * any other, len is how many items it has, and only Rust follows ptr. Nobody but Rust fills in node and epoch. Where a function
+ * freed. Only text and lists of numbers can be read in place, through ptr and len, which nothing checks: only until then, or
+ * while {library}_hold holds it. Of any other, len is how many items it has, and only Rust follows ptr. Nobody but Rust fills in node and epoch. Where a function
  * takes or gives an `Option`, a null handle or a null ptr is none.
  *
  * Every other struct is a plain value, which is copied as C copies it.

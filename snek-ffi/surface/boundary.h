@@ -2,6 +2,10 @@ const char *boundary_status_message(snek_status status);
 
 const char *boundary_status_holder(void);
 
+uintptr_t boundary_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status);
+
+void boundary_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t held);
+
 typedef struct boundary_Journal boundary_Journal;
 
 typedef struct boundary_Journal_ref {

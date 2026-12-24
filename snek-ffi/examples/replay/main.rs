@@ -8,6 +8,7 @@
 
 mod c;
 mod cpp;
+mod go;
 #[path = "../../replay/refused.rs"]
 mod refused;
 mod walk;
@@ -19,14 +20,22 @@ use std::process::ExitCode;
 
 type Error = Box<dyn std::error::Error>;
 
+/// The exports of `boundary` that take a callback, for which Go has no binding.
+const CALLBACKS: [&str; 4] = [
+    "boundary::count_if",
+    "boundary::chosen",
+    "boundary::piped",
+    "boundary::sent",
+];
+
 /// What a call that is left out changed the answer of.
 const LATER: &str =
     r#"{"call":"Journal::bytes","args":[{"object":"journal of the last"}],"result":"0907"}"#;
 
-/// Leaves out the calls of what no language gets, and what only they made or changed.
-fn leave_out(calls: &mut Vec<serde_json::Value>) -> Result<(), Error> {
+/// Leaves out the calls of what a language doesn't get, and what only they made or changed. It gives how many.
+fn leave_out(calls: &mut Vec<serde_json::Value>, paths: &[&str]) -> Result<usize, Error> {
     let later: serde_json::Value = serde_json::from_str(LATER)?;
-    let names = refused::left_out().map(|it| {
+    let names = paths.iter().map(|it| {
         let mut parts = it.rsplit("::");
         let name = parts.next().unwrap_or_default();
         match parts.next().and_then(|it| it.strip_prefix("impl-")) {
@@ -48,11 +57,7 @@ fn leave_out(calls: &mut Vec<serde_json::Value>) -> Result<(), Error> {
             .as_str()
             .is_none_or(|it| text.contains(&format!("{{\"object\":\"{it}\"}}")))
     });
-    // Each of them, `later` and the drop of a `Loan`.
-    match before - calls.len() {
-        19 => Ok(()),
-        n => Err(format!("{n} calls of rattle/boundary were left out, and not 19").into()),
-    }
+    Ok(before - calls.len())
 }
 
 fn write() -> Result<(), Error> {
@@ -80,8 +85,26 @@ fn write() -> Result<(), Error> {
     let mut calls: Vec<serde_json::Value> = (calls.lines())
         .map(serde_json::from_str)
         .collect::<Result<_, _>>()?;
+    // The exports of `boundary` with a callback, which Go refuses, and how many calls are left out.
+    let (mut left_out, mut count) = (Vec::new(), 0);
     if is_boundary {
-        leave_out(&mut calls)?;
+        // Each of what no language gets, `later` and the drop of a `Loan`.
+        count = 19;
+        left_out.extend(refused::left_out());
+    }
+    if is_boundary && language == "go" {
+        count += 5;
+        left_out.extend(CALLBACKS);
+    }
+    match leave_out(&mut calls, &left_out)? {
+        n if n == count => {}
+        n => {
+            return Err(format!(
+                "{n} calls of {} were left out, and not {count}",
+                library.name
+            )
+            .into());
+        }
     }
     // The functions that have a file in `mir/` with an answer for each line of `cases.txt`.
     let mut answered: Vec<&Function> = Vec::new();
@@ -95,6 +118,18 @@ fn write() -> Result<(), Error> {
     let program = match language.as_str() {
         "c" => c::program(&abi, &calls, &answered)?,
         "cpp" => cpp::program(&abi, &calls, &answered)?,
+        "go" => {
+            let out = PathBuf::from(words.next().ok_or(usage)?);
+            let left_out = if is_boundary { &CALLBACKS[..] } else { &[] };
+            for (path, text) in snek_ffi::go::files_without(&library, left_out)? {
+                let path = out.join(path);
+                std::fs::create_dir_all(path.parent().ok_or("no folder")?)?;
+                std::fs::write(path, text)?;
+            }
+            let program = go::program(&abi, &calls, &answered)?;
+            let name = format!("{}_replay_test.go", library.name);
+            return Ok(std::fs::write(out.join(name), program)?);
+        }
         _ => return Err(usage.into()),
     };
     print!("{program}");

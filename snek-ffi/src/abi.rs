@@ -417,7 +417,14 @@ impl<'a> Abi<'a> {
 }
 
 /// What each library has of its own.
-const RUNTIME: [&str; 4] = ["contract", "status_message", "status_holder", "must_use"];
+const RUNTIME: [&str; 6] = [
+    "contract",
+    "status_message",
+    "status_holder",
+    "must_use",
+    "hold",
+    "release",
+];
 
 /// Refuses two names of one scope that are the same in C.
 fn apart(names: impl Iterator<Item = String>, what: &str) -> Result<(), String> {

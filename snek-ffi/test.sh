@@ -110,7 +110,7 @@ go() {
 	folder=$(dirname "$library")
 	mkdir "$out/go"
 	cp -r snek-ffi/go/. "$out/go"
-	for it in moq_wire slab; do MIR2RS_PLANTED=${GO_MISTAKE:-} "$writer" go "rattle/$it" "$out/go"; done
+	for it in "${crates[@]}"; do MIR2RS_PLANTED=${GO_MISTAKE:-} "$writer" go "rattle/$it" "$out/go"; done
 	(
 		cd "$out/go"
 		export RATTLE=$OLDPWD/rattle GOEXPERIMENT=cgocheck2 GOTOOLCHAIN=local GOPROXY=off
@@ -129,7 +129,7 @@ go() {
 }
 
 jobs=()
-all=()
+all=(go)
 for it in "${crates[@]}" handles messages; do all+=("$it.c" "$it.cpp"); done
 for it in ${PROGRAMS:-"${all[@]}"}; do
 	case $it in go) go & ;; handles.* | messages.*) "${it%.*}" "$it" & ;; *) replay "$it" & ;; esac

@@ -2,12 +2,25 @@
 //!
 //! `native_ffi.verdict.axioms` is what the verdict printed. Each `ensures` in it has a check in Rust here, beside its own
 //! text, so neither changes without the other. Each function also promises to return, whatever it is given.
-#![cfg(target_os = "linux")]
+#![cfg(unix)]
 
 mod axioms;
 mod guarded;
 mod tls;
+#[cfg(target_os = "linux")]
 mod udp;
+#[cfg(not(target_os = "linux"))]
+mod udp {
+    pub const TRIED: &[&str] = &[
+        "native_udp::foreign::setup",
+        "native_udp::foreign::send",
+        "native_udp::foreign::receive",
+    ];
+
+    #[test]
+    #[ignore = "udp.c needs Linux's UDP_SEGMENT and UDP_GRO, so nothing tries the 3 axioms of native_udp here"]
+    fn contracts_hold() {}
+}
 
 use std::collections::BTreeSet;
 

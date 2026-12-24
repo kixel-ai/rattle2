@@ -48,7 +48,7 @@ model-bounds | bounds | moq_model | interpreter flate_cases | asan | -buffer-ove
 model-leak | leak | moq_model | moq | asan | LeakSanitizer
 track-saturating | saturating | moq_track | interpreter | debug | left == right
 track-precondition | subtraction | moq_track | interpreter | debug | unsafe precondition
-track-bounds | bounds | moq_track | interpreter | debug | left == right
+track-bounds | bounds | moq_track | interpreter cache_cases | debug | left == right
 track-leak | leak | moq_track | moq | asan | LeakSanitizer
 session-saturating | saturating | moq_session | interpreter | debug | left == right
 session-precondition | subtraction | moq_session | interpreter | debug | unsafe precondition
@@ -83,7 +83,7 @@ qmux-precondition | subtraction | qmux | cases | debug | unsafe precondition
 qmux-bounds | bounds | qmux | cases | asan | -buffer-overflow
 qmux-leak | leak | qmux | cases | asan | LeakSanitizer
 rtmp-remainder | remainder | kodecs_rtmp_wire | interpreter | debug | left == right
-rtmp-bounds | bounds | kodecs_rtmp_wire | interpreter | debug | left == right
+rtmp-bounds | bounds | kodecs_rtmp_wire | interpreter amf0_cases | debug | left == right
 rtmp-leak | leak | kodecs_rtmp_wire | interpreter | asan | LeakSanitizer
 h265-remainder | remainder | kodecs_h265 | interpreter | debug | left == right
 h265-precondition | subtraction | kodecs_h265 | interpreter | debug | unsafe precondition

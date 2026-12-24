@@ -3,7 +3,11 @@
 //!
 //! This is a model: it has the steps of `rattle/fanout/src/{home,bell,reader}.rt`, and not their code. Contracts say nothing
 //! of wakes, so without it only the other tests would. Each `Bug` has to fail.
-#![cfg(all(target_os = "linux", target_pointer_width = "64", not(miri)))]
+#![cfg(all(
+    any(target_os = "linux", target_os = "macos"),
+    target_pointer_width = "64",
+    not(miri)
+))]
 
 use loom::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use loom::sync::{Arc, Condvar, Mutex};

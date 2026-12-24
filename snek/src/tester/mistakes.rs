@@ -278,6 +278,7 @@ fn try_group(tester: &Tester, passes: &Passes, group: &Group) -> Result<Vec<(Str
         more: &["--features", FEATURE],
         environment: BTreeMap::new(),
         keeps_going: true,
+        is_only_crates: false,
     };
     let shown = if group.mistake.is_empty() {
         TRANSLATOR

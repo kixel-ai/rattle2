@@ -3,12 +3,10 @@
 use super::checkout::{Checkout, Written, in_folder};
 use super::miri;
 use super::process::{Done, Processes, each, of_signal, which};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use snek::testing::cargo::{Built, Message};
 use snek::testing::target::{Target, Tool};
-use snek::testing::verdict::{
-    self, Ended, is_out_of_room, is_refusal, is_skipped, judge, passed_in,
-};
+use snek::testing::verdict::{Ended, is_out_of_room, is_refusal, is_skipped, judge, passed_in};
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -54,6 +52,8 @@ pub struct Building<'a> {
     pub select: &'a [&'a str],
     pub more: &'a [&'a str],
     pub environment: BTreeMap<String, String>,
+    /// Without any test.
+    pub is_only_crates: bool,
     /// An error in one stops no other, which `cargo test` can't do, and `cargo build` can't build the tests of a library.
     pub keeps_going: bool,
 }
@@ -83,7 +83,7 @@ impl Tester<'_> {
         how: &Building,
     ) -> Result<Built> {
         let mut command = self.cargo(target)?;
-        match (target.is_only_built, how.keeps_going) {
+        match (target.is_only_built || how.is_only_crates, how.keeps_going) {
             (true, _) => command.arg("build"),
             (_, true) => command.args(["build", "--keep-going"]).args(how.select),
             _ => command.args(["test", "--no-run"]).args(how.select),
@@ -224,7 +224,7 @@ impl Tester<'_> {
         outcome.problems.extend(problems);
         outcome.count = ended.counts.values().sum();
         if let Some(name) = tried.refused {
-            self.refuse(target, &into, name, &mut outcome)?;
+            self.refuse(target, &into, name, written, &mut outcome)?;
         }
         Ok(outcome)
     }
@@ -317,29 +317,34 @@ impl Tester<'_> {
         Ok(())
     }
 
-    /// Checks that the build of a crate ends in its build script, before there is any Rust.
+    /// Checks that rustc stops at a crate because `mir2rs` wrote that it can't be built there.
     fn refuse(
         &self,
         target: &Target,
         into: &Path,
         name: &str,
+        written: &Written,
         outcome: &mut Outcome,
     ) -> Result<()> {
-        let mut command = self.cargo(target)?;
-        command.arg("build").arg("--target-dir").arg(into);
-        self.choose(&mut command, target, &[name.to_owned()].into())?;
-        let done = self.processes.run(command, false)?;
-        if done.status == 0 {
+        let how = Building {
+            is_only_crates: true,
+            ..Building::default()
+        };
+        let built = self.build(target, into, &[name.to_owned()].into(), &how)?;
+        self.checkout.check_written(name, &built, written)?;
+        if built.is_whole {
             outcome.problems.push(format!(
                 "{name} builds for {}",
                 target.triple.as_deref().unwrap_or(target.name)
             ));
-        } else if verdict::is_out_of_room(&done.output) {
-            bail!("Cargo couldn't build:\n{}", tail(&done.output));
-        } else if is_refusal(name, &done.output) {
+        } else if built
+            .errors
+            .get(name)
+            .is_some_and(|it| is_refusal(name, it))
+        {
             outcome.has_refused = true;
         } else {
-            outcome.problems.push(tail(&done.output).to_owned());
+            outcome.problems.push(said(&built));
         }
         Ok(())
     }

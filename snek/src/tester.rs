@@ -54,6 +54,14 @@ impl Words {
         self.targets.iter().any(|it| it == INTERPRETER)
     }
 
+    /// Fails before anything runs if this host can't run one of the targets.
+    pub fn check(&self) -> Result<()> {
+        if self.cargo.is_empty() {
+            choose(&host(&inherited())?.0, &self.targets)?;
+        }
+        Ok(())
+    }
+
     /// Whether there is anything else to do.
     pub fn is_only_interpreted(&self) -> bool {
         self.is_interpreted() && self.targets.iter().all(|it| it == INTERPRETER)
@@ -184,15 +192,14 @@ fn gate(
 ) -> Result<bool> {
     let checkout = tester.checkout;
     let how = passes.of_target(target);
-    let of = |is_for_size: bool| written.get(&is_for_size).context("no Rust was written");
-    let own = of(target.is_for_size())?;
+    let own = written.get(&target.is_for_size());
+    let own = own.context("no Rust was written")?;
     let mut keys: BTreeMap<Part, Digest> = BTreeMap::new();
     for part in parts {
         let key = match &part {
             Part::Crate(it) => passes.of_crate(checkout, it, own, &how, &[])?,
             Part::Runtime => passes.of_runtime(checkout, &how)?,
-            // Its build ends in `build.rs`, before there is any Rust.
-            Part::Refusal(it) => passes.of_crate(checkout, it, of(false)?, &how, &["refused"])?,
+            Part::Refusal(it) => passes.of_crate(checkout, it, own, &how, &["refused"])?,
         };
         keys.insert(part, key);
     }
@@ -339,8 +346,7 @@ pub fn run(words: &Words, caches: &Path) -> Result<ExitCode> {
     }
     let mut written = BTreeMap::new();
     for is_for_size in [false, true] {
-        // A refusal has the Rust that is for speed in its key.
-        if !is_for_size || jobs.iter().any(|it| it.0.is_for_size()) {
+        if jobs.iter().any(|it| it.0.is_for_size() == is_for_size) {
             let into = tester.folder.join(format!("written-{is_for_size}"));
             written.insert(
                 is_for_size,

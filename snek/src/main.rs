@@ -1284,6 +1284,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(unix)]
         Task::Test(words) => {
+            words.check()?;
             let interpreted = if words.is_interpreted() {
                 interpret(&words, limits)?
             } else {

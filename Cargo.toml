@@ -20,6 +20,8 @@ members = [
   "wait",
   "worker",
 ]
+# Checkouts there have workspaces of their own, which Cargo looks for only after it tried one that it already knows.
+exclude = [".tmp"]
 resolver = "3"
 
 [workspace.package]

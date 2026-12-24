@@ -1,0 +1,18 @@
+deps = ["flate/flate_deflate", "flate/flate_inflate", "moq_data"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "flate::impl-Encoder::new",
+  "flate::impl-Encoder::reset",
+  "flate::impl-Encoder::frame",
+  "flate::impl-Encoder::held",
+  "flate::impl-Decoder::new",
+  "flate::impl-Decoder::reset",
+  "flate::impl-Decoder::frame",
+  "flate::impl-Decoder::held",
+]
+
+# What Rattle's interpreter runs, for the tests to compare. They read its cases in Rust, so it isn't translated.
+interpreted = ["flate::cases::flate_cases"]

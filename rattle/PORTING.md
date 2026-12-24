@@ -244,7 +244,7 @@ Each stage is sized to stay well under Rattle's ~3,000-function AnTT limit, mini
 | **4. `moq-model-data`** | [`rangemap`](/rattle/rangemap) (done), [`slab`](/README.md#slabs) (done), [`moq-model-data`](/README.md#groups-and-frames) (done) | The byte budget and eviction policy of `model/cache` + native `StreamSlab`/`SliceRef` replacing `model/frame` (134), `util` (68) + `model/{ordered,slots,skipped,skips,delivered,record,expiry,pace,bytes,clock,weak_cache}` (206) + `model/flate` pure `bound`/framing checks (~8), whose codec is [`flate`](/README.md#deflate) (done) | ~701 (3 crates) | Verus `model/cache` & `model/frame` proofs; removes `frame/segment.rs` `unsafe` + `moq-dev/moq#13170` | Zero-`unsafe` proved frame cache & accounting |
 | **5. `moq-model-state`** | 5 crates (469–795 fns each): `moq-group` (728), `moq-track-core` (~795), `moq-track-io` (~689), `moq-resume` (469), `moq-origin` (650) | `model/{group,broadcast,datagram,meta,bandwidth}` (728); what of `model/cache` acts on tracks and groups (session budgets, floors, fill holds, reader records, encoders, wakers, sibling pools, flights, arrivals and lost groups, front-shedding, [#35](https://github.com/kixel-ai/rattle2/issues/35)); `model/track` (1,484, split into state/demand/fill/miss core vs producer/consumer/subscriber/cursor IO); `model/{resume,subscription}` (469); `model/{origin,front,announced,follow,idle,request_queue,rival,standby}` (650) | 3,331 (5 crates) | `klaw` invariants on `Wait` + `StreamSlab` | Full proved sans-IO MoQ pub/sub core |
 | **6. Keep in Thin Rust** | Outer Rust crates (do not port) | `kixel-net::transport` (169), `moq-net::stats` (242), `moq-net::auth` (246, incl. `auth/tokens.rs` `url` parsing; plus `ietf/request_update` 8 and `PeerSetupState`/`PeerImplementation` ~13 `kio` wrappers), `serde` impls, `tracing` sinks, `rand` CSPRNG, `async`-gated `coding/{reader,writer,stream}`, and the IO of `moq-tokio` and `moq-uring` | ~514 `moq-net` + 169 `kixel-net` | — | Minimal trusted Rust shell around `mir2rs` |
-| **7. Session drivers** (one path [done](/README.md#sessions)) | [`session_parts`](/rattle/session_parts), [`session_tracks`](/rattle/session_tracks), [`moq_session`](/rattle/moq_session), and [21 to 24 more](#6-session-drivers) | `lite/{session,publisher,subscriber}` and `ietf/{session,publisher,subscriber}`, which `kio` tasks drive today | — | The `async` streams under them | Sessions that no peer can crash, stall or fill |
+| **7. Session drivers** (one path [of `lite`](/README.md#sessions) and [of `ietf`](/README.md#one-path-of-moq-transport) done) | [`session_parts`](/rattle/session_parts), [`session_tracks`](/rattle/session_tracks), [`moq_session`](/rattle/moq_session), [`ietf_tracks`](/rattle/ietf_tracks), [`moq_ietf_session`](/rattle/moq_ietf_session), and [19 to 21 more](#6-session-drivers) | `lite/{session,publisher,subscriber}` and `ietf/{session,publisher,subscriber}`, which `kio` tasks drive today | — | The `async` streams under them | Sessions that no peer can crash, stall or fill |
 
 Stage 5 started with one single-owner [track engine](/README.md#tracks) for the tracks, groups and the rest of `model/cache`, in place of its crates on `Wait` and locks. It takes 77% to 96% fewer instructions than `moq-net`, also for one reader, so the rest of the stage should build on it. It does [what `model/track` does](/README.md#beside-moq-net) for one worker, and says what sessions need.
 
@@ -266,9 +266,9 @@ And against it:
 - **The proof doesn't say that an answer is right.** Mistakes passed it, [28 that we know of](/README.md#sessions), and one of them stopped both sides for good. Tests found six, and reviews and their fixes the rest. Announcements had [twelve more](/README.md#sessions). So each part needs `klaw` on two endpoints that run out of streams and of room, a talk with `moq-net` in both directions, and a review against the draft.
 - **A contract of progress finds what these miss.** "Nothing left to write means that nothing is owed" can't be proven of code that drops something in the midst of a message, and so it found three of the twelve.
 - **The engine comes first.** Most of `lite` needs timestamps, changing subscriptions, datagrams and fetches. The [engine](/README.md#tracks) has them now.
-- `ietf` is only judged by likeness. It has the same streams and groups, but its requests, aliases and joining fetches weren't tried. A slice of its own comes before the rest.
+- **`ietf` fits too, but shares less than it seems to.** [One path of it](/README.md#one-path-of-moq-transport) has 2,624 lines of code in `ietf_tracks` and `moq_ietf_session`, 74 of contracts and ghost state, and 164 of AnTT: again 0.1 lines of proof for each. Requests, updates and aliases are new code. Fetches that join, namespaces and PUBLISH still weren't tried.
 
-So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, without tests and benchmarks. The slice has 2,909 lines for a part of what 9,980 of these do, and leaves out so much that a quarter is too low a guess for the rest. We plan with a half, which is a guess, and with at most 1,000 lines for each crate.
+So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, without tests and benchmarks. The two parts of `lite` that are done whole took 0.71 and 0.82 lines of ours for each of these, so we plan with three quarters, and with at most 1,000 lines for each crate. That is an estimate from two parts, and both paths left out the hardest of what they touch. For `ietf` it gives 13,000 lines, of which 2,600 are there.
 
 | Part | Lines | Crates | Needs | Ready to plan |
 |---|---:|---:|---|---|
@@ -276,23 +276,35 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | `lite`: announcements of version 07 in both directions | 3,094 | [`session_answer`](/rattle/session_answer), [`session_asks`](/rattle/session_asks), [`session_routes`](/rattle/session_routes) | | [Done](/README.md#sessions), in 2,526 lines |
 | `lite`: what tracks a broadcast has, in both directions | 198 | 1 | [`moq_session`](/rattle/moq_session) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
 | `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | After [the newest group first](https://github.com/kixel-ai/rattle2/issues/206) |
-| `lite`: groups with timestamps and compression | 1,536 | 1 | the engine, [`moq_data`](/rattle/moq_data) | Yes |
-| `lite`: fetches, fills and what a track says of itself | 2,107 | 1 to 2 | the engine | Yes |
+| `lite`: groups with timestamps and compression | 1,536 | 1 to 2 | the engine, [`moq_data`](/rattle/moq_data) | Yes |
+| `lite`: fetches, fills and what a track says of itself | 2,107 | 2 | the engine | Yes |
 | `lite`: datagrams | 793 | 1 | [`track_datagrams`](/rattle/track_datagrams) | Yes |
-| `ietf`: one path as steps, like this one | | 1 to 2 | | [Yes](https://github.com/kixel-ai/rattle2/issues/109) |
-| `ietf`: setup, requests and their updates | 4,071 | 2 | that path | |
-| `ietf`: namespaces | 1,696 | 1 | that path | |
-| `ietf`: SUBSCRIBE and TRACK_STATUS | 4,855 | 3 | that path, the engine | |
-| `ietf`: PUBLISH and the list of tracks | 1,473 | 1 | that path | |
-| `ietf`: groups and datagrams | 1,577 | 1 | that path, the engine | |
-| `ietf`: fetches that join or stand alone | 3,780 | 2 | that path, the engine | |
+| `ietf`: one path as steps | | [`ietf_tracks`](/rattle/ietf_tracks), [`moq_ietf_session`](/rattle/moq_ietf_session) | | [Done](/README.md#one-path-of-moq-transport), in 2,624 lines |
+| `ietf`: setup, requests and their updates | 4,071 | 3 | that path | After the shared stream table, below |
+| `ietf`: namespaces | 1,696 | 1 to 2 | setup and requests | |
+| `ietf`: SUBSCRIBE and TRACK_STATUS, beyond that path | 4,855 with it | 2 | setup and requests | After [the newest group first](https://github.com/kixel-ai/rattle2/issues/206) |
+| `ietf`: PUBLISH and the list of tracks | 1,473 | 1 | namespaces | |
+| `ietf`: groups with timestamps, subgroups that begin late, and datagrams | 1,577 with that path | 1 | that path, [`track_datagrams`](/rattle/track_datagrams) | |
+| `ietf`: fetches that join or stand alone | 3,780 | 3 | SUBSCRIBE | |
 
 864 more lines are helpers of several parts. Announcements before version 07 aren't planned, as `moq` 0.23 drops those versions. Mounts and grants of a single path wait for [origins](/quest/m11/moq-origin-resume.md).
 
+**What the path of `ietf` leaves out**, and what a peer sees of that:
+
+- FETCH, PUBLISH, TRACK_STATUS, namespaces and the list of tracks are refused as `NOT_SUPPORTED`. A SUBSCRIBE that wants a fill gets the groups after it, and the fill's stream is reset after its header, as `moq-net` does with one that it can't serve. So a subscriber that joins gets no group from its middle.
+- Datagrams, timestamps and compression. Nothing but the data of an object reaches the engine: its properties, which have the timestamps, are read past.
+- Subgroups. It sends each group as subgroup 0, whole and in order. It stops a stream with another subgroup or one whose first object isn't the group's first, and that group is lost.
+- Range filters are refused as `INVALID_FILTER`. An update may change the range, the priority and whether it is paused. It holds for the groups that start after it, and only a pause cuts those under way.
+- Tokens, what a peer may do, and its paths. `session_control` should fit, but wasn't tried.
+- GOAWAY is read and checked, and nothing follows from it.
+- The draft has no message for a group that won't come, so a reader waits for one until the track ends. How old a group may get, and the order of groups, wait for [the newest group first](https://github.com/kixel-ai/rattle2/issues/206).
+- Drafts before 23.
+
 **What they share:**
 
-- `session_parts`: `half`, `pipe`, `inbox`, `cover` and `timers` know no protocol. `talk`, `control` and `announce` have `lite`'s messages, and move out once `ietf` has its own.
+- `session_parts`: `half`, `pipe`, `inbox`, `cover`, `timers` and `share` know no protocol, and both sessions run on them. A `Pen` is the only way to write into a `pipe`, so no crate gets past the rules of its own messages. `share` has how many streams of a kind there may be, and whose turn it is. `ietf` doesn't use `talk`, `control` and `announce`, which have `lite`'s messages. They should move out together, once the work on them that is under way has landed.
 - `session_control`: `access` and `leave` know no protocol but how long a grant of `lite` is. Neither needs [`moq_auth`](/rattle/moq_auth), which decides for a relay what a token grants, before a session hears of it, nor [`moq_pace`](/rattle/moq_pace), which has no bitrates. `moq-net` doesn't have the first either.
-- `moq_session`'s table of streams, its limits, and its loop over `next`. Its roles become an enum of each protocol.
-- What a publisher counts for a range, in `session_tracks`: which groups went out, and which are lost.
+- `session_tracks`: `GroupOut`, one group on its way to a peer, is the same for both but for its `Framing`, and costs `lite` nothing. Which groups went out is a `cover` in both.
+- **Not shared yet:** the table of streams with its queue of those that have work, the loop of `next`, the engine's calls at the edge to Rust, and what tests two endpoints with scripts and `klaw`. Both sessions have the same 600 lines of code for that, 400 of cases and 900 of tests. The roles stay an enum of each protocol, and the table needs only a few answers of a role: its pipe, whether it is over, and what it holds. Factor that before a third crate copies it.
+- **Not shareable:** what a SUBSCRIBE is. `lite` numbers its ranges, says START, END and DROP for each, and can answer several updates at once. `ietf` has one filter, answers each update by itself, says nothing of a group that won't come, and ends with a count of streams. Neither are what a group's bytes are, nor what comes in on a stream, as only `ietf` has to wait for a name before it knows whose group it is.
 - The engine, the route layer, and the drivers in Rust, which only see streams and bytes.

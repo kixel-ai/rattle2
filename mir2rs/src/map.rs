@@ -6,9 +6,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::ops::Range;
 
-#[cfg(test)]
-mod test;
-
 type Result<T> = std::result::Result<T, String>;
 
 /// For each line of the Rust, whose it is.

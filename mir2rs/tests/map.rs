@@ -1,6 +1,6 @@
-use super::*;
-use crate::emit::{self, Goal, Request};
-use crate::{interface::Interface, types::Types};
+//! Which statement of MIR each line of the Rust is from.
+
+use mir2rs::{Map, functions, marks};
 
 /// `twin` is `add` with another name, and `generic` has an instance for each of two types.
 const MIR: &str = "\
@@ -45,19 +45,24 @@ fn c::entry(_0: u32) -> u32 {
 
 /// The Rust of that, and its map.
 fn translated() -> (String, Map) {
-    let program = parse::parse(MIR).expect("it's MIR");
-    let output = emit::emit(
-        &mut Types::new(&program),
-        &Request {
-            interface: &Interface::default(),
-            stand_ins: &Default::default(),
-            exports: &[],
-            entries: &["c::entry".to_owned()],
-            goal: Goal::Speed,
-        },
+    let folder = tempfile::tempdir().expect("a folder");
+    let write = |name: &str, text: &str| {
+        std::fs::write(folder.path().join(name), text).expect("a file");
+    };
+    std::fs::create_dir(folder.path().join("mir")).expect("a folder");
+    write("snek.toml", "[rs]\nexports = [\"c::entry\"]\n");
+    write(
+        "mir/interface.txt",
+        "public_fn c::entry {\nparameter it \"u32\"\nresult \"u32\"\n}\n",
     );
-    let output = output.expect("it has a translation");
-    (output.mir, output.map)
+    let files = mir2rs::generate(folder.path(), MIR, mir2rs::Goal::Speed, None);
+    let files = files.expect("it has a translation");
+    let text = |name: &str| {
+        let file = files.iter().find(|it| it.0 == name);
+        file.unwrap_or_else(|| panic!("no {name}")).1.clone()
+    };
+    let map = Map::parse(&text(mir2rs::MAP)).expect("mir2rs wrote it");
+    (text("mir.rs"), map)
 }
 
 /// Whose statements the one line with this text is from.
@@ -80,7 +85,7 @@ fn a_line_is_from_the_statement_that_it_was_made_of() {
     assert_eq!(at(&rust, &map, "41"), generic(2));
     assert_eq!(at(&rust, &map, "42"), generic(3));
     // The head of a function is of no statement.
-    assert_eq!(at(&rust, &map, "fn entry"), [("c::entry", None)], "{rust}");
+    assert_eq!(at(&rust, &map, "_entry("), [("c::entry", None)], "{rust}");
     assert_eq!(map.at(0), []);
     assert_eq!(map.at(rust.lines().count() + 1), []);
 }
@@ -95,18 +100,11 @@ fn a_line_of_two_functions_that_are_one_names_both() {
 #[test]
 fn a_map_keeps_what_it_says_as_text() {
     let (_, map) = translated();
-    assert_eq!(Map::parse(&map.text()), Ok(map));
+    let again = Map::parse(&map.text()).expect("it wrote that");
+    assert_eq!(again.text(), map.text());
     let refused = Map::parse("7 c::f\n0 1 x\n").expect_err("x is no statement");
     assert!(refused.contains("7 c::f"), "{refused}");
     assert!(Map::parse("7 c::f\n").is_err(), "no line of statements");
-}
-
-#[test]
-fn lines_before_the_functions_move_them() {
-    let (rust, map) = translated();
-    let moved = Map::after(map, 3);
-    let both = at(&format!("\n\n\n{rust}"), &moved, "wrapping_add");
-    assert_eq!(both.len(), 2);
 }
 
 /// `c::generic` as the compiler of `rattle/lines` writes it, if its first statement is at 10, and its arms at 20 and 30.

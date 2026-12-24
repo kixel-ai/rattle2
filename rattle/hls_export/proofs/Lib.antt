@@ -3,8 +3,8 @@ from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_e
 from Rattle.hls_export.crate.proofs.Names use
     inserted, gone-then, looked, total, now-has, replaced, AreGone, Alive, stays-then, has-more, has-last, Forgets,
     forget-one, removed, forget-none
-from Rattle.hls_export.specs use entry_urls, AreSpans, ServesAt, held_in, Has, named
-from Rattle.hls_rendition.specs use all_shown, Finds, IsNewest, entries, newest_track, shown_as
+from Rattle.hls_export.specs use Reads, entry_urls, AreSpans, ServesAt, held_in, Has, named
+from Rattle.hls_rendition.specs use OnlyGaps, all_shown, Finds, IsNewest, entries, newest_track, shown_as
 from Rattle.hls_rendition.types use track-Track as Track, tracks-Tracks as Tracks
 from RattleGenerated.Prelude use ThisTarget, None, Option, Some, ℕ, min, ◌+◌, ◌<◌, ◌≤◌, max, ◌-◌, take, List
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -14,6 +14,7 @@ mod Names
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Clone use all_equal, same as same_clone
 from Rattle.hls_export.crate.needs use
+    rendition-impl-Rendition-shown-returns-then-is_none-clause-whole-goal,
     rendition-impl-Rendition-media_playlist-listed-preserved-goal, rendition-impl-Rendition-media_playlist-returns-goal,
     rendition-impl-Rendition-timeline-spans-preserved-goal, rendition-impl-Rendition-timeline-returns-goal,
     rendition-impl-Rendition-segment_at-returns-goal, counts-impl-Counts-join-invariant_of-self-goal,
@@ -22,13 +23,13 @@ from Rattle.hls_export.crate.needs use
     counts-impl-Counts-reach-returns-clause-stays-goal, counts-impl-Counts-leave-invariant_of-self-goal,
     counts-impl-Counts-leave-returns-goal, counts-impl-Counts-forget-gone-preserved-goal, counts-impl-Counts-forget-returns-goal,
     counts-impl-Counts-forget-returns-clause-all-goal, export-groups-returns-goal
-from Rattle.hls_export.crate.proofs.Lists use entries-more, here, segments-more, spans-more
+from Rattle.hls_export.crate.proofs.Lists use entries-more, here, segments-drop, segments-more, shown-length, spans-more, take-more
 from Rattle.hls_playlist.specs use segment_url, segment_urls
 from Rattle.hls_window.specs use length, starts_at, FindsAt, get_elem?
 from RattleGenerated.Prelude use [], inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
 from RattleOwnership.References use RefValue
 from native.Decide use dec_lt
-from native.List use length-append
+from native.List use drop, drop-length, length-append
 from Rattle.std.specs.Collections.BTree use Alters, seen
 from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
 from Rattle.core.specs.Lemmas.Unsafe.Elements use with_last
@@ -38,19 +39,47 @@ from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 
+pub rendition-impl-Rendition-shown-returns-then-is_none-clause-whole {𝓁} : rendition-impl-Rendition-shown-returns-then-is_none-clause-whole-goal {𝓁}
+rendition-impl-Rendition-shown-returns-then-is_none-clause-whole known _ =
+    let rows = known.args.rows.now in
+    subst OnlyGaps (sym (ap (λ count. drop count (all_shown rows)) (known.len.ensures.value ∙ sym (shown-length rows))
+        ∙ drop-length (all_shown rows))) _
+
 pub rendition-impl-Rendition-media_playlist-listed-preserved {𝓁} : rendition-impl-Rendition-media_playlist-listed-preserved-goal {𝓁}
 rendition-impl-Rendition-media_playlist-listed-preserved known =
-    let (done, all, urls) = known.listed.invariant in
+    let (_, few, urls) = known.listed.invariant in
     let generation = known.args.self.now.tracks.generation in
     let query = known.args.query in
-    let it = known.in-Some.field-0 in
-    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let it = known.element-value.value in
+    let rows = known.playlist-playlist.result.rows in
     let tag = known.clone-2.ensures.value.1 (all_equal same_clone) ∙ known.tag.ensures.value in
-    (done ++ [ it ], all ∙ ap (λ left. done ++ left) next ∙ sym (append_assoc done [ it ] _),
+    let is = ap (λ rows. get_elem? rows known.listed.at) (sym known.deref-it.ensures.value) ∙ known.element-value.is in
+    let more = take-more rows known.listed.at is in
+    (omega (known.at.is, known.listed-test.is), few,
         ap (segment_urls generation query) known.push.ensures.value ∙ segments-more generation query known.listed.segments _
             ∙ ap (λ front. front ++ [ segment_url generation known.clone-2.result it.row.now.segment query ]) urls
-            ∙ ap (λ tag. entry_urls generation query (all_shown done) ++ [ segment_url generation tag it.row.now.segment query ]) tag
-            ∙ sym (entries-more generation query done it))
+            ∙ ap (λ tag. entry_urls generation query (all_shown (take known.listed.at rows)) ++ [ segment_url generation tag it.row.now.segment query ]) tag
+            ∙ sym (entries-more generation query (take known.listed.at rows) it)
+            ∙ ap (λ rows. entry_urls generation query (all_shown rows)) (sym more ∙ ap (λ at. take at rows) {x = suc known.listed.at} (omega known.at.is)))
+
+pub rendition-impl-Rendition-media_playlist-returns {𝓁} : rendition-impl-Rendition-media_playlist-returns-goal {𝓁}
+rendition-impl-Rendition-media_playlist-returns known =
+    let playlist = known.playlist-playlist in
+    let generation = known.args.self.now.tracks.generation in
+    let query = known.args.query in
+    let count = known.shown-count.result.count in
+    let rows = playlist.result.rows in
+    let (on, _, urls) = known.listed.invariant in
+    let (skipped, none, reads) = known.render.ensures.value in
+    let same : known.clone-3.result ≡ generation = known.clone-3.ensures.value.1 (λ _ _ is. is.1 (all_equal same_clone)) ∙ known.generation.ensures.value in
+    let all : known.listed.at ≡ count = omega (on, known.listed-test.is) in
+    (playlist.result, playlist.ensures.value, known.render.ensures.first, skipped, count,
+        λ is. (none (grind (known.match-low_latency-2.branch, is)), known.shown-count.ensures.whole is),
+        subst (λ urls. Reads urls known.render.result)
+            (ap (λ generation. segment_urls generation query (drop skipped known.listed.segments)) same
+                ∙ segments-drop generation query skipped known.listed.segments
+                ∙ ap (drop skipped) (urls ∙ ap (λ at. entry_urls generation query (all_shown (take at rows))) all))
+            reads)
 
 pub rendition-impl-Rendition-timeline-spans-preserved {𝓁} : rendition-impl-Rendition-timeline-spans-preserved-goal {𝓁}
 rendition-impl-Rendition-timeline-spans-preserved known =

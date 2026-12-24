@@ -21,6 +21,12 @@ lister-impl-Lister-add = record {
       × (done : _) × (now.args.rows ≡ done ++ now.rows-iterator) × Pushed now.args.self.old.window.rows done now.self.old.window;
 }
 
+abbrev pub track-up_to {𝓁} : given.track-up_to-given {𝓁, _}
+track-up_to = record {
+  newer = λ now. now.count ≤ length now.groups.now;
+  newer-measure = λ now. now.count;
+}
+
 abbrev pub listed-show {𝓁} : given.listed-show-given {𝓁, _}
 listed-show = record {
   shown = λ now. all_shown now.out.old ++ rows_shown now.is_inherited now.track.now now.shown-iterator

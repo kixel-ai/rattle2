@@ -3,15 +3,16 @@
 use hls_escape::Token;
 use hls_grid::{self as grid, Slot};
 use hls_mpd::{self as mpd, Manifest, Representation, Span};
+use hls_parts::Answer;
 use hls_playlist::{self as playlist, Kind, master, media};
-use hls_rendition::Source;
+use hls_rendition::{Epoch, Source};
 use hls_window::{Cursor, Next};
 
 use crate::cases::{put, put_all, put_option};
 use crate::clock::Clock;
 use crate::counts::Counts;
 use crate::export;
-use crate::rendition::Rendition;
+use crate::rendition::{LowLatency, Rendition};
 
 pub use hls_grid::Timestamp;
 pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
@@ -164,7 +165,7 @@ impl Export {
 
     /// The playlist, under names that `parity/hls` gives the real one too.
     pub fn playlist(&self, query: Option<&[u8]>, out: &mut Vec<u8>) {
-        if let Some(text) = self.rendition.media_playlist(self.clock, query) {
+        if let Some(text) = self.rendition.media_playlist(self.clock, query, None) {
             put_all(&text, out);
         }
         out.push(0);
@@ -274,6 +275,8 @@ pub struct Replaced {
     runs: u8,
     /// What the newest source is called by.
     source: u64,
+    /// What a request that waits had.
+    held: Epoch,
 }
 
 const NAME: &[u8] = b"video";
@@ -284,7 +287,8 @@ impl Replaced {
         let count = counts.join(NAME.to_vec());
         let mut rendition = Rendition::new(source(0, config), depth as u128, count);
         rendition.raise_target_duration(least);
-        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0 };
+        let held = rendition.epoch();
+        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0, held };
         it.set_max_age(config);
         it
     }
@@ -310,6 +314,7 @@ impl Replaced {
             self.rendition.label(Some(self.run()));
         }
         self.set_max_age(config);
+        self.hold();
     }
 
     fn run(&self) -> Token {
@@ -328,6 +333,7 @@ impl Replaced {
         self.rendition.replace(source(self.source, config));
         self.rendition.raise_target_duration(self.least);
         self.set_max_age(config);
+        self.hold();
     }
 
     pub fn is_waiting(&self) -> bool {
@@ -398,7 +404,7 @@ impl Replaced {
     }
 
     pub fn playlist(&self, out: &mut Vec<u8>) {
-        if let Some(text) = self.rendition.media_playlist(None, None) {
+        if let Some(text) = self.rendition.media_playlist(None, None, None) {
             put_all(&text, out);
         }
         out.push(0);
@@ -423,6 +429,93 @@ impl Replaced {
             put(span.duration as u128, out);
         }
         out.push(self.rendition.is_finished() as u8);
+    }
+}
+
+impl Replaced {
+    pub fn declare_rate(&mut self, rate: u64) {
+        self.rendition.declare_rate(rate);
+    }
+
+    /// A request comes that may wait.
+    pub fn hold(&mut self) {
+        self.held = self.rendition.epoch();
+    }
+
+    pub fn follow_parts(&mut self, is_caught_up: bool) {
+        self.rendition.follow_parts(is_caught_up);
+    }
+
+    pub fn clear_parts(&mut self) {
+        self.rendition.clear_parts();
+    }
+
+    /// The segment that waits for its parts with so many newer ones.
+    fn waits(&self, which: usize) -> Option<u64> {
+        let cutting = self.rendition.cutting();
+        let (id, _) = cutting.get(cutting.len().checked_sub(which)?.checked_sub(1)?)?;
+        Some(*id)
+    }
+
+    pub fn add_parts(&mut self, which: usize, parts: Vec<Part>, is_over: bool) {
+        let Some(id) = self.waits(which) else { return };
+        for part in parts {
+            self.rendition.part(id, part.duration, part.length, part.is_independent);
+        }
+        if is_over {
+            self.rendition.finish_parts(id);
+        }
+    }
+
+    pub fn lose_parts(&mut self, which: usize) {
+        if let Some(id) = self.waits(which) {
+            self.rendition.lose_parts(id);
+        }
+    }
+
+    pub fn low_latency(&self, hold_back: u64, is_delta: bool, out: &mut Vec<u8>) {
+        let low_latency = LowLatency { hold_back: hold_back as u128, is_delta };
+        if let Some(text) = self.rendition.media_playlist(None, None, Some(low_latency)) {
+            put_all(&text, out);
+        }
+        out.push(0);
+    }
+
+    /// The newest part, or zero for both, and what waits for more.
+    pub fn last_part(&self, out: &mut Vec<u8>) -> (u64, u64) {
+        put(self.rendition.part_target_so_far(), out);
+        out.push(self.rendition.has_last_parts() as u8);
+        for (id, segment) in self.rendition.cutting() {
+            put(segment as u128, out);
+            if let Some((_, groups, is_whole)) = export::cut_groups(&self.rendition, id) {
+                for &start in groups {
+                    put(start as u128, out);
+                }
+                out.push(is_whole as u8);
+            }
+        }
+        let last = self.rendition.last_part();
+        out.push(last.is_some() as u8);
+        let (segment, part) = last.unwrap_or((0, 0));
+        put(segment as u128, out);
+        put(part as u128, out);
+        (segment, part)
+    }
+
+    /// What becomes of a request, which came just now or before.
+    pub fn reload(&self, asked: Option<(u64, Option<u64>)>, is_held: bool) -> u8 {
+        let request = match asked {
+            Some((segment, part)) => {
+                let epoch = if is_held { self.held } else { self.rendition.epoch() };
+                Some(export::request(segment, part, epoch))
+            }
+            None => None,
+        };
+        match self.rendition.reload(request) {
+            Answer::Wait => 0,
+            Answer::Ready => 1,
+            Answer::TooFar => 2,
+        }
     }
 }
 

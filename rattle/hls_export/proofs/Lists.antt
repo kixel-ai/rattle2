@@ -1,5 +1,5 @@
 -- The URLs of a playlist and the spans of a manifest, one by one.
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
 from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_export.specs use AreSpans, entry_urls
 from Rattle.hls_mpd.types use mpd-Span as Span
@@ -9,7 +9,8 @@ from Rattle.hls_rendition.specs use Entry, all_shown, shown_as, tag_of
 from Rattle.hls_rendition.types use listed-Listed as Listed
 from Rattle.hls_window.specs use get_elem?, length
 from Rattle.hls_window.types use listing-Row as Row
-from RattleGenerated.Prelude use List, Option, Some, [], refl, ◌++◌, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], refl, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use drop, take
 from std.Path use ap, ◌∙◌
 
 pub segments-more : (generation : Option Token) (query : Query) (segments : List Segment) (it : Segment)
@@ -25,6 +26,21 @@ pub entries-more : (generation : Option Token) (query : Query) (rows : List List
 entries-more generation query [] it = refl
 entries-more generation query (row ∷ rows) it =
     ap (λ rest. segment_url generation (tag_of (shown_as row)) row.row.now.segment query ∷ rest) (entries-more generation query rows it)
+
+pub segments-drop : (generation : Option Token) (query : Query) (count : ℕ) (segments : List Segment)
+    → segment_urls generation query (drop count segments) ≡ drop count (segment_urls generation query segments)
+segments-drop generation query zero segments = refl
+segments-drop generation query (suc count) [] = refl
+segments-drop generation query (suc count) (segment ∷ segments) = segments-drop generation query count segments
+
+pub shown-length : (rows : List Listed) → length (all_shown rows) ≡ length rows
+shown-length [] = refl
+shown-length (row ∷ rows) = ap suc (shown-length rows)
+
+pub take-more : {A : Type 0} (list : List A) (at : ℕ) {it : A} → get_elem? list at ≡ Some it → take (suc at) list ≡ take at list ++ [ it ]
+take-more [] at is = absurd (cc (is))
+take-more (one ∷ list) zero {it} is = ap (λ found. [ elim found [ None ↦ one | Some it ↦ it ] ]) is
+take-more (one ∷ list) (suc at) is = ap (λ rest. one ∷ rest) (take-more list at is)
 
 pub spans-more : (rows : List Row) (spans : List Span) (span : Span) → AreSpans rows spans → AreSpans rows [ span ]
     → AreSpans rows (spans ++ [ span ])

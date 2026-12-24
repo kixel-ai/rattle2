@@ -4,11 +4,11 @@ use std::collections::VecDeque;
 use std::mem;
 
 use hls_escape::Token;
-use hls_grid::Timestamp;
+use hls_grid::{Timestamp, segment_length};
 use hls_window::{Cursor, Lost, Next, Phase};
 
 use crate::listed::{Listed, Playlist, end, left, show};
-use crate::track::{Claim, Size, Source, Track};
+use crate::track::{Claim, Open, Size, Source, Track};
 
 /// A track that waits until the one it replaces has listed its last segment.
 #[derive(Drop)]
@@ -20,6 +20,14 @@ struct Waiting {
     start: u64,
     /// Whether anything came before it.
     is_broken: bool,
+}
+
+/// Tells whether a playlist still goes on from what it had: not after the newest track is another, the publisher restarted or the
+/// timeline went back.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Epoch {
+    changes: u64,
+    resets: u64,
 }
 
 /// The tracks of one rendition. Each time is one of the track that is read.
@@ -42,6 +50,8 @@ pub struct Tracks {
     is_dropped: bool,
     /// How it ended for good, whatever its tracks still send.
     over: Option<Phase>,
+    /// How often another track came or the publisher restarted.
+    changes: u64,
     ghost chain: { specs.Pairs specs.Passes (before ++ [ now ]) },
     ghost waits: { (it : _) → next ≡ Some it → specs.Waits before now is_stale it },
     ghost whole: { next ≡ None → is_dropped ≡ false → now.lister.share ≡ types.All },
@@ -97,6 +107,7 @@ impl Tracks {
             is_stale: false,
             is_dropped: false,
             over: None,
+            changes: 0,
         }
     }
 
@@ -181,6 +192,7 @@ impl Tracks {
         if self.over.is_some() || self.is_dropped {
             return;
         }
+        self.changes = self.changes.wrapping_add(1);
         if let Some(next) = &mut self.next {
             // Nothing of it was read, so it leaves nothing.
             next.source = source;
@@ -351,6 +363,30 @@ impl Tracks {
         }
     }
 
+    /// The segment of the newest track that isn't complete, if a playlist may list its parts.
+    pub fn open(&self) -> Option<Open<'_>> {
+        if self.over.is_some() {
+            return None;
+        }
+        self.newest()?.open()
+    }
+
+    /// How long the newest track's segments are, in nanoseconds.
+    pub fn length(&self) -> u64 {
+        match &self.next {
+            Some(next) => segment_length(next.source.interval),
+            None => self.now.length(),
+        }
+    }
+
+    pub fn epoch(&self) -> Epoch {
+        let resets = match &self.next {
+            Some(_) => 0,
+            None => self.now.window().resets(),
+        };
+        Epoch { changes: self.changes, resets }
+    }
+
     /// A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
     /// its newest so far at `reach`. `size` is what its keyframe says of the picture.
     pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<Size>)
@@ -439,6 +475,7 @@ impl Tracks {
             return;
         }
         self.generation = generation;
+        self.changes = self.changes.wrapping_add(1);
         self.before.clear();
         self.now.restart();
         if let Some(next) = &mut self.next {

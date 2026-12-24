@@ -3,13 +3,14 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
 from Rattle.hls_escape.types use text-Token as Token
-from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named
+from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named, rendition-LowLatency as LowLatency
 from Rattle.hls_mpd.specs use Text, read
 from Rattle.hls_mpd.types use mpd-Span as Span
 pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
 from Rattle.hls_playlist.specs use Query, SaysFirst, segment_url
 pub from Rattle.hls_rendition.specs use KeepRows, OnlyLeave, Finds, entries, map, uninit
-from Rattle.hls_rendition.specs use Each, Entry, IsPlaylist, Unserved, all_shown, newest_track, tag_of
+from Rattle.hls_rendition.specs use Each, Entry, IsPlaylist, Unserved, newest_track, tag_of
+pub from Rattle.hls_rendition.specs use OnlyGaps, all_shown
 pub from Rattle.hls_window.specs use raised
 pub from Rattle.hls_rendition.specs use counted
 from Rattle.std.specs.Collections.BTree use BTreeMap, entries as entries_of, lookup
@@ -17,6 +18,8 @@ from Rattle.hls_rendition.types use listed-Playlist as Playlist, track-Track as 
 from Rattle.hls_window.specs use NoneAt, get_elem?, starts_at
 from Rattle.hls_window.types use listing-Row as Row
 from RattleOwnership.References use RefValue
+pub from native.List use drop, length
+from native.List use take
 from RattleGenerated.Prelude use List, None, Option, Some, [], false, min, true, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 
 -- ---- The playlist
@@ -27,11 +30,13 @@ entry_urls _ _ [] = []
 entry_urls generation query (it ∷ rest) =
     segment_url generation (tag_of it) it.row.segment query ∷ entry_urls generation query rest
 
--- It says the number of its first segment, and its URLs are those of rows in turn, past which there are only gaps.
-abbrev pub ReadsTracks : Tracks → Query → Option (List ℕ) → Type 0
-ReadsTracks _ _ None = ⊤
-ReadsTracks it query (Some text) = (playlist : Playlist) × IsPlaylist it playlist × SaysFirst playlist.sequence text
-    × Reads (entry_urls it.generation query (all_shown playlist.rows)) text
+-- It says the number of its first segment, and its URLs are those of rows in turn. Without parts it has all of them, but for gaps
+-- at the end. With parts, the newest may still wait for theirs, and an update leaves out the oldest.
+abbrev pub ReadsTracks : Tracks → Query → Option LowLatency → Option (List ℕ) → Type 0
+ReadsTracks _ _ _ None = ⊤
+ReadsTracks it query low_latency (Some text) = (playlist : Playlist) × IsPlaylist it playlist × SaysFirst playlist.sequence text
+    × (skipped count : ℕ) × (low_latency ≡ None → (skipped ≡ 0) × OnlyGaps (drop count (all_shown playlist.rows)))
+    × Reads (drop skipped (entry_urls it.generation query (all_shown (take count playlist.rows)))) text
 
 -- The source and the groups of the row with this number and tag, or `None` if there is none.
 abbrev pub Fetches : (tag : List ℕ) (segment : ℕ) → List Entry → Option (ℕ × RefValue (List ℕ)) → Type 0

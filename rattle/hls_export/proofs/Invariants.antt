@@ -9,6 +9,8 @@ from Rattle.hls_playlist.specs use segment_urls
 from Rattle.hls_rendition.specs use all_shown
 from Rattle.hls_window.specs use length
 from RattleGenerated.Prelude use Some, ⊤, ◌++◌, ◌≡◌
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use take
 
 abbrev pub cases-put {𝓁} : given.cases-put-given {𝓁, _}
 cases-put = record { bytes = λ now. ⊤; bytes-measure = λ now. now.rest; }
@@ -21,11 +23,18 @@ counts-impl-Counts-forget = record {
   gone-measure = λ now. length now.self.gone;
 }
 
+abbrev pub rendition-impl-Rendition-shown {𝓁} : given.rendition-impl-Rendition-shown-given {𝓁, _}
+rendition-impl-Rendition-shown = record {
+  covered = λ now. now.shown.count ≤ length now.rows.now;
+  covered-measure = λ now. now.shown.count;
+}
+
 abbrev pub rendition-impl-Rendition-media_playlist {𝓁} : given.rendition-impl-Rendition-media_playlist-given {𝓁, _}
 rendition-impl-Rendition-media_playlist = record {
-  listed = λ now. (done : _) × (now.playlist.rows ≡ done ++ now.listed-iterator)
+  listed = λ now. (now.at ≤ now.count) × (now.count ≤ length now.rows)
       × (segment_urls now.self.now.tracks.generation now.query now.segments
-        ≡ entry_urls now.self.now.tracks.generation now.query (all_shown done));
+        ≡ entry_urls now.self.now.tracks.generation now.query (all_shown (take now.at now.rows)));
+  listed-measure = λ now. now.count - now.at;
 }
 
 abbrev pub rendition-impl-Rendition-timeline {𝓁} : given.rendition-impl-Rendition-timeline-given {𝓁, _}

@@ -1,0 +1,11 @@
+deps = [
+  "hls_escape",
+  "hls_grid",
+  "hls_playlist",
+  "hls_rendition",
+  "hls_window",
+]
+
+# What it is a port of.
+[oracle.files."moq.hls-export"]
+"rs/moq-hls/src/export/rendition/parts.rs" = "1aba74adafc537d4eae7a82bdff895cc5d98a8e4"

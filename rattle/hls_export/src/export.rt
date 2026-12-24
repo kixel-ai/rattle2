@@ -3,8 +3,9 @@
 use hls_escape::Token;
 use hls_grid::Timestamp;
 use hls_mpd::{self as mpd, Manifest};
+use hls_parts::Request;
 use hls_playlist::{Audio, Kind, Video, master};
-use hls_rendition::{Size, Source};
+use hls_rendition::{Epoch, Size, Source};
 
 use crate::rendition::Rendition;
 
@@ -37,6 +38,17 @@ pub fn groups<'a>(rendition: &'a Rendition, tag: &[u8], segment: u64) -> Option<
 {
     let it = rendition.segment(tag, segment)?;
     Some((it.source().id, it.row.groups.starts()))
+}
+
+/// The same for a segment that waits for its parts, by its name in `cutting`, and whether these are all of its groups. The others
+/// come later. `None` once the playlist no longer has it.
+pub fn cut_groups(rendition: &Rendition, id: u64) -> Option<(u64, &[u64], bool)> {
+    rendition.cut_groups(id)
+}
+
+/// A request for a playlist, for `Rendition::reload`.
+pub fn request(segment: u64, part: Option<u64>, epoch: Epoch) -> Request {
+    Request { segment, part, epoch }
 }
 
 /// The same for a segment as the DASH manifest names it: by its start in milliseconds.

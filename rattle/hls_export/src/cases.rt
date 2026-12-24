@@ -508,6 +508,75 @@ fn url(text: &[u8], after: u8) -> Option<(Vec<u8>, u64)> {
 /// A rendition whose track is replaced, whose picture changes its size, that leaves the catalog and comes back, and whose publisher
 /// starts anew.
 pub fn replace(bytes: &[u8]) -> Vec<u8> {
+    tracks(bytes, false)
+}
+
+/// The same with the parts of Low-Latency HLS.
+pub fn low_latency(bytes: &[u8]) -> Vec<u8> {
+    tracks(bytes, true)
+}
+
+/// What a script does to the parts of the segments that wait for them. A publisher may send many at once.
+fn cut(op: u8, script: &mut Script<'_>, it: &mut Replaced) {
+    let is_caught_up = op % 32 < 16;
+    match op % 16 {
+        0..=9 => {
+            // Mostly of the newest.
+            let which = script.byte() as usize % 16;
+            let mut parts = Vec::new();
+            let count = script.byte();
+            let part = Part {
+                duration: script.duration() as u128 % (1_u128 << 40),
+                length: script.byte() as u64,
+                is_independent: count % 2 == 1,
+            };
+            for _ in 0..if count == 0xab && script.byte() == 0xcd { 2_100 } else { count as usize % 5 } {
+                parts.push(part);
+            }
+            let is_over = count / 5 % 4 == 1;
+            it.follow_parts(is_caught_up);
+            it.add_parts(which, parts, is_over);
+        }
+        10 => {
+            it.follow_parts(is_caught_up);
+            it.lose_parts(script.byte() as usize % 16);
+        }
+        11 => it.hold(),
+        12 => {
+            if script.flag(4) {
+                it.clear_parts();
+            }
+        }
+        _ => it.follow_parts(is_caught_up),
+    }
+}
+
+/// What the playlist with parts is now, and what becomes of some requests for it.
+fn put_low_latency(op: u8, script: &Script<'_>, it: &Replaced, out: &mut Vec<u8>) {
+    let next = match script.rest.first() {
+        Some(next) => *next as u64,
+        None => 0,
+    };
+    it.low_latency(next * 5_000_000, op % 3 == 1, out);
+    let (segment, last) = it.last_part(out);
+    out.push(it.reload(None, false));
+    for (segment, part) in [
+        (segment.saturating_sub(1), Some(next)),
+        (segment, None),
+        (segment, Some(last)),
+        (segment, Some(last.saturating_add(1))),
+        (segment, Some(last.saturating_add(next % 16))),
+        (segment.saturating_add(1), None),
+        (segment.saturating_add(1), Some(0)),
+        (segment.saturating_add(2), Some(next)),
+        (segment.saturating_add(3), None),
+        (segment.saturating_add(4), Some(0)),
+    ] {
+        out.push(it.reload(Some((segment, part)), next % 8 == 7));
+    }
+}
+
+fn tracks(bytes: &[u8], has_parts: bool) -> Vec<u8> {
     let mut script = Script { rest: bytes };
     let mut out = Vec::new();
     let mut feed = Feed::new(&mut script);
@@ -521,6 +590,15 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
     };
     let least = script.byte() as u64 % 8;
     let mut it = Replaced::new(feed.config, depth, least);
+    if has_parts {
+        match script.byte() % 8 {
+            0 => it.declare_rate(30.0_f64.to_bits()),
+            1 => it.declare_rate((30000.0_f64 / 1001.0).to_bits()),
+            2 => it.declare_rate(script.number()),
+            3 => it.declare_rate(4.0_f64.to_bits()),
+            _ => {}
+        }
+    }
     // Whether there still is a catalog, and whether that has the rendition, and how many groups the next track gets again.
     let mut is_followed = true;
     let mut is_listed = true;
@@ -531,7 +609,13 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
             break;
         }
         let was_waiting = it.is_waiting();
-        match script.byte() % 32 {
+        let op = script.byte();
+        if has_parts && op >= 128 {
+            cut(op, &mut script, &mut it);
+            put_low_latency(op, &script, &it, &mut out);
+            continue;
+        }
+        match op % 32 {
             0..=13 => {
                 if let Some(sent) = feed.group(&mut script) {
                     all.push(sent);
@@ -637,12 +721,20 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
             }
         }
         out.push(it.is_waiting() as u8);
-        it.playlist(&mut out);
+        if has_parts {
+            put_low_latency(op, &script, &it, &mut out);
+        } else {
+            it.playlist(&mut out);
+        }
     }
     it.playlist(&mut out);
     let reach = if script.flag(3) { None } else { feed.track.later(&mut script) };
     it.finish(reach, None);
     it.playlist(&mut out);
+    if has_parts {
+        it.follow_parts(true);
+        put_low_latency(1, &script, &it, &mut out);
+    }
     it.timeline(&mut out);
     out
 }

@@ -1,0 +1,45 @@
+-- What each loop keeps true, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hls_parts.crate.given as given
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use ⊤
+from native.List use length
+
+abbrev pub index-recent {𝓁} : given.index-recent-given {𝓁, _}
+index-recent = record {
+  recent = λ now. now.count ≤ length now.rows.now;
+  recent-measure = λ now. length now.rows - now.count;
+}
+
+abbrev pub index-impl-Index-follow {𝓁} : given.index-impl-Index-follow-given {𝓁, _}
+index-impl-Index-follow = record {
+  rows = λ now. now.at ≤ length now.rows;
+  rows-measure = λ now. length now.rows - now.at;
+}
+
+abbrev pub index-impl-Index-want {𝓁} : given.index-impl-Index-want-given {𝓁, _}
+index-impl-Index-want = record {
+  older = λ now. ⊤;
+  older-measure = λ now. length now.had;
+}
+
+abbrev pub index-impl-Index-cut {𝓁} : given.index-impl-Index-cut-given {𝓁, _}
+index-impl-Index-cut = record {
+  cuts = λ now. now.at ≤ length now.self.old.cuts;
+  cuts-measure = λ now. length now.self.cuts - now.at;
+}
+
+abbrev pub index-impl-Index-show {𝓁} : given.index-impl-Index-show-given {𝓁, _}
+index-impl-Index-show = record {
+  held = λ now. now.count ≤ length now.rows.now;
+  held-measure = λ now. now.count;
+}
+
+abbrev pub index-impl-Index-is_after_held {𝓁} : given.index-impl-Index-is_after_held-given {𝓁, _}
+index-impl-Index-is_after_held = record {
+  gaps = λ now. ⊤;
+  gaps-measure = λ now. now.at;
+}

@@ -33,6 +33,12 @@ public_fn hls_export::cases::replace {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_fn hls_export::cases::low_latency {
+    doc The same with the parts of Low-Latency HLS.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
 public_fn hls_export::cases::media {
     doc The text of a media playlist.
     total
@@ -195,6 +201,22 @@ public_fn hls_export::export::groups {
     result "Option<(u64, &'a [u64])>"
     clause "ensures"
 }
+public_fn hls_export::export::cut_groups {
+    doc The same for a segment that waits for its parts, by its name in `cutting`, and whether these are all of its groups. The others
+    doc come later. `None` once the playlist no longer has it.
+    total
+    parameter rendition "&Rendition" "hls_export::rendition::Rendition"
+    parameter id "u64"
+    result "Option<(u64, &[u64], bool)>"
+}
+public_fn hls_export::export::request {
+    doc A request for a playlist, for `Rendition::reload`.
+    total
+    parameter segment "u64"
+    parameter part "Option<u64>"
+    parameter epoch "Epoch" "hls_rendition::tracks::Epoch"
+    result "Request" "hls_parts::reload::Request"
+}
 public_fn hls_export::export::groups_at {
     doc The same for a segment as the DASH manifest names it: by its start in milliseconds.
     total
@@ -229,12 +251,27 @@ public_fn hls_export::export::rendition_uri {
     parameter query "Option<&[u8]>"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_type hls_export::rendition::LowLatency {
+    doc What a request for a playlist with parts says.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "hold_back" "u128" public
+    doc The longest `part_target_so_far` of all renditions in the broadcast, so that they hold back alike.
+    field "is_delta" "bool" public
+    doc Whether the player takes an update without the oldest segments (`_HLS_skip`).
+    send
+    sync
+    implements "Clone"
+    drop "hls_export::rendition::LowLatency::impl-Drop::drop"
+}
 public_type hls_export::rendition::Rendition {
     doc One rendition. Each time is one of its track.
     doc
     doc Its playlist goes on when another track replaces the one it has, or another config of the same.
     derive "Drop"
     field "tracks" "Tracks" private
+    field "parts" "Index" private
     send
     sync
     drop "hls_export::rendition::Rendition::impl-Drop::drop"
@@ -432,15 +469,115 @@ public_fn "hls_export::rendition::impl-Rendition::segment" {
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::media_playlist" {
-    doc The media playlist. `None` until there is a segment whose init segment is known, and for a track that failed. A `query` is
-    doc added to each URL.
+    doc The media playlist, with parts if it is for `low_latency`. `None` until there is a segment whose init segment is known, and for
+    doc a track that failed. A `query` is added to each URL.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
     parameter clock "Option<Clock>" "hls_export::clock::Clock"
     parameter query "Option<&[u8]>"
+    parameter low_latency "Option<LowLatency>" "hls_export::rendition::LowLatency"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
     clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::declare_rate" {
+    doc The bits of an `f64` that the catalog has for the first track's frame rate, which gives `EXT-X-PART-INF`. Without a rate, the
+    doc first part does.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter rate "u64"
+}
+public_fn "hls_export::rendition::impl-Rendition::part_target_so_far" {
+    doc The longest that a part is, in nanoseconds, or an estimate until there is one. See `LowLatency`.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "u128"
+}
+public_fn "hls_export::rendition::impl-Rendition::follow_parts" {
+    doc Has the playlist's parts follow its segments, after any of them changed. `cutting` then says which are to be cut into parts,
+    doc the open one among them. Until then a playlist lists the parts that it had, and a request for more waits.
+    doc
+    doc `is_caught_up` says whether the newest group of the track has come. Only then is a request too far ahead.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter is_caught_up "bool"
+}
+public_fn "hls_export::rendition::impl-Rendition::clear_parts" {
+    doc Lets go of all parts, once nobody reads them.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+}
+public_fn "hls_export::rendition::impl-Rendition::cutting" {
+    doc The segments that wait for their parts, oldest first, by a name that no other ever has. The number of each is beside it.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Vec<(u64, u64)>" "alloc::vec::Vec"
+}
+public_fn "hls_export::rendition::impl-Rendition::cut_groups" {
+    doc The source and the groups of a segment that waits for its parts, and whether these are all.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter id "u64"
+    result "Option<(u64, &[u64], bool)>"
+}
+public_fn "hls_export::rendition::impl-Rendition::part" {
+    doc The next part of a segment that waits for it: how long it is, in nanoseconds and bytes, and whether a player can start there.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter id "u64"
+    parameter duration "u128"
+    parameter length "u64"
+    parameter is_independent "bool"
+}
+public_fn "hls_export::rendition::impl-Rendition::finish_parts" {
+    doc A segment has all its parts.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter id "u64"
+}
+public_fn "hls_export::rendition::impl-Rendition::lose_parts" {
+    doc The media of a segment is gone, so it is listed without parts.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter id "u64"
+}
+public_fn "hls_export::rendition::impl-Rendition::epoch" {
+    doc Changes whenever the playlist starts anew. For `reload`, as of when the request came.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Epoch" "hls_rendition::tracks::Epoch"
+}
+public_fn "hls_export::rendition::impl-Rendition::reload" {
+    doc Whether a request for a playlist waits. One may ask for a segment (`_HLS_msn`), and for a part of it (`_HLS_part`).
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter request "Option<Request>" "hls_parts::reload::Request"
+    result "Answer" "hls_parts::reload::Answer"
+}
+public_fn "hls_export::rendition::impl-Rendition::last_part" {
+    doc The newest segment and part, for the `EXT-X-RENDITION-REPORT` in the playlists of other renditions.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Option<(u64, u64)>"
+}
+public_fn "hls_export::rendition::impl-Rendition::has_last_parts" {
+    doc Whether a playlist that is complete also has all of its parts. Players never load that one again.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "bool"
 }
 public_fn "hls_export::rendition::impl-Rendition::timeline" {
     doc The segments of the DASH manifest: those of the newest track with media that lasts a millisecond.
@@ -502,6 +639,11 @@ public_fn hls_export::export_cases {
     result "u64"
 }
 public_fn hls_export::replace_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn hls_export::low_latency_cases {
     total
     parameter bytes "&[u8]"
     result "u64"
@@ -858,4 +1000,62 @@ public_type hls_rendition::track::Track {
     send
     sync
     drop "hls_rendition::track::Track::impl-Drop::drop"
+}
+public_type hls_rendition::tracks::Epoch {
+    doc Tells whether a playlist still goes on from what it had: not after the newest track is another, the publisher restarted or the
+    doc timeline went back.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "changes" "u64" private
+    field "resets" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_rendition::tracks::Epoch::impl-Drop::drop"
+}
+crate hls_parts
+public_type hls_parts::reload::Request {
+    doc What a request asks for: a playlist with this segment, or this part of it.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "segment" "u64" public
+    field "part" "Option<u64>" public
+    doc From 0.
+    field "epoch" "Epoch" public
+    doc What the tracks were as it came. If that changed, it is as if it asked for nothing.
+    send
+    sync
+    implements "Clone"
+    drop "hls_parts::reload::Request::impl-Drop::drop"
+}
+public_type hls_parts::reload::Answer {
+    doc What to do with a request.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc Ask once more after the next change.
+    variant "Ready" unit
+    doc The playlist has what it asks for.
+    variant "TooFar" unit
+    doc It asks for what is too far ahead, so it fails.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_parts::reload::Answer::impl-Drop::drop"
 }

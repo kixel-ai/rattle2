@@ -1,0 +1,90 @@
+//! The parts of one segment.
+
+use hls_escape::Token;
+use hls_playlist::Part;
+
+/// The most parts that any segment has here.
+pub const MAX_PARTS: usize = 65_536;
+
+/// Whether more parts come.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum State {
+    Cutting,
+    /// These are all.
+    Whole,
+    /// Its media is gone or there were too many, so a playlist lists none.
+    Gone,
+}
+
+/// What there is of one segment's parts.
+#[derive(Drop)]
+pub struct Cut {
+    /// What the caller names it by. No other segment ever has it.
+    id: u64,
+    /// The segment's URL: its tag and number. A number may come again with other groups once the timeline starts anew, so the first
+    /// of its groups counts too.
+    tag: Token,
+    segment: u64,
+    first: u64,
+    state: State,
+    parts: Vec<Part>,
+}
+
+impl Cut {
+    pub fn new(id: u64, tag: Token, segment: u64, first: u64, state: State) -> Cut {
+        Cut { id, tag, segment, first, state, parts: Vec::new() }
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn tag(&self) -> &Token {
+        &self.tag
+    }
+
+    pub fn segment(&self) -> u64 {
+        self.segment
+    }
+
+    pub fn state(&self) -> State {
+        self.state
+    }
+
+    /// Oldest first.
+    pub fn parts(&self) -> &[Part] {
+        self.parts.as_slice()
+    }
+
+    /// Whether it is of the segment `segment` under `tag` that starts with group `first`.
+    pub fn is_of(&self, tag: &Token, segment: u64, first: u64) -> bool {
+        self.segment == segment && self.first == first && self.tag.bytes() == tag.bytes()
+    }
+
+    /// The next part. There are at most `most`: a publisher can keep one group open forever.
+    pub fn push(&mut self, part: Part, most: u64) {
+        if self.state != State::Cutting {
+            return;
+        }
+        if self.parts.len() >= MAX_PARTS || self.parts.len() as u64 >= most {
+            self.lose();
+        } else {
+            self.parts.push(part);
+        }
+    }
+
+    /// There are no more.
+    pub fn finish(&mut self) {
+        if self.state == State::Cutting {
+            self.state = State::Whole;
+        }
+    }
+
+    /// They can't be had.
+    pub fn lose(&mut self) {
+        if self.state == State::Cutting {
+            self.state = State::Gone;
+            self.parts = Vec::new();
+        }
+    }
+}

@@ -1,11 +1,12 @@
 //! One track of a rendition, from its groups to its rows, and what it leaves to the track that replaces it.
 
 use hls_escape::Token;
+use hls_grid::grid::SLACK;
 use hls_grid::{Grid, Timestamp};
 use hls_window::{Before, Expiry, Listing, Window, target_duration};
 
 use crate::lister::Lister;
-use crate::share::At;
+use crate::share::{At, Share};
 
 /// A picture's size in pixels.
 #[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
@@ -35,6 +36,24 @@ struct Resize {
     group: u64,
     at: At,
     size: Size,
+}
+
+/// A segment that isn't complete, of which a playlist may list the parts.
+#[derive(Clone, Copy, Drop)]
+pub struct Open<'a> {
+    pub segment: u64,
+    /// Its groups so far, oldest first. There is at least one.
+    pub groups: &'a [u64],
+}
+
+/// The first `groups`, up to the one that starts at `last`.
+fn up_to(groups: &[u64], last: u64) -> &[u64] {
+    let mut count = groups.len();
+    // Only the newest are ever past it.
+    'newer: while count > 0 && groups[count - 1] > last {
+        count -= 1;
+    }
+    groups.split_at(count).0
 }
 
 /// What a track leaves to the one that replaces it. It isn't `Drop`, so it goes to exactly one track, and only that one numbers
@@ -195,6 +214,48 @@ impl Track {
         ensures { result ≡ self.now.is_listing }
     {
         self.is_listing
+    }
+
+    /// The segment that isn't complete, if a playlist may list its parts before the segment: it will be a row of this track, with
+    /// these groups first.
+    pub fn open(&self) -> Option<Open<'_>> {
+        if self.is_over() {
+            return None;
+        }
+        let (segment, groups, is_whole) = self.grid.open()?;
+        let listing = self.lister.listing();
+        let before = listing.before();
+        if !is_whole
+            || segment < before.start
+            || !listing.is_started() && !listing.is_own(groups)
+            || groups.count() > listing.max_groups()
+        {
+            return None;
+        }
+        // The row before it may cover so much of it that nothing is left.
+        if let (Some(covered), Some(start)) = (before.covered, self.grid.open_start())
+            && covered.saturating_sub(start) > (self.grid.length() / SLACK) as u128
+        {
+            return None;
+        }
+        let mut groups = groups.starts();
+        if let Share::Through { last, .. } = self.lister.share() {
+            groups = up_to(groups, last?);
+        }
+        // A group of another size may start the segments of a track that replaces this one.
+        if let Some(resized) = self.resized
+            && self.source.size != Some(resized.size)
+            && let Some(&first) = groups.first()
+            && resized.group >= first
+        {
+            groups = up_to(groups, resized.group.checked_sub(1)?);
+        }
+        if groups.is_empty() { None } else { Some(Open { segment, groups }) }
+    }
+
+    /// How long its segments are, in nanoseconds.
+    pub fn length(&self) -> u64 {
+        self.grid.length()
     }
 
     /// The first segment that isn't its own.

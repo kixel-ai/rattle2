@@ -37,7 +37,7 @@ impl<'a> Listed<'a> {
     }
 
     /// Whether the next row covers all of it. Players load the last row even if it has no duration, so it waits for that one.
-    fn is_covered(&self) -> bool
+    pub fn is_covered(&self) -> bool
         ensures { result ≡ true → specs.is_gap self.now.row.now ≡ true }
     {
         self.row.is_gap() && self.row.duration() == 0

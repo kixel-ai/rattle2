@@ -2,8 +2,12 @@ use super::*;
 use std::sync::Barrier;
 use tempfile::TempDir;
 
+fn open(root: &Path) -> Store {
+    Store::open(root, SystemTime::now()).unwrap()
+}
+
 fn kept(root: &Path, texts: &[&str]) -> (Digest, Outputs) {
-    let store = Store::open(root).unwrap();
+    let store = open(root);
     let outputs = texts.iter().map(|it| {
         (
             format!("/proofs/{it}"),
@@ -21,7 +25,7 @@ fn kept(root: &Path, texts: &[&str]) -> (Digest, Outputs) {
 fn another_run_finds_the_same_bytes() {
     let root = TempDir::new().unwrap();
     let (key, outputs) = kept(root.path(), &["one", "", "two"]);
-    let store = Store::open(root.path()).unwrap();
+    let store = open(root.path());
     assert_eq!(store.look(key), Found::Whole(outputs.clone()));
     for (path, digest) in outputs {
         assert_eq!(
@@ -55,7 +59,7 @@ fn no_changed_byte_is_taken() {
             other[at] ^= 1;
             fs::write(path, &other).unwrap();
             // Zstandard ignores some bits, and then the file has the same bytes.
-            let store = Store::open(root.path()).unwrap();
+            let store = open(root.path());
             let is_same = digest.is_some_and(|it| {
                 store
                     .file(it)
@@ -82,7 +86,7 @@ fn no_changed_byte_is_taken() {
 }
 
 fn is_whole(root: &Path, key: Digest, outputs: &Outputs) -> bool {
-    Store::open(root).unwrap().look(key) == Found::Whole(outputs.clone())
+    open(root).look(key) == Found::Whole(outputs.clone())
 }
 
 #[test]
@@ -92,7 +96,7 @@ fn an_entry_of_another_step_is_not_taken() {
     let (two, _) = kept(root.path(), &["two"]);
     let steps = root.path().join("steps");
     fs::copy(steps.join(one.to_string()), steps.join(two.to_string())).unwrap();
-    let Found::Damaged(why) = Store::open(root.path()).unwrap().look(two) else {
+    let Found::Damaged(why) = open(root.path()).look(two) else {
         panic!()
     };
     assert_eq!(why, "its entry is another step's");
@@ -107,7 +111,7 @@ fn a_damaged_object_is_replaced() {
         .join("objects")
         .join(format!("{}.zst", Digest::of(b"one")));
     fs::write(&object, "junk").unwrap();
-    let store = Store::open(root.path()).unwrap();
+    let store = open(root.path());
     assert!(matches!(store.look(key), Found::Damaged(_)));
     store.add_bytes(b"one").unwrap();
     store.keep(key, "a.step", &outputs).unwrap();
@@ -125,7 +129,7 @@ fn runs_at_once_do_not_disturb_each_other() {
             scope.spawn(|| {
                 start.wait();
                 for _ in 0..50 {
-                    let store = Store::open(root.path()).unwrap();
+                    let store = open(root.path());
                     assert!(matches!(store.look(key), Found::Nothing | Found::Whole(_)));
                     store.add_bytes(b"a").unwrap();
                     store.keep(key, "a.step", &expected).unwrap();
@@ -140,7 +144,7 @@ fn runs_at_once_do_not_disturb_each_other() {
 #[test]
 fn only_the_folder_of_a_killed_run_is_swept() {
     let root = TempDir::new().unwrap();
-    let alive = Store::open(root.path()).unwrap();
+    let alive = open(root.path());
     let digest = alive.add_bytes(b"in use").unwrap();
     let runs = root.path().join("runs");
     fs::create_dir(runs.join("dead")).unwrap();
@@ -156,7 +160,7 @@ fn only_the_folder_of_a_killed_run_is_swept() {
         outside.as_os_str().as_encoded_bytes(),
     )
     .unwrap();
-    Store::open(root.path()).unwrap();
+    open(root.path());
     assert!(!runs.join("dead").exists() && outside.exists());
     assert_eq!(fs::read(alive.file(digest).unwrap()).unwrap(), b"in use");
 }
@@ -164,7 +168,7 @@ fn only_the_folder_of_a_killed_run_is_swept() {
 #[test]
 fn a_damaged_root_is_asked_for_again() {
     let root = TempDir::new().unwrap();
-    let store = Store::open(root.path()).unwrap();
+    let store = open(root.path());
     let flake = Digest::of(b"flake");
     assert_eq!(store.root(flake), None);
     store.set_root(flake, "/nix/store/root").unwrap();
@@ -182,7 +186,7 @@ fn no_run_sweeps_one_that_starts() {
         for _ in 0..8 {
             scope.spawn(|| {
                 for _ in 0..300 {
-                    let store = Store::open(root.path()).unwrap();
+                    let store = open(root.path());
                     store.temporary().unwrap();
                 }
             });

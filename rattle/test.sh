@@ -145,6 +145,11 @@ sed -i 's/result ≡ 6/result ≡ 7/' "$program"
 if "$snek" check rattle/test_program >"$work/log" 2>&1; then fail "a trial passed a false contract after a true one"; fi
 says 'goal returns'
 if "$snek" check rattle/test_program --only no_such >"$work/log" 2>&1; then fail "a trial of nothing passed"; fi
+printf 'fn other() -> u8\n    ensures { result ≡ 1 }\n{\n    1\n}\n' >>"$program"
+"$snek" check rattle/test_program --only other >"$work/log" 2>&1 || fail "a trial of one function that holds"
+if "$snek" check rattle/test_program --only other --only main >"$work/log" 2>&1; then fail "a trial left out its second prefix"; fi
+says 'goal returns'
+sed -i '/^fn other/,$d' "$program"
 
 touch "${mir%.mir}"
 if prove; then fail "a false contract was proven"; fi
@@ -188,6 +193,26 @@ says 'compiled, and unproved'
 silent ': proven'
 runs test_program-unproved
 none_proven
+
+prove || fail "after its entries were cut off"
+
+# What is deleted runs again, and gives the same bytes.
+"$snek" cache prune --cache-gb 0 >"$work/log" 2>&1 || fail "a prune"
+says ', and 0 MB are left'
+mv "$mir" "$work/before"
+none_proven
+prove || fail "after its cache was deleted"
+says ', 0 reused'
+cmp "$mir" "$work/before" || fail "it has other bytes after its cache was deleted"
+# A run that adds to the cache deletes what is over its limit, and nothing that it uses itself.
+sed -i '1i // One more comment.' "$double"
+SNEK_CACHE_GB=0 prove || fail "a run with no room for what it doesn't use"
+silent "didn't tidy"
+prove || fail "the same with room"
+says '0 steps ran'
+sed -i '1d' "$double"
+prove || fail "without that comment"
+says 'test_double.theorem'
 
 tests() { "$snek" prove --tests rattle/test_double >"$work/log" 2>&1; }
 if tests; then fail "a crate without tests passed them"; fi

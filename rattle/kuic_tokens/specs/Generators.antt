@@ -1,0 +1,36 @@
+-- The connection IDs that each generator makes and accepts.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian, rotate_left
+from Rattle.kuic_tokens.specs.Hashes use fx_tag, siphash
+from Rattle.kuic_tokens.types use generator-HashedConnectionIdGenerator, generator-RandomConnectionIdGenerator, generator-Shard
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, leb, ltb, true, ◌&&◌, ◌||◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.List use drop, get_or, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- The lowest three bytes of the hash.
+abbrev pub tag : (key0 key1 : ℕ) → (nonce : List ℕ) → List ℕ
+tag key0 key1 nonce = take 3 (little_endian 8 (siphash key0 key1 nonce))
+
+-- Whether the ID ends with the tag of what is before it.
+abbrev pub Tagged : (key0 key1 : ℕ) → (id : List ℕ) → Type 0
+Tagged key0 key1 id = (length id ≡ 8) × (drop 5 id ≡ tag key0 key1 (take 5 id))
+
+-- What older servers wrote instead, until none of their IDs are left: three random bytes and a tag of five.
+abbrev pub Legacy : Option ℕ → (id : List ℕ) → Type 0
+Legacy None id = ⊥
+Legacy (Some key) id = (length id ≡ 8) × (drop 3 id ≡ fx_tag key (get_or id 0 0) (get_or id 1 0) (get_or id 2 0))
+
+-- Whether an ID names this shard, or the one at its place in another generation.
+abbrev pub owns : generator-Shard → (generations : ℕ) → (id : List ℕ) → Bool
+owns shard generations id =
+    ltb 3 (length id) && eqb (get_or id 0 0 % (shard.count / generations)) (shard.index % (shard.count / generations))
+      && eqb (bit_and (get_or id 3 0) 0x18) 0x18
+
+abbrev pub accepts : generator-RandomConnectionIdGenerator → (id : List ℕ) → Bool
+accepts it id = elim it.shard [ None ↦ true | Some shard ↦ owns shard it.generations id ]
+
+-- A shard has a byte that names it, and its generations split the group evenly.
+abbrev pub Named : (cid_len generations : ℕ) → Option generator-Shard → Type 0
+Named cid_len generations None = 0 < generations
+Named cid_len generations (Some shard) =
+    (0 < generations) × (shard.index < shard.count) × (shard.count ≤ 256) × (shard.count % generations ≡ 0) × (3 < cid_len)

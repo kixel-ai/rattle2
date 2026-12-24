@@ -1,0 +1,148 @@
+//! Limits, the settings of a transport, and the bucket that holds it to a rate.
+
+use crate::log::{note_flag, note_some};
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_settings::{Config, ConfigError, LimitsError, ping_interval};
+use std::num::NonZeroU64;
+use std::time::Duration;
+
+/// Limits as numbers. A 0 is none, but for the interval, whose are nanoseconds.
+#[derive(Drop)]
+pub struct Limits {
+    pub max_streams: Option<u64>,
+    pub receive_window: Option<u64>,
+    pub stream_receive_window: Option<u64>,
+    pub send_window: Option<u64>,
+    pub ping_interval: Option<u64>,
+}
+
+fn some(number: Option<u64>) -> Option<NonZeroU64> {
+    match number {
+        Some(it) => NonZeroU64::new(it),
+        None => None,
+    }
+}
+
+fn time(nanos: Option<u64>) -> Option<Duration> {
+    match nanos {
+        Some(it) => Some(Duration::from_nanos(it)),
+        None => None,
+    }
+}
+
+/// `number` microseconds.
+fn micros(number: Option<u64>) -> Option<Duration> {
+    match number {
+        Some(it) => Some(Duration::from_micros(it)),
+        None => None,
+    }
+}
+
+fn note_time(log: &mut Vec<u64>, time: Duration) {
+    log.push(time.as_secs());
+    log.push(time.subsec_nanos() as u64);
+}
+
+fn note_var(log: &mut Vec<u64>, number: VarInt) {
+    log.push(number.into_inner());
+}
+
+/// Notes what the settings come to. The timeout has microseconds, or as many times 2^20, and the delay has microseconds.
+pub fn settings(limits: &Limits, idle_timeout: Option<u64>, delay: u64, mtu: u16, log: &mut Vec<u64>) {
+    let mut config = Config::default();
+    config.limits.max_streams = some(limits.max_streams);
+    config.limits.receive_window = some(limits.receive_window);
+    config.limits.stream_receive_window = some(limits.stream_receive_window);
+    config.limits.send_window = some(limits.send_window);
+    config.limits.ping_interval = time(limits.ping_interval);
+    config.idle_timeout = match micros(idle_timeout) {
+        Some(it) if delay % 2 == 0 => Some(it.saturating_mul(1 << 20)),
+        it => it,
+    };
+    config.max_ack_delay = Duration::from_micros(delay);
+    config.initial_mtu = mtu;
+    log.push(config.send_window());
+    log.push(config.first_mtu() as u64);
+    // `kuic` only has one of a timeout that is valid, whose tripled time fits.
+    if let Some(timeout) = config.idle_timeout && timeout.as_secs() > 1 << 60 {
+        log.push(7);
+    } else {
+        note_time(log, ping_interval(config.limits.ping_interval, config.idle_timeout));
+    }
+    if let Err(error) = config.validate() {
+        log.push(match error {
+            ConfigError::Limits(LimitsError::MaxStreams) => 11,
+            ConfigError::Limits(LimitsError::ReceiveWindow) => 12,
+            ConfigError::Limits(LimitsError::StreamReceiveWindow) => 13,
+            ConfigError::Limits(LimitsError::PingInterval) => 14,
+            ConfigError::IdleTimeout => 15,
+            ConfigError::MaxAckDelay => 16,
+        });
+        return;
+    }
+    note_var(log, config.max_ack_delay_millis());
+    note_time(log, config.local_max_ack_delay());
+    note_var(log, config.max_streams());
+    note_var(log, config.stream_receive_window());
+    note_var(log, config.receive_window());
+    note_some(log, match config.max_idle_timeout() {
+        Some(it) => Some(it.into_inner()),
+        None => None,
+    });
+}
+
+/// The bucket of a rate, whose times are nanoseconds.
+#[derive(Drop)]
+pub struct Bucket(kuic_settings::Bucket);
+
+fn rate(bytes: u64) -> NonZeroU64 {
+    match NonZeroU64::new(bytes) {
+        Some(it) => it,
+        None => NonZeroU64::MIN,
+    }
+}
+
+impl Bucket {
+    pub fn new(bytes: u64) -> Bucket {
+        Bucket(kuic_settings::Bucket::new(rate(bytes)))
+    }
+
+    pub fn set_rate(&mut self, bytes: u64) {
+        self.0.set_rate(rate(bytes));
+    }
+
+    pub fn burst(&self) -> u64
+        ensures { result ≡ self.now.field-0.rate }
+    {
+        self.0.burst()
+    }
+
+    pub fn refill(&mut self, now: u64) {
+        self.0.refill(Instant::from_nanos(now));
+    }
+
+    pub fn charge(&mut self, bytes: u64) {
+        self.0.charge(bytes);
+    }
+
+    /// Sends bytes if it lets them through.
+    pub fn send(&mut self, now: u64, bytes: u64, log: &mut Vec<u64>) {
+        match self.0.delay(Instant::from_nanos(now), bytes) {
+            Some(at) => log.push(at.to_nanos()),
+            None => {
+                log.push(0);
+                self.0.charge(bytes);
+            }
+        }
+    }
+
+    pub fn note(&self, want: u64, log: &mut Vec<u64>) {
+        log.push(self.0.available());
+        note_flag(log, want <= self.burst());
+        note_some(log, match self.0.ready_at(want.min(self.burst())) {
+            Some(at) => Some(at.to_nanos()),
+            None => None,
+        });
+    }
+}

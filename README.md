@@ -38,6 +38,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [QUIC's frames, packet headers and transport parameters](#quic-wire) are read without a panic, an overflow or a read out of bounds, whatever a peer sends, and always to an end | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
 | A frame that `kuic_frame` writes reads back | **Proven** for [ACK, STREAM, CRYPTO, both closes and all transport parameters](#quic-wire), and **tested** for the rest |
 | They do the same as moq's own `kuic` | **Tested**, [as below](#quic-wire) |
+| [QUIC's connection IDs, tokens and settings](#quic-ids-and-settings): the peer's IDs always have one in use, an ID of ours that was retired never comes back, a token reads back, and a rate holds | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
+| They answer as moq's own `kuic` does | **Tested**, [as below](#quic-ids-and-settings) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -610,6 +612,36 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 - Two of `kuic`'s own parameters, `0x4ac07` and `0x4ac26`, have numbers that RFC 9000 reserves for ones of no meaning. `kuic` can pick them as its random one, though it practically never does, and then it can't read its own parameters. [`Reserved::new`](rattle/kuic_params/src/params.rt) can't.
 
 Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug`, type (`Frame::ty`) and `SIZE_BOUND`s of a frame, and `Display` of a close. We haven't compared speeds.
+
+## QUIC IDs and settings
+
+Three more crates hold the small parts that `kuic`'s recovery, connection and endpoint stand on, at [`813cb4c`](https://github.com/moq-dev/moq/tree/813cb4ca85355acf32abde8b81502b746869fc1c/rs/kuic): [`kuic_cids`](rattle/kuic_cids) ports `cid_queue.rs` and `cid_state.rs`, [`kuic_tokens`](rattle/kuic_tokens) `cid_generator.rs` and `token.rs`, and [`kuic_settings`](rattle/kuic_settings) `limits.rs`, `rate.rs` and the plain settings of `config/transport`. [`kuic_ids`](rattle/kuic_ids) is the program that runs them.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds** (`#![never_panics]`), and every method ends (`#[total]`), for a 32-bit and a 64-bit `usize` | **Proven** |
+| **One of the peer's IDs is always in use** ([`CidQueue`](rattle/kuic_cids/src/queue.rt)), for any frame that `kuic_frame` lets through. The queue holds [exactly the IDs that came and weren't retired](rattle/kuic_cids/specs/Queue.antt), at most 5 | **Proven**, as an invariant of its type |
+| **An ID of ours that was retired is never active again** ([`StaysRetired`](rattle/kuic_cids/specs/State.antt)). Those that the peer may still use and those on their way are at most as many as it allowed, plus one while that one's frame retires expired ones ([`Fits`](rattle/kuic_cids/specs/State.antt)), as RFC 9000 lets it | **Proven** |
+| **A token reads back as it was written, and nothing else reads as one** ([`Token`](rattle/kuic_tokens/src/token.rt)). Any other bytes give none. [`IncomingToken::check`](rattle/kuic_tokens/src/incoming.rt) takes one only from its address and in its lifetime | **Proven**, given what a key promises |
+| **A rate holds:** over any run of sends that [`Bucket::delay`](rattle/kuic_settings/src/rate.rt) let through at one rate, all their bytes are at most the rate times the time, plus one second's worth, or the last send if that is larger ([`bounded`](rattle/kuic_settings/lemmas/Bounds.antt)) | **Proven** |
+| `validate` refuses exactly the settings that a peer would, and the defaults are valid | **Proven** |
+| An ID that names a shard is accepted by the generator that made it. [SipHash-2-4](rattle/kuic_tokens/src/siphash.rt) is [its definition](rattle/kuic_tokens/specs) | **Proven** |
+| That definition is the published one | **Tested** on [its 64 vectors](generated/kuic_ids/tests/siphash.rs) and against the [`siphasher`](https://crates.io/crates/siphasher) crate |
+| What a key does. [`HandshakeTokenKey` and `HmacKey`](rattle/kuic_tokens/src/crypto.rt) say what we ask of one, such as that it opens what it sealed and nothing else | Trusted. The tests' keys only mix bytes |
+| What the log of used tokens answers, and the rate over a change of it by `set_rate` | **Tested** |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_ids/moq.txt) in debug, release, AddressSanitizer, Miri, wasm32 and armv7, and by `just kuic-ids` on 2 million random inputs of each kind |
+
+`just kuic-ids-bugs` plants 38 bugs, such as a queue that retires its last ID, a retired ID that comes back, and a token whose length is trusted. Rattle refuses each in the function that has it.
+
+**It differs from `kuic` in shape, not in its answers:**
+
+- **Randomness and time are arguments.** The caller has to give secure bytes for tokens, reset keys and connection IDs. We prove nothing about them.
+- `CidState` leaves out two branches of `kuic`'s that never run.
+- `Bucket` counts what is missing instead of what is there, so it has no negative numbers.
+- Comparing two reset tokens in constant time stays with the crypto provider.
+- The old tag that `HashedConnectionIdGenerator` still knows is always the 64-bit one. On a 32-bit machine `kuic` computes another.
+
+The congestion controller and `qlog` in a transport's settings aren't ported. We haven't compared speeds.
 
 ## Waiting
 
@@ -1490,7 +1522,7 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 [`snek`](snek) checks and proves crates. Each command has a short answer that starts with what failed, and `--json`:
 
 ```bash
-just check moq_ietf --only object  # try the functions whose names start with `object`, in seconds, which proves nothing
+just check moq_ietf --only object  # try the functions whose names start with `object`, in seconds, which proves nothing. Repeat --only for more
 just prove moq_wire                # prove a crate and all below it, by its name or its folder in rattle/
 just prove --write moq_wire        # and rewrite the MIR and answers that we ship, as `just mir` does
 just prove path/to/lib path/to/bin # other folders, first to last. src/, specs/ and proofs/, with no Bazel and no sudo
@@ -1498,12 +1530,15 @@ just prove --tests path/to/lib     # prove its #[test] functions with it, and ru
 just prove --unproved path/to/bin  # only compile it, to .tmp/proofs/NAME-unproved
 just status                        # what is proven, tested, only tried or stale, without running anything
 just explain moq_wire              # why each step ran the last time, and which input had changed
+just prune --dry-run               # say what is old in the cache of proofs, or delete it without --dry-run
 just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each --dep is a crate of native Rattle that it uses
 ```
 
 A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`.
 
 **A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and it checks each file against its hash when it reads it. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
+
+**The cache stays small.** A run that added to it deletes, at its end, what no run used for 30 days, and then what was used longest ago while more than 20 GB are left. `SNEK_CACHE_DAYS` and `SNEK_CACHE_GB` change that, or `--cache-days` and `--cache-gb`. A day of heavy work adds about 1 GB. A run pins what it looks up or makes until it ends, however it does, so another run never deletes that, and the cache can be larger until then. What was deleted is only a miss: its step runs again. We **tested** this with runs and deletions side by side, and with a run that is killed.
 
 | `moq_wire` and the 6 crates below it, on NixOS with 64 cores, busy with other work | |
 |---|---|
@@ -1516,7 +1551,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [38 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [62 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops tests, lints, debug assertions and `?Sized`, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. A bound goes to a type parameter, its associated type or an `impl Trait`, and only where one place can be meant. The rest it leaves to you, and names, with each file that only tests used. Those tests still check the original Rust, not what it writes. For a stack of crates, migrate the lowest first, and pass those that a crate uses with `--dep`, in that order. [Its test](rattle/test_migrate.sh) does so with two small ones. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 
@@ -1600,6 +1635,9 @@ just kuic-buffer-bench bench    # time the QUIC buffers beside kuic's own, or co
 just kuic-wire                  # compare the QUIC wire with kuic's own files on random inputs
 just kuic-wire-record           # record kuic's answers again, for `just ci` to compare with
 just kuic-wire-bugs             # check that Rattle refuses planted bugs in the crates below rattle/kuic_wire
+just kuic-ids                   # the same three for the QUIC IDs, tokens and settings
+just kuic-ids-record
+just kuic-ids-bugs
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

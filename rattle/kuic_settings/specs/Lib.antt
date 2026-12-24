@@ -1,0 +1,13 @@
+-- The names that the crate's clauses use.
+mod specs {𝓁} where
+
+pub mod Lemmas
+pub mod Limits
+pub mod Rate
+pub mod Times
+pub mod Transport
+pub from Limits {𝓁} use LimitsFit, LimitsFail
+pub from Rate {𝓁} use most, refill, charge, set_rate, Holds, FirstAt, step, run, LetThrough, sent, last_sent, time
+pub from Transport {𝓁} use IdleFits, AckDelayFits, Valid, Invalid
+pub from Times use *
+pub from Rattle.core.specs.Numbers.Int.Duration use nanos

@@ -1,0 +1,306 @@
+//! The settings of a transport, the same for a client and a server. kuic's congestion controller and its log aren't here.
+
+use crate::limits::{Limits, LimitsError};
+use kuic_base::varint::VarInt;
+use std::num::{NonZeroU8, NonZeroU32, NonZeroU64};
+use std::time::Duration;
+
+/// The smallest packet that each path carries (RFC 9000, section 14).
+const INITIAL_MTU: u16 = 1200;
+
+/// 100 Mbit/s for 100 ms.
+const STREAM_RECEIVE_WINDOW: u64 = 1_250_000;
+const RECEIVE_WINDOW: u64 = 4 << 20;
+const MAX_STREAMS: u64 = 100;
+
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A peer refuses a delay of as many milliseconds (RFC 9000, section 18.2).
+const MAX_ACK_DELAY_LIMIT: u128 = 1 << 14;
+
+/// If this side tells the peer its address, or asks for its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AddressDiscovery {
+    /// A server tells, and a client asks.
+    #[default]
+    Auto,
+    Off,
+    Send,
+    Receive,
+    Both,
+}
+
+/// How to find the largest packet that a path carries.
+#[derive(Clone, Debug, Drop)]
+pub struct MtuDiscovery {
+    /// The time between two searches.
+    pub interval: Duration,
+    /// The largest packet to try.
+    pub upper_bound: u16,
+    /// A search ends once it is this close.
+    pub minimum_change: u16,
+    /// How long to wait after large packets stopped to arrive.
+    pub black_hole_cooldown: Duration,
+}
+
+impl Default for MtuDiscovery {
+    fn default() -> MtuDiscovery {
+        MtuDiscovery {
+            interval: Duration::from_secs(600),
+            upper_bound: 1452,
+            minimum_change: 20,
+            black_hole_cooldown: Duration::from_secs(60),
+        }
+    }
+}
+
+/// How often the peer is asked to acknowledge packets.
+#[derive(Clone, Debug, Drop)]
+pub struct AckFrequency {
+    /// How many packets it may leave without an ACK.
+    pub ack_eliciting_threshold: VarInt,
+    /// The longest that it may wait. None is what it asked for itself.
+    pub max_ack_delay: Option<Duration>,
+    /// How far packets may be out of order without an ACK at once.
+    pub reordering_threshold: VarInt,
+}
+
+impl Default for AckFrequency {
+    fn default() -> AckFrequency {
+        AckFrequency { ack_eliciting_threshold: VarInt::from_u32(1), max_ack_delay: None, reordering_threshold: VarInt::from_u32(3) }
+    }
+}
+
+/// The bytes of datagrams that are kept.
+#[derive(Clone, Debug, Drop)]
+pub struct Datagrams {
+    /// Until they are read. None refuses datagrams.
+    pub receive_buffer: Option<usize>,
+    /// Until they are sent.
+    pub send_buffer: usize,
+}
+
+/// The settings of a transport.
+#[derive(Clone, Debug, Drop)]
+pub struct Config {
+    pub limits: Limits,
+    /// How long a connection lives without a packet. None is forever.
+    pub idle_timeout: Option<Duration>,
+    /// How long a handshake may take.
+    pub handshake_timeout: Duration,
+    /// Streams of a priority take turns.
+    pub send_fairness: bool,
+    /// How many packets later one counts as lost.
+    pub packet_threshold: u32,
+    /// How many RTTs later one counts as lost.
+    pub time_threshold: f32,
+    /// The RTT before one is measured.
+    pub initial_rtt: Duration,
+    /// How many probe timeouts of loss are persistent congestion.
+    pub persistent_congestion_threshold: u32,
+    /// The size of the first packets.
+    pub initial_mtu: u16,
+    /// A size that each path is known to carry.
+    pub min_mtu: u16,
+    pub pad_to_mtu: bool,
+    pub mtu_discovery: bool,
+    /// How long an ACK may wait.
+    pub max_ack_delay: Duration,
+    pub ack_frequency: Option<AckFrequency>,
+    /// The most receive times in an ACK.
+    pub receive_timestamps: Option<NonZeroU32>,
+    pub max_paths: Option<NonZeroU8>,
+    pub address_discovery: AddressDiscovery,
+    pub datagram: Datagrams,
+    /// The bytes of a handshake that are kept out of order.
+    pub crypto_buffer_size: usize,
+    pub allow_spin: bool,
+    pub segmentation_offload: bool,
+    pub reset_stream_at: bool,
+}
+
+/// Why a transport can't run with its settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigError {
+    Limits(LimitsError),
+    /// Less than a millisecond, or no varint of them.
+    IdleTimeout,
+    /// Less than a millisecond, or 2^14 of them.
+    MaxAckDelay,
+}
+
+fn varint(limit: Option<NonZeroU64>, default: u64) -> VarInt
+    requires { specs.or limit default < 2 ^ 62 }
+    ensures { result ≡ specs.or limit default }
+{
+    let value = match limit {
+        Some(it) => it.get(),
+        None => default,
+    };
+    let Ok(value) = VarInt::from_u64(value) else { unreachable!() };
+    value
+}
+
+fn millis(time: Duration) -> VarInt
+    requires { specs.millis (specs.nanos time) < 2 ^ 62 }
+    ensures { result ≡ specs.millis (specs.nanos time) }
+{
+    let Ok(value) = VarInt::from_u64(time.as_millis() as u64) else { unreachable!() };
+    value
+}
+
+impl Config {
+    /// Refuses settings that a peer would.
+    pub fn validate(&self) -> Result<(), ConfigError>
+        ensures { elim result [ Ok _ ↦ specs.Valid self.now | Err error ↦ specs.Invalid self.now error ] }
+    {
+        if let Err(error) = self.limits.validate() {
+            return Err(ConfigError::Limits(error));
+        }
+        if let Some(timeout) = self.idle_timeout {
+            let millis = timeout.as_millis();
+            if millis == 0 || millis > VarInt::MAX.into_inner() as u128 {
+                return Err(ConfigError::IdleTimeout);
+            }
+        }
+        let delay = self.max_ack_delay.as_millis();
+        if delay == 0 || delay >= MAX_ACK_DELAY_LIMIT {
+            return Err(ConfigError::MaxAckDelay);
+        }
+        Ok(())
+    }
+
+    /// The `max_ack_delay` that the peer is told, in milliseconds.
+    pub fn max_ack_delay_millis(&self) -> VarInt
+        requires { specs.AckDelayFits self.now }
+        ensures { result ≡ specs.millis (specs.nanos self.now.max_ack_delay) }
+    {
+        millis(self.max_ack_delay)
+    }
+
+    /// How long an ACK waits: what the peer is told, in whole milliseconds.
+    pub fn local_max_ack_delay(&self) -> Duration
+        requires { specs.AckDelayFits self.now }
+        ensures { specs.nanos result ≡ specs.millis (specs.nanos self.now.max_ack_delay) * 1_000_000 }
+    {
+        Duration::from_millis(self.max_ack_delay_millis().into_inner())
+    }
+
+    /// The most streams of each direction.
+    pub fn max_streams(&self) -> VarInt
+        requires { specs.LimitsFit self.now.limits }
+        ensures { result ≡ specs.or self.now.limits.max_streams 100 }
+    {
+        varint(self.limits.max_streams, MAX_STREAMS)
+    }
+
+    /// The window of each stream.
+    pub fn stream_receive_window(&self) -> VarInt
+        requires { specs.LimitsFit self.now.limits }
+        ensures { result ≡ specs.or self.now.limits.stream_receive_window 1_250_000 }
+    {
+        varint(self.limits.stream_receive_window, STREAM_RECEIVE_WINDOW)
+    }
+
+    /// The window of the connection.
+    pub fn receive_window(&self) -> VarInt
+        requires { specs.LimitsFit self.now.limits }
+        ensures { result ≡ specs.or self.now.limits.receive_window 4_194_304 }
+    {
+        varint(self.limits.receive_window, RECEIVE_WINDOW)
+    }
+
+    /// The bytes that are kept until the peer acknowledges them.
+    pub fn send_window(&self) -> u64
+        ensures { result ≡ specs.or self.now.limits.send_window 10_000_000 }
+    {
+        match self.limits.send_window {
+            Some(it) => it.get(),
+            None => 8 * STREAM_RECEIVE_WINDOW,
+        }
+    }
+
+    /// The `max_idle_timeout` that the peer is told, in milliseconds.
+    pub fn max_idle_timeout(&self) -> Option<VarInt>
+        requires { specs.IdleFits self.now }
+        ensures {
+            elim self.now.idle_timeout [
+              None ↦ result ≡ None
+              | Some time ↦ result ≡ Some (specs.millis (specs.nanos time))
+            ]
+        }
+    {
+        match self.idle_timeout {
+            Some(timeout) => Some(millis(timeout)),
+            None => None,
+        }
+    }
+
+    /// The size of the first packets.
+    pub fn first_mtu(&self) -> u16
+        ensures { result ≡ max self.now.initial_mtu self.now.min_mtu }
+    {
+        self.initial_mtu.max(self.min_mtu)
+    }
+}
+
+impl Default for Config {
+    ghost is_default = { specs.Valid };
+
+    fn default() -> Config {
+        Config {
+            limits: Limits::default(),
+            idle_timeout: Some(IDLE_TIMEOUT),
+            handshake_timeout: IDLE_TIMEOUT,
+            send_fairness: true,
+            packet_threshold: 3,
+            time_threshold: 1.125,
+            // Less than the 333 ms of RFC 9002, as kuic has it.
+            initial_rtt: Duration::from_millis(100),
+            persistent_congestion_threshold: 3,
+            initial_mtu: INITIAL_MTU,
+            min_mtu: INITIAL_MTU,
+            pad_to_mtu: false,
+            mtu_discovery: true,
+            max_ack_delay: Duration::from_millis(50),
+            ack_frequency: None,
+            receive_timestamps: None,
+            max_paths: None,
+            address_discovery: AddressDiscovery::Auto,
+            datagram: Datagrams { receive_buffer: Some(STREAM_RECEIVE_WINDOW as usize), send_buffer: 1024 * 1024 },
+            crypto_buffer_size: 16 * 1024,
+            allow_spin: true,
+            segmentation_offload: true,
+            reset_stream_at: true,
+        }
+    }
+}
+
+/// How long the peer may say nothing before it is asked: what is set, if that is before the idle timeout, or 3/10 of the timeout.
+pub fn ping_interval(configured: Option<Duration>, idle_timeout: Option<Duration>) -> Duration
+    ensures {
+        elim configured [
+          Some interval ↦
+            (specs.Before interval idle_timeout × (result ≡ interval))
+            ⊎ ((specs.Before interval idle_timeout → ⊥) × (specs.nanos result ≡ specs.derived idle_timeout))
+          | None ↦ specs.nanos result ≡ specs.derived idle_timeout
+        ]
+    }
+{
+    if let Some(interval) = configured {
+        let in_time = match idle_timeout {
+            Some(timeout) => interval < timeout,
+            None => true,
+        };
+        if in_time {
+            return interval;
+        }
+    }
+    let timeout = match idle_timeout {
+        Some(timeout) => timeout,
+        None => IDLE_TIMEOUT,
+    };
+    // A lost PING leaves time for another.
+    let Some(derived) = timeout.saturating_mul(3).checked_div(10) else { unreachable!() };
+    if derived.is_zero() { Duration::from_nanos(1) } else { derived }
+}

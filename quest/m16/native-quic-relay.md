@@ -26,7 +26,6 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
 
 ## Related
 
-- [Stop quiet tracks from starving a worker's slab store](/quest/m9/worker-quiet-tracks.md) - prevents slab starvation under hostile publishers
 - [What to do about memory](/rattle/GUIDE.md) - says who bounds what a peer grows, and how to rule out an abort
 
 ## Hosts

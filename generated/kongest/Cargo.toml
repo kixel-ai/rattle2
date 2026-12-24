@@ -12,5 +12,8 @@ path = "../lib.rs"
 [build-dependencies]
 mir2rs = { workspace = true }
 
+[dev-dependencies]
+chosen = { workspace = true }
+
 [lints]
 workspace = true

@@ -1,0 +1,194 @@
+-- The goals of `truncate` and `is_contiguous_to`, which go from page to page.
+from RattleGenerated.Prelude use ThisTarget
+mod Truncating ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from Rattle.kuic_buffer.crate.needs use
+    assembler-impl-Assembler-is_contiguous_to-returns-clause-yes-goal,
+    assembler-impl-Assembler-is_contiguous_to-returns-else-get-clause-no-goal,
+    assembler-impl-Assembler-is_contiguous_to-returns-then-is_some-clause-no-goal,
+    assembler-impl-Assembler-truncate-cut-requires-clause-ordered-goal,
+    assembler-impl-Assembler-truncate-invariant_of-self-goal,
+    assembler-impl-Assembler-truncate-pages-smaller-goal,
+    assembler-impl-Assembler-truncate-returns-goal,
+    assembler-impl-Assembler-truncate-returns-then-end-front-goal
+from Rattle.kuic_buffer.crate.proofs.Assembler use found_, front_after, in_page
+from Rattle.kuic_buffer.crate.proofs.Bits use is_between, isnt_between
+from Rattle.kuic_buffer.crate.proofs.Look use cases, cut_before, either, if_ge, if_lt, look_cut, neither, or_none, tiles_cut, tiles_ordered
+from Rattle.kuic_buffer.crate.proofs.Pages use last_there, none_later
+from Rattle.kuic_buffer.crate.proofs.Stored use before_front, none_in_pieces, some_in_pieces
+from Rattle.kuic_buffer.crate.proofs.Stream use ordered_from
+from Rattle.kuic_buffer.specs.Bytes use Spans, Tiles, cut, look, or_else
+from Rattle.kuic_buffer.specs.State use Pages, Rising, Used, between, held, held_any, in_pages, page_at, paged, stored
+from Rattle.kuic_buffer.types use assembler-Assembler, page-Page
+from Rattle.std.specs.Collections.BTree use seen
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, max, refl, true, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.Bool use ltb
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Whether all is there
+
+pub assembler-impl-Assembler-is_contiguous_to-returns-clause-yes {𝓁} : assembler-impl-Assembler-is_contiguous_to-returns-clause-yes-goal {𝓁}
+assembler-impl-Assembler-is_contiguous_to-returns-clause-yes known _ o after before none =
+    let it = known.args.self.now in
+    let parts = neither (look it.pieces o) (paged it.pages o) none in
+    elim (cases o it.front) [
+      | inl lt ↦ some_in_pieces it.read it.front it.pieces o known.ranges.self-invariant.whole after lt parts.0
+      | inr ge ↦ known.pages.invariant.1 o ge (omega only (before, known.pages-test.is)) parts.1
+    ]
+
+-- From the front on, pieces have nothing.
+no_more : (it : assembler-Assembler Spans) (o : ℕ) → Tiles it.read it.front it.pieces → it.front ≤ o → paged it.pages o ≡ None → stored it o ≡ None
+no_more it o whole after none =
+    either (look it.pieces o) (paged it.pages o) None None (none_in_pieces it.read it.front it.pieces o whole (inr after)) none
+
+pub assembler-impl-Assembler-is_contiguous_to-returns-else-get-clause-no {𝓁} : assembler-impl-Assembler-is_contiguous_to-returns-else-get-clause-no-goal {𝓁}
+assembler-impl-Assembler-is_contiguous_to-returns-else-get-clause-no known _ =
+    let it = known.args.self.now in
+    let cursor = known.pages.cursor in
+    let after = known.pages.invariant.0 in
+    let whole = known.ranges.self-invariant.whole in
+    let none : page_at it.pages (cursor / 1024) ≡ None = sym known.get-page.ensures.value ∙ ap seen known.in-None.is in
+    (cursor, omega only (after, front_after it whole), known.pages-test.is, no_more it cursor whole after (ap (λ page. held_any page (cursor % 1024)) none))
+
+pub assembler-impl-Assembler-is_contiguous_to-returns-then-is_some-clause-no {𝓁} : assembler-impl-Assembler-is_contiguous_to-returns-then-is_some-clause-no-goal {𝓁}
+assembler-impl-Assembler-is_contiguous_to-returns-then-is_some-clause-no known _ = by known.gap.result refl
+  where
+    it : assembler-Assembler Spans
+    it = known.args.self.now
+    page : page-Page
+    page = known.deref-page.result.now
+    cursor : ℕ
+    cursor = known.pages.cursor
+    found : page_at it.pages (cursor / 1024) ≡ Some page
+    found = sym known.get-page.ensures.value ∙ ap seen known.in-Some.is ∙ ap Some (sym known.deref-page.ensures.value)
+    by : (gap : Option ℕ) → known.gap.result ≡ gap → (o : ℕ) × (it.read ≤ o) × (o < known.args.end) × (stored it o ≡ None)
+    by None is = absurd (grind only (known.is_some.ensures.value, known.if-is_some.is, is))
+    by (Some at) is =
+      let (from_, to, none) = rw is at known.gap.ensures.value in
+      let whole = known.ranges.self-invariant.whole in
+      let i = at - known.at.result in
+      let least = known.min-count.ensures.value in
+      let start : cursor % 1024 + i ≡ at = omega only (known.at.is, from_) in
+      let small : cursor % 1024 + i < 1024 = omega only (start, to, least) in
+      let after = known.pages.invariant.0 in
+      (cursor + i, omega only (after, front_after it whole), omega only (to, from_, least),
+        no_more it (cursor + i) whole (omega only after) (in_page it.pages page cursor i found small ∙ ap (held page) start ∙ none))
+
+-- ---- Cutting pieces
+
+pub assembler-impl-Assembler-truncate-cut-requires-clause-ordered {𝓁} : assembler-impl-Assembler-truncate-cut-requires-clause-ordered-goal {𝓁}
+assembler-impl-Assembler-truncate-cut-requires-clause-ordered known =
+    let it = known.args.self.old in
+    ordered_from it.read 0 it.pieces omega (tiles_ordered it.read it.front it.pieces known.ranges.self-invariant.whole)
+
+cut_tiles : (read front end : ℕ) (pieces : Spans) → Tiles read front pieces → end < front → Tiles read (max end read) (cut end pieces)
+cut_tiles read front end pieces whole before = elim (cases end read) [
+    | inl lt ↦ subst (Tiles read (max end read)) (sym (cut_before end read front pieces whole (omega only lt))) (omega only lt)
+    | inr ge ↦ subst (λ n. Tiles read n (cut end pieces)) (omega only ge) (tiles_cut end read front pieces whole ge (omega only before))
+  ]
+
+pub assembler-impl-Assembler-truncate-invariant_of-self {𝓁} : assembler-impl-Assembler-truncate-invariant_of-self-goal {𝓁}
+assembler-impl-Assembler-truncate-invariant_of-self known =
+    let it = known.args.self.old in
+    let end = known.args.end in
+    let is = known.ranges.self-invariant in
+    let to = known.max-front.ensures.value in
+    let none = known.new-pages.ensures.value in
+    record {
+      whole = subst (λ n. Tiles it.read n known.borrow-cut.new) (sym to)
+        (subst (Tiles it.read (max end it.read)) (sym known.cut.ensures.value) (cut_tiles it.read it.front end it.pieces is.whole known.if-end-front.is));
+      sorted = subst Rising (sym none) _;
+      used = subst Used (sym none) _;
+      inside = λ at some. absurd (some (ap (λ (list : Pages). paged list at) none));
+      bounded = omega (ap (λ (list : Pages). length list) none);
+      fits = (omega only (to, known.if-end-front.is, is.fits.0), known.max-front.range);
+      exact = omega (ap in_pages none);
+    }
+
+pub assembler-impl-Assembler-truncate-returns-then-end-front {𝓁} : assembler-impl-Assembler-truncate-returns-then-end-front-goal {𝓁}
+assembler-impl-Assembler-truncate-returns-then-end-front known o =
+    let it = known.args.self.old in
+    let end = known.args.end in
+    let is = known.ranges.self-invariant in
+    let looks = ap (λ (list : Spans). look list o) known.cut.ensures.value
+      ∙ look_cut end it.read it.pieces o (tiles_ordered it.read it.front it.pieces is.whole) in
+    ap (λ (self : assembler-Assembler Spans). stored self o) known.end-self
+      ∙ ap (λ (list : Pages). or_else (look known.borrow-cut.new o) (paged list o)) known.new-pages.ensures.value
+      ∙ or_none (look known.borrow-cut.new o) ∙ looks ∙ (elim (cases o end) [
+        | inl lt ↦
+          let none = before_front it.front (it.read + it.window) it.pages o is.inside (omega only (lt, known.if-end-front.is)) in
+          if_lt o end (look it.pieces o) None lt ∙ sym (ap (or_else (look it.pieces o)) none ∙ or_none (look it.pieces o))
+            ∙ sym (if_lt o end (stored it o) None lt)
+        | inr ge ↦ if_ge o end (look it.pieces o) None ge ∙ sym (if_ge o end (stored it o) None ge)
+      ])
+
+-- ---- Dropping pages
+
+-- The last page that there is, as `last_key_value` tells it.
+last_of : (pages : Pages) (got : Option (RefValue ℕ × RefValue page-Page)) (it : RefValue ℕ × RefValue page-Page)
+    → elim got [ Some it ↦ Some (it.0.now, it.1.now) | None ↦ None ] ≡ get_elem? pages (length pages - 1) → got ≡ Some it
+    → get_elem? pages (length pages - 1) ≡ Some (it.0.now, it.1.now)
+last_of _ got it says is = sym (rw is at says)
+
+pub assembler-impl-Assembler-truncate-pages-smaller {𝓁} : assembler-impl-Assembler-truncate-pages-smaller-goal {𝓁}
+assembler-impl-Assembler-truncate-pages-smaller known =
+    let pages = known.pages.self.pages in
+    let it = known.in-Some.field-0 in
+    let last = last_of pages known.last_key_value.result it known.last_key_value.ensures.value known.in-Some.is in
+    let here = last_there pages it.0.now it.1.now known.ranges-pages.self-invariant.sorted last in
+    known.forget.ensures.all refl refl (λ none. absurd (grind only (here, none)))
+
+-- With no page after the one that has `end`, only the rest of that one has to go.
+pub assembler-impl-Assembler-truncate-returns {𝓁} : assembler-impl-Assembler-truncate-returns-goal {𝓁}
+assembler-impl-Assembler-truncate-returns known o =
+    let it = known.args.self.old in
+    let self = known.pages.self in
+    let end = known.args.end in
+    let last = known.last.result in
+    let is = known.ranges.self-invariant in
+    let was = known.pages.invariant in
+    let new = known.args.self.new in
+    let is_last = known.last.is in
+    let kept : new.pieces ≡ it.pieces =
+      ap (λ (of : assembler-Assembler Spans). of.pieces) known.forget-2.ensures.same ∙ ap (λ (of : assembler-Assembler Spans). of.pieces) was.same in
+    let start = last * 1024 + end % 1024 in
+    let stop = last * 1024 + 1024 in
+    let begins : start ≡ end = omega only is_last in
+    let pages : paged new.pages o ≡ cond (between start stop o) None (paged self.pages o) = known.forget-2.ensures.value o in
+    let old = paged it.pages o in
+    ap (λ (list : Spans). or_else (look list o) (paged new.pages o)) kept ∙ (elim (cases o end) [
+      | inl lt ↦
+        ap (or_else (look it.pieces o)) (pages ∙ ap (λ b. cond b None (paged self.pages o)) (isnt_between start stop o (inl (omega only (lt, begins))))
+            ∙ was.holds o (omega only (lt, is_last)))
+          ∙ sym (if_lt o end (stored it o) None lt)
+      | inr ge ↦
+        let none : paged new.pages o ≡ None = pages ∙ (elim (cases o stop) [
+            | inl before ↦ ap (λ b. cond b None (paged self.pages o)) (is_between start stop o (omega only (ge, begins)) before)
+            | inr after ↦ ap (λ b. cond b None (paged self.pages o)) (isnt_between start stop o (inr after))
+                ∙ ap (λ page. held_any page (o % 1024)) (no_later (o / 1024) (omega only after))
+          ]) in
+        either (look it.pieces o) (paged new.pages o) None None
+            (none_in_pieces it.read it.front it.pieces o is.whole (inr (omega only (ge, known.if-end-front.is)))) none
+          ∙ sym (if_ge o end (stored it o) None ge)
+    ])
+  where
+    told : Option (RefValue ℕ × RefValue page-Page) → Option (ℕ × page-Page)
+    told got = elim got [ Some it ↦ Some (it.0.now, it.1.now) | None ↦ None ]
+    nothing : (pages : Pages) → get_elem? pages (length pages - 1) ≡ None → pages ≡ []
+    nothing [] _ = refl
+    nothing (first ∷ rest) none = absurd (grind only (sym (has_some (first ∷ rest) (length (first ∷ rest) - 1) omega).1 ∙ none))
+    no_later : (index : ℕ) → known.last.result < index → page_at known.pages.self.pages index ≡ None
+    no_later index after =
+      let pages = known.pages.self.pages in
+      elim known.after-pages.branch [
+        | inl way ↦
+          let found = last_of pages known.last_key_value.result way.in-Some.field-0 known.last_key_value.ensures.value way.in-Some.is in
+          none_later pages way.in-Some.field-0.0.now index way.in-Some.field-0.1.now known.ranges-pages.self-invariant.sorted found
+            (omega only (after, way.if-index-last.is))
+        | inr way ↦ ap (λ (list : Pages). page_at list index) (nothing pages (sym known.last_key_value.ensures.value ∙ ap told way.in-None.is))
+      ]

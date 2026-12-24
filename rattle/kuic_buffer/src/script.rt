@@ -94,7 +94,7 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
                 }
             }
             _ => {
-                // So many that both leave their pieces for a window.
+                // So many that they fill several pages.
                 if b < 24 {
                     for index in 0..2100 {
                         let offset = near.saturating_add(index * 2);
@@ -105,12 +105,8 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
         }
         hash = fold(hash, it.bytes_read());
         hash = fold(hash, it.unread_before(near));
-        // For an end that was read, `kuic` has two answers: its pieces say no if a gap follows, and its window yes. It never
-        // asks that.
         for end in [near, read.saturating_add(c as u64)] {
-            if it.bytes_read() < end {
-                hash = fold_flag(hash, it.is_contiguous_to(end));
-            }
+            hash = fold_flag(hash, it.is_contiguous_to(end));
         }
     }
     'rest: while let Some(chunk) = buffers::read(&mut it, 1000) {

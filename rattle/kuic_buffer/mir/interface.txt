@@ -1,22 +1,26 @@
 public_type kuic_buffer::assembler::Assembler {
     doc The bytes of a stream that came and weren't read yet. A byte that comes again is ignored.
     doc
-    doc They are in pieces, or all in one window. It moves to the window when gaps make too many pieces or keep too many
-    doc slabs, and back once all is read.
+    doc They are in pieces as long as none is missing. What comes after a gap goes into the page that its offset is in, and
+    doc so does all that comes until no page is left. So a frame costs its own bytes and a look-up for each page of them,
+    doc whatever a peer left out before, and the bytes in pages never move.
     derive "Drop"
     field "window" "u64" private invariant
     doc How far past what was read a byte can be.
     field "read" "u64" private invariant
+    field "front" "u64" private invariant
+    doc Every byte from `read` up to here is in `pieces`, and all others are here or later.
     field "buffered" "u64" private invariant
     field "pieces" "Pieces" private invariant
-    field "cells" "VecDeque<Option<u8>>" private invariant
-    doc The offsets from `read` on, each with its byte if that came. It takes two bytes for each.
-    ghost "ordered"
-    ghost "one"
-    ghost "exact"
+    field "pages" "BTreeMap<u64, Box<Page>>" private invariant
+    doc By offset over `PAGE`. A map and not a list, which one byte far ahead would make long.
+    ghost "whole"
+    ghost "sorted"
+    ghost "used"
     ghost "inside"
-    ghost "few"
+    ghost "bounded"
     ghost "fits"
+    ghost "exact"
     send
     sync
     drop "kuic_buffer::assembler::Assembler::impl-Drop::drop"
@@ -62,7 +66,7 @@ public_fn "kuic_buffer::assembler::impl-Assembler::read" {
 }
 public_fn "kuic_buffer::assembler::impl-Assembler::read_into" {
     doc Takes the next bytes to the front of `out`, and returns how many: fewer than `out` has only if the next one didn't
-    doc come yet. It allocates only while the bytes are in one window, and when the list of free slabs must grow.
+    doc come yet. It allocates only when the list of free slabs must grow.
     on "Assembler" "kuic_buffer::assembler::Assembler"
     total
     receiver "&mut self" "kuic_buffer::assembler::Assembler"

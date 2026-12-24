@@ -196,9 +196,9 @@ impl Ends {
             match subscriber.poll(self.reader, 0) {
                 Step::Wait => return (count, false),
                 Step::Finished(_) => return (count, true),
-                Step::Chunk { last, .. } => {
+                Step::Chunk { left, .. } => {
                     black_box(subscriber.chunk(self.reader).unwrap());
-                    count += usize::from(last);
+                    count += usize::from(left == 0);
                 }
                 Step::Group(_) => {}
                 Step::Cut(_) | Step::Lost | Step::End => unreachable!("the reader keeps up"),
@@ -257,7 +257,7 @@ impl Port {
         let mut count = 0;
         for _ in 0..case.frames {
             let payload = &self.ends.payload;
-            let wrote = self.publisher.endpoint.write(group, payload, true);
+            let wrote = self.publisher.endpoint.write(group, payload, 0);
             assert_eq!(wrote, Some(case.size));
             if case.is_live {
                 count += self.read(Some(1)).await;
@@ -352,7 +352,7 @@ impl Steps {
         self.ends.next += 1;
         let mut count = 0;
         for _ in 0..case.frames {
-            let wrote = self.both[0].write(group, &self.ends.payload, true);
+            let wrote = self.both[0].write(group, &self.ends.payload, 0);
             assert_eq!(wrote, Some(case.size));
             if case.is_live {
                 self.drive();

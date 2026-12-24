@@ -1,0 +1,321 @@
+//! Which tracks a broadcast has: this side tells its peer, and hears it from it.
+
+use crate::session::{CONTROLS, Session};
+use crate::stream::{Notice, Role, Stream};
+use moq_coding::{Identity, Path, SessionError, StreamError};
+use moq_lite::{Kind, Listed, TrackInfo, Tracks};
+use moq_lite::route::NodeName;
+use session_control::access::Permit;
+use session_lists::hearing::Heard;
+use session_lists::{Gone, Hearing, Limits, Listing, News, Shelf};
+use session_parts::inbox::{IN_MAX, Inbox};
+use session_parts::pipe::Pipe;
+use session_parts::read;
+use session_tracks::wire::VERSION;
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+
+ghost { use Rattle.paths.specs as paths };
+ghost { use Rattle.session_control.specs as control };
+
+impl Session {
+    // ---- What this side offers
+
+    /// Offers a track of a broadcast, which the engine has if it is one of groups. False if there is one of its kind and name,
+    /// there are too many, or its name or what it says of itself can't be sent.
+    pub fn publish(&mut self, path: &Path, identity: &Identity, name: &str, info: Listed, track: Option<Id>) -> bool {
+        let is_added = self.shelves.add(path, identity, name, info, track);
+        self.wake_listings(path);
+        is_added
+    }
+
+    /// Offers it no more. Who has it keeps it.
+    pub fn unpublish(&mut self, track: Id) {
+        let gone = self.shelves.remove(track);
+        'gone: for it in gone.iter() {
+            self.lose(it);
+        }
+    }
+
+    /// The same for a track of datagrams. False if there is none.
+    pub fn unpublish_datagrams(&mut self, path: &Path, identity: &Identity, name: &str, is_finished: bool) -> bool {
+        match self.shelves.remove_named(path, identity, Kind::Datagrams, name, is_finished) {
+            Some(gone) => {
+                self.lose(&gone);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Nothing more comes in a track, so a peer hears that it finished once it is offered no more.
+    pub fn finish_track(&mut self, track: Id) {
+        self.shelves.finish(track);
+    }
+
+    /// Whether a broadcast is there without a track too.
+    pub fn announce(&mut self, path: &Path, identity: &Identity, is_announced: bool) {
+        self.shelves.announce(path, identity, is_announced);
+        self.wake_listings(path);
+    }
+
+    /// Whether its tracks are all that there are. False if there is no such broadcast.
+    pub fn set_complete(&mut self, path: &Path, identity: &Identity, is_complete: bool) -> bool {
+        let is_there = self.shelves.complete(path, identity, is_complete);
+        self.wake_listings(path);
+        is_there
+    }
+
+    /// Tells the listings that a track left.
+    fn lose(&mut self, gone: &Gone) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get_mut(id) else { continue };
+            if let Role::Listing(it) = &mut stream.role {
+                it.lose(gone);
+                self.touch(id);
+            }
+        }
+    }
+
+    /// Goes on with the listings of a path.
+    fn wake_listings(&mut self, path: &Path) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let is_its = match self.streams.get(id) {
+                Some(stream) => matches!(stream.role, Role::Listing(_)) && matches!(&stream.broadcast, Some(it) if *it == *path),
+                None => false,
+            };
+            if is_its {
+                self.touch(id);
+            }
+        }
+    }
+
+    // ---- What a peer asks for
+
+    /// The broadcast that a request names, if the peer may have it. Without an identity, it is the newest of its path.
+    fn shelf(&self, path: &Path, identity: Option<&Identity>, node: Option<NodeName>) -> Result<(&Shelf, Permit), StreamError>
+        ensures {
+            (shelf : _) (permit : _) → result ≡ Ok (shelf, permit)
+            → (permit.epoch ≡ self.now.access.epoch) × (control.gives self.now.access.held (paths.names path.now.text) ≡ true)
+        }
+    {
+        // Who may not have it doesn't hear whether there is one.
+        let Some(permit) = self.access.allows(path.as_str()) else { return Err(StreamError::Unauthorized) };
+        // Only what this side has goes to its peer, so a request by way of another node leads nowhere.
+        if node.is_some() && node != self.me {
+            return Err(StreamError::Unroutable);
+        }
+        match self.shelves.find(path, identity) {
+            Some(shelf) => Ok((shelf, permit)),
+            None => Err(StreamError::Unroutable),
+        }
+    }
+
+    /// The offered track of this name, with what it says of itself, if the peer may have it.
+    pub(crate) fn find(
+        &self, path: &Path, identity: Option<&Identity>, node: Option<NodeName>, name: &str,
+    ) -> Result<(Id, TrackInfo, Permit), StreamError>
+        ensures {
+            (track : _) (info : _) (permit : _) → result ≡ Ok (track, info, permit)
+            → (permit.epoch ≡ self.now.access.epoch) × (control.gives self.now.access.held (paths.names path.now.text) ≡ true)
+        }
+    {
+        let (shelf, permit) = self.shelf(path, identity, node)?;
+        match shelf.find(Kind::Track, name) {
+            Some(it) => match (it.track, it.info) {
+                (Some(track), Listed::Track(info)) => Ok((track, info, permit)),
+                _ => Err(StreamError::NotFound),
+            },
+            None => Err(StreamError::NotFound),
+        }
+    }
+
+    /// Reads a TRACKS, and starts its answer in place of an older one of the same broadcast. The peer opened that before, even
+    /// if it arrives after.
+    pub(crate) fn hear_tracks(&mut self, id: Id) -> Result<bool, SessionError> {
+        let Some(stream) = self.streams.get(id) else { return Ok(false) };
+        let read: Option<(Tracks, usize)> = read::next(&stream.inbox, VERSION)?;
+        let Some((msg, count)) = read else { return Ok(false) };
+        let found = if self.is_leaving {
+            Err(StreamError::GoingAway)
+        } else {
+            self.shelf(&msg.broadcast, msg.identity.as_ref(), msg.node)
+        };
+        let (shelf, permit) = match found {
+            Ok(it) => it,
+            Err(error) => {
+                self.cut(id, error);
+                return Ok(false);
+            }
+        };
+        let number = shelf.number();
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
+        stream.inbox.skip(count);
+        match stream.take() {
+            Role::Listed(pipe) => {
+                // It was found just now.
+                match self.shelves.get(&msg.broadcast, number) {
+                    Some(shelf) => stream.put(Role::Listing(Listing::new(pipe, VERSION, shelf))),
+                    None => stream.put(Role::Over(Some(pipe))),
+                }
+            }
+            role => stream.put(role),
+        }
+        stream.permit = Some(permit);
+        stream.broadcast = Some(msg.broadcast);
+        let mut newest = id;
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(other) = self.streams.at(slot) else { continue };
+            let is_its = other != id && match self.streams.get(other) {
+                Some(stream) => !stream.is_deaf && matches!(&stream.role, Role::Listing(it) if it.shelf() == number),
+                None => false,
+            };
+            if is_its && other.serial() < newest.serial() {
+                self.cut(other, StreamError::Cancel);
+            } else if is_its {
+                self.cut(newest, StreamError::Cancel);
+                newest = other;
+            }
+        }
+        self.touch(id);
+        Ok(true)
+    }
+
+    /// Whether both SETUPs allow a TRACKS_INCOMPLETE. None before the peer's came.
+    fn resync(&self) -> Option<bool> {
+        match &self.peer {
+            Some(it) => Some(it.track_resync),
+            None => None,
+        }
+    }
+
+    /// Tells the peer the next that it doesn't know.
+    pub(crate) fn work_listing(&mut self, id: Id) {
+        let resync = self.resync() == Some(true);
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        let Role::Listing(it) = &mut stream.role else { return };
+        let shelf = match &stream.broadcast {
+            Some(path) => self.shelves.get(path, it.shelf()),
+            None => None,
+        };
+        match it.write(shelf, resync) {
+            Ok(is_said) => stream.is_busy = is_said,
+            Err(error) => self.fail(error),
+        }
+    }
+
+    // ---- What this side asks for
+
+    /// Asks which tracks a broadcast has. None if that can't be asked now.
+    pub fn list(&mut self, engine: &mut Engine, path: Path, identity: Option<Identity>, limits: Limits) -> Option<Id> {
+        if self.is_closed || self.room(false, true) == 0 {
+            return None;
+        }
+        match Hearing::new(Pipe::new(), VERSION, path, identity, limits) {
+            Ok(it) => self.add(engine, Stream::ours(Role::Hearing(it), CONTROLS)),
+            Err(pipe) => {
+                pipe.abandon(0);
+                None
+            }
+        }
+    }
+
+    /// Asks no more. Nothing more is heard of it.
+    pub fn unlist(&mut self, id: Id) {
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        match stream.take() {
+            Role::Hearing(it) => stream.put(Role::Over(Some(it.into_pipe()))),
+            role => {
+                stream.put(role);
+                return;
+            }
+        }
+        stream.notice = None;
+        self.cut(id, StreamError::Cancel);
+    }
+
+    /// Bytes came on a listing of the peer's. Gives how many are left, which are taken once the news before them was.
+    pub(crate) fn recv_listing(&mut self, id: Id, bytes: &[u8]) -> usize {
+        let Some(stream) = self.streams.get_mut(id) else { return 0 };
+        let left = bytes.len().saturating_sub(stream.inbox.take(bytes));
+        stream.is_waiting = left > 0;
+        self.hear_listing(id);
+        left
+    }
+
+    /// Reads up to the next news.
+    pub(crate) fn hear_listing(&mut self, id: Id) {
+        let resync = self.resync();
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        let Role::Hearing(it) = &mut stream.role else { return };
+        if it.has_news() {
+            return;
+        }
+        match it.hear(&mut stream.inbox, VERSION, resync) {
+            Ok(Heard::News) => stream.notice = Some(Notice::Listed),
+            Ok(Heard::Nothing) => {}
+            Ok(Heard::Full) => {
+                // The session goes on without it.
+                let error = StreamError::Session(SessionError::TooManyRequests);
+                it.reset(error.to_code());
+                self.cut(id, error);
+                return;
+            }
+            Err(error) => {
+                self.fail(error);
+                return;
+            }
+        }
+        stream.inbox.compact();
+        if stream.is_waiting && stream.inbox.held() < IN_MAX {
+            stream.is_waiting = false;
+            stream.rereads = true;
+            self.mark(id);
+        }
+    }
+
+    /// The next that the peer said of the tracks that a broadcast has.
+    pub fn listed(&mut self, id: Id) -> Option<News> {
+        self.hear_listing(id);
+        let stream = self.streams.get_mut(id)?;
+        let Role::Hearing(it) = &mut stream.role else { return None };
+        let news = it.take()?;
+        stream.notice = None;
+        self.touch(id);
+        Some(news)
+    }
+
+    /// Which track that was.
+    pub fn listed_name(&self, id: Id) -> Option<&str> {
+        match &self.streams.get(id)?.role {
+            Role::Hearing(it) => Some(it.name()),
+            _ => None,
+        }
+    }
+
+    /// The peer's half ended with this code. What wasn't read of it is lost.
+    pub(crate) fn refuse_listing(&mut self, id: Id, code: u32) {
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        if let Role::Hearing(it) = &mut stream.role {
+            it.reset(code);
+        }
+        stream.inbox = Inbox::new();
+        self.cut(id, StreamError::Cancel);
+    }
+
+    /// The peer's SETUP came, which says what a listing may say.
+    pub(crate) fn meet_listings(&mut self) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let is_listing = match self.streams.get(id) {
+                Some(stream) => matches!(stream.role, Role::Listing(_) | Role::Hearing(_)),
+                None => false,
+            };
+            if is_listing {
+                self.touch(id);
+            }
+        }
+    }
+}

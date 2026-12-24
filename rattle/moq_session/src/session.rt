@@ -3,19 +3,19 @@
 //! It has one owner, and does nothing by itself: no IO, no lock and no clock. The engine that keeps the tracks is passed in,
 //! so all sessions of a worker can share it. A step takes one input or gives one output.
 
-ghost { use Rattle.paths.specs as paths };
 ghost { use Rattle.session_control.specs as control };
 ghost { use Rattle.session_parts.types as parts };
 
 use session_tracks::publish::Publication;
 use crate::stream::{Notice, Opened, Role, Stream};
-use session_control::access::{Access, Permit, Rights};
+use session_control::access::{Access, Rights};
 use session_control::leave::{Leave, Why};
 use session_control::present::Credentials;
 use session_control::probe::UNKNOWN;
 use session_tracks::subscribe::{Outcome, Subscription};
 use session_tracks::wire::{VERSION, place};
 use moq_coding::{Path, SessionError, StreamError};
+use moq_lite::route::NodeName;
 use moq_ietf::Token;
 use moq_lite::setup::encode_target;
 use moq_lite::{Probe, ProbeLevel, Range, Setup, Subscribe, Track};
@@ -23,6 +23,7 @@ use kio::clock::Instant;
 use kixel_node::Node;
 use track_engine::engine::Engine;
 use session_parts::announce::Says;
+use session_lists::Shelves;
 use session_routes::{Link, Routes};
 use session_parts::half::How;
 use session_parts::inbox::IN_MAX;
@@ -37,9 +38,6 @@ pub const STREAMS_MAX: u32 = 256;
 
 /// The least streams of one kind that a session works with: a SETUP, an Announce Stream, which stays, and a group.
 const SHARE_MIN: u32 = 3;
-
-/// How many tracks a session offers.
-pub const OFFERS_MAX: usize = 256;
 
 /// The priority of a stream without groups.
 const CONTROL: i8 = 127;
@@ -115,14 +113,6 @@ impl Used {
     }
 }
 
-/// A track that the peer can subscribe to.
-#[derive(Drop)]
-struct Offer {
-    broadcast: Path,
-    name: String,
-    track: Id,
-}
-
 /// What a session is, and what its peer may do.
 pub struct Options {
     /// About how many streams there are at most, and how many groups of one subscription of the peer's.
@@ -156,7 +146,10 @@ pub struct Session {
     starved: VecDeque<Id>,
     first: Option<Id>,
     last: Option<Id>,
-    offers: Vec<Offer>,
+    /// The tracks that the peer can subscribe to.
+    pub(crate) shelves: Shelves,
+    /// The name of this side's node, if its SETUP says it.
+    pub(crate) me: Option<NodeName>,
     /// Our subscriptions by their Subscribe IDs.
     pub(crate) subscriptions: BTreeMap<u64, Id>,
     subscribe: u64,
@@ -196,7 +189,6 @@ pub struct Session {
     /// When the peer has to have read some of our Announce Stream.
     pub(crate) stall: Option<Instant>,
     ghost bounded: { streams.max ≡ types.session-STREAMS_MAX },
-    ghost few: { length offers ≤ types.session-OFFERS_MAX },
     ghost agreed: { specs.Agreed timers access leave },
     /// Neither side has more than its share of any kind, and all shares fit the table.
     ghost fair: { specs.Within share used × (4 * share ≤ types.session-STREAMS_MAX) },
@@ -218,7 +210,8 @@ impl Session {
             starved: VecDeque::new(),
             first: None,
             last: None,
-            offers: Vec::new(),
+            shelves: Shelves::new(VERSION),
+            me: None,
             subscriptions: BTreeMap::new(),
             subscribe: 0,
             heard_setup: false,
@@ -246,7 +239,9 @@ impl Session {
             stall: None,
         };
         let mut hello = session.routes.setup(node.me());
+        session.me = hello.node;
         hello.probe = probe;
+        hello.track_resync = true;
         if is_client {
             // As the peer refuses what isn't one.
             hello.path = match &path {
@@ -390,52 +385,6 @@ impl Session {
 
     pub(crate) fn waker(&self, id: Id) -> u64 {
         self.tag as u64 * 0x1_0000_0000 + id.slot() as u64
-    }
-
-    /// Offers a track. False if there are too many, or the name isn't one.
-    pub fn publish(&mut self, broadcast: &str, name: &str, track: Id) -> bool {
-        let Ok(broadcast) = Path::new(broadcast) else { return false };
-        if self.offers.len() >= OFFERS_MAX {
-            return false;
-        }
-        self.offers.push(Offer { broadcast, name: String::from(name), track });
-        true
-    }
-
-    /// Offers it no more. Who has it keeps it.
-    pub fn unpublish(&mut self, track: Id) {
-        let mut at = 0;
-        'offers: while at < self.offers.len() {
-            if self.offers[at].track == track {
-                self.offers.swap_remove(at);
-            } else {
-                at += 1;
-            }
-        }
-    }
-
-    /// The offered track of this name, if the peer may have it.
-    pub(crate) fn find(&self, broadcast: &Path, name: &str) -> Result<(Id, Permit), StreamError>
-        ensures {
-            (track : _) (permit : _) → result ≡ Ok (track, permit)
-            → (permit.epoch ≡ self.now.access.epoch) × (control.gives self.now.access.held (paths.names broadcast.now.text) ≡ true)
-        }
-    {
-        // Who may not have it doesn't hear whether there is one.
-        let Some(permit) = self.access.allows(broadcast.as_str()) else { return Err(StreamError::Unauthorized) };
-        match self.offer(broadcast, name) {
-            Some(track) => Ok((track, permit)),
-            None => Err(StreamError::NotFound),
-        }
-    }
-
-    fn offer(&self, broadcast: &Path, name: &str) -> Option<Id> {
-        'offers: for offer in self.offers.iter() {
-            if offer.broadcast == *broadcast && offer.name.as_str() == name {
-                return Some(offer.track);
-            }
-        }
-        None
     }
 
     /// Subscribes to a range of whole groups of a track, which go to `track` of the engine. `None` if there are too many
@@ -626,7 +575,8 @@ impl Session {
             starved: _,
             first: _,
             last: _,
-            offers: _,
+            shelves: _,
+            me: _,
             subscriptions: _,
             subscribe: _,
             heard_setup: _,

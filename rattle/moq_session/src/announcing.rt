@@ -1,7 +1,7 @@
 //! What Rattle's interpreter and the translation both run of announcements, to compare them.
 
 use crate::cases::{Pair, Script, fold};
-use crate::edge::{Announced, Config, Endpoint, Event, Limits, Origin, Probing, Rights, Start, Stream, Token};
+use crate::edge::{Announced, Config, Endpoint, Event, Info, Limits, Origin, Probing, Rights, Start, Stream, Token};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How long an end shows a broadcast that it lost as one that isn't available, in milliseconds: 32 hops of 25 each.
@@ -397,7 +397,9 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
     }
     let Some(publisher) = pair.end(0) else { return 0 };
     let Some(source) = publisher.open_track() else { return 0 };
-    publisher.publish("a/b", "video", source);
+    // Whichever of its broadcasts there is the newest, it has the track.
+    publisher.publish("a/b", identity(0, 0), "video", Info::new(), source);
+    publisher.publish("a/b", identity(0, 1), "video", Info::new(), source);
     'groups: for key in 0..(how / 4 % 8) as u64 {
         if let Some(group) = publisher.begin(source, key) {
             publisher.finish(group);

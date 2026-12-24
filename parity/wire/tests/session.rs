@@ -12,7 +12,7 @@ use moq_net::frame::Frame;
 use moq_net::track::{Range, Subscription};
 use moq_net::transport::memory;
 use moq_net::{Client, Error, Server, Session, StreamError, Version, origin, track};
-use moq_session::{Endpoint, Reader, Start, Step, Track};
+use moq_session::{Endpoint, Info, Reader, Start, Step, Track};
 use std::future::poll_fn;
 use std::task::Poll;
 use std::time::Duration;
@@ -423,7 +423,7 @@ fn they_get_our_track() {
         run(async {
             let (session, mut driver) = connect(None, is_client, room).await;
             let track = driver.endpoint.open_track().unwrap();
-            assert!(driver.endpoint.publish("a/b", "video", track));
+            assert!(driver.endpoint.publish("a/b", "i", "video", Info::new(), track));
             for key in 0..2 {
                 write_ours(&mut driver.endpoint, track, key);
             }
@@ -456,7 +456,7 @@ fn they_join_our_live_edge_and_ask_for_less() {
     run(async {
         let (session, mut driver) = connect(None, false, 1 << 20).await;
         let track = driver.endpoint.open_track().unwrap();
-        assert!(driver.endpoint.publish("a/b", "video", track));
+        assert!(driver.endpoint.publish("a/b", "i", "video", Info::new(), track));
         for key in 0..3 {
             write_ours(&mut driver.endpoint, track, key);
         }
@@ -493,7 +493,7 @@ fn they_start_at_a_time() {
         run(async {
             let (session, mut driver) = connect(None, false, 1 << 20).await;
             let track = driver.endpoint.open_track().unwrap();
-            assert!(driver.endpoint.publish("a/b", "video", track));
+            assert!(driver.endpoint.publish("a/b", "i", "video", Info::new(), track));
             for key in [10, 20, 30] {
                 write_ours(&mut driver.endpoint, track, key);
             }

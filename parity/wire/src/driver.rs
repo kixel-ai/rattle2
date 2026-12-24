@@ -290,7 +290,8 @@ impl Driver {
             | Event::Denied(_, _)
             | Event::Goaway(_)
             | Event::Estimate(_)
-            | Event::Target(_) => self.events.push_back(event),
+            | Event::Target(_)
+            | Event::Listed(_) => self.events.push_back(event),
             Event::Busy | Event::Idle => {}
         }
     }

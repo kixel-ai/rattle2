@@ -20,7 +20,11 @@ from Rattle.moq_session.crate.given use
     hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
     session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude_one-given, session-impl-Session-held-given,
     session-impl-Session-evicted-given, session-impl-Session-has_turn-given, session-impl-Session-is_quiet-given,
-    session-impl-Session-leave_turn-given, session-impl-Session-wait_turn-given, session-impl-Session-offer-given, session-impl-Session-unpublish-given,
+    session-impl-Session-leave_turn-given, session-impl-Session-wait_turn-given,
+    naming-number-given, naming-impl-Scene-agree-given, naming-impl-Scene-read-given, naming-impl-Scene-read_one-given,
+    naming-impl-Scene-rest-given, naming-impl-Scene-unlist-given, naming-list_cases-given,
+    listing-impl-Session-hear_tracks-given, listing-impl-Session-lose-given, listing-impl-Session-meet_listings-given,
+    listing-impl-Session-unpublish-given, listing-impl-Session-wake_listings-given,
     track_ledger-table-Table-is_parametric-goal
 from Rattle.moq_session.specs use Keeps, Whole
 from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
@@ -89,14 +93,20 @@ session-impl-Session-admit = record {
 abbrev pub session-impl-Session-is_quiet {𝓁} : session-impl-Session-is_quiet-given {𝓁, _}
 session-impl-Session-is_quiet = record { streams = λ _. 0 ≤ 0; }
 
-abbrev pub session-impl-Session-offer {𝓁} : session-impl-Session-offer-given {𝓁, _}
-session-impl-Session-offer = record { offers = λ _. 0 ≤ 0; }
+abbrev pub listing-impl-Session-unpublish {𝓁} : listing-impl-Session-unpublish-given {𝓁, _}
+listing-impl-Session-unpublish = record { gone = λ now. Whole now.self.old; }
 
-abbrev pub session-impl-Session-unpublish {𝓁} : session-impl-Session-unpublish-given {𝓁, _}
-session-impl-Session-unpublish = record {
-  offers = λ now. Whole now.self.old;
-  offers-measure = λ now. length now.self.offers - now.at;
-}
+abbrev pub listing-impl-Session-lose {𝓁} : listing-impl-Session-lose-given {𝓁, _}
+listing-impl-Session-lose = record { streams = λ now. Whole now.self.old; }
+
+abbrev pub listing-impl-Session-wake_listings {𝓁} : listing-impl-Session-wake_listings-given {𝓁, _}
+listing-impl-Session-wake_listings = record { streams = λ now. Whole now.self.old; }
+
+abbrev pub listing-impl-Session-hear_tracks {𝓁} : listing-impl-Session-hear_tracks-given {𝓁, _}
+listing-impl-Session-hear_tracks = record { streams = λ now. Whole now.self.old; }
+
+abbrev pub listing-impl-Session-meet_listings {𝓁} : listing-impl-Session-meet_listings-given {𝓁, _}
+listing-impl-Session-meet_listings = record { streams = λ now. Whole now.self.old; }
 
 abbrev pub cases-impl-Pair-accept {𝓁} : cases-impl-Pair-accept-given {𝓁, _}
 cases-impl-Pair-accept = record { lanes = λ _. 0 ≤ 0; }
@@ -232,4 +242,32 @@ abbrev pub life-life_cases {𝓁} : life-life_cases-given {𝓁, _}
 life-life_cases = record {
   steps = λ _. 0 ≤ 0;
   steps-measure = λ now. now.left;
+}
+
+-- ---- What two ends say of their tracks
+
+abbrev pub naming-number {𝓁} : naming-number-given {𝓁, _}
+naming-number = record { names = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-unlist {𝓁} : naming-impl-Scene-unlist-given {𝓁, _}
+naming-impl-Scene-unlist = record { mirrors = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-read {𝓁} : naming-impl-Scene-read-given {𝓁, _}
+naming-impl-Scene-read = record { heard = λ _. 0 ≤ 0; ready = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-read_one {𝓁} : naming-impl-Scene-read_one-given {𝓁, _}
+naming-impl-Scene-read_one = record { news = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-agree {𝓁} : naming-impl-Scene-agree-given {𝓁, _}
+naming-impl-Scene-agree = record { mirrors = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-rest {𝓁} : naming-impl-Scene-rest-given {𝓁, _}
+naming-impl-Scene-rest = record { rounds = λ _. 0 ≤ 0; }
+
+abbrev pub naming-list_cases {𝓁} : naming-list_cases-given {𝓁, _}
+naming-list_cases = record {
+  keys = λ _. 0 ≤ 0;
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
+  fresh = λ _. 0 ≤ 0;
 }

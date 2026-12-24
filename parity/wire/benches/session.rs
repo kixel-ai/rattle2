@@ -16,7 +16,7 @@ use moq_net::frame::Frame;
 use moq_net::track::{Range, Subscription};
 use moq_net::transport::memory;
 use moq_net::{Client, Server, Session, Timestamp, Version, origin, track};
-use moq_session::{Endpoint, Event, Reader, Start, Step, Stream, Track};
+use moq_session::{Endpoint, Event, Info, Reader, Start, Step, Stream, Track};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::poll_fn;
@@ -175,7 +175,7 @@ struct Ends {
 impl Ends {
     fn new(case: Case, publisher: &mut Endpoint, subscriber: &mut Endpoint) -> Ends {
         let source = publisher.open_track().unwrap();
-        assert!(publisher.publish("a/b", "video", source));
+        assert!(publisher.publish("a/b", "i", "video", Info::new(), source));
         let sink = subscriber.open_track().unwrap();
         let reader = subscriber.open_reader(sink, Some(0)).unwrap();
         subscriber

@@ -1,0 +1,62 @@
+-- How the bytes of all names, and how many there are, change with one of them.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering
+from Rattle.session_lists.specs use total
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, altered, entries, has, lookup, lookup_key
+from RattleGenerated.Prelude use None, Option, Some, false, length
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+
+abbrev Names : Type 0
+Names = List (List ℕ × Unit {0})
+
+abbrev pub of : Option (List ℕ) → ℕ
+of None = 0
+of (Some name) = length name
+
+abbrev pub one : Option (Unit {0}) → ℕ
+one None = 0
+one (Some _) = 1
+
+pub adds : (query : List ℕ → Ordering) (name : List ℕ) (list : Names) → lookup query list ≡ None
+    → (total (altered query (Some (name, tt)) (Some tt) list) ≡ total list + length name)
+      × (length (altered query (Some (name, tt)) (Some tt) list) ≡ length list + 1)
+adds query name [] _ = (omega, refl)
+adds query name (first ∷ rest) none = by (query first.0) refl (adds query name rest)
+  where
+    by : (it : Ordering) → query first.0 ≡ it
+        → (lookup query rest ≡ None
+            → (total (altered query (Some (name, tt)) (Some tt) rest) ≡ total rest + length name)
+              × (length (altered query (Some (name, tt)) (Some tt) rest) ≡ length rest + 1))
+        → (total (altered query (Some (name, tt)) (Some tt) (first ∷ rest)) ≡ total (first ∷ rest) + length name)
+          × (length (altered query (Some (name, tt)) (Some tt) (first ∷ rest)) ≡ length (first ∷ rest) + 1)
+    by Less is more = grind only is
+    by Equal is more = absurd (grind only (is, none))
+    by Greater is more = let deep : lookup query rest ≡ None = grind only (is, none) in grind only (is, more deep)
+
+pub drops : (query : List ℕ → Ordering) (list : Names)
+    → (total (altered query None None list) + of (lookup_key query list) ≡ total list)
+      × (length (altered query None None list) + one (lookup query list) ≡ length list)
+drops query [] = (refl, refl)
+drops query (first ∷ rest) = by (query first.0) refl (drops query rest)
+  where
+    by : (it : Ordering) → query first.0 ≡ it
+        → (total (altered query None None rest) + of (lookup_key query rest) ≡ total rest)
+          × (length (altered query None None rest) + one (lookup query rest) ≡ length rest)
+        → (total (altered query None None (first ∷ rest)) + of (lookup_key query (first ∷ rest)) ≡ total (first ∷ rest))
+          × (length (altered query None None (first ∷ rest)) + one (lookup query (first ∷ rest)) ≡ length (first ∷ rest))
+    by Less is more = grind only is
+    by Equal is more = grind only is
+    by Greater is more = grind only (is, more)
+
+mod _ {cmp : List ℕ → List ℕ → Ordering} {old new : BTreeMap (List ℕ) (Unit {0})} {query : List ℕ → Ordering} where
+  pub removed : Alters cmp old new query None None
+      → (total new + of (lookup_key query old) ≡ total old) × (length new + one (lookup query old) ≡ length old)
+  removed is = let both = drops query old in (omega (ap total is.1, both.0), omega (ap length is.1, both.1))
+
+  -- One that wasn't there.
+  pub added : {name : List ℕ} → Alters cmp old new query (Some (name, tt)) (Some tt) → has query old ≡ false
+      → (total new ≡ total old + length name) × (length new ≡ length old + 1)
+  added {name} is none =
+      let both = adds query name old (grind only none) in (omega (ap total is.1, both.0), omega (ap length is.1, both.1))

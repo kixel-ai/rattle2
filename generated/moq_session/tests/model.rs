@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use moq_session::{
-    Announced, Config, Endpoint, Event, Limits, Origin, Probing, Reader, Rights, Start, Step,
+    Announced, Config, Endpoint, Event, Info, Limits, Origin, Probing, Reader, Rights, Start, Step,
     Stream, Token, Track,
 };
 
@@ -312,7 +312,7 @@ impl End {
         if !scene.has_track {
         } else if side == PUBLISHER {
             if scene.is_offered {
-                assert!(end.publish("a", "v", track));
+                assert!(end.publish("a", "i", "v", Info::new(), track));
             }
             for key in 0..scene.before {
                 group(&mut end, track, key, scene.size);
@@ -623,6 +623,7 @@ impl World {
                 }
                 Event::Granted(_) | Event::Denied(_, _) | Event::Goaway(_) | Event::Setup(_) => {}
                 Event::Estimate(_) | Event::Target(_) => self.broken = Some("nobody probes"),
+                Event::Listed(_) => self.broken = Some("nobody lists"),
                 Event::Busy | Event::Idle => unreachable!("`next` handles it"),
             }
         }

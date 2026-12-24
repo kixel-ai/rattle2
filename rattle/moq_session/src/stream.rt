@@ -16,6 +16,7 @@ use session_parts::control::Silent;
 use session_parts::half::How;
 use session_parts::inbox::Inbox;
 use session_parts::pipe::Pipe;
+use session_lists::{Hearing, Listing};
 use session_parts::talk::{Answers, Once};
 use track_ledger::table::Id;
 
@@ -70,6 +71,12 @@ pub enum Role {
     RoutesOut(Says),
     /// The same of the peer's.
     RoutesIn,
+    /// The peer will say TRACKS.
+    Listed(Pipe),
+    /// The tracks of a broadcast, for the peer.
+    Listing(Listing),
+    /// Those of one of the peer's.
+    Hearing(Hearing),
 }
 
 /// What the application has to hear of a stream.
@@ -85,6 +92,8 @@ pub enum Notice {
     Estimate,
     /// It wants another bitrate, or none any more.
     Target,
+    /// It said more of the tracks of a broadcast.
+    Listed,
 }
 
 /// How the driver opens a stream.
@@ -108,7 +117,7 @@ pub struct Stream {
     pub notice: Option<Notice>,
     /// What it sends of a track, the peer may only have with this.
     pub permit: Option<Permit>,
-    /// The broadcast of a publication.
+    /// The broadcast of a publication or a listing.
     pub broadcast: Option<Path>,
     pub rereads: bool,
     /// The peer has more bytes that weren't taken, and there is no use in offering them yet.
@@ -188,6 +197,9 @@ impl Stream {
             Role::Ask(it) => Some(it.pipe()),
             Role::GoawayIn(it, _) => Some(it.pipe()),
             Role::RoutesOut(it) => Some(it.pipe()),
+            Role::Listed(it) => Some(it),
+            Role::Listing(it) => Some(it.pipe()),
+            Role::Hearing(it) => Some(it.pipe()),
             Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => None,
         }
     }
@@ -206,6 +218,9 @@ impl Stream {
             Role::Ask(it) => Some(it.pipe_mut()),
             Role::GoawayIn(it, _) => Some(it.pipe_mut()),
             Role::RoutesOut(it) => Some(it.pipe_mut()),
+            Role::Listed(it) => Some(it),
+            Role::Listing(it) => Some(it.pipe_mut()),
+            Role::Hearing(it) => Some(it.pipe_mut()),
             Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => None,
         }
     }
@@ -247,6 +262,12 @@ impl Stream {
                     return &[];
                 }
                 it.answers.pipe().pending()
+            }
+            Role::Listing(it) => {
+                if !self.is_permitted(access) {
+                    return &[];
+                }
+                it.pipe().pending()
             }
             _ => match self.pipe() {
                 Some(it) => it.pending(),
@@ -305,7 +326,12 @@ impl Stream {
             Some(it) => it.is_told(),
             None => true,
         };
-        is_told && self.is_deaf && !self.is_ending && self.open.is_none() && self.stop.is_none() && self.done.is_none() && self.notice.is_none() && !self.is_busy
+        // The application has to hear how a listing ended.
+        let is_heard = match &self.role {
+            Role::Hearing(it) => it.is_over(),
+            _ => true,
+        };
+        is_told && is_heard && self.is_deaf && !self.is_ending && self.open.is_none() && self.stop.is_none() && self.done.is_none() && self.notice.is_none() && !self.is_busy
     }
 
     /// The engine's part of it goes. Gives our half, if it has one, and how it ended if the driver doesn't know.
@@ -351,6 +377,9 @@ impl Stream {
             Role::Ask(it) => Some(it.into_pipe()),
             Role::GoawayIn(it, _) => Some(it.into_pipe()),
             Role::RoutesOut(it) => Some(it.into_pipe()),
+            Role::Listed(it) => Some(it),
+            Role::Listing(it) => Some(it.into_pipe()),
+            Role::Hearing(it) => Some(it.into_pipe()),
             Role::SetupIn(_) | Role::Group | Role::RoutesIn => None,
             Role::GroupIn(it) => {
                 let mut it = it;

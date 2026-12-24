@@ -2,7 +2,7 @@
 //! leaves open, and once was wrong.
 
 use moq_session::{
-    Config, Endpoint, Event, Limits, Origin, Probing, Reader, Rights, Start, Step, Stream, Track,
+    Config, Endpoint, Event, Info, Limits, Origin, Probing, Reader, Rights, Start, Step, Stream, Track,
 };
 
 /// The code of a group that took too long.
@@ -237,7 +237,7 @@ fn subscribed(before: u64, start: Start) -> (Pair, Track, Track, Stream) {
 fn pair(mut publisher: Endpoint, before: u64, start: Start) -> (Pair, Track, Track, Stream) {
     let mut subscriber = endpoint();
     let source = publisher.open_track().unwrap();
-    assert!(publisher.publish("a", "v", source));
+    assert!(publisher.publish("a", "i", "v", Info::new(), source));
     for key in 0..before {
         put(&mut publisher, source, key, &[key as u8; 100]);
     }
@@ -670,7 +670,7 @@ fn an_end_at_a_time_includes_its_group() {
     for (time, count) in [(9, 1), (10, 2), (15, 2), (20, 3)] {
         let mut end = endpoint();
         let source = end.open_track().unwrap();
-        assert!(end.publish("a", "v", source));
+        assert!(end.publish("a", "i", "v", Info::new(), source));
         for key in [0, 10, 20] {
             put(&mut end, source, key, b"frame");
         }
@@ -698,7 +698,7 @@ fn an_end_at_a_time_includes_its_group() {
 fn three_groups() -> Endpoint {
     let mut end = endpoint();
     let source = end.open_track().unwrap();
-    assert!(end.publish("a", "v", source));
+    assert!(end.publish("a", "i", "v", Info::new(), source));
     for key in 0..3 {
         let group = end.begin(source, key).unwrap();
         for frame in 0..3 {
@@ -754,7 +754,7 @@ fn a_start_at_a_time_finds_its_group() {
         for is_early in [false, true] {
             let mut end = endpoint();
             let source = end.open_track().unwrap();
-            assert!(end.publish("a", "v", source));
+            assert!(end.publish("a", "i", "v", Info::new(), source));
             let fill = |end: &mut Endpoint| {
                 for key in keys {
                     put(end, source, key, &[key as u8]);
@@ -790,7 +790,7 @@ fn a_start_at_a_time_finds_its_group() {
 fn a_range_within_a_group_that_grows() {
     let mut end = endpoint();
     let source = end.open_track().unwrap();
-    assert!(end.publish("a", "v", source));
+    assert!(end.publish("a", "i", "v", Info::new(), source));
     let group = end.begin(source, 0).unwrap();
     end.write(group, &[0], 0);
     let (_, found) = serve(&mut end, &asking_for(&[2, 0, 2], &[2, 0, 4]));
@@ -817,7 +817,7 @@ fn a_range_after_what_was_dropped() {
     for (first, is_there) in [([0x81, 0x2c], true), ([0x80, 0x0a], false)] {
         let mut end = Endpoint::new(1 << 25, SLAB as u32, 1024);
         let source = end.open_track().unwrap();
-        assert!(end.publish("a", "v", source));
+        assert!(end.publish("a", "i", "v", Info::new(), source));
         let group = end.begin(source, 0).unwrap();
         for at in 0..600 {
             assert_eq!(end.write(group, &vec![at as u8; SLAB], 0), Some(SLAB));
@@ -881,7 +881,7 @@ fn a_group_without_its_end_isnt_whole() {
         assert_eq!(all, [Read::Group(0), Read::Frame(vec![7]), found]);
 
         // It asks for the track in turn, and hears the same of the group.
-        assert!(peer.end.publish("b", "w", peer.sink));
+        assert!(peer.end.publish("b", "i", "w", Info::new(), peer.sink));
         let asks = peer.end.accept(true).unwrap();
         peer.events.clear();
         peer.send(asks, &asking("b", "w"));
@@ -965,7 +965,7 @@ fn a_request_for_a_certain_broadcast_finds_none() {
             wire[1] += u8::from(is_pinned);
             let mut end = endpoint();
             let source = end.open_track().unwrap();
-            assert!(end.publish("a", "v", source));
+            assert!(end.publish("a", "i", "v", Info::new(), source));
             put(&mut end, source, 0, b"frame");
             let stream = end.accept(true).unwrap();
             assert_eq!(end.recv(stream, &wire), wire.len());
@@ -1081,7 +1081,7 @@ fn track(pair: &mut Pair, from: usize, at: usize) -> (Track, Stream, Track) {
     let name = format!("{from}{at}");
     let publisher = &mut pair.ends[from];
     let source = publisher.open_track().unwrap();
-    assert!(publisher.publish("a", &name, source));
+    assert!(publisher.publish("a", "i", &name, Info::new(), source));
     for key in 0..GROUPS {
         put(publisher, source, key, &[key as u8; 100]);
     }
@@ -1458,7 +1458,7 @@ fn starved(frames: &[&[u8]]) -> (Pair, Track, moq_session::Group) {
     let mut subscriber = Endpoint::new(1 << 16, 64, 4);
     let mut publisher = endpoint();
     let source = publisher.open_track().unwrap();
-    assert!(publisher.publish("a", "v", source));
+    assert!(publisher.publish("a", "i", "v", Info::new(), source));
     let sink = subscriber.open_track().unwrap();
     let other = subscriber.open_track().unwrap();
     let hog = subscriber.begin(other, 0).unwrap();

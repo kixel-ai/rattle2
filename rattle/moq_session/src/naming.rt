@@ -1,0 +1,421 @@
+//! What Rattle's interpreter and the translation both run of the tracks that a broadcast has: one end tells, and the other
+//! keeps a list by what it hears, which has to be that of the first in the end.
+
+use crate::cases::{Pair, Script, fold};
+use crate::edge::{Config, Endpoint, Event, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream, Track};
+use moq_coding::{SessionError, StreamError};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn path(number: usize) -> &'static str {
+    if number % 2 == 0 { "a" } else { "a/b" }
+}
+
+fn identity(number: usize) -> &'static str {
+    if number % 2 == 0 { "i" } else { "j" }
+}
+
+fn name(number: usize) -> &'static str {
+    match number % 4 {
+        0 => "",
+        1 => "audio",
+        2 => "video",
+        _ => "video/hd",
+    }
+}
+
+/// Which of these a name is.
+fn number(of: &str) -> Option<usize> {
+    'names: for at in 0..4 {
+        if name(at) == of {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// A path and an identity.
+type Key = (usize, usize);
+
+/// Whether it has datagrams, and its name.
+type Sort = (bool, usize);
+
+fn is_datagrams(kind: Kind) -> bool {
+    kind == Kind::Datagrams
+}
+
+/// What a broadcast has, with the priority of each track, which tells it from others of its name.
+#[derive(Drop)]
+struct Show {
+    is_announced: bool,
+    is_complete: bool,
+    tracks: BTreeMap<Sort, (i8, Option<Track>)>,
+}
+
+/// What one listing said so far.
+#[derive(Drop)]
+struct Mirror {
+    stream: Stream,
+    path: usize,
+    identity: Option<usize>,
+    tracks: BTreeMap<Sort, i8>,
+    is_synced: bool,
+    /// How it ended: 0 if the broadcast did, or a code.
+    end: Option<u32>,
+}
+
+impl Mirror {
+    /// Takes one piece of news. False if it can't follow the others.
+    fn hear(&mut self, news: Listed, of: Option<usize>) -> bool {
+        if self.end.is_some() {
+            return false;
+        }
+        match (news, of) {
+            (Listed::Track(info), Some(of)) => {
+                let is_plain = info == Info { priority: info.priority, ..Info::new() };
+                is_plain && self.tracks.insert((false, of), info.priority).is_none()
+            }
+            (Listed::Datagrams { priority, timescale }, Some(of)) => {
+                timescale == Some(1000) && self.tracks.insert((true, of), priority).is_none()
+            }
+            (Listed::Removed(kind), Some(of)) => matches!(self.tracks.remove(&(is_datagrams(kind), of)), Some(it) if it < 0),
+            (Listed::Finished(kind), Some(of)) => matches!(self.tracks.remove(&(is_datagrams(kind), of)), Some(it) if it >= 0),
+            (Listed::Synced, _) => !std::mem::replace(&mut self.is_synced, true),
+            (Listed::Incomplete, _) => std::mem::replace(&mut self.is_synced, false),
+            (Listed::Ended, _) => {
+                self.end = Some(0);
+                true
+            }
+            (Listed::Refused(code), _) => {
+                self.end = Some(code);
+                true
+            }
+            (_, None) => false,
+        }
+    }
+
+    /// Whether this is what a broadcast has.
+    fn is_of(&self, show: &Show) -> bool {
+        self.is_synced == show.is_complete
+            && self.tracks.len() == show.tracks.len()
+            && show.tracks.iter().all(|(sort, (priority, _))| self.tracks.get(sort) == Some(priority))
+    }
+}
+
+/// Everything that a script did.
+#[derive(Drop)]
+struct Scene {
+    pair: Pair,
+    shows: BTreeMap<Key, Show>,
+    /// Those that weren't there at some time.
+    lacks: BTreeSet<Key>,
+    mirrors: Vec<Mirror>,
+    /// The listings that have news.
+    ready: Vec<Stream>,
+    /// How many tracks a listing may have.
+    most: usize,
+    /// There was a time when the second end had no rights.
+    was_barred: bool,
+}
+
+impl Scene {
+    /// Forgets a broadcast that is over, as the first end does.
+    fn sweep(&mut self, key: Key) {
+        let is_over = match self.shows.get(&key) {
+            Some(it) => !it.is_announced && it.tracks.is_empty(),
+            None => false,
+        };
+        if is_over {
+            self.shows.remove(&key);
+            self.lacks.insert(key);
+        }
+    }
+
+    /// Offers a track, whose priority is negative if it is to be removed before it finished. False if that isn't answered as
+    /// it has to be.
+    fn publish(&mut self, key: Key, sort: Sort, priority: i8) -> bool {
+        let Some(end) = self.pair.end(0) else { return false };
+        let is_new = match self.shows.get(&key) {
+            Some(it) => !it.tracks.contains_key(&sort),
+            None => true,
+        };
+        let (path, identity, name) = (path(key.0), identity(key.1), name(sort.1));
+        let mut track = None;
+        let is_offered = if sort.0 {
+            end.publish_datagrams(path, identity, name, priority, Some(1000))
+        } else {
+            track = end.open_track();
+            let Some(it) = track else { return false };
+            let is_offered = end.publish(path, identity, name, Info { priority, ..Info::new() }, it);
+            if !is_offered {
+                end.close_track(it);
+            }
+            is_offered
+        };
+        if is_offered && is_new {
+            let show = self.shows.entry(key).or_insert(Show { is_announced: false, is_complete: true, tracks: BTreeMap::new() });
+            show.tracks.insert(sort, (priority, track));
+        }
+        is_offered == is_new
+    }
+
+    /// Offers one of a broadcast's tracks no more.
+    fn unpublish(&mut self, key: Key, which: usize, is_closed: bool) -> bool {
+        let Some(show) = self.shows.get_mut(&key) else { return true };
+        let count = show.tracks.len().max(1);
+        let Some((sort, (priority, track))) = show.tracks.iter().nth(which % count) else { return true };
+        let (sort, is_finished, track) = (*sort, *priority >= 0, *track);
+        show.tracks.remove(&sort);
+        self.sweep(key);
+        let Some(end) = self.pair.end(0) else { return false };
+        match track {
+            Some(it) => {
+                if is_finished {
+                    end.finish_track(it);
+                }
+                if !is_closed {
+                    end.unpublish(it);
+                }
+                end.close_track(it);
+                true
+            }
+            None => end.unpublish_datagrams(path(key.0), identity(key.1), name(sort.1), is_finished),
+        }
+    }
+
+    fn announce(&mut self, key: Key, epoch: u64, is_announced: bool) {
+        let Some(end) = self.pair.end(0) else { return };
+        let (path, identity) = (path(key.0), identity(key.1));
+        if is_announced {
+            end.announce(path, identity, epoch);
+            let show = self.shows.entry(key).or_insert(Show { is_announced, is_complete: true, tracks: BTreeMap::new() });
+            show.is_announced = true;
+        } else {
+            end.unannounce(path, identity);
+            if let Some(show) = self.shows.get_mut(&key) {
+                show.is_announced = false;
+            }
+            self.sweep(key);
+        }
+    }
+
+    fn list(&mut self, path_number: usize, id: Option<usize>) {
+        let of = match id {
+            Some(id) => Some(identity(id)),
+            None => None,
+        };
+        let Some(end) = self.pair.end(1) else { return };
+        if let Some(stream) = end.list(path(path_number), of) {
+            self.mirrors.push(Mirror { stream, path: path_number, identity: id, tracks: BTreeMap::new(), is_synced: false, end: None });
+        }
+    }
+
+    /// Drops the first listings, until so many are left.
+    fn unlist(&mut self, left: usize) {
+        'mirrors: for _ in left..self.mirrors.len() {
+            if self.mirrors.is_empty() {
+                break;
+            }
+            let it = self.mirrors.remove(0);
+            if let Some(end) = self.pair.end(1) {
+                end.unlist(it.stream);
+            }
+        }
+    }
+
+    /// Reads the news of the listings that said that there is some. False if any can't be.
+    fn read(&mut self) -> bool {
+        'heard: for _ in 0..1000 {
+            let Some((at, event)) = self.pair.heard.pop() else { break };
+            match event {
+                Event::Listed(it) if at == 1 => self.ready.push(it),
+                _ => {}
+            }
+        }
+        'ready: for _ in 0..1000 {
+            let Some(stream) = self.ready.pop() else { break };
+            if !self.read_one(stream) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The same of one, unless it was dropped.
+    fn read_one(&mut self, stream: Stream) -> bool {
+        let Some(end) = self.pair.ends.get_mut(1) else { return false };
+        let Some(it) = self.mirrors.iter_mut().find(|it| it.stream == stream) else { return true };
+        'news: for _ in 0..1000 {
+            let Some(news) = end.listed(stream) else { break };
+            let of = number(end.listed_name(stream));
+            if !it.hear(news, of) || it.tracks.len() > self.most {
+                return false;
+            }
+            let word = if it.is_synced { 100 } else { 200 };
+            self.pair.hash = fold(self.pair.hash, fold(word, it.tracks.len() as u64));
+        }
+        true
+    }
+
+    /// Whether every listing has what its broadcast has, or ended for a reason that there was.
+    fn agree(&self) -> bool {
+        // How many come later of each path, as one of the same broadcast takes the place of an older one.
+        let mut later: [usize; 2] = [0, 0];
+        'mirrors: for it in self.mirrors.iter().rev() {
+            let count = if it.path == 0 { &mut later[0] } else { &mut later[1] };
+            if !self.is_right(it, *count > 0) {
+                return false;
+            }
+            *count = count.saturating_add(1);
+        }
+        true
+    }
+
+    fn is_right(&self, it: &Mirror, has_later: bool) -> bool {
+        let is_its = |key: &Key| key.0 == it.path && match it.identity {
+            Some(id) => key.1 == id,
+            None => true,
+        };
+        let Some(code) = it.end else { return self.shows.iter().any(|(key, show)| is_its(key) && it.is_of(show)) };
+        let was_missing = self.lacks.iter().any(is_its);
+        code == 0 && was_missing
+            || code == StreamError::Unroutable.to_code() && was_missing
+            || code == StreamError::Cancel.to_code() && has_later
+            || code == StreamError::Unauthorized.to_code() && self.was_barred
+            || code == StreamError::Session(SessionError::TooManyRequests).to_code() && it.tracks.len() == self.most
+    }
+
+    /// All arrives, and is read.
+    fn rest(&mut self) -> bool {
+        'rounds: for _ in 0..8 {
+            self.pair.settle(24);
+            if !self.read() {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// One end offers tracks of 4 broadcasts, takes them back, announces, and loses count of them, as the script says, and gives
+/// the other rights or takes them. The other lists them over lanes of 40 bytes, and reads that late. It may keep only a few. In the end each
+/// listing has just what its broadcast has, or ended for a reason that there was, and so has a new listing of each.
+pub fn list_cases(bytes: &[u8]) -> u64 {
+    let mut script = Script { rest: bytes };
+    let how = script.byte();
+    let limits = match how % 4 {
+        0 => Limits { streams: 16, groups: 1 },
+        _ => Limits { streams: 256, groups: 32 },
+    };
+    let most = if how / 4 % 4 == 0 { 2 } else { 100 };
+    let first = Config { limits, is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(7) };
+    let second = Config { origin: Origin { tracks: most, ..Origin::new(9) }, is_client: true, ..first };
+    let mut ends = Vec::new();
+    ends.push(Endpoint::with_config(1 << 20, 32, 400, first, Rights::all(), None, None));
+    ends.push(Endpoint::with_config(1 << 20, 32, 400, second, Rights::all(), None, None));
+    let mut scene = Scene {
+        pair: Pair::new(ends),
+        shows: BTreeMap::new(),
+        lacks: BTreeSet::new(),
+        mirrors: Vec::new(),
+        ready: Vec::new(),
+        most,
+        was_barred: false,
+    };
+    'keys: for at in 0..4 {
+        scene.lacks.insert((at / 2, at % 2));
+    }
+    let mut count: usize = 0;
+    let mut left = bytes.len().min(400);
+    'steps: while left > 0 {
+        left -= 1;
+        let op = script.byte();
+        let more = script.byte();
+        let key = (more % 2, more / 2 % 2);
+        let is_right = match op % 16 {
+            0 | 1 | 2 | 3 => {
+                count = count.saturating_add(1);
+                let priority = (count % 100) as i8;
+                scene.publish(key, (more / 16 % 4 == 0, more / 4 % 4), if more / 64 % 2 == 0 { priority } else { -1 - priority })
+            }
+            4 | 5 => scene.unpublish(key, more / 4, op / 16 % 2 == 0),
+            6 => {
+                count = count.saturating_add(1);
+                scene.announce(key, count as u64, more / 4 % 4 != 0);
+                true
+            }
+            7 => {
+                let is_complete = more / 4 % 2 == 0;
+                let Some(end) = scene.pair.end(0) else { return 0 };
+                let is_there = end.set_complete(path(key.0), identity(key.1), is_complete);
+                if let Some(show) = scene.shows.get_mut(&key) {
+                    show.is_complete = is_complete;
+                    is_there
+                } else {
+                    !is_there
+                }
+            }
+            8 => {
+                // Each has a stream until it is over.
+                scene.unlist(3);
+                scene.list(key.0, if more / 4 % 4 == 0 { None } else { Some(key.1) });
+                true
+            }
+            9 => scene.read(),
+            10 => {
+                if more % 4 == 0 {
+                    scene.unlist(more / 4 % 4);
+                } else if more % 16 == 1 {
+                    let is_barred = more / 16 % 2 == 0;
+                    scene.was_barred |= is_barred;
+                    if let Some(end) = scene.pair.end(0) {
+                        end.permit(if is_barred { Rights::none() } else { Rights::all() }, None);
+                    }
+                }
+                true
+            }
+            11 | 12 => {
+                scene.pair.drive(op / 16 % 2);
+                true
+            }
+            _ => {
+                scene.pair.deliver_any(more, op / 16 * 4 + 1);
+                true
+            }
+        };
+        if !is_right || scene.pair.is_wrong {
+            return 0;
+        }
+    }
+    if let Some(end) = scene.pair.end(0) {
+        end.permit(Rights::all(), None);
+    }
+    if !scene.rest() || !scene.agree() {
+        return 0;
+    }
+    // Whoever asks now gets all, or hears why not.
+    scene.unlist(0);
+    'fresh: for at in 0..4 {
+        let key = (at / 2, at % 2);
+        // The streams of the last ones are over first.
+        if !scene.rest() {
+            return 0;
+        }
+        scene.list(key.0, Some(key.1));
+        if !scene.rest() || !scene.agree() {
+            return 0;
+        }
+        let Some(it) = scene.mirrors.get(0) else { return 0 };
+        let is_right = match scene.shows.get(&key) {
+            Some(show) => it.end.is_none() || show.tracks.len() > most,
+            None => it.end == Some(StreamError::Unroutable.to_code()),
+        };
+        if !is_right {
+            return 0;
+        }
+        scene.unlist(0);
+    }
+    if !scene.rest() || !scene.pair.ends.iter().all(|end| end.is_quiet() && end.held() == 0) || scene.pair.is_wrong || scene.pair.closed.is_some() {
+        return 0;
+    }
+    scene.pair.hash.max(1)
+}

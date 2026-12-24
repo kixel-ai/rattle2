@@ -1,0 +1,52 @@
+-- The goals of `names.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Naming ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+use Rattle.moq_dial.crate.needs as needs
+from Rattle.kuic_tokens.specs.Hashes use siphash
+from Rattle.moq_dial.specs.Lemmas use first_there, given, lent
+from Rattle.moq_dial.specs.Names use at, same_name, size
+from Rattle.std.contracts use collections-hash_map-map-HashMap-kept_invariants-Hidden, collections-hash_map-map-HashMap-read-Hidden
+from Rattle.std.specs.Collections.Hashed use lookup
+from std.Option use none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub names-impl-Names-V-put-returns-clause-is : needs.names-impl-Names-V-put-returns-clause-is-goal {𝓁}
+  names-impl-Names-V-put-returns-clause-is _ known other =
+      let old = known.args.self.old in
+      let tag = known.tag-tag.ensures.value ∙ ap (siphash old.seeds.key0 old.seeds.key1) (known.deref.ensures.value) in
+      ap (λ it. at it other) known.end-self
+        ∙ given old.seeds known.args.name known.tag-tag.result tag (some known.args.value) old.map known.borrow-insert.new
+          (known.insert.ensures.value default_hasher).1.lookups other
+
+  pub names-impl-Names-V-take-returns-clause-is : needs.names-impl-Names-V-take-returns-clause-is-goal {𝓁}
+  names-impl-Names-V-take-returns-clause-is _ known other =
+      let old = known.args.self.old in
+      ap (λ it. at it other) known.end-self
+        ∙ given old.seeds known.args.name.now known.tag-tag.result known.tag-tag.ensures.value none old.map known.borrow-remove.new
+          (known.remove.ensures.value default_hasher).1.lookups other
+
+  pub names-impl-Names-V-get_mut-returns-clause-some : needs.names-impl-Names-V-get_mut-returns-clause-some-goal {𝓁}
+  names-impl-Names-V-get_mut-returns-clause-some _ known it is =
+      let old = known.args.self.old in
+      let lends = lent _ it (known.get_mut.ensures.value default_hasher) is in
+      let was : at old known.args.name.now ≡ some it.old =
+        ap (λ t. lookup old.map (same_name (record { tag = t; key = known.args.name.now }))) (sym known.tag-tag.ensures.value) ∙ lends.0 in
+      (was,
+        ap size known.end-self ∙ grind only (lends.1.count, lends.0),
+        λ other. ap (λ it. at it other) known.end-self
+          ∙ given old.seeds known.args.name.now known.tag-tag.result known.tag-tag.ensures.value (some it.new) old.map known.borrow-get_mut.new
+            lends.1.lookups other)
+
+  pub names-impl-Names-V-pop-returns-clause-none : needs.names-impl-Names-V-pop-returns-clause-none-goal {𝓁}
+  names-impl-Names-V-pop-returns-clause-none _ known nothing =
+      let next = known.next.ensures.value.lower in
+      let same : known.in_ok-next.field-0.now ≡ known.clone-name.result = grind only (equal_clones, known.clone-name.ensures.value) in
+      absurd (first_there known.args.self.old.map known.in_ok-next.field-0.now known.borrow-next.new
+        (grind only (known.keys.ensures.keys, next, known.in_ok-next.is))
+        (ap (λ key. lookup known.args.self.old.map (same_name key)) same
+          ∙ sym (known.remove.ensures.value default_hasher).0 ∙ nothing))

@@ -141,7 +141,16 @@ impl<'t, 'p> Walk<'t, 'p> {
             // Each copies no more than a value or a slice that the caller has.
             Statement::Store(..)
             | Statement::Bulk(..)
-            | Statement::Vector(..)
+            | Statement::Vector(
+                _,
+                Vector::FromArray(_)
+                | Vector::ToArray(_)
+                | Vector::ToBitmask(_)
+                | Vector::Select(..)
+                | Vector::Fold(..)
+                | Vector::Shuffle(..)
+                | Vector::Swizzle(..),
+            )
             | Statement::ReadConstant(..)
             | Statement::Exit(_)
             | Statement::Return(_)
@@ -173,13 +182,60 @@ impl<'t, 'p> Walk<'t, 'p> {
     }
 }
 
+/// It names all that there is, so that a new one doesn't compile until someone says here whether it waits.
 fn value_leaf(value: &Rvalue) -> Leaf {
-    let is_wait = matches!(value, Rvalue::Intrinsic(Intrinsic::Wait, ..));
-    let is_call = matches!(
-        value,
-        Rvalue::Intrinsic(Intrinsic::Wake | Intrinsic::SystemCall(_), ..)
-    );
-    let no_block = !is_call && plant!(!is_wait, "leaf-futex" => true);
+    let no_block = match value {
+        Rvalue::Intrinsic(it, ..) => match it {
+            Intrinsic::Wait => plant!(false, "leaf-futex" => true),
+            Intrinsic::Wake | Intrinsic::SystemCall(_) => false,
+            Intrinsic::OverflowingAdd
+            | Intrinsic::OverflowingSub
+            | Intrinsic::OverflowingMul
+            | Intrinsic::WideningMul
+            | Intrinsic::FunnelShl
+            | Intrinsic::FunnelShr
+            | Intrinsic::Select
+            | Intrinsic::Repeat
+            | Intrinsic::BlackBox
+            | Intrinsic::Transmute
+            | Intrinsic::Prefetch
+            | Intrinsic::SpinLoop
+            | Intrinsic::Offset
+            | Intrinsic::Distance
+            | Intrinsic::Addr
+            | Intrinsic::WithAddr
+            | Intrinsic::ExposeProvenance
+            | Intrinsic::WithExposedProvenance
+            | Intrinsic::AtomicLoad(_)
+            | Intrinsic::AtomicStore(_)
+            | Intrinsic::Swap(_)
+            | Intrinsic::CompareExchange(_)
+            | Intrinsic::Fetch(..)
+            | Intrinsic::Fence => true,
+        },
+        Rvalue::Operand(_)
+        | Rvalue::Unary(..)
+        | Rvalue::Binary(..)
+        | Rvalue::MulAdd(..)
+        | Rvalue::Cast(..)
+        | Rvalue::ChooseBits(..)
+        | Rvalue::Construct(..)
+        | Rvalue::Extract(..)
+        | Rvalue::VariantOf(_)
+        | Rvalue::Load(_)
+        | Rvalue::AddressOf(_)
+        | Rvalue::VariantAt(_)
+        | Rvalue::SizeOf(_)
+        | Rvalue::AlignOf(_)
+        | Rvalue::SizeFrom(_)
+        | Rvalue::AlignFrom(_)
+        | Rvalue::ConstValue(_)
+        | Rvalue::IsSame(..)
+        | Rvalue::FunctionPointer(_)
+        | Rvalue::TablePointer(_)
+        | Rvalue::StaticPointer(_)
+        | Rvalue::ThreadLocalPointer(_) => true,
+    };
     Leaf {
         no_block,
         ..Leaf::YES

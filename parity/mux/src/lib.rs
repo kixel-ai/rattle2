@@ -314,7 +314,7 @@ fn record(target: &Target) {
     for _ in 0..100_000 {
         let input = (target.input)(&mut random);
         // The interpreter is slow.
-        if input.len() > if target.name == "pass" { 700 } else { 300 } {
+        if input.len() > if target.name == "pass" { 900 } else { 300 } {
             continue;
         }
         if inits::is_refused(target.name, &(target.port)(&input)) {

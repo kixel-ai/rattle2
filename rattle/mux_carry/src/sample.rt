@@ -59,11 +59,11 @@ fn is_zero(bytes: &[u8]) -> bool {
     true
 }
 
-/// Whether an encoder's name is one of up to 31 bytes with its length ahead and zeros after it.
+/// Whether an encoder's name is one of up to 31 bytes, of which the last is no zero, with its length ahead and zeros after it.
 fn is_name(bytes: &[u8]) -> bool {
     let Some((length, rest)) = bytes.split_first() else { return false };
     let Some((name, padding)) = rest.split_at_checked(*length as usize) else { return false };
-    is_zero(padding) && crate::reading::is_text(name)
+    is_zero(padding) && name.last() != Some(&0) && crate::reading::is_text(name)
 }
 
 /// Whether the first 78 bytes of a video's entry have a 0 wherever mp4-atom writes one.

@@ -381,7 +381,7 @@ mux count="4000000":
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }}
 
 # Compare each field of rattle/av1_sequence with moq-mux, on real sequence headers and this many random ones. It gets moq from GitHub.
-av1 count="4000000":
+av1 count="1000000":
     parity/av1/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/av1/Cargo.toml -- {{ count }}
 

@@ -4,7 +4,7 @@ use rand::RngExt;
 use rand_pcg::Pcg64Mcg;
 
 /// The first ones of small clips, by encoder: libaom 3 (4:2:0, 4:2:2 at 12 bits, 4:4:4, luma alone, a decoder model, sRGB and a
-/// still picture), rav1e and SVT-AV1 (the default, HDR10 with film grain, and low delay). The last two are of moq-mux's tests.
+/// still picture), rav1e and SVT-AV1 (the default, 10 bits with film grain, and low delay). The last two are of moq-mux's tests.
 pub const REAL: [&str; 13] = [
     "0a0a00000002afff9b5f2008",
     "0a0a400000032dffcdaf9622",
@@ -102,7 +102,7 @@ fn color(random: &mut Pcg64Mcg, w: &mut Writer, profile: u64) {
                 all[random.random_range(0..3)] = random.random_range(0..20);
             }
             is_srgb = all == [1, 13, 0];
-            all.map(|it| w.bits(8, it));
+            all.iter().for_each(|it| w.bits(8, *it));
         } else {
             w.any(random, 24);
         }

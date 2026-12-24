@@ -32,20 +32,28 @@ fn moq_mux_agrees() {
     assert!(count > 100);
 }
 
-/// What a catalog needs of SVT-AV1's HDR10, as a caller reads it.
+/// What a catalog needs of a clip that SVT-AV1 wrote, as a caller reads it.
 #[test]
 fn the_fields_are_public() {
     let unit = [
         0x0a, 0x0e, 0, 0, 0, 0x0c, 0xc4, 0xff, 0x67, 0x12, 0xbe, 0x54, 0x08, 0x08, 0x24, 0x30,
     ];
     let header = SequenceHeader::parse(&unit).expect("a header");
-    assert_eq!((header.max_frame_width, header.max_frame_height), (640, 360));
+    assert_eq!(
+        (header.max_frame_width, header.max_frame_height),
+        (640, 360)
+    );
     assert_eq!((header.profile, header.operating_points[0].level), (0, 1));
     let color = header.color;
-    // BT.2020 with PQ.
+    // BT.2020's matrix. The encoder left the other two unspecified.
     assert_eq!(
-        (color.bit_depth, color.primaries, color.transfer, color.matrix),
-        (10, 9, 16, 9)
+        (
+            color.bit_depth,
+            color.primaries,
+            color.transfer,
+            color.matrix
+        ),
+        (10, 2, 2, 9)
     );
     assert!(header.film_grain_params_present);
     assert_eq!(ObuHeader::parse(&unit), Ok(header.obu));

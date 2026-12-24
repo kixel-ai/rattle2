@@ -4,11 +4,11 @@ mod inputs;
 
 use std::collections::BTreeMap;
 
-use av1_sequence::{
+use moq_mux::sequence::{Unread, parse, size_bits};
+use port::{
     Color, DecoderModel, Error, Extension, FrameIds, Inter, ObuHeader, OperatingParameters,
     OperatingPoint, SequenceHeader, Timing,
 };
-use moq_mux::sequence::{Unread, parse, size_bits};
 use rand::SeedableRng;
 use rand_pcg::Pcg64Mcg;
 use scuffle_av1::ObuHeader as RealHeader;
@@ -77,13 +77,11 @@ fn ours(real: SequenceHeaderObu, (width_bits, height_bits): (u32, u32)) -> Seque
         idc: it.idc,
         level: it.seq_level_idx,
         is_high_tier: it.seq_tier,
-        parameters: it
-            .operating_parameters_info
-            .map(|it| OperatingParameters {
-                decoder_buffer_delay: small(it.decoder_buffer_delay),
-                encoder_buffer_delay: small(it.encoder_buffer_delay),
-                low_delay_mode: it.low_delay_mode_flag,
-            }),
+        parameters: it.operating_parameters_info.map(|it| OperatingParameters {
+            decoder_buffer_delay: small(it.decoder_buffer_delay),
+            encoder_buffer_delay: small(it.encoder_buffer_delay),
+            low_delay_mode: it.low_delay_mode_flag,
+        }),
         initial_display_delay: it.initial_display_delay,
     };
     SequenceHeader {
@@ -224,9 +222,7 @@ fn record() {
         let hex: String = unit.iter().map(|it| format!("{it:02x}")).collect();
         println!("header {hex} {}", said::hash(&compare(unit)));
     };
-    inputs::REAL
-        .iter()
-        .for_each(|it| print(&inputs::bytes(it)));
+    inputs::REAL.iter().for_each(|it| print(&inputs::bytes(it)));
     let mut random = Pcg64Mcg::seed_from_u64(9);
     let mut kinds = BTreeMap::<_, usize>::new();
     for _ in 0..20_000 {

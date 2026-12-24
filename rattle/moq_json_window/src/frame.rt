@@ -1,0 +1,194 @@
+//! Reading the blocks of frames.
+
+use moq_json_doc::{first, is_same, open, value, Member, Value, ARRAY, NULL, OBJECT};
+
+use crate::WindowError;
+
+/// A group's first frame.
+#[derive(Clone, Copy, Drop)]
+pub struct Header<'a> {
+    /// The index of the window's first entry.
+    pub offset: u64,
+    /// The index of the first entry that is here.
+    pub start: u64,
+    pub records: &'a [u8],
+}
+
+/// Any later frame.
+#[derive(Clone, Copy, Drop)]
+pub enum Op<'a> {
+    Adds(Member<'a>),
+    Drops(u64),
+}
+
+/// The members of a frame that say something, if they are there.
+#[derive(Clone, Copy, Drop)]
+struct Fields<'a> {
+    offset: Option<Member<'a>>,
+    start: Option<Member<'a>>,
+    records: Option<Member<'a>>,
+}
+
+/// Finds a member of an object.
+fn field<'a>(members: &'a [u8], key: &[u8]) -> Option<Member<'a>>
+    requires { specs.Contents 8 members.now }
+    ensures { (m : specs.Members) → specs.Is 8 126 m members.now → specs.Found (specs.field key.now m) result }
+{
+    let mut rest = members;
+    'members: while !rest.is_empty() {
+        let it = first(rest);
+        if is_same(it.key, key) {
+            return Some(it);
+        }
+        rest = it.rest;
+    }
+    None
+}
+
+/// The fields of a header. `serde` reads a struct from an array too, which moq-json therefore takes.
+fn fields(it: Member<'_>) -> Option<Fields<'_>>
+    requires { specs.Holds 126 it }
+    ensures { specs.HasFields it result }
+{
+    if it.tag == OBJECT {
+        return Some(Fields {
+            offset: field(it.payload, b"offset"),
+            start: field(it.payload, b"start"),
+            records: field(it.payload, b"records"),
+        });
+    }
+    if it.tag != ARRAY || it.payload.is_empty() {
+        return None;
+    }
+    let offset = first(it.payload);
+    if offset.rest.is_empty() {
+        return None;
+    }
+    let start = first(offset.rest);
+    if start.rest.is_empty() {
+        return None;
+    }
+    let records = first(start.rest);
+    if !records.rest.is_empty() {
+        return None;
+    }
+    Some(Fields { offset: Some(offset), start: Some(start), records: Some(records) })
+}
+
+/// The integer that a member is.
+#[inline(always)]
+fn number(it: Member<'_>) -> Option<u64>
+    requires { specs.Holds 126 it }
+    ensures { specs.IsNumber it result }
+{
+    match value(it) {
+        Value::Unsigned(it) => Some(it),
+        _ => None,
+    }
+}
+
+/// Reads the first frame of a group.
+pub fn header(block: &[u8]) -> Result<Header<'_>, WindowError>
+    ensures sound {
+        (it : _) → result ≡ Ok it
+          → specs.Fields block.now it.offset it.start it.records.now × specs.Contents 7 it.records.now
+    }
+    ensures complete {
+        (offset start : ℕ) (records : List ℕ) → specs.Fields block.now offset start records → (it : _) × (result ≡ Ok it)
+    }
+{
+    let it = match open(block) {
+        Ok(it) => it,
+        Err(error) => return Err(WindowError::Refused(error)),
+    };
+    let Some(it) = fields(it) else {
+        return Err(WindowError::NotAFrame);
+    };
+    let Some(offset) = it.offset else {
+        return Err(WindowError::NotAFrame);
+    };
+    let Some(offset) = number(offset) else {
+        return Err(WindowError::NotAFrame);
+    };
+    let start = match it.start {
+        None => offset,
+        Some(start) => {
+            if start.tag == NULL {
+                offset
+            } else {
+                match number(start) {
+                    Some(start) => start,
+                    None => return Err(WindowError::NotAFrame),
+                }
+            }
+        }
+    };
+    let Some(records) = it.records else {
+        return Err(WindowError::NotAFrame);
+    };
+    if records.tag != ARRAY {
+        return Err(WindowError::NotAFrame);
+    }
+    Ok(Header { offset, start, records: records.payload })
+}
+
+/// Reads any later frame, an object with one member.
+pub fn op(block: &[u8]) -> Result<Op<'_>, WindowError>
+    ensures push {
+        (it : _) → result ≡ Ok (specs.Adds it)
+          → specs.IsFrame block.now (specs.push (specs.one [] it.tag it.payload.now)) × specs.Holds 126 it
+    }
+    ensures pop { (count : _) → result ≡ Ok (specs.Drops count) → specs.IsFrame block.now (specs.pop count) }
+    ensures takes_push { (entry : List ℕ) → specs.IsFrame block.now (specs.push entry) → (it : _) × (result ≡ Ok (specs.Adds it)) }
+    ensures takes_pop { (count : ℕ) → specs.IsFrame block.now (specs.pop count) → result ≡ Ok (specs.Drops count) }
+{
+    let it = match open(block) {
+        Ok(it) => it,
+        Err(error) => return Err(WindowError::Refused(error)),
+    };
+    if it.tag != OBJECT || it.payload.is_empty() {
+        return Err(WindowError::NotAFrame);
+    }
+    let op = first(it.payload);
+    if !op.rest.is_empty() {
+        return Err(WindowError::NotAFrame);
+    }
+    if is_same(op.key, b"push") {
+        return Ok(Op::Adds(op));
+    }
+    if is_same(op.key, b"pop") {
+        if let Some(count) = number(op) {
+            return Ok(Op::Drops(count));
+        }
+    }
+    Err(WindowError::NotAFrame)
+}
+
+/// How many entries these are.
+pub fn count(records: &[u8]) -> u64
+    requires { specs.Contents 7 records.now }
+    ensures { (m : specs.Members) → specs.Is 7 126 m records.now → result ≡ length (specs.entries_of m) }
+{
+    let mut rest = records;
+    let mut count = 0;
+    'records: while !rest.is_empty() {
+        rest = first(rest).rest;
+        count += 1;
+    }
+    count
+}
+
+/// All but the first of these entries, of which there are as many.
+pub fn skip(records: &[u8], count: u64) -> &[u8]
+    requires valid { specs.Contents 7 records.now }
+    requires enough { (m : specs.Members) → specs.Is 7 126 m records.now → count ≤ length (specs.entries_of m) }
+    ensures { (m : specs.Members) → specs.Is 7 126 m records.now → specs.LeftOf count m result.now }
+{
+    let mut rest = records;
+    let mut left = count;
+    'records: while left > 0 {
+        rest = first(rest).rest;
+        left -= 1;
+    }
+    rest
+}

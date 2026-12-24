@@ -1,0 +1,130 @@
+//! A shelf with a few small slabs, against a plain list of what each cell should have. Most groups are small and stay, so
+//! they would keep every slab.
+
+use crate::shelf::{Put, Shelf};
+
+const CELLS: usize = 40;
+
+/// The group that a cell should have.
+#[derive(Clone, Copy)]
+struct Group {
+    /// No two groups have the same.
+    tag: u64,
+    len: usize,
+}
+
+/// Its bytes follow from its tag.
+#[total]
+fn payload(group: Group) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    'bytes: for at in 0..group.len {
+        bytes.push((group.tag.wrapping_mul(37).wrapping_add(at as u64) % 256) as u8);
+    }
+    bytes
+}
+
+/// The bytes of all groups, each once, however many cells have it.
+#[total]
+fn live(cells: &[Option<Group>]) -> u64 {
+    let mut sum: u64 = 0;
+    'cells: for index in 0..cells.len() {
+        let Some(group) = cells[index] else { continue };
+        let mut is_first = true;
+        'before: for other in cells.split_at(index).0.iter() {
+            if let Some(other) = other {
+                if other.tag == group.tag {
+                    is_first = false;
+                }
+            }
+        }
+        if is_first {
+            sum = sum.saturating_add(group.len as u64);
+        }
+    }
+    sum
+}
+
+/// Whether each cell gives what it should.
+#[total]
+fn agrees(shelf: &Shelf, cells: &[Option<Group>]) -> bool {
+    'cells: for (index, cell) in cells.iter().enumerate() {
+        match cell {
+            Some(group) => match shelf.get(index, group.tag) {
+                Some(bytes) => if bytes != payload(*group).as_slice() || shelf.has(index, group.tag.wrapping_add(1)) {
+                    return false;
+                },
+                None => return false,
+            },
+            None => {}
+        }
+    }
+    true
+}
+
+/// Puts, shares and clears as the bytes say. A group may only be lost if all together have more than half of what the slabs
+/// take. 0 if something was wrong, and else how many were lost, plus one.
+#[total]
+pub fn quiet_cases(bytes: &[u8]) -> u64 {
+    let shape = match bytes.first() {
+        Some(it) => *it as u32,
+        None => 0,
+    };
+    let slab = 64 + shape % 4 * 64;
+    let slabs = 1 + shape / 4 % 16;
+    let room = slab as u64 * slabs as u64;
+    let mut shelf = Shelf::new(slab, slabs);
+    let mut cells: Vec<Option<Group>> = Vec::new();
+    'grow: for _ in 0..CELLS {
+        shelf.grow();
+        cells.push(None);
+    }
+    let mut lost: u64 = 0;
+    'steps: for (step, it) in bytes.iter().enumerate() {
+        let of = *it as usize;
+        let to = (of / 8 + step % CELLS * 7) % CELLS;
+        if to >= cells.len() {
+            return 0;
+        }
+        match of % 8 {
+            0 => {
+                shelf.clear(to);
+                cells[to] = None;
+            }
+            1 => {
+                let from = (to + 1 + of / 8) % CELLS;
+                if from >= cells.len() {
+                    return 0;
+                }
+                let is_free = cells[to].is_none();
+                let Some(group) = cells[from] else { continue };
+                if shelf.share(from, group.tag, to) != is_free {
+                    return 0;
+                }
+                if is_free {
+                    cells[to] = Some(group);
+                }
+            }
+            kind => {
+                // Most are small, and a few fill much of a slab.
+                let len = if kind == 2 { of % (slab as usize + 1).max(1) } else { 1 + of / 8 % 8 };
+                let group = Group { tag: step as u64, len };
+                cells[to] = None;
+                let most = live(cells.as_slice()).saturating_add(len as u64).saturating_mul(2);
+                match shelf.put(to, group.tag, payload(group).as_slice()) {
+                    Put::Stored => cells[to] = Some(group),
+                    Put::Full => {
+                        if most <= room {
+                            return 0;
+                        }
+                        lost = lost.saturating_add(1);
+                    }
+                    _ => return 0,
+                }
+            }
+        }
+        if !agrees(&shelf, cells.as_slice()) {
+            return 0;
+        }
+    }
+    1 + lost.min(1000)
+}

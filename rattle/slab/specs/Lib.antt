@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌,
     ◌⊎◌
 from Rattle.slab.types use
-    arena-Frames, arena-Group, arena-Meta, policy-Pool, policy-Weight, store-Slab, store-SliceRef
+    arena-Frames, arena-Group, arena-Meta, policy-Pool, policy-Weight, store-Slab, store-SliceRef, store-StreamSlab
 from RattleOwnership.References use MutValue
 from native.Bool use ltb
 from native.List use get_elem?, set
@@ -61,6 +61,14 @@ abbrev pub Ready : List store-Slab → ℕ → ℕ → Type 0
 Ready slabs index need =
     (slab : store-Slab) × (get_elem? slabs index ≡ Some slab) × (slab.published + need ≤ length slab.bytes)
         × (slab.readers + 1 < 2 ^ 32)
+
+-- How many slabs have readers.
+abbrev pub in_use : List store-Slab → ℕ
+in_use [] = 0
+in_use (slab ∷ rest) = cond (eqb slab.readers 0) 0 1 + in_use rest
+
+abbrev pub SameBounds : store-StreamSlab → store-StreamSlab → Type 0
+SameBounds old new = (new.size ≡ old.size) × (new.limit ≡ old.limit)
 
 -- ---- What a group counts for
 

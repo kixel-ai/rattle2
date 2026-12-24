@@ -1,0 +1,44 @@
+//! Whether peers send us around in a loop.
+
+/// A run of redirects.
+///
+/// The peers pick every hop, so this can't remember them all. It keeps one endpoint that was left, and a later one after each time
+/// that the run has doubled in length. That is Brent's way to find a cycle of any length, within a few laps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Trail {
+    /// An endpoint that this run has left.
+    pub mark: Option<u64>,
+    /// How many hops the mark stays.
+    pub span: u64,
+    /// How many hops it has stayed.
+    pub hops: u64,
+    pub looped: bool,
+    ghost sound: { hops < span },
+}
+
+impl Trail {
+    pub fn new() -> Trail
+        ensures { result ≡ specs.start }
+    {
+        Trail { mark: None, span: 1, hops: 0, looped: false }
+    }
+
+    /// We leave `from` for the other endpoint `to`. Says whether this run is a loop, which it then stays.
+    pub fn depart(&mut self, from: u64, to: u64) -> bool
+        ensures goes { self.new ≡ specs.departed self.old from to }
+        ensures says { result ≡ self.new.looped }
+    {
+        if self.mark == Some(to) {
+            self.looped = true;
+        }
+        let hops = self.hops + 1;
+        if hops == self.span {
+            self.mark = Some(from);
+            self.span = self.span.saturating_mul(2);
+            self.hops = 0;
+        } else {
+            self.hops = hops;
+        }
+        self.looped
+    }
+}

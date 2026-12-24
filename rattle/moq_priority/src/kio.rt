@@ -1,51 +1,20 @@
 #![dialect(Rust)]
 
-//! What the queue uses of kio: a shared lock, and a waiter.
+//! What the queue uses of kio: a waiter, and a place to park its waker.
+//!
+//! A `Waker` runs code of the executor's, which nothing is known of. So only these functions call one, and only they,
+//! what calls them, and what drops a waker may panic.
 
-use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::Waker;
-
-pub struct Lock<T> {
-	inner: Arc<Mutex<T>>,
-}
-
-impl<T> Lock<T> {
-	pub fn new(value: T) -> Self {
-		Self { inner: Arc::new(Mutex::new(value)) }
-	}
-
-	pub fn lock(&self) -> LockGuard<'_, T> {
-		LockGuard { inner: self.inner.lock().unwrap() }
-	}
-}
-
-impl<T> Clone for Lock<T> {
-	fn clone(&self) -> Self {
-		Self { inner: self.inner.clone() }
-	}
-}
-
-pub struct LockGuard<'a, T> {
-	inner: MutexGuard<'a, T>,
-}
-
-impl<T> Deref for LockGuard<'_, T> {
-	type Target = T;
-
-	fn deref(&self) -> &T {
-		&self.inner
-	}
-}
-
-impl<T> DerefMut for LockGuard<'_, T> {
-	fn deref_mut(&mut self) -> &mut T {
-		&mut self.inner
-	}
-}
 
 pub struct Waiter {
 	waker: Waker,
+}
+
+impl Drop for Waiter {
+	#[partial]
+	fn drop(&mut self)
+		panics_only_if { specs.kio.AWakerPanics };
 }
 
 impl Waiter {
@@ -56,4 +25,26 @@ impl Waiter {
 	pub fn waker(&self) -> &Waker {
 		&self.waker
 	}
+
+	/// Leaves its waker there, unless one of the same task is there already, and returns one that it replaced.
+	pub fn park(&self, parked: &mut Option<Waker>) -> Option<Waker>
+		panics_only_if { specs.kio.AWakerPanics }
+	{
+		let waker = self.waker();
+		if parked.as_ref().is_some_and(|parked| panics_only_if { specs.kio.AWakerPanics } { parked.will_wake(waker) }) {
+			return None;
+		}
+		parked.replace(waker.clone())
+	}
+}
+
+/// Wakes each, and leaves none.
+pub fn wake_all(wakers: &mut Vec<Waker>)
+	ensures { wakers.new ≡ [] }
+	panics_only_if { specs.kio.AWakerPanics }
+{
+	for waker in wakers.drain(..) {
+		waker.wake();
+	}
+	wakers.clear();
 }

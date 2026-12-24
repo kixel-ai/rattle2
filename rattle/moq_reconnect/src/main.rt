@@ -1,0 +1,44 @@
+//! moq-net's policy for the connection to one peer, for Rust to call.
+//!
+//! The decisions are in `moq_redial` and `moq_dialer`. This program holds a policy for Rust, and runs one on scripts, which
+//! `parity/reconnect` runs with moq-net too. Only a program has the MIR that `mir2rs` translates to `generated/moq_reconnect`.
+
+#![total]
+
+pub mod export;
+mod scripts;
+mod text;
+
+/// What a policy does, by the script that `scripts.rt` describes.
+pub fn reconnect(script: &[u8]) -> Answer {
+    Answer { text: scripts::run(script) }
+}
+
+/// What a script gave, with a line for each step.
+#[derive(Drop)]
+pub struct Answer {
+    text: String,
+}
+
+impl Answer {
+    pub fn bytes(&self) -> &[u8] {
+        self.text.as_bytes()
+    }
+
+    /// Of the bytes, for the interpreter, which gives a number.
+    fn hash(&self) -> u64 {
+        let mut hash: u64 = 1;
+        for it in self.text.as_bytes() {
+            hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+        }
+        hash
+    }
+}
+
+pub fn reconnect_cases(script: &[u8]) -> u64 {
+    reconnect(script).hash()
+}
+
+fn main() -> u8 {
+    if reconnect_cases(&[0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0]) == 0 { 1 } else { 0 }
+}

@@ -26,7 +26,6 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
 ## Related
 
 - [Tell a peer which tracks a broadcast has, and hear it from one](/quest/m11/moq-lite-announcements.md) - what a session lacks to list tracks. It [has announcements](/README.md#sessions)
-- [Stop quiet tracks from starving a worker's slab store](/quest/m9/worker-quiet-tracks.md) - prevents slab starvation under hostile publishers
 - [What to do about memory](/rattle/GUIDE.md) - says who bounds what a peer grows, and how to rule out an abort
 
 ## Hosts

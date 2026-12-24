@@ -1,0 +1,11 @@
+-- The names that the crate's clauses use.
+
+pub mod Commands
+pub mod Lemmas
+pub mod Runs
+pub mod Steps
+unfoldable pub from Commands use *
+unfoldable pub from Runs use *
+unfoldable pub from Steps use *
+unfoldable pub from Rattle.snek_key.specs.Requests use Fits, keys
+pub from Rattle.snek_key.types use request-Keys as Keys, request-Request as Request

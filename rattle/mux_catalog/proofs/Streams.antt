@@ -1,0 +1,196 @@
+-- Which frames each step takes in and gives out.
+from RattleGenerated.Prelude use ThisTarget
+mod Streams ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, None, Ok, Some, false, inl, inr, refl, true, ℕ, ◌≡◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.mux_catalog.crate.needs as needs
+from Rattle.mux_catalog.crate.proofs.Rules use follows_on, goes_on, kept
+from Rattle.mux_catalog.crate.proofs.Segment use either
+from Rattle.mux_catalog.specs use Does, Follows, Goes, Keeps, Pushes, Writes, bytes_of
+from Rattle.mux_catalog.types use tracks-Event as Event, tracks-Step as Step, tracks-Tracks as Tracks
+from Rattle.mux_order.specs use Gets, event_bytes
+from Rattle.mux_order.types use lane-Event as LaneEvent, order-Order as Order, order-Step as Next
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- What came
+
+keeps_same : (old new : Order) → new ≡ old → Keeps old new
+keeps_same old new same = subst (λ o. Keeps old o) (sym same) (λ track who frames bytes left. left)
+
+keeps_on : (a b c : Order) → Keeps a b → Keeps b c → Keeps a c
+keeps_on a b c first second track who frames bytes left = second track who frames bytes (first track who frames bytes left)
+
+pub tracks-impl-Tracks-reads-returns-then-not-is_described-clause-goes {𝓁}
+    : needs.tracks-impl-Tracks-reads-returns-then-not-is_described-clause-goes-goal {𝓁}
+tracks-impl-Tracks-reads-returns-then-not-is_described-clause-goes known it ok =
+    subst (λ t. Goes known.args.self.old t) (sym known.end-self)
+      (goes_on known.args.self.old known.borrow-read.new known.borrow-describe.new known.read.ensures.goes
+        (known.describe.ensures.goes _ known.in_ok-describe.is))
+
+pub tracks-impl-Tracks-reads-returns-clause-goes {𝓁} : needs.tracks-impl-Tracks-reads-returns-clause-goes-goal {𝓁}
+tracks-impl-Tracks-reads-returns-clause-goes known it ok =
+    let start = known.args.self.old in
+    let mid : Goes start known.after-if-is_keyframe.self = elim known.after-if-is_keyframe.branch [
+        inl way ↦ subst (λ t. Goes start t) (sym way.self-is)
+          (goes_on start known.borrow-read.new way.borrow-describe.new known.read.ensures.goes (way.describe.ensures.goes _ way.in_ok-describe.is))
+        | inr way ↦ subst (λ t. Goes start t) (sym way.self-is) known.read.ensures.goes
+      ] in
+    elim known.if-is_keyframe-2.branch [
+      inl way ↦ goes_on start known.after-if-is_keyframe.self known.args.self.new mid way.open.ensures.goes
+      | inr way ↦ subst (λ t. Goes start t) (sym way.end-self) mid
+    ]
+
+pub tracks-impl-Tracks-push-returns-then-not-reads-clause-taken {𝓁}
+    : needs.tracks-impl-Tracks-push-returns-then-not-reads-clause-taken-goal {𝓁}
+tracks-impl-Tracks-push-returns-then-not-reads-clause-taken known it ok =
+    (known.in-Some.field-0.now, grind (auto, known.deref.ensures, known.get-entry.ensures, known.in-Some.is),
+     inr (subst (λ (t : Tracks). Keeps known.args.self.old.order t.order) (sym known.end-self) (known.reads.ensures.kept _ known.in_ok-reads.is)))
+
+pub tracks-impl-Tracks-push-returns-clause-taken {𝓁} : needs.tracks-impl-Tracks-push-returns-clause-taken-goal {𝓁}
+tracks-impl-Tracks-push-returns-clause-taken known it ok =
+    let old = known.args.self.old.order in
+    let mid = known.match-event.self.order in
+    let new = known.args.self.new.order in
+    let own = known.match-event.event-2 in
+    let lane = known.in-Some.field-0.now.lane in
+    let end : new ≡ known.borrow-push.new = ap (λ (t : Tracks). t.order) known.end-self in
+    let before : Keeps old mid = elim known.match-event.branch [
+        inl way ↦ subst (λ (t : Tracks). Keeps old t.order) (sym way.self-is) (way.reads.ensures.kept _ way.in_ok-reads.is)
+        | inr (inl way) ↦ keeps_same old mid (ap (λ (t : Tracks). t.order) way.self-is)
+        | inr (inr (inl way)) ↦ keeps_same old mid (ap (λ (t : Tracks). t.order) way.self-is)
+        | inr (inr (inr way)) ↦ keeps_same old mid (ap (λ (t : Tracks). t.order) way.self-is ∙ way.finish.ensures.same)
+      ] in
+    let bytes : event_bytes own ≡ bytes_of known.args.event = elim known.match-event.branch [
+        inl way ↦ ap event_bytes way.event-2-is ∙ sym (ap bytes_of way.in-Frame.is)
+        | inr (inl way) ↦ ap event_bytes way.event-2-is ∙ sym (ap bytes_of way.in-End.is)
+        | inr (inr (inl way)) ↦ ap event_bytes way.event-2-is ∙ sym (ap bytes_of way.in-Close.is)
+        | inr (inr (inr way)) ↦ ap event_bytes way.event-2-is ∙ sym (ap bytes_of way.in-Finish.is)
+      ] in
+    let is : known.push.result ≡ Ok known.in_ok-map_err.field-0 = grind (auto, known.map_err.ensures.value, known.in_ok-map_err.is) in
+    (known.in-Some.field-0.now, grind (auto, known.deref.ensures, known.get-entry.ensures, known.in-Some.is),
+     elim (either known.in_ok-map_err.field-0) [
+       inl yes_ ↦ inl (own, bytes,
+         let gets : Gets mid lane own known.borrow-push.new = known.push.ensures.taken (is ∙ ap (λ (b : Bool). Ok b) yes_) in
+         subst (λ o. Gets old lane own o) (sym end) (λ track who frames bytes left. gets track who frames bytes (before track who frames bytes left)))
+       | inr no_ ↦ inr (subst (λ o. Keeps old o) (sym end)
+         (keeps_on old mid known.borrow-push.new before (known.push.ensures.left (is ∙ ap (λ (b : Bool). Ok b) no_))))
+     ])
+
+-- ---- What is next
+
+does_on : (a b c : Order) (step : Next) → Keeps a b → Does b step c → Does a step c
+does_on a b c (Next.Fragment lane cut) first gives = λ track who frames bytes left. gives track who frames bytes (first track who frames bytes left)
+does_on a b c Next.Done first over = λ written track who frames bytes left. over written track who frames bytes (first track who frames bytes left)
+does_on a b c Next.Again first second = keeps_on a b c first second
+does_on a b c Next.Init first second = keeps_on a b c first second
+does_on a b c Next.Wait first second = keeps_on a b c first second
+
+pub tracks-impl-Tracks-step-returns-in-Some-clause-does {𝓁} : needs.tracks-impl-Tracks-step-returns-in-Some-clause-does-goal {𝓁}
+tracks-impl-Tracks-step-returns-in-Some-clause-does known it ok =
+    let opened : known.open.result ≡ Ok (Some it) = grind (auto, known.map_err.ensures.value, known.in_ok-map_err.is, known.in-Some.is, ok) in
+    subst (λ (t : Tracks). Does known.args.self.old.order it t.order) (sym known.end-self)
+      (elim it as (λ s. known.open.result ≡ Ok (Some s) → Does known.args.self.old.order s known.borrow-open.new) [
+        Next.Fragment lane cut ↦ known.open.ensures.fragment lane cut
+        | Next.Done ↦ λ is written. absurd (grind only (known.open.ensures.done is, written))
+        | Next.Again ↦ λ is. absurd (known.open.ensures.again is)
+        | Next.Init ↦ known.open.ensures.init
+        | Next.Wait ↦ λ is. absurd (known.open.ensures.wait is)
+      ] opened)
+
+pub tracks-impl-Tracks-step-returns-clause-does {𝓁} : needs.tracks-impl-Tracks-step-returns-clause-does-goal {𝓁}
+tracks-impl-Tracks-step-returns-clause-does known it ok =
+    let old = known.args.self.old.order in
+    let mid = known.not-then-not-is_written.self.order in
+    let opened : known.open.result ≡ Ok None = grind (auto, known.map_err.ensures.value, known.in_ok-map_err.is, known.in-None.is) in
+    let same : mid ≡ known.borrow-open.new = elim known.not-then-not-is_written.branch [
+        inl way ↦ ap (λ (t : Tracks). t.order) way.self-is
+        | inr way ↦ ap (λ (t : Tracks). t.order) way.self-is ∙ way.is_expired.ensures.same
+      ] in
+    let before : Keeps old mid = subst (λ o. Keeps old o) (sym same) (known.open.ensures.none opened).0 in
+    let chosen : known.choose.result ≡ Ok it = grind (auto, known.map_err-2.ensures.value, ok) in
+    subst (λ (t : Tracks). Does old it t.order) (sym known.end-self) (does_on old mid known.borrow-choose.new it before
+      (elim it as (λ s. known.choose.result ≡ Ok s → Does mid s known.borrow-choose.new) [
+        Next.Fragment lane cut ↦ known.choose.ensures.fragment lane cut
+        | Next.Done ↦ known.choose.ensures.done
+        | Next.Again ↦ known.choose.ensures.again
+        | Next.Init ↦ known.choose.ensures.init
+        | Next.Wait ↦ known.choose.ensures.wait
+      ] chosen))
+
+pub tracks-impl-Tracks-next-returns-then-survive-clause-again {𝓁} : needs.tracks-impl-Tracks-next-returns-then-survive-clause-again-goal {𝓁}
+tracks-impl-Tracks-next-returns-then-survive-clause-again known is =
+    subst (λ t. Goes known.args.self.old t) (sym known.end-self) (known.survive.ensures.value _ known.in_ok-survive.is)
+
+pub tracks-impl-Tracks-next-returns-clause-follows {𝓁} : needs.tracks-impl-Tracks-next-returns-clause-follows-goal {𝓁}
+tracks-impl-Tracks-next-returns-clause-follows known it ok =
+    subst (λ t. Follows known.args.self.old t) (sym known.end-self)
+      (follows_on known.args.self.old known.borrow-survive-2.new known.borrow-step.new (known.survive.ensures.value _ known.in_ok-survive.is).0
+        (known.step.ensures.follows _ known.in_ok-step.is))
+
+-- A step that only keeps.
+calm : (old mid new : Tracks) → Goes old mid → Follows mid new → Keeps mid.order new.order → Goes old new
+calm old mid new first follows keeps = goes_on old mid new first (follows, λ _. kept mid.order new.order keeps)
+
+pub tracks-impl-Tracks-next-returns-clause-again {𝓁} : needs.tracks-impl-Tracks-next-returns-clause-again-goal {𝓁}
+tracks-impl-Tracks-next-returns-clause-again known is =
+    let does = known.step.ensures.does _ known.in_ok-step.is in
+    let next : known.in_ok-step.field-0 ≡ Next.Again = elim known.match-step.branch [
+        inl way ↦ absurd (grind only (way.value-is, is))
+        | inr (inl way) ↦ absurd (grind only (way.value-is, is))
+        | inr (inr (inl way)) ↦ absurd (grind only (way.value-is, is))
+        | inr (inr (inr (inl way))) ↦ absurd (grind only (way.value-is, is))
+        | inr (inr (inr (inr way))) ↦ way.in-Again.is
+      ] in
+    subst (λ t. Goes known.args.self.old t) (sym known.end-self)
+      (calm known.args.self.old known.borrow-survive-2.new known.borrow-step.new (known.survive.ensures.value _ known.in_ok-survive.is)
+        (known.step.ensures.follows _ known.in_ok-step.is) (subst (λ s. Does known.borrow-survive-2.new.order s known.borrow-step.new.order) next does))
+
+pub tracks-impl-Tracks-next-returns-clause-wait {𝓁} : needs.tracks-impl-Tracks-next-returns-clause-wait-goal {𝓁}
+tracks-impl-Tracks-next-returns-clause-wait known is =
+    let does = known.step.ensures.does _ known.in_ok-step.is in
+    let next : known.in_ok-step.field-0 ≡ Next.Wait = elim known.match-step.branch [
+        inl way ↦ absurd (grind only (way.value-is, is))
+        | inr (inl way) ↦ absurd (grind only (way.value-is, is))
+        | inr (inr (inl way)) ↦ way.in-Wait.is
+        | inr (inr (inr (inl way))) ↦ absurd (grind only (way.value-is, is))
+        | inr (inr (inr (inr way))) ↦ absurd (grind only (way.value-is, is))
+      ] in
+    subst (λ t. Goes known.args.self.old t) (sym known.end-self)
+      (calm known.args.self.old known.borrow-survive-2.new known.borrow-step.new (known.survive.ensures.value _ known.in_ok-survive.is)
+        (known.step.ensures.follows _ known.in_ok-step.is) (subst (λ s. Does known.borrow-survive-2.new.order s known.borrow-step.new.order) next does))
+
+pub tracks-impl-Tracks-next-returns-clause-done {𝓁} : needs.tracks-impl-Tracks-next-returns-clause-done-goal {𝓁}
+tracks-impl-Tracks-next-returns-clause-done known is written =
+    let does = known.step.ensures.does _ known.in_ok-step.is in
+    let next : known.in_ok-step.field-0 ≡ Next.Done = elim known.match-step.branch [
+        inl way ↦ absurd (grind only (way.value-is, is))
+        | inr (inl way) ↦ absurd (grind only (way.value-is, is))
+        | inr (inr (inl way)) ↦ absurd (grind only (way.value-is, is))
+        | inr (inr (inr (inl way))) ↦ way.in-Done.is
+        | inr (inr (inr (inr way))) ↦ absurd (grind only (way.value-is, is))
+      ] in
+    (known.borrow-survive-2.new.order, (known.survive.ensures.value _ known.in_ok-survive.is).1,
+     subst (λ s. Does known.borrow-survive-2.new.order s known.borrow-step.new.order) next does
+       (sym (ap (λ (t : Tracks). t.order.is_written) known.end-self) ∙ written))
+
+pub tracks-impl-Tracks-next-returns-clause-fragment {𝓁} : needs.tracks-impl-Tracks-next-returns-clause-fragment-goal {𝓁}
+tracks-impl-Tracks-next-returns-clause-fragment known number cut is =
+    let does = known.step.ensures.does _ known.in_ok-step.is in
+    elim known.match-step.branch [
+      inl way ↦
+        let same : Step.Fragment way.in_ok-ok_or.field-0 way.in-Fragment.field-1 ≡ Step.Fragment number cut = grind only (way.value-is, is) in
+        let its : way.in_ok-ok_or.field-0 ≡ number = grind only same in
+        let cuts : way.in-Fragment.field-1 ≡ cut = grind only same in
+        let holds = way.holder.ensures.value number (grind (auto, way.ok_or.ensures.value, way.in_ok-ok_or.is, its)) in
+        subst (λ t. Writes known.args.self.old number cut t) (sym known.end-self)
+          (way.in-Fragment.field-0, holds.0, (holds.1, holds.2, holds.3, holds.4), known.borrow-survive-2.new.order,
+           (known.survive.ensures.value _ known.in_ok-survive.is).1,
+           subst (λ c. Does known.borrow-survive-2.new.order (Next.Fragment way.in-Fragment.field-0 c) known.borrow-step.new.order) cuts
+             (subst (λ s. Does known.borrow-survive-2.new.order s known.borrow-step.new.order) way.in-Fragment.is does))
+      | inr (inl way) ↦ absurd (grind only (way.value-is, is))
+      | inr (inr (inl way)) ↦ absurd (grind only (way.value-is, is))
+      | inr (inr (inr (inl way))) ↦ absurd (grind only (way.value-is, is))
+      | inr (inr (inr (inr way))) ↦ absurd (grind only (way.value-is, is))
+    ]

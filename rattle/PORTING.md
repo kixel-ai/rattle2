@@ -254,7 +254,7 @@ Stage 5 started with one single-owner [track engine](/README.md#tracks) for the 
 
 ## 6. Session Drivers
 
-This page kept the drivers of `lite/` and `ietf/` in Rust, since they are `kio` tasks. [One path of a `moq-lite` session](/README.md#sessions) shows that they needn't be. What it says for a port:
+This page kept the drivers of `lite/` and `ietf/` in Rust, since they are `kio` tasks. [One path of a `moq-lite` session](/README.md#sessions) shows that they needn't be, and its [announcements](/README.md#sessions) bear that out. What the path says for a port:
 
 - **The proof is cheap.** `session_parts`, `session_tracks` and `moq_session` have 2,909 lines of code without their cases and their edge to Rust, 109 of contracts and ghost state, and 177 of AnTT: 0.1 lines of proof for each line of code. The [engine's parts](/README.md#tracks) took 1.4. Types carry most of it, for a linear `Half` can't be forgotten, and the rest are the bounds of loops.
 - **Deadlines and rights cost more of it.** Tokens, probes and GOAWAY added 1,767 lines of code, 134 of contracts and ghost state, and 296 of AnTT, 0.2 lines for each. That is for contracts about what a session means, such as that a drain ends in time.
@@ -263,7 +263,8 @@ This page kept the drivers of `lite/` and `ietf/` in Rust, since they are `kio` 
 
 And against it:
 
-- **The proof doesn't say that an answer is right.** Mistakes passed it, [28 that we know of](/README.md#sessions), and one of them stopped both sides for good. Tests found six, and reviews and their fixes the rest. So each part needs `klaw` on two endpoints that run out of streams and of room, a talk with `moq-net` in both directions, and a review against the draft.
+- **The proof doesn't say that an answer is right.** Mistakes passed it, [28 that we know of](/README.md#sessions), and one of them stopped both sides for good. Tests found six, and reviews and their fixes the rest. Announcements had [twelve more](/README.md#sessions). So each part needs `klaw` on two endpoints that run out of streams and of room, a talk with `moq-net` in both directions, and a review against the draft.
+- **A contract of progress finds what these miss.** "Nothing left to write means that nothing is owed" can't be proven of code that drops something in the midst of a message, and so it found three of the twelve.
 - **The engine comes first.** Most of `lite` needs timestamps, changing subscriptions, datagrams and fetches. The [engine](/README.md#tracks) has them now, and lacks [a few things that only sessions need](/quest/m11/moq-track-session-api.md).
 - `ietf` is only judged by likeness. It has the same streams and groups, but its requests, aliases and joining fetches weren't tried. A slice of its own comes before the rest.
 
@@ -272,8 +273,8 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | Part | Lines | Crates | Needs | Ready to plan |
 |---|---:|---:|---|---|
 | `lite`: tokens, probes, bandwidth, GOAWAY, and who may open what | 2,497 | [`session_control`](/rattle/session_control) | | [Done](/README.md#sessions) |
-| `lite`: announcements that go out | 1,544 | 1 | [`kixel_node`](/rattle/kixel_node) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
-| `lite`: announcements that come in, and what tracks a peer has | 2,632 | 2 | [`kixel_node`](/rattle/kixel_node) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
+| `lite`: announcements of version 07 in both directions | 3,094 | [`session_answer`](/rattle/session_answer), [`session_asks`](/rattle/session_asks), [`session_routes`](/rattle/session_routes) | | [Done](/README.md#sessions), in 2,526 lines |
+| `lite`: what tracks a broadcast has, in both directions | 198 | 1 | [`moq_session`](/rattle/moq_session) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
 | `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | After [the rest of it](/quest/m11/moq-track-session-api.md) and [the newest group first](https://github.com/kixel-ai/rattle2/issues/206) |
 | `lite`: groups with timestamps and compression | 1,536 | 1 | the engine, [`moq_data`](/rattle/moq_data) | After [the rest of it](/quest/m11/moq-track-session-api.md) |
 | `lite`: fetches, fills and what a track says of itself | 2,107 | 1 to 2 | the engine | After [the rest of it](/quest/m11/moq-track-session-api.md) |
@@ -286,11 +287,11 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | `ietf`: groups and datagrams | 1,577 | 1 | that path, the engine | |
 | `ietf`: fetches that join or stand alone | 3,780 | 2 | that path, the engine | |
 
-864 more lines are helpers of several parts.
+864 more lines are helpers of several parts. Announcements before version 07 aren't planned, as `moq` 0.23 drops those versions. Mounts and grants of a single path wait for [origins](/quest/m11/moq-origin-resume.md).
 
 **What they share:**
 
-- `session_parts`: `half`, `pipe`, `inbox`, `cover` and `timers` know no protocol. `talk` and `control` have `lite`'s messages, and move out once `ietf` has its own.
+- `session_parts`: `half`, `pipe`, `inbox`, `cover` and `timers` know no protocol. `talk`, `control` and `announce` have `lite`'s messages, and move out once `ietf` has its own.
 - `session_control`: `access` and `leave` know no protocol but how long a grant of `lite` is. Neither needs [`moq_auth`](/rattle/moq_auth), which decides for a relay what a token grants, before a session hears of it, nor [`moq_pace`](/rattle/moq_pace), which has no bitrates. `moq-net` doesn't have the first either.
 - `moq_session`'s table of streams, its limits, and its loop over `next`. Its roles become an enum of each protocol.
 - What a publisher counts for a range, in `session_tracks`: which groups went out, and which are lost.

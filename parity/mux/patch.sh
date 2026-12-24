@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 moq=.tmp/mux/moq
 mux=$moq/rs/moq-mux/src
-if ! grep -q "mod streams {" "$mux/lib.rs"; then
+if ! grep -q "mod catalogs {" "$mux/lib.rs"; then
 	git -C "$moq" checkout -q .
 	# Private to a file or a folder.
 	sed -i 's/^fn length_prefix(/pub(crate) fn length_prefix(/; s/^\tfn \(parameter_sets\|of_parameter_set\|delimiter\|nal_type\|is_vcl\)(/\tpub(crate) fn \1(/' "$mux/codec/annexb.rs"
@@ -19,10 +19,12 @@ if ! grep -q "mod streams {" "$mux/lib.rs"; then
 	sed -i 's/^\tpub(super) fn newest/\tpub(crate) fn newest/' "$mux/container/fmp4/parts.rs"
 	# Its sources read a script, and the script says how much a track may read ahead of the init segment.
 	sed -i 's/subscription\.source\.poll_event(waiter)/streams::poll_event(name, \&mut subscription.source)/; s/track\.held >= INIT_SHARE/track.held >= streams::share()/' "$mux/container/fmp4/export.rs"
-	for file in heads streams; do
+	for file in catalogs heads streams; do
 		printf '\n#[path = "../../../../../../../../parity/mux/moq-mux/%s.rs"]\npub(crate) mod %s;\n' "$file" "$file" >>"$mux/container/fmp4/export.rs"
 	done
 	printf '\n#[path = "../../../../../../../parity/mux/moq-mux/source.rs"]\npub(crate) mod open;\n' >>"$mux/container/source.rs"
+	# Without a subscription, a source is in the group that the script says.
+	sed -i '/fn group(&self) -> Option<u64>/,/^\t}/ s/_ => None,/_ => self.reading.map(|it| it.group),/' "$mux/container/source.rs"
 	sed -i 's/^mod source;/pub(crate) mod source;/' "$mux/container/mod.rs"
 	for file in export muxer; do
 		printf '\n#[path = "../../../../../../../../parity/mux/moq-mux/%s.rs"]\npub(crate) mod open;\n' "$file" >>"$mux/container/fmp4/$file.rs"
@@ -47,6 +49,9 @@ if ! grep -q "mod streams {" "$mux/lib.rs"; then
 		#[path = "../../../../../../rattle/moq_mux_core/src/cases.rt"]
 		#[allow(missing_docs)]
 		pub mod open;
+		mod catalogs {
+			pub(crate) use crate::container::fmp4::export::catalogs::*;
+		}
 		mod heads {
 			pub(crate) use crate::container::fmp4::export::heads::*;
 		}

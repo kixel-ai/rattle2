@@ -1,4 +1,4 @@
-// ---- `fetch.sh` appends this to kuic's transport_parameters.rs, which only makes a random one.
+// ---- `patch.sh` appends this to kuic's transport_parameters.rs, which only makes a random one.
 impl ReservedTransportParameter {
     pub(crate) fn chosen(
         random: u64,

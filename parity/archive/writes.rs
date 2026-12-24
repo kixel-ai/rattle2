@@ -1,4 +1,4 @@
-//! What `rattle/moq_archive/src/cases.rt` does with the model of an archive, with moq's own. `fetch.sh` adds it to moq-archive.
+//! What `rattle/moq_archive/src/cases.rt` does with the model of an archive, with moq's own. `patch.sh` adds it to moq-archive.
 
 use super::*;
 use crate::parity::{Random, SEED, check, fold, fold_option};

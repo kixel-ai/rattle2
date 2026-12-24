@@ -44,7 +44,7 @@ thread_local! {
 fn fixtures(root: &Path) -> Vec<Vec<u8>> {
     let folder = root.join("kodecs-h265/tests/data");
     let mut paths: Vec<_> = std::fs::read_dir(folder)
-        .expect("`fetch.sh` downloads them")
+        .expect("`snek` gets them")
         .map(|it| it.expect("an entry").path())
         .collect();
     paths.sort();
@@ -234,7 +234,7 @@ fn describe(header: &SliceHeader) -> String {
 
 fn mutated(rng: &mut StdRng) -> Vec<u8> {
     thread_local! {
-        static FIXTURES: Vec<Vec<u8>> = fixtures(Path::new(".tmp/kodecs"));
+        static FIXTURES: Vec<Vec<u8>> = fixtures(Path::new(".tmp/kodecs/kodecs"));
     }
     let mut bytes = FIXTURES.with(|all| all[rng.random_range(0..all.len())].clone());
     // Most of what we read is at the start of a stream, and of a unit.

@@ -1,5 +1,5 @@
 //! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote, and with those of moq's
-//! own `kuic`, which `just qmux-record` wrote.
+//! own `kuic`, which `just record qmux` wrote.
 
 const CASES: &str = include_str!("../../../rattle/qmux/mir/cases.txt");
 const RECORDED: &str = include_str!("../../../rattle/qmux/moq.txt");

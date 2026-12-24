@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq-auth, which `just auth-record` wrote. The inputs are short paths and
+//! Compares the translation with the answers of moq-auth, which `just record moq_auth` wrote. The inputs are short paths and
 //! prefixes, moq-auth's corpus and its tests of delegation, and random ones.
 
 const RECORDED: &str = include_str!("../../../rattle/moq_auth/moq.txt");

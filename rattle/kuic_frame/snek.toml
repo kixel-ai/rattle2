@@ -1,1 +1,6 @@
 deps = ["kuic_base", "kuic_fields", "kuic_ack"]
+
+# What it is a port of.
+[oracle.files."moq.quic-wire"]
+"rs/kuic/src/frame.rs" = "4eb25571461ab3a50b0e74198530e04b52f720a8"
+"rs/kuic/src/transport_error.rs" = "5f8552f0cea3ef29c37362f190ecf114b7954893"

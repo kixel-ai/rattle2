@@ -1,4 +1,4 @@
-//! What the cases call, by the names that `rattle/moq_auth/src/api.rt` has for the port. `../fetch.sh` makes this a module of
+//! What the cases call, by the names that `rattle/moq_auth/src/api.rt` has for the port. `../patch.sh` makes this a module of
 //! moq-auth. Documents go through its serde, as a token or a grant does.
 
 use std::collections::BTreeMap;

@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq's own `moq-archive`, which `just archive-record` wrote.
+//! Compares the translation with the answers of moq's own `moq-archive`, which `just record moq_archive` wrote.
 
 const RECORDED: &str = include_str!("../../../rattle/moq_archive_objects/moq.txt");
 

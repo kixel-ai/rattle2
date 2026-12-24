@@ -8,6 +8,12 @@ public_type worker::engine::Reader {
     sync
     implements "Clone"
 }
+public_fn "worker::engine::impl-Reader::slot" {
+    doc A small number that no other open reader has, for a table beside the engine.
+    on "Reader" "worker::engine::Reader"
+    receiver "self" "worker::engine::Reader"
+    result "u32"
+}
 public_type worker::engine::Message {
     doc What one worker tells another. Every worker gives a track the same number.
     derive "Clone"
@@ -125,6 +131,12 @@ public_fn "worker::engine::impl-Engine::evict" {
     parameter floor "u64"
     result "bool"
 }
+public_fn "worker::engine::impl-Engine::forget" {
+    doc Drops all groups of a track here, whoever publishes it, such as when it is over.
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter track "u32"
+}
 public_fn "worker::engine::impl-Engine::open" {
     doc A new reader of a track, which starts from its newest group. If nobody else here reads it, its source hears that.
     on "Engine" "worker::engine::Engine"
@@ -144,6 +156,22 @@ public_fn "worker::engine::impl-Engine::poll" {
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
     result "Option<Reader>" "worker::engine::Reader"
+}
+public_fn "worker::engine::impl-Engine::hold" {
+    doc The reader can't send its group yet, and gives it back until `resume`. So it keeps no bytes alive meanwhile. False if
+    doc it had none.
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter reader "Reader" "worker::engine::Reader"
+    result "bool"
+}
+public_fn "worker::engine::impl-Engine::resume" {
+    doc Lends a reader that `hold` stopped its next group, as `poll` does. False if none is left, and then `poll` has the
+    doc reader once one comes.
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter reader "Reader" "worker::engine::Reader"
+    result "bool"
 }
 public_fn "worker::engine::impl-Engine::bytes" {
     doc The bytes of the group that a reader sends. They stay the same until `done`, whatever happens to the track.

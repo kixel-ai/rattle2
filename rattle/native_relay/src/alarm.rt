@@ -1,0 +1,17 @@
+//! What a worker does with a timer and with an `eventfd2`, which are both a count of 8 bytes.
+
+use std::os::linux;
+
+/// Takes the count out of a timer or an `eventfd2`, so that it is quiet again.
+#[partial]
+#[unconfined]
+pub fn quiet(descriptor: u32) {
+    linux::read(descriptor, &mut [0; 8]);
+}
+
+/// Wakes who waits for this `eventfd2`.
+#[partial]
+#[unconfined]
+pub fn ring(descriptor: u32) {
+    linux::write(descriptor, &1_u64.to_le_bytes());
+}

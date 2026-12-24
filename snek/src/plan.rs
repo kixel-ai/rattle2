@@ -55,14 +55,24 @@ impl Crate {
     }
 }
 
+/// How Rattle compiles a program from its proven MIR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Level {
+    /// As it does by default.
+    Default,
+    /// To run as fast as it can.
+    O3,
+}
+
 /// What to do with some crates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Mode {
     /// Prove them.
     Prove {
-        /// Whether to compile the last one, a program, from its proven MIR too.
-        executable: bool,
+        /// How to compile the last one, a program, from its proven MIR too, if at all.
+        executable: Option<Level>,
     },
     /// Prove the last one, a library, with its tests, and run those.
     Tests,
@@ -553,7 +563,10 @@ impl Plan {
             Mode::Tests if !last.has("src/lib.rt") => {
                 return Err(Error::NotALibrary(last.folder.clone()));
             }
-            Mode::Unproved | Mode::Prove { executable: true } if !last.has("src/main.rt") => {
+            Mode::Unproved
+            | Mode::Prove {
+                executable: Some(_),
+            } if !last.has("src/main.rt") => {
                 return Err(Error::NotAProgram(last.folder.clone()));
             }
             Mode::Unproved => {
@@ -782,14 +795,21 @@ impl Plan {
         let mir = self.verdict(&own, below, logic, &path, words(["--mir"]));
         proof.push(mir);
         self.export(format!("{}.mir", own.stem), mir, path.clone());
-        let is_executable = *mode == Mode::Prove { executable: true };
+        let level = match mode {
+            Mode::Prove { executable } => *executable,
+            _ => None,
+        };
         let executable = format!("/proofs/{}", own.stem);
-        let compiled = (is_executable || printing.is_some()).then(|| {
-            let compiled = self.verdict(&own, below, logic, &executable, Vec::new());
+        let compiled = (level.is_some() || printing.is_some()).then(|| {
+            let options = match level {
+                Some(Level::O3) => words(["-O3", "--whole-program"]),
+                _ => Vec::new(),
+            };
+            let compiled = self.verdict(&own, below, logic, &executable, options);
             self.export(own.stem.clone(), compiled, executable.clone());
             compiled
         });
-        proof.extend(compiled.filter(|_| is_executable));
+        proof.extend(compiled.filter(|_| level.is_some()));
         let claim = Claim::Proven {
             mir: Some((mir, path.clone())),
         };

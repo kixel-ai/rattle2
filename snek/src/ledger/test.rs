@@ -1,11 +1,11 @@
 use super::*;
 use crate::explain::record;
-use crate::plan::{Crate, From, Mode, Plan, Step};
+use crate::plan::{Crate, From, Level, Mode, Plan, Step};
 use crate::session::{Policy, State};
 use crate::simulate::{Random, World, file, library, plan, printing, program};
 use alloc::string::ToString;
 
-const PROVE: Mode = Mode::Prove { executable: false };
+const PROVE: Mode = Mode::Prove { executable: None };
 
 fn trial(only: &[&str]) -> Mode {
     Mode::Trial {
@@ -29,7 +29,12 @@ fn only_a_proof_says_proven() {
     assert!(matches!(last(&crates, &PROVE), Standing::Proven(it) if it.mir().is_none()));
     assert!(matches!(last(&program, &PROVE), Standing::Proven(it) if it.mir().is_some()));
     assert!(matches!(
-        last(&program, &Mode::Prove { executable: true }),
+        last(
+            &program,
+            &Mode::Prove {
+                executable: Some(Level::Default)
+            }
+        ),
         Standing::Proven(_)
     ));
     // Even right after a proof of the same crates.

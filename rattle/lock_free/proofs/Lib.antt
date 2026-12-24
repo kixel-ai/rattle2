@@ -4,7 +4,6 @@ pub mod Exchange
 pub mod Streams
 pub mod Ring
 pub from Rattle.lock_free.crate.proofs.Exchange {𝓁} use
-    exchange-Exchange-threads-by_hand, exchange-impl-Exchange-T-into_inner-by_hand,
-    exchange-impl-Exchange-T-new-by_hand,
-    exchange-impl-Exchange-T-swap-by_hand
+    exchange-Exchange-agrees-by_hand, exchange-Exchange-threads-by_hand, exchange-impl-Exchange-Block-new-by_hand, exchange-impl-Exchange-Block-into_inner-by_hand,
+    exchange-impl-Exchange-Block-swap-by_hand
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

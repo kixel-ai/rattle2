@@ -3,14 +3,17 @@ from RattleGenerated.Prelude use ThisTarget
 mod Exchange {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.alloc.contracts {𝓁} as alloc
 use Rattle.core.contracts {𝓁} as core
-from Rattle.alloc.specs.Lemmas.Blocks {𝓁} use allocation_defining
+from Rattle.alloc.specs.Heap use allocation
+from Rattle.alloc.specs.Vec use contents
+from Rattle.core.specs.Unsafe.Memory use element, value_at
+from Rattle.core.specs.Cells.KeyedCell {0} use Like
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
-    and_scalar, asking_only, calls_down, naming_latest_pointer, naming_pointer, nth_pointer,
-    only_starred, passing_in, rewriting_latest, scalar_owned, scalars, the_callee, with_plain
+    and_scalar, asking_nothing, finding, calls_down, naming_latest_pointer, naming_pointer, nth_pointer,
+    only_starred, passing_in, starred_part, typing_latest, rewriting_latest, scalar_owned, scalars, the_callee, with_plain
 from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use with_ghost
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
 from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
-from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Listed {𝓁} use asking_listed, implementing_listed
 from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use
     Means, known_struct, owned_in, owned_out, starred_fact, the_row, with_a_parameter, without_starred
 from Rattle.core.specs.Lemmas.Threads.AtomicSharing {𝓁} use
@@ -19,19 +22,22 @@ from Rattle.core.specs.Lemmas.Threads.AtomicTypes {𝓁} use a_pointer
 from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use in_core, in_shared_under
 from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee, for_ever
 from Rattle.core.specs.Lemmas.Threads.PlainSharing {𝓁} use atomic_owned, scalar_is_copy, scalars_copy
-from Rattle.core.specs.Lemmas.Written use fact_among
+from Rattle.alloc.specs.Lemmas.Blocks {𝓁} use allocation_defining
+from Rattle.core.specs.Lemmas.Unsafe.Memory {𝓁} use rooms_defining, values_defining
+from Rattle.core.specs.Lemmas.Written use fact_among, with_clause
 from Rattle.core.specs.Threads.Atomic use Access, on_latest, one_step_row, owned_under, swaps
 from Rattle.core.specs.Threads.AtomicWord use IsJustA, MarksAnAtomic, is_pointer, only_field, only_updates
 use Rattle.core.mir as core_mir
+from Rattle.history.contracts {𝓁} use Seen-read-Hidden
 use Rattle.core.types {𝓁} as core_types
 use Rattle.lock_free.contracts {𝓁} as contracts
 use Rattle.lock_free.crate.goals {𝓁} as goals
 use Rattle.lock_free.crate.src
 use Rattle.lock_free.mir
-from Rattle.lock_free.specs use boxed, exchange_definition, has_a_box, pointer_kind
+from Rattle.lock_free.specs use exchange_definition, has_one, pointer_kind, single
 use Rattle.lock_free.types {𝓁} as types
 from Rattle.std.specs.Lemmas.Threadless {𝓁} use in_std
-from RattleAssertions.Assertion {𝓁} use Resources, ◌⊢◌
+from RattleAssertions.Assertion {𝓁} use Resources, ◌∗◌, ◌⊢◌
 from RattleContracts.Steps {𝓁, 𝓁} use leaving
 from RattleContracts.Forms.Facts use by_fact
 from RattleDescriptions.DataType {𝓁} use fixed_in, parameter_in, parameters_in
@@ -41,41 +47,48 @@ from RattleDescriptions.Rows {𝓁} use calls_rows
 from RattleDescriptions.Use {𝓁} use lower_rank, of_the_host
 from RattleLanguage.Syntax use Ty
 from RattleLanguage.Types use Concrete, instance_of, to_args
-from RattleLanguage.Value use Pointer, ptr
+from RattleLanguage.Value use Pointer, Value, ptr
 from RattleOwnership.Builtin {𝓁} use Scalar
 from RattleOwnership.Formula {𝓁} use ftrue
-from RattleOwnership.Meaning {𝓁} use defining, mean
-from RattleOwnership.Model use left_of, nil, right_of
+from RattleOwnership.Meaning {𝓁} use defining, mean, own
+from RattleOwnership.Model use Model, left_of, listed, nil, number, pair, right_of, unlisted
 from RattleOwnership.Name {𝓁} use Name, concrete_of
 from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
-from RattleOwnership.References use scalar_model
+from RattleOwnership.References use pointer_model, scalar_model
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
-from RattleOwnership.Values use field_pointer, first_value, other_values, pointer_of, raw_pointer_type
+from RattleOwnership.Values use a_usize, field_pointer, first_value, other_values, pointer_of, raw_pointer_type
 from RattleOwnership.Source {𝓁} use pointer_source
 from RattleOwnership.Stored.Setting {𝓁} use Defines
 from RattleSep.Derived {𝓁} use acquire
 from RattleSep.Statements.Copies {𝓁} use past_copies
 from RattleSep.Statements.Effects {𝓁} use addressing
-from RattleSep.Places.Typing use declared_variants
+from RattleSep.Places.Aggregates use word_facts
+from RattleSep.Places.Typing use declared_variants, size_fits
 from RattleSep.Statements.Known use Known
-from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting, typing
+from RattleSep.Statements.Scalars use typed_raw
+from RattleAssertions.Quantifiers use truth
+from RattleSep.Statements.Steps {𝓁} use assigning, branching, returning, rewriting, typing
 from RattleSpecs.Contract {𝓁} use the_logic
-from RattleSpecs.Proofs.SepAssertion {𝓁} use alone, along, comm, first, itself, mono, second, ◌⨾◌
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, along, comm, first, itself, mono, same, second, ◌⨾◌
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Laws {𝓁} use points_place
 from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepDerived {𝓁} use either, on_left, on_right
 from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, give
-from RattleSpecs.Proofs.SepScript {𝓁} use entailed, have, update, ◌>>=◌, ◌>>◌
+from RattleSpecs.Proofs.SepScript {𝓁} use by, entailed, exact, from, have, update, ◌>>=◌, ◌>>◌
 from RattleStatements.Proofs.Calls {𝓁} use known_by
 from RattleStatements.Proofs.Floors {𝓁} use may_call_at
 from RattleStatements.Use {𝓁} use calls_function
 from RattleTypes.Builtin.Shared {𝓁} use ref_out
 from RattleTypes.Lifetime use meet_left, meet_right
-from RattleTypes.Observing use observed_always
+from RattleTypes.Observing use observed_always, observed_possible
 from RattleTypes.Rules.Threadless {𝓁} use by_shape, in_some
 from RattleTyping.Givens {𝓁} use use_among
-from std.List use [], ◌∷◌
+from native.List use length
+from std.List use List, [], map, ◌∷◌
 from std.Option use none, some
-from std.Path use refl, sym, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 abbrev word_type : Concrete
 word_type = concrete_of (core_types.sync-atomic-plain-Atomic-name (Scalar Ty.raw_pointer))
@@ -87,9 +100,22 @@ pub exchange-Exchange-threads-by_hand : goals.exchange-Exchange-threads
 exchange-Exchange-threads-by_hand D K a =
     let instance declarations = D in
     (λ is_send. hlevel (by_shape, is_send, in_core, in_std),
-      λ is_send κ _ p. in_some _ _ λ _.
-        in_shared_under (has_a_box ((parameters_in contracts.exchange-Exchange-head a).type 0)) κ _ (hlevel by_shape) (hlevel (by_shape, is_send, in_core, in_std)),
+      λ is_send κ m p. in_some _ _ λ _.
+        in_shared_under (has_one ((parameters_in contracts.exchange-Exchange-head a).type 0) m) κ _ (hlevel by_shape) (hlevel (by_shape, is_send, in_core, in_std)),
       λ is_send. hlevel (by_shape, is_send, in_core, in_std))
+
+pub exchange-Exchange-agrees-by_hand : goals.exchange-Exchange-agrees
+exchange-Exchange-agrees-by_hand _ _ _ _ _ _ agrees = agrees
+
+one_model : {B : Type 0} (decode : Model → B) (ms : List Model) (it : B) → map decode ms ≡ [ it ]
+    → (m : Model) × (ms ≡ [ m ]) × (decode m ≡ it)
+one_model decode [] it is = absurd (cc only is)
+one_model decode (m ∷ []) it is = (m, refl, ap (λ all. hd_or all (decode m)) is)
+  where
+    hd_or : {A : Type 0} → List A → A → A
+    hd_or [] other = other
+    hd_or (x ∷ _) _ = x
+one_model decode (_ ∷ _ ∷ _) it is = absurd (cc only is)
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   its_meaning : Defines
@@ -111,141 +137,212 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       declared_variants (K.has_types _ _ has_marker) (to_args [ raw_pointer_type ]) refl,
       word)
 
-  box_defining : (T : Name) (p : Pointer)
-      → mean (owned_under (has_a_box T) p) ⊢ defining (owned_under (has_a_box T) p)
-  box_defining T p =
-      mono (for_each λ m. choosing _ m (mono itself (allocation_defining T p 1))) itself
+  one_defining : (T : Name) (made : Model) (p : Pointer)
+      → mean (owned_under (has_one T made) p) ⊢ defining (owned_under (has_one T made) p)
+  one_defining T made p =
+      mono
+        (for_each λ it. choosing _ it (
+          for_each λ facts.
+            mono (values_defining T p [ it.0 ])
+              (mono (rooms_defining T (element T p 1) 0) (either (on_left _) (allocation_defining T p 1 ⨾ on_right _)))
+            ⨾ give facts))
+        itself
 
-  pub exchange-impl-Exchange-T-swap-by_hand : goals.exchange-impl-Exchange-T-swap
-  exchange-impl-Exchange-T-swap-by_hand G B x uses met _ =
-      let all = goals.exchange-impl-Exchange-T-swap-uses in
+  one_buffer : (T : Name) (m : Model) (p : Pointer)
+      → mean (value_at T p m) ∗ mean (allocation T p 1) ⊢ mean (contents T p 1 [ m ])
+  one_buffer T m p = by do
+    from [ "value", "block" ]
+    v ← obtain "value" itself
+    have [ "value" ] [ "cell", "value" ] itself
+    is_place ← learn [ "cell" ] (points_place _ _ _ _)
+    have [ "cell", "value" ] [ "value" ] (choosing _ v itself ⨾ same (mean (value_at T p m)))
+    have [] [ "none" ] itself
+    have [ "value", "none" ] [ "value" ] itself
+    have [] [ "rest" ] itself
+    exact [ "value", "rest", "block" ] (
+        mono itself (mono itself (on_right _)) ⨾ give (omega, (omega (word_facts S.declarations.target), omega only (size_fits is_place.has_layout))))
+
+  pub exchange-impl-Exchange-Block-swap-by_hand : ⦃hidden : Seen-read-Hidden⦄ → goals.exchange-impl-Exchange-Block-swap
+  exchange-impl-Exchange-Block-swap-by_hand G B x uses met _ =
+      let all = goals.exchange-impl-Exchange-Block-swap-uses in
       let K = known_by G B.callees all uses in
       let has = use_among G B.callees all uses in
       let fact = fact_among G B.callees all uses in
-      let into_raw = alloc.boxed-impl-Box-T-into_raw_linear-contract in
-      let from_raw = alloc.boxed-impl-Box-T-from_raw-contract in
+      let into_parts = alloc.vec-impl-Vec-T-into_parts-contract in
+      let from_parts = alloc.vec-impl-Vec-T-from_parts-contract in
+      let from_raw_parts = alloc.vec-raw_parts-impl-Vec-T-from_raw_parts-contract in
+      let as_ptr = core.ptr-impl-NonNull-T-as_ptr-contract in
       let f = core.sync-atomic-plain-impl-Atomic-mut-T-swap-contract in
       let rows = core.sync-atomic-plain-impl-Atomic-mut-T-swap-rows in
-      implementing_plain src.exchange-impl-Exchange-T-swap [ concrete_of x.T.name ]
-        contracts.exchange-impl-Exchange-T-swap-contract none B x K refl refl
-        λ no_limit (a, _) τ t lasts suits. do
-          let instance unlimited = no_limit
+      implementing_listed src.exchange-impl-Exchange-Block-swap []
+        contracts.exchange-impl-Exchange-Block-swap-contract none B x K refl refl
+        λ allowed (a, _) τ t lasts suits. do
           let instance calm = entered B t suits
-          let T = x.T.name
+          let source = contracts.block-Block-source S.declarations
+          let T = source.name
           let κ = a.ghost.0 0
           let is_within = ⊑_trans lasts (meet_left κ B.witnesses.during)
           let p = pointer_of (first_value a.values)
+          let made = left_of a.models
           let m = left_of (right_of a.models)
           let Self = types.exchange-Exchange-name T
+          asked ← learn [ "pre" ] (second _ ⨾ observed_possible _)
           have [ "pre" ] [ "self", "given" ]
               (first _ ⨾ mono (ref_out ⦃B = G.runtime.builtins⦄ κ Self _ _) (first _))
+          given ←
+              invoking τ t
+                (the_callee G B into_parts (record { T = source }) (has (calls_function into_parts) refl)
+                  (tt, (record { satisfied = by_fact ⊑_static }, (finding G B met).1)))
+                (passing_in [] [ m ] [ first_value (other_values a.values) ]) [ "given" ] "given"
+                refl ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                (alone ⨾ mono alone (add_emp ⨾ mono (observed_always λ _. asking_listed B.wanted allowed refl tt) itself))
+          o ← obtain {X = Model × Value} "given" itself
+          have [ "given" ] [ "value", "_", "given" ] itself
+          is_result ← obtain "value" itself
+          z ← obtain "given" itself
+          rewriting_latest refl (is_result ∙ z.3)
+          assigning refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          assigning refl
+          let is_one = one_model (source.decode asked.0) (unlisted m) asked.1.0.lower.0 asked.1.0.lower.1
+          let entry : Like made = (is_one.0, ap (λ it. it.key.0) is_one.2 ∙ ap (λ key. key.0) asked.1.0.lower.2)
+          have [ "given" ] [ "given" ] (along (λ ms. mean (contents T z.0 z.1 ms)) is_one.1)
+          is_single ← branching refl λ _. do
+            past_copies refl
+            vec ←
+                invoking τ t
+                  (the_callee G B from_parts (record { T = source })
+                    (has (calls_function from_parts) refl) (tt, (record { satisfied = by_fact ⊑_static }, (finding G B met).1)))
+                  (with_ghost (record { lower = record { models = [ entry.0 ] } })
+                    [ pointer_model z.0, number (length (unlisted m)), number z.1 ]
+                    [ ptr z.0, a_usize (length (unlisted m)), a_usize z.1 ])
+                  [ "given" ] "vec" refl ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                  (only_starred
+                    (and_scalar G _ (ptr z.0)
+                      (and_scalar G _ (a_usize (length (unlisted m))) (and_scalar G _ (a_usize z.1) itself)))
+                    λ _. asking_listed B.wanted allowed refl (record { lower = ap length (sym is_one.1) }))
+            v ← obtain {X = Model × Value} "vec" itself
+            have [ "vec" ] [ "vec", "_", "is" ] itself
+            _ ← obtain "vec" itself
+            is_listed ← obtain "is" itself
+            returning refl
+            leaving [ "vec" ] refl (
+                choosing _ (listed [ entry.0 ]) (
+                  along (λ model. own _ model vec) is_listed
+                  ⨾ with_clause λ π. (source.decode π entry.0, refl,
+                      ap (λ key. (source.decode π (pair (number 0) (pair key nil))).key) entry.1)))
+          let fits : z.1 ≡ 1 = grind only is_single
+          have [ "given" ] [ "given" ] (
+              along (λ capacity. mean (contents T z.0 capacity [ entry.0 ])) fits
+              ⨾ choosing _ entry itself ⨾ same (mean (single T made z.0)))
+          past_copies refl
+          place ←
+              invoking τ t
+                (the_callee G B as_ptr (record { T = source }) (has (calls_function as_ptr) refl)
+                  (tt, (record { satisfied = by_fact ⊑_static }, tt)))
+                (scalars [ ptr z.0 ]) [] "place" refl ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                (only_starred (and_scalar G _ (ptr z.0) itself) λ _. asking_nothing B.wanted tt)
+          is_place ← obtain "place" (starred_part _ _ (λ q. truth (q ≡ z.0)) place)
+          typed ← typing_latest refl
+          rewriting_latest refl ((typed_raw typed).0 ∙ ap ptr is_place)
+          naming_latest_pointer refl λ typed. typed
           update [ "self", "alive" ] [ "self", "alive" ] (
               look_marked is_pointer
                 (a_pointer (fact (of_the_host 1 SupportsAtomicPointers) refl)).aligned
-                (concrete_of Self) (λ _. has_a_box T) τ (left_of a.models) p
+                (concrete_of Self) (has_one T) τ made p
                 (with_a_parameter types.exchange-Exchange-head.id exchange_definition T
                   (has contracts.exchange-Exchange-ownership refl))
-                (box_defining T) is_within)
-          is_place ← obtain "self" itself
+                (one_defining T made) is_within)
+          is_field ← obtain "self" itself
           past_copies refl
-          raw ←
-              invoking τ t
-                (bounded_callee G B into_raw (record { T = x.T })
-                  (has (calls_function into_raw) refl) (tt, met))
-                (passing_in [] [ m ] [ first_value (other_values a.values) ]) [ "given" ] "given"
-                refl (⊑_trans lasts (meet_right κ B.witnesses.during)) (passed_on B t _ suits)
-                (calls_down B 1)
-                (alone
-                  ⨾ mono alone (alone ⨾ mono (observed_always λ _. asking_only B.wanted tt) itself))
-          o ← obtain "given" itself
-          have [ "given" ] [ "result", "_", "given" ] itself
-          is_result ← obtain "result" itself
-          let given = pointer_of o.1
-          rewriting_latest refl is_result
-          naming_latest_pointer refl λ typed. typed
-          have [ "given" ] [ "given" ] (choosing _ m itself)
-          addressing refl is_place
+          addressing refl is_field
           past_copies refl
           assigning refl
           let access : Access = record {
-            action = swaps given;
+            action = swaps z.0;
             lifetime = κ;
             address = field_pointer (concrete_of Self) 0 0 p;
             order = 3;
             is_order = omega;
           }
-          keeping_only_latest "law" (boxed T) (swaps given) (boxed T given) (boxed T)
+          keeping_only_latest "law" (single T made) (swaps z.0) (single T made z.0) (single T made)
               λ _ _. entailed (mono (acquire _) itself ⨾ comm _ _)
           _ ←
               invoking τ t
-                (the_row G B f rows (record { T = x.T })
+                (the_row G B f rows (record { T = source })
                   (has (calls_rows lower_rank f rows) refl) (tt, tt)
-                  (one_step_row is_pointer access _ _ (boxed T given) (boxed T) refl
-                    (on_latest only_updates (boxed T) (λ _. ftrue) tt)))
+                  (one_step_row is_pointer access _ _ (single T made z.0) (single T made) refl
+                    (on_latest only_updates (single T made) (λ _. ftrue) tt)))
                 tt [ "self", "law", "given" ] "taken" refl is_within (passed_on B t _ suits)
                 (calls_down B 1) itself
           found ← obtain "taken" itself
           rewriting_latest refl (sym found.1)
-          m ← obtain "taken" itself
+          theirs ← obtain "taken" itself
           past_copies refl
-          _ ←
+          vec ←
               invoking τ t
-                (bounded_callee G B from_raw (record { T = x.T })
-                  (has (calls_function from_raw) refl) (tt, met))
-                (with_ghost (record { lower = record { model = m } })
-                  [ scalar_model (ptr found.0) ] [ ptr found.0 ])
-                [ "taken" ] "box" refl (⊑_trans lasts (meet_right κ B.witnesses.during))
-                (passed_on B t _ suits) (calls_down B 1)
-                (only_starred (and_scalar G _ (ptr found.0) itself) λ _. asking_only B.wanted tt)
-          back ← obtain "box" itself
-          have [ "box" ] [ "box", "_" ] itself
-          _ ← obtain "box" itself
-          past_copies refl
+                (the_callee G B from_raw_parts (record { T = source })
+                  (has (calls_function from_raw_parts) refl) (tt, (record { satisfied = by_fact ⊑_static }, (finding G B met).1)))
+                (with_ghost (record { lower = record { models = [ theirs.0 ] } })
+                  [ pointer_model found.0, number 1, number 1 ] [ ptr found.0, a_usize 1, a_usize 1 ])
+                [ "taken" ] "vec" refl ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                (only_starred
+                  (and_scalar G _ (ptr found.0) (and_scalar G _ (a_usize 1) (and_scalar G _ (a_usize 1) itself)))
+                  λ _. asking_listed B.wanted allowed refl (record { lower = refl }))
+          v ← obtain {X = Model × Value} "vec" itself
+          have [ "vec" ] [ "vec", "_", "is" ] itself
+          _ ← obtain "vec" itself
+          is_listed ← obtain "is" itself
           returning refl
-          leaving [ "box" ] refl (choosing _ back.0 (with_plain λ _. tt))
+          leaving [ "vec" ] refl (
+              choosing _ (listed [ theirs.0 ]) (
+                along (λ model. own _ model vec) is_listed
+                ⨾ with_clause λ π. (source.decode π theirs.0, refl,
+                    ap (λ key. (source.decode π (pair (number 0) (pair key nil))).key) theirs.1)))
 
-  pub exchange-impl-Exchange-T-new-by_hand : goals.exchange-impl-Exchange-T-new
-  exchange-impl-Exchange-T-new-by_hand G B x uses met _ =
-      let all = goals.exchange-impl-Exchange-T-new-uses in
+  pub exchange-impl-Exchange-Block-new-by_hand : ⦃hidden : Seen-read-Hidden⦄ → goals.exchange-impl-Exchange-Block-new
+  exchange-impl-Exchange-Block-new-by_hand G B x uses met _ =
+      let all = goals.exchange-impl-Exchange-Block-new-uses in
       let K = known_by G B.callees all uses in
       let has = use_among G B.callees all uses in
       let into_raw = alloc.boxed-impl-Box-T-into_raw_linear-contract in
       let atomic_new = core.sync-atomic-plain-impl-Atomic-mut-T-new-contract in
-      implementing_plain src.exchange-impl-Exchange-T-new [ concrete_of x.T.name ]
-        contracts.exchange-impl-Exchange-T-new-contract none B x K refl refl
-        λ no_limit (a, _) τ t lasts suits. do
-          let instance unlimited = no_limit
+      implementing_listed src.exchange-impl-Exchange-Block-new []
+        contracts.exchange-impl-Exchange-Block-new-contract none B x K refl refl
+        λ allowed (a, _) τ t lasts suits. do
           let instance calm = entered B t suits
-          let T = x.T.name
+          let source = contracts.block-Block-source S.declarations
+          let T = source.name
           let m = left_of a.models
           let Self = concrete_of (types.exchange-Exchange-name T)
           have [ "pre" ] [ "first" ] (first _ ⨾ first _)
           past_copies refl
           raw ←
               invoking τ t
-                (bounded_callee G B into_raw (record { T = x.T })
-                  (has (calls_function into_raw) refl) (tt, met))
-                (passing_in [] [ m ] [ first_value a.values ]) [ "first" ] "box" refl lasts
+                (the_callee G B into_raw (record { T = source })
+                  (has (calls_function into_raw) refl) (tt, (record { satisfied = by_fact ⊑_static }, (finding G B met).1)))
+                (passing_in [] [ m ] [ first_value a.values ]) [ "first" ] "box" refl ⊑_static
                 (passed_on B t _ suits) (calls_down B 1)
-                (alone
-                  ⨾ mono alone (alone ⨾ mono (observed_always λ _. asking_only B.wanted tt) itself))
-          o ← obtain "box" itself
-          have [ "box" ] [ "result", "_", "box" ] itself
+                (alone ⨾ mono alone (add_emp ⨾ mono (observed_always λ _. asking_listed B.wanted allowed refl tt) itself))
+          o ← obtain {X = Model × Value} "box" itself
+          have [ "box" ] [ "result", "_", "value", "block" ] itself
           is_result ← obtain "result" itself
           let p = pointer_of o.1
           rewriting_latest refl is_result
           naming_latest_pointer refl λ typed. typed
-          have [ "box" ] [ "box" ] (choosing _ m itself ⨾ alone)
+          have [ "value", "block" ] [ "one" ] (one_buffer T m p ⨾ choosing _ (m, refl) itself ⨾ same (mean (single T m p)))
           past_copies refl
           v ←
               invoking τ t
-                (the_callee G B atomic_new (record { T = x.T }) (has (calls_function atomic_new) refl)
+                (the_callee G B atomic_new (record { T = source }) (has (calls_function atomic_new) refl)
                   (tt, tt))
                 (scalars [ ptr p ]) [] "word" refl ⊑_static (passed_on B t _ suits)
                 (calls_down B 1)
                 (scalar_owned G Ty.raw_pointer (ptr p)
                   ⨾ alone
-                  ⨾ without_starred (asking_only B.wanted tt))
+                  ⨾ without_starred (asking_listed B.wanted allowed refl tt))
           made ← obtain "word" (
               starred_fact _ _ _
                 λ u. IsJustA raw_pointer_type word_type × (only_field (only_field u) ≡ ptr p))
@@ -253,41 +350,45 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           past_copies refl
           assigning refl
           returning refl
-          leaving [ "box" ] refl (
-              choosing _ nil (
-                along (λ v. mean (owned_under (has_a_box T) (pointer_of v))) (sym made.1)
-                ⨾ box_defining T _
+          leaving [ "one" ] refl (
+              choosing _ m (
+                add_emp
+                ⨾ comm _ _
+                ⨾ along (λ v. mean (owned_under (has_one T m) (pointer_of v))) (sym made.1)
+                ⨾ one_defining T m _
                 ⨾ give (its_layout K T refl refl made.0)
-                ⨾ owned_in (its_meaning (has contracts.exchange-Exchange-ownership refl) T) Self nil
+                ⨾ owned_in (its_meaning (has contracts.exchange-Exchange-ownership refl) T) Self m
                     (marking Self (marker_type) v)
-                ⨾ with_plain λ _. tt))
+                ⨾ with_clause λ _. refl))
 
-  pub exchange-impl-Exchange-T-into_inner-by_hand : goals.exchange-impl-Exchange-T-into_inner
-  exchange-impl-Exchange-T-into_inner-by_hand G B x uses met _ =
-      let all = goals.exchange-impl-Exchange-T-into_inner-uses in
+  pub exchange-impl-Exchange-Block-into_inner-by_hand :
+      ⦃hidden : Seen-read-Hidden⦄ → goals.exchange-impl-Exchange-Block-into_inner
+  exchange-impl-Exchange-Block-into_inner-by_hand G B x uses met _ =
+      let all = goals.exchange-impl-Exchange-Block-into_inner-uses in
       let K = known_by G B.callees all uses in
       let has = use_among G B.callees all uses in
-      let from_raw = alloc.boxed-impl-Box-T-from_raw-contract in
+      let from_raw_parts = alloc.vec-raw_parts-impl-Vec-T-from_raw_parts-contract in
       let atomic_into = core.sync-atomic-plain-impl-Atomic-T-into_inner-contract in
-      implementing_plain src.exchange-impl-Exchange-T-into_inner [ concrete_of x.T.name ]
-        contracts.exchange-impl-Exchange-T-into_inner-contract none B x K refl refl
-        λ no_limit (a, _) τ t lasts suits. do
-          let instance unlimited = no_limit
+      implementing_listed src.exchange-impl-Exchange-Block-into_inner []
+        contracts.exchange-impl-Exchange-Block-into_inner-contract none B x K refl refl
+        λ allowed (a, _) τ t lasts suits. do
           let instance calm = entered B t suits
-          let T = x.T.name
+          let source = contracts.block-Block-source S.declarations
+          let T = source.name
+          let made = left_of a.models
           let Self = concrete_of (types.exchange-Exchange-name T)
-          have [ "pre" ] [ "box" ] (
+          have [ "pre" ] [ "one" ] (
               first _
               ⨾ first _
               ⨾ owned_out (its_meaning (has contracts.exchange-Exchange-ownership refl) T) Self _ _)
-          _ ← obtain "box" itself
+          _ ← obtain "one" itself
           typed ← typing 0 refl
           let (values, is, _) =
               struct_value (known_struct {types = [ word_type, marker_type ]} K Self refl) typed
           let word = values.0
-          have [ "box" ] [ "box" ] (
+          have [ "one" ] [ "one" ] (
               first _
-              ⨾ along (λ v. mean (boxed T (pointer_of (only_field (only_field (only_field v))))))
+              ⨾ along (λ v. mean (single T made (pointer_of (only_field (only_field (only_field v))))))
                   (sym is))
           rewriting 0 refl (sym is)
           past_copies refl
@@ -302,24 +403,25 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                 (passed_on B t _ suits) (calls_down B 1)
                 (atomic_owned (has core.sync-atomic-plain-Atomic-ownership refl) Ty.raw_pointer nil word
                   ⨾ alone
-                  ⨾ without_starred (asking_only B.wanted tt))
+                  ⨾ without_starred (asking_listed B.wanted allowed refl tt))
           found ← obtain "raw" (starred_fact _ _ _ λ u. only_field (only_field word) ≡ u)
           rewriting_latest refl (sym found)
           naming_latest_pointer refl λ typed. typed
           let p = pointer_of (only_field (only_field word))
-          m ← obtain "box" itself
+          last ← obtain "one" itself
           past_copies refl
           _ ←
               invoking τ t
-                (bounded_callee G B from_raw (record { T = x.T })
-                  (has (calls_function from_raw) refl) (tt, met))
-                (with_ghost (record { lower = record { model = m } })
-                  [ scalar_model (ptr p) ] [ ptr p ])
-                [ "box" ] "box" refl lasts (passed_on B t _ suits) (calls_down B 1)
-                (only_starred (and_scalar G _ (ptr p) itself) λ _. asking_only B.wanted tt)
-          back ← obtain "box" itself
-          have [ "box" ] [ "box", "_" ] itself
-          _ ← obtain "box" itself
-          past_copies refl
+                (the_callee G B from_raw_parts (record { T = source })
+                  (has (calls_function from_raw_parts) refl) (tt, (record { satisfied = by_fact ⊑_static }, (finding G B met).1)))
+                (with_ghost (record { lower = record { models = [ last.0 ] } })
+                  [ pointer_model p, number 1, number 1 ] [ ptr p, a_usize 1, a_usize 1 ])
+                [ "one" ] "vec" refl ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                (only_starred
+                  (and_scalar G _ (ptr p) (and_scalar G _ (a_usize 1) (and_scalar G _ (a_usize 1) itself)))
+                  λ _. asking_listed B.wanted allowed refl (record { lower = refl }))
+          v ← obtain {X = Model × Value} "vec" itself
+          have [ "vec" ] [ "vec", "_", "_" ] itself
+          _ ← obtain "vec" itself
           returning refl
-          leaving [ "box" ] refl (choosing _ back.0 (with_plain λ _. tt))
+          leaving [ "vec" ] refl (choosing _ v.0 (with_plain λ _. tt))

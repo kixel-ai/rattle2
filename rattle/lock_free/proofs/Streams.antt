@@ -103,10 +103,6 @@ splits samples len at count fits =
 pub nothing_left : (samples : List ℕ) (len at : ℕ) → len ≤ at → drop at (take len samples) ≡ []
 nothing_left samples len at past = drop_of_length-le (take len samples) {i = at} (omega (past, length-take len samples))
 
-pub some_left : (samples : List ℕ) (len at : ℕ) → at < len → len ≤ length samples → 0 < length (drop at (take len samples))
-some_left samples len at before fits =
-    omega (before, length-drop at (take len samples), length-take_of_le len samples fits)
-
 pub front_is : (count : ℕ) (samples rest : List ℕ) → count ≤ length samples
     → take count (take count samples ++ rest) ≡ take count samples
 front_is count samples rest fits =

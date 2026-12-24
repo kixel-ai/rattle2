@@ -2,15 +2,16 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.lock_free.crate.given use
-    ring-impl-Block-fill-append-ghosts-given, ring-impl-Drop-for-Shared-drop-given, ring-impl-Reader-read-given,
+    block-impl-Block-fill-append-ghosts-given, ring-impl-Drop-for-Shared-drop-given, ring-impl-Reader-read-given,
     ring-impl-Writer-push-given, ring-ring-given
 from Rattle.lock_free.specs use GoesOn, block_item, left_in, stream
+from Rattle.lock_free.types use block-Block as Block
 from RattleGenerated.Prelude use [], length, min, take, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
 from native.List use get_elem?
 from std.Option use none, some
 
-abbrev pub ring-impl-Block-fill-append-ghosts {𝓁} : ring-impl-Block-fill-append-ghosts-given {𝓁}
-ring-impl-Block-fill-append-ghosts = λ args. record {
+abbrev pub block-impl-Block-fill-append-ghosts {𝓁} : block-impl-Block-fill-append-ghosts-given {𝓁}
+block-impl-Block-fill-append-ghosts = λ args. record {
   next = block_item (take (min (length args.samples.now) 128) args.samples.now);
 }
 
@@ -25,9 +26,9 @@ ring-ring = record {
   places = λ now. record {
     fits : now.at ≤ now.args.count;
     long : length now.places ≡ now.args.count;
-    full : (i : _) → i < now.at → get_elem? now.places i ≡ some none → ⊥;
+    full : (i : _) → i < now.at → (it : Block) × (get_elem? now.places i ≡ some (some it)) × (it.key ≡ now.key);
+    named : now.ledger.name ≡ now.key.1.name;
     log : now.log ≡ now.ledger;
-    named : now.log.name ≡ now.name.log.name;
     empty : now.log.items ≡ [];
   };
   places-measure = λ now. now.args.count - now.at;

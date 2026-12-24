@@ -6,9 +6,12 @@ from std.List use List, [], ◌∷◌
 
 abbrev pub allowances : List (String × Allowance)
 allowances = [
-  ("exchange::impl-Exchange-T::swap", no_more),
-  -- The audio callback, and the thread that feeds it.
-  ("ring::impl-Reader", no_more),
-  ("ring::impl-Writer", no_more),
-  ("", allocations),
+  ("", no_more),
+  -- The thread that feeds the audio callback is `Writer`, and the callback `Reader`.
+  ("ring::ring", allocations),
+  -- The last end to go frees the blocks.
+  ("ring::impl-Drop-for-Shared", allocations),
+  ("ring::Writer::impl-Drop", allocations),
+  ("ring::Reader::impl-Drop", allocations),
+  ("exchange::impl-Exchange-Block::new", allocations),
 ]

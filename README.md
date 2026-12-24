@@ -2463,7 +2463,7 @@ A few things differ from moq-mux:
 - A fragment whose data offset needs 32 bits is an error. moq-mux writes it as a negative number.
 - A payload that isn't as long as its frames say is an error. In moq-mux each frame has its own.
 - moq-mux decodes a segment that it takes over and encodes it again, with 10,000 lines of mp4-atom that know `moov`. We copy the boxes that say what a sample is. So we only take one track in the form that moq-mux's importer publishes, and refuse any other as `Unsupported`. None of 20,000 published ones was refused.
-- Not ported: the subscriptions of `Export`, how it follows a catalog that changes, its limit of 30 seconds for the init segment, and a size that only a video's codec record says.
+- Not ported: the subscriptions of `Export`, how it follows a catalog or a keyframe that describes a track anew, its limit of 30 seconds for the init segment, and a size that only a video's codec record says.
 
 ## Jitter buffer
 

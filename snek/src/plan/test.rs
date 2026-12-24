@@ -1,5 +1,5 @@
 use super::*;
-use crate::simulate::{foreign, library, logic, plan, printing, program, stacked, tools};
+use crate::simulate::{file, foreign, library, logic, plan, printing, program, stacked, tools};
 use alloc::collections::BTreeSet;
 
 const PROVE: Mode = Mode::Prove { executable: None };
@@ -96,6 +96,12 @@ fn each_file_that_a_command_names_is_there() {
             program("b"),
             Mode::Entry {
                 path: "b::f".to_owned(),
+            },
+        ),
+        (
+            program("b"),
+            Mode::Marks {
+                functions: file("functions"),
             },
         ),
         (program("b"), Mode::Foreign),

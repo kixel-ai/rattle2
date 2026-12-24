@@ -103,6 +103,8 @@ fn subfolders(folder: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+/// Beside `mir.rs`, where each of its lines is from, as [`crate::Map`] reads it.
+pub const MAP: &str = "mir.map";
 const HASH: &str = "mir/program.sha256";
 const INTERFACE: &str = "mir/interface.txt";
 
@@ -188,7 +190,7 @@ pub fn generate(
     mir: &str,
     goal: Goal,
     exports: Option<&[String]>,
-) -> Result<[(&'static str, String); 5]> {
+) -> Result<[(&'static str, String); 6]> {
     let own = parse_config(&folder.join("snek.toml"))?
         .rs
         .ok_or("its snek.toml has no [rs]")?;
@@ -227,6 +229,11 @@ pub fn generate(
         ("api.rs", api),
         ("lib.rs", library.to_string()),
         ("mir.rs", crate::module(&output.mir)),
+        // The items come last.
+        (
+            MAP,
+            output.map.after(crate::module("").lines().count()).text(),
+        ),
         (rt, rt_text),
         (simd, simd_text),
     ])

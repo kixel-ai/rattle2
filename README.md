@@ -2236,6 +2236,7 @@ just bench moq_wire --base main     # count its instructions in Rattle's own bin
 just bench --compare-rs            # count all of them beside the same programs from `snek rs` and rustc
 just rs-bench                      # count each port's Rust through LLVM, beside what it was ported from
 just rs-bench moq_wire --base main # beside another commit's port, and --wall takes CPU time
+just rs-inspect slab --bench 160   # where that Rust spends its instructions, by the line of Rattle
 just status                        # what is proven, tested, only tried or stale, without running anything
 just explain moq_wire              # why each step ran the last time, and which input had changed
 just prune --dry-run               # say what is old in the cache of proofs, or delete it without --dry-run
@@ -2274,6 +2275,8 @@ With `--compare-rs`, Rattle's compiler runs 0.77 times the instructions of LLVM,
 Rattle's binary finds the end of its stack with a system call that Valgrind doesn't know how to answer. So what is counted is a copy that first [writes to its stack](snek/src/bench.rs), which the run with no pass also does.
 
 **`just rs-bench`** asks something else: what a port's Rust costs through LLVM, beside what it was ported from. `swole` counts both on the same recorded scripts, and `[[rs.benches]]` in the crate's `snek.toml` names the benchmarks. With `--base COMMIT`, the other side is the port of that commit, by its own benchmarks. What it counted of a commit, it never builds again. `--wall` takes CPU time, also of those that run threads. `RUSTFLAGS` reaches both sides, so `RUSTFLAGS=--cfg=mir2rs_scalar` leaves out the vectors. What is fast here needn't be in Rattle's own binary, nor the other way round.
+
+**`just rs-inspect`** says where those instructions go. It is `swole inspect`, with the line of Rattle beside each line of generated Rust, as in `slab/mir.rs:2940 ← rattle/slab/src/store.rt:285`. With `--base COMMIT` it shows what changed since then. Nothing is guessed. `mir2rs` writes `mir.map` beside `mir.rs`, which says which statement of MIR each line is from. Rattle keeps no lines in its MIR, so [`rattle/lines`](rattle/lines/make.py) compiles the program again, with a compiler that writes a mark before each statement. A function has lines only if its MIR without the marks is exactly what was proven. That was so for all functions of all 32 programs. The rest says `no line of Rattle`, and names its function: the head and the end of a function, or what was made for a `#[derive]`. The marked program is only ever read, and nothing here is proven.
 
 ### A crate's `snek.toml`
 

@@ -259,7 +259,7 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
 }
 
 /// Runs all steps, and gives what each made, or fails with what the first that failed says.
-fn go(
+pub fn go(
     host: &Host,
     plan: &Plan,
     jobs: usize,

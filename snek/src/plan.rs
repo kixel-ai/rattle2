@@ -107,6 +107,12 @@ pub enum Mode {
         /// Its path, such as `spike::sum`.
         path: String,
     },
+    /// Compile the last one, a program, with a compiler that marks where each statement of MIR is written, and print the MIR
+    /// of some functions. This proves nothing.
+    Marks {
+        /// A file with their paths, one a line.
+        functions: Digest,
+    },
     /// Compile the last one, and write what its foreign code is linked with. This proves nothing.
     Foreign,
     /// Link the foreign code of the last one, a program, and prove it, given just the axioms that are committed.
@@ -165,6 +171,8 @@ pub enum Kind {
     Link,
     /// Prints the MIR of one function, and of all that it calls.
     Entry,
+    /// Prints the MIR of some, with marks for where each statement is written, and which line each mark is.
+    Marks,
     /// Counts the instructions of a program.
     Count,
     /// Times programs.
@@ -261,6 +269,7 @@ impl Step {
             Kind::Shims => "shims",
             Kind::Link => "link",
             Kind::Entry => "entry",
+            Kind::Marks => "marks",
             Kind::Count => "count",
             Kind::Time => "time",
             Kind::Image => "image",
@@ -392,6 +401,8 @@ pub struct Tools {
     pub printing: BTreeMap<String, Digest>,
     /// The same.
     pub joining: BTreeMap<String, Digest>,
+    /// The same, of the compiler that marks its MIR.
+    pub marking: BTreeMap<String, Digest>,
 }
 
 /// What to print of a proven program.
@@ -702,6 +713,7 @@ impl Plan {
             }
             Mode::Unproved
             | Mode::Entry { .. }
+            | Mode::Marks { .. }
             | Mode::Prove {
                 executable: Some(_),
             } if !last.has("src/main.rt") => {
@@ -713,6 +725,10 @@ impl Plan {
             }
             Mode::Entry { path } => {
                 self.entry(crates, last, path, tools);
+                return Ok(());
+            }
+            Mode::Marks { functions } => {
+                self.marks(crates, last, *functions, tools);
                 return Ok(());
             }
             Mode::Foreign => {
@@ -1123,6 +1139,46 @@ impl Plan {
                 .reads(it.bodies, it.file("rtb"));
         }
         let step = self.push(draft.done(vec![printed]));
+        self.aim(&last.folder, Claim::Unproved, vec![step]);
+    }
+
+    /// Prints the MIR of these functions, with marks, and the line of each mark.
+    fn marks(&mut self, crates: &[Crate], last: &Crate, functions: Digest, tools: &Tools) {
+        let script = "cd /rattle/rattle && exec python3 -I /ours/lines/make.py";
+        let lines = self.tool_from("lines", script, tools.marking.iter());
+        let mirtext = self.tool("mirtext", tools);
+        let [marked, places] =
+            ["marked.mir", "lines"].map(|it| format!("/proofs/{}.{it}", last.name()));
+        let script = format!(
+            "/proofs/lines /tmp/marked {places} \"$@\" && mapfile -t functions </functions \
+             && /proofs/mirtext program /tmp/marked \"${{functions[@]}}\" >{marked}"
+        );
+        let mut draft = Draft {
+            kind: Kind::Marks,
+            crate_name: last.name().to_owned(),
+            command: words(["bash", "-euo", "pipefail", "-c", &script, "marks"]),
+            inputs: [("/functions".to_owned(), From::File(functions))].into(),
+        };
+        draft
+            .reads(Some(lines), "/proofs/lines".to_owned())
+            .reads(Some(mirtext), "/proofs/mirtext".to_owned());
+        for name in library() {
+            let root = format!("/rattle/rattle/library/{name}/src/lib.rt");
+            draft.add(words([name, &root]));
+        }
+        for it in crates {
+            let role = if it.folder == last.folder {
+                Role::Program
+            } else {
+                Role::Library
+            };
+            draft
+                .add(words([it.name(), &root_of(it, role)]))
+                .sees(&at(it), it.below("src"));
+        }
+        let mut step = draft.done(vec![marked, places]);
+        step.has_checkout = true;
+        let step = self.push(step);
         self.aim(&last.folder, Claim::Unproved, vec![step]);
     }
 

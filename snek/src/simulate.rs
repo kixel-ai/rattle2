@@ -77,6 +77,7 @@ pub fn tools() -> Tools {
             "/ours/interpret/src/main.rt",
         ]),
         joining: named(&["/ours/steps.py", "/ours/corpus/join/main.rs"]),
+        marking: named(&["/ours/steps.py", "/ours/lines/make.py"]),
     }
 }
 

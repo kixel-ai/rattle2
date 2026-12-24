@@ -49,6 +49,10 @@ bench *args: toolchain
 rs-bench *args:
     nix develop .#bench --command quest gate cargo run --release -q -p snek -- rs bench {{ args }}
 
+# Show where a port's Rust spends its instructions through LLVM, beside the lines of Rattle that it was made of, or what changed since a commit (`--base COMMIT`). `--bench NAME` takes only some of its benchmarks.
+rs-inspect *args:
+    nix develop .#bench --command quest gate cargo run --release -q -p snek -- rs inspect {{ args }}
+
 # Test `snek` with Rattle, on crates that hold and crates that don't.
 test-prove: toolchain
     quest gate rattle/test.sh

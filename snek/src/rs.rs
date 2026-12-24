@@ -13,6 +13,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub mod bench;
+pub mod inspect;
 #[cfg(test)]
 mod test;
 
@@ -25,6 +26,11 @@ pub enum Task {
     /// What is fast here needn't be in Rattle's own binaries, which `snek bench` measures. A speed is measured, and never
     /// proven.
     Bench(bench::Bench),
+    /// Show the hot instructions of ports through rustc and LLVM, or what a change did to them, with swole
+    ///
+    /// Each line of generated Rust comes with the line of Rattle that it was made of, or with its function if that isn't
+    /// known.
+    Inspect(inspect::Inspect),
     /// List the packages whose tests run on a target, for `cargo test -p`
     Packages {
         /// host, asan, tsan, wasm32, armv7 or simd
@@ -88,6 +94,7 @@ pub fn run(task: Task) -> Result<()> {
             }
             Ok(())
         }
+        Task::Inspect(words) => inspect::run(&words),
         Task::Packages { target, build } => {
             let (manifest, _) = open()?;
             let packages = if build {

@@ -19,6 +19,7 @@ mod emit;
 mod fold;
 mod interface;
 mod layout;
+mod map;
 mod ops;
 mod parse;
 #[cfg(test)]
@@ -36,8 +37,9 @@ mod syntax;
 mod test;
 mod types;
 
-pub use config::{build, generate, mir, store, write};
+pub use config::{MAP, build, generate, mir, store, write};
 pub use emit::Goal;
+pub use map::{Map, functions, marks};
 
 /// The names and the text of the files of support code that each translation has a copy of.
 pub fn runtime() -> [(&'static str, String); 2] {

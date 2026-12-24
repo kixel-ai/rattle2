@@ -70,15 +70,20 @@ pub struct Report {
 }
 
 /// One `[[bench]]` of a package, and the crates whose ports it runs.
-type Targets<'a> = BTreeMap<(&'a str, &'a str), Vec<(&'a str, &'a manifest::Bench)>>;
+pub(super) type Targets<'a> = BTreeMap<(&'a str, &'a str), Vec<(&'a str, &'a manifest::Bench)>>;
 
-pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
+/// Those of these crates, or of all without any, and which of them have none.
+pub(super) fn targets<'a>(
+    manifest: &'a Manifest,
+    crates: &[String],
+) -> Result<(Targets<'a>, Vec<String>)> {
     let (mut targets, mut without) = (Targets::new(), Vec::new());
-    let folders = crate::programs(manifest, &words.crates)?;
-    for folder in &folders {
+    let programs = manifest.programs().map(|it| it.1);
+    let chosen = crate::programs(manifest, crates)?;
+    for folder in programs.filter(|it| chosen.iter().any(|chosen| chosen == it)) {
         let benches = manifest.rs(folder).map_or(&[][..], |it| &it.benches);
         ensure!(
-            !benches.is_empty() || words.crates.is_empty(),
+            !benches.is_empty() || crates.is_empty(),
             "rattle/{folder}/snek.toml has no [[rs.benches]], so there is nothing to compare it with"
         );
         if benches.is_empty() {
@@ -89,6 +94,11 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
             target.push((name_of(folder), it));
         }
     }
+    Ok((targets, without))
+}
+
+pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
+    let (targets, without) = targets(manifest, &words.crates)?;
     let base = words
         .base
         .as_ref()
@@ -252,7 +262,7 @@ impl<'a> Base<'a> {
 }
 
 /// Gets the MIR that a commit's builds read, which has the hashes that it says.
-fn fetch_mir(repo: &Repo) -> Result<()> {
+pub(super) fn fetch_mir(repo: &Repo) -> Result<()> {
     let manifest = repo.manifest()?;
     let folders = crate::programs(&manifest, &[])?;
     let releases = Releases::of(&manifest.root().repository);
@@ -270,12 +280,12 @@ fn has(root: &Path, package: &str, target: &str) -> bool {
 }
 
 /// The benchmarks of one target in one checkout.
-struct Swole {
+pub(super) struct Swole {
     folder: std::path::PathBuf,
     target: String,
     by_clock: bool,
     /// By what follows the file in what swole calls each.
-    names: Vec<String>,
+    pub(super) names: Vec<String>,
     full: BTreeMap<String, String>,
 }
 
@@ -299,7 +309,7 @@ const NO_SWOLE: &str = "`just rs-bench` and `nix develop .#bench` have the `swol
 
 impl Swole {
     /// Fetches the original, if there is one to fetch, and builds the target.
-    fn new(
+    pub(super) fn new(
         root: &Path,
         package: &str,
         target: &str,
@@ -340,6 +350,13 @@ impl Swole {
         let mut command = Command::new("swole");
         command.args(words).args(["--", "--bench", &self.target]);
         output(command.current_dir(&self.folder)).context(NO_SWOLE)
+    }
+
+    /// What swole says of where one spends its instructions, or of what changed from a commit.
+    pub(super) fn inspect(&self, name: &str, base: Option<&str>) -> Result<String> {
+        let full = self.full.get(name).context("swole listed it")?;
+        let words: Vec<_> = ["inspect", full].into_iter().chain(base).collect();
+        self.swole(&words)
     }
 
     fn costs(&self, names: &BTreeSet<&String>) -> Result<Costs> {

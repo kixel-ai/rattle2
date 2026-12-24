@@ -201,22 +201,12 @@ impl Repo {
         Ok(listed.split_terminator('\0').map(str::to_owned).collect())
     }
 
-    /// The files of `rattle/print.sh` and `rattle/interpret.sh`, and of what they use.
-    pub fn printing(&self, store: &Store) -> Result<BTreeMap<String, Digest>> {
+    /// These files and folders in rattle/.
+    fn ours(&self, names: &[&str], store: &Store) -> Result<BTreeMap<String, Digest>> {
         let ours = self.root.join("rattle");
         let mut files = BTreeMap::new();
-        for file in PRINTING {
-            read_into(&ours, file, store, &mut files)?;
-        }
-        Ok(in_sandbox(files))
-    }
-
-    /// The files of `rattle/corpus/join`, and of what compiles it.
-    pub fn joining(&self, store: &Store) -> Result<BTreeMap<String, Digest>> {
-        let ours = self.root.join("rattle");
-        let mut files = BTreeMap::new();
-        for file in ["steps.py", "corpus/join"] {
-            read_into(&ours, file, store, &mut files)?;
+        for name in names {
+            read_into(&ours, name, store, &mut files)?;
         }
         Ok(in_sandbox(files))
     }
@@ -550,8 +540,13 @@ pub fn harness(pins: &Pins, store: &Store) -> Result<BTreeMap<String, Digest>> {
 pub fn tools(repo: &Repo, pins: &Pins, store: &Store) -> Result<Tools> {
     Ok(Tools {
         harness: harness(pins, store)?,
-        printing: repo.printing(store)?,
-        joining: repo.joining(store)?,
+        printing: repo.ours(&PRINTING, store)?,
+        joining: repo.ours(&["steps.py", "corpus/join"], store)?,
+        marking: match repo.root.join("rattle/lines").exists() {
+            true => repo.ours(&["steps.py", "lines"], store)?,
+            // A commit from before it, of which nobody asks for lines.
+            false => BTreeMap::new(),
+        },
     })
 }
 

@@ -1,0 +1,11 @@
+//! How a relay's link to another one takes a new token: what moq-relay's `run_remote_session` and `Redial` decide.
+//!
+//! The dials, the tokens and the network stay in Rust. Here `L` is whatever stands for a connection. No `L` can be dropped or
+//! copied here, so the compiler already refuses code that loses one.
+
+#![total]
+#![targets("x86_64-linux")]
+
+pub mod backoff;
+pub mod leaving;
+pub mod rotation;

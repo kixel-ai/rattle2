@@ -1,7 +1,7 @@
 -- What a drain promises of each session.
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use
-    Bool, not, ◌&&◌, ◌-◌, None, Option, Some, List, cond, eqb, false, leb, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌^◌, ◌⊎◌
+    Bool, not, ◌&&◌, ◌-◌, None, Option, Some, List, cond, eqb, false, leb, min, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌^◌, ◌⊎◌
 from Rattle.core.specs.Numbers.Int.Duration use nanos
 from Rattle.core.types use time-Duration as Duration
 from Rattle.kio.types use clock-Instant as Instant
@@ -17,8 +17,7 @@ is_late (Some window) now = leb window.deadline.nanos now.nanos
 
 -- A deadline after this long, or at the clock's last instant if that is sooner.
 abbrev pub IsAfter : Instant → Duration → Instant → Type 0
-IsAfter now patience deadline =
-    (deadline.nanos ≡ now.nanos + nanos patience) ⊎ ((deadline.nanos + 1 ≡ 2 ^ 64) × (2 ^ 64 ≤ now.nanos + nanos patience))
+IsAfter now patience deadline = deadline.nanos ≡ min (now.nanos + nanos patience) (2 ^ 64 - 1)
 
 -- What the two marks and the next number say of a session.
 abbrev pub Fits : (next told cut id : ℕ) → Phase → Type 0

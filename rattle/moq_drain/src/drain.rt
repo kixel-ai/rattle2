@@ -71,16 +71,6 @@ pub struct Drained {
     pub elapsed: Duration,
 }
 
-/// This long after, or the clock's last instant if that is sooner.
-fn after(now: Instant, patience: Duration) -> Instant
-    ensures { specs.IsAfter now patience result }
-{
-    match now.checked_add(patience) {
-        Some(at) => at,
-        None => Instant::from_nanos(u64::MAX),
-    }
-}
-
 #[derive(Drop)]
 pub struct Drain {
     /// How long a drain takes at most.
@@ -161,7 +151,7 @@ impl Drain {
         if self.window.is_some() {
             return;
         }
-        self.window = Some(Window { started: now, deadline: after(now, self.patience) });
+        self.window = Some(Window { started: now, deadline: now.saturating_add(self.patience) });
         self.last = now;
     }
 

@@ -1,0 +1,299 @@
+//! The link to one relay, while its token changes.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+
+use crate::backoff::Backoff;
+use crate::leaving::{Leaving, Leg, earlier};
+
+/// A connection, by the number that `dialed` gave it.
+pub struct Dialed<L> {
+    pub id: u64,
+    pub link: L,
+}
+
+/// How far the newest token has come.
+pub enum Renewal<L> {
+    /// The live connection has it.
+    Settled,
+    /// The live connection was asked to take it.
+    Asked,
+    /// Rust shall dial a connection with it.
+    Dial,
+    /// That connection is being set up.
+    Replacing(Dialed<L>),
+    /// The peer refused it. Another one is dialed then.
+    Waiting(Instant),
+}
+
+/// What Rust has to do next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    Nothing,
+    /// Give the live connection the new token.
+    Ask,
+    /// Dial with the new token, and say so with `dialed`.
+    Dial,
+}
+
+/// A link that serves on one connection while the next one is set up.
+pub struct Rotation<L> {
+    live: Dialed<L>,
+    renewal: Renewal<L>,
+    leaving: Leaving<L>,
+    backoff: Backoff,
+    /// The number of the next connection.
+    next: u64,
+}
+
+/// What is left of a link whose live connection ended.
+pub enum Lost<L> {
+    /// The one that was being set up carries on.
+    Carries(Rotation<L>, L),
+    /// There is none.
+    Ends(L, Leaving<L>),
+}
+
+impl<L> Rotation<L> {
+    /// A link that starts on this connection, which is number 0.
+    pub fn new(link: L) -> Rotation<L>
+        ensures { (result.live ≡ record { id = 0; link = link; }) × (result.leaving.legs ≡ []) × (result.renewal ≡ types.Settled) }
+    {
+        Rotation {
+            live: Dialed { id: 0, link },
+            renewal: Renewal::Settled,
+            leaving: Leaving::new(),
+            backoff: Backoff::new(),
+            next: 1,
+        }
+    }
+
+    pub fn live(&self) -> &Dialed<L>
+        ensures { result.now ≡ self.now.live }
+    {
+        &self.live
+    }
+
+    pub fn renewal(&self) -> &Renewal<L>
+        ensures { result.now ≡ self.now.renewal }
+    {
+        &self.renewal
+    }
+
+    pub fn leaving(&self) -> &Leaving<L>
+        ensures { result.now ≡ self.now.leaving }
+    {
+        &self.leaving
+    }
+
+    /// The token changed. `asks` says whether the live connection can take one. A replacement that is being set up has the old
+    /// token, so it is given back to be closed.
+    pub fn changed(&mut self, asks: bool) -> (Act, Option<L>)
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures renews { specs.Renews asks self.old.renewal self.new.renewal result.0 }
+        ensures drops { result.1 ≡ specs.replacing self.old.renewal }
+    {
+        self.backoff = Backoff::new();
+        if asks && matches!(self.renewal, Renewal::Settled | Renewal::Asked) {
+            self.renew(Renewal::Asked);
+            return (Act::Ask, None);
+        }
+        if let Renewal::Replacing(next) = std::mem::replace(&mut self.renewal, Renewal::Dial) {
+            let Dialed { id: _, link } = next;
+            return (Act::Dial, Some(link));
+        }
+        (Act::Dial, None)
+    }
+
+    /// The live connection took the token that it was asked to, or refused.
+    pub fn answered(&mut self, took: bool) -> Act
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures asked { self.old.renewal ≡ types.Asked → self.new.renewal ≡ cond took types.Settled types.Dial }
+        ensures other { self.old.renewal ≢ types.Asked → (self.new ≡ self.old) × (result ≡ types.Nothing) }
+        ensures dials { result ≡ types.Dial → self.new.renewal ≡ types.Dial }
+    {
+        if !matches!(self.renewal, Renewal::Asked) {
+            return Act::Nothing;
+        }
+        if took {
+            self.renew(Renewal::Settled);
+            return Act::Nothing;
+        }
+        self.renew(Renewal::Dial);
+        Act::Dial
+    }
+
+    /// Rust dialed with the newest token. This gives the connection its number, or gives it back if none was wanted.
+    pub fn dialed(&mut self, link: L) -> Result<u64, L>
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures takes { (id : _) → result ≡ Ok id → self.new.renewal ≡ types.Replacing record { id = id; link = link; } }
+        ensures refuses { (it : _) → result ≡ Err it → (it ≡ link) × (self.new ≡ self.old) }
+        ensures wanted { self.old.renewal ≡ types.Dial → self.old.next < 2 ^ 64 - 1 → result ≡ Ok self.old.next }
+    {
+        let id = self.next;
+        if id == u64::MAX || !matches!(self.renewal, Renewal::Dial) {
+            return Err(link);
+        }
+        self.next = id + 1;
+        self.renew(Renewal::Replacing(Dialed { id, link }));
+        Ok(id)
+    }
+
+    /// The replacement of this number is set up and serves. Only now the old connection goes, with this long to do so. Rust tells its
+    /// peer.
+    pub fn serves(&mut self, id: u64, now: Instant, patience: Duration) -> bool
+        ensures swaps { result ≡ true → specs.Swaps id now patience self.old self.new }
+        ensures other { result ≡ false → self.new ≡ self.old }
+        ensures wanted { (it : _) → self.old.renewal ≡ types.Replacing it → it.id ≡ id → result ≡ true }
+    {
+        if !self.replaces(id) {
+            return false;
+        }
+        let Renewal::Replacing(next) = std::mem::replace(&mut self.renewal, Renewal::Settled) else { unreachable!() };
+        let Dialed { id: old, link } = std::mem::replace(&mut self.live, next);
+        self.leaving.add(Leg { id: old, link, by: now.saturating_add(patience) });
+        self.backoff = Backoff::new();
+        true
+    }
+    /// The replacement of this number couldn't be set up. This gives it back to be closed, and the old connection serves on. `die`
+    /// picks how long to wait before the next dial.
+    pub fn failed(&mut self, id: u64, now: Instant, die: u32) -> Option<L>
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures some {
+            (it : _) → result ≡ Some it
+            → (self.old.renewal ≡ types.Replacing record { id = id; link = it; })
+              × ((at : _) × (self.new.renewal ≡ types.Waiting at) × (at.nanos ≤ now.nanos + self.old.backoff.ceiling))
+        }
+        ensures none { result ≡ None → self.new ≡ self.old }
+        ensures wanted { (it : _) → self.old.renewal ≡ types.Replacing it → it.id ≡ id → result ≡ Some it.link }
+    {
+        if !self.replaces(id) {
+            return None;
+        }
+        let wait = Duration::from_nanos(self.backoff.next(false, die));
+        let next = std::mem::replace(&mut self.renewal, Renewal::Waiting(now.saturating_add(wait)));
+        let Renewal::Replacing(it) = next else { unreachable!() };
+        let Dialed { id: _, link } = it;
+        Some(link)
+    }
+
+    /// Dials again once the wait is over.
+    pub fn due(&mut self, now: Instant) -> Act
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures dials {
+            (at : _) → self.old.renewal ≡ types.Waiting at → at.nanos ≤ now.nanos
+            → (result ≡ types.Dial) × (self.new.renewal ≡ types.Dial)
+        }
+        ensures other { result ≢ types.Dial → (result ≡ types.Nothing) × (self.new ≡ self.old) }
+    {
+        let Renewal::Waiting(at) = &self.renewal else { return Act::Nothing };
+        if now < *at {
+            return Act::Nothing;
+        }
+        self.renew(Renewal::Dial);
+        Act::Dial
+    }
+
+    /// The live connection ended by itself. If a replacement is being set up, the link carries on with it.
+    pub fn lost(self) -> Lost<L>
+        ensures carries {
+            (it : _) (ended : _) → result ≡ types.Carries it ended
+            → (ended ≡ self.live.link) × (self.renewal ≡ types.Replacing it.live) × (it.renewal ≡ types.Settled)
+              × (it.leaving ≡ self.leaving)
+        }
+        ensures ends {
+            (ended : _) (rest : _) → result ≡ types.Ends ended rest
+            → (ended ≡ self.live.link) × (specs.replacing self.renewal ≡ None) × (rest ≡ self.leaving)
+        }
+    {
+        let Rotation { live, renewal, leaving, backoff, next } = self;
+        let Dialed { id: _, link } = live;
+        match renewal {
+            Renewal::Replacing(it) => Lost::Carries(Rotation { live: it, renewal: Renewal::Settled, leaving, backoff, next }, link),
+            Renewal::Settled | Renewal::Asked | Renewal::Dial | Renewal::Waiting(_) => Lost::Ends(link, leaving),
+        }
+    }
+
+    /// The relay stops at `deadline`, so all connections go, also one that is being set up. None stays longer. Rust tells the live
+    /// one and the replacement; the others know.
+    pub fn stop(self, now: Instant, patience: Duration, deadline: Instant) -> Leaving<L>
+        ensures all { specs.Stops now patience deadline self result.legs }
+        ensures by { specs.AllLegs (λ it. it.by.nanos ≤ deadline.nanos) result.legs }
+    {
+        let Rotation { live, renewal, mut leaving, backoff: _, next: _ } = self;
+        leaving.hurry(deadline);
+        let Dialed { id, link } = live;
+        leaving.add(Leg { id, link, by: deadline });
+        match renewal {
+            Renewal::Replacing(it) => {
+                let Dialed { id, link } = it;
+                leaving.add(Leg { id, link, by: earlier(now.saturating_add(patience), deadline) });
+            }
+            Renewal::Settled | Renewal::Asked | Renewal::Dial | Renewal::Waiting(_) => {}
+        }
+        leaving
+    }
+
+    /// When to call `due` and `overdue`.
+    pub fn wake(&self) -> Option<Instant>
+        ensures some {
+            (at : _) → result ≡ Some at
+            → specs.AllLegs (λ it. at.nanos ≤ it.by.nanos) self.now.leaving.legs
+              × ((retry : _) → self.now.renewal ≡ types.Waiting retry → at.nanos ≤ retry.nanos)
+        }
+        ensures none { result ≡ None → (self.now.leaving.legs ≡ []) × ((retry : _) → self.now.renewal ≢ types.Waiting retry) }
+    {
+        let Renewal::Waiting(retry) = &self.renewal else { return self.leaving.wake() };
+        match self.leaving.wake() {
+            Some(at) => Some(earlier(at, *retry)),
+            None => Some(*retry),
+        }
+    }
+
+    /// A replaced connection left.
+    pub fn left(&mut self, id: u64) -> Option<Leg<L>>
+        ensures keeps { (self.new.live ≡ self.old.live) × (self.new.renewal ≡ self.old.renewal) }
+        ensures some { (it : _) → result ≡ Some it → specs.Leaves self.old.leaving.legs self.new.leaving.legs it × (it.id ≡ id) }
+        ensures none { result ≡ None → self.new ≡ self.old }
+    {
+        self.leaving.left(id)
+    }
+
+    /// A replaced connection whose time is up, to be closed.
+    pub fn overdue(&mut self, now: Instant) -> Option<Leg<L>>
+        ensures keeps { (self.new.live ≡ self.old.live) × (self.new.renewal ≡ self.old.renewal) }
+        ensures some {
+            (it : _) → result ≡ Some it → specs.Leaves self.old.leaving.legs self.new.leaving.legs it × (it.by.nanos ≤ now.nanos)
+        }
+        ensures none { result ≡ None → (self.new ≡ self.old) × specs.AllLegs (λ it. now.nanos < it.by.nanos) self.old.leaving.legs }
+    {
+        self.leaving.overdue(now)
+    }
+
+    /// Whether the replacement that is being set up has this number.
+    fn replaces(&self, id: u64) -> bool
+        ensures {
+            elim self.now.renewal [
+              | types.Replacing it ↦ result ≡ eqb it.id id
+              | _ ↦ result ≡ false
+            ]
+        }
+    {
+        match &self.renewal {
+            Renewal::Replacing(it) => it.id == id,
+            _ => false,
+        }
+    }
+
+    /// Goes on to `to` from a state without a connection.
+    fn renew(&mut self, to: Renewal<L>)
+        requires { specs.replacing self.old.renewal ≡ None }
+        ensures { self.new ≡ record self.old { renewal = to; } }
+    {
+        match std::mem::replace(&mut self.renewal, to) {
+            Renewal::Replacing(_it) => unreachable!(),
+            Renewal::Settled | Renewal::Asked | Renewal::Dial | Renewal::Waiting(_) => {}
+        }
+    }
+}

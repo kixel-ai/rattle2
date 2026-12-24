@@ -32,11 +32,11 @@ Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding lan
 Rules for every port:
 
 - **Native Rattle, not its Rust dialect.** Code that needs `cfg`, a procedural macro, or OS/async runtime glue stays in thin Rust files around it.
-- **One backend for native code: `MIR -> unsafe Rust` (`mir2rs`).** For JavaScript, [m14](/quest/m14/README.md) adds `mir2js`. Translating Rattle MIR directly avoids Rattle↔Rust semantic drift while matching hand-written unchecked AVX2 assembly; we do not care about readable generated Rust.
+- **One backend for each kind of caller.** `mir2rs` writes unsafe Rust for Rust callers, `mir2js` TypeScript ([m14](/quest/m14/README.md)), and `mir2llvm` everything native that isn't called from Rust ([m13](/quest/m13/README.md)). Our own servers on x86-64 Linux use Rattle's compiler. Translating Rattle MIR directly avoids Rattle↔Rust semantic drift while matching hand-written unchecked AVX2 assembly; we do not care about readable generated Rust.
 - **The port lives here** with its proofs until the maintainer approves moving that crate to `moq`. Until then `moq` changes nothing, and `just drift` fails when `moq`'s files change.
 - **No bounds checks inside on 64-bit.** Inputs are checked once at the crate boundary by Rattle-proved newtypes (`below!` macro with `TryFrom`/`Into`); on 64-bit, `mir2rs` lowers MIR's `.strict` arithmetic and divisors to `unchecked_*` and `assert_unchecked` (checked by Rust `ub_checks` under `debug_assertions`), and ported crates run their tests under ASan or Miri to catch raw-pointer offset bugs.
 - **Safe 32-bit fallback until 32-bit `core` verdicts exist.** On 32-bit targets (`wasm32` and `armv7`), `mir2rs` keeps `.strict` arithmetic checked (aborting on overflow) because Rattle's `core` [can't be proved for 32 bits](/rattle/stdlib32), and it has no 32-bit host.
 - **MoQ's public API may change** where a newtype or the `Wait` API says what a function needs; caller panics inside callbacks abort the process since Rattle has no unwinding.
-- **Every native platform goes through `rustc`.** `mir2rs` computes struct layouts via target-generic `const` blocks (`size_of::<usize>()`) for 64-bit, `wasm32` and `armv7`.
+- **For Rust callers, every native platform goes through `rustc`.** `mir2rs` computes struct layouts via target-generic `const` blocks (`size_of::<usize>()`) for 64-bit, `wasm32` and `armv7`.
 - **Test a theorem before proving it**, by brute force on the real code, and test stand-in contracts differentially against the real Rust crates they model.
 - **Keep the trust base explicit:** prove with Anthropic's unpatched Rattle, pinned with its pre-checked stdlib bundle, and start every step without AnTT's cache.

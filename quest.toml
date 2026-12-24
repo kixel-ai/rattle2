@@ -1,13 +1,26 @@
 # `just ci` runs the gate tier. A test's `paths` are the files it reads, so `quest test` skips a test no change reaches
 # and reuses its pass for the same files. A test without `paths` reads every file.
+#
+# Our hosts share these passes, by repository, OS, architecture, dev shell and files. So a test whose result depends on
+# anything else sets `cache = false`. Cargo loads the manifest of every member of the workspace, whichever it builds, so
+# each test that runs it has them all in `paths`.
 
 [repo]
+task_cache = "private"
 # mkFlake builds the dev shell's toolchain from it.
 shell = ["rust-toolchain.toml"]
 
 [tests.lint]
 tier = "gate"
-paths = ["**/*.sh", ".envrc", ".githooks/*", "**/*.nix", "**/*.toml"]
+paths = [
+  "**/*.sh",
+  ".envrc",
+  ".githooks/*",
+  "**/*.nix",
+  "**/*.toml",
+  "**/.editorconfig",
+  "**/.shellcheckrc",
+]
 run = """
 git ls-files -z -- '*.sh' .envrc '.githooks/*' | xargs -0 -r shfmt -d
 git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck
@@ -19,6 +32,8 @@ git ls-files -z -- '*.toml' | xargs -0 -r taplo format --check
 tier = "gate"
 paths = [
   "Cargo.*",
+  "*clippy.toml",
+  "*rustfmt.toml",
   "rust-toolchain.toml",
   "ffi/**",
   "generated/**",
@@ -55,6 +70,7 @@ cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p r
 tier = "gate"
 paths = [
   "Cargo.*",
+  "*/Cargo.toml",
   "rust-toolchain.toml",
   "generated/**",
   "kuic_buffer/**",
@@ -82,6 +98,8 @@ run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 
 tier = "gate"
 paths = [
   "Cargo.*",
+  "*/Cargo.toml",
+  "generated/*/Cargo.toml",
   "rust-toolchain.toml",
   "generated/fanout/**",
   "generated/hls/**",
@@ -99,6 +117,7 @@ run = "mir2rs/tests/tsan.sh test -p hls -p fanout -p rattle-worker --lib --test 
 tier = "gate"
 paths = [
   "Cargo.*",
+  "*/Cargo.toml",
   "rust-toolchain.toml",
   "generated/**",
   "kuic_buffer/**",
@@ -126,6 +145,7 @@ run = "mir2rs/tests/wasm32.sh"
 tier = "gate"
 paths = [
   "Cargo.*",
+  "*/Cargo.toml",
   "rust-toolchain.toml",
   "generated/**",
   "kuic_buffer/**",
@@ -148,11 +168,14 @@ paths = [
 ]
 run = "mir2rs/tests/armv7.sh"
 
-# The vector registers that `cargo test` doesn't use on x86-64, and none of them.
+# The vector registers that `cargo test` doesn't use on x86-64, and none of them. Each set is chosen when it compiles, and
+# not by what the host has, so this needs no `cpu_features`.
 [tests.simd]
 tier = "gate"
 paths = [
   "Cargo.*",
+  "*/Cargo.toml",
+  "generated/*/Cargo.toml",
   "rust-toolchain.toml",
   "generated/boundary/**",
   "generated/h264_transform/**",
@@ -172,6 +195,7 @@ run = "mir2rs/tests/simd.sh"
 tier = "gate"
 paths = [
   "Cargo.*",
+  "*/Cargo.toml",
   "rust-toolchain.toml",
   "generated/**",
   "kuic_buffer/**",
@@ -198,12 +222,16 @@ run = "mir2rs/tests/planted.sh"
 tier = "gate"
 paths = [
   "Cargo.*",
+  "*/Cargo.toml",
+  "generated/*/Cargo.toml",
   "rust-toolchain.toml",
   "generated/spike/**",
   "mir2rs/**",
   "python/**",
   "rattle/spike/mir/**",
 ]
+# rust2-ffi has Cargo choose the newest versions of what the binding adds to our lockfile, such as pyo3.
+cache = false
 run = "python/test.sh"
 
 # moq-lite's messages and the frame cache, from TypeScript, Python and C.
@@ -211,6 +239,8 @@ run = "python/test.sh"
 tier = "gate"
 paths = [
   "Cargo.*",
+  "*/Cargo.toml",
+  "generated/*/Cargo.toml",
   "flake.*",
   "rust-toolchain.toml",
   "ffi/**",
@@ -221,9 +251,13 @@ paths = [
   "rattle/moq_wire/moq.txt",
   "rattle/slab/mir/**",
 ]
+# As above.
+cache = false
 run = "ffi/test.sh"
 
 # Reads every quest and root file it links.
 [tests.quest-check]
 tier = "gate"
+# The dev shell leaves `quest` to the host, and each may have another.
+cache = false
 run = "quest check"

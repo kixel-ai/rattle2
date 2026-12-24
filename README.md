@@ -1845,7 +1845,7 @@ The `async fn` needs more proof for its guard, for each `await`, and to carry it
 **What `mir2rs` would need.** In the MIR, `receive` is a struct with a tag and what lives across an `await`, and plain functions that make, poll, finish and drop it. Only `poll` is new: it starts with `entry resume`, which jumps to one of its `label`s by the tag, and here one of them is in a `switch` in a loop. Rust has no such jump.
 
 - With those three lines taken out of a copy, `mir2rs` translated all the rest, the `Waker` included. So the jump is all that is missing inside a crate.
-- Rattle has [a pass](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/passes/common/resume) that turns the jump into nested blocks and copies the rest of a loop's turn. It is 1,004 lines of Rattle, and 2,389 of contracts and proofs. Ours would have no proof, and make the 11,205 lines that we only test up to a tenth longer, with the most intricate control flow in them.
+- Rattle has [a pass](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/passes/common/resume) that turns the jump into nested blocks and copies the rest of a loop's turn. It is 1,004 lines of Rattle, and 2,389 of contracts and proofs. Ours would have no proof, and make the 11,200 lines that we only test up to a tenth longer, with the most intricate control flow in them.
 - To hand Rust such a future also takes `Pin`, wakers and lifetimes at the [boundary](#what-safe-rust-can-call), which we haven't estimated.
 
 So [`mir2rs` refuses a coroutine by name](mir2rs/tests/refuse.rs), as **tested**. If a crate that we ship ever needs one, port that pass first.

@@ -11,7 +11,7 @@ Not in scope: publishing, and replacing a package of `moq`.
 **The standard library**
 
 - A crate `rattle/js_std` exports Rattle's `Vec` for bytes, for each type of number and for objects, `String`, and later the maps. `snek js` makes the shared package of it, as of any crate.
-- A crate whose program has one of these instances imports it. Any other instance is made in its own package, and `snek js` refuses to export it, as another package couldn't take it.
+- A crate whose program has one of these instances imports it. A `Vec` of a crate's own type belongs to that crate's package, which exports it, and other packages import it from there. `snek js` refuses to export an instance that neither has, as another package couldn't take it.
 - Each type has explicit calls to and from JavaScript's own: a `Uint8Array` as a view and as a copy, and a `string`, which fails for text that UTF-8 can't hold. No export converts by itself.
 - Test a `Vec` and a `String` that go from one package to another in one bundle. Measure what the split adds to a page that uses one crate.
 

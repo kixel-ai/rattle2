@@ -361,17 +361,71 @@ fn a_stuck_group_ends_when_its_time_is_up() {
         pair.settle();
         put(&mut pair.ends[0], source, 2, &[2; 5000]);
         pair.settle();
-        assert_eq!(pair.ends[0].due(), 500);
-        pair.ends[0].advance(400);
+        // An age counts in steps of 100 ms, and is never cut short.
+        assert_eq!(pair.ends[0].due(), 600);
+        pair.ends[0].advance(500);
         pair.settle();
         let at = pair.group(1);
         assert_eq!(pair.lanes[at].reset, None);
-        pair.ends[0].advance(500);
+        pair.ends[0].advance(600);
         pair.settle();
         // The newest has no later one.
         assert_eq!(pair.lanes[at].reset, Some(OLD));
         assert_eq!(pair.lanes[pair.group(2)].reset, None);
         assert_eq!(pair.ends[0].due(), u64::MAX);
+    }
+}
+
+#[test]
+fn a_group_gets_all_of_its_time() {
+    let (mut pair, source, _, _) = subscribed(1, Start::Newest(Some(100)));
+    pair.settle();
+    pair.is_stuck = true;
+    put(&mut pair.ends[0], source, 1, &[1; 5000]);
+    pair.settle();
+    let at = pair.group(1);
+    pair.ends[0].advance(199);
+    put(&mut pair.ends[0], source, 2, &[2; 5000]);
+    pair.settle();
+    pair.ends[0].advance(298);
+    pair.settle();
+    assert_eq!(pair.lanes[at].reset, None);
+    pair.ends[0].advance(300);
+    pair.settle();
+    assert_eq!(pair.lanes[at].reset, Some(OLD));
+}
+
+/// An update of the max age, which holds for a group that can't be written, and for one that waits for more frames.
+#[test]
+fn another_max_age_holds_for_what_is_under_way() {
+    // In milliseconds plus one, or none. The group would have had until 600 ms.
+    for (max_age, until) in [(&[0x93, 0x89][..], 5100), (&[101], 200), (&[0], u64::MAX)] {
+        for is_stuck in [true, false] {
+            let (mut pair, source, _, stream) = subscribed(1, Start::Newest(Some(500)));
+            pair.settle();
+            pair.is_stuck = is_stuck;
+            let group = pair.ends[0].begin(source, 1).unwrap();
+            assert!(pair.ends[0].write(group, &[1; 100], true).is_some());
+            pair.settle();
+            put(&mut pair.ends[0], source, 2, &[2; 100]);
+            pair.settle();
+            let at = pair.group(1);
+            // It removes and adds no range, and changes the first one.
+            let body = [&[0, 0, 1, 0, 128, 0], max_age, &[0]].concat();
+            let update = [&[body.len() as u8][..], &body].concat();
+            let asks = pair.lanes[pair.find(1, stream)].receiver.unwrap();
+            assert_eq!(pair.ends[0].recv(asks, &update), update.len());
+            pair.settle();
+            for (now, is_over) in [(100, false), (until - 1, false), (until, true)] {
+                if until == u64::MAX && is_over {
+                    continue;
+                }
+                pair.ends[0].advance(now.min(100_000));
+                pair.settle();
+                let reset = pair.lanes[at].reset;
+                assert_eq!(reset, is_over.then_some(OLD), "{until} {is_stuck} {now}");
+            }
+        }
     }
 }
 
@@ -625,6 +679,61 @@ fn a_track_stream_ends_after_its_subscription() {
     assert!(peer.events.iter().any(is_ended));
 }
 
+/// The properties came, so nothing is missing.
+#[test]
+fn a_track_stream_can_be_reset_after_its_answer() {
+    let mut peer = Peer::new();
+    peer.answer(1);
+    peer.end.reset(peer.info, 0);
+    peer.drive();
+    let is_refused = |it: &Event| matches!(it, Event::Refused(..));
+    assert!(!peer.events.iter().any(is_refused));
+    let group = peer.end.accept(false).unwrap();
+    peer.send(group, &[0, 3, 0, 0, 0, 2, 7, 0, 1]);
+    peer.end.fin(group);
+    peer.drive();
+    assert!(peer.events.iter().any(|it| is_complete(it, peer.asked)));
+    let all = read(&mut peer.end, peer.reader);
+    assert_eq!(all, [Read::Group(0), Read::Frame(vec![7]), Read::Finished]);
+}
+
+/// Our tracks have no identity and no node, so they aren't what such a request wants.
+#[test]
+fn a_request_for_a_certain_broadcast_finds_none() {
+    const UNROUTABLE: u32 = 0x36;
+    let subscribe = asking("a", "v");
+    let track = vec![6, 7, 1, b'a', 0, 0, 0, 1, b'v'];
+    // Where the identity starts, with its flag and then the node.
+    for (wire, at) in [(subscribe, 5), (track, 4)] {
+        assert_eq!(wire[at - 1..at + 3], [b'a', 0, 0, 0]);
+        let mut identity = wire.clone();
+        identity.splice(at..=at, [1, b'x']);
+        let mut node = wire.clone();
+        node.splice(at + 2..=at + 2, [1, 0]);
+        for (mut wire, is_pinned) in [(wire, false), (identity, true), (node, true)] {
+            wire[1] += u8::from(is_pinned);
+            let mut end = endpoint();
+            let source = end.open_track().unwrap();
+            assert!(end.publish("a", "v", source));
+            put(&mut end, source, 0, b"frame");
+            let stream = end.accept(true).unwrap();
+            assert_eq!(end.recv(stream, &wire), wire.len());
+            let (mut resets, mut groups) = (Vec::new(), 0);
+            loop {
+                match end.next() {
+                    Event::Idle => break,
+                    Event::Reset(it, code) if it.serial() == stream.serial() => resets.push(code),
+                    Event::Open { is_bidi: false, .. } => groups += 1,
+                    _ => {}
+                }
+            }
+            assert_eq!(resets, vec![UNROUTABLE; usize::from(is_pinned)], "{wire:?}");
+            // One has its SETUP.
+            assert_eq!(groups, if is_pinned || at == 4 { 1 } else { 2 }, "{wire:?}");
+        }
+    }
+}
+
 #[test]
 fn a_track_comes_to_its_end() {
     let (mut pair, source, _, stream) = subscribed(1, Start::Oldest);
@@ -819,8 +928,8 @@ fn a_stuck_group_ends_also_once_it_was_evicted() {
             read(&mut pair.ends[0], reader).contains(&Read::Group(1))
         };
         assert!(!is_there, "it wasn't evicted");
-        assert!(pair.ends[0].due() <= 500 || pair.lanes[at].reset.is_some());
-        pair.ends[0].advance(500);
+        assert!(pair.ends[0].due() <= 600 || pair.lanes[at].reset.is_some());
+        pair.ends[0].advance(600);
         pair.settle();
         assert!(pair.lanes[at].reset.is_some(), "{len}");
     }

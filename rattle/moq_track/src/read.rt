@@ -49,6 +49,15 @@ impl Engine {
         }
     }
 
+    /// The reader waits for so many ticks from now on. If it was parked, it isn't any more, so poll it again.
+    #[total]
+    pub fn set_budget(&mut self, reader: Id, budget: u64) {
+        self.unpark(reader);
+        if let Some(it) = self.readers.get_mut(reader) {
+            it.budget = budget;
+        }
+    }
+
     #[total]
     pub(crate) fn end_reader(&mut self, reader: Reader)
         ensures { specs.SameTables self.old self.new }

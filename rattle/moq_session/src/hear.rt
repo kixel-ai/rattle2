@@ -15,6 +15,7 @@ use moq_track::engine::Engine;
 use session_parts::inbox::Inbox;
 use session_parts::pipe::Pipe;
 use session_parts::talk::{Answers, Frames, Once};
+use std::time::Duration;
 use track_parts::table::Id;
 
 /// What a message did.
@@ -305,13 +306,21 @@ impl Session {
             Ok(it) => it,
             Err(error) => return wrong(error),
         };
-        let track = if msg.meta { None } else { self.offer(&msg.broadcast, msg.track) };
+        // An offer has no identity and no node, so it isn't what such a request wants.
+        let is_pinned = msg.identity.is_some() || msg.node.is_some();
         let is_meta = msg.meta;
+        let track = if is_meta || is_pinned { None } else { self.offer(&msg.broadcast, msg.track) };
         let (subscribe, ranges) = (msg.id, msg.ranges);
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         stream.inbox.skip(count);
         let error = match track {
-            None => if is_meta { StreamError::NotSupported } else { StreamError::NotFound },
+            None => if is_pinned {
+                StreamError::Unroutable
+            } else if is_meta {
+                StreamError::NotSupported
+            } else {
+                StreamError::NotFound
+            },
             Some(track) => {
                 match stream.take() {
                     Role::Asked(answers) => match Publication::new(engine, answers, subscribe, track, ranges.as_slice(), self.groups) {
@@ -344,6 +353,8 @@ impl Session {
         let Role::Publication(it) = &mut stream.role else { return Ok(Heard::Enough) };
         match it.update(engine, msg.ranges) {
             Ok(Ok(())) => {
+                let max_age = it.max_age();
+                self.retune(engine, id, max_age);
                 self.touch(id);
                 Ok(Heard::More)
             }
@@ -352,6 +363,19 @@ impl Session {
                 Ok(Heard::Enough)
             }
             Err(_) => Err(SessionError::ProtocolViolation),
+        }
+    }
+
+    /// Gives the groups of a publication that are under way another max age.
+    fn retune(&mut self, engine: &mut Engine, id: Id, max_age: Option<Duration>) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(at) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get_mut(at) else { continue };
+            let Role::GroupOut(group) = &mut stream.role else { continue };
+            if group.publication == id {
+                group.retune(engine, max_age);
+                self.touch(at);
+            }
         }
     }
 
@@ -364,7 +388,8 @@ impl Session {
             Ok(it) => it,
             Err(error) => return wrong(error),
         };
-        let is_known = self.offer(&msg.broadcast, msg.track).is_some();
+        let is_pinned = msg.identity.is_some() || msg.node.is_some();
+        let is_known = !is_pinned && self.offer(&msg.broadcast, msg.track).is_some();
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         stream.inbox.skip(count);
         let mut is_said = false;
@@ -378,7 +403,13 @@ impl Session {
             self.touch(id);
             return Ok(Heard::More);
         }
-        self.cut(id, if is_known { StreamError::Internal } else { StreamError::NotFound });
+        self.cut(id, if is_known {
+            StreamError::Internal
+        } else if is_pinned {
+            StreamError::Unroutable
+        } else {
+            StreamError::NotFound
+        });
         Ok(Heard::Enough)
     }
 
@@ -558,7 +589,13 @@ impl Session {
             Role::Subscription(_) => self.conclude(engine, id, Outcome::Refused(code)),
             Role::InfoIn(_, at) => {
                 let at = *at;
-                self.conclude(engine, at, Outcome::Refused(code));
+                let has_info = match self.subscription(at) {
+                    Some(it) => it.has_info,
+                    None => true,
+                };
+                if !has_info {
+                    self.conclude(engine, at, Outcome::Refused(code));
+                }
                 self.leave_info(id);
             }
             Role::SetupIn(_) => self.fail(SessionError::ProtocolViolation),

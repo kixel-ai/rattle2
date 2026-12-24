@@ -800,6 +800,13 @@ public_fn "moq_track::read::impl-Engine::open_reader" {
     parameter budget "u64"
     result "Option<Id>" "track_parts::table::Id"
 }
+public_fn "moq_track::read::impl-Engine::set_budget" {
+    doc The reader waits for so many ticks from now on. If it was parked, it isn't any more, so poll it again.
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter reader "Id" "track_parts::table::Id"
+    parameter budget "u64"
+}
 public_fn "moq_track::read::impl-Engine::close_reader" {
     doc Ends a reader. If it was parked, its waker comes out once more.
     on "Engine" "moq_track::engine::Engine"

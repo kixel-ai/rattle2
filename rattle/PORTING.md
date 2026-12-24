@@ -262,7 +262,7 @@ This page kept the drivers of `lite/` and `ietf/` in Rust, since they are `kio` 
 
 And against it:
 
-- **The proof doesn't say that an answer is right.** Mistakes passed it, [22 that we know of](/README.md#sessions), and one of them stopped both sides for good. Tests found six, and reviews and their fixes the rest. So each part needs `klaw` on two endpoints that run out of streams and of room, a talk with `moq-net` in both directions, and a review against the draft.
+- **The proof doesn't say that an answer is right.** Mistakes passed it, [26 that we know of](/README.md#sessions), and one of them stopped both sides for good. Tests found six, and reviews and their fixes the rest. So each part needs `klaw` on two endpoints that run out of streams and of room, a talk with `moq-net` in both directions, and a review against the draft.
 - **The engine comes first.** Most of `lite` needs timestamps, changing subscriptions, datagrams and fetches, which the engine [doesn't have yet](/quest/m11/moq-track-full-parity.md).
 - `ietf` is only judged by likeness. It has the same streams and groups, but its requests, aliases and joining fetches weren't tried. A slice of its own comes before the rest.
 

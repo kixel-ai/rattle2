@@ -1636,7 +1636,7 @@ Tests found six mistakes that the proof allowed, while we wrote it. A GROUP in t
 - A Track Stream stayed open after its subscription.
 - An answer woke a reader of the application that didn't wait.
 
-Later reviews found six more, and fixing those a seventh. Each has a test there too:
+Later reviews found ten more, and fixing those another one. Each has a test there too:
 
 - **Both sides stopped for good.** If an update came before START, and the groups had all the streams that a subscription gets, the publisher waited for a stream before it answered, and the subscriber for the answer before it read. The model had never run out of streams, and now does. A contract rules it out too.
 - An update that no newer group followed was never answered.
@@ -1645,8 +1645,12 @@ Later reviews found six more, and fixing those a seventh. Each has a test there 
 - A reader waited a second for a group that a DROP, a SKIP or a GROUP_END had already ruled out.
 - A group without frames was lost if its stream ended before START.
 - START called a group over that had been cut short.
+- A max age was over up to 99 ms early.
+- An update of the max age didn't hold for the groups that were under way.
+- A reset of the Track Stream ended a subscription that already had its answer.
+- A request for a broadcast of a certain identity got another one's groups.
 
-So the proof kept out panics, endless loops and buffers without a bound, and none of these 22, which are about what a session should say and when.
+So the proof kept out panics, endless loops and buffers without a bound, and none of these 26, which are about what a session should say and when.
 
 **It takes fewer instructions than `moq-net`.** `just session-sim` sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
 
@@ -1659,7 +1663,7 @@ So the proof kept out panics, endless loops and buffers without a bound, and non
 
 These don't do the same work. `moq-net` also has announcements, timestamps, statistics, bandwidth estimates and timers, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
-**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, announcements, fetches, probes and tokens. It refuses such a SUBSCRIBE with a reason, and resets such a stream. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
+**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, announcements, fetches, probes and tokens. It refuses such a SUBSCRIBE with a reason, and resets such a stream. Without announcements our tracks have no identity, so it refuses a request for a certain one too. An update of the priority reaches the groups that start after it, but not those under way. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
 ## Authorization
 

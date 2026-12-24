@@ -7064,7 +7064,8 @@ fn "moq_session::hear::impl-Session::reset"(_0: non_null, _1: non_null, _2: t0, 
     term t10 = moq_coding::error::StreamError
     term t11 = moq_track::engine::Engine
     term t12 = session_tracks::subscribe::Outcome
-    term t13 = moq_coding::error::SessionError
+    term t13 = session_tracks::subscribe::Subscription
+    term t14 = moq_coding::error::SessionError
     let _4: non_null
     let _5: t2
     let _6: non_null
@@ -7105,40 +7106,45 @@ fn "moq_session::hear::impl-Session::reset"(_0: non_null, _1: non_null, _2: t0, 
     let _41: unit
     let _42: non_null
     let _43: t0
-    let _44: non_null
-    let _45: non_null
+    let _44: bool
+    let _45: t2
     let _46: non_null
     let _47: non_null
-    let _48: t0
-    let _49: t12
-    let _50: unit
+    let _48: bool
+    let _49: non_null
+    let _50: non_null
     let _51: non_null
-    let _52: unit
-    let _53: non_null
-    let _54: non_null
-    let _55: t13
-    let _56: unit
-    let _57: non_null
+    let _52: non_null
+    let _53: t0
+    let _54: t12
+    let _55: unit
+    let _56: non_null
+    let _57: unit
     let _58: non_null
-    let _59: t0
-    let _60: t10
+    let _59: non_null
+    let _60: t14
     let _61: unit
     let _62: non_null
-    let _63: unit
-    let _64: non_null
-    let _65: non_null
-    let _66: usize
-    let _67: u32
+    let _63: non_null
+    let _64: t0
+    let _65: t10
+    let _66: unit
+    let _67: non_null
     let _68: unit
-    let _69: raw_pointer
+    let _69: non_null
     let _70: non_null
-    let _71: non_null
+    let _71: usize
+    let _72: u32
+    let _73: unit
+    let _74: raw_pointer
+    let _75: non_null
+    let _76: non_null
     block {
         block {
             _6 = address_of *(_0: t3).0.1
             _5 = call "track_parts::table::impl-Table-T::get_mut"<t4>(_6, _2)
-            _67 = variant_of _5
-            switch _67 {
+            _72 = variant_of _5
+            switch _72 {
                 1 => {
                 }
                 otherwise => {
@@ -7173,8 +7179,8 @@ fn "moq_session::hear::impl-Session::reset"(_0: non_null, _1: non_null, _2: t0, 
     store *(_4: t4).0.11 = 1:bool
     store *(_4: t4).0.7 = 0:bool
     _9 = address_of *(_4: t4).0.0
-    _67 = variant_at *(_9: t6)
-    switch _67 {
+    _72 = variant_at *(_9: t6)
+    switch _72 {
         11 => {
             _10 = address_of *(_9: t6).11.0
             _14 = load *(_10: t7).0.0
@@ -7209,28 +7215,46 @@ fn "moq_session::hear::impl-Session::reset"(_0: non_null, _1: non_null, _2: t0, 
         5 => {
             _42 = address_of *(_9: t6).5.1
             _43 = load *(_42: t0)
-            _48 = _43
-            _49 = construct t12.2(_3)
-            _45 = address_of *(_0: t3)
-            _47 = address_of *(_1: t11)
-            _50 = call "moq_session::session::impl-Session::conclude"(_45, _47, _48, _49)
-            _51 = address_of *(_0: t3)
-            _52 = call "moq_session::hear::impl-Session::leave_info"(_51, _2)
+            _46 = address_of *(_0: t3)
+            _45 = call "moq_session::session::impl-Session::subscription"(_46, _43)
+            _72 = variant_of _45
+            switch _72 {
+                1 => {
+                    _47 = extract _45.1.0
+                    _44 = load *(_47: t13).0.4
+                }
+                0 => {
+                    _44 = 1:bool
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _48 = not bool _44
+            cond _48 {
+                _53 = _43
+                _54 = construct t12.2(_3)
+                _50 = address_of *(_0: t3)
+                _52 = address_of *(_1: t11)
+                _55 = call "moq_session::session::impl-Session::conclude"(_50, _52, _53, _54)
+            }
+            _56 = address_of *(_0: t3)
+            _57 = call "moq_session::hear::impl-Session::leave_info"(_56, _2)
         }
         3 => {
-            _55 = construct t13.4()
-            _54 = address_of *(_0: t3)
-            _56 = call "moq_session::session::impl-Session::fail"(_54, _55)
+            _60 = construct t14.4()
+            _59 = address_of *(_0: t3)
+            _61 = call "moq_session::session::impl-Session::fail"(_59, _60)
         }
         otherwise => {
-            _59 = _2
-            _60 = construct t10.2()
-            _58 = address_of *(_0: t3)
-            _61 = call "moq_session::session::impl-Session::cut"(_58, _59, _60)
+            _64 = _2
+            _65 = construct t10.2()
+            _63 = address_of *(_0: t3)
+            _66 = call "moq_session::session::impl-Session::cut"(_63, _64, _65)
         }
     }
-    _62 = address_of *(_0: t3)
-    _63 = call "moq_session::session::impl-Session::touch"(_62, _2)
+    _67 = address_of *(_0: t3)
+    _68 = call "moq_session::session::impl-Session::touch"(_67, _2)
     return 0:unit
 }
 
@@ -24646,16 +24670,18 @@ fn session_tracks::wire::ticks(_0: t1) -> u64 {
     let _9: u32
     let _10: u32
     let _11: non_null
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    _15 = variant_of _0
-    switch _15 {
+    let _12: bool
+    let _13: u64
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    _17 = variant_of _0
+    switch _17 {
         0 => {
             _1 = 18446744073709551615:u64
         }
@@ -24671,7 +24697,13 @@ fn session_tracks::wire::ticks(_0: t1) -> u64 {
                 _9 = div.strict u32 _10, 1000000:u32
                 _8 = cast u32 -> u64 _9
                 _4 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_5, _8)
-                _1 = call "core::num::unsigned::dividing::impl-u64::div_ceil"(_4, 100:u64)
+                _12 = eq u64 _4, 0:u64
+                cond _12 {
+                    _1 = 0:u64
+                } else {
+                    _13 = call "core::num::unsigned::dividing::impl-u64::div_ceil"(_4, 100:u64)
+                    _1 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_13, 1:u64)
+                }
             }
         }
         otherwise => {
@@ -45784,266 +45816,314 @@ fn "moq_session::hear::impl-Session::hear_subscribe"(_0: non_null, _1: non_null,
     term t21 = moq_coding::coding::varint::Form
     term t22 = moq_coding::lite::Version
     term t23 = session_parts::inbox::Inbox
-    term t24 = kixel_net::path::Path
-    term t25 = core::str::RefStr
-    term t26 = u64
-    term t27 = generated_5515cc7a453fbe40<t26, t12>
-    term t28 = kixel_net::identity::Identity
-    term t29 = core::option::Option<t28>
-    term t30 = moq_session::stream::Role
-    term t31 = session_parts::talk::Answers
-    term t32 = session_tracks::publish::Publication
-    term t33 = core::result::Result<t32, t31>
-    term t34 = core::slice::RefSlice<t9>
-    term t35 = moq_track::engine::Engine
-    term t36 = session_parts::pipe::Pipe
-    term t37 = core::option::Option<t36>
-    term t38 = impl "moq_lite::subscribe::impl-Message-a-for-Subscribe-a"
-    term t39 = impl "moq_lite::subscribe::Subscribe::impl-Drop"
-    term t40 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
-    term t41 = impl "moq_lite::ranges::Range::impl-Drop"
-    term t42 = impl "core::ops::impl-Drop-for-T"<t10>
-    term t43 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t9, t10, t41, t11, t42>
-    term t44 = impl "kixel_net::path::Path::impl-Drop"
-    term t45 = impl "kixel_net::identity::Identity::impl-Drop"
-    term t46 = impl "core::option::Option::impl-Drop"<t28, t45>
+    term t24 = kixel_net::identity::Identity
+    term t25 = core::option::Option<t24>
+    term t26 = moq_lite::route::NodeName
+    term t27 = core::option::Option<t26>
+    term t28 = kixel_net::path::Path
+    term t29 = core::str::RefStr
+    term t30 = u64
+    term t31 = generated_5515cc7a453fbe40<t30, t12>
+    term t32 = moq_session::stream::Role
+    term t33 = session_parts::talk::Answers
+    term t34 = session_tracks::publish::Publication
+    term t35 = core::result::Result<t34, t33>
+    term t36 = core::slice::RefSlice<t9>
+    term t37 = moq_track::engine::Engine
+    term t38 = session_parts::pipe::Pipe
+    term t39 = core::option::Option<t38>
+    term t40 = impl "moq_lite::subscribe::impl-Message-a-for-Subscribe-a"
+    term t41 = impl "moq_lite::subscribe::Subscribe::impl-Drop"
+    term t42 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
+    term t43 = impl "moq_lite::ranges::Range::impl-Drop"
+    term t44 = impl "core::ops::impl-Drop-for-T"<t10>
+    term t45 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t9, t10, t43, t11, t44>
+    term t46 = impl "kixel_net::path::Path::impl-Drop"
+    term t47 = impl "kixel_net::identity::Identity::impl-Drop"
+    term t48 = impl "core::option::Option::impl-Drop"<t24, t47>
     let _3: t2
     let _4: non_null
     let _5: non_null
     let _6: t7
     let _7: usize
     let _8: non_null
-    let _9: t8
+    let _9: bool
     let _10: bool
-    let _11: u64
-    let _12: non_null
+    let _11: t8
+    let _12: u64
     let _13: non_null
-    let _14: t13
-    let _15: t15
-    let _16: non_null
-    let _17: t2
-    let _18: t0
-    let _19: t20
+    let _14: non_null
+    let _15: t13
+    let _16: t15
+    let _17: non_null
+    let _18: t2
+    let _19: t0
     let _20: t20
-    let _21: non_null
-    let _22: t21
-    let _23: t22
-    let _24: t4
-    let _25: non_null
-    let _26: t22
-    let _27: non_null
-    let _28: t5
-    let _29: t6
-    let _30: t2
-    let _31: bool
-    let _32: non_null
-    let _33: non_null
-    let _34: t25
-    let _35: t27
-    let _36: u64
-    let _37: t12
-    let _38: t12
-    let _39: t15
-    let _40: non_null
-    let _41: t2
-    let _42: t0
-    let _43: non_null
-    let _44: unit
-    let _45: t3
-    let _46: t30
+    let _21: t20
+    let _22: non_null
+    let _23: t21
+    let _24: t22
+    let _25: t4
+    let _26: non_null
+    let _27: t22
+    let _28: non_null
+    let _29: t5
+    let _30: t6
+    let _31: t2
+    let _32: bool
+    let _33: bool
+    let _34: non_null
+    let _35: non_null
+    let _36: non_null
+    let _37: non_null
+    let _38: t29
+    let _39: t31
+    let _40: u64
+    let _41: t12
+    let _42: t12
+    let _43: t15
+    let _44: non_null
+    let _45: t2
+    let _46: t0
     let _47: non_null
-    let _48: t31
-    let _49: t33
-    let _50: non_null
-    let _51: t31
-    let _52: t3
-    let _53: t34
-    let _54: t34
-    let _55: non_null
-    let _56: usize
-    let _57: t32
-    let _58: non_null
+    let _48: unit
+    let _49: t3
+    let _50: t32
+    let _51: non_null
+    let _52: t33
+    let _53: t35
+    let _54: non_null
+    let _55: t33
+    let _56: t3
+    let _57: t36
+    let _58: t36
     let _59: non_null
-    let _60: t30
-    let _61: unit
+    let _60: usize
+    let _61: t34
     let _62: non_null
-    let _63: unit
-    let _64: t2
-    let _65: t0
-    let _66: t31
-    let _67: non_null
-    let _68: non_null
-    let _69: t30
-    let _70: t37
-    let _71: t36
-    let _72: unit
-    let _73: t30
-    let _74: non_null
-    let _75: unit
-    let _76: non_null
-    let _77: unit
-    let _78: t0
-    let _79: non_null
+    let _63: non_null
+    let _64: t32
+    let _65: unit
+    let _66: non_null
+    let _67: unit
+    let _68: t2
+    let _69: t0
+    let _70: t33
+    let _71: non_null
+    let _72: non_null
+    let _73: t32
+    let _74: t39
+    let _75: t38
+    let _76: unit
+    let _77: t32
+    let _78: non_null
+    let _79: unit
     let _80: non_null
-    let _81: usize
-    let _82: u32
-    let _83: unit
-    let _84: raw_pointer
-    let _85: non_null
-    let _86: non_null
+    let _81: unit
+    let _82: t0
+    let _83: non_null
+    let _84: non_null
+    let _85: usize
+    let _86: u32
+    let _87: unit
+    let _88: raw_pointer
+    let _89: non_null
+    let _90: non_null
     with_storage _5: t4 {
         with_storage _8: t5 {
-            with_storage _12: t12 {
+            with_storage _13: t12 {
                 block {
                     block {
-                        _16 = address_of *(_0: t16).0.1
-                        _15 = call "track_parts::table::impl-Table-T::get"<t17>(_16, _2)
-                        _82 = variant_of _15
-                        switch _82 {
+                        _17 = address_of *(_0: t16).0.1
+                        _16 = call "track_parts::table::impl-Table-T::get"<t17>(_17, _2)
+                        _86 = variant_of _16
+                        switch _86 {
                             1 => {
                             }
                             otherwise => {
                                 exit 0
                             }
                         }
-                        _4 = extract _15.1.0
+                        _4 = extract _16.1.0
                         exit 1
                     }
-                    _18 = construct t0.1()
-                    _17 = construct t2.0(_18)
-                    return _17
+                    _19 = construct t0.1()
+                    _18 = construct t2.0(_19)
+                    return _18
                 }
-                _21 = address_of *(_4: t17).0.1
-                _20 = call "session_parts::inbox::impl-Inbox::unread"(_21)
-                _81 = extract _20.0.1
-                _79 = extract _20.0.0
-                _19 = construct t20.0(_79, _81)
-                _23 = call session_tracks::wire::VERSION()
-                _22 = call "moq_coding::lite::impl-Version-2::form"(_23)
-                _24 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_19, _22)
-                store *(_5: t4) = _24
-                _25 = address_of *(_5: t4)
-                _26 = call session_tracks::wire::VERSION()
-                _6 = call moq_lite::message::decode<t5, t38, t39>(_25, _26)
-                _27 = address_of *(_5: t4)
-                _7 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_27)
-                _82 = variant_of _6
-                switch _82 {
+                _22 = address_of *(_4: t17).0.1
+                _21 = call "session_parts::inbox::impl-Inbox::unread"(_22)
+                _85 = extract _21.0.1
+                _83 = extract _21.0.0
+                _20 = construct t20.0(_83, _85)
+                _24 = call session_tracks::wire::VERSION()
+                _23 = call "moq_coding::lite::impl-Version-2::form"(_24)
+                _25 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_20, _23)
+                store *(_5: t4) = _25
+                _26 = address_of *(_5: t4)
+                _27 = call session_tracks::wire::VERSION()
+                _6 = call moq_lite::message::decode<t5, t40, t41>(_26, _27)
+                _28 = address_of *(_5: t4)
+                _7 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_28)
+                _86 = variant_of _6
+                switch _86 {
                     0 => {
-                        _28 = extract _6.0.0
-                        store *(_8: t5) = _28
+                        _29 = extract _6.0.0
+                        store *(_8: t5) = _29
                     }
                     1 => {
-                        _29 = extract _6.1.0
-                        _30 = call moq_session::hear::wrong(_29)
-                        _79 = address_of *(_5: t4)
-                        _83 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_79)
-                        return _30
+                        _30 = extract _6.1.0
+                        _31 = call moq_session::hear::wrong(_30)
+                        _83 = address_of *(_5: t4)
+                        _87 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_83)
+                        return _31
                     }
                     otherwise => {
                         unreachable
                     }
                 }
-                _31 = load *(_8: t5).0.9
-                cond _31 {
-                    _9 = construct t8.0()
-                } else {
-                    _32 = address_of *(_0: t16)
-                    _33 = address_of *(_8: t5).0.1
-                    _34 = load *(_8: t5).0.4
-                    _9 = call "moq_session::session::impl-Session::offer"(_32, _33, _34)
-                }
-                _10 = load *(_8: t5).0.9
-                _36 = load *(_8: t5).0.0
-                _37 = load *(_8: t5).0.7
-                _35 = construct t27.0(_36, _37)
-                _11 = extract _35.0.0
-                _38 = extract _35.0.1
-                store *(_12: t12) = _38
                 block {
                     block {
-                        _40 = address_of *(_0: t16).0.1
-                        _39 = call "track_parts::table::impl-Table-T::get_mut"<t17>(_40, _2)
-                        _82 = variant_of _39
-                        switch _82 {
+                        block {
+                            block {
+                                _34 = address_of *(_8: t5).0.2
+                                _32 = call "core::option::impl-Option-T::is_some"<t24>(_34)
+                                cond _32 {
+                                } else {
+                                    exit 0
+                                }
+                                exit 1
+                            }
+                            _35 = address_of *(_8: t5).0.3
+                            _33 = call "core::option::impl-Option-T::is_some"<t26>(_35)
+                            cond _33 {
+                            } else {
+                                exit 1
+                            }
+                        }
+                        _9 = 1:bool
+                        exit 1
+                    }
+                    _9 = 0:bool
+                }
+                _10 = load *(_8: t5).0.9
+                block {
+                    block {
+                        block {
+                            block {
+                                cond _10 {
+                                } else {
+                                    exit 0
+                                }
+                                exit 1
+                            }
+                            cond _9 {
+                            } else {
+                                exit 1
+                            }
+                        }
+                        _11 = construct t8.0()
+                        exit 1
+                    }
+                    _36 = address_of *(_0: t16)
+                    _37 = address_of *(_8: t5).0.1
+                    _38 = load *(_8: t5).0.4
+                    _11 = call "moq_session::session::impl-Session::offer"(_36, _37, _38)
+                }
+                _40 = load *(_8: t5).0.0
+                _41 = load *(_8: t5).0.7
+                _39 = construct t31.0(_40, _41)
+                _12 = extract _39.0.0
+                _42 = extract _39.0.1
+                store *(_13: t12) = _42
+                block {
+                    block {
+                        _44 = address_of *(_0: t16).0.1
+                        _43 = call "track_parts::table::impl-Table-T::get_mut"<t17>(_44, _2)
+                        _86 = variant_of _43
+                        switch _86 {
                             1 => {
                             }
                             otherwise => {
                                 exit 0
                             }
                         }
-                        _13 = extract _39.1.0
+                        _14 = extract _43.1.0
                         exit 1
                     }
-                    _42 = construct t0.1()
-                    _41 = construct t2.0(_42)
-                    _79 = address_of *(_12: t12)
-                    _83 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t9, t10, t41, t11, t42>(_79)
-                    _79 = address_of *(_8: t5).0.1
-                    _83 = call "kixel_net::path::Path::impl-Drop::drop"(_79)
-                    _79 = address_of *(_8: t5).0.2
-                    _83 = call "core::option::Option::impl-Drop::drop"<t28, t45>(_79)
-                    _79 = address_of *(_5: t4)
-                    _83 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_79)
-                    return _41
+                    _46 = construct t0.1()
+                    _45 = construct t2.0(_46)
+                    _83 = address_of *(_13: t12)
+                    _87 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t9, t10, t43, t11, t44>(_83)
+                    _83 = address_of *(_8: t5).0.1
+                    _87 = call "kixel_net::path::Path::impl-Drop::drop"(_83)
+                    _83 = address_of *(_8: t5).0.2
+                    _87 = call "core::option::Option::impl-Drop::drop"<t24, t47>(_83)
+                    _83 = address_of *(_5: t4)
+                    _87 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_83)
+                    return _45
                 }
-                _43 = address_of *(_13: t17).0.1
-                _44 = call "session_parts::inbox::impl-Inbox::skip"(_43, _7)
-                _82 = variant_of _9
-                switch _82 {
+                _47 = address_of *(_14: t17).0.1
+                _48 = call "session_parts::inbox::impl-Inbox::skip"(_47, _7)
+                _86 = variant_of _11
+                switch _86 {
                     0 => {
-                        cond _10 {
-                            _14 = construct t13.4()
+                        cond _9 {
+                            _15 = construct t13.10()
                         } else {
-                            _14 = construct t13.9()
+                            cond _10 {
+                                _15 = construct t13.4()
+                            } else {
+                                _15 = construct t13.9()
+                            }
                         }
                     }
                     1 => {
-                        _45 = extract _9.1.0
-                        _47 = address_of *(_13: t17)
-                        _46 = call "moq_session::stream::impl-Stream::take"(_47)
-                        _82 = variant_of _46
-                        switch _82 {
+                        _49 = extract _11.1.0
+                        _51 = address_of *(_14: t17)
+                        _50 = call "moq_session::stream::impl-Stream::take"(_51)
+                        _86 = variant_of _50
+                        switch _86 {
                             6 => {
-                                _48 = extract _46.6.0
-                                _50 = address_of *(_1: t35)
-                                _51 = _48
-                                _52 = _45
-                                _55 = address_of *(_12: t12)
-                                _54 = call "alloc::vec::impl-Vec-T-A::as_slice"<t9, t10, t11>(_55)
-                                _81 = extract _54.0.1
-                                _79 = extract _54.0.0
-                                _53 = construct t34.0(_79, _81)
-                                _56 = load *(_0: t16).0.4
-                                _49 = call "session_tracks::publish::impl-Publication::new"(_50, _51, _11, _52, _53, _56)
-                                _82 = variant_of _49
-                                switch _82 {
+                                _52 = extract _50.6.0
+                                _54 = address_of *(_1: t37)
+                                _55 = _52
+                                _56 = _49
+                                _59 = address_of *(_13: t12)
+                                _58 = call "alloc::vec::impl-Vec-T-A::as_slice"<t9, t10, t11>(_59)
+                                _85 = extract _58.0.1
+                                _83 = extract _58.0.0
+                                _57 = construct t36.0(_83, _85)
+                                _60 = load *(_0: t16).0.4
+                                _53 = call "session_tracks::publish::impl-Publication::new"(_54, _55, _12, _56, _57, _60)
+                                _86 = variant_of _53
+                                switch _86 {
                                     0 => {
-                                        _57 = extract _49.0.0
-                                        _60 = construct t30.7(_57)
-                                        _59 = address_of *(_13: t17)
-                                        _61 = call "moq_session::stream::impl-Stream::put"(_59, _60)
-                                        _62 = address_of *(_0: t16)
-                                        _63 = call "moq_session::session::impl-Session::touch"(_62, _2)
-                                        _65 = construct t0.0()
-                                        _64 = construct t2.0(_65)
-                                        _79 = address_of *(_12: t12)
-                                        _83 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t9, t10, t41, t11, t42>(_79)
-                                        _79 = address_of *(_8: t5).0.1
-                                        _83 = call "kixel_net::path::Path::impl-Drop::drop"(_79)
-                                        _79 = address_of *(_8: t5).0.2
-                                        _83 = call "core::option::Option::impl-Drop::drop"<t28, t45>(_79)
-                                        _79 = address_of *(_5: t4)
-                                        _83 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_79)
-                                        return _64
+                                        _61 = extract _53.0.0
+                                        _64 = construct t32.7(_61)
+                                        _63 = address_of *(_14: t17)
+                                        _65 = call "moq_session::stream::impl-Stream::put"(_63, _64)
+                                        _66 = address_of *(_0: t16)
+                                        _67 = call "moq_session::session::impl-Session::touch"(_66, _2)
+                                        _69 = construct t0.0()
+                                        _68 = construct t2.0(_69)
+                                        _83 = address_of *(_13: t12)
+                                        _87 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t9, t10, t43, t11, t44>(_83)
+                                        _83 = address_of *(_8: t5).0.1
+                                        _87 = call "kixel_net::path::Path::impl-Drop::drop"(_83)
+                                        _83 = address_of *(_8: t5).0.2
+                                        _87 = call "core::option::Option::impl-Drop::drop"<t24, t47>(_83)
+                                        _83 = address_of *(_5: t4)
+                                        _87 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_83)
+                                        return _68
                                     }
                                     1 => {
-                                        _66 = extract _49.1.0
-                                        _71 = call "session_parts::talk::impl-Answers::into_pipe"(_66)
-                                        _70 = construct t37.1(_71)
-                                        _69 = construct t30.1(_70)
-                                        _68 = address_of *(_13: t17)
-                                        _72 = call "moq_session::stream::impl-Stream::put"(_68, _69)
+                                        _70 = extract _53.1.0
+                                        _75 = call "session_parts::talk::impl-Answers::into_pipe"(_70)
+                                        _74 = construct t39.1(_75)
+                                        _73 = construct t32.1(_74)
+                                        _72 = address_of *(_14: t17)
+                                        _76 = call "moq_session::stream::impl-Stream::put"(_72, _73)
                                     }
                                     otherwise => {
                                         unreachable
@@ -46051,29 +46131,29 @@ fn "moq_session::hear::impl-Session::hear_subscribe"(_0: non_null, _1: non_null,
                                 }
                             }
                             otherwise => {
-                                _73 = _46
-                                _74 = address_of *(_13: t17)
-                                _75 = call "moq_session::stream::impl-Stream::put"(_74, _73)
+                                _77 = _50
+                                _78 = address_of *(_14: t17)
+                                _79 = call "moq_session::stream::impl-Stream::put"(_78, _77)
                             }
                         }
-                        _14 = construct t13.4()
+                        _15 = construct t13.4()
                     }
                     otherwise => {
                         unreachable
                     }
                 }
-                _76 = address_of *(_0: t16)
-                _77 = call "moq_session::session::impl-Session::cut"(_76, _2, _14)
-                _78 = construct t0.1()
-                _3 = construct t2.0(_78)
-                _79 = address_of *(_12: t12)
-                _83 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t9, t10, t41, t11, t42>(_79)
-                _79 = address_of *(_8: t5).0.1
-                _83 = call "kixel_net::path::Path::impl-Drop::drop"(_79)
-                _79 = address_of *(_8: t5).0.2
-                _83 = call "core::option::Option::impl-Drop::drop"<t28, t45>(_79)
-                _79 = address_of *(_5: t4)
-                _83 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_79)
+                _80 = address_of *(_0: t16)
+                _81 = call "moq_session::session::impl-Session::cut"(_80, _2, _15)
+                _82 = construct t0.1()
+                _3 = construct t2.0(_82)
+                _83 = address_of *(_13: t12)
+                _87 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t9, t10, t43, t11, t44>(_83)
+                _83 = address_of *(_8: t5).0.1
+                _87 = call "kixel_net::path::Path::impl-Drop::drop"(_83)
+                _83 = address_of *(_8: t5).0.2
+                _87 = call "core::option::Option::impl-Drop::drop"<t24, t47>(_83)
+                _83 = address_of *(_5: t4)
+                _87 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_83)
             }
         }
     }
@@ -46099,24 +46179,26 @@ fn "moq_session::hear::impl-Session::hear_track"(_0: non_null, _1: t3) -> t2 {
     term t15 = moq_coding::coding::varint::Form
     term t16 = moq_coding::lite::Version
     term t17 = session_parts::inbox::Inbox
-    term t18 = core::option::Option<t3>
-    term t19 = kixel_net::path::Path
-    term t20 = core::str::RefStr
-    term t21 = kixel_net::identity::Identity
-    term t22 = core::option::Option<t21>
-    term t23 = moq_session::stream::Role
-    term t24 = session_parts::talk::Once
-    term t25 = u64
-    term t26 = core::option::Option<t25>
-    term t27 = moq_lite::track::TrackInfo
-    term t28 = moq_coding::error::StreamError
-    term t29 = impl "moq_lite::track::impl-Message-a-for-Track-a"
-    term t30 = impl "moq_lite::track::Track::impl-Drop"
-    term t31 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
-    term t32 = impl "kixel_net::path::Path::impl-Drop"
-    term t33 = impl "kixel_net::identity::Identity::impl-Drop"
-    term t34 = impl "core::option::Option::impl-Drop"<t21, t33>
-    term t35 = impl "moq_lite::track::impl-Message-a-for-TrackInfo"
+    term t18 = kixel_net::identity::Identity
+    term t19 = core::option::Option<t18>
+    term t20 = moq_lite::route::NodeName
+    term t21 = core::option::Option<t20>
+    term t22 = core::option::Option<t3>
+    term t23 = kixel_net::path::Path
+    term t24 = core::str::RefStr
+    term t25 = moq_session::stream::Role
+    term t26 = session_parts::talk::Once
+    term t27 = u64
+    term t28 = core::option::Option<t27>
+    term t29 = moq_lite::track::TrackInfo
+    term t30 = moq_coding::error::StreamError
+    term t31 = impl "moq_lite::track::impl-Message-a-for-Track-a"
+    term t32 = impl "moq_lite::track::Track::impl-Drop"
+    term t33 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
+    term t34 = impl "kixel_net::path::Path::impl-Drop"
+    term t35 = impl "kixel_net::identity::Identity::impl-Drop"
+    term t36 = impl "core::option::Option::impl-Drop"<t18, t35>
+    term t37 = impl "moq_lite::track::impl-Message-a-for-TrackInfo"
     let _2: t2
     let _3: non_null
     let _4: non_null
@@ -46124,244 +46206,295 @@ fn "moq_session::hear::impl-Session::hear_track"(_0: non_null, _1: t3) -> t2 {
     let _6: usize
     let _7: non_null
     let _8: bool
-    let _9: non_null
-    let _10: bool
-    let _11: t9
-    let _12: non_null
-    let _13: t2
-    let _14: t0
-    let _15: t14
+    let _9: bool
+    let _10: non_null
+    let _11: bool
+    let _12: t9
+    let _13: non_null
+    let _14: t2
+    let _15: t0
     let _16: t14
-    let _17: non_null
-    let _18: t15
-    let _19: t16
-    let _20: t4
-    let _21: non_null
-    let _22: t16
-    let _23: non_null
-    let _24: t5
-    let _25: t6
-    let _26: t2
-    let _27: non_null
-    let _28: non_null
-    let _29: non_null
+    let _17: t14
+    let _18: non_null
+    let _19: t15
+    let _20: t16
+    let _21: t4
+    let _22: non_null
+    let _23: t16
+    let _24: non_null
+    let _25: t5
+    let _26: t6
+    let _27: t2
+    let _28: bool
+    let _29: bool
     let _30: non_null
-    let _31: t20
-    let _32: t18
-    let _33: t9
+    let _31: non_null
+    let _32: bool
+    let _33: bool
     let _34: non_null
-    let _35: t2
-    let _36: t0
+    let _35: non_null
+    let _36: non_null
     let _37: non_null
-    let _38: unit
-    let _39: non_null
-    let _40: non_null
-    let _41: bool
-    let _42: bool
-    let _43: bool
-    let _44: bool
-    let _45: non_null
+    let _38: t24
+    let _39: t22
+    let _40: t9
+    let _41: non_null
+    let _42: t2
+    let _43: t0
+    let _44: non_null
+    let _45: unit
     let _46: non_null
     let _47: non_null
-    let _48: non_null
-    let _49: non_null
-    let _50: t26
-    let _51: non_null
+    let _48: bool
+    let _49: bool
+    let _50: bool
+    let _51: bool
     let _52: non_null
-    let _53: t16
-    let _54: t27
+    let _53: non_null
+    let _54: non_null
     let _55: non_null
-    let _56: unit
-    let _57: non_null
-    let _58: unit
-    let _59: t2
-    let _60: t0
-    let _61: non_null
+    let _56: non_null
+    let _57: t28
+    let _58: non_null
+    let _59: non_null
+    let _60: t16
+    let _61: t29
     let _62: non_null
-    let _63: t3
-    let _64: t28
+    let _63: unit
+    let _64: non_null
     let _65: unit
-    let _66: t0
-    let _67: non_null
+    let _66: t2
+    let _67: t0
     let _68: non_null
-    let _69: usize
-    let _70: u32
-    let _71: unit
-    let _72: raw_pointer
-    let _73: non_null
+    let _69: non_null
+    let _70: t3
+    let _71: t30
+    let _72: unit
+    let _73: t0
     let _74: non_null
+    let _75: non_null
+    let _76: usize
+    let _77: u32
+    let _78: unit
+    let _79: raw_pointer
+    let _80: non_null
+    let _81: non_null
     with_storage _4: t4 {
         with_storage _7: t5 {
             block {
                 block {
-                    _12 = address_of *(_0: t10).0.1
-                    _11 = call "track_parts::table::impl-Table-T::get"<t11>(_12, _1)
-                    _70 = variant_of _11
-                    switch _70 {
+                    _13 = address_of *(_0: t10).0.1
+                    _12 = call "track_parts::table::impl-Table-T::get"<t11>(_13, _1)
+                    _77 = variant_of _12
+                    switch _77 {
                         1 => {
                         }
                         otherwise => {
                             exit 0
                         }
                     }
-                    _3 = extract _11.1.0
+                    _3 = extract _12.1.0
                     exit 1
                 }
-                _14 = construct t0.1()
-                _13 = construct t2.0(_14)
-                return _13
+                _15 = construct t0.1()
+                _14 = construct t2.0(_15)
+                return _14
             }
-            _17 = address_of *(_3: t11).0.1
-            _16 = call "session_parts::inbox::impl-Inbox::unread"(_17)
-            _69 = extract _16.0.1
-            _67 = extract _16.0.0
-            _15 = construct t14.0(_67, _69)
-            _19 = call session_tracks::wire::VERSION()
-            _18 = call "moq_coding::lite::impl-Version-2::form"(_19)
-            _20 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_15, _18)
-            store *(_4: t4) = _20
-            _21 = address_of *(_4: t4)
-            _22 = call session_tracks::wire::VERSION()
-            _5 = call moq_lite::message::decode<t5, t29, t30>(_21, _22)
-            _23 = address_of *(_4: t4)
-            _6 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_23)
-            _70 = variant_of _5
-            switch _70 {
+            _18 = address_of *(_3: t11).0.1
+            _17 = call "session_parts::inbox::impl-Inbox::unread"(_18)
+            _76 = extract _17.0.1
+            _74 = extract _17.0.0
+            _16 = construct t14.0(_74, _76)
+            _20 = call session_tracks::wire::VERSION()
+            _19 = call "moq_coding::lite::impl-Version-2::form"(_20)
+            _21 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_16, _19)
+            store *(_4: t4) = _21
+            _22 = address_of *(_4: t4)
+            _23 = call session_tracks::wire::VERSION()
+            _5 = call moq_lite::message::decode<t5, t31, t32>(_22, _23)
+            _24 = address_of *(_4: t4)
+            _6 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_24)
+            _77 = variant_of _5
+            switch _77 {
                 0 => {
-                    _24 = extract _5.0.0
-                    store *(_7: t5) = _24
+                    _25 = extract _5.0.0
+                    store *(_7: t5) = _25
                 }
                 1 => {
-                    _25 = extract _5.1.0
-                    _26 = call moq_session::hear::wrong(_25)
-                    _67 = address_of *(_4: t4)
-                    _71 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_67)
-                    return _26
+                    _26 = extract _5.1.0
+                    _27 = call moq_session::hear::wrong(_26)
+                    _74 = address_of *(_4: t4)
+                    _78 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_74)
+                    return _27
                 }
                 otherwise => {
                     unreachable
                 }
             }
-            with_storage _28: t18 {
-                _29 = address_of *(_0: t10)
-                _30 = address_of *(_7: t5).0.0
-                _31 = load *(_7: t5).0.3
-                _32 = call "moq_session::session::impl-Session::offer"(_29, _30, _31)
-                store *(_28: t18) = _32
-                _27 = address_of *(_28: t18)
-                _8 = call "core::option::impl-Option-T::is_some"<t3>(_27)
+            block {
+                block {
+                    block {
+                        block {
+                            _30 = address_of *(_7: t5).0.1
+                            _28 = call "core::option::impl-Option-T::is_some"<t18>(_30)
+                            cond _28 {
+                            } else {
+                                exit 0
+                            }
+                            exit 1
+                        }
+                        _31 = address_of *(_7: t5).0.2
+                        _29 = call "core::option::impl-Option-T::is_some"<t20>(_31)
+                        cond _29 {
+                        } else {
+                            exit 1
+                        }
+                    }
+                    _8 = 1:bool
+                    exit 1
+                }
+                _8 = 0:bool
             }
             block {
                 block {
-                    _34 = address_of *(_0: t10).0.1
-                    _33 = call "track_parts::table::impl-Table-T::get_mut"<t11>(_34, _1)
-                    _70 = variant_of _33
-                    switch _70 {
+                    _32 = not bool _8
+                    cond _32 {
+                    } else {
+                        exit 0
+                    }
+                    with_storage _35: t22 {
+                        _36 = address_of *(_0: t10)
+                        _37 = address_of *(_7: t5).0.0
+                        _38 = load *(_7: t5).0.3
+                        _39 = call "moq_session::session::impl-Session::offer"(_36, _37, _38)
+                        store *(_35: t22) = _39
+                        _34 = address_of *(_35: t22)
+                        _33 = call "core::option::impl-Option-T::is_some"<t3>(_34)
+                    }
+                    cond _33 {
+                    } else {
+                        exit 0
+                    }
+                    _9 = 1:bool
+                    exit 1
+                }
+                _9 = 0:bool
+            }
+            block {
+                block {
+                    _41 = address_of *(_0: t10).0.1
+                    _40 = call "track_parts::table::impl-Table-T::get_mut"<t11>(_41, _1)
+                    _77 = variant_of _40
+                    switch _77 {
                         1 => {
                         }
                         otherwise => {
                             exit 0
                         }
                     }
-                    _9 = extract _33.1.0
+                    _10 = extract _40.1.0
                     exit 1
                 }
-                _36 = construct t0.1()
-                _35 = construct t2.0(_36)
-                _67 = address_of *(_7: t5).0.0
-                _71 = call "kixel_net::path::Path::impl-Drop::drop"(_67)
-                _67 = address_of *(_7: t5).0.1
-                _71 = call "core::option::Option::impl-Drop::drop"<t21, t33>(_67)
-                _67 = address_of *(_4: t4)
-                _71 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_67)
-                return _35
+                _43 = construct t0.1()
+                _42 = construct t2.0(_43)
+                _74 = address_of *(_7: t5).0.0
+                _78 = call "kixel_net::path::Path::impl-Drop::drop"(_74)
+                _74 = address_of *(_7: t5).0.1
+                _78 = call "core::option::Option::impl-Drop::drop"<t18, t35>(_74)
+                _74 = address_of *(_4: t4)
+                _78 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_74)
+                return _42
             }
-            _37 = address_of *(_9: t11).0.1
-            _38 = call "session_parts::inbox::impl-Inbox::skip"(_37, _6)
-            _10 = 0:bool
+            _44 = address_of *(_10: t11).0.1
+            _45 = call "session_parts::inbox::impl-Inbox::skip"(_44, _6)
+            _11 = 0:bool
             block {
                 block {
-                    _39 = address_of *(_9: t11).0.0
-                    _70 = variant_at *(_39: t23)
-                    switch _70 {
+                    _46 = address_of *(_10: t11).0.0
+                    _77 = variant_at *(_46: t25)
+                    switch _77 {
                         4 => {
                         }
                         otherwise => {
                             exit 0
                         }
                     }
-                    _40 = address_of *(_39: t23).4.0
+                    _47 = address_of *(_46: t25).4.0
                     block {
                         block {
-                            cond _8 {
+                            cond _9 {
                             } else {
                                 exit 0
                             }
-                            _45 = address_of *(_40: t24)
-                            _44 = call "session_parts::talk::impl-Once::is_said"(_45)
-                            _41 = not bool _44
-                            cond _41 {
+                            _52 = address_of *(_47: t26)
+                            _51 = call "session_parts::talk::impl-Once::is_said"(_52)
+                            _48 = not bool _51
+                            cond _48 {
                             } else {
                                 exit 0
                             }
-                            _47 = address_of *(_40: t24)
-                            _46 = call "session_parts::talk::impl-Once::pipe"(_47)
-                            _42 = call "session_parts::pipe::impl-Pipe::is_open"(_46)
-                            cond _42 {
+                            _54 = address_of *(_47: t26)
+                            _53 = call "session_parts::talk::impl-Once::pipe"(_54)
+                            _49 = call "session_parts::pipe::impl-Pipe::is_open"(_53)
+                            cond _49 {
                             } else {
                                 exit 0
                             }
-                            with_storage _52: t27 {
-                                _50 = construct t26.0()
-                                _54 = call moq_session::hear::info()
-                                store *(_52: t27) = _54
-                                _51 = address_of *(_52: t27)
-                                _53 = call session_tracks::wire::VERSION()
-                                _49 = address_of *(_40: t24)
-                                _43 = call "session_parts::talk::impl-Once::say"<t27, t35>(_49, _50, _51, _53)
+                            with_storage _59: t29 {
+                                _57 = construct t28.0()
+                                _61 = call moq_session::hear::info()
+                                store *(_59: t29) = _61
+                                _58 = address_of *(_59: t29)
+                                _60 = call session_tracks::wire::VERSION()
+                                _56 = address_of *(_47: t26)
+                                _50 = call "session_parts::talk::impl-Once::say"<t29, t37>(_56, _57, _58, _60)
                             }
-                            cond _43 {
+                            cond _50 {
                             } else {
                                 exit 0
                             }
-                            _55 = address_of *(_40: t24)
-                            _56 = call "session_parts::talk::impl-Once::finish"(_55)
-                            _10 = 1:bool
+                            _62 = address_of *(_47: t26)
+                            _63 = call "session_parts::talk::impl-Once::finish"(_62)
+                            _11 = 1:bool
                             exit 1
                         }
                     }
                     exit 1
                 }
             }
-            cond _10 {
-                _57 = address_of *(_0: t10)
-                _58 = call "moq_session::session::impl-Session::touch"(_57, _1)
-                _60 = construct t0.0()
-                _59 = construct t2.0(_60)
-                _67 = address_of *(_7: t5).0.0
-                _71 = call "kixel_net::path::Path::impl-Drop::drop"(_67)
-                _67 = address_of *(_7: t5).0.1
-                _71 = call "core::option::Option::impl-Drop::drop"<t21, t33>(_67)
-                _67 = address_of *(_4: t4)
-                _71 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_67)
-                return _59
+            cond _11 {
+                _64 = address_of *(_0: t10)
+                _65 = call "moq_session::session::impl-Session::touch"(_64, _1)
+                _67 = construct t0.0()
+                _66 = construct t2.0(_67)
+                _74 = address_of *(_7: t5).0.0
+                _78 = call "kixel_net::path::Path::impl-Drop::drop"(_74)
+                _74 = address_of *(_7: t5).0.1
+                _78 = call "core::option::Option::impl-Drop::drop"<t18, t35>(_74)
+                _74 = address_of *(_4: t4)
+                _78 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_74)
+                return _66
             }
-            _63 = _1
-            cond _8 {
-                _64 = construct t28.1()
+            _70 = _1
+            cond _9 {
+                _71 = construct t30.1()
             } else {
-                _64 = construct t28.9()
+                cond _8 {
+                    _71 = construct t30.10()
+                } else {
+                    _71 = construct t30.9()
+                }
             }
-            _62 = address_of *(_0: t10)
-            _65 = call "moq_session::session::impl-Session::cut"(_62, _63, _64)
-            _66 = construct t0.1()
-            _2 = construct t2.0(_66)
-            _67 = address_of *(_7: t5).0.0
-            _71 = call "kixel_net::path::Path::impl-Drop::drop"(_67)
-            _67 = address_of *(_7: t5).0.1
-            _71 = call "core::option::Option::impl-Drop::drop"<t21, t33>(_67)
-            _67 = address_of *(_4: t4)
-            _71 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_67)
+            _69 = address_of *(_0: t10)
+            _72 = call "moq_session::session::impl-Session::cut"(_69, _70, _71)
+            _73 = construct t0.1()
+            _2 = construct t2.0(_73)
+            _74 = address_of *(_7: t5).0.0
+            _78 = call "kixel_net::path::Path::impl-Drop::drop"(_74)
+            _74 = address_of *(_7: t5).0.1
+            _78 = call "core::option::Option::impl-Drop::drop"<t18, t35>(_74)
+            _74 = address_of *(_4: t4)
+            _78 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_74)
         }
     }
     return _2
@@ -46679,10 +46812,12 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
     term t23 = core::result::Result<t21, t22>
     term t24 = core::result::Result<t23, t6>
     term t25 = moq_track::engine::Engine
-    term t26 = impl "moq_lite::subscribe::impl-Message-a-for-SubscribeUpdate"
-    term t27 = impl "moq_lite::subscribe::SubscribeUpdate::impl-Drop"
-    term t28 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
-    term t29 = impl "moq_lite::subscribe::RangeEdit::impl-Drop"
+    term t26 = core::time::Duration
+    term t27 = core::option::Option<t26>
+    term t28 = impl "moq_lite::subscribe::impl-Message-a-for-SubscribeUpdate"
+    term t29 = impl "moq_lite::subscribe::SubscribeUpdate::impl-Drop"
+    term t30 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
+    term t31 = impl "moq_lite::subscribe::RangeEdit::impl-Drop"
     let _3: t2
     let _4: non_null
     let _5: non_null
@@ -46718,34 +46853,42 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
     let _35: non_null
     let _36: t20
     let _37: t24
-    let _38: non_null
-    let _39: unit
-    let _40: t0
-    let _41: t22
+    let _38: t27
+    let _39: non_null
+    let _40: non_null
+    let _41: non_null
     let _42: non_null
-    let _43: non_null
-    let _44: non_null
-    let _45: t3
-    let _46: t22
+    let _43: t3
+    let _44: t27
+    let _45: unit
+    let _46: non_null
     let _47: unit
     let _48: t0
-    let _49: t1
+    let _49: t22
     let _50: non_null
     let _51: non_null
-    let _52: usize
-    let _53: u32
-    let _54: unit
-    let _55: raw_pointer
-    let _56: non_null
-    let _57: non_null
+    let _52: non_null
+    let _53: t3
+    let _54: t22
+    let _55: unit
+    let _56: t0
+    let _57: t1
+    let _58: non_null
+    let _59: non_null
+    let _60: usize
+    let _61: u32
+    let _62: unit
+    let _63: raw_pointer
+    let _64: non_null
+    let _65: non_null
     with_storage _5: t4 {
         with_storage _8: t5 {
             block {
                 block {
                     _11 = address_of *(_0: t10).0.1
                     _10 = call "track_parts::table::impl-Table-T::get_mut"<t11>(_11, _2)
-                    _53 = variant_of _10
-                    switch _53 {
+                    _61 = variant_of _10
+                    switch _61 {
                         1 => {
                         }
                         otherwise => {
@@ -46761,20 +46904,20 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
             }
             _16 = address_of *(_4: t11).0.1
             _15 = call "session_parts::inbox::impl-Inbox::unread"(_16)
-            _52 = extract _15.0.1
-            _50 = extract _15.0.0
-            _14 = construct t14.0(_50, _52)
+            _60 = extract _15.0.1
+            _58 = extract _15.0.0
+            _14 = construct t14.0(_58, _60)
             _18 = call session_tracks::wire::VERSION()
             _17 = call "moq_coding::lite::impl-Version-2::form"(_18)
             _19 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_14, _17)
             store *(_5: t4) = _19
             _20 = address_of *(_5: t4)
             _21 = call session_tracks::wire::VERSION()
-            _6 = call moq_lite::message::decode<t5, t26, t27>(_20, _21)
+            _6 = call moq_lite::message::decode<t5, t28, t29>(_20, _21)
             _22 = address_of *(_5: t4)
             _7 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_22)
-            _53 = variant_of _6
-            switch _53 {
+            _61 = variant_of _6
+            switch _61 {
                 0 => {
                     _23 = extract _6.0.0
                     store *(_8: t5) = _23
@@ -46782,8 +46925,8 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
                 1 => {
                     _24 = extract _6.1.0
                     _25 = call moq_session::hear::wrong(_24)
-                    _50 = address_of *(_5: t4)
-                    _54 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_50)
+                    _58 = address_of *(_5: t4)
+                    _62 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_58)
                     return _25
                 }
                 otherwise => {
@@ -46795,8 +46938,8 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
             block {
                 block {
                     _28 = address_of *(_4: t11).0.0
-                    _53 = variant_at *(_28: t18)
-                    switch _53 {
+                    _61 = variant_at *(_28: t18)
+                    switch _61 {
                         7 => {
                         }
                         otherwise => {
@@ -46808,10 +46951,10 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
                 }
                 _30 = construct t0.1()
                 _29 = construct t2.0(_30)
-                _50 = address_of *(_8: t5).0.3
-                _54 = call "moq_lite::subscribe::RangeEdit::impl-Drop::drop"(_50)
-                _50 = address_of *(_5: t4)
-                _54 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_50)
+                _58 = address_of *(_8: t5).0.3
+                _62 = call "moq_lite::subscribe::RangeEdit::impl-Drop::drop"(_58)
+                _58 = address_of *(_5: t4)
+                _62 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_58)
                 return _29
             }
             with_storage _31: t24 {
@@ -46820,26 +46963,33 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
                 _35 = address_of *(_1: t25)
                 _37 = call "session_tracks::publish::impl-Publication::update"(_33, _35, _36)
                 store *(_31: t24) = _37
-                _53 = variant_at *(_31: t24)
-                switch _53 {
+                _61 = variant_at *(_31: t24)
+                switch _61 {
                     0 => {
-                        _53 = variant_at *(_31: t24).0.0
-                        switch _53 {
+                        _61 = variant_at *(_31: t24).0.0
+                        switch _61 {
                             0 => {
-                                _38 = address_of *(_0: t10)
-                                _39 = call "moq_session::session::impl-Session::touch"(_38, _2)
-                                _40 = construct t0.0()
-                                _3 = construct t2.0(_40)
+                                _39 = address_of *(_9: t19)
+                                _38 = call "session_tracks::publish::impl-Publication::max_age"(_39)
+                                _42 = address_of *(_1: t25)
+                                _43 = _2
+                                _44 = _38
+                                _41 = address_of *(_0: t10)
+                                _45 = call "moq_session::hear::impl-Session::retune"(_41, _42, _43, _44)
+                                _46 = address_of *(_0: t10)
+                                _47 = call "moq_session::session::impl-Session::touch"(_46, _2)
+                                _48 = construct t0.0()
+                                _3 = construct t2.0(_48)
                             }
                             1 => {
-                                _41 = load *(_31: t24).0.0.1.0
-                                _44 = address_of *(_1: t25)
-                                _45 = _2
-                                _46 = _41
-                                _43 = address_of *(_0: t10)
-                                _47 = call "moq_session::hear::impl-Session::withdraw"(_43, _44, _45, _46)
-                                _48 = construct t0.1()
-                                _3 = construct t2.0(_48)
+                                _49 = load *(_31: t24).0.0.1.0
+                                _52 = address_of *(_1: t25)
+                                _53 = _2
+                                _54 = _49
+                                _51 = address_of *(_0: t10)
+                                _55 = call "moq_session::hear::impl-Session::withdraw"(_51, _52, _53, _54)
+                                _56 = construct t0.1()
+                                _3 = construct t2.0(_56)
                             }
                             otherwise => {
                                 unreachable
@@ -46847,16 +46997,16 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
                         }
                     }
                     1 => {
-                        _49 = construct t1.4()
-                        _3 = construct t2.1(_49)
+                        _57 = construct t1.4()
+                        _3 = construct t2.1(_57)
                     }
                     otherwise => {
                         unreachable
                     }
                 }
             }
-            _50 = address_of *(_5: t4)
-            _54 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_50)
+            _58 = address_of *(_5: t4)
+            _62 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_58)
         }
     }
     return _3
@@ -59051,6 +59201,150 @@ fn "session_tracks::publish::impl-Publication::update"(_0: non_null, _1: non_nul
         _3 = construct t4.0(_33)
     }
     return _3
+}
+
+fn "moq_session::hear::impl-Session::retune"(_0: non_null, _1: non_null, _2: t0, _3: t2) -> unit {
+    term t0 = track_parts::table::Id
+    term t1 = core::time::Duration
+    term t2 = core::option::Option<t1>
+    term t3 = moq_session::session::Session
+    term t4 = moq_session::stream::Stream
+    term t5 = track_parts::table::Table<t4>
+    term t6 = core::option::Option<t0>
+    term t7 = non_null
+    term t8 = core::option::Option<t7>
+    term t9 = moq_session::stream::Role
+    term t10 = session_tracks::group_out::GroupOut
+    term t11 = moq_track::engine::Engine
+    term t12 = u32
+    term t13 = impl "track_parts::table::Id::impl-PartialEq"
+    let _4: non_null
+    let _5: u32
+    let _6: u32
+    let _7: u32
+    let _8: non_null
+    let _9: u32
+    let _10: bool
+    let _11: u32
+    let _12: u32
+    let _13: t0
+    let _14: non_null
+    let _15: non_null
+    let _16: t6
+    let _17: non_null
+    let _18: t8
+    let _19: non_null
+    let _20: non_null
+    let _21: bool
+    let _22: non_null
+    let _23: non_null
+    let _24: non_null
+    let _25: non_null
+    let _26: non_null
+    let _27: t2
+    let _28: unit
+    let _29: non_null
+    let _30: unit
+    let _31: non_null
+    let _32: non_null
+    let _33: usize
+    let _34: u32
+    let _35: unit
+    let _36: raw_pointer
+    let _37: non_null
+    let _38: non_null
+    with_storage _4: t0 {
+        store *(_4: t0) = _2
+        _5 = 0:u32
+        block {
+            block {
+                _6 = _5
+                _8 = address_of *(_0: t3).0.1
+                _7 = call "track_parts::table::impl-Table-T::slots"<t4>(_8)
+                block {
+                    block {
+                        _9 = _7
+                        block {
+                            loop {
+                                _10 = lt u32 _6, _9
+                                cond _10 {
+                                    _11 = _6
+                                    _12 = add.wrapping u32 _6, 1:u32
+                                    _6 = _12
+                                    block {
+                                        block {
+                                            _17 = address_of *(_0: t3).0.1
+                                            _16 = call "track_parts::table::impl-Table-T::at"<t4>(_17, _11)
+                                            _34 = variant_of _16
+                                            switch _34 {
+                                                1 => {
+                                                }
+                                                otherwise => {
+                                                    exit 0
+                                                }
+                                            }
+                                            _13 = extract _16.1.0
+                                            exit 1
+                                        }
+                                        exit 1
+                                    }
+                                    block {
+                                        block {
+                                            _19 = address_of *(_0: t3).0.1
+                                            _18 = call "track_parts::table::impl-Table-T::get_mut"<t4>(_19, _13)
+                                            _34 = variant_of _18
+                                            switch _34 {
+                                                1 => {
+                                                }
+                                                otherwise => {
+                                                    exit 0
+                                                }
+                                            }
+                                            _14 = extract _18.1.0
+                                            exit 1
+                                        }
+                                        exit 1
+                                    }
+                                    block {
+                                        block {
+                                            _20 = address_of *(_14: t4).0.0
+                                            _34 = variant_at *(_20: t9)
+                                            switch _34 {
+                                                9 => {
+                                                }
+                                                otherwise => {
+                                                    exit 0
+                                                }
+                                            }
+                                            _15 = address_of *(_20: t9).9.0
+                                            exit 1
+                                        }
+                                        exit 1
+                                    }
+                                    _22 = address_of *(_15: t10).0.1
+                                    _23 = address_of *(_4: t0)
+                                    _21 = call "track_parts::table::Id::impl-PartialEq::eq"(_22, _23)
+                                    cond _21 {
+                                        _26 = address_of *(_1: t11)
+                                        _27 = _3
+                                        _25 = address_of *(_15: t10)
+                                        _28 = call "session_tracks::group_out::impl-GroupOut::retune"(_25, _26, _27)
+                                        _29 = address_of *(_0: t3)
+                                        _30 = call "moq_session::session::impl-Session::touch"(_29, _13)
+                                    }
+                                } else {
+                                    exit 1
+                                }
+                            }
+                        }
+                        exit 1
+                    }
+                }
+                exit 1
+            }
+        }
+        return 0:unit
+    }
 }
 
 fn "moq_lite::subscribe::impl-SubscribeResponse::decode"(_0: non_null, _1: t3) -> t2 {
@@ -73253,6 +73547,60 @@ fn "moq_lite::live::Applied::impl-Drop::drop"(_0: non_null) -> unit {
     }
 }
 
+fn "session_tracks::group_out::impl-GroupOut::retune"(_0: non_null, _1: non_null, _2: t1) -> unit {
+    term t0 = core::time::Duration
+    term t1 = core::option::Option<t0>
+    term t2 = session_tracks::group_out::GroupOut
+    term t3 = track_parts::table::Id
+    term t4 = moq_track::engine::Engine
+    term t5 = core::option::Option<t3>
+    let _3: t1
+    let _4: non_null
+    let _5: non_null
+    let _6: t3
+    let _7: u64
+    let _8: unit
+    let _9: t3
+    let _10: non_null
+    let _11: non_null
+    let _12: t3
+    let _13: u64
+    let _14: unit
+    let _15: non_null
+    let _16: non_null
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    _3 = _2
+    store *(_0: t2).0.5 = _3
+    _6 = load *(_0: t2).0.6
+    _7 = call session_tracks::wire::ticks(_2)
+    _5 = address_of *(_1: t4)
+    _8 = call "moq_track::read::impl-Engine::set_budget"(_5, _6, _7)
+    block {
+        block {
+            _18 = variant_at *(_0: t2).0.9
+            switch _18 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _9 = load *(_0: t2).0.9.1.0
+            _12 = _9
+            _13 = call session_tracks::wire::ticks(_2)
+            _11 = address_of *(_1: t4)
+            _14 = call "moq_track::read::impl-Engine::set_budget"(_11, _12, _13)
+            exit 1
+        }
+    }
+    return 0:unit
+}
+
 impl "moq_lite::subscribe::impl-Message-a-for-SubscribeOk" {
     trait #2dd48cee7593ee7e
     term t0 = moq_lite::subscribe::SubscribeOk
@@ -83012,6 +83360,48 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V::is_empty"<t0, t1, t2>(_0: no
     _2 = call "std::collections::btree_map::impl-BTreeMap-K-V::len"<t0, t1, t2>(_0)
     _1 = eq usize _2, 0:usize
     return _1
+}
+
+fn "moq_track::read::impl-Engine::set_budget"(_0: non_null, _1: t0, _2: u64) -> unit {
+    term t0 = track_parts::table::Id
+    term t1 = moq_track::engine::Engine
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = moq_track::parts::Reader
+    term t5 = track_parts::table::Table<t4>
+    let _3: non_null
+    let _4: unit
+    let _5: t3
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _3 = address_of *(_0: t1)
+    _4 = call "moq_track::read::impl-Engine::unpark"(_3, _1)
+    block {
+        block {
+            _6 = address_of *(_0: t1).0.5
+            _5 = call "track_parts::table::impl-Table-T::get_mut"<t4>(_6, _1)
+            _11 = variant_of _5
+            switch _11 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _7 = extract _5.1.0
+            store *(_7: t4).0.3 = _2
+            exit 1
+        }
+    }
+    return 0:unit
 }
 
 fn "moq_lite::subscribe::impl-Message-a-for-SubscribeOk::encode_msg"(_0: non_null, _1: non_null, _2: t3) -> t2 {

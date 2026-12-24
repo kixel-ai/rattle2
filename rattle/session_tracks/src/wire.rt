@@ -22,13 +22,14 @@ pub struct Placed {
     pub max_age: Option<Duration>,
 }
 
-/// How long the engine waits for that.
+/// How long the engine waits for that. It counts from the start of the tick in which the later group came, which may be up to
+/// a tick too early, so this has one more.
 pub fn ticks(max_age: Option<Duration>) -> u64 {
     match max_age {
         None => u64::MAX,
         Some(it) => {
             let millis = it.as_secs().saturating_mul(1000).saturating_add((it.subsec_nanos() / 1_000_000) as u64);
-            millis.div_ceil(TICK)
+            if millis == 0 { 0 } else { millis.div_ceil(TICK).saturating_add(1) }
         }
     }
 }

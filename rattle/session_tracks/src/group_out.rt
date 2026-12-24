@@ -115,6 +115,15 @@ impl GroupOut {
         is_its
     }
 
+    /// The subscription has another max age, which holds for what is under way too.
+    pub fn retune(&mut self, engine: &mut Engine, max_age: Option<Duration>) {
+        self.max_age = max_age;
+        engine.set_budget(self.reader, ticks(max_age));
+        if let Some(scout) = self.scout {
+            engine.set_budget(scout, ticks(max_age));
+        }
+    }
+
     /// When its time is up, also if nothing of it can be written. The engine only tells those who wait for a chunk.
     pub fn due(&self, engine: &Engine) -> u64 {
         if self.max_age.is_none() || (!self.frames.pipe().is_open() && self.frames.pipe().len() == 0) {

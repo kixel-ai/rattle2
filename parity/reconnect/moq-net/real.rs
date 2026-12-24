@@ -1,4 +1,4 @@
-//! Runs scripts on moq-net's own policy. `fetch.sh` adds this to moq-net's module `reconnect`, as `Core` is private to it. What a script
+//! Runs scripts on moq-net's own policy. `patch.sh` adds this to moq-net's module `reconnect`, as `Core` is private to it. What a script
 //! means is in `rattle/moq_reconnect/src/scripts.rt`, and this does the same with the real `Core`, with sessions, questions and probes
 //! that say when they are dropped.
 

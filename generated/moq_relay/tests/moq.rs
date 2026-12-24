@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq-relay, which `just handoff-record` wrote. The inputs are random scripts.
+//! Compares the translation with the answers of moq-relay, which `just record moq_relay` wrote. The inputs are random scripts.
 
 const RECORDED: &str = include_str!("../../../rattle/moq_relay/moq.txt");
 

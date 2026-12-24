@@ -1,4 +1,4 @@
-//! What `rattle/moq_archive/src/cases.rt` does with keys and objects, with moq's own code. `fetch.sh` adds it to moq-archive.
+//! What `rattle/moq_archive/src/cases.rt` does with keys and objects, with moq's own code. `patch.sh` adds it to moq-archive.
 
 use std::fmt::Write as _;
 
@@ -80,7 +80,8 @@ pub(crate) fn check(
     for at in 0..count {
         let bytes = fixed.next().unwrap_or_else(|| input(&mut random));
         let answer = moq(&bytes);
-        accepted += u64::from(answer > 1);
+        // A smaller one says why it was refused.
+        accepted += u64::from(answer > 16);
         if at < keep {
             write!(lines, "{target} ").expect("a string");
             bytes

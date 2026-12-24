@@ -22,7 +22,7 @@ Port from `moq` at [b4a2b704](https://github.com/moq-dev/moq/tree/b4a2b70402c241
   - A change of token or address reaches the running dial, and only a change of rights replaces it. A dial that gave up starts again once more than its token changed.
   - Once the links' drain has started, the set stays as it is.
   - Key the map by `SeededState::tag`, as peers on the LAN choose their names.
-- Compare each part with `moq-relay` on random scripts by `just handoff`, and test the Rust as [`moq_relay`](/rattle/moq_relay)'s is. Then the README has nothing left to call not ported there.
+- Compare each part with `moq-relay` on random scripts by `just parity moq_relay`, and test the Rust as [`moq_relay`](/rattle/moq_relay)'s is. Then the README has nothing left to call not ported there.
 
 ## Closes
 

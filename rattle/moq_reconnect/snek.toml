@@ -30,3 +30,10 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["moq_reconnect::reconnect_cases"]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/reconnect"
+checkout = "moq.reconnect"
+answers = "moq.txt"
+count = 100000

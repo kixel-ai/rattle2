@@ -31,3 +31,14 @@ interpreted = [
   "kuic_ids::script::rate_cases",
   "kuic_ids::script::siphash_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kuic_ids"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kuic_ids"
+ported = ["moq.quic-base", "moq.quic-ids", "moq.quic-wire"]
+answers = "moq.txt"
+count = 2000000

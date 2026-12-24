@@ -1,0 +1,31 @@
+//! What Rattle's interpreter runs, for tests to compare with the translation. The tests against `moq-mux` compare every field in
+//! Rust instead.
+
+use std::hash::{Hash, Hasher};
+
+use crate::obu::ObuHeader;
+use crate::sequence::SequenceHeader;
+
+/// FNV-1a.
+#[derive(Clone, Copy, Drop)]
+struct Fnv(u64);
+
+impl Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = (self.0 ^ *byte as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+}
+
+/// A hash of all that a unit says.
+pub fn header_cases(unit: &[u8]) -> u64 {
+    let mut hash = Fnv(0xcbf2_9ce4_8422_2325);
+    ObuHeader::parse(unit).hash(&mut hash);
+    SequenceHeader::parse(unit).hash(&mut hash);
+    hash.finish()
+}

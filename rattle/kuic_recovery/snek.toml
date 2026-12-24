@@ -54,3 +54,19 @@ interpreted = [
   "kuic_recovery::script::seal_cases",
   "kuic_recovery::own::own_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kuic_recovery"
+
+[[rs.benches]]
+package = "parity/kuic_recovery"
+name = "recovery"
+pairs = [["packets[*/port]", "packets[*/kuic]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kuic_recovery"
+ported = ["moq.quic-base", "moq.quic-ids", "moq.quic-recovery", "moq.quic-wire"]
+answers = "moq.txt"
+count = 2000000

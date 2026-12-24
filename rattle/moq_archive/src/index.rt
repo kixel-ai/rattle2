@@ -257,7 +257,7 @@ pub struct Skips {
 }
 
 /// The groups of the range that the set lacks.
-fn without(set: &RangeSet, start: u64, end: u64) -> RangeSet
+pub fn without(set: &RangeSet, start: u64, end: u64) -> RangeSet
     ensures {
         (key : ℕ) → specs.covers result key ≡ ((leb start key && ltb key end) && not (specs.covers set.now key))
     }
@@ -271,7 +271,8 @@ fn without(set: &RangeSet, start: u64, end: u64) -> RangeSet
     rest
 }
 
-fn take_runs(set: &mut RangeSet, runs: &[Run])
+/// Takes these runs out of the set.
+pub fn take_runs(set: &mut RangeSet, runs: &[Run])
     ensures { (key : ℕ) → specs.covers set.new key ≡ (specs.covers set.old key && not (specs.runs_cover runs.now key)) }
 {
     'each: for run in runs {
@@ -435,6 +436,12 @@ fn run_at(set: &RangeSet, group: u64) -> Option<Run>
 }
 
 impl Verdict {
+    pub fn hole(&self) -> &Hole
+        ensures { result.now ≡ self.now.hole }
+    {
+        &self.hole
+    }
+
     pub fn fate(&self, group: u64) -> Fate
         ensures skipped {
             (run : _) → result ≡ types.Skipped run

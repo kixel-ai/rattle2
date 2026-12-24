@@ -1,11 +1,14 @@
-//! Compares moq-net's policy for the connection to one peer with our translation of the port, on random scripts. `fetch.sh` adds
-//! `moq-net/real.rs` to moq-net, which does a script's steps with moq's own policy.
-//!
-//! `parity-reconnect COUNT` compares, and `parity-reconnect record COUNT` prints the scripts with moq's answers.
+//! Compares moq-net's policy for the connection to one peer with our translation of the port, on random scripts, or records what
+//! moq's does. `parity/words.rs` has what it is told, and `moq-net/real.rs` does a script's steps with moq's own policy.
 
 use std::collections::BTreeMap;
 
 use moq_net::reconnect::parity::real;
+
+#[path = "../../words.rs"]
+mod words;
+
+use words::Work;
 
 /// SplitMix64.
 struct Random(u64);
@@ -138,12 +141,11 @@ fn hash(text: &str) -> u64 {
 }
 
 fn main() {
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
-    let is_record = arguments.first().is_some_and(|it| it == "record");
-    let count: u64 = arguments
-        .last()
-        .and_then(|it| it.parse().ok())
-        .expect("how many scripts");
+    let (_, work) = words::asked();
+    let (count, is_record) = match work {
+        Work::Compare(count) => (count, false),
+        Work::Record => (1500, true),
+    };
     let mut random = Random(count);
     // What the policy did, to see that the scripts lead somewhere.
     let mut words = BTreeMap::<String, u64>::new();

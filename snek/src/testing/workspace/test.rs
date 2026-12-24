@@ -32,7 +32,7 @@ const METADATA: &str = r#"{
   ]}
 }"#;
 
-const FILES: [&str; 28] = [
+const FILES: [&str; 30] = [
     "app/Cargo.toml",
     "app/benches/fast.rs",
     "app/run.sh",
@@ -43,6 +43,8 @@ const FILES: [&str; 28] = [
     "generated/lib.rs",
     "generated/low/Cargo.toml",
     "generated/low/tests/interpreter.rs",
+    "generated/low/tests/said/mod.rs",
+    "generated/sorted.rs",
     "mir2rs/Cargo.toml",
     "mir2rs/src/config.rs",
     "mir2rs/src/lib.rs",
@@ -116,7 +118,12 @@ fn a_key_has_each_file_that_a_test_reads() {
     ];
     let mut low = set(&of_low);
     let mut app = low.clone();
-    low.insert("generated/low/tests/interpreter.rs".to_owned());
+    // `said` reads what several crates share.
+    low.extend(set(&[
+        "generated/low/tests/interpreter.rs",
+        "generated/low/tests/said/mod.rs",
+        "generated/sorted.rs",
+    ]));
     assert_eq!(workspace.inputs("low").unwrap(), low);
     // Its own tests, and not those of the crates below, nor a script.
     app.extend(set(&[

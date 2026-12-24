@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq-webrtc, which `just webrtc-record` wrote.
+//! Compares the translation with the answers of moq-webrtc, which `just record moq_webrtc` wrote.
 
 const RECORDED: &str = include_str!("../../../rattle/moq_webrtc/moq.txt");
 

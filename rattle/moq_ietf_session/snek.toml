@@ -5,6 +5,7 @@ deps = [
   "track_ledger",
   "track_engine",
   "session_parts",
+  "session_streams",
   "session_tracks",
   "ietf_tracks",
   "kio",

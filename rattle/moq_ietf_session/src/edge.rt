@@ -1,9 +1,10 @@
 //! What safe Rust drives: one session with an engine of its own. It can't have a linear value, so this holds both and only
 //! ends them when it is dropped. Its calls are those of `moq_session::edge`.
 
-use crate::session::{Action, Next, STREAMS_MAX, Session};
+use crate::session::{Action, Next, Session};
 use ietf_tracks::subscribe::{Start as From, Wish};
 use kio::clock::Instant;
+use session_streams::streams::STREAMS_MAX;
 use session_tracks::publish::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
 use std::slot::{self, Slot};

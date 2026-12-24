@@ -520,17 +520,9 @@ public_type moq_ietf_session::session::Next {
     implements "Eq"
 }
 public_type moq_ietf_session::session::Session {
-    field "tag" "u32" private
-    doc What its wakers start with.
-    field "streams" "Table<Stream>" private
-    field "used" "Used" private invariant
-    field "share" "u32" private invariant
-    doc How many there may be of each kind.
+    field "streams" "Streams<Role, Outcome>" private
     field "groups" "usize" private
     doc How many groups of a subscription are open at once.
-    field "starved" "Turns" private
-    field "first" "Option<Id>" private
-    field "last" "Option<Id>" private
     field "offers" "Vec<Offer>" private invariant
     field "is_client" "bool" private
     doc We opened the connection, so our requests have even numbers, and the peer's odd ones.
@@ -545,9 +537,7 @@ public_type moq_ietf_session::session::Session {
     doc The time, and when a stream goes on by itself.
     field "closing" "Option<SessionError>" private
     field "is_closed" "bool" private
-    ghost "bounded"
     ghost "few"
-    ghost "fair"
     send
     sync
 }
@@ -679,6 +669,7 @@ public_fn "moq_ietf_session::session::impl-Session::close" {
     receiver "self" "moq_ietf_session::session::Session"
     parameter engine "&mut Engine" "track_engine::engine::Engine"
 }
+public_impl moq_ietf_session::stream "streams::Role" for "Role"
 crate kio
 public_type kio::clock::Instant {
     doc A point on the monotonic clock, in nanoseconds from the clock's origin.
@@ -749,6 +740,7 @@ public_type track_engine::engine::Engine {
     sync
 }
 crate session_parts
+crate session_streams
 crate session_tracks
 public_type session_tracks::subscribe::Outcome {
     doc Why a subscription is over.

@@ -5,14 +5,13 @@ from Rattle.moq_ietf_session.crate.given use
     cases-impl-Pair-accept-given, cases-impl-Pair-drive-given, cases-impl-Pair-lane-given, cases-impl-Pair-lane_to-given, cases-impl-Pair-settle-given,
     cases-impl-Pair-write-given, cases-impl-Pair-advance-given, cases-pair_cases-given, cases-peer_cases-given, cases-read-given, cases-hear-given, cases-write-given,
     hear-impl-Session-cancel_groups-given, hear-impl-Session-comes_twice-given, hear-impl-Session-recv_message-given, hear-impl-Session-unpark-given,
-    session-impl-Session-admit-given, session-impl-Session-advance-given, session-impl-Session-close-given, session-impl-Session-end-given,
-    session-impl-Session-evicted-given, session-impl-Session-find-given, session-impl-Session-held-given, session-impl-Session-is_asking-given,
+    session-impl-Session-advance-given, session-impl-Session-close-given, session-impl-Session-end-given,
+    session-impl-Session-evicted-given, session-impl-Session-find-given, session-impl-Session-is_asking-given,
     session-impl-Session-is_quiet-given, session-impl-Session-unpublish-given,
     track_ledger-table-Table-is_parametric-goal
 from Rattle.moq_ietf_session.specs use Keeps, Whole
-from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
 from native.List use length-map
-from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, ◌-◌, ◌≡◌, ◌≤◌
 
 -- A bound on how many there are says nothing of what they are.
 pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
@@ -42,18 +41,11 @@ session-impl-Session-close = record {
 abbrev pub session-impl-Session-end {𝓁} : session-impl-Session-end-given {𝓁, _}
 session-impl-Session-end = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
 
--- Each stream holds no more than its share.
-abbrev pub session-impl-Session-held {𝓁} : session-impl-Session-held-given {𝓁, _}
-session-impl-Session-held = record { streams = λ now. now.held ≤ now.slot * (inbox-IN_MAX + pipe-OUT_MAX); }
-
 abbrev pub session-impl-Session-evicted {𝓁} : session-impl-Session-evicted-given {𝓁, _}
 session-impl-Session-evicted = record { streams = λ now. Whole now.self.old; }
 
 abbrev pub session-impl-Session-advance {𝓁} : session-impl-Session-advance-given {𝓁, _}
 session-impl-Session-advance = record { reached = λ now. Whole now.self.old; }
-
-abbrev pub session-impl-Session-admit {𝓁} : session-impl-Session-admit-given {𝓁, _}
-session-impl-Session-admit = record { turns = λ now. Whole now.self.old; }
 
 abbrev pub session-impl-Session-is_asking {𝓁} : session-impl-Session-is_asking-given {𝓁, _}
 session-impl-Session-is_asking = record { subscriptions = λ _. 0 ≤ 0; }

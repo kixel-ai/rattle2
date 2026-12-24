@@ -5,8 +5,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 repo=$PWD
-out=$(mktemp -d)
+mkdir -p .tmp
+# Always the same folder, which one run uses at a time and starts empty. To Cargo, the same crate elsewhere is another one.
+exec 9>.tmp/ffi.lock
+flock 9
+out=$PWD/.tmp/ffi
 trap 'rm -rf "$out"' EXIT
+rm -rf "$out"
+mkdir "$out"
 
 # A facade with only the items of one of our two crates, or with none, for what rust2's own code and `std` take.
 part() {

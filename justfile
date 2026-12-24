@@ -5,8 +5,9 @@ default:
     @just --list
 
 # Run every gate test in quest.toml, each skipped when a pass for the same files is cached.
+[env("MBX_LEARNED_INCREMENTAL", "false")] # So that mbx caches a crate that changes often, for all checkouts.
 ci *args:
-    quest test --tier gate --all {{ args }}
+    {{ if args =~ "--no-cache" { "RATTLE2_NO_CACHE=1" } else { "" } }} quest test --tier gate --all {{ args }}
 
 # Apply formatters without changing program behavior.
 fix:

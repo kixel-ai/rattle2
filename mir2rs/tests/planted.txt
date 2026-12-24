@@ -1,0 +1,137 @@
+# A name | the mistake, in mir2rs/src | the crates that are tested | their test, and which of its functions | the target | what the
+# failure says. planted.py runs these.
+arithmetic | order | spike boundary | interpreter | debug | left == right
+precondition | subtraction | spike boundary | interpreter | debug | unsafe precondition
+field-offset | field-offset | spike boundary | interpreter | debug | misaligned pointer
+bounds | bounds | spike boundary | interpreter | asan | -buffer-overflow
+leak | leak | spike boundary | interpreter | asan | LeakSanitizer
+rangemap-remainder | remainder | rangemap | cases | debug | left == right
+rangemap-precondition | subtraction | rangemap | cases | debug | unsafe precondition
+rangemap-leak | leak | rangemap | cases | asan | LeakSanitizer
+wait-order | order | wait | interpreter | debug | left == right
+wait-precondition | subtraction | wait | interpreter | debug | unsafe precondition
+wait-leak | leak | wait | interpreter | asan | LeakSanitizer
+hls-order | order | hls | interpreter | debug | left == right
+hls-leak | leak | hls | interpreter | asan | LeakSanitizer
+hls-race | race | hls | threads | tsan | data race
+fanout-saturating | saturating | fanout | interpreter | debug | left == right
+fanout-leak | leak | fanout | interpreter | asan | LeakSanitizer
+fanout-race | race | fanout | threads | tsan | data race
+slab-saturating | saturating | slab | interpreter | debug | left == right
+slab-precondition | subtraction | slab | interpreter | debug | unsafe precondition
+slab-bounds | bounds | slab | interpreter | debug | unsafe precondition
+slab-leak | leak | slab | interpreter | asan | LeakSanitizer
+worker-saturating | saturating | worker | interpreter | debug | left == right
+comb-float | float | comb | interpreter | debug | left == right
+comb-precondition | subtraction | comb | interpreter | debug | unsafe precondition
+comb-bounds | bounds | comb | interpreter | asan | heap-buffer-overflow
+kongest-float | float | kongest | interpreter | debug | left == right
+kongest-precondition | subtraction | kongest | interpreter | debug | unsafe precondition
+kongest-less | less | kongest | interpreter | debug | left == right
+kongest-leak | leak | kongest | interpreter | asan | LeakSanitizer
+wire-saturating | saturating | moq_wire | interpreter | debug | SIGABRT
+wire-precondition | subtraction | moq_wire | interpreter | debug | unsafe precondition
+wire-bounds | bounds | moq_wire | interpreter paths_cases | asan | heap-buffer-overflow
+wire-leak | leak | moq_wire | moq | asan | LeakSanitizer
+archive-remainder | remainder | moq_archive | interpreter writes_cases | debug | left == right
+archive-precondition | subtraction | moq_archive | interpreter | debug | unsafe precondition
+archive-bounds | bounds | moq_archive | interpreter keys_cases | asan | heap-buffer-overflow
+archive-leak | leak | moq_archive | moq | asan | LeakSanitizer
+auth-saturating | saturating | moq_auth | interpreter | debug | left == right
+auth-precondition | subtraction | moq_auth | interpreter | debug | unsafe precondition
+auth-leak | leak | moq_auth | moq | asan | LeakSanitizer
+route-less | less | moq_route | interpreter tree_cases | debug | unsafe precondition
+model-select | lane-choice | moq_model | interpreter hashed_cases | debug | unsafe precondition
+model-saturating | saturating | moq_model | interpreter | debug | left == right
+model-precondition | subtraction | moq_model | interpreter | debug | unsafe precondition
+model-bounds | bounds | moq_model | interpreter flate_cases | asan | -buffer-overflow
+model-leak | leak | moq_model | moq | asan | LeakSanitizer
+track-saturating | saturating | moq_track | interpreter | debug | left == right
+track-precondition | subtraction | moq_track | interpreter | debug | unsafe precondition
+track-bounds | bounds | moq_track | interpreter | debug | left == right
+track-leak | leak | moq_track | moq | asan | LeakSanitizer
+session-saturating | saturating | moq_session | interpreter | debug | left == right
+session-precondition | subtraction | moq_session | interpreter | debug | unsafe precondition
+session-bounds | bounds | moq_session | interpreter | debug | unsafe precondition
+session-leak | leak | moq_session | interpreter | asan | LeakSanitizer
+route-leak | leak | moq_route | interpreter tree_cases | asan | LeakSanitizer
+kuic-remainder | remainder | kuic_base | cases | debug | left == right
+kuic-less | less | kuic_base | cases | debug | left == right
+kuic-precondition | subtraction | kuic_base | cases | debug | unsafe precondition
+kuic-bounds | bounds | kuic_base | cases | asan | -buffer-overflow
+kuic-leak | leak | kuic_base | cases | asan | LeakSanitizer
+buffer-saturating | saturating | kuic_buffer | cases | debug | left == right
+buffer-less | less | kuic_buffer | cases | debug | unchecked_sub cannot overflow
+buffer-precondition | subtraction | kuic_buffer | cases | debug | unsafe precondition
+buffer-bounds | bounds | kuic_buffer | cases | asan | -buffer-overflow
+buffer-leak | leak | kuic_buffer | cases | asan | LeakSanitizer
+quic-less | less | kuic_wire | cases | debug | unsafe precondition
+quic-bounds | bounds | kuic_wire | cases | asan | -buffer-overflow
+quic-leak | leak | kuic_wire | cases | asan | LeakSanitizer
+ids-remainder | remainder | kuic_ids | cases generator_cases | debug | unsafe precondition
+ids-less | less | kuic_ids | cases queue_cases | debug | left == right
+ids-bounds | bounds | kuic_ids | cases | asan | -buffer-overflow
+ids-leak | leak | kuic_ids | cases | asan | LeakSanitizer
+rtmp-remainder | remainder | kodecs_rtmp_wire | interpreter | debug | left == right
+rtmp-bounds | bounds | kodecs_rtmp_wire | interpreter | debug | left == right
+rtmp-leak | leak | kodecs_rtmp_wire | interpreter | asan | LeakSanitizer
+h265-remainder | remainder | kodecs_h265 | interpreter | debug | left == right
+h265-precondition | subtraction | kodecs_h265 | interpreter | debug | unsafe precondition
+h265-leak | leak | kodecs_h265 | interpreter | asan | LeakSanitizer
+mux-remainder | remainder | moq_mux_core | interpreter | debug | left == right
+mux-less | less | moq_mux_core | interpreter | debug | unsafe precondition
+mux-precondition | subtraction | moq_mux_core | interpreter | debug | unsafe precondition
+mux-bounds | bounds | moq_mux_core | interpreter | asan | -buffer-overflow
+mux-leak | leak | moq_mux_core | interpreter | asan | LeakSanitizer
+owned-leak | owned-leak | boundary | owned | asan | LeakSanitizer
+owned-twice | owned-twice | boundary | owned | asan | freed by thread
+owned-send | owned-send | boundary | owned | debug | as Rattle has them
+owned-sync | owned-sync | boundary | owned | debug | as Rattle has them
+enum-variant | enum-variant | boundary | crossing | debug | unreachable_unchecked
+wire-variant | enum-variant | moq_wire | moq values_cross | debug | unreachable_unchecked
+enum-field | enum-field | boundary | crossing a_vec_crosses | debug | misaligned pointer
+enum-invariant | enum-invariant | mir2rs | refuse | debug | real_types_that_safe_rust_cannot_have
+enum-drop | enum-drop | mir2rs | refuse | debug | real_types_that_safe_rust_cannot_have
+slice-length | slice-length | boundary | crossing | asan | buffer-overflow
+vec-order | vec-order | boundary | crossing a_vec_crosses | debug | unsafe precondition
+vec-twice | vec-twice | boundary | crossing | asan | heap-use-after-free
+vec-lost | vec-lost | boundary | crossing | asan | heap-use-after-free
+vec-kept | vec-kept | mir2rs | refuse | debug | references_to_what_rust_lays_out_itself
+initialized | initialized | mir2rs | runs | debug | only_a_local_that_may_be_read_early
+tag-alignment | tag-alignment | mir2rs | runs | debug | misaligned pointer
+place-alignment | place-alignment | mir2rs | runs | debug | misaligned pointer
+pointer-units | pointer-units | mir2rs | runs | debug | an_enum_with_a_pointer
+wake-count | wake-count | mir2rs | runs | debug | a_wake_has_its_count
+non-null | non-null | mir2rs | runs | debug | unsafe precondition
+field-alignment | field-alignment | spike boundary | interpreter | debug | another alignment
+bitmask | bitmask | boundary | interpreter | debug | left == right
+lane-order | lane-order | h264_transform | interpreter | debug | left == right
+lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
+lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
+lane-width | lane-width | wire_simd | interpreter | debug | left == right
+lane-bounds | bounds | wire_simd | interpreter xor_cases | asan | -buffer-overflow
+select | select | kongest | interpreter | debug | left == right
+wide | wide | boundary kongest | interpreter | armv7 | another alignment
+wide-slice | wide-slice | mir2rs | refuse | debug | it has another alignment
+value-order | value-order | boundary | values | debug | a type has another size in Rust
+value-drops | value-drops | mir2rs | refuse | debug | a_struct_drops_its_fields_in_order
+callback-refused | callback-refused | mir2rs | refuse | debug | callbacks_with_types_that_rust_cannot_have
+value-layout | value-layout | mir2rs | refuse | debug | structs_with_nothing_to_hide
+value-hidden | value-hidden | mir2rs | refuse | debug | structs_with_nothing_to_hide
+value-ghost | value-ghost | mir2rs | refuse | debug | structs_with_nothing_to_hide
+value-equal | value-equal | mir2rs | refuse | debug | what_a_type_derives
+value-shared | value-shared | mir2rs | refuse | debug | references_to_structs_that_rust_lays_out_itself
+tuple-field | tuple-field | boundary | values | debug | mismatched types
+vec-elements | vec-elements | boundary | values | asan | AddressSanitizer
+vec-named | vec-named | mir2rs | refuse other_crates | debug | assertion failed: given
+vec-room | vec-room | mir2rs | refuse | debug | elements_without_room
+callback-field | callback-field | boundary | values | debug | mismatched types
+stand-in-slice | stand-in-slice | mir2rs | refuse | debug | other_crates
+stand-in-room | stand-in-room | boundary | values | debug | left == right
+own-allocator | own-allocator | mir2rs | runs | debug | a_program_can_have_its_own_allocator
+other-allocator | other-allocator | mir2rs | refuse | debug | references_to_what_rust_lays_out_itself
+other-trait | other-trait | mir2rs | runs | debug | is of another trait
+long-name | long-name | mir2rs | runs | debug | the names are too long
+fold-names | fold-names | mir2rs | runs | debug | only_what_does_the_same_is_there_once
+fold-callees | fold-callees | boundary | interpreter | debug | SIGABRT
+owned-linear | owned-linear | mir2rs | refuse | debug | pub struct T

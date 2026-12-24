@@ -1,0 +1,126 @@
+-- The reader gives what the block says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Value ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.crate.needs use
+    open-returns-clause-sound-goal, open-returns-then-not-is_empty-clause-complete-goal,
+    value-impl-Elements-a-next-first-it-requires-goal, value-impl-Elements-a-next-invariant_of-self-goal,
+    value-impl-Elements-a-next-returns-clause-some-goal, value-impl-Elements-a-next-value-requires-goal,
+    value-impl-Members-a-next-first-it-requires-goal,
+    value-impl-Members-a-next-from_utf8_unchecked-requires-goal,
+    value-impl-Members-a-next-invariant_of-self-goal, value-impl-Members-a-next-value-requires-goal,
+    value-read-returns-clause-sound-goal, value-read-value-requires-goal,
+    value-value-from_utf8_unchecked-requires-goal
+from Rattle.moq_json_doc.specs.Document use end, flat, one
+from Rattle.moq_json_doc.specs.Lemmas.Contents use
+    Next, contents_first, document_of, document_value, next_of
+from Rattle.moq_json_doc.specs.Reading use IsFirst
+from Rattle.moq_json_doc.specs.Values use Contents, payload, spelled, tag
+from Rattle.moq_json_doc.types use member-Member as Member, value-Value as Value
+from native.Bool use eqb
+from native.List use length, length-eq-zero_iff
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, ◌++◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+is_nil : (empty : Bool) (list : List ℕ) → empty ≡ eqb (length list) 0 → empty ≡ true → list ≡ []
+is_nil empty list is some = (length-eq-zero_iff list).0 (grind only (is, some))
+
+pub not_nil : (empty : Bool) (list : List ℕ) → empty ≡ eqb (length list) 0 → empty ≡ false → length list ≢ 0
+not_nil empty list is some zero = grind only (is, some, zero)
+
+pub open-returns-then-not-is_empty-clause-complete {𝓁} : open-returns-then-not-is_empty-clause-complete-goal {𝓁}
+open-returns-then-not-is_empty-clause-complete known is =
+    let found = known.split-it.ensures.found _ known.in-Some.is in
+    let alone = (document_value _ _ is found).1 in
+    absurd (not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is (ap length alone))
+
+pub open-returns-clause-sound {𝓁} : open-returns-clause-sound-goal {𝓁}
+open-returns-clause-sound known it is =
+    let same : known.in-Some.field-0 ≡ it = grind only is in
+    let found = known.split-it.ensures.found _ known.in-Some.is in
+    let alone = is_nil _ _ known.is_empty.ensures.value (grind only known.if-not-is_empty.is) in
+    let (m, are) = known.check.ensures.sound known.in_ok-check.is in
+    (document_of _ _ found alone m are, rw (sym same) found)
+
+pub value-read-value-requires {𝓁} : value-read-value-requires-goal {𝓁}
+value-read-value-requires known =
+    let (is, found) = known.«open».ensures.sound _ known.in_ok-open.is in
+    (document_value _ _ is found).2
+
+pub value-read-returns-clause-sound {𝓁} : value-read-returns-clause-sound-goal {𝓁}
+value-read-returns-clause-sound known result is =
+    let same : known.value.result ≡ result = grind only is in
+    let (whole, found) = known.«open».ensures.sound _ known.in_ok-open.is in
+    let (bare, alone, _) = document_value _ _ whole found in
+    let (tags, payloads) = known.value.ensures.value in
+    found.is
+    ∙ rw (bare, alone, sym tags, sym payloads) (append-nil _)
+    ∙ ap (spelled []) same
+
+pub value-value-from_utf8_unchecked-requires {𝓁} : value-value-from_utf8_unchecked-requires-goal {𝓁}
+value-value-from_utf8_unchecked-requires known =
+    let it = known.requires in
+    let is : known.args.it.tag ≡ 6 = known.in_6.is in
+    let bytes : known.args.it.payload.now ≡ it.bytes =
+      it.payload ∙ ap (λ inner. it.bytes ++ flat inner) (it.value.leaf (omega is)) ∙ append-nil it.bytes in
+    rw bytes (it.value.text is)
+
+next : (container : ℕ) (rest : List ℕ) (empty : Bool) (it : Member)
+    → Contents container rest → empty ≡ eqb (length rest) 0 → empty ≡ false → IsFirst rest it → Next container it
+next container rest empty it valid is some = next_of container rest it valid (not_nil empty rest is some)
+
+pub value-impl-Elements-a-next-first-it-requires {𝓁} : value-impl-Elements-a-next-first-it-requires-goal {𝓁}
+value-impl-Elements-a-next-first-it-requires known =
+    contents_first 7 _ known.ranges.self-invariant.valid (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is)
+
+pub value-impl-Elements-a-next-value-requires {𝓁} : value-impl-Elements-a-next-value-requires-goal {𝓁}
+value-impl-Elements-a-next-value-requires known =
+    (next 7 _ _ _ known.ranges.self-invariant.valid known.is_empty.ensures.value known.if-is_empty.is
+      known.first-it.ensures.value).holds
+
+pub value-impl-Elements-a-next-invariant_of-self {𝓁} : value-impl-Elements-a-next-invariant_of-self-goal {𝓁}
+value-impl-Elements-a-next-invariant_of-self known = record {
+  valid = (next 7 _ _ _ known.ranges.self-invariant.valid known.is_empty.ensures.value known.if-is_empty.is
+    known.first-it.ensures.value).rest;
+}
+
+-- What was read spells what was there.
+spells : (key members rest : List ℕ) (it : Member) (value : Value)
+    → IsFirst members it → it.key.now ≡ key → rest ≡ it.rest.now
+    → (tag value ≡ it.tag) × (payload value ≡ it.payload.now)
+    → members ≡ spelled key value ++ rest
+spells key members rest it value found key_is rest_is (tags, payloads) =
+    found.is ∙ rw (key_is, rest_is, sym tags, sym payloads) refl
+
+pub value-impl-Elements-a-next-returns-clause-some {𝓁} : value-impl-Elements-a-next-returns-clause-some-goal {𝓁}
+value-impl-Elements-a-next-returns-clause-some known result is =
+    let bare = (next 7 _ _ _ known.ranges.self-invariant.valid known.is_empty.ensures.value known.if-is_empty.is
+      known.first-it.ensures.value).element (λ object. absurd (omega object)) in
+    let same : known.value.result ≡ result = grind only is in
+    rw (sym same) (spells [] _ _ _ _ known.first-it.ensures.value bare (grind only known.end-self) known.value.ensures.value)
+
+pub value-impl-Members-a-next-first-it-requires {𝓁} : value-impl-Members-a-next-first-it-requires-goal {𝓁}
+value-impl-Members-a-next-first-it-requires known =
+    contents_first 8 _ known.ranges.self-invariant.valid (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is)
+
+pub value-impl-Members-a-next-from_utf8_unchecked-requires {𝓁} :
+    value-impl-Members-a-next-from_utf8_unchecked-requires-goal {𝓁}
+value-impl-Members-a-next-from_utf8_unchecked-requires known =
+    (next 8 _ _ _ known.ranges.self-invariant.valid known.is_empty.ensures.value known.if-is_empty.is
+      known.first-it.ensures.value).text refl
+
+pub value-impl-Members-a-next-value-requires {𝓁} : value-impl-Members-a-next-value-requires-goal {𝓁}
+value-impl-Members-a-next-value-requires known =
+    (next 8 _ _ _ known.ranges.self-invariant.valid known.is_empty.ensures.value known.if-is_empty.is
+      known.first-it.ensures.value).holds
+
+pub value-impl-Members-a-next-invariant_of-self {𝓁} : value-impl-Members-a-next-invariant_of-self-goal {𝓁}
+value-impl-Members-a-next-invariant_of-self known = record {
+  valid = (next 8 _ _ _ known.ranges.self-invariant.valid known.is_empty.ensures.value known.if-is_empty.is
+    known.first-it.ensures.value).rest;
+}

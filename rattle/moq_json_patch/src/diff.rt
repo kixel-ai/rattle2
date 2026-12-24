@@ -1,0 +1,93 @@
+//! The patch from one object to another.
+
+use core::cmp::Ordering;
+use moq_json_doc::{first, Member, NULL, OBJECT};
+
+use crate::write::{delete, finish, start};
+
+/// Writes the members of the patch from `old` to `new`, both the members of an object, and says whether merging it into `old`
+/// gives `new`. It doesn't if a value that changed is null or has a null in an object inside, since null deletes.
+pub fn diff(old: &[u8], new: &[u8], out: &mut Vec<u8>) -> bool
+    requires old { specs.Contents 8 old.now }
+    requires new { specs.Contents 8 new.now }
+    requires small { length old.now + length new.now < 0x100000000 }
+    ensures {
+        (a b : specs.Members) → specs.Is 8 127 a old.now → specs.Is 8 127 b new.now
+          → (out.new ≡ out.old ++ specs.flat (specs.diff a b)) × (result ≡ specs.fits a b)
+    }
+{
+    let mut a = old;
+    let mut b = new;
+    let mut fits = true;
+    'both: while !a.is_empty() && !b.is_empty() {
+        let was = first(a);
+        let is = first(b);
+        if was.all == is.all {
+            a = was.rest;
+            b = is.rest;
+            continue;
+        }
+        match was.key.cmp(&is.key) {
+            Ordering::Less => {
+                delete(was.key, out);
+                a = was.rest;
+                continue;
+            }
+            Ordering::Greater => {
+                fits &= is_plain(is);
+                out.extend_from_copies(is.all);
+                b = is.rest;
+                continue;
+            }
+            Ordering::Equal => {}
+        }
+        a = was.rest;
+        b = is.rest;
+        if was.tag == OBJECT && is.tag == OBJECT {
+            let at = start(is.key, out);
+            fits &= diff(was.payload, is.payload, out);
+            finish(out, at, is.key.len());
+            continue;
+        }
+        fits &= is_plain(is);
+        out.extend_from_copies(is.all);
+    }
+    'deleted: while !a.is_empty() {
+        let was = first(a);
+        delete(was.key, out);
+        a = was.rest;
+    }
+    out.extend_from_copies(b);
+    fits & no_null(b)
+}
+
+/// Whether no member is null, also in the objects among them.
+fn no_null(members: &[u8]) -> bool
+    requires { specs.Contents 8 members.now }
+    ensures { (m : specs.Members) → specs.Is 8 127 m members.now → result ≡ specs.no_null m }
+{
+    let mut rest = members;
+    'members: while !rest.is_empty() {
+        let it = first(rest);
+        if !is_plain(it) {
+            return false;
+        }
+        rest = it.rest;
+    }
+    true
+}
+
+/// Whether this value isn't null, and neither is a member of an object in it.
+#[inline(always)]
+fn is_plain(it: Member<'_>) -> bool
+    requires { it.tag ≡ 8 → specs.Contents 8 it.payload.now }
+    ensures {
+        (bytes : List ℕ) (inner : specs.Members) → it.payload.now ≡ bytes ++ specs.flat inner
+          → (it.tag ≡ 8 → specs.Is 8 127 inner it.payload.now) → result ≡ specs.is_plain it.tag inner
+    }
+{
+    if it.tag == OBJECT {
+        return no_null(it.payload);
+    }
+    it.tag != NULL
+}

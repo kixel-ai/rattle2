@@ -1,0 +1,98 @@
+//! Reading the values of a document.
+
+use crate::member::{first, load64, Member};
+use crate::{open, Error, ARRAY, FALSE, FLOAT, NEGATIVE, NULL, STRING, TRUE, UNSIGNED};
+
+/// A value of a document.
+#[derive(Clone, Copy, Drop)]
+pub enum Value<'a> {
+    Null,
+    Boolean(bool),
+    /// An integer from 0 on.
+    Unsigned(u64),
+    /// The 64 bits of an `i64` below 0.
+    Negative(u64),
+    /// The bits of an `f64` that is finite.
+    Float(u64),
+    String(&'a str),
+    Array(Elements<'a>),
+    Object(Members<'a>),
+}
+
+/// The values of an array.
+#[derive(Clone, Copy, Drop)]
+pub struct Elements<'a> {
+    rest: &'a [u8],
+    ghost valid: { specs.Contents 7 rest.now },
+}
+
+/// The members of an object, whose keys ascend.
+#[derive(Clone, Copy, Drop)]
+pub struct Members<'a> {
+    rest: &'a [u8],
+    ghost valid: { specs.Contents 8 rest.now },
+}
+
+/// Checks a block, and gives its value.
+pub fn read(block: &[u8]) -> Result<Value<'_>, Error>
+    ensures sound { (value : _) → result ≡ Ok value → block.now ≡ specs.spelled [] value }
+    ensures complete { specs.IsDocument block.now → (value : _) × (result ≡ Ok value) }
+{
+    Ok(value(open(block)?))
+}
+
+/// The value of a member.
+#[inline(always)]
+fn value(it: Member<'_>) -> Value<'_>
+    requires { specs.Holds 127 it }
+    ensures { (specs.tag result ≡ it.tag) × (specs.payload result ≡ it.payload.now) }
+{
+    match it.tag {
+        NULL => Value::Null,
+        FALSE => Value::Boolean(false),
+        TRUE => Value::Boolean(true),
+        UNSIGNED => Value::Unsigned(load64(it.payload)),
+        NEGATIVE => Value::Negative(load64(it.payload)),
+        FLOAT => Value::Float(load64(it.payload)),
+        STRING => Value::String(unsafe { core::str::from_utf8_unchecked(it.payload) }),
+        ARRAY => Value::Array(Elements { rest: it.payload }),
+        _ => Value::Object(Members { rest: it.payload }),
+    }
+}
+
+impl<'a> Elements<'a> {
+    /// The next value, or `None` after the last.
+    #[inline]
+    pub fn next(&mut self) -> Option<Value<'a>>
+        ensures some {
+            (value : _) → result ≡ Some value → self.old.rest.now ≡ specs.spelled [] value ++ self.new.rest.now
+        }
+        ensures none { result ≡ None → self.old.rest.now ≡ [] }
+    {
+        if self.rest.is_empty() {
+            return None;
+        }
+        let it = first(self.rest);
+        self.rest = it.rest;
+        Some(value(it))
+    }
+}
+
+impl<'a> Members<'a> {
+    /// The next key and its value, or `None` after the last.
+    #[inline]
+    pub fn next(&mut self) -> Option<(&'a str, Value<'a>)>
+        ensures some {
+            (key value : _) → result ≡ Some (key, value)
+              → self.old.rest.now ≡ specs.spelled key.now value ++ self.new.rest.now
+        }
+        ensures none { result ≡ None → self.old.rest.now ≡ [] }
+    {
+        if self.rest.is_empty() {
+            return None;
+        }
+        let it = first(self.rest);
+        self.rest = it.rest;
+        Some((unsafe { core::str::from_utf8_unchecked(it.key) }, value(it)))
+    }
+}

@@ -1,0 +1,24 @@
+-- Keys in the order of their bytes.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_cmp_itself, same_if_list_cmp
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp, text_cmp
+from native.Bool use ltb
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+pub key_itself : (key : List ℕ) → text_cmp key key ≡ Equal
+key_itself key = list_cmp_itself nat_cmp key (λ x. grind)
+
+pub key_same : (one other : List ℕ) → text_cmp one other ≡ Equal → one ≡ other
+key_same one other e = same_if_list_cmp nat_cmp one other e (λ x y is. grind)
+
+pub key_before : (one next last : List ℕ)
+    → text_cmp one next ≡ Less → text_cmp next last ≡ Less → text_cmp one last ≡ Less
+key_before [] [] _ e _ = absurd (grind only e)
+key_before [] (_ ∷ _) [] _ e = absurd (grind only e)
+key_before [] (_ ∷ _) (_ ∷ _) _ _ = refl
+key_before (_ ∷ _) [] _ e _ = absurd (grind only e)
+key_before (_ ∷ _) (_ ∷ _) [] _ e = absurd (grind only e)
+key_before (x ∷ xs) (y ∷ ys) (z ∷ zs) one two = grind (key_before xs ys zs)

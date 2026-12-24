@@ -1,0 +1,72 @@
+-- Neither a patch nor what it gives is longer than what it is made from.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, text_cmp, text_eq
+from Rattle.moq_json_doc.specs.Document use Members, add, end, flat, one
+from Rattle.moq_json_doc.specs.Lemmas.Headers use one_length
+from Rattle.moq_json_patch.specs.Lemmas.Restores use flag, order
+from Rattle.moq_json_patch.specs.Patch use diff, inside, into, merge, put
+from native.Bool use eqb
+from native.List use length, length-append
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, ◌∙◌, ◌≡◌
+
+abbrev pub size : Members → ℕ
+size m = length (flat m)
+
+pub size_add : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → size (add key tag bytes inner rest) ≡ 8 + length key + (length bytes + size inner) + size rest
+size_add key tag bytes inner rest =
+    length-append (one key tag (bytes ++ flat inner)) (flat rest)
+    ∙ ap (λ n. n + size rest) (one_length key tag (bytes ++ flat inner)
+      ∙ ap (λ n. 8 + length key + n) (length-append bytes (flat inner)))
+
+abbrev pub Shorter : (old : Members) → Type 0
+Shorter old = (new : Members) → size (diff old new) ≤ size old + size new
+
+shorter_added : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → Shorter inner → Shorter rest → Shorter (add key tag bytes inner rest)
+shorter_added k t b i r deep far end =
+    grind only (size_add k t b i r, size_add k 0 [] end (diff r end), far end)
+shorter_added k t b i r deep far (add k' t' b' i' r') = elim (order (text_cmp k k')) [
+  | inl less ↦ rw less (
+      grind only (size_add k t b i r, size_add k 0 [] end (diff r (add k' t' b' i' r')), far (add k' t' b' i' r')))
+  | inr (inl equal) ↦ elim (flag (text_eq (one k t (b ++ flat i)) (one k' t' (b' ++ flat i')))) [
+      | inl same ↦ rw (equal, same) (
+          grind only (size_add k t b i r, size_add k' t' b' i' r', far r'))
+      | inr other ↦ elim (flag (eqb t 8 && eqb t' 8)) [
+          | inl both ↦ rw (equal, other, both) (
+              grind only (size_add k t b i r, size_add k' t' b' i' r', far r', deep i',
+                size_add k' t' b' (diff i i') (diff r r')))
+          | inr not_both ↦ rw (equal, other, not_both) (
+              grind only (size_add k t b i r, size_add k' t' b' i' r', far r', size_add k' t' b' i' (diff r r')))
+          ]
+      ]
+  | inr (inr greater) ↦ rw greater (
+      grind only (shorter_added k t b i r deep far r', size_add k' t' b' i' r',
+        size_add k' t' b' i' (diff (add k t b i r) r')))
+  ]
+
+pub diff_size : (old new : Members) → size (diff old new) ≤ size old + size new
+diff_size end new = grind only
+diff_size (add key tag bytes inner rest) new =
+    shorter_added key tag bytes inner rest (diff_size inner) (diff_size rest) new
+
+-- ---- And for `merge`
+
+abbrev pub Brief : (patch : Members) → Type 0
+Brief patch = (old : Members) → size (merge old patch) ≤ size old + size patch
+
+brief_put : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner merged after : Members) (base next : ℕ)
+    → size merged ≤ base + size inner
+    → size (put key tag bytes inner merged after) ≤ 8 + length key + (length bytes + size inner) + base + size after
+brief_put key tag bytes inner merged after base next deep = elim (flag (eqb tag 0)) [
+  | inl null ↦ rw null (grind only)
+  | inr some ↦ elim (flag (eqb tag 8)) [
+      | inl object ↦ rw (some, object) (grind only (size_add key tag bytes merged after, deep))
+      | inr other ↦ rw (some, other) (grind only (size_add key tag bytes inner after))
+      ]
+  ]

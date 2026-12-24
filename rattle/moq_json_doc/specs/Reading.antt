@@ -1,0 +1,73 @@
+-- What the functions that read a block find there.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Traits.Cmp use Less, text_cmp
+from Rattle.moq_json_doc.specs.Document use Before, IsKey, IsValue, Members, Valid, add, end, flat, height, one
+from Rattle.moq_json_doc.types use member-Member as Member
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.List use List, [], ◌++◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The first member of a block.
+pub record IsFirst (members : List ℕ) (it : Member) : Type 0 where
+  pub is : members ≡ one it.key.now it.tag it.payload.now ++ it.rest.now
+  pub all_is : it.all.now ≡ one it.key.now it.tag it.payload.now
+  pub short_key : length it.key.now < 0x10000000
+  pub small_tag : it.tag < 16
+  pub short_payload : length it.payload.now < 0x100000000
+
+-- A block that has a member.
+abbrev pub HasFirst : List ℕ → Type 0
+HasFirst members =
+    (key : List ℕ) × (tag : ℕ) × (payload rest : List ℕ)
+    × (members ≡ one key tag payload ++ rest)
+    × (length key < 0x10000000) × (tag < 16) × (length payload < 0x100000000)
+
+-- The contents of a container, at most `depth` deep.
+abbrev pub Is : (container depth : ℕ) → Members → List ℕ → Type 0
+Is container depth m bytes = (bytes ≡ flat m) × Valid container m × (height m ≤ depth)
+
+-- ---- A check that has read some members, whose last key it keeps
+
+abbrev pub Ascending : Option (RefValue (List ℕ)) → List ℕ → Type 0
+Ascending none _ = Unit {0}
+Ascending (some last) key = text_cmp last.now key ≡ Less
+
+-- `key` may be next.
+pub record Follows (container : ℕ) (last : Option (RefValue (List ℕ))) (key : List ℕ) : Type 0 where
+  pub element : container ≢ 8 → key ≡ []
+  pub text : container ≡ 8 → IsUtf8 key
+  pub ascends : container ≡ 8 → Ascending last key
+
+-- These may be next.
+abbrev pub After : Option (RefValue (List ℕ)) → Members → Type 0
+After none _ = Unit {0}
+After (some last) rest = Before last.now rest
+
+-- The rest of a container's contents, and why that matters: all of them are valid just if the rest is.
+abbrev pub Left : (container depth : ℕ) (last : Option (RefValue (List ℕ))) (left : Members) (bytes : List ℕ) → Type 0
+Left container depth last left bytes = Is container depth left bytes × (container ≡ 8 → After last left)
+
+pub record Checking (container depth : ℕ) (all : List ℕ) (last : Option (RefValue (List ℕ))) (rest : List ℕ) : Type 0 where
+  pub sound : (left : Members) → Left container depth last left rest → (m : Members) × Is container depth m all
+  pub complete : (m : Members) → Is container depth m all → (left : Members) × Left container depth last left rest
+
+-- ---- Documents
+
+-- A block that is one value, with no key.
+abbrev pub IsDocument : List ℕ → Type 0
+IsDocument block =
+    (tag : ℕ) × (bytes : List ℕ) × (inner : Members) × Is 7 128 (add [] tag bytes inner end) block
+
+-- A member of something valid.
+pub record Holds (depth : ℕ) (it : Member) : Type 0 where
+  pub bytes : List ℕ
+  pub inner : Members
+  pub payload : it.payload.now ≡ bytes ++ flat inner
+  pub value : IsValue it.tag bytes inner
+  pub inside : Valid it.tag inner
+  pub deep : height inner ≤ depth

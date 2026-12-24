@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_json_doc.crate.given use check-given, check-size-type
+from Rattle.moq_json_doc.specs.Reading use Checking
+from native.List use length
+
+abbrev pub check {𝓁} : check-given {𝓁, _}
+check = record {
+  members = λ now. Checking now.container now.depth now.members.now now.last now.rest.now;
+  members-measure = λ now. length now.rest;
+}
+
+abbrev pub check-size {𝓁} : check-size-type {𝓁}
+check-size members container depth = depth

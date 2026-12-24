@@ -1,0 +1,57 @@
+-- What the functions that write a patch or merge one do.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.moq_json_doc.specs.Document use Members, end, flat
+from Rattle.moq_json_doc.specs.Reading use Is
+from Rattle.moq_json_doc.specs.Values use Contents
+from Rattle.moq_json_patch.specs.Patch use diff, fits, into, merge
+from Rattle.moq_json_patch.types use merge-Found as Found
+from native.List use length
+from std.Bool use Bool, ◌&&◌
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- `out` ends with an object under a key of `key` bytes, whose header is still missing at `at`.
+abbrev pub Unfinished : (out : List ℕ) (at key : ℕ) → Type 0
+Unfinished out at key =
+    (before key_bytes payload : List ℕ)
+    × (out ≡ before ++ ((little_endian 8 0 ++ key_bytes) ++ payload))
+    × (length before ≡ at) × (length key_bytes ≡ key)
+    × (key < 0x10000000) × (length payload < 0x100000000)
+
+-- Merging changes only what is at the key: `value` gets what is inside the object there, and `further` what follows.
+pub record IsFound (members key : List ℕ) (it : Found) : Type 0 where
+  pub before : List ℕ
+  pub members_are : members ≡ before ++ it.at.now
+  pub base : Contents 8 it.base.now
+  pub next : Contents 8 it.next.now
+  pub fits : length it.base.now + length it.next.now + length before < 0x100000000
+  pub merged :
+      (m : Members) → Is 8 127 m members
+      → (base next : Members) × Is 8 127 base it.base.now × Is 8 127 next it.next.now
+        × ((value : (base after : Members) → Members) (further : Members → Members)
+          → flat (into key value further m) ≡ before ++ flat (value base (further next)))
+
+-- ---- The loops
+
+-- `diff` has written `out` after `before`, and `a` and `b` are left of `old` and `new`.
+pub record Diffing (old new before a b out : List ℕ) (fit : Bool) : Type 0 where
+  pub a_valid : Contents 8 a
+  pub b_valid : Contents 8 b
+  pub shorter : length a + length b ≤ length old + length new
+  pub all :
+      (x y : Members) → Is 8 127 x old → Is 8 127 y new
+      → (a_left b_left : Members) × Is 8 127 a_left a × Is 8 127 b_left b
+        × (out ++ flat (diff a_left b_left) ≡ before ++ flat (diff x y))
+        × ((fit && fits a_left b_left) ≡ fits x y)
+
+-- `merge` has written `out` after `before`, and `left` and `rest` are left of `old` and `patch`.
+pub record Merging (old patch before left rest out : List ℕ) : Type 0 where
+  pub left_valid : Contents 8 left
+  pub rest_valid : Contents 8 rest
+  pub shorter : length left + length rest ≤ length old + length patch
+  pub all :
+      (x y : Members) → Is 8 127 x old → Is 8 127 y patch
+      → (a_left b_left : Members) × Is 8 127 a_left left × Is 8 127 b_left rest
+        × (out ++ flat (merge a_left b_left) ≡ before ++ flat (merge x y))

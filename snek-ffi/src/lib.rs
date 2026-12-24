@@ -23,14 +23,6 @@ pub mod leaf;
 pub mod lock;
 pub mod name;
 mod package;
-pub mod python {
-    pub struct Paths {
-        pub runtime: String,
-        pub crates: String,
-    }
-    pub fn files(_: &crate::Library, _: &Paths) -> Result<crate::Files, String> {
-        Err("not yet".into())
-    }
-}
+pub mod python;
 
 pub use package::{Files, Library, files, read, read_without};

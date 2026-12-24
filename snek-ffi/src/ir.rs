@@ -141,7 +141,7 @@ impl Api {
                 _ => "self".into(),
             };
             all.push(format!(
-                "What it returns keeps `{name}` borrowed until it is freed. Freeing `{name}` before is fine."
+                "What it returns keeps `{name}` borrowed, and alive, until it is freed."
             ));
         }
         if function.receiver == Some(Receiver::Mut)
@@ -207,8 +207,8 @@ pub struct Enum {
     pub docs: String,
     pub variants: Vec<Variant>,
     pub methods: Vec<Function>,
-    /// The object whose variants it names, if the crate itself has no such type.
-    pub of: Option<usize>,
+    /// Whether the crate itself has no such type, as it names the variants of another enum.
+    pub is_kind: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

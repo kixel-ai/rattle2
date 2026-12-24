@@ -1341,13 +1341,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rattle2_spike"
-version = "0.0.0"
-dependencies = [
- "spike",
-]
-
-[[package]]
 name = "rbsp"
 version = "0.0.0"
 dependencies = [

@@ -139,7 +139,7 @@ impl<'a> Collector<'a> {
                     docs,
                     variants: Vec::new(),
                     methods,
-                    of: None,
+                    is_kind: false,
                 });
                 Type::Enum(self.api.enums.len() - 1)
             } else {
@@ -786,42 +786,13 @@ impl<'a> Collector<'a> {
 
     // ---- What the glue adds
 
-    /// A function that the glue writes itself, without the crate's code.
-    fn made_up(&self, owner: &[String], name: &str, docs: &str, access: Access) -> Function {
-        let is_short = !matches!(
-            access,
-            Access::Clone | Access::Eq | Access::Hash | Access::Debug | Access::Zeroed
-        );
-        let receiver = match access {
-            Access::Make(_) | Access::New | Access::Zeroed => None,
-            Access::Push | Access::Pop => Some(Receiver::Mut),
-            Access::Take(_) => Some(Receiver::Owned),
-            _ => Some(Receiver::Ref),
-        };
-        Function {
-            path: owner.iter().cloned().chain([name.to_string()]).collect(),
-            docs: docs.into(),
-            receiver,
-            params: Vec::new(),
-            ok: Type::Unit,
-            err: None,
-            holds: false,
-            rebuilds: false,
-            total: true,
-            no_foreign_callback: true,
-            no_block: is_short,
-            loans: vec![None],
-            access,
-        }
-    }
-
     /// What Rattle derives for a type of the crate.
     fn derived(&mut self, it: &Named) -> Result<()> {
         let ty = self.types[it.name.as_str()].clone();
         let debug = matches!(&*it.kind, Kind::Value(value) if value.traits.debug);
         if debug {
             let path = self.path(&[&it.name]);
-            let mut function = self.made_up(
+            let mut function = made_up(
                 &path,
                 "debug",
                 "What Rust's `{:?}` writes of it.",
@@ -843,14 +814,14 @@ impl<'a> Collector<'a> {
         }
         let path = self.api.path(ty).cloned().unwrap_or_default();
         let docs = "Whether the two are equal.";
-        let mut eq = self.made_up(&path, "eq", docs, Access::Eq);
+        let mut eq = made_up(&path, "eq", docs, Access::Eq);
         eq.params = vec![Param {
             name: "other".into(),
             ty: Receiver::Ref.of(&self.api, ty),
         }];
         eq.ok = Type::Bool;
         let docs = "A hash, the same for any two that are equal, and another in each process.";
-        let mut hash = self.made_up(&path, "hash", docs, Access::Hash);
+        let mut hash = made_up(&path, "hash", docs, Access::Hash);
         hash.ok = Type::Int(Int::U64);
         self.methods(ty).extend([eq, hash]);
     }
@@ -875,60 +846,47 @@ impl<'a> Collector<'a> {
         };
         match form {
             Form::Hidden => {}
-            Form::Struct(fields) => all = self.shape(i, None, &fields)?,
-            Form::Tuple(parts) => all = self.shape(i, None, &numbered(parts))?,
+            Form::Struct(fields) => all = shape(&self.api, &own, None, &fields)?,
+            Form::Tuple(parts) => all = shape(&self.api, &own, None, &numbered(parts))?,
             Form::Array(n, item) if n <= 12 => {
-                all = self.shape(i, None, &numbered(vec![item; n]))?;
+                all = shape(&self.api, &own, None, &numbered(vec![item; n]))?;
             }
             Form::Array(..) => return Err(format!("C has no {}, of so many parts", path[1])),
             Form::Enum(variants) => {
-                let kinds = Enum {
-                    path: path.iter().cloned().chain(["Kind".to_string()]).collect(),
-                    docs: format!("Which variant a `{}` is.", path[1]),
-                    variants: (variants.iter().enumerate())
-                        .map(|(n, it)| Variant {
-                            discriminant: n as i128,
-                            fields: Vec::new(),
-                            tuple: false,
-                            ..it.clone()
-                        })
-                        .collect(),
-                    methods: Vec::new(),
-                    of: Some(i),
-                };
+                let kinds = kinds(&path, &variants);
                 self.api.enums.push(kinds);
-                let mut which = self.made_up(&path, "which", "Which variant it is.", Access::Which);
+                let mut which = made_up(&path, "which", "Which variant it is.", Access::Which);
                 which.ok = Type::Enum(self.api.enums.len() - 1);
                 all.push(which);
                 for it in &variants {
-                    all.extend(self.shape(i, Some(it), &it.fields)?);
+                    all.extend(shape(&self.api, &own, Some(it), &it.fields)?);
                 }
             }
             Form::List(_) if self.api.objects[i].form.block().is_some() => {
                 let docs = "One of `len` zeros.";
-                let mut zeroed = self.made_up(&path, "zeroed", docs, Access::Zeroed);
+                let mut zeroed = made_up(&path, "zeroed", docs, Access::Zeroed);
                 zeroed.params = vec![number("len")];
                 zeroed.ok = own.clone();
                 all.push(zeroed);
             }
             Form::List(item) => {
                 let docs = "One without items, and with room for `room` of them.";
-                let mut new = self.made_up(&path, "new", docs, Access::New);
+                let mut new = made_up(&path, "new", docs, Access::New);
                 new.params = vec![number("room")];
                 new.ok = own.clone();
-                let mut push = self.made_up(&path, "push", "Adds `item` at its end.", Access::Push);
+                let mut push = made_up(&path, "push", "Adds `item` at its end.", Access::Push);
                 push.params = vec![Param {
                     name: "item".into(),
                     ty: item.clone(),
                 }];
                 let docs = "Takes its last item, if it has any.";
-                let mut pop = self.made_up(&path, "pop", docs, Access::Pop);
+                let mut pop = made_up(&path, "pop", docs, Access::Pop);
                 pop.ok = Type::Option(Box::new(match &item {
                     it @ Type::Option(_) if !it.is_plain() => Type::Tuple(vec![it.clone()]),
                     it => it.clone(),
                 }));
                 let docs = "The item at `index`. It aborts if there is none: compare `index` with its length first.";
-                let mut get = self.made_up(&path, "get", docs, Access::Item);
+                let mut get = made_up(&path, "get", docs, Access::Item);
                 get.params = vec![number("index")];
                 get.ok = self.api.lent(&item);
                 get.loans = vec![(!get.ok.is_plain()).then_some(Arg::Receiver)];
@@ -937,7 +895,7 @@ impl<'a> Collector<'a> {
             Form::String => {}
         }
         if self.traits(&own).clone {
-            let mut clone = self.made_up(&path, "clone", "Another that is equal.", Access::Clone);
+            let mut clone = made_up(&path, "clone", "Another that is equal.", Access::Clone);
             clone.ok = own.clone();
             all.push(clone);
         }
@@ -953,108 +911,185 @@ impl<'a> Collector<'a> {
         }
         Ok(())
     }
+}
 
-    /// What makes a struct, a tuple or one variant of an enum, what gives each field, and what takes it apart.
-    fn shape(&mut self, i: usize, of: Option<&Variant>, fields: &[Field]) -> Result<Vec<Function>> {
-        let path = self.api.objects[i].path.clone();
-        let is_borrowing = self.api.objects[i].lifetimes > 0;
-        let own = &path[1];
-        let variant = of.map(|it| it.name.clone());
-        let what = match &variant {
-            Some(it) => format!("{own}::{it}"),
-            None => own.clone(),
-        };
-        let part = variant.as_ref().map(|it| snake(it));
-        let mut all = Vec::new();
+/// A function that the glue writes itself, without the crate's code.
+fn made_up(owner: &[String], name: &str, docs: &str, access: Access) -> Function {
+    let is_short = !matches!(
+        access,
+        Access::Clone | Access::Eq | Access::Hash | Access::Debug | Access::Zeroed
+    );
+    let receiver = match access {
+        Access::Make(_) | Access::New | Access::Zeroed => None,
+        Access::Push | Access::Pop => Some(Receiver::Mut),
+        Access::Take(_) => Some(Receiver::Owned),
+        _ => Some(Receiver::Ref),
+    };
+    Function {
+        path: owner.iter().cloned().chain([name.to_string()]).collect(),
+        docs: docs.into(),
+        receiver,
+        params: Vec::new(),
+        ok: Type::Unit,
+        err: None,
+        holds: false,
+        rebuilds: false,
+        total: true,
+        no_foreign_callback: true,
+        no_block: is_short,
+        loans: vec![None],
+        access,
+    }
+}
 
-        let (make, docs) = match (&part, of) {
-            (Some(part), Some(it)) => (
-                join("new", part),
-                format!("A new `{what}`.\n\n{}", it.docs)
-                    .trim_end()
-                    .to_string(),
-            ),
-            _ => (
-                "from_fields".to_string(),
-                format!("A new `{what}` of its fields."),
-            ),
-        };
-        let mut new = self.made_up(&path, &make, &docs, Access::Make(variant.clone()));
-        new.params = (fields.iter())
-            .map(|it| Param {
-                name: match it.name.parse::<usize>() {
-                    Ok(_) if fields.len() == 1 => "value".into(),
-                    Ok(n) => format!("value{n}"),
-                    Err(_) => it.name.clone(),
-                },
-                ty: it.ty.clone(),
-            })
+/// What makes a struct, a tuple or one variant of an enum, what gives each field, and what takes it apart.
+fn shape(api: &Api, ty: &Type, of: Option<&Variant>, fields: &[Field]) -> Result<Vec<Function>> {
+    let path = api.path(ty).cloned().unwrap_or_default();
+    let is_borrowing = matches!(ty, Type::Object(i) if api.objects[*i].lifetimes > 0);
+    let own = &path[1];
+    let variant = of.map(|it| it.name.clone());
+    let what = match &variant {
+        Some(it) => format!("{own}::{it}"),
+        None => own.clone(),
+    };
+    let part = variant.as_ref().map(|it| snake(it));
+    let mut all = Vec::new();
+
+    let (make, docs) = match (&part, of) {
+        (Some(part), Some(it)) => (
+            join("new", part),
+            format!("A new `{what}`.\n\n{}", it.docs)
+                .trim_end()
+                .to_string(),
+        ),
+        _ => (
+            "from_fields".to_string(),
+            format!("A new `{what}` of its fields."),
+        ),
+    };
+    let mut new = made_up(&path, &make, &docs, Access::Make(variant.clone()));
+    new.params = (fields.iter())
+        .map(|it| Param {
+            name: match it.name.parse::<usize>() {
+                Ok(_) if fields.len() == 1 => "value".into(),
+                Ok(n) => format!("value{n}"),
+                Err(_) => it.name.clone(),
+            },
+            ty: it.ty.clone(),
+        })
+        .collect();
+    new.ok = ty.clone();
+    new.holds = is_borrowing;
+    if is_borrowing {
+        let borrows = |it: &(usize, &Field)| it.1.ty.some().is_ref();
+        let lenders: Vec<usize> = (fields.iter().enumerate().filter(borrows))
+            .map(|it| it.0)
             .collect();
-        new.ok = Type::Object(i);
-        new.holds = is_borrowing;
-        if is_borrowing {
-            let borrows = |it: &(usize, &Field)| it.1.ty.some().is_ref();
-            let lenders: Vec<usize> = (fields.iter().enumerate().filter(borrows))
-                .map(|it| it.0)
-                .collect();
-            if let [one, two, ..] = lenders[..] {
-                return Err(format!(
-                    "`{what}` borrows with both `{}` and `{}`, and a borrow is of one value",
-                    fields[one].name, fields[two].name
-                ));
-            }
-            new.loans = vec![Some(
-                lenders.first().map_or(Arg::Static, |n| Arg::Param(*n)),
-            )];
+        if let [one, two, ..] = lenders[..] {
+            return Err(format!(
+                "`{what}` borrows with both `{}` and `{}`, and a borrow is of one value",
+                fields[one].name, fields[two].name
+            ));
         }
-        all.push(new);
+        new.loans = vec![Some(
+            lenders.first().map_or(Arg::Static, |n| Arg::Param(*n)),
+        )];
+    }
+    all.push(new);
 
-        for (n, it) in fields.iter().enumerate() {
-            let name = match (&part, it.name.as_str()) {
-                (Some(part), "0") if fields.len() == 1 => join("get", part),
-                (Some(part), name) => join(&join("get", part), name),
-                (None, name) => join("get", name),
-            };
-            let docs = match &variant {
-                Some(it) => format!("Of a `{it}`, or none if it is another variant."),
-                None => format!("Its `{}`.", it.name),
-            };
-            let docs = format!("{docs}\n\n{}", it.docs).trim_end().to_string();
-            let mut get = self.made_up(&path, &name, &docs, Access::Get(variant.clone(), n));
-            let lent = self.api.lent(&it.ty);
-            get.ok = match (&variant, lent) {
-                (Some(_), lent @ Type::Option(_)) | (None, lent) => lent,
-                (Some(_), lent) => Type::Option(Box::new(lent)),
-            };
-            get.loans = vec![(!get.ok.is_plain()).then_some(Arg::Receiver)];
-            all.push(get);
-        }
-        if is_borrowing || fields.is_empty() {
-            return Ok(all);
-        }
+    for (n, it) in fields.iter().enumerate() {
+        let name = match (&part, it.name.as_str()) {
+            (Some(part), "0") if fields.len() == 1 => join("get", part),
+            (Some(part), name) => join(&join("get", part), name),
+            (None, name) => join("get", name),
+        };
+        let docs = match &variant {
+            Some(it) => format!("Of a `{it}`, or none if it is another variant."),
+            None => format!("Its `{}`.", it.name),
+        };
+        let docs = format!("{docs}\n\n{}", it.docs).trim_end().to_string();
+        let mut get = made_up(&path, &name, &docs, Access::Get(variant.clone(), n));
+        let lent = api.lent(&it.ty);
+        get.ok = match (&variant, lent) {
+            (Some(_), lent @ Type::Option(_)) | (None, lent) => lent,
+            (Some(_), lent) => Type::Option(Box::new(lent)),
+        };
+        get.loans = vec![(!get.ok.is_plain()).then_some(Arg::Receiver)];
+        all.push(get);
+    }
+    if is_borrowing || fields.is_empty() {
+        return Ok(all);
+    }
 
-        let (take, docs) = match &part {
-            Some(part) => (
-                join("into", part),
-                format!(
-                    "The fields of a `{what}`. If it is another variant, this gives none, and it stays as it is."
-                ),
+    let (take, docs) = match &part {
+        Some(part) => (
+            join("into", part),
+            format!(
+                "The fields of a `{what}`. If it is another variant, this gives none, and it stays as it is."
             ),
-            None => ("into_fields".to_string(), "Its fields.".to_string()),
-        };
-        let mut take = self.made_up(&path, &take, &docs, Access::Take(variant.clone()));
-        let types: Vec<Type> = fields.iter().map(|it| it.ty.clone()).collect();
-        let whole = match &types[..] {
-            [it] if !(variant.is_some() && matches!(it, Type::Option(_))) => it.clone(),
-            _ => Type::Tuple(types),
-        };
-        take.ok = match variant {
-            Some(_) => Type::Option(Box::new(whole)),
-            None => whole,
-        };
-        take.loans = vec![None; take.oks().len()];
-        all.push(take);
-        Ok(all)
+        ),
+        None => ("into_fields".to_string(), "Its fields.".to_string()),
+    };
+    let mut take = made_up(&path, &take, &docs, Access::Take(variant.clone()));
+    let types: Vec<Type> = fields.iter().map(|it| it.ty.clone()).collect();
+    let whole = match &types[..] {
+        [it] if !(variant.is_some() && matches!(it, Type::Option(_))) => it.clone(),
+        _ => Type::Tuple(types),
+    };
+    take.ok = match variant {
+        Some(_) => Type::Option(Box::new(whole)),
+        None => whole,
+    };
+    take.loans = vec![None; take.oks().len()];
+    all.push(take);
+    Ok(all)
+}
+
+/// The same API, with functions that make each plain struct and enum of its parts, and that give those, as an object has them: for a
+/// language to which every value of Rust's is one that it can't see inside.
+pub fn with_parts(api: &Api) -> Result<Api> {
+    let mut made = api.clone();
+    let not_taken = |it: &Function| !matches!(it.access, Access::Take(_));
+    for (i, it) in api.records.iter().enumerate() {
+        if it.opaque.is_none() {
+            let all = shape(api, &Type::Record(i), None, &it.fields)?;
+            let own = &mut made.records[i].methods;
+            own.extend(all.into_iter().filter(not_taken));
+        }
+    }
+    for (i, it) in api.enums.iter().enumerate() {
+        if it.is_bare() {
+            continue;
+        }
+        made.enums.push(kinds(&it.path, &it.variants));
+        let docs = "Which variant it is.";
+        let mut which = made_up(&it.path, "which", docs, Access::Which);
+        which.ok = Type::Enum(made.enums.len() - 1);
+        let mut all = vec![which];
+        for of in &it.variants {
+            all.extend(shape(api, &Type::Enum(i), Some(of), &of.fields)?);
+        }
+        let own = &mut made.enums[i].methods;
+        own.extend(all.into_iter().filter(not_taken));
+    }
+    Ok(made)
+}
+
+/// An enumeration of the variants of an enum, which the crate has no type for.
+fn kinds(path: &[String], variants: &[Variant]) -> Enum {
+    Enum {
+        path: path.iter().cloned().chain(["Kind".to_string()]).collect(),
+        docs: format!("Which variant a `{}` is.", path[1]),
+        variants: (variants.iter().enumerate())
+            .map(|(n, it)| Variant {
+                discriminant: n as i128,
+                fields: Vec::new(),
+                tuple: false,
+                ..it.clone()
+            })
+            .collect(),
+        methods: Vec::new(),
+        is_kind: true,
     }
 }
 

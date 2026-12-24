@@ -270,7 +270,7 @@ pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_m
     fn enumeration(&mut self, i: usize) {
         let it = &self.abi.api.enums[i];
         // Rust gives the place of a variant itself.
-        if it.of.is_some() {
+        if it.is_kind {
             return;
         }
         let name = self.abi.enumeration(i);
@@ -435,7 +435,7 @@ pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_m
                 Type::Object(_) => self.rust.own(function, ty, value),
                 Type::Unit => "()".into(),
                 // One that Rust names no type for.
-                Type::Enum(i) if self.abi.api.enums[*i].of.is_some() => value.into(),
+                Type::Enum(i) if self.abi.api.enums[*i].is_kind => value.into(),
                 it if it.is_plain() => format!("{value}.lower()"),
                 _ => format!("(*{value}).lower()"),
             }

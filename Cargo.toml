@@ -19,7 +19,6 @@ members = [
   "slab",
   "snek",
   "snek-ffi",
-  "snek-ffi/rattle2_spike",
   "snek-ffi/replay",
   "snek-ffi/waits",
   "snek-python",
@@ -56,7 +55,6 @@ serde = { version = "1", features = ["derive"] }
 sha2 = { version = "0.11", default-features = false }
 siphasher = "1"
 snek-ffi = { path = "snek-ffi" }
-spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"
 toml = "1"

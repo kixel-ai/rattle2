@@ -81,7 +81,7 @@ impl Rust<'_> {
             Type::Ref(Mutability::Mut, it) => format!("&mut {}", self.ty(it)),
             Type::Record(i) => self.path(&self.api.records[*i].path),
             // The place of a variant.
-            Type::Enum(i) if self.api.enums[*i].of.is_some() => "i32".into(),
+            Type::Enum(i) if self.api.enums[*i].is_kind => "i32".into(),
             Type::Enum(i) => self.path(&self.api.enums[*i].path),
             Type::Tuple(all) => self.tuple(all),
             Type::Closure(_) => "()".into(),
@@ -288,9 +288,17 @@ impl Rust<'_> {
         // A pattern has no lifetimes.
         let path =
             (owner.and_then(|it| self.api.path(it))).map_or(String::new(), |it| self.path(it));
-        let object = match owner {
-            Some(Type::Object(i)) => Some(&self.api.objects[*i]),
+        let form = match owner {
+            Some(Type::Object(i)) => Some(self.api.objects[*i].form.clone()),
+            Some(Type::Record(i)) => Some(Form::Struct(self.api.records[*i].fields.clone())),
+            Some(Type::Enum(i)) => Some(Form::Enum(self.api.enums[*i].variants.clone())),
             _ => None,
+        };
+        let form = form.as_ref();
+        // An object is behind the guard of its borrow.
+        let place = match owner {
+            Some(Type::Object(_)) => "&*own",
+            _ => "&own",
         };
         match &function.access {
             Access::Call => {
@@ -315,7 +323,7 @@ impl Rust<'_> {
                 let ok = self.ty(&function.ok);
                 format!("<{ok} as ::std::convert::From<{own}>>::from({all})")
             }
-            Access::Make(variant) => match object.map(|it| &it.form) {
+            Access::Make(variant) => match form {
                 Some(Form::Tuple(_)) => format!("({all},)"),
                 Some(Form::Array(..)) => format!("[{all}]"),
                 Some(Form::Struct(fields)) => fields_of(&path, None, fields, |n| pass[n].clone()),
@@ -326,7 +334,7 @@ impl Rust<'_> {
                 _ => String::new(),
             },
             Access::Which => {
-                let Some(Form::Enum(variants)) = object.map(|it| &it.form) else {
+                let Some(Form::Enum(variants)) = form else {
                     return String::new();
                 };
                 let arms = variants.iter().enumerate().map(|(n, it)| {
@@ -347,7 +355,7 @@ impl Rust<'_> {
                     }
                 };
                 let names = |n: usize| format!("f{n}");
-                match object.map(|it| &it.form) {
+                match form {
                     Some(Form::Struct(fields)) => {
                         let pattern = fields_of(&path, None, fields, names);
                         format!("{{ let {pattern} = own; {} }}", parts(fields.len()))
@@ -367,7 +375,7 @@ impl Rust<'_> {
                     _ => "own".into(),
                 }
             }
-            Access::Get(variant, n) => match object.map(|it| &it.form) {
+            Access::Get(variant, n) => match form {
                 Some(Form::Struct(fields)) => {
                     let place = format!("(&own.{})", ident(&fields[*n].name));
                     self.lend(&fields[*n].ty, &place)
@@ -385,7 +393,7 @@ impl Rust<'_> {
                         _ => format!("Some({lent})"),
                     };
                     format!(
-                        "match &*own {{ {path}::{} {{ {}: it, .. }} => {lent}, _ => None }}",
+                        "match {place} {{ {path}::{} {{ {}: it, .. }} => {lent}, _ => None }}",
                         ident(&it.name),
                         ident(&field.name)
                     )
@@ -399,11 +407,11 @@ impl Rust<'_> {
                 true => format!("::std::vec::Vec::pop({all}).map(|it| (it,))"),
                 false => format!("::std::vec::Vec::pop({all})"),
             },
-            Access::Item => match object.map(|it| &it.form) {
+            Access::Item => match form {
                 Some(Form::List(it)) => self.lend(it, "(&own[a0])"),
                 _ => String::new(),
             },
-            Access::Clone => match object.is_some_and(|it| it.form.is_sliced()) {
+            Access::Clone => match form.is_some_and(Form::is_sliced) {
                 true => "::std::borrow::ToOwned::to_owned(&*own)".into(),
                 false => format!("<{own} as ::std::clone::Clone>::clone({all})"),
             },

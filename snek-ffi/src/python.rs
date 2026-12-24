@@ -1,23 +1,24 @@
-//! The CPython extension of a crate: a Rust crate that calls it directly through `snek-python`, and the Python package around it.
+//! The CPython extension of a crate, which calls it directly through `snek-python`, and the types of it for a type checker.
 //!
-//! - An object is a class of the extension's own, whose instances have a handle, or the value itself if that is `Copy`.
-//! - A record or an enum is a class of `__init__.py`, whose instances are tuples of the fields, or members of an `IntEnum`.
-//! - `Err(it)` raises an exception of the error's own class, whose `error` is `it`.
-//! - Bytes that Rust returns are a `memoryview` of them. One of what a value still has borrows that value until it is released.
+//! - A number, a `bool`, a tuple and `None` are Python's own, and an enum without fields an `IntEnum`.
+//! - Any other plain value is an instance of a class of its own, which has the value. Its functions make one of its parts, and give
+//!   those.
+//! - Of what stays Rust's, a `T` owns a value and a `TRef` borrows one. Every `T` is a `TRef` too, so what takes a `&T` takes both.
+//! - `Err(it)` raises an exception, whose `error` is `it`.
 //!
 //! Nothing here is proven: tests compare it with Rattle's interpreter.
 
-mod stub;
-#[cfg(test)]
-mod test;
-
-use crate::direct::{Direct, Given, Kind, built, is_leaf, names};
-use crate::ir::{Api, Enum, Field, Function, Mutability, Receiver, Type};
+use crate::call::{Call, Rust, ident};
+use crate::collect::with_parts;
+use crate::ir::{Access, Api, Arg, Form, Function, Mutability, Receiver, Type, Variant, each};
 use crate::name::snake;
 use crate::package::{Files, Library};
 use rattle_ir::plant;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+
+#[cfg(test)]
+mod test;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -31,20 +32,60 @@ pub struct Paths {
 
 /// The files of the Python package, and of the Cargo package that builds its extension.
 pub fn files(library: &Library, paths: &Paths) -> Result<Files> {
-    let writer = Writer::new(library)?;
+    files_without(library, paths, &[])
+}
+
+/// As [`files`], without the exports with these paths.
+pub fn files_without(library: &Library, paths: &Paths, left_out: &[&str]) -> Result<Files> {
+    let api = with_parts(&library.api)?;
     let name = &library.name;
+    let writer = Writer {
+        library: name,
+        python: Python {
+            api: &api,
+            package: "",
+        },
+        rust: Rust { api: &api },
+    };
+    let made = writer.write(left_out)?;
+    let docs = module_docs(name, &api.crates.join(", "));
     Ok(vec![
         ("Cargo.toml".into(), manifest(library, paths)),
         ("build.rs".into(), BUILD.into()),
-        ("src/lib.rs".into(), writer.extension()?),
-        (format!("{name}/__init__.py"), writer.package()?),
-        (format!("{name}/__init__.pyi"), writer.stub()?),
+        ("src/lib.rs".into(), made.extension),
         (
-            format!("{name}/_value.py"),
-            include_str!("python/value.py").into(),
+            format!("{name}/__init__.py"),
+            format!("{docs}\nfrom ._native import *\n"),
+        ),
+        (
+            format!("{name}/__init__.pyi"),
+            format!("{docs}\n{}", made.stub),
         ),
         (format!("{name}/py.typed"), String::new()),
     ])
+}
+
+fn module_docs(name: &str, crates: &str) -> String {
+    format!(
+        r#""""{name} calls {crates}, which is written in Rattle. Written by `snek ffi`. Do not edit.
+
+Rattle proved the MIR of {crates}. The Rust made of it, this package and all under it are only tested.
+
+A `T` owns a value that stays Rust's. `free` drops it now, or else Python does with the last reference. A `TRef` is a borrow of one,
+`&T`: functions lend them, and every `T` is one too. It keeps the value that lent it. A function that takes a `T` moves the value
+out, and leaves an empty `T`. Each call checks what it gets, and one that Rust's borrow checker would refuse raises `BorrowError`
+and does nothing. Any thread may use all of them.
+
+Every other class has a plain value, which never changes. `==`, `hash()` and `repr()` are Rust's where it has them, and `==` raises
+`TypeError` where it doesn't.
+
+Nothing here converts or copies unless you call it. `Bytes.view` and `String.view` borrow Python's own memory, `clone` copies to a
+value of Rust's, and `copy` to one of Python's. `read` gives a memoryview of numbers where they lie, and until it is released no
+call may change or move what it is of. CPython allocates an object for each value that a call gives, and Rust what the call's
+documentation says.
+"""
+"#
+    )
 }
 
 /// An extension's calls of CPython stay undefined until that loads it, which a Mac's linker has to be told.
@@ -80,296 +121,856 @@ fn manifest(library: &Library, paths: &Paths) -> String {
     out
 }
 
-/// A class of `__init__.py`, or a member of one, that calls make values of.
-#[derive(Clone, PartialEq, Eq, Debug)]
-enum Registered {
-    Record(usize),
-    /// An enum's own class, just before its members or the classes of its variants.
-    Enum(usize),
-    Variant(usize, usize),
-    Error(Type),
+/// How Python names what a library exports, which the extension and what tests it agree on.
+#[derive(Clone, Copy)]
+pub struct Python<'a> {
+    /// With the functions of [`with_parts`].
+    pub api: &'a Api,
+    /// What comes before a name of the package: nothing inside of it, or else its own and a `.`.
+    pub package: &'a str,
+}
+
+impl Python<'_> {
+    /// The class of a type with a name, or that owns one of its values.
+    pub fn class(&self, ty: &Type) -> String {
+        let path = self.api.path(ty).map(|it| it[1..].join("_"));
+        format!("{}{}", self.package, path.unwrap_or_default())
+    }
+
+    /// The type of what a function returns, or of what it takes unless the result keeps that borrowed.
+    pub fn annotation(&self, ty: &Type) -> String {
+        match ty {
+            Type::Unit => "None".into(),
+            Type::Bool => "_builtins.bool".into(),
+            Type::Int(_) | Type::U128 | Type::I128 => "_builtins.int".into(),
+            Type::F32 | Type::F64 => "_builtins.float".into(),
+            Type::Option(it) => format!("{} | None", self.annotation(it)),
+            Type::Tuple(all) => self.tuple(all.iter()),
+            Type::Array(n, it) => self.tuple(std::iter::repeat_n(&**it, *n)),
+            Type::Ref(_, it) if it.is_plain() => self.annotation(it),
+            Type::Ref(Mutability::Not, it) => self.class(it) + "Ref",
+            Type::Ref(_, it) if self.is_bytes(it) => self.class(it) + "Mut",
+            Type::Ref(_, it) => self.class(it),
+            ty => self.class(ty),
+        }
+    }
+
+    fn tuple<'t>(&self, all: impl Iterator<Item = &'t Type>) -> String {
+        let all: Vec<String> = all.map(|it| self.annotation(it)).collect();
+        format!("_builtins.tuple[{}]", all.join(", "))
+    }
+
+    /// Whether a borrow of this is a `[u8]`.
+    fn is_bytes(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Slice(i) if self.api.objects[*i].form.is_bytes())
+    }
+
+    /// The name of a function, below its class if it has one.
+    pub fn name(&self, function: &Function, owner: Option<&Type>) -> String {
+        match (owner, &function.access) {
+            (Some(_), Access::Eq) => "__eq__".into(),
+            (Some(_), Access::Hash) => "__hash__".into(),
+            (Some(_), Access::Debug) => "__repr__".into(),
+            (Some(_), _) => escape(function.name()),
+            (None, _) => format!("{}{}", self.package, escape(&function.path[1..].join("_"))),
+        }
+    }
+
+    /// The exception that an error raises.
+    pub fn exception(&self, error: &Type) -> String {
+        match self.api.path(error) {
+            Some(_) => self.class(error) + "Exception",
+            None => format!("{}RustError", self.package),
+        }
+    }
+}
+
+/// A function of a class or of the module.
+struct Method {
+    name: String,
+    /// The type of each parameter, but for `self`.
+    params: Vec<(String, String)>,
+    returns: String,
+    docs: String,
+    has_self: bool,
+    /// Its `rt::Method`.
+    how: String,
+}
+
+struct Class {
+    name: String,
+    docs: String,
+    base: Option<String>,
+    /// Whether another is below it, which only the class of a borrow has.
+    is_base: bool,
+    methods: Vec<Method>,
+    /// The functions of Python's own protocols, by the names of their slots.
+    slots: Vec<(&'static str, String)>,
 }
 
 struct Writer<'a> {
-    library: &'a Library,
-    api: &'a Api,
-    direct: Direct<'a>,
-    /// Each class of the extension's own.
-    natives: Vec<Type>,
-    registered: Vec<Registered>,
+    library: &'a str,
+    python: Python<'a>,
+    rust: Rust<'a>,
 }
 
-impl<'a> Writer<'a> {
-    fn new(library: &'a Library) -> Result<Self> {
-        let api = &library.api;
-        let direct = Direct { api };
-        direct.check().map_err(|why| format!("Python: {why}"))?;
-        let objects = (0..api.objects.len()).map(Type::Object);
-        let records = (0..api.records.len()).map(Type::Record);
-        let natives = (objects.chain(records)).filter(|it| direct.kind(it).is_some());
-        let mut registered = Vec::new();
-        for (i, it) in api.records.iter().enumerate() {
-            if it.opaque.is_none() {
-                registered.push(Registered::Record(i));
+struct Made {
+    extension: String,
+    stub: String,
+}
+
+/// The code of the extension, in the parts that it is made of.
+#[derive(Default)]
+struct Code {
+    /// The types that stand for those of the crate, and the functions.
+    items: String,
+    /// The tables of methods.
+    tables: String,
+    /// What runs as the module loads.
+    makes: String,
+}
+
+impl Writer<'_> {
+    fn write(&self, left_out: &[&str]) -> Result<Made> {
+        let api = self.python.api;
+        let (mut code, mut stub) = (Code::default(), String::new());
+        let mut errors: Vec<&Type> = Vec::new();
+        for (_, it) in api.all() {
+            let named = it.err.iter().filter(|it| api.path(it).is_some());
+            errors.extend(named.filter(|it| !errors.contains(it)).collect::<Vec<_>>());
+        }
+        // What the crate exports, with the number that its Rust function has.
+        let mut functions: BTreeMap<Option<String>, Vec<Method>> = BTreeMap::new();
+        let mut slots: BTreeMap<String, Vec<(&'static str, String)>> = BTreeMap::new();
+        for (n, (owner, function)) in api.all().enumerate() {
+            let path = function.path.join("::");
+            // An `IntEnum` has those of Python's protocols.
+            let is_bare = matches!(owner, Some(Type::Enum(i)) if api.enums[i].is_bare());
+            let is_protocol = matches!(function.access, Access::Eq | Access::Hash | Access::Debug);
+            if left_out.contains(&&*path) || is_bare && is_protocol {
+                continue;
             }
+            let about = |error| format!("Python: `{path}`: {error}");
+            self.check(function, owner.as_ref()).map_err(about)?;
+            let error = function.err.as_ref();
+            let error = error.map(|it| errors.iter().position(|other| *other == it));
+            self.function(&mut code, n, owner.as_ref(), function, error);
+            let class = owner.as_ref().map(|it| self.place(function, it));
+            let slot = match (&function.access, &owner) {
+                (Access::Eq, Some(_)) => "Py_tp_richcompare",
+                (Access::Hash, Some(_)) => "Py_tp_hash",
+                (Access::Debug, Some(_)) => "Py_tp_repr",
+                _ => {
+                    let method = self.method(n, owner.as_ref(), function);
+                    functions.entry(class).or_default().push(method);
+                    continue;
+                }
+            };
+            let own = (slot, format!("f{n}"));
+            slots
+                .entry(class.unwrap_or_default())
+                .or_default()
+                .push(own);
+        }
+        let mut classes = Vec::new();
+        for i in (0..api.enums.len()).filter(|i| api.enums[*i].is_bare()) {
+            let name = self.python.class(&Type::Enum(i));
+            let methods = functions.remove(&Some(name)).unwrap_or_default();
+            classes.push(self.enumeration(&mut code, &mut stub, i, methods)?);
+        }
+        let first = classes.len();
+        let mut plain = |ty: Type, docs: &str| {
+            let name = self.python.class(&ty);
+            let n = classes.len() - first;
+            let own = self.rust.ty(&ty);
+            let _ = writeln!(
+                code.items,
+                "static P{n}: rt::Class = rt::Class::new();\nimpl rt::Plain<{own}> for K {{\n\t\
+                 unsafe fn give(value: {own}) -> rt::Made<rt::Owned> {{ rt::value(&P{n}, value) }}\n\t\
+                 unsafe fn take(o: rt::Obj, at: &str) -> rt::Made<{own}> {{ rt::take(o, &P{n}, {name:?}, at) }}\n}}\n"
+            );
+            let class = Class {
+                docs: docs.into(),
+                base: None,
+                is_base: false,
+                methods: functions.remove(&Some(name.clone())).unwrap_or_default(),
+                slots: slots.remove(&name).unwrap_or_default(),
+                name,
+            };
+            let spec = self.class(&mut code.tables, &mut stub, &class);
+            let _ = writeln!(
+                code.makes,
+                "\t\trt::plains::<{own}>(module, &P{n}, &{spec})?;"
+            );
+            classes.push(class);
+        };
+        for (i, it) in api.records.iter().enumerate() {
+            plain(Type::Record(i), &it.docs);
         }
         for (i, it) in api.enums.iter().enumerate() {
-            registered.push(Registered::Enum(i));
-            registered.extend((0..it.variants.len()).map(|n| Registered::Variant(i, n)));
+            if !it.is_bare() {
+                plain(Type::Enum(i), &it.docs);
+            }
         }
-        let mut errors = Vec::new();
-        for (_, function) in api.all() {
-            errors.extend(function.err.clone().filter(|it| !errors.contains(it)));
-        }
-        registered.extend(errors.into_iter().map(Registered::Error));
-        let writer = Self {
-            library,
-            api,
-            direct,
-            natives: natives.collect(),
-            registered,
-        };
-        writer.claim()?;
-        Ok(writer)
-    }
-
-    // ---- Names
-
-    fn name_of(&self, ty: &Type) -> &str {
-        let path = self.api.path(ty).and_then(|it| it.last());
-        path.map_or("", String::as_str)
-    }
-
-    fn exception(&self, error: &Type) -> String {
-        format!("{}Exception", self.name_of(error))
-    }
-
-    /// What Python calls a function by, for messages.
-    fn called(&self, owner: Option<&Type>, function: &Function) -> String {
-        match owner {
-            Some(it) => format!("{}.{}", self.name_of(it), escape(function.name())),
-            None => escape(function.name()),
-        }
-    }
-
-    /// Refuses two items of one name in Python.
-    fn claim(&self) -> Result<()> {
-        let mut taken: BTreeMap<String, String> = BTreeMap::new();
-        let mut claim = |name: String, what: String| match taken.insert(name.clone(), what.clone())
-        {
-            Some(other) => Err(format!("Python: {what} and {other} are both {name}")),
-            None => Ok(()),
-        };
-        claim(
-            "BorrowError".into(),
-            "the exception of a broken borrow".into(),
-        )?;
-        claim("RustError".into(), "the class of all errors".into())?;
-        for ty in self.types() {
-            let name = self.name_of(&ty);
-            let what = self
-                .api
-                .path(&ty)
-                .map(|it| it.join("::"))
-                .unwrap_or_default();
-            claim(name.into(), what.clone())?;
-            let mut members: Vec<(String, String)> = Vec::new();
-            let (fields, methods): (Vec<String>, &[Function]) = match &ty {
-                Type::Record(i) => {
-                    let it = &self.api.records[*i];
-                    (
-                        it.fields.iter().map(|it| field(&it.name)).collect(),
-                        &it.methods,
-                    )
-                }
-                Type::Enum(i) => {
-                    let it = &self.api.enums[*i];
-                    let names = it.variants.iter().map(|v| variant(it, &v.name));
-                    (names.collect(), &it.methods)
-                }
-                Type::Object(i) => (Vec::new(), &self.api.objects[*i].methods),
-                _ => continue,
+        for (i, it) in api.objects.iter().enumerate() {
+            let name = self.python.class(&Type::Object(i));
+            let of = self.object(i, |name| {
+                let methods = functions
+                    .remove(&Some(name.to_string()))
+                    .unwrap_or_default();
+                (methods, slots.remove(name).unwrap_or_default())
+            });
+            let specs: Vec<String> = (of.iter())
+                .map(|it| self.class(&mut code.tables, &mut stub, it))
+                .collect();
+            let changing = match specs.get(2) {
+                Some(it) => format!("Some(&{it})"),
+                None => "None".into(),
             };
-            members.extend(
-                fields
-                    .into_iter()
-                    .map(|it| (it, "a field or variant".into())),
+            let is_leaf = it.form == Form::String || it.form.block().is_some();
+            let _ = writeln!(
+                code.items,
+                "static C{i}: rt::Classes = rt::Classes::new();\nstruct O{i};\nimpl rt::Handle for O{i} {{\n\t\
+                 type Value = {};\n\tconst NAME: &'static str = {name:?};\n\tconst IS_LEAF: bool = {is_leaf};\n\t\
+                 fn classes() -> &'static rt::Classes {{ &C{i} }}\n}}\n",
+                self.rust.ty(&Type::Object(i))
             );
-            members.extend(
-                methods
-                    .iter()
-                    .map(|it| (escape(it.name()), "a method".into())),
+            let _ = writeln!(
+                code.makes,
+                "\t\trt::handles::<O{i}>(module, &{}, &{}, {changing})?;",
+                specs[1], specs[0]
             );
-            // An instance of a variant's class has its fields next to what the enum's class has.
-            if let Type::Enum(i) = &ty {
-                for of in &self.api.enums[*i].variants {
-                    let mut fields = of.fields.iter().map(|it| field(&it.name));
-                    if let Some(it) = fields.find(|it| members.iter().any(|(name, _)| name == it)) {
-                        let of = &of.name;
-                        return Err(format!(
-                            "Python: {what} and its variant {of} both have a {it}"
-                        ));
-                    }
+            classes.extend(of);
+        }
+        let own = functions.remove(&None).unwrap_or_default();
+        if let Some(it) = functions.keys().flatten().chain(slots.keys()).next() {
+            return Err(format!("Python: `{it}` has functions, but no class"));
+        }
+        self.claim(&classes, &own, &errors)?;
+        for (n, it) in errors.iter().enumerate() {
+            let (name, of) = (self.python.exception(it), self.python.class(it));
+            let _ = writeln!(
+                code.makes,
+                "\t\trt::exception(module, &E[{n}], {}, {}, rt::rust_error().object())?;",
+                c(&format!("{}.{name}", self.library)),
+                c(&format!(
+                    "A call returned an `Err`, whose `{of}` is `error`."
+                ))
+            );
+            let _ = write!(stub, "\nclass {name}(RustError):\n\terror: {of}\n");
+        }
+        for it in &own {
+            stub.push('\n');
+            method(&mut stub, it, false);
+        }
+        let table = table("FUNCTIONS", &own, "");
+        Ok(Made {
+            extension: self.extension(&code, &table, errors.len()),
+            stub: format!("{STUB}{stub}"),
+        })
+    }
+
+    /// The class that a function of a type is a method of. What only borrows is that of the borrow, which the owner's is below.
+    fn place(&self, function: &Function, owner: &Type) -> String {
+        let is_lent =
+            function.receiver == Some(Receiver::Ref) && function.keeps() != Some(Arg::Receiver);
+        let part = if owner.is_object() && is_lent {
+            "Ref"
+        } else {
+            ""
+        };
+        self.python.class(owner) + part
+    }
+
+    /// Refuses what Python has no form for, or this none yet.
+    fn check(&self, function: &Function, owner: Option<&Type>) -> Result<()> {
+        if function.receiver == Some(Receiver::Mut) && owner.is_some_and(Type::is_plain) {
+            return Err("it changes a plain value in place, which no value of Python's can".into());
+        }
+        if function.is_group() && function.err.is_some() {
+            return Err("it returns a `Result` of an `Option` of a tuple that isn't plain".into());
+        }
+        let params = function.params.iter().map(|it| &it.ty);
+        for ty in params.clone() {
+            if matches!(ty.base(), Type::Closure(_)) {
+                return Err("Python has no binding for a callback yet".into());
+            }
+            if matches!(ty, Type::Ref(Mutability::Mut, it) if it.is_plain()) {
+                return Err("it changes a plain value of the caller's in place".into());
+            }
+        }
+        for ty in params.chain(function.oks()).chain(&function.err) {
+            let mut why = None;
+            each(ty, &mut |it| match it {
+                Type::Option(some) if matches!(**some, Type::Option(_) | Type::Unit) => {
+                    why = Some("`None` would be two values of an `Option` in it");
                 }
+                Type::Result(..) => why = Some("it has a `Result` inside another type"),
+                Type::Tuple(all) if it.is_plain() && all.len() > 4 => {
+                    why = Some("it has a plain tuple of more than 4");
+                }
+                _ => {}
+            });
+            if let Some(why) = why {
+                return Err(why.into());
             }
-            for (name, kind) in members {
-                claim(
-                    format!("{}.{name}", self.name_of(&ty)),
-                    format!("{kind} of {what}"),
-                )?;
-            }
-        }
-        for it in &self.registered {
-            if let Registered::Error(ty) = it {
-                claim(
-                    self.exception(ty),
-                    format!("the exception of {}", self.name_of(ty)),
-                )?;
-            }
-        }
-        for it in &self.api.functions {
-            claim(escape(it.name()), it.path.join("::"))?;
         }
         Ok(())
     }
 
-    fn types(&self) -> impl Iterator<Item = Type> + use<> {
-        (0..self.api.records.len())
-            .map(Type::Record)
-            .chain((0..self.api.enums.len()).map(Type::Enum))
-            .chain((0..self.api.objects.len()).map(Type::Object))
+    /// Refuses two items of one name.
+    fn claim(&self, classes: &[Class], own: &[Method], errors: &[&Type]) -> Result<()> {
+        let mut names: Vec<String> = vec!["BorrowError".into(), "RustError".into()];
+        names.extend(errors.iter().map(|it| self.python.exception(it)));
+        names.extend(own.iter().map(|it| it.name.clone()));
+        for it in classes {
+            names.push(it.name.clone());
+            names.extend((it.methods.iter()).map(|of| format!("{}.{}", it.name, of.name)));
+            // It has those of the borrow too.
+            if let Some(base) = &it.base {
+                let base = classes.iter().find(|it| it.name == *base);
+                let all = base.iter().flat_map(|it| &it.methods);
+                names.extend(all.map(|of| format!("{}.{}", it.name, of.name)));
+            }
+        }
+        names.sort();
+        match names.windows(2).find(|it| it[0] == it[1]) {
+            Some(it) => Err(format!("Python: two items would both be `{}`", it[0])),
+            None => Ok(()),
+        }
     }
 
-    fn native(&self, ty: &Type) -> Option<usize> {
-        self.natives.iter().position(|it| it == ty)
-    }
+    // ---- Classes
 
-    /// The static of a class that `__init__.py` has.
-    fn class(&self, it: &Registered) -> String {
-        let at = self.registered.iter().position(|other| other == it);
-        format!("&CLASSES[{}]", at.unwrap_or(usize::MAX))
-    }
-
-    /// What the extension and the package have to agree on: the API, and the version of this file.
-    fn contract(&self) -> Result<u64> {
-        let api = serde_json::to_string(&self.api.without_docs()).map_err(|it| it.to_string())?;
-        // FNV-1a, which any run of this gives the same.
-        let hash = api.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, it| {
-            (hash ^ u64::from(it)).wrapping_mul(0x0100_0000_01b3)
-        });
-        Ok(hash >> 1)
-    }
-
-    // ---- The extension
-
-    fn extension(&self) -> Result<String> {
-        let name = &self.library.name;
-        let mut out = format!(
-            "//! Written by `snek ffi`: the CPython extension of {name}. Do not edit. Only tests check it.\n\
-             #![allow(clippy::all, dead_code, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn, unused_braces, unused_mut, unused_parens, \
-             unused_unsafe, unused_variables)]\n\
-             #![expect(clippy::undocumented_unsafe_blocks, reason = \"CPython calls these attached, with live arguments\")]\n\n\
-             use snek_python as rt;\n\n\
-             static NATIVE: [rt::Class; {}] = [const {{ rt::Class::new() }}; _];\n\
-             static CLASSES: [rt::Class; {}] = [const {{ rt::Class::new() }}; _];\n\n",
-            self.natives.len(),
-            self.registered.len()
+    /// An `IntEnum`, with the crate's own functions.
+    fn enumeration(
+        &self,
+        code: &mut Code,
+        stub: &mut String,
+        i: usize,
+        methods: Vec<Method>,
+    ) -> Result<Class> {
+        let (it, ty) = (&self.python.api.enums[i], Type::Enum(i));
+        let name = self.python.class(&ty);
+        // What every `IntEnum` has.
+        const TAKEN: &str = " as_integer_ratio bit_count bit_length conjugate denominator from_bytes imag is_integer name numerator real \
+            to_bytes value ";
+        if let Some(it) = (methods.iter()).find(|it| TAKEN.contains(&format!(" {} ", it.name))) {
+            let message = format!("Python: `{name}.{}` is a name of every `IntEnum`", it.name);
+            return Err(message);
+        }
+        let _ = writeln!(
+            stub,
+            "\nclass {name}(_enum.IntEnum):\n{}",
+            docstring(&it.docs, "\t")
         );
-        for i in 0..self.api.records.len() {
-            if self.native(&Type::Record(i)).is_none() {
-                self.record(&mut out, i);
-            }
+        let (mut gives, mut takes, mut variants) = (String::new(), String::new(), String::new());
+        let own = self.rust.ty(&ty);
+        for (n, v) in it.variants.iter().enumerate() {
+            let number = i64::try_from(v.discriminant)
+                .map_err(|_| format!("Python: `{name}::{}` doesn't fit 64 bits", v.name))?;
+            let member = member(v);
+            let _ = write!(stub, "\t{member} = {number}\n{}", docstring(&v.docs, "\t"));
+            let _ = write!(variants, "({}, {number}), ", c(&member));
+            let taken = plant!(number, "python-variant" => number ^ 1);
+            let _ = write!(gives, "{own}::{} => {n}, ", ident(&v.name));
+            let _ = write!(takes, "{taken} => Ok({own}::{}), ", ident(&v.name));
         }
-        for i in 0..self.api.enums.len() {
-            self.enumeration(&mut out, i);
-        }
-        let mut tables: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (n, (owner, function)) in self.api.all().enumerate() {
-            self.function(&mut out, n, owner.as_ref(), function);
-            let table = match &owner {
-                Some(it) => format!("OF_{}", self.name_of(it)),
-                None => "FUNCTIONS".into(),
-            };
-            let entry = self.entry(n, owner.as_ref(), function);
-            tables.entry(table).or_default().push(entry);
-        }
-        tables
-            .entry("FUNCTIONS".into())
-            .or_default()
-            .push("rt::Method::Fast(register).entry(c\"_register\", c\"\", false)".into());
-        let mut makes = String::new();
-        for (n, ty) in self.natives.iter().enumerate() {
-            let (name, rust) = (self.name_of(ty), self.direct.rust(ty));
-            let entries = tables.entry(format!("OF_{name}")).or_default();
-            let make = match self.direct.kind(ty) {
-                Some(Kind::Plain) => "plains",
-                _ => {
-                    let of =
-                        "Drops the value as its `with` ends. A later use raises `BorrowError`.";
-                    entries
-                        .push("rt::Method::Alone(this).entry(c\"__enter__\", c\"\", false)".into());
-                    entries.push(format!(
-                        "rt::Method::Fast(exit::<{rust}>).entry(c\"__exit__\", {}, false)",
-                        c(of)
-                    ));
-                    "handles"
-                }
-            };
+        let count = it.variants.len();
+        let _ = writeln!(
+            code.items,
+            "static E{i}: rt::Class = rt::Class::new();\nstatic M{i}: [rt::Class; {count}] = [const {{ rt::Class::new() }}; {count}];\n"
+        );
+        if !it.is_kind {
             let _ = writeln!(
-                makes,
-                "\t\trt::{make}::<{rust}>(&NATIVE[{n}], {}, {}, OF_{name}.get())?;\n\t\trt::define(module, {}, &NATIVE[{n}])?;",
-                c(&format!("{}.{name}", self.library.name)),
-                c(self.docs(ty)),
-                c(name)
+                code.items,
+                "impl rt::Plain<{own}> for K {{\n\t\
+                 unsafe fn give(value: {own}) -> rt::Made<rt::Owned> {{ rt::member(&M{i}, match value {{ {gives}}}) }}\n\t\
+                 unsafe fn take(o: rt::Obj, at: &str) -> rt::Made<{own}> {{\n\t\t\
+                 match rt::chosen(o, &E{i}, {name:?}, at)? {{ {takes}_ => Err(rt::unexpected(at, {name:?}, o)) }}\n\t}}\n}}\n"
             );
         }
-        let mut gives = String::new();
-        for (table, entries) in &tables {
-            let owner = table.strip_prefix("OF_").unwrap_or_default();
-            let is_ours = |it: &&Registered| match it {
-                Registered::Record(i) => self.name_of(&Type::Record(*i)) == owner,
-                Registered::Enum(i) => self.name_of(&Type::Enum(*i)) == owner,
-                _ => false,
-            };
-            if let Some(it) = self.registered.iter().find(is_ours) {
-                let _ = writeln!(gives, "\trt::methods({}, {table}.get())?;", self.class(it));
-            }
-            let _ = writeln!(
-                out,
-                "static {table}: rt::Table<rt::ffi::PyMethodDef, {}> = rt::Table::new([\n{}\trt::ffi::PyMethodDef::zeroed(),\n]);\n",
-                entries.len() + 1,
-                entries
-                    .iter()
-                    .map(|it| format!("\t{it},\n"))
-                    .collect::<String>()
-            );
+        for it in &methods {
+            method(stub, it, true);
         }
-        let docs = c(&format!(
-            "The extension of {name}, which its __init__.py is for."
+        (code.tables).push_str(&table(&format!("OF_{name}"), &methods, &format!("{name}.")));
+        let _ = writeln!(
+            code.makes,
+            "\t\trt::enumeration(module, (&E{i}, &M{i}), {}, {}, [{variants}], OF_{name}.get())?;",
+            c(&format!("{}.{name}", self.library)),
+            c(&it.docs)
+        );
+        Ok(Class {
+            name,
+            docs: it.docs.clone(),
+            base: None,
+            is_base: false,
+            methods,
+            slots: Vec::new(),
+        })
+    }
+
+    /// The classes of object `i`: that of a borrow, that of the value, and for `Bytes` that of a `&mut [u8]`. `parts` has what the
+    /// crate has for each.
+    fn object(
+        &self,
+        i: usize,
+        mut parts: impl FnMut(&str) -> (Vec<Method>, Vec<(&'static str, String)>),
+    ) -> Vec<Class> {
+        let it = &self.python.api.objects[i];
+        let name = self.python.class(&Type::Object(i));
+        let mut class = |name: String, docs: String, base: Option<String>| {
+            let (methods, slots) = parts(&name);
+            Class {
+                name,
+                docs,
+                base,
+                is_base: false,
+                methods,
+                slots,
+            }
+        };
+        let docs = format!("`&{name}`: a borrow of a `{name}`, or one itself.");
+        let mut lent = class(format!("{name}Ref"), docs, None);
+        lent.is_base = true;
+        let docs = format!("{}\n\nIt owns its value.", it.docs);
+        let mut own = class(name.clone(), docs.trim().into(), Some(lent.name.clone()));
+        let of = |how: &str, name: &str, returns: &str, docs: &str| Method {
+            name: name.into(),
+            params: Vec::new(),
+            returns: returns.into(),
+            docs: docs.into(),
+            has_self: true,
+            how: format!("rt::Method::Alone(rt::{how})"),
+        };
+        let docs = "Drops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing.";
+        own.methods
+            .push(of(&format!("free::<O{i}>"), "free", "None", docs));
+        let item = match &it.form {
+            Form::String => "u8".to_string(),
+            Form::List(it) => self.rust.ty(it),
+            _ => return vec![lent, own],
+        };
+        let len = format!("rt::len::<O{i}, {item}>");
+        lent.slots.push(("Py_sq_length", len));
+        let mut view = |what: &str, takes: &str, docs: &str| {
+            own.methods.push(Method {
+                name: "view".into(),
+                params: vec![("object".into(), takes.into())],
+                returns: format!("{name}Ref"),
+                docs: docs.into(),
+                has_self: false,
+                how: format!("rt::Method::One(rt::{what})"),
+            });
+        };
+        if it.form == Form::String {
+            let docs = "A borrow of Python's own text, with no copy. CPython makes UTF-8 of a text that isn't ASCII once, and keeps it.";
+            view(&format!("view_text::<O{i}>"), "_builtins.str", docs);
+            let docs = "Python's own text: a copy, with an allocation.";
+            let copy = of(&format!("copy_text::<O{i}>"), "copy", "_builtins.str", docs);
+            lent.methods.push(copy);
+        } else if it.form.block().is_some() {
+            let docs = "A borrow of Python's own numbers, with no copy: a `bytes`, or a `memoryview` of one or of what `read` gave. Of memory that may change, copy it first.";
+            let takes = "_builtins.bytes | _builtins.memoryview";
+            view(&format!("view::<O{i}, {item}>"), takes, docs);
+            let docs = "A `memoryview` of the numbers where they lie, with no copy. Until it is released, a call that would change, move or free them raises `BorrowError`.";
+            let read = format!("read::<O{i}, {item}>");
+            let kind = match self.python.api.objects[i].form.block() {
+                Some(Type::F32 | Type::F64) => "_builtins.memoryview[_builtins.float]",
+                _ => "_builtins.memoryview",
+            };
+            lent.methods.push(of(&read, "read", kind, docs));
+        }
+        if !it.form.is_bytes() {
+            return vec![lent, own];
+        }
+        let docs = "Python's own bytes: a copy, with an allocation.";
+        let copy = of(
+            &format!("copy_bytes::<O{i}>"),
+            "copy",
+            "_builtins.bytes",
+            docs,
+        );
+        lent.methods.push(copy);
+        let docs = "`&mut` of all bytes, for a function that changes them. Any other use of `self` ends it.";
+        own.methods.push(of(
+            &format!("as_mut::<O{i}>"),
+            "as_mut",
+            &format!("{name}Mut"),
+            docs,
         ));
+        let docs = "`&mut [u8]`: a borrow of bytes that nothing else uses meanwhile.".to_string();
+        let mut changing = class(format!("{name}Mut"), docs, None);
+        let docs = "A `memoryview` that writes to the bytes where they lie. Until it is released, any other use of them raises `BorrowError`.";
+        let write = of(
+            &format!("write::<O{i}>"),
+            "write",
+            "_builtins.memoryview",
+            docs,
+        );
+        changing.methods.push(write);
+        changing.slots.push(("Py_sq_length", "rt::len_mut".into()));
+        vec![lent, own, changing]
+    }
+
+    /// Writes a class to the tables and the stub, and gives its `rt::Spec`.
+    fn class(&self, tables: &mut String, stub: &mut String, it: &Class) -> String {
+        let name = &it.name;
+        let base = it
+            .base
+            .as_ref()
+            .map_or(String::new(), |it| format!("({it})"));
+        let word = match it.is_base {
+            true => "_disjoint_base",
+            false => "_typing.final",
+        };
         let _ = write!(
-            out,
-            r#"unsafe extern "C" fn this(this: rt::Obj, _: rt::Obj) -> rt::Obj {{
-	rt::called(|| Ok(rt::Owned::to(this)))
+            stub,
+            "\n@{word}\nclass {name}{base}:\n{}",
+            docstring(&it.docs, "\t")
+        );
+        for of in &it.methods {
+            method(stub, of, true);
+        }
+        let has = |slot: &str| it.slots.iter().any(|it| it.0 == slot);
+        if has("Py_sq_length") {
+            stub.push_str("\tdef __len__(self) -> _builtins.int: ...\n");
+        }
+        let mut slots = it.slots.clone();
+        if it.base.is_none() {
+            stub.push_str("\tdef __eq__(self, other: object, /) -> _builtins.bool: ...\n");
+            stub.push_str(match has("Py_tp_hash") {
+                true => "\tdef __hash__(self) -> _builtins.int: ...\n",
+                false => "\t__hash__: _typing.ClassVar[None]  # type: ignore[assignment]\n",
+            });
+            // CPython would say that two never are equal, unless they are one instance, and it hashes no class with only a `==`.
+            if !has("Py_tp_richcompare") {
+                slots.push(("Py_tp_richcompare", "incomparable".into()));
+            }
+        }
+        let table = format!("OF_{name}");
+        tables.push_str(&self::table(&table, &it.methods, &format!("{name}.")));
+        let slots: String = (slots.iter())
+            .map(|(slot, function)| format!("rt::slot(rt::ffi::{slot}, {function} as *mut _), "))
+            .collect();
+        format!(
+            "rt::Spec {{ name: {}, docs: {}, methods: {table}.get(), slots: &[{slots}] }}",
+            c(&format!("{}.{name}", self.library)),
+            c(&it.docs)
+        )
+    }
+
+    // ---- Functions
+
+    /// What Python calls a function by, for messages.
+    fn called(&self, owner: Option<&Type>, function: &Function) -> String {
+        let name = self.python.name(function, owner);
+        match owner {
+            Some(it) => format!("{}.{name}", self.python.class(it)),
+            None => name,
+        }
+    }
+
+    fn method(&self, n: usize, owner: Option<&Type>, function: &Function) -> Method {
+        let params = function.params.iter().enumerate().map(|(at, it)| {
+            let ty = match function.keeps() == Some(Arg::Param(at)) {
+                true => self.python.class(it.ty.base()),
+                false => self.python.annotation(&it.ty),
+            };
+            (parameter(&it.name), ty)
+        });
+        let notes = self.python.api.notes(function, &|it| parameter(it));
+        let mut docs = vec![function.docs.trim().to_string(), notes.join("\n")];
+        docs.extend(function.err.as_ref().map(|it| {
+            let error = self.python.annotation(it).replace("_builtins.", "");
+            format!(
+                "Raises `{}` for an `Err`, whose `{error}` is its `error`.",
+                self.python.exception(it)
+            )
+        }));
+        docs.retain(|it| !it.is_empty());
+        let form = if function.params.is_empty() {
+            "Alone"
+        } else {
+            "Fast"
+        };
+        Method {
+            name: self.python.name(function, owner),
+            params: params.collect(),
+            returns: self.python.annotation(&function.ok),
+            docs: docs.join("\n\n"),
+            has_self: function.receiver.is_some(),
+            how: format!("rt::Method::{form}(f{n})"),
+        }
+    }
+
+    /// The item of a slice.
+    fn item(&self, i: usize) -> String {
+        match &self.python.api.objects[i].form {
+            Form::List(it) => self.rust.ty(it),
+            _ => "u8".into(),
+        }
+    }
+
+    /// What the call gets for the argument `o`, as a `rt::Made`: what [`crate::call`] says that a language passes.
+    fn lift(&self, ty: &Type, o: &str, at: &str, keeps: bool) -> String {
+        let own = |i: usize| format!("rt::owned::<O{i}>({o}, {at})");
+        match ty {
+            Type::Option(it) if !ty.is_plain() => {
+                let none = match it.is_object() {
+                    true => "::std::ptr::null()",
+                    false => "rt::Ref::NONE",
+                };
+                let some = self.lift(it, "o", at, keeps);
+                format!("rt::option({o}, |o| {some}).map(|it| it.unwrap_or({none}))")
+            }
+            Type::Object(i) => own(*i),
+            Type::Ref(m, it) => match (&**it, m) {
+                (Type::Object(i) | Type::Slice(i), _) if keeps => own(*i),
+                (Type::Slice(i), Mutability::Mut) if self.python.is_bytes(it) => {
+                    format!("rt::changing::<O{i}>({o}, {at})")
+                }
+                (Type::Object(i) | Type::Slice(i), Mutability::Mut) => own(*i),
+                (Type::Object(i), _) => format!("rt::borrowed::<O{i}>({o}, {at})"),
+                (Type::Slice(i), _) => {
+                    format!("rt::sliced::<O{i}, {}>({o}, AT, {at})", self.item(*i))
+                }
+                (it, _) => self.lift(it, o, at, false),
+            },
+            ty => format!("<K as rt::Plain<{}>>::take({o}, {at})", self.rust.ty(ty)),
+        }
+    }
+
+    /// What of slot `n` leaves the call: a value, a handle or a borrow.
+    fn lower(&self, function: &Function, call: &Call, n: usize, ty: &Type, value: &str) -> String {
+        match ty.some() {
+            // Python's own text, made of this.
+            _ if function.access == Access::Debug => value.into(),
+            it if it.is_ref() => self.rust.borrow(call, n, ty, value),
+            Type::Object(i) => format!(
+                "rt::Fresh::<O{i}>::new({})",
+                self.rust.own(function, ty, value)
+            ),
+            Type::Ref(..) => format!("::std::clone::Clone::clone({value})"),
+            _ => value.into(),
+        }
+    }
+
+    /// The object for that, as a `rt::Made`.
+    fn give(&self, ty: &Type, lender: Option<Arg>, value: &str) -> String {
+        match (ty.some(), ty.base()) {
+            (it, _) if it.is_ref() => {
+                let (Type::Ref(m, of), lender) = (
+                    it,
+                    match lender {
+                        Some(Arg::Receiver) => "this".to_string(),
+                        Some(Arg::Param(n)) => format!("o{n}"),
+                        _ => "::std::ptr::null_mut()".into(),
+                    },
+                ) else {
+                    return String::new();
+                };
+                let (Type::Object(i) | Type::Slice(i)) = **of else {
+                    return String::new();
+                };
+                format!(
+                    "rt::lent::<O{i}>({value}, {}, {})",
+                    *m == Mutability::Mut,
+                    plant!(lender, "python-lender-lost" => "::std::ptr::null_mut()".to_string())
+                )
+            }
+            (Type::Object(_), _) => format!("{value}.give()"),
+            (_, Type::Enum(i)) if self.python.api.enums[*i].is_kind => {
+                format!("rt::member(&M{i}, {value} as usize)")
+            }
+            (_, it) => format!("<K as rt::Plain<{}>>::give({value})", self.rust.ty(it)),
+        }
+    }
+
+    fn function(
+        &self,
+        code: &mut Code,
+        n: usize,
+        owner: Option<&Type>,
+        function: &Function,
+        error: Option<Option<usize>>,
+    ) {
+        let name = self.called(owner, function);
+        let at = |arg: &str| format!("\"{name}() argument '{arg}'\"");
+        let params = &function.params;
+        let mut lines = Vec::new();
+        if !params.is_empty() && function.access != Access::Eq {
+            let objects: Vec<String> = (0..params.len()).map(|n| format!("o{n}")).collect();
+            let names: Vec<String> = (params.iter())
+                .map(|it| format!("{:?}", parameter(&it.name)))
+                .collect();
+            lines.push(format!(
+                "let [{}] = rt::arguments(AT, &[{}], given, count, keywords)?;",
+                objects.join(", "),
+                names.join(", ")
+            ));
+        }
+        let keeps = |arg: Arg| function.keeps() == Some(arg);
+        if let (Some(owner), Some(receiver)) = (owner, function.receiver) {
+            let ty = receiver.of(self.python.api, owner);
+            let lift = self.lift(&ty, "this", &at("self"), keeps(Arg::Receiver));
+            lines.push(format!("let l = {lift}?;"));
+        }
+        for (n, it) in params.iter().enumerate() {
+            let (o, at) = (format!("o{n}"), at(&parameter(&it.name)));
+            let lift = match function.access {
+                Access::Item => format!("rt::index({o}, l.len, {at})"),
+                _ => self.lift(&it.ty, &o, &at, keeps(Arg::Param(n))),
+            };
+            lines.push(format!("let l{n} = {lift}?;"));
+        }
+        let call = self.rust.call(function, owner, &name, &|arg| match arg {
+            Arg::Param(n) => match plant!(false, "python-argument-swap" => matches!(&params[..], [one, other] if one.ty == other.ty)) {
+                true => format!("l{}", 1 - n),
+                false => format!("l{n}"),
+            },
+            _ => "l".into(),
+        });
+        let slots: Vec<(&Type, Option<Arg>)> = function.slots().collect();
+        let oks = &slots[..function.oks().len()];
+        let is_whole = matches!(oks, [_])
+            && !function.is_group()
+            && !matches!(&function.ok, Type::Tuple(_) if !function.ok.is_plain());
+        // The value itself, or each part of a tuple.
+        let all = |part: &dyn Fn(usize) -> String| match is_whole {
+            true => part(0),
+            false => {
+                let all: String = (0..oks.len()).map(|n| part(n) + ", ").collect();
+                format!("({all})")
+            }
+        };
+        let pattern = all(&|n| format!("r{n}"));
+        let lowered = all(&|n| self.lower(function, &call, n, oks[n].0, &format!("r{n}")));
+        let lowered = match (&function.err, function.is_group()) {
+            (Some(err), _) => format!(
+                "match given {{ Ok({pattern}) => Ok({lowered}), Err(it) => Err({}) }}",
+                self.lower(function, &call, oks.len(), err, "it")
+            ),
+            (None, true) => format!("given.map(|{pattern}| {lowered})"),
+            (None, false) => format!("{{ let {pattern} = given; {lowered} }}"),
+        };
+        let run = match is_leaf(function) {
+            true => "(|| ",
+            false => "rt::detached(|| ",
+        };
+        let end = if is_leaf(function) { ")()" } else { ")" };
+        lines.push(format!(
+            "let out = {run}-> ::std::result::Result<_, rt::Status> {{\n\t\t{}\n\t\tOk({lowered})\n\t}}{end};\n\tlet out = rt::checked(AT, out)?;",
+            call.before()
+        ));
+        lines.push(plant!(String::new(), "python-freed-twice" => {
+            let all = params.iter().enumerate().filter_map(|(n, it)| match &it.ty {
+                Type::Object(i) => Some(format!("{}::free(l{n});", self.rust.holder(*i))),
+                _ => None,
+            });
+            all.collect()
+        }));
+        let given = match is_whole {
+            true => self.give(oks[0].0, oks[0].1, "it"),
+            false => {
+                let parts: Vec<String> = (oks.iter().enumerate())
+                    .map(|(n, (ty, lender))| {
+                        format!("Ok({}?)", self.give(ty, *lender, &format!("r{n}")))
+                    })
+                    .collect();
+                format!("{{ let {pattern} = it; rt::pack([{}]) }}", parts.join(", "))
+            }
+        };
+        lines.push(match (error, function.is_group()) {
+            (Some(error), _) => {
+                let class = match error {
+                    Some(n) => format!("&E[{n}]"),
+                    None => "rt::rust_error()".into(),
+                };
+                let (err, lender) = slots[oks.len()];
+                format!(
+                    "match out {{\n\t\tOk(it) => {given},\n\t\tErr(it) => Err(rt::fail({class}, {})),\n\t}}",
+                    self.give(err, lender, "it")
+                )
+            }
+            (None, true) => format!("match out {{ Some(it) => {given}, None => rt::none() }}"),
+            (None, false) => format!("let it = out;\n\t{given}"),
+        });
+        let (params, returns, before, after) = match (&function.access, owner) {
+            (Access::Eq, Some(_)) => {
+                lines.pop();
+                lines.push("Ok(out)".into());
+                (
+                    "this: rt::Obj, other: rt::Obj, operation: ::std::ffi::c_int",
+                    "rt::Obj",
+                    "rt::compared(this, other, operation, Some(|this, o0| unsafe {",
+                    "}))",
+                )
+            }
+            (Access::Hash, Some(_)) => {
+                lines.pop();
+                lines.push("Ok(out)".into());
+                (
+                    "this: rt::Obj",
+                    "rt::ffi::Py_hash_t",
+                    "rt::hashed((|| {",
+                    "})())",
+                )
+            }
+            (Access::Debug, Some(_)) => {
+                lines.pop();
+                lines.push("rt::str(&out)".into());
+                ("this: rt::Obj", "rt::Obj", "rt::called(|| {", "})")
+            }
+            _ if params.is_empty() => (
+                "this: rt::Obj, _: rt::Obj",
+                "rt::Obj",
+                "rt::called(|| {",
+                "})",
+            ),
+            _ => (
+                "this: rt::Obj, given: *const rt::Obj, count: rt::ffi::Py_ssize_t, keywords: rt::Obj",
+                "rt::Obj",
+                "rt::called(|| {",
+                "})",
+            ),
+        };
+        let _ = writeln!(
+            code.items,
+            "unsafe extern \"C\" fn f{n}({params}) -> {returns} {{\n\tconst AT: &str = {name:?};\n\t{before}\n\t{}\n\t{after}\n}}\n",
+            lines.join("\n\t")
+        );
+    }
+
+    fn extension(&self, code: &Code, functions: &str, errors: usize) -> String {
+        let name = self.library;
+        let Code {
+            items,
+            tables,
+            makes,
+        } = code;
+        let docs = c(&format!(
+            "The extension of {name}, whose functions its package has."
+        ));
+        format!(
+            r#"//! Written by `snek ffi`: the CPython extension of {name}. Do not edit. Only tests check it.
+#![allow(clippy::all, dead_code, mismatched_lifetime_syntaxes, non_camel_case_types, non_snake_case, non_upper_case_globals, unreachable_patterns, unsafe_op_in_unsafe_fn, unused_braces, unused_mut, unused_parens, unused_unsafe, unused_variables)]
+#![expect(clippy::undocumented_unsafe_blocks, reason = "CPython calls these attached, with live arguments")]
+
+use snek_python as rt;
+
+/// What says how the types of the crate cross.
+struct K;
+
+static E: [rt::Class; {errors}] = [const {{ rt::Class::new() }}; {errors}];
+
+unsafe extern "C" fn incomparable(this: rt::Obj, other: rt::Obj, operation: ::std::ffi::c_int) -> rt::Obj {{
+	rt::compared(this, other, operation, None)
 }}
 
-unsafe extern "C" fn exit<T: Send + 'static>(
-	this: rt::Obj, _: *const rt::Obj, _: rt::ffi::Py_ssize_t, _: rt::Obj,
-) -> rt::Obj {{
-	rt::close::<T>(this, this)
-}}
-
-unsafe extern "C" fn register(
-	_: rt::Obj, given: *const rt::Obj, count: rt::ffi::Py_ssize_t, _: rt::Obj,
-) -> rt::Obj {{
-	rt::called(|| {{
-	rt::contract({contract}, &CLASSES, given, count)?;
-{gives}	rt::none()
-	}})
-}}
-
-unsafe extern "C" fn execute(module: rt::Obj) -> std::ffi::c_int {{
-	rt::executed(module, c"{name}.BorrowError", || {{
+{items}{tables}{functions}
+unsafe extern "C" fn execute(module: rt::Obj) -> ::std::ffi::c_int {{
+	rt::executed(module, [c"{name}.BorrowError", c"{name}.RustError"], || {{
 {makes}		Ok(())
 	}})
 }}
@@ -390,476 +991,78 @@ pub unsafe extern "C" fn PyInit__native() -> rt::Obj {{
 pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
 	MODULE.get()
 }}
-"#,
-            contract = self.contract()?,
-        );
-        Ok(out)
-    }
-
-    /// The functions that take a record apart and make one.
-    fn record(&self, out: &mut String, i: usize) {
-        let (it, ty) = (&self.api.records[i], Type::Record(i));
-        let (name, path) = (self.name_of(&ty), self.direct.rust(&ty));
-        let class = self.class(&Registered::Record(i));
-        let take = self.take_fields(&path, &it.fields, it.tuple);
-        let _ = writeln!(
-            out,
-            "unsafe fn take_{name}(o: rt::Obj, at: &str) -> rt::Made<{path}> {{\n\t\
-             if rt::of(o) != ({class}).get() {{\n\t\treturn Err(rt::unexpected(at, {name:?}, o));\n\t}}\n\t{take}\n}}\n\n\
-             unsafe fn give_{name}(v: {path}) -> rt::Made<rt::Owned> {{\n\tlet {} = v;\n\t{}\n}}\n",
-            built(&path, &it.fields, it.tuple, &names("f", it.fields.len())),
-            self.give_fields(&class, &it.fields),
-        );
-    }
-
-    /// The same for an enum.
-    fn enumeration(&self, out: &mut String, i: usize) {
-        let (it, ty) = (&self.api.enums[i], Type::Enum(i));
-        let (name, path) = (self.name_of(&ty), self.direct.rust(&ty));
-        let (mut takes, mut gives) = (String::new(), String::new());
-        for (n, v) in it.variants.iter().enumerate() {
-            let class = self.class(&Registered::Variant(i, n));
-            let at = format!("{path}::{}", v.name);
-            let pattern = built(&at, &v.fields, v.tuple, &names("f", v.fields.len()));
-            if it.plain() {
-                let number = plant!(v.discriminant, "python-variant" => v.discriminant ^ 1);
-                let _ = writeln!(takes, "\t\t{number} => Ok({pattern}),");
-                let _ = writeln!(
-                    gives,
-                    "\t\t{pattern} => Ok(rt::Owned::to(({class}).object())),"
-                );
-            } else {
-                let _ = writeln!(
-                    takes,
-                    "\tif class == ({class}).get() {{\n\t\treturn {};\n\t}}",
-                    self.take_fields(&at, &v.fields, v.tuple)
-                );
-                let _ = writeln!(
-                    gives,
-                    "\t\t{pattern} => {},",
-                    self.give_fields(&class, &v.fields)
-                );
-            }
-        }
-        let wrong = format!("Err(rt::unexpected(at, {name:?}, o))");
-        let take = if it.plain() {
-            format!(
-                "if rt::of(o) != ({}).get() {{\n\t\treturn {wrong};\n\t}}\n\tmatch rt::integer::<i64>(o, at)? {{\n{takes}\t\t_ => {wrong},\n\t}}",
-                self.class(&Registered::Enum(i))
-            )
-        } else {
-            format!("let class = rt::of(o);\n{takes}\t{wrong}")
-        };
-        let _ = writeln!(
-            out,
-            "unsafe fn take_{name}(o: rt::Obj, at: &str) -> rt::Made<{path}> {{\n\t{take}\n}}\n\n\
-             unsafe fn give_{name}(v: {path}) -> rt::Made<rt::Owned> {{\n\tmatch v {{\n{gives}\t}}\n}}\n"
-        );
-    }
-
-    fn take_fields(&self, path: &str, fields: &[Field], tuple: bool) -> String {
-        let locals = names("o", fields.len());
-        let values: Vec<String> = (fields.iter().zip(&locals))
-            .map(|(it, o)| self.take(&it.ty, o, "at") + "?")
-            .collect();
-        format!(
-            "{{ let [{}] = rt::fields(o, at)?; Ok({}) }}",
-            locals.join(", "),
-            built(path, fields, tuple, &values)
+"#
         )
-    }
-
-    fn give_fields(&self, class: &str, fields: &[Field]) -> String {
-        let values = fields.iter().enumerate();
-        let values: Vec<String> = values
-            .map(|(n, it)| self.give(&it.ty, &format!("f{n}")) + "?")
-            .collect();
-        format!("rt::record({class}, [{}])", values.join(", "))
-    }
-
-    /// The Rust value of the object `o`, as a `rt::Made`. `at` says for a message where it is.
-    fn take(&self, ty: &Type, o: &str, at: &str) -> String {
-        match ty {
-            Type::Unit => format!("rt::nothing({o}, {at})"),
-            Type::Bool => format!("rt::boolean({o}, {at})"),
-            Type::Int(int) => format!("rt::integer::<{}>({o}, {at})", int.rust()),
-            Type::String => format!("rt::text({o}, {at}).map(String::from)"),
-            Type::Vec => format!("rt::bytes({o}, {at})"),
-            Type::Ref(_, inner) if **inner == Type::Str => format!("rt::text({o}, {at})"),
-            Type::Ref(_, inner) if **inner == Type::Slice => format!("rt::Bytes::read({o}, {at})"),
-            Type::List(_, item) => {
-                format!("rt::list({o}, {at}, |o| {})", self.take(item, "o", at))
-            }
-            Type::Option(inner) => format!("rt::option({o}, |o| {})", self.take(inner, "o", at)),
-            Type::Tuple(elements) => {
-                let locals = names("t", elements.len());
-                let values = elements.iter().zip(&locals);
-                let values: String = values.map(|(it, o)| self.take(it, o, at) + "?, ").collect();
-                format!(
-                    "rt::tuple({o}, {at}).and_then(|[{}]| Ok(({values})))",
-                    locals.join(", ")
-                )
-            }
-            ty => match self.native(ty) {
-                Some(n) => format!(
-                    "rt::plain::<{}>({o}, &NATIVE[{n}], {:?}, {at})",
-                    self.direct.rust(ty),
-                    self.name_of(ty)
-                ),
-                None => format!("take_{}({o}, {at})", self.name_of(ty)),
-            },
-        }
-    }
-
-    /// The object for the Rust value `v`, as a `rt::Made`.
-    fn give(&self, ty: &Type, v: &str) -> String {
-        match ty {
-            Type::Unit => format!("{{ let () = {v}; rt::none() }}"),
-            Type::Bool => format!("rt::bool({v})"),
-            Type::Int(int) if int.rust().starts_with('u') => format!("rt::unsigned({v} as u64)"),
-            Type::Int(_) => format!("rt::signed({v} as i64)"),
-            Type::String => format!("rt::str(&{v})"),
-            Type::Vec => format!("rt::view({v})"),
-            Type::List(_, item) => format!("rt::items({v}, |v| {})", self.give(item, "v")),
-            Type::Option(inner) => format!("rt::optional({v}, |v| {})", self.give(inner, "v")),
-            Type::Tuple(elements) => {
-                let locals = names("t", elements.len());
-                let values = elements.iter().zip(&locals);
-                let values: String = values.map(|(it, v)| self.give(it, v) + "?, ").collect();
-                let pattern: String = locals.iter().map(|it| format!("{it}, ")).collect();
-                format!("{{ let ({pattern}) = {v}; rt::pack([{values}]) }}")
-            }
-            ty => match (self.native(ty), self.direct.kind(ty)) {
-                (Some(n), Some(Kind::Plain)) => format!("rt::value(&NATIVE[{n}], {v})"),
-                (Some(n), _) => format!("rt::own(&NATIVE[{n}], {v})"),
-                (None, _) => format!("give_{}({v})", self.name_of(ty)),
-            },
-        }
-    }
-
-    /// What lifts the argument `o`, and what the call then passes.
-    fn argument(&self, ty: &Type, o: &str, at: &str) -> (String, Given) {
-        let base = ty.base();
-        if let (Type::Object(i), Some(Kind::Handle)) = (base, self.direct.kind(base)) {
-            let receiver = match ty {
-                Type::Ref(Mutability::Mut, _) => Receiver::Mut,
-                Type::Ref(..) => Receiver::Ref,
-                _ => Receiver::Owned,
-            };
-            let lift = format!(
-                "let {o} = rt::handle({o}, &NATIVE[{}], {:?}, {at})?;",
-                self.native(base).unwrap_or(usize::MAX),
-                self.name_of(base)
-            );
-            return (lift, Given::Handle(*i, o.into(), receiver));
-        }
-        let (ty, pass) = match ty {
-            Type::Ref(_, inner) if **inner == Type::Str => (ty.clone(), o.to_string()),
-            Type::Ref(_, inner) if **inner == Type::Slice => (ty.clone(), format!("{o}.get()")),
-            Type::Ref(_, inner) => ((**inner).clone(), format!("&{o}")),
-            Type::Option(inner) if matches!(&**inner, Type::Ref(_, it) if **it == Type::Slice) => {
-                (ty.clone(), format!("{o}.as_ref().map(|it| it.get())"))
-            }
-            ty => (ty.clone(), o.to_string()),
-        };
-        // A slice is lifted as the list that owns its items.
-        (
-            format!("let {o} = {}?;", self.take(&ty, o, at)),
-            Given::Value(pass),
-        )
-    }
-
-    fn function(&self, out: &mut String, n: usize, owner: Option<&Type>, function: &Function) {
-        let what = self.called(owner, function);
-        let at = |name: &str| format!("\"{what}() argument '{name}'\"");
-        let count = function.params.len();
-        let (mut lines, mut given) = (Vec::new(), Vec::new());
-        if count > 0 {
-            let names: Vec<String> = (function.params.iter())
-                .map(|it| format!("{:?}", parameter(&it.name)))
-                .collect();
-            lines.push(format!(
-                "let [{}] = rt::arguments(W, &[{}], given, count, keywords)?;",
-                self::names("a", count).join(", "),
-                names.join(", ")
-            ));
-        }
-        if let (Some(owner), Some(receiver)) = (owner, function.receiver) {
-            let ty = match receiver {
-                Receiver::Owned => owner.clone(),
-                Receiver::Ref => Type::Ref(Mutability::Not, Box::new(owner.clone())),
-                Receiver::Mut => Type::Ref(Mutability::Mut, Box::new(owner.clone())),
-            };
-            let (lift, it) = self.argument(&ty, "this", &at("self"));
-            lines.push(lift);
-            given.push(it);
-        }
-        for (n, it) in function.params.iter().enumerate() {
-            let (lift, it) = self.argument(&it.ty, &format!("a{n}"), &at(&parameter(&it.name)));
-            lines.push(lift);
-            given.push(it);
-        }
-        let body = self.direct.body(function, owner, &given, &what);
-        let run = match is_leaf(function) {
-            true => format!("let out = (|| {{\n\t\t\t{body}\n\t\t}})();"),
-            false => format!("let out = rt::detached(|| {{\n\t\t\t{body}\n\t\t}});"),
-        };
-        lines.push(run);
-        lines.push("let out = rt::checked(W, out)?;".into());
-        let ok = |v: &str| match self.direct.lending(function) {
-            None => self.give(&function.ok, v),
-            Some(it) => {
-                let lender = match it.lender {
-                    crate::ir::Arg::Param(n) => format!("o{n}"),
-                    _ => "o".into(),
-                };
-                match function.ok {
-                    Type::Option(_) => format!("rt::optional({v}, |v| rt::lent(v, {lender}))"),
-                    _ => format!("rt::lent({v}, {lender})"),
-                }
-            }
-        };
-        lines.push(match &function.err {
-            None => ok("out"),
-            Some(err) => format!(
-                "match out {{\n\t\t\tOk(v) => {},\n\t\t\tErr(e) => Err(rt::fail({}, {}?)),\n\t\t}}",
-                ok("v"),
-                self.class(&Registered::Error(err.clone())),
-                self.give(err, "e")
-            ),
-        });
-        // The lender's object outlives the lines that shadow it with its handle.
-        let keeps = match self.direct.lending(function).map(|it| it.lender) {
-            Some(crate::ir::Arg::Param(n)) => {
-                lines.insert(1, format!("let o{n} = a{n};"));
-                ""
-            }
-            Some(_) => "let o = this;\n\t\t",
-            None => "",
-        };
-        let params = match count {
-            0 => "this: rt::Obj, _: rt::Obj",
-            _ => {
-                "this: rt::Obj, given: *const rt::Obj, count: rt::ffi::Py_ssize_t, keywords: rt::Obj"
-            }
-        };
-        let _ = writeln!(
-            out,
-            "unsafe extern \"C\" fn f{n}({params}) -> rt::Obj {{\n\tconst W: &str = {what:?};\n\trt::called(|| {{\n\t\t{keeps}{}\n\t}})\n}}\n",
-            lines.join("\n\t\t")
-        );
-    }
-
-    /// A function's entry in the table of its class or of the module.
-    fn entry(&self, n: usize, owner: Option<&Type>, function: &Function) -> String {
-        let name = escape(function.name());
-        let form = if function.params.is_empty() {
-            "Alone"
-        } else {
-            "Fast"
-        };
-        let mut params: Vec<String> = Vec::new();
-        params.extend(function.receiver.map(|_| "$self, /".to_string()));
-        params.extend(function.params.iter().map(|it| parameter(&it.name)));
-        // CPython reads the signature from the documentation's first line.
-        let docs = format!(
-            "{name}({})\n--\n\n{}",
-            params.join(", "),
-            self.about(owner, function)
-        );
-        format!(
-            "rt::Method::{form}(f{n}).entry({}, {}, {})",
-            c(&name),
-            c(&docs),
-            owner.is_some() && function.receiver.is_none()
-        )
-    }
-
-    fn docs(&self, ty: &Type) -> &str {
-        match ty {
-            Type::Record(i) => &self.api.records[*i].docs,
-            Type::Enum(i) => &self.api.enums[*i].docs,
-            Type::Object(i) => &self.api.objects[*i].docs,
-            _ => "",
-        }
-    }
-
-    /// What crosses as a copy in a value of this type, such as `text and lists`. Rust owns its bytes, so it only takes a copy of
-    /// Python's, but Python gets a view of those.
-    fn copies(&self, ty: &Type, is_taken: bool) -> Option<String> {
-        let (mut text, mut bytes, mut lists) = (false, false, false);
-        let (mut found, mut left) = (Vec::new(), vec![ty.clone()]);
-        while let Some(ty) = left.pop() {
-            crate::ir::each(&ty, &mut |it| match it {
-                Type::String => text = true,
-                Type::Vec => bytes = is_taken,
-                Type::List(..) => lists = true,
-                Type::Record(_) | Type::Enum(_) if !found.contains(it) => {
-                    let parts = self.direct.fields().into_iter().filter(|(of, _)| of == it);
-                    left.extend(parts.flat_map(|(_, all)| all).map(|it| it.ty.clone()));
-                    found.push(it.clone());
-                }
-                _ => {}
-            });
-        }
-        let all = [(text, "text"), (bytes, "bytes"), (lists, "lists")];
-        let all: Vec<&str> = all.iter().filter(|it| it.0).map(|it| it.1).collect();
-        let (last, others) = all.split_last()?;
-        Some(match others {
-            [] => last.to_string(),
-            _ => format!("{} and {last}", others.join(", ")),
-        })
-    }
-
-    /// A function's documentation, with what Python adds to it.
-    fn about(&self, owner: Option<&Type>, function: &Function) -> String {
-        let receiver = function.receiver.and(owner);
-        let this = receiver.map(|it| (it, format!("this `{}`", self.name_of(it))));
-        let params = function.params.iter();
-        let params = params.map(|it| (&it.ty, format!("`{}`", parameter(&it.name))));
-        let mut copied: Vec<String> = (this.into_iter().chain(params))
-            .filter_map(|(ty, name)| Some((self.copies(ty, true)?, name)))
-            .map(|(what, name)| format!("Rust gets a copy of the {what} in {name}."))
-            .collect();
-        let returned = self.copies(&function.ok, false);
-        copied.extend(returned.map(|it| format!("Returns a copy of Rust's {it}.")));
-        let copied = copied.join(" ");
-        let lent = match self.direct.lending(function) {
-            None => String::new(),
-            Some(it) => {
-                let lender = match it.lender {
-                    crate::ir::Arg::Param(n) => {
-                        format!("`{}`", parameter(&function.params[n].name))
-                    }
-                    _ => format!("this `{}`", owner.map_or("", |it| self.name_of(it))),
-                };
-                match it.mutability {
-                    Mutability::Not => format!(
-                        "The memoryview borrows from {lender}. Until it is released, a call that changes {lender} raises `BorrowError`."
-                    ),
-                    Mutability::Mut => format!(
-                        "The memoryview writes to {lender}. Until it is released, any other use of {lender} raises `BorrowError`."
-                    ),
-                }
-            }
-        };
-        let raises = match &function.err {
-            None => String::new(),
-            Some(it) => {
-                let copied = self.copies(it, false);
-                let copied = copied.map(|it| format!(", with a copy of Rust's {it}"));
-                let copied = copied.unwrap_or_default();
-                format!("Raises `{}`{copied}.", self.exception(it))
-            }
-        };
-        let parts = [function.docs.trim(), &copied, &lent, &raises];
-        let parts: Vec<&str> = parts.into_iter().filter(|it| !it.is_empty()).collect();
-        parts.join("\n\n")
-    }
-
-    // ---- The package
-
-    /// What the extension itself has.
-    fn in_native(&self) -> Vec<String> {
-        let mut all = vec!["BorrowError".to_string()];
-        all.extend(self.natives.iter().map(|it| self.name_of(it).into()));
-        all.extend(self.api.functions.iter().map(|it| escape(it.name())));
-        all
-    }
-
-    /// `__all__`, the names that a package has.
-    fn all(&self) -> String {
-        let mut all = self.in_native();
-        all.push("RustError".into());
-        let records = self.api.records.iter().enumerate();
-        let records = records.filter(|(_, it)| it.opaque.is_none());
-        all.extend(records.map(|(i, _)| self.name_of(&Type::Record(i)).into()));
-        all.extend((0..self.api.enums.len()).map(|i| self.name_of(&Type::Enum(i)).into()));
-        all.extend(self.registered.iter().filter_map(|it| match it {
-            Registered::Error(ty) => Some(self.exception(ty)),
-            _ => None,
-        }));
-        all.sort();
-        format!("__all__ = {}\n", listed(all.into_iter()))
-    }
-
-    fn package(&self) -> Result<String> {
-        let name = &self.library.name;
-        let mut out = format!(
-            "\"\"\"The Rust crate {name}. Rattle proved its MIR, and the rest is only tested. Written by `snek ffi`. Do not edit.\"\"\"\n\n\
-             import enum as _enum\n\nfrom . import _native\n\
-             from ._value import RustError, _fields, _Value, _variants\nfrom ._native import (\n"
-        );
-        for it in self.in_native() {
-            let _ = writeln!(out, "\t{it},");
-        }
-        out.push_str(")\n");
-        for (i, it) in self.api.records.iter().enumerate() {
-            let name = self.name_of(&Type::Record(i));
-            if it.opaque.is_some() {
-                continue;
-            }
-            let _ = write!(
-                out,
-                "\n\nclass {name}(_Value, _fields({name:?}, {})):\n{}\t__slots__ = ()\n",
-                listed(it.fields.iter().map(|it| field(&it.name))),
-                docstring(&it.docs, "\t")
-            );
-        }
-        for (i, it) in self.api.enums.iter().enumerate() {
-            let name = self.name_of(&Type::Enum(i));
-            let docs = docstring(&it.docs, "\t");
-            if it.plain() {
-                let _ = write!(out, "\n\nclass {name}(_enum.IntEnum):\n{docs}\n");
-                for v in &it.variants {
-                    let _ = writeln!(out, "\t{} = {}", variant(it, &v.name), v.discriminant);
-                }
-                continue;
-            }
-            let _ = write!(
-                out,
-                "\n\nclass {name}(_Value):\n{docs}\t__slots__ = ()\n\n\n_variants(\n\t{name},\n"
-            );
-            for v in &it.variants {
-                let fields = listed(v.fields.iter().map(|it| field(&it.name)));
-                let _ = writeln!(out, "\t{}={fields},", variant(it, &v.name));
-            }
-            out.push_str(")\n");
-        }
-        let mut classes = Vec::new();
-        for it in &self.registered {
-            classes.push(match it {
-                Registered::Record(i) => self.name_of(&Type::Record(*i)).to_string(),
-                Registered::Enum(i) => self.name_of(&Type::Enum(*i)).to_string(),
-                Registered::Variant(i, n) => {
-                    let it = &self.api.enums[*i];
-                    let name = self.name_of(&Type::Enum(*i));
-                    format!("{name}.{}", variant(it, &it.variants[*n].name))
-                }
-                Registered::Error(ty) => {
-                    let name = self.exception(ty);
-                    let _ = write!(
-                        out,
-                        "\n\nclass {name}(RustError):\n\t\"\"\"A call returned an error, which `error` has: a `{}`.\"\"\"\n",
-                        self.name_of(ty)
-                    );
-                    name
-                }
-            });
-        }
-        let _ = write!(out, "\n\n_native._register(\n\t{},\n", self.contract()?);
-        for it in classes {
-            let _ = writeln!(out, "\t{it},");
-        }
-        let _ = write!(out, ")\n\n{}", self.all());
-        Ok(out)
     }
 }
 
-/// A Python tuple of texts.
-fn listed(names: impl Iterator<Item = String>) -> String {
-    let all: String = names.map(|it| format!("{it:?}, ")).collect();
-    format!("({})", all.strip_suffix(' ').unwrap_or(&all))
+/// Whether a call neither runs foreign code nor waits, so that it can keep the GIL.
+fn is_leaf(function: &Function) -> bool {
+    let is_leaf = function.no_foreign_callback && function.no_block;
+    plant!(is_leaf, "always-leaf" => true)
+}
+
+const STUB: &str = r#"
+import builtins as _builtins
+import enum as _enum
+import typing as _typing
+from typing_extensions import disjoint_base as _disjoint_base
+
+class BorrowError(RuntimeError):
+	"""Rust's borrow checker would refuse this call, which did nothing."""
+
+class RustError(Exception):
+	"""A call returned an `Err`, whose value is `error`. A type of error with a name has a class below this."""
+	error: _typing.Any
+"#;
+
+/// A method in a stub.
+fn method(stub: &mut String, it: &Method, is_inside: bool) {
+    let indent = if is_inside { "\t" } else { "" };
+    if is_inside && !it.has_self {
+        let _ = writeln!(stub, "{indent}@staticmethod");
+    }
+    let mut params: Vec<String> = Vec::new();
+    params.extend(it.has_self.then(|| "self".to_string()));
+    params.extend(it.params.iter().map(|(name, ty)| format!("{name}: {ty}")));
+    if it.how.contains("::One(") {
+        params.push("/".into());
+    }
+    let docs = docstring(&it.docs, &format!("{indent}\t"));
+    let _ = write!(
+        stub,
+        "{indent}def {}({}) -> {}:\n{docs}",
+        it.name,
+        params.join(", "),
+        it.returns
+    );
+}
+
+/// The table of the methods of a class, or of the module.
+fn table(name: &str, all: &[Method], owner: &str) -> String {
+    let mut out = format!(
+        "static {name}: rt::Table<rt::ffi::PyMethodDef, {}> = rt::Table::new([\n",
+        all.len() + 1
+    );
+    for it in all {
+        let mut params: Vec<String> = Vec::new();
+        params.extend(it.has_self.then(|| "$self, /".to_string()));
+        params.extend(it.params.iter().map(|it| it.0.clone()));
+        if it.how.contains("::One(") {
+            params.push("/".into());
+        }
+        // CPython reads the signature from the documentation's first line.
+        let docs = format!("{}({})\n--\n\n{}", it.name, params.join(", "), it.docs);
+        let _ = writeln!(
+            out,
+            "\t{}.entry({}, {}, {}),",
+            it.how,
+            c(&it.name),
+            c(&docs),
+            !it.has_self && !owner.is_empty()
+        );
+    }
+    out + "\trt::ffi::PyMethodDef::zeroed(),\n]);\n\n"
 }
 
 /// A docstring as a line of its own, or nothing.
@@ -868,8 +1071,13 @@ fn docstring(docs: &str, indent: &str) -> String {
     if docs.is_empty() {
         return String::new();
     }
-    let docs = docs.replace('\n', &format!("\n{indent}"));
-    format!("{indent}\"\"\"{docs}\"\"\"\n")
+    let docs: Vec<String> = (docs.lines().enumerate())
+        .map(|(n, line)| match n == 0 || line.is_empty() {
+            true => line.to_string(),
+            false => format!("{indent}{line}"),
+        })
+        .collect();
+    format!("{indent}\"\"\"{}\"\"\"\n", docs.join("\n"))
 }
 
 /// A C string literal of Rust's.
@@ -878,7 +1086,7 @@ fn c(text: &str) -> String {
 }
 
 /// A name that Python can have: `_` follows a keyword.
-fn escape(name: &str) -> String {
+pub fn escape(name: &str) -> String {
     const WORDS: &str = " False None True and as assert async await break class continue def del elif else except finally for from \
         global if import in is lambda nonlocal not or pass raise return try while with yield ";
     match WORDS.contains(&format!(" {} ", name.trim_end_matches('_'))) {
@@ -887,26 +1095,15 @@ fn escape(name: &str) -> String {
     }
 }
 
-/// A field's name, `_0` for the first of a tuple.
-fn field(name: &str) -> String {
-    match name.starts_with(|it: char| it.is_ascii_digit()) {
-        true => format!("_{name}"),
-        false => escape(name),
-    }
-}
-
 /// A parameter's name, next to `self`.
-fn parameter(name: &str) -> String {
+pub fn parameter(name: &str) -> String {
     match name.trim_end_matches('_') {
         "self" => format!("{name}_"),
         _ => escape(name),
     }
 }
 
-/// A variant's name: a member in capitals, or a class of its own.
-fn variant(of: &Enum, name: &str) -> String {
-    match of.plain() {
-        true => snake(name).to_uppercase(),
-        false => escape(name),
-    }
+/// A member of an enumeration.
+pub fn member(it: &Variant) -> String {
+    snake(&it.name).to_uppercase()
 }

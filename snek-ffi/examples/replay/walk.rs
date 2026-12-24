@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use snek_ffi::ir::{
     Access, Api, Arg, Closure, Field, Form, Function, Int, Mutability, Receiver, Type, Variant,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -174,6 +174,8 @@ pub struct Walk<'a, L> {
     pub language: L,
     pub text: Text,
     named: BTreeMap<String, Named>,
+    /// The names of the plain values that the call takes. One that it returns may be the next version of those.
+    passed: BTreeSet<String>,
     /// The handles that only the block needs.
     spent: Vec<(usize, String)>,
     /// Some choices take turns, so that each is made.
@@ -187,6 +189,7 @@ impl<'a, L: Language> Walk<'a, L> {
             language,
             text: Text::default(),
             named: BTreeMap::new(),
+            passed: BTreeSet::new(),
             spent: Vec::new(),
             turn: 0,
         }
@@ -272,7 +275,7 @@ impl<'a, L: Language> Walk<'a, L> {
         let records = (0..api.records.len()).map(Type::Record);
         for ty in records.chain((0..api.enums.len()).map(Type::Enum)) {
             let values: Vec<Value> = match &ty {
-                Type::Enum(i) if api.enums[*i].of.is_some() => continue,
+                Type::Enum(i) if api.enums[*i].is_kind => continue,
                 Type::Enum(i) => (api.enums[*i].variants.iter())
                     .filter_map(|it| self.sample_variant(it, 8))
                     .collect(),
@@ -302,6 +305,7 @@ impl<'a, L: Language> Walk<'a, L> {
     /// An expression of a plain value.
     fn plain(&mut self, ty: &Type, value: &Value) -> Result<String> {
         if let Some(it) = self.named.get(&value.to_string()) {
+            self.passed.insert(value.to_string());
             return Ok(it.variable.clone());
         }
         let api = self.api;
@@ -408,7 +412,8 @@ impl<'a, L: Language> Walk<'a, L> {
             }
             Type::Record(i) if api.records[*i].opaque.is_some() => {
                 // Only Rust looks inside.
-                return match self.named.get(&value.to_string()) {
+                let known = self.named.get(&value.to_string());
+                return match known.filter(|_| !self.passed.contains(&value.to_string())) {
                     Some(it) => {
                         let known = it.variable.clone();
                         self.probe(ty, got, &known)
@@ -417,6 +422,8 @@ impl<'a, L: Language> Walk<'a, L> {
                         self.remember(value, ty, got, false);
                         self.probe(ty, got, got)
                     }
+                    // The interpreter shows nothing of it.
+                    None if *value == json!({}) => self.probe(ty, got, got),
                     None => {
                         let wanted = self.plain(ty, value)?;
                         self.probe(ty, got, &wanted)
@@ -895,6 +902,7 @@ impl<'a, L: Language> Walk<'a, L> {
     // ---- Calls
 
     fn recorded(&mut self, owner: Option<&Type>, function: &Function, call: &Value) -> Result<()> {
+        self.passed.clear();
         let mut given = call["args"].as_array().ok_or("no args")?.iter();
         let mut after = call["after"].as_array().into_iter().flatten();
         let own = (function.receiver.zip(owner))

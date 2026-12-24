@@ -3,7 +3,7 @@
 pub use rattle_ir::planted::picked;
 
 /// Mistakes in the runtime: the file, what is there once, and what takes its place.
-const RUNTIME: [(&str, &str, &str, &str); 5] = [
+const RUNTIME: [(&str, &str, &str, &str); 6] = [
     (
         "js-carry",
         "rs/wide.ts",
@@ -33,6 +33,12 @@ const RUNTIME: [(&str, &str, &str, &str); 5] = [
         "rs/memory.ts",
         "if (to === from && j < i)",
         "if (to === from && j > i)",
+    ),
+    (
+        "js-shared-array",
+        "rs/memory.ts",
+        "return block.slice(start, start + count);",
+        "return start === 0 ? block : block.slice(start, start + count);",
     ),
 ];
 

@@ -756,13 +756,7 @@ impl Body<'_, '_, '_> {
                         true => "sliceNumbers",
                         false => "slice",
                     };
-                    plant!(
-                        format!("rs.{name}({block}, {index}, {slots})"),
-                        "js-shared-array" => match (index.as_str(), is_numbers) {
-                            ("0", true) => format!("rs.numbers({block})"),
-                            _ => format!("rs.{name}({block}, {index}, {slots})"),
-                        }
-                    )
+                    format!("rs.{name}({block}, {index}, {slots})")
                 }
             });
         }

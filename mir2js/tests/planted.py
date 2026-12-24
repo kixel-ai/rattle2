@@ -18,6 +18,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 OPERATORS = "each_operator_on_each_type"
 MEMORY = "memory_and_control"
+CARRIES = "results_of_two_parts"
 UNALIGNED = "unaligned_integers"
 # Seconds of CPU time for each program that a test starts, of which a right one takes about one. An endless loop ends there, and
 # isn't what any mistake here is to be seen by.
@@ -25,16 +26,16 @@ MOST = 20
 # Each mistake, the test of programs.rs that sees it, and one function that it gives a wrong result for.
 MISTAKES = {
     # `<=` for `<`.
-    "js-less": (OPERATORS, "lt_u32"),
+    "js-less": (OPERATORS, "lt_i8"),
     # A result that is off by one, or that wraps where it should stop.
     "js-strict": (OPERATORS, "add_strict_u8"),
     "js-saturating": (OPERATORS, "add_saturating_u8"),
     # A difference the other way around.
-    "js-float": (OPERATORS, "sub_strict_f32"),
+    "js-float": (OPERATORS, "sub_any_nan_maybe_nan_f32"),
     # A carry between limbs that is lost, and one into a sum.
     "js-carry": (OPERATORS, "add_wrapping_u64"),
     "js-carry-128": (OPERATORS, "add_wrapping_u128"),
-    "js-carry-in": (OPERATORS, "carry"),
+    "js-carry-in": (CARRIES, "add_carry_u8"),
     # A jump that ends one level short, at a block. One to a loop would go on forever, and say nothing.
     "js-exit-depth": (MEMORY, "left"),
     # A field one slot too low.

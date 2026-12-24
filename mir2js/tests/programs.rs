@@ -327,6 +327,56 @@ fn the_methods_of_each_integer() {
     compare(&mir, &names, &main);
 }
 
+/// What gives a number and whether it wrapped, or two halves of a product. Each is two functions here, for one of the two.
+#[test]
+fn results_of_two_parts() {
+    let (mut mir, mut names, mut main) = (String::new(), Vec::new(), String::new());
+    let mut add = |name: &str, ty: &str, low: &str, high: &str, intrinsic: &str, count: usize| {
+        let locals: Vec<String> = (0..count).map(|it| format!("_{it}")).collect();
+        for (part, result) in [(0, low), (1, high)] {
+            let has_carry = count == 3 && intrinsic.starts_with("overflowing");
+            let types = |at: usize| if at == 2 && has_carry { "bool" } else { ty };
+            let parameters: Vec<String> = (0..count).map(|it| format!("_{it}: {}", types(it))).collect();
+            let _ = writeln!(
+                mir,
+                "fn {name}_{ty}_{part}({}) -> {result} {{
+                    term t0 = Pair::{name}_{ty} let _{count}: t0 let _{}: {result}
+                    _{count} = intrinsic {intrinsic}<t0>({}) _{1} = extract _{count}.0.{part} return _{1}
+                }}",
+                parameters.join(", "),
+                count + 1,
+                locals.join(", "),
+            );
+            let lets: String = (0..count).map(|it| format!("let _{it}: {} = random.give();", types(it))).collect();
+            let shown: Vec<String> = locals.iter().map(|it| format!("{it}.shown()")).collect();
+            let _ = writeln!(
+                main,
+                "for _ in 0..COUNT {{ {lets} println!(\"{name}_{ty}_{part} {{}} {{}}\", [{}].join(\" \"), \
+                 mir::{name}_{ty}_{part}({}).shown()); }}",
+                shown.join(", "),
+                locals.join(", "),
+            );
+            names.push(format!("{name}_{ty}_{part}"));
+        }
+        let _ = writeln!(mir, "type Pair::{name}_{ty} {{ variant({low}, {high}) }}");
+    };
+    for ty in INTEGERS {
+        for op in ["add", "sub", "mul"] {
+            add(op, ty, ty, "bool", &format!("overflowing_{op}"), 2);
+        }
+        add("add_carry", ty, ty, "bool", "overflowing_add", 3);
+        add("sub_carry", ty, ty, "bool", "overflowing_sub", 3);
+        if !ty.ends_with("128") {
+            let low = ty.replace('i', "u");
+            let low = if ty.ends_with("size") { "usize" } else { &low };
+            add("widening", ty, low, ty, "widening_mul", 2);
+            add("widening_more", ty, low, ty, "widening_mul", 4);
+        }
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    compare(&mir, &names, &main);
+}
+
 /// Integers at any address in a block of bytes.
 #[test]
 fn unaligned_integers() {

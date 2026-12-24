@@ -1,0 +1,16 @@
+# `just miri-cases moq_relay dial_cases` chose these cases for Miri: the index of each, and where its lines start.
+command just miri-cases moq_relay dial_cases
+recorded 5a65db7c52bcf8d2
+cases 2982
+11 681 226
+336 14202 6616
+411 15843 7996
+521 17433 10104
+525 17493 10166
+571 18295 11038
+668 20118 12867
+1073 34333 20812
+1085 34513 21057
+1200 37088 23317
+1625 47589 31647
+2568 70850 50186

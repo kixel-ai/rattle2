@@ -1,0 +1,4 @@
+//! moq-json's streams and windows.
+
+#![total]
+#![never_panics]

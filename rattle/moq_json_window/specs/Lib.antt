@@ -1,0 +1,7 @@
+-- The names that the crate's clauses use.
+
+pub mod Frames
+pub mod Window
+pub mod Lemmas
+pub from Frames use *
+pub from Window use *

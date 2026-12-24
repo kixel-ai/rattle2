@@ -1,1 +1,16 @@
-# What `kodecs_h264`, `kodecs_h265` and `av1_sequence` share. Rust is made only of those.
+# What `kodecs_h264`, `kodecs_h265`, `av1_sequence` and `moq_mux_core` share.
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "simd"]
+# What safe Rust can call.
+exports = ["rbsp::start_code::find"]
+
+# What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
+interpreted = ["rbsp::cases::start_code_cases"]
+
+# What `snek rs bench` compares it with: the search that moq uses.
+[[rs.benches]]
+package = "generated/rbsp"
+name = "start_code"
+pairs = [["code_simd[*]", "code_memchr[*]"], ["ones_simd[*]", "ones_memchr[*]"]]

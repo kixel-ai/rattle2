@@ -1,5 +1,5 @@
 [package]
-name = "kernels"
+name = "rbsp"
 version = "0.0.0"
 edition.workspace = true
 publish.workspace = true
@@ -18,7 +18,7 @@ moq_mux_core = { path = "../moq_mux_core" }
 swole = "=0.2.0"
 
 [[bench]]
-name = "kernels"
+name = "start_code"
 harness = false
 
 [lints]

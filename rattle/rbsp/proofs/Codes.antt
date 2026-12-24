@@ -5,8 +5,8 @@ mod Codes ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Numbers.Simd use earlier_are_unset, first_is_set, get_or-zip_with, leading_unset-lt, none_set
 from Rattle.core.specs.Numbers.Simd use any, both, leading_unset
-from Rattle.kernels.crate.needs use start_code-find-blocks-preserved-goal, start_code-find-returns-in-Some-goal
-from Rattle.kernels.specs use IsCode, IsFirstCode, NoneBefore
+from Rattle.rbsp.crate.needs use start_code-find-blocks-preserved-goal, start_code-find-returns-in-Some-goal
+from Rattle.rbsp.specs use IsCode, IsFirstCode, NoneBefore
 from native.Bool use eqb
 from native.List use
     drop, get_elem?, get_elem?-eq-get_or, get_or, get_or-drop, get_or-replicate, get_or-take, length, length-drop,

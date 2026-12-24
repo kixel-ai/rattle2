@@ -1,5 +1,5 @@
 -- What Rattle prints, without a word of how it is read.
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌-◌
 from Rattle.snek_goals.specs.Pieces use Ref, Text, number
 from Rattle.snek_goals.specs.Reading use Name
 from Rattle.snek_goals.types use
@@ -87,7 +87,7 @@ FunctionSays message (Some function) = (rest : Text) × (message ≡ open_messag
 abbrev pub Says : Text → Kind → Type 0
 Says text Empty = text ≡ []
 Says text (Count more) =
-    (count : ℕ) × (digits : Text) × (many : Bool) × (more ≤ count) × (number digits ≡ Some count) × (text ≡ count_line digits many)
+    (count : ℕ) × (digits : Text) × (many : Bool) × (more ≡ count - 100) × (number digits ≡ Some count) × (text ≡ count_line digits many)
 Says text (Error message function _) = (text ≡ error_line message.now) × FunctionSays message.now function
 Says text (Place file line column) =
     (front : Text) × (lines : Text) × (columns : Text) × (number lines ≡ Some line) × (number columns ≡ Some column)

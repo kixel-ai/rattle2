@@ -14,8 +14,9 @@ use simulate::Random;
 use snek::goals::{Goal, Hypothesis, Place, Problem, Report, parse};
 use std::collections::BTreeMap;
 
-const REFUSED: [&str; 9] = [
+const REFUSED: [&str; 10] = [
     include_str!("../../../snek/tests/refused/alone1.txt"),
+    include_str!("../../../snek/tests/refused/by_hand.txt"),
     include_str!("../../../snek/tests/refused/clause.txt"),
     include_str!("../../../snek/tests/refused/closure.txt"),
     include_str!("../../../snek/tests/refused/h264.txt"),

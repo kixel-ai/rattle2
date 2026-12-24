@@ -3,7 +3,13 @@ use alloc::format;
 use std::println;
 
 /// What Rattle printed of crates with planted bugs.
-const REFUSED: [(&str, &str, usize, usize); 9] = [
+const REFUSED: [(&str, &str, usize, usize); 10] = [
+    (
+        "by_hand",
+        include_str!("../../tests/refused/by_hand.txt"),
+        2,
+        4,
+    ),
     (
         "kixel_net",
         include_str!("../../tests/refused/kixel_net.txt"),
@@ -129,7 +135,8 @@ fn every_line_of_real_failures_is_read() {
             goals,
             "{name}"
         );
-        assert_eq!(text.matches("\n    goal ").count(), goals, "{name}");
+        let printed = ["\n    goal ", "\n    by hand "].map(|it| text.matches(it).count());
+        assert_eq!(printed.iter().sum::<usize>(), goals, "{name}");
         check_nothing_is_lost(name, text);
     }
 }
@@ -390,6 +397,11 @@ fn a_block_by_hand_has_no_facts_of_the_goal_above_it() {
     let goals = &report.problems[0].goals;
     assert_eq!((goals.len(), goals[0].hypotheses.len()), (2, 1));
     assert!(goals[1].hypotheses.is_empty());
+
+    let report = parse(recorded("by_hand"));
+    let goals = &report.problems[1].goals;
+    let facts: Vec<_> = goals.iter().map(|it| it.hypotheses.len()).collect();
+    assert_eq!(facts, [4, 6, 0, 0]);
 
     // So a fact that only one of those follows was of a goal that isn't there.
     let report = parse(&OPEN.replace("    goal first, line 1", "    by hand first"));

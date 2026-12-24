@@ -1,5 +1,5 @@
 -- What a line is taken for is what it says.
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.snek_goals.specs.Lemmas.Pieces use first_piece, parts_of
 from Rattle.snek_goals.specs.Pieces use Ref, Text, after, has, if_empty, is, is_empty, number, pieces, ref, split, trimmed
 from Rattle.snek_goals.specs.Printed use FunctionSays, GoalSays, Says, count_line, start_of, without
@@ -372,8 +372,11 @@ count_is text n so =
 count_tells : (now : Reader) (text : Text) (n : ℕ) → count text ≡ Some n → Says text (counted now n)
 count_tells now text n is =
     let (digits, many, n_is, said) = count_is text n is in
-    on_cond (Says text) (leb n most && eqb n now.errors) _ _ (λ _. (n, digits, many, omega, n_is, said))
-      (λ _. on_cond (Says text) (ltb most n && eqb now.errors most) _ _ (λ _. (n, digits, many, omega, n_is, said)) (λ _. _))
+    on_cond (Says text) (leb n most && eqb n now.errors) _ _ (λ so. (n, digits, many, few so, n_is, said))
+      (λ _. on_cond (Says text) (ltb most n && eqb now.errors most) _ _ (λ _. (n, digits, many, refl, n_is, said)) (λ _. _))
+  where
+    few : (leb n most && eqb n now.errors) ≡ true → 0 ≡ n - 100
+    few so = let less : n ≤ 100 = grind so in omega
 
 some_tells : (now : Reader) (text : Text) → Says text (read_some now text).1
 some_tells now text =

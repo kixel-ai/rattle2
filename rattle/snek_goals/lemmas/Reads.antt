@@ -1,15 +1,15 @@
 -- What Rattle prints of a function's open goals is read in full, so taking it all for lines that can't be read would be wrong.
 from Prim.Native.Nat use ℕ, suc, zero, ◌-◌
-from Rattle.snek_goals.specs.Lemmas.Shown use Digits, IsName, goal_reads, name_reads, no_spaces
+from Rattle.snek_goals.specs.Lemmas.Shown use Digits, IsName, goal_reads, name_reads, no_spaces, only_way
 from Rattle.snek_goals.specs.Lemmas.Tells use after_front, split_front, via
 from Rattle.snek_goals.specs.Pieces use Ref, Text, after, has, is, is_empty, number, number_from, ref, split, trimmed, with_digit
 from Rattle.snek_goals.specs.Printed use
-    error_line, fact_line, goal_line, gone_line, hint_line, open_fact_line, open_message, place_line, start_of, without
+    Unbroken, error_line, fact_line, goal_line, gone_line, hint_line, joined, open_fact_line, open_message, place_line, start_of, without
 from Rattle.snek_goals.specs.Reading use
-    At, Read, at, below, fact, fact_in, file_in, further, function, function_in, goal, in_error, in_part, inside, is_fact, is_goal, is_goal_line, is_known, is_margin, is_way, line, line_in,
-    made, name, opened, place, read, read_all, shows, source_in, start, top, unread
+    At, Read, at, below, fact, fact_in, file_in, found_in, further, function, function_in, goal, in_error, in_part, inside, is_fact, is_goal, is_goal_line, is_known, is_margin, is_way, line, line_in,
+    made, name, opened, place, reach, read, read_all, report, settle_first, settled, shows, source_in, start, top, unread
 from Rattle.snek_goals.types use
-    Advice, Contract, Detail, Error, Fact, Facts, Goal, Gone, Hint, InFact, InGoal, More, Nothing, Odd, Outside, Place, Shown, Source, Told, Top, goals-Goal as GoalOf,
+    Advice, Contract, Detail, Error, Fact, Facts, Goal, Gone, Hint, InFact, InGoal, More, Nothing, Odd, Outside, Place, Shown, Source, Told, Top, Unknown, goals-Goal as GoalOf,
     goals-Kind as Kind, goals-Last as Last, goals-Line as Line, goals-Part as Part, goals-Reader as Reader
 from RattleGenerated.Prelude use None, Option, Some, ⊤
 from native.Bool use eqb, ltb
@@ -280,8 +280,8 @@ more_reads : (now : Reader) (text : Ref) (rest : List Ref) (after : Reader) (kin
 unfolding read_all
 more_reads now text rest after kind is later = ap (λ (it : Read). line text it.1 ∷ read_all it.0 rest) is ∙ ap (λ it. line text kind ∷ it) later
 
--- An error with goals, as Rattle prints it, is read in full, and so are more of them.
-pub printed : (now : Reader) (head : Head) (items : List Item) → IsHead head → AllFollow Nothing items
+-- An error with goals, as Rattle prints it, is read in full, before what is below a line is known.
+printed : (now : Reader) (head : Head) (items : List Item) → IsHead head → AllFollow Nothing items
     → read_all now (head_shown head ++ all_shown items) ≡ head_read head ++ all_read items
 unfolding read_all
 printed now head items is follows =
@@ -296,3 +296,101 @@ printed now head items is follows =
         (more_reads now2 _ rest2 now3 Source (margin_reads now2 3 head.above refl refl refl above)
           (more_reads now3 _ rest3 now4 Source (source_reads now3 head.lines head.source head.line refl line_is)
             (more_reads now4 _ rest4 now5 Source (margin_reads now4 1 head.below refl refl refl below) (read_items now5 items in_shown follows)))))
+
+-- Whether one of these goals uses facts, which one by hand doesn't.
+unfoldable pub has_user : List Item → Bool
+has_user [] = false
+has_user (a_goal false _ _ _ _ ∷ _) = true
+has_user (_ ∷ rest) = has_user rest
+
+-- What Rattle keeps to: it prints a fact only for a goal below it.
+unfoldable pub AreUsed : List Item → Type 0
+AreUsed [] = ⊤
+AreUsed (a_fact _ _ ∷ rest) = (has_user rest ≡ true) × AreUsed rest
+AreUsed (an_open_fact _ ∷ rest) = (has_user rest ≡ true) × AreUsed rest
+AreUsed (more_of_it _ ∷ rest) = (has_user rest ≡ true) × AreUsed rest
+AreUsed (_ ∷ rest) = AreUsed rest
+
+abbrev pub kind_above : Item → List Line → Kind
+kind_above (a_fact name claim) below = Fact (ref name) (ref claim) (reach name below)
+kind_above (an_open_fact name) below = Fact (ref name) (ref []) (reach name below)
+kind_above item _ = kind_of item
+
+-- What a report has for them: each is what it is, and a fact holds up to where it ends.
+unfoldable pub reported : List Item → List Line
+reported [] = []
+reported (first ∷ rest) = line (ref (shown first)) (kind_above first (reported rest)) ∷ reported rest
+
+uses_too : (items : List Item) → (found_in (reported items)).uses ≡ has_user items
+unfolding reported has_user
+uses_too [] = refl
+uses_too (a_fact _ _ ∷ rest) = uses_too rest
+uses_too (an_open_fact _ ∷ rest) = uses_too rest
+uses_too (more_of_it _ ∷ rest) = uses_too rest
+uses_too (are_gone _ ∷ rest) = uses_too rest
+uses_too (a_goal true _ _ _ _ ∷ rest) = uses_too rest
+uses_too (a_goal false _ _ _ _ ∷ rest) = refl
+uses_too (a_hint _ ∷ rest) = uses_too rest
+
+has_goal_too : (items : List Item) → has_user items ≡ true → (found_in (reported items)).has_goal ≡ true
+unfolding reported has_user
+has_goal_too [] is = is
+has_goal_too (a_fact _ _ ∷ rest) is = has_goal_too rest is
+has_goal_too (an_open_fact _ ∷ rest) is = has_goal_too rest is
+has_goal_too (more_of_it _ ∷ rest) is = has_goal_too rest is
+has_goal_too (are_gone _ ∷ rest) is = has_goal_too rest is
+has_goal_too (a_goal true _ _ _ _ ∷ rest) is = refl
+has_goal_too (a_goal false _ _ _ _ ∷ rest) is = refl
+has_goal_too (a_hint _ ∷ rest) is = has_goal_too rest is
+
+items_settle : (items : List Item) → AreUsed items → settled (all_read items) ≡ reported items
+unfolding settled all_read reported AreUsed
+items_settle [] _ = refl
+items_settle (first ∷ rest) used = ap (settle_first (line (ref (shown first)) (kind_of first))) (items_settle rest (later first used)) ∙ stays first used
+  where
+    later : (first : Item) → AreUsed (first ∷ rest) → AreUsed rest
+    later (a_fact _ _) (_, more) = more
+    later (an_open_fact _) (_, more) = more
+    later (more_of_it _) (_, more) = more
+    later (are_gone _) more = more
+    later (a_goal _ _ _ _ _) more = more
+    later (a_hint _) more = more
+    stays : (first : Item) → AreUsed (first ∷ rest)
+        → settle_first (line (ref (shown first)) (kind_of first)) (reported rest) ≡ line (ref (shown first)) (kind_above first (reported rest)) ∷ reported rest
+    stays (a_fact n claim) (used, _) =
+      ap (λ uses. line (ref (fact_line n claim)) (cond uses (Fact (ref n) (ref claim) (reach n (reported rest))) Unknown) ∷ reported rest) (uses_too rest ∙ used)
+    stays (an_open_fact n) (used, _) =
+      ap (λ uses. line (ref (open_fact_line n)) (cond uses (Fact (ref n) (ref []) (reach n (reported rest))) Unknown) ∷ reported rest) (uses_too rest ∙ used)
+    stays (more_of_it text) (used, _) =
+      ap (λ uses. line (ref (bytes "      " ++ text)) (cond uses More Unknown) ∷ reported rest) (uses_too rest ∙ used)
+    stays (are_gone _) _ = refl
+    stays (a_goal _ _ _ _ _) _ = refl
+    stays (a_hint _) _ = refl
+
+abbrev pub head_reported : Head → List Line
+head_reported it =
+    line (ref (error_line (open_message it.function it.message))) (Error (ref (open_message it.function it.message)) (Some (ref it.function)) false)
+      ∷ line (ref (place_line (spaces it.margin) it.file it.lines it.columns)) (Place (ref it.file) it.line it.column)
+      ∷ line (ref (32 ∷ it.above)) Source ∷ line (ref (it.lines ++ (bytes " | " ++ it.source))) Source ∷ line (ref (32 ∷ it.below)) Source ∷ []
+
+all_settle : (head : Head) (items : List Item) → AreUsed items → has_user items ≡ true
+    → settled (head_read head ++ all_read items) ≡ head_reported head ++ reported items
+unfolding settled
+all_settle head items used some =
+    ap (λ rest. settle_first (line (ref (error_line (open_message head.function head.message))) (Error (ref (open_message head.function head.message)) (Some (ref head.function)) true))
+        (place_and rest)) (items_settle items used)
+      ∙ ap (λ has. line (ref (error_line (open_message head.function head.message)))
+          (Error (ref (open_message head.function head.message)) (Some (ref head.function)) (not has)) ∷ place_and (reported items)) (has_goal_too items some)
+  where
+    place_and : List Line → List Line
+    place_and rest =
+      line (ref (place_line (spaces head.margin) head.file head.lines head.columns)) (Place (ref head.file) head.line head.column)
+        ∷ line (ref (32 ∷ head.above)) Source ∷ line (ref (head.lines ++ (bytes " | " ++ head.source))) Source ∷ line (ref (32 ∷ head.below)) Source ∷ rest
+
+-- The report of an error as Rattle prints it, with its place, and with facts, goals and hints: it has all of those, and nothing is unread.
+pub reports : (head : Head) (items : List Item) → IsHead head → AllFollow Nothing items → AreUsed items → has_user items ≡ true
+    → Unbroken (head_shown head ++ all_shown items) → report (joined (head_shown head ++ all_shown items)) ≡ head_reported head ++ reported items
+unfolding report
+reports head items is follows used some unbroken =
+    ap (λ parts. settled (read_all start parts)) (only_way _ _ unbroken) ∙ ap settled (printed start head items is follows)
+      ∙ all_settle head items used some

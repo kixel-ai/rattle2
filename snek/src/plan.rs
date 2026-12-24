@@ -1097,6 +1097,10 @@ impl Plan {
             .reads(own.interface, own.file("rti"))
             .reads(Some(expanded), expansion)
             .reads(Some(mirtext), "/proofs/mirtext".to_owned());
+        // `mirtext` says what the public types of those are too.
+        for it in below {
+            draft.reads(it.interface, it.file("rti"));
+        }
         let answers = self.push(draft.done(vec![printed.clone()]));
         let needs = proof
             .into_iter()

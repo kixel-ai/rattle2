@@ -5,14 +5,17 @@ public_impl moq_model::facade "Beside" for "Misses"
 public_impl moq_model::facade "Skipping" for "Holes"
 public_impl moq_model::facade "Waiting<u64>" for "Tasks"
 public_fn moq_model::bound {
-    parameter "u64"
+    doc The most bytes that a frame of `len` can take on the wire.
+    parameter len "u64"
     result "u64"
 }
 public_fn moq_model::strip {
-    parameter "Vec<u8>" "alloc::vec::Vec"
+    doc Cuts the end of the flush off a compressed frame, or says that it isn't there.
+    parameter frame "Vec<u8>" "alloc::vec::Vec"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
 }
 public_type moq_model::Inflated {
+    doc The frame that a codec writes.
     derive "Drop"
     field "output" "Output" private
     send
@@ -20,6 +23,7 @@ public_type moq_model::Inflated {
     drop "moq_model::Inflated::impl-Drop::drop"
 }
 public_type moq_model::Step {
+    doc What a call of the codec led to.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -27,16 +31,24 @@ public_type moq_model::Step {
     derive "Eq"
     enum
     variant "More" unit
+    doc Call it again, with what is left of the input.
     variant "Done" unit
+    doc It gave everything that this input has.
     variant "WrongSize" unit
+    doc The frame isn't as long as it said.
     variant "Malformed" unit
+    doc It isn't DEFLATE, or it ended the stream.
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
     drop "moq_model::Step::impl-Drop::drop"
 }
 public_fn "moq_model::impl-Inflated::new" {
+    doc For a frame that says it has `size` bytes.
     on "Inflated" "moq_model::Inflated"
-    parameter "usize"
+    parameter size "usize"
     result "Inflated" "moq_model::Inflated"
 }
 public_fn "moq_model::impl-Inflated::written" {
@@ -45,37 +57,44 @@ public_fn "moq_model::impl-Inflated::written" {
     result "usize"
 }
 public_fn "moq_model::impl-Inflated::spare" {
+    doc Where the codec may write. Once the frame is whole there is nothing: then it gets one byte that is thrown away.
     on "Inflated" "moq_model::Inflated"
     receiver "&mut self" "moq_model::Inflated"
     result "Option<&mut [u8]>"
 }
 public_fn "moq_model::impl-Inflated::advance" {
+    doc The codec read `consumed` bytes of the `input` that it had, and wrote `produced`.
     on "Inflated" "moq_model::Inflated"
     receiver "&mut self" "moq_model::Inflated"
-    parameter "usize"
-    parameter "usize"
-    parameter "usize"
-    parameter "bool"
+    parameter input "usize"
+    parameter consumed "usize"
+    parameter produced "usize"
+    parameter ended "bool"
     result "Step" "moq_model::Step"
 }
 public_fn "moq_model::impl-Inflated::finish" {
+    doc The whole frame, or nothing if there is less than it said.
     on "Inflated" "moq_model::Inflated"
     receiver "self" "moq_model::Inflated"
     result "Option<Segments>" "moq_model::Segments"
 }
 public_type moq_model::Segments {
+    doc The parts of a frame.
     derive "Drop"
     field "segments" "Vec<Vec<u8>>" private
+    doc The first is at the end.
     send
     sync
     drop "moq_model::Segments::impl-Drop::drop"
 }
 public_fn "moq_model::impl-Segments::next" {
+    doc Takes the next part.
     on "Segments" "moq_model::Segments"
     receiver "&mut self" "moq_model::Segments"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
 }
 public_type moq_model::PeerMap {
+    doc Numbers by a key that a peer picks. The two hash keys have to be random, or the peer can pick keys that collide.
     derive "Drop"
     field "table" "moq_data::ordered::Ordered<Vec<u8>, u64>" private
     send
@@ -84,8 +103,8 @@ public_type moq_model::PeerMap {
 }
 public_fn "moq_model::impl-PeerMap::new" {
     on "PeerMap" "moq_model::PeerMap"
-    parameter "u64"
-    parameter "u64"
+    parameter key0 "u64"
+    parameter key1 "u64"
     result "PeerMap" "moq_model::PeerMap"
 }
 public_fn "moq_model::impl-PeerMap::len" {
@@ -96,28 +115,30 @@ public_fn "moq_model::impl-PeerMap::len" {
 public_fn "moq_model::impl-PeerMap::insert" {
     on "PeerMap" "moq_model::PeerMap"
     receiver "&mut self" "moq_model::PeerMap"
-    parameter "&[u8]"
-    parameter "u64"
+    parameter key "&[u8]"
+    parameter value "u64"
     result "Option<u64>"
 }
 public_fn "moq_model::impl-PeerMap::get" {
     on "PeerMap" "moq_model::PeerMap"
     receiver "&self" "moq_model::PeerMap"
-    parameter "&[u8]"
+    parameter key "&[u8]"
     result "Option<u64>"
 }
 public_fn "moq_model::impl-PeerMap::remove" {
     on "PeerMap" "moq_model::PeerMap"
     receiver "&mut self" "moq_model::PeerMap"
-    parameter "&[u8]"
+    parameter key "&[u8]"
     result "Option<u64>"
 }
 public_fn "moq_model::impl-PeerMap::pop" {
+    doc Takes the oldest out.
     on "PeerMap" "moq_model::PeerMap"
     receiver "&mut self" "moq_model::PeerMap"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
 }
 public_type moq_model::Trace {
+    doc Bytes that a script gave.
     derive "Drop"
     field "bytes" "Vec<u8>" private
     send
@@ -130,75 +151,85 @@ public_fn "moq_model::impl-Trace::bytes" {
     result "&[u8]"
 }
 public_fn moq_model::hashed {
-    parameter "&[u8]"
+    doc Runs the script on `tables.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_model::Trace"
 }
 public_fn moq_model::sorted {
-    parameter "&[u8]"
+    doc Runs the script on `tables.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_model::Trace"
 }
 public_fn moq_model::delivered {
-    parameter "&[u8]"
+    doc Runs the script on `reader.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_model::Trace"
 }
 public_fn moq_model::skips {
-    parameter "&[u8]"
+    doc Runs the script on `reader.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_model::Trace"
 }
 public_fn moq_model::record {
-    parameter "&[u8]"
+    doc Runs the script on `reader.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_model::Trace"
 }
 public_fn moq_model::expiry {
-    parameter "&[u8]"
+    doc Runs the script on `pacing.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_model::Trace"
 }
 public_fn moq_model::pace {
-    parameter "&[u8]"
+    doc Runs the script on `pacing.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_model::Trace"
 }
 public_fn moq_model::waking {
-    parameter "&[u8]"
+    doc Runs the script on `waking.rt`.
+    parameter bytes "&[u8]"
     result "Trace" "moq_model::Trace"
 }
 public_fn moq_model::hashed_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_model::sorted_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_model::delivered_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_model::skips_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_model::record_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_model::expiry_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_model::pace_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_model::waking_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_model::flate_cases {
-    parameter "&[u8]"
+    doc Copies a frame through [`Inflated`], in steps that the bytes pick, as a codec that compresses nothing.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_model::peer_cases {
-    parameter "&[u8]"
+    doc As [`tables::hashed`], through [`PeerMap`].
+    parameter bytes "&[u8]"
     result "u64"
 }
 crate rangemap

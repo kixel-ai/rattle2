@@ -1,0 +1,15 @@
+//! Types that `boundary` names in what safe Rust calls. `mir2rs` writes them with `boundary`, although this crate has them.
+
+mod post;
+
+pub use post::{Bag, Fault, Slip, Stamp, Weight};
+
+/// Of no function that Rust calls, so no Rust has it.
+#[derive(Clone, Copy)]
+pub struct Unseen {
+    pub number: u8,
+}
+
+pub fn unseen(number: u8) -> Unseen {
+    Unseen { number }
+}

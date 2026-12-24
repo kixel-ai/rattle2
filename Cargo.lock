@@ -1057,7 +1057,11 @@ dependencies = [
 name = "rattle2-moq"
 version = "0.0.0"
 dependencies = [
+ "moq_auth",
+ "moq_mux_core",
  "moq_wire",
+ "rand",
+ "rand_pcg",
  "serde_json",
  "slab",
  "swole",

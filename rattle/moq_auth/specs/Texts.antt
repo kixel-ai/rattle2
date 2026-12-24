@@ -1,0 +1,16 @@
+-- Prefixes as a caller without their type spells them.
+
+from Prim.Native.Nat use ℕ
+from Rattle.kixel_net.specs use Segments, grants
+from Rattle.kixel_net.types use prefix-Prefix as Prefix
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The prefixes that these texts spell.
+unfoldable pub named : List (List ℕ) → List Prefix
+named [] = []
+named (text ∷ texts) = record { text = text } ∷ named texts
+
+-- Both grant the same paths.
+abbrev pub Same : List Prefix → List Prefix → Type 0
+Same one other = (path : Segments) → grants one path ≡ grants other path

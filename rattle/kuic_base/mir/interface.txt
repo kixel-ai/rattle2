@@ -1,9 +1,11 @@
 public_type kuic_base::array_range_set::ArrayRangeSet {
+    doc Ranges in order. There is a gap between any two.
     derive "Drop"
     field "ranges" "Store" private invariant
     ghost "apart"
     send
     sync
+    implements "Clone"
     drop "kuic_base::array_range_set::ArrayRangeSet::impl-Drop::drop"
 }
 public_impl kuic_base::array_range_set "Model" for "ArrayRangeSet"
@@ -13,6 +15,7 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::new" {
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::len" {
+    doc How many ranges there are.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     result "usize"
@@ -28,65 +31,74 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::is_empty" {
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::contains" {
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
-    parameter "u64"
+    parameter x "u64"
     result "bool"
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::insert_one" {
+    doc Adds one number, and says whether it is new. The last `u64` is refused, since no range can end after it.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
-    parameter "u64"
+    parameter x "u64"
     result "bool"
     clause "ensures"
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::insert" {
+    doc Adds numbers, and says whether any is new.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
-    parameter "Range<u64>"
+    parameter x "Range<u64>"
     result "bool"
     clause "ensures"
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::remove" {
+    doc Takes out numbers, and says whether any was there.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
-    parameter "Range<u64>"
+    parameter x "Range<u64>"
     result "bool"
     clause "ensures"
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::pop_min" {
+    doc Takes out the first range.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
     result "Option<Range<u64>>"
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::iter" {
+    doc Every range, in order.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     result "Ranges<'_>" "kuic_base::array_range_set::Ranges"
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::min" {
+    doc The smallest number.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     result "Option<u64>"
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::max" {
+    doc The largest number.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     result "Option<u64>"
     clause "ensures"
 }
 public_type kuic_base::array_range_set::Ranges {
+    doc Ranges, in order.
     lifetime "'a"
     derive "Copy"
     derive "Clone"
     field "ranges" "&'a [(u64, u64)]" private
     send
     sync
+    implements "Clone"
 }
 public_impl kuic_base::array_range_set "Model" for "Ranges<'a>"
 public_impl kuic_base::array_range_set "Iterator" for "Ranges<'a>"
@@ -95,6 +107,7 @@ public_impl kuic_base::array_range_set "FusedIterator" for "Ranges<'a>"
 public_impl kuic_base::array_range_set "Clone" for "ArrayRangeSet"
 public_impl kuic_base::array_range_set "Default" for "ArrayRangeSet"
 public_type kuic_base::coding::UnexpectedEnd {
+    doc The buffer was too small.
     derive "Debug"
     derive "Copy"
     derive "Clone"
@@ -103,9 +116,14 @@ public_type kuic_base::coding::UnexpectedEnd {
     derive "Drop"
     send
     sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
     drop "kuic_base::coding::UnexpectedEnd::impl-Drop::drop"
 }
 public_type kuic_base::coding::Reader {
+    doc Bytes that are read from the front.
     lifetime "'a"
     derive "Drop"
     field "rest" "&'a [u8]" private
@@ -116,7 +134,7 @@ public_type kuic_base::coding::Reader {
 public_fn "kuic_base::coding::impl-Reader-a::new" {
     on "Reader<'a>" "kuic_base::coding::Reader"
     on_lifetime "'a"
-    parameter "&'a [u8]"
+    parameter rest "&'a [u8]"
     result "Reader<'a>" "kuic_base::coding::Reader"
     clause "ensures"
 }
@@ -128,6 +146,7 @@ public_fn "kuic_base::coding::impl-Reader-a::remaining" {
     clause "ensures"
 }
 public_fn "kuic_base::coding::impl-Reader-a::rest" {
+    doc The bytes that are still to be read.
     on "Reader<'a>" "kuic_base::coding::Reader"
     on_lifetime "'a"
     receiver "&self" "kuic_base::coding::Reader"
@@ -135,6 +154,7 @@ public_fn "kuic_base::coding::impl-Reader-a::rest" {
     clause "ensures"
 }
 public_fn "kuic_base::coding::impl-Reader-a::array" {
+    doc Reads `N` bytes, or none if there are fewer.
     on "Reader<'a>" "kuic_base::coding::Reader"
     on_lifetime "'a"
     generic "N"
@@ -145,19 +165,23 @@ public_fn "kuic_base::coding::impl-Reader-a::array" {
 public_impl kuic_base::coding "Codec" for "Ipv4Addr"
 public_impl kuic_base::coding "Codec" for "Ipv6Addr"
 public_fn kuic_base::coding::get_var {
-    parameter "&mut Reader<'_>" "kuic_base::coding::Reader"
+    doc Reads a varint as a plain number.
+    parameter buf "&mut Reader<'_>" "kuic_base::coding::Reader"
     result "Result<u64>" "kuic_base::coding::UnexpectedEnd"
     clause "ensures"
     clause "ensures"
     clause "ensures"
 }
 public_fn kuic_base::coding::write_var {
-    parameter "&mut Vec<u8>" "alloc::vec::Vec"
-    parameter "u64"
+    doc Writes a number that is known to fit a varint.
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter value "u64"
     clause "requires"
     clause "ensures"
 }
 public_type kuic_base::range_set::RangeSet {
+    doc Ranges in order. There is a gap between any two. It needs no heap until it has a second range, and then keeps its
+    doc tree until it is empty.
     derive "Drop"
     enum
     variant "Empty" unit
@@ -167,10 +191,12 @@ public_type kuic_base::range_set::RangeSet {
     ghost "ordered"
     variant "Tree" named
     field "runs" "Runs<()>" private invariant
+    doc `rangemap`'s runs have their last number, and not the one after it.
     ghost "keeps"
     ghost "apart"
     send
     sync
+    implements "Clone"
     drop "kuic_base::range_set::RangeSet::impl-Drop::drop"
 }
 public_impl kuic_base::range_set "Model" for "RangeSet"
@@ -180,6 +206,7 @@ public_fn "kuic_base::range_set::impl-RangeSet::new" {
     clause "ensures"
 }
 public_fn "kuic_base::range_set::impl-RangeSet::len" {
+    doc How many ranges there are.
     on "RangeSet" "kuic_base::range_set::RangeSet"
     receiver "&self" "kuic_base::range_set::RangeSet"
     result "usize"
@@ -195,46 +222,52 @@ public_fn "kuic_base::range_set::impl-RangeSet::is_empty" {
 public_fn "kuic_base::range_set::impl-RangeSet::contains" {
     on "RangeSet" "kuic_base::range_set::RangeSet"
     receiver "&self" "kuic_base::range_set::RangeSet"
-    parameter "u64"
+    parameter x "u64"
     result "bool"
     clause "ensures"
 }
 public_fn "kuic_base::range_set::impl-RangeSet::insert" {
+    doc Adds numbers, and says whether any is new.
     on "RangeSet" "kuic_base::range_set::RangeSet"
     receiver "&mut self" "kuic_base::range_set::RangeSet"
-    parameter "Range<u64>"
+    parameter x "Range<u64>"
     result "bool"
     clause "ensures"
     clause "ensures"
 }
 public_fn "kuic_base::range_set::impl-RangeSet::remove" {
+    doc Takes out numbers, and says whether any was there.
     on "RangeSet" "kuic_base::range_set::RangeSet"
     receiver "&mut self" "kuic_base::range_set::RangeSet"
-    parameter "Range<u64>"
+    parameter x "Range<u64>"
     result "bool"
     clause "ensures"
     clause "ensures"
 }
 public_fn "kuic_base::range_set::impl-RangeSet::min" {
+    doc The smallest number.
     on "RangeSet" "kuic_base::range_set::RangeSet"
     receiver "&self" "kuic_base::range_set::RangeSet"
     result "Option<u64>"
     clause "ensures"
 }
 public_fn "kuic_base::range_set::impl-RangeSet::pop_min" {
+    doc Takes out the first range.
     on "RangeSet" "kuic_base::range_set::RangeSet"
     receiver "&mut self" "kuic_base::range_set::RangeSet"
     result "Option<Range<u64>>"
     clause "ensures"
 }
 public_fn "kuic_base::range_set::impl-RangeSet::overlapping" {
+    doc The ranges that share a number with this one, in order.
     on "RangeSet" "kuic_base::range_set::RangeSet"
     receiver "&self" "kuic_base::range_set::RangeSet"
-    parameter "Range<u64>"
+    parameter x "Range<u64>"
     result "Overlapping<'_>" "kuic_base::range_set::Overlapping"
     clause "ensures"
 }
 public_type kuic_base::range_set::Overlapping {
+    doc Ranges, in order.
     lifetime "'a"
     derive "Drop"
     enum
@@ -254,18 +287,22 @@ public_impl kuic_base::range_set "FusedIterator" for "Overlapping<'a>"
 public_impl kuic_base::range_set "Clone" for "RangeSet"
 public_impl kuic_base::range_set "Default" for "RangeSet"
 public_fn kuic_base::script::sets_cases {
-    parameter "&[u8]"
+    doc Changes a tree and an array alike, and asks both everything after each step.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_base::script::varint_cases {
-    parameter "&[u8]"
+    doc Reads varints until the bytes end, and then makes more of the bytes as they are.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_base::script::codec_cases {
-    parameter "&[u8]"
+    doc Reads and writes `kuic`'s other primitives. Before each is a byte that says which.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_type kuic_base::store::Store {
+    doc Ranges, each a pair of its start and its end. Once on the heap, they stay there until they are cloned.
     derive "Drop"
     enum
     variant "Inline" named
@@ -276,6 +313,7 @@ public_type kuic_base::store::Store {
     field "0" "Vec<(u64, u64)>" private
     send
     sync
+    implements "Clone"
     drop "kuic_base::store::Store::impl-Drop::drop"
 }
 public_impl kuic_base::store "Model" for "Store"
@@ -298,25 +336,28 @@ public_fn "kuic_base::store::impl-Store::as_mut_slice" {
     clause "ensures"
 }
 public_fn "kuic_base::store::impl-Store::insert" {
+    doc Puts a range before the one at `at`, or at the end.
     on "Store" "kuic_base::store::Store"
     receiver "&mut self" "kuic_base::store::Store"
-    parameter "usize"
-    parameter "(u64, u64)"
+    parameter at "usize"
+    parameter range "(u64, u64)"
     clause "requires"
     clause "ensures"
     clause "ensures"
 }
 public_fn "kuic_base::store::impl-Store::cut" {
+    doc Takes out the ranges from `start` to `end`.
     on "Store" "kuic_base::store::Store"
     receiver "&mut self" "kuic_base::store::Store"
-    parameter "usize"
-    parameter "usize"
+    parameter start "usize"
+    parameter end "usize"
     clause "requires"
     clause "requires"
     clause "ensures"
 }
 public_impl kuic_base::store "Clone" for "Store"
 public_type kuic_base::varint::VarInt {
+    doc An integer below 2^62.
     derive "Copy"
     derive "Clone"
     derive "Eq"
@@ -328,6 +369,10 @@ public_type kuic_base::varint::VarInt {
     ghost "fits"
     send
     sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_impl kuic_base::varint "Model" for "VarInt"
 public_impl kuic_base::varint "From<VarInt>" for "u64"
@@ -336,6 +381,7 @@ public_impl kuic_base::varint "Default" for "VarInt"
 public_impl kuic_base::varint "fmt::Debug" for "VarInt"
 public_impl kuic_base::varint "fmt::Display" for "VarInt"
 public_type kuic_base::varint::VarIntBoundsExceeded {
+    doc The value is 2^62 or more.
     derive "Debug"
     derive "Copy"
     derive "Clone"
@@ -344,18 +390,23 @@ public_type kuic_base::varint::VarIntBoundsExceeded {
     derive "Drop"
     send
     sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
     drop "kuic_base::varint::VarIntBoundsExceeded::impl-Drop::drop"
 }
 public_impl kuic_base::varint "fmt::Display" for "VarIntBoundsExceeded"
 public_fn "kuic_base::varint::impl-VarInt::from_u32" {
     on "VarInt" "kuic_base::varint::VarInt"
-    parameter "u32"
+    parameter x "u32"
     result "VarInt" "kuic_base::varint::VarInt"
     clause "ensures"
 }
 public_fn "kuic_base::varint::impl-VarInt::from_u64" {
+    doc Fails at 2^62 and above.
     on "VarInt" "kuic_base::varint::VarInt"
-    parameter "u64"
+    parameter x "u64"
     result "std::result::Result<VarInt, VarIntBoundsExceeded>" "kuic_base::varint::VarInt" "kuic_base::varint::VarIntBoundsExceeded"
     clause "ensures"
 }
@@ -366,6 +417,7 @@ public_fn "kuic_base::varint::impl-VarInt::into_inner" {
     clause "ensures"
 }
 public_fn "kuic_base::varint::impl-VarInt::size" {
+    doc How many bytes it is written as.
     on "VarInt" "kuic_base::varint::VarInt"
     receiver "self" "kuic_base::varint::VarInt"
     result "usize"
@@ -385,3 +437,17 @@ public_impl kuic_base "TryFrom < u64 >" for "VarInt"
 public_impl kuic_base "TryFrom < u128 >" for "VarInt"
 public_impl kuic_base "crate::fmt::Debug" for "VarIntBoundsExceeded < >"
 crate rangemap
+public_type rangemap::runs::Runs {
+    doc Runs of keys, both ends included. Two that touch have different values.
+    generic "V"
+    derive "Drop"
+    field "map" "BTreeMap<u64, (u64, V)>" private invariant
+    doc Each run's last key and value, by its first key.
+    ghost "sorted"
+    ghost "disjoint"
+    ghost "bounded"
+    ghost "non_adjacent"
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}

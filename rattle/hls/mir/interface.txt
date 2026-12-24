@@ -1,10 +1,12 @@
 public_type hls::fanout::Row {
+    doc A segment that a playlist lists.
     derive "Clone"
     derive "Copy"
     field "segment" "u64" public
     field "discontinuity" "u64" public
     send
     sync
+    implements "Clone"
 }
 public_type hls::fanout::Window {
     derive "Drop"
@@ -16,6 +18,7 @@ public_type hls::fanout::Window {
     drop "hls::fanout::Window::impl-Drop::drop"
 }
 public_type hls::fanout::Live {
+    doc A rendition's playlist window. A replacement keeps its predecessor's.
     derive "Drop"
     field "window" "Mutex<Window, Leveled>" public invariant
     ghost "level"
@@ -28,10 +31,11 @@ public_fn "hls::fanout::impl-Live::new" {
     result "Live" "hls::fanout::Live"
 }
 public_fn "hls::fanout::impl-Live::push" {
+    doc Lists a row, and drops the oldest ones past `most`.
     on "Live" "hls::fanout::Live"
     receiver "&self" "hls::fanout::Live"
-    parameter "Row" "hls::fanout::Row"
-    parameter "usize"
+    parameter row "Row" "hls::fanout::Row"
+    parameter most "usize"
     clause "total_if"
 }
 public_fn "hls::fanout::impl-Live::clear" {
@@ -42,7 +46,7 @@ public_fn "hls::fanout::impl-Live::clear" {
 public_fn "hls::fanout::impl-Live::close" {
     on "Live" "hls::fanout::Live"
     receiver "&self" "hls::fanout::Live"
-    parameter "Option<u64>"
+    parameter failed "Option<u64>"
     clause "total_if"
 }
 public_fn "hls::fanout::impl-Live::is_empty" {
@@ -54,24 +58,28 @@ public_fn "hls::fanout::impl-Live::is_empty" {
 public_fn "hls::fanout::impl-Live::write" {
     on "Live" "hls::fanout::Live"
     receiver "&self" "hls::fanout::Live"
-    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    parameter words "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
 }
 public_type hls::fanout::Watcher {
+    doc Who follows a rendition's media, and for whom.
     derive "Drop"
     field "has_media" "bool" public
     field "requests" "u64" public
     field "idle" "Option<u64>" public
+    doc When the media is released, once nobody asks for it.
     field "is_stopped" "bool" public
     send
     sync
     drop "hls::fanout::Watcher::impl-Drop::drop"
 }
 public_type hls::fanout::Target {
+    doc What the feed reaches of a rendition. It has no way back to the feed, so that dropping one can't lock it.
     derive "Drop"
     field "key" "u64" public
     field "watcher" "Mutex<Watcher, Leveled>" public invariant
     field "lineage" "Mutex<Vec<Arc<Live>>, Leveled>" public invariant
+    doc The windows of the retired renditions that this one replaced, oldest first. moq-hls links each to the one before.
     field "live" "Arc<Live>" public
     ghost "watcher_level"
     ghost "lineage_level"
@@ -81,8 +89,8 @@ public_type hls::fanout::Target {
 }
 public_fn "hls::fanout::impl-Target::new" {
     on "Target" "hls::fanout::Target"
-    parameter "u64"
-    parameter "Vec<Arc<Live>>" "alloc::vec::Vec" "hls::fanout::Live"
+    parameter key "u64"
+    parameter lineage "Vec<Arc<Live>>" "alloc::vec::Vec" "hls::fanout::Live"
     result "Target" "hls::fanout::Target"
 }
 public_fn "hls::fanout::impl-Target::stop" {
@@ -91,12 +99,14 @@ public_fn "hls::fanout::impl-Target::stop" {
     clause "total_if"
 }
 public_type hls::fanout::Count {
+    doc How often one key's timeline broke.
     derive "Clone"
     derive "Copy"
     field "key" "u64" private
     field "sequence" "u64" private
     send
     sync
+    implements "Clone"
 }
 public_type hls::fanout::Feed {
     derive "Drop"
@@ -113,6 +123,7 @@ public_type hls::fanout::Feed {
 public_type hls::fanout::Fanout {
     derive "Drop"
     field "most" "usize" public
+    doc How many rows a playlist has. It never changes, so it needs no lock.
     field "feed" "Mutex<Feed, Leveled>" public invariant
     ghost "level"
     send
@@ -121,54 +132,61 @@ public_type hls::fanout::Fanout {
 }
 public_fn "hls::fanout::impl-Fanout::new" {
     on "Fanout" "hls::fanout::Fanout"
-    parameter "usize"
+    parameter most "usize"
     result "Fanout" "hls::fanout::Fanout"
 }
 public_fn "hls::fanout::impl-Fanout::register" {
+    doc Gives a new rendition what its siblings share, and lets go of what it replaces.
     on "Fanout" "hls::fanout::Fanout"
     receiver "&self" "hls::fanout::Fanout"
-    parameter "&Arc<Target>" "hls::fanout::Target"
-    parameter "Option<Arc<Rendition>>" "hls::rendition::Rendition"
+    parameter target "&Arc<Target>" "hls::fanout::Target"
+    parameter replaced "Option<Arc<Rendition>>" "hls::rendition::Rendition"
     clause "total_if"
 }
 public_fn "hls::fanout::impl-Fanout::stamp" {
+    doc The discontinuity of the next row of this key.
     on "Fanout" "hls::fanout::Fanout"
     receiver "&self" "hls::fanout::Fanout"
-    parameter "u64"
-    parameter "bool"
+    parameter key "u64"
+    parameter is_broken "bool"
     result "u64"
     clause "total_if"
 }
 public_fn "hls::fanout::impl-Fanout::set_generation" {
+    doc Lists every rendition under this generation. Replacing one drops what was listed under it.
     on "Fanout" "hls::fanout::Fanout"
     receiver "&self" "hls::fanout::Fanout"
-    parameter "Option<u64>"
+    parameter generation "Option<u64>"
     clause "total_if"
 }
 public_fn "hls::fanout::impl-Fanout::cut" {
+    doc Ends every window, since another publisher replaced this one.
     on "Fanout" "hls::fanout::Fanout"
     receiver "&self" "hls::fanout::Fanout"
     clause "total_if"
 }
 public_fn "hls::fanout::impl-Fanout::fail" {
+    doc Fails every window, so that no playlist reads as finished.
     on "Fanout" "hls::fanout::Fanout"
     receiver "&self" "hls::fanout::Fanout"
-    parameter "u64"
+    parameter code "u64"
     clause "total_if"
 }
 public_fn "hls::fanout::impl-Fanout::write" {
     on "Fanout" "hls::fanout::Fanout"
     receiver "&self" "hls::fanout::Fanout"
-    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    parameter words "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
 }
 public_type hls::rendition::Metadata {
+    doc What the catalog may revise while the media stays the same.
     derive "Clone"
     derive "Copy"
     field "bandwidth" "u64" public
     field "label" "u64" public
     send
     sync
+    implements "Clone"
 }
 public_type hls::rendition::Rendition {
     field "target" "Arc<Target>" private
@@ -183,11 +201,12 @@ public_type hls::rendition::Rendition {
 }
 public_impl hls::rendition "Drop" for "Rendition"
 public_fn "hls::rendition::impl-Rendition::new" {
+    doc Takes over from `replaced`, which it lets go of.
     on "Rendition" "hls::rendition::Rendition"
-    parameter "Arc<Fanout>" "hls::fanout::Fanout"
-    parameter "u64"
-    parameter "Metadata" "hls::rendition::Metadata"
-    parameter "Option<Arc<Rendition>>" "hls::rendition::Rendition"
+    parameter fanout "Arc<Fanout>" "hls::fanout::Fanout"
+    parameter key "u64"
+    parameter metadata "Metadata" "hls::rendition::Metadata"
+    parameter replaced "Option<Arc<Rendition>>" "hls::rendition::Rendition"
     result "Arc<Rendition>" "hls::rendition::Rendition"
     clause "total_if"
 }
@@ -205,29 +224,34 @@ public_fn "hls::rendition::impl-Rendition::metadata" {
 public_fn "hls::rendition::impl-Rendition::refresh" {
     on "Rendition" "hls::rendition::Rendition"
     receiver "&self" "hls::rendition::Rendition"
-    parameter "Metadata" "hls::rendition::Metadata"
+    parameter metadata "Metadata" "hls::rendition::Metadata"
     clause "total_if"
 }
 public_fn "hls::rendition::impl-Rendition::list" {
+    doc Lists a segment, if it is this rendition's to list. Its claim is held meanwhile, so that `retire` sees exactly what
+    doc this has listed.
     on "Rendition" "hls::rendition::Rendition"
     receiver "&self" "hls::rendition::Rendition"
-    parameter "u64"
-    parameter "bool"
+    parameter segment "u64"
+    parameter is_broken "bool"
     result "bool"
     clause "total_if"
 }
 public_fn "hls::rendition::impl-Rendition::demand" {
+    doc Asks for the media, until `release`.
     on "Rendition" "hls::rendition::Rendition"
     receiver "&self" "hls::rendition::Rendition"
     result "bool"
     clause "total_if"
 }
 public_fn "hls::rendition::impl-Rendition::release" {
+    doc moq-hls once read `most` under the feed's lock here, while `cut` waited for the watcher's.
     on "Rendition" "hls::rendition::Rendition"
     receiver "&self" "hls::rendition::Rendition"
     clause "total_if"
 }
 public_fn "hls::rendition::impl-Rendition::expire" {
+    doc Releases the media if nobody asked for it since `release`. The playlist starts over.
     on "Rendition" "hls::rendition::Rendition"
     receiver "&self" "hls::rendition::Rendition"
     result "bool"
@@ -236,10 +260,11 @@ public_fn "hls::rendition::impl-Rendition::expire" {
 public_fn "hls::rendition::impl-Rendition::write" {
     on "Rendition" "hls::rendition::Rendition"
     receiver "&self" "hls::rendition::Rendition"
-    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    parameter words "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
 }
 public_type hls::export::Exporter {
+    doc A broadcast's renditions.
     field "set" "Mutex<Vec<Arc<Rendition>>, Leveled>" private invariant
     field "fanout" "Arc<Fanout>" private
     ghost "level"
@@ -249,6 +274,7 @@ public_type hls::export::Exporter {
 }
 public_impl hls::export "Drop" for "Exporter"
 public_type hls::export::Snapshot {
+    doc Numbers that say all there is to say of an exporter or a rendition.
     derive "Drop"
     field "words" "Vec<u64>" private
     send
@@ -261,56 +287,63 @@ public_fn "hls::export::impl-Snapshot::words" {
     result "&[u64]"
 }
 public_fn "hls::export::impl-Exporter::new" {
+    doc A playlist lists up to `most` rows.
     on "Exporter" "hls::export::Exporter"
-    parameter "usize"
+    parameter most "usize"
     result "Exporter" "hls::export::Exporter"
 }
 public_fn "hls::export::impl-Exporter::configure" {
+    doc Adds a rendition, or replaces the one of this key.
     on "Exporter" "hls::export::Exporter"
     receiver "&self" "hls::export::Exporter"
-    parameter "u64"
-    parameter "u64"
-    parameter "u64"
+    parameter key "u64"
+    parameter bandwidth "u64"
+    parameter label "u64"
     clause "total_if"
 }
 public_fn "hls::export::impl-Exporter::refresh" {
+    doc Revises a rendition's metadata, if there is one of this key.
     on "Exporter" "hls::export::Exporter"
     receiver "&self" "hls::export::Exporter"
-    parameter "u64"
-    parameter "u64"
-    parameter "u64"
+    parameter key "u64"
+    parameter bandwidth "u64"
+    parameter label "u64"
     result "bool"
     clause "total_if"
 }
 public_fn "hls::export::impl-Exporter::remove" {
+    doc Lets go of a rendition. A cursor may still have it.
     on "Exporter" "hls::export::Exporter"
     receiver "&self" "hls::export::Exporter"
-    parameter "u64"
+    parameter key "u64"
     result "bool"
     clause "total_if"
 }
 public_fn "hls::export::impl-Exporter::cursor" {
     on "Exporter" "hls::export::Exporter"
     receiver "&self" "hls::export::Exporter"
-    parameter "u64"
+    parameter key "u64"
     result "Option<Cursor>" "hls::export::Cursor"
     clause "total_if"
 }
 public_fn "hls::export::impl-Exporter::set_generation" {
+    doc Names the publisher's run. `u64::MAX` is no name.
     on "Exporter" "hls::export::Exporter"
     receiver "&self" "hls::export::Exporter"
-    parameter "u64"
+    parameter generation "u64"
     clause "total_if"
 }
 public_fn "hls::export::impl-Exporter::cut" {
+    doc Ends every window, since another publisher replaced this one. It waits for a `configure`.
     on "Exporter" "hls::export::Exporter"
     receiver "&self" "hls::export::Exporter"
     clause "total_if"
 }
 public_fn "hls::export::impl-Exporter::fail" {
+    doc Fails every window.
     on "Exporter" "hls::export::Exporter"
     receiver "&self" "hls::export::Exporter"
-    parameter "u64"
+    parameter code "u64"
     clause "total_if"
 }
 public_fn "hls::export::impl-Exporter::snapshot" {
@@ -320,6 +353,7 @@ public_fn "hls::export::impl-Exporter::snapshot" {
     clause "total_if"
 }
 public_type hls::export::Cursor {
+    doc Keeps a rendition alive, as a player or a recorder does.
     field "rendition" "Arc<Rendition>" private
     send
     sync
@@ -329,8 +363,8 @@ public_impl hls::export "Drop" for "Cursor"
 public_fn "hls::export::impl-Cursor::list" {
     on "Cursor" "hls::export::Cursor"
     receiver "&self" "hls::export::Cursor"
-    parameter "u64"
-    parameter "bool"
+    parameter segment "u64"
+    parameter is_broken "bool"
     result "bool"
     clause "total_if"
 }
@@ -364,7 +398,9 @@ public_fn "hls::export::impl-Cursor::snapshot" {
     clause "total_if"
 }
 public_fn hls::cases::hls_cases {
-    parameter "&[u8]"
+    doc Does what the bytes say to one exporter and up to four cursors. `generated/hls/tests/interpreter.rs` does the same from
+    doc safe Rust, and has to get the same.
+    parameter bytes "&[u8]"
     result "u64"
     clause "total_if"
 }

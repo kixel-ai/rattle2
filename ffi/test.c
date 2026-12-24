@@ -14,7 +14,7 @@ static std_buf view(const char *text) {
 static void comes_back(rattle2_moq_Kind kind, rattle2_moq_Message message) {
 	const rattle2_moq_Version version = RATTLE2_MOQ_VERSION_LITE07;
 	std_buf bytes;
-	rattle2_moq_WriteError write_error;
+	rattle2_moq_EncodeError write_error;
 	assert(rattle2_moq_write(version, message, &bytes, &write_error));
 	rattle2_moq_Read read;
 	rattle2_moq_ReadError read_error;

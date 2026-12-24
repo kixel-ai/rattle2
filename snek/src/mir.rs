@@ -21,23 +21,44 @@ use std::time::SystemTime;
 #[cfg(test)]
 mod test;
 
-/// The file beside `sources.sha256` with the hash, which `sha256sum` can read.
+/// The file with the hash, and those of all files beside it, which `sha256sum` can read. So no merge can put together the
+/// files of two proofs.
 pub const HASH_FILE: &str = "program.sha256";
 
-/// What that file says for this hash.
-pub fn hash_file(digest: Digest) -> String {
-    format!("{digest}  program.mir\n")
+/// What that file says for this MIR and the files beside it.
+pub fn hash_file(digest: Digest, beside: &BTreeMap<String, Digest>) -> String {
+    let beside = beside.iter().map(|(name, it)| format!("{it}  {name}\n"));
+    [format!("{digest}  program.mir\n")]
+        .into_iter()
+        .chain(beside)
+        .collect()
 }
 
-/// The hash that a program's folder has.
+/// The hash that a program's folder has, if all files beside it came with it.
 pub fn committed(folder: &Path) -> Result<Digest> {
-    let path = folder.join("mir").join(HASH_FILE);
+    let folder = folder.join("mir");
+    let path = folder.join(HASH_FILE);
     let text =
         fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()))?;
     let digest = text
-        .strip_suffix("  program.mir\n")
-        .and_then(|it| it.parse().ok());
-    digest.with_context(|| format!("{} isn't what snek wrote", path.display()))
+        .lines()
+        .next()
+        .and_then(|it| it.strip_suffix("  program.mir")?.parse().ok());
+    let digest = digest.with_context(|| format!("{} isn't what snek wrote", path.display()))?;
+    let mut beside = BTreeMap::new();
+    for entry in fs::read_dir(&folder)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name != HASH_FILE {
+            beside.insert(name, Digest::of(&fs::read(entry.path())?));
+        }
+    }
+    ensure!(
+        text == hash_file(digest, &beside),
+        "the files in {} aren't those that one proof wrote, as a merge can leave them. On x86-64 Linux, `just mir` writes them again",
+        folder.display()
+    );
+    Ok(digest)
 }
 
 /// The MIR on this host.

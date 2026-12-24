@@ -720,16 +720,19 @@ impl Host {
             "a source of {folder} changed while it was proved, so prove it again"
         );
         let mut beside = vec![("cases.txt".to_owned(), before.cases.clone())];
+        let mut program = None;
         for (name, text) in files {
-            beside.push(if name == "program.mir" {
-                let digest = self.mirs.add(text.as_bytes())?;
-                (mir::HASH_FILE.to_owned(), mir::hash_file(digest))
+            if name == "program.mir" {
+                program = Some(self.mirs.add(text.as_bytes())?);
             } else {
-                (name, text.to_owned())
-            });
+                beside.push((name, text.to_owned()));
+            }
         }
-        // The hashes of the sources come last, so that none stand beside older files if this stops before.
         beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
+        // This comes last, so that it stands beside no older files if this stops before.
+        let hashes = beside.iter().map(|(name, text)| (name.clone(), snek::Digest::of(text.as_bytes())));
+        let hashes = mir::hash_file(program.context("print.sh gave no MIR")?, &hashes.collect());
+        beside.push((mir::HASH_FILE.to_owned(), hashes));
         for (name, text) in beside {
             let path = self.repo.root.join(&folder).join("mir").join(&name);
             if fs::read(&path).ok().as_deref() == Some(text.as_bytes()) {

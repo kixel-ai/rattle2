@@ -4,53 +4,61 @@
 //! It comes from the crate's source, as the compiler's own parser reads it, and from what the compiler found out about
 //! the same items ([`Checked`]). `rattle expand` writes the items that macros
 //! make. Those have no module here, so one that isn't in the root is refused later, since its path is wrong.
+//!
+//! Of the other crates, it has only the types that these items lead to. Rattle lets a signature name one only if its crate
+//! exports it, so `pub` is all that this checks, in whichever module the type is. One that a macro makes isn't found, and
+//! refused later.
 
-use crate::checked::{Checked, last};
+use crate::checked::{Checked, Crates, last};
+use crate::docs;
 use std::fs;
 use syntax::{
     Expr, ExprKind, FieldKind, Fields, File, Function, Generic, GenericKind, Impl, Item, ItemKind, List, Literal, Parameter, Pattern, PatternKind,
     Polarity, Type, Visibility,
 };
 
-pub fn print(name: &str, root: &str, expansion: &str, checked: &str) -> Result<String, String> {
-    let mut printer = Printer { text: String::new(), checked: Checked::read(checked)? };
-    let folder = match root.rfind('/') {
-        Some(end) => String::from(&root[..end]),
-        None => String::from("."),
-    };
-    printer.file(name, root, &folder, true)?;
+/// `libraries` has the name, the root and the interface of each other crate, those that a crate uses before it.
+pub fn print(name: &str, root: &str, expansion: &str, checked: &str, libraries: &[String]) -> Result<String, String> {
+    let mut crates = Crates { own: Checked::read(checked)?, libraries: Vec::new() };
+    let mut roots = Vec::new();
+    for it in libraries.chunks(3) {
+        let [name, root, checked] = it else { return Err(String::from("a crate needs a name, a root and an interface")) };
+        crates.libraries.push(Checked::read(checked)?);
+        roots.push((name.clone(), root.clone()));
+    }
+    let mut printer = Printer { text: String::new(), crates, wanted: Vec::new(), only: None };
+    printer.file(name, root, folder_of(root), true)?;
     printer.file(name, expansion, "", true)?;
+
+    // A type leads to those of its fields.
+    let mut done = 0;
+    while done < printer.wanted.len() {
+        let path = printer.wanted[done].clone();
+        done += 1;
+        printer.want_fields(&path);
+    }
+    for (index, (name, root)) in roots.iter().enumerate() {
+        printer.only = Some(index);
+        printer.library_targets(name, root)?;
+        printer.file(name, root, folder_of(root), true)?;
+    }
     Ok(printer.text)
 }
 
-/// The targets that a library names, whose items the crate uses. `mir2rs` refuses to translate a crate without this line.
-pub fn library(name: &str, root: &str) -> Result<String, String> {
-    let text = fs::read_to_string(root).map_err(|error| format!("can't read {root}: {error}"))?;
-    let file: File<'_> = syntax::parse_file(&text);
-    if !file.errors().is_empty() {
-        return Err(format!("{root} has syntax errors"));
+fn folder_of(root: &str) -> &str {
+    match root.rfind('/') {
+        Some(end) => &root[..end],
+        None => ".",
     }
-    let mut line = format!("crate {name}");
-    let mut at = 0;
-    while let Some(item) = file.items().get(at) {
-        at += 1;
-        if let ItemKind::InnerAttribute(it) = item.kind()
-            && it.name().as_str() == "targets"
-        {
-            let mut index = 0;
-            while let Some(target) = it.arguments().get(index) {
-                line.push_str(&format!(" {}", expression(target)?));
-                index += 1;
-            }
-        }
-    }
-    line.push('\n');
-    Ok(line)
 }
 
 struct Printer {
     text: String,
-    checked: Checked,
+    crates: Crates,
+    /// The paths of the other crates' types that what is printed leads to.
+    wanted: Vec<String>,
+    /// The library whose wanted types it prints, instead of the crate's own items.
+    only: Option<usize>,
 }
 
 impl Printer {
@@ -59,13 +67,60 @@ impl Printer {
         self.text.push('\n');
     }
 
+    /// The crate that it prints.
+    fn checked(&self) -> &Checked {
+        match self.only {
+            Some(index) => &self.crates.libraries[index],
+            None => &self.crates.own,
+        }
+    }
+
+    fn want(&mut self, paths: Vec<String>) {
+        for path in paths {
+            if !self.wanted.contains(&path) {
+                self.wanted.push(path);
+            }
+        }
+    }
+
+    fn want_fields(&mut self, path: &str) {
+        let paths = self.crates.fields_of(path);
+        self.want(paths);
+    }
+
+    /// The targets that a library names, whose items the crate uses. `mir2rs` refuses to translate a crate without this
+    /// line.
+    fn library_targets(&mut self, name: &str, root: &str) -> Result<(), String> {
+        let text = fs::read_to_string(root).map_err(|error| format!("can't read {root}: {error}"))?;
+        let file: File<'_> = syntax::parse_file(&text);
+        if !file.errors().is_empty() {
+            return Err(format!("{root} has syntax errors"));
+        }
+        let mut line = format!("crate {name}");
+        let mut at = 0;
+        while let Some(item) = file.items().get(at) {
+            at += 1;
+            if let ItemKind::InnerAttribute(it) = item.kind()
+                && it.name().as_str() == "targets"
+            {
+                let mut index = 0;
+                while let Some(target) = it.arguments().get(index) {
+                    line.push_str(&format!(" {}", expression(target)?));
+                    index += 1;
+                }
+            }
+        }
+        self.line(&line);
+        Ok(())
+    }
+
     fn file(&mut self, module: &str, path: &str, folder: &str, is_public: bool) -> Result<(), String> {
         let text = fs::read_to_string(path).map_err(|error| format!("can't read {path}: {error}"))?;
         let file: File<'_> = syntax::parse_file(&text);
         if !file.errors().is_empty() {
             return Err(format!("{path} has syntax errors"));
         }
-        self.items(module, file.items(), folder, is_public)
+        self.items(module, file.items(), folder, is_public, (&text, 0))
     }
 
     fn items(
@@ -74,14 +129,23 @@ impl Printer {
         items: List<'_, Item<'_>>,
         folder: &str,
         is_public: bool,
+        (text, start): (&str, usize),
     ) -> Result<(), String> {
         let mut at = 0;
+        let mut before = start;
         while let Some(item) = items.get(at) {
             at += 1;
+            let from = before;
+            before = docs::end(item.span());
             let is_public_module = is_public;
+            let is_library = self.only.is_some();
             let is_public = is_public && is_pub(item);
+            let is_type = |name: &str| match is_library {
+                true => is_pub(item) && self.wanted.contains(&format!("{module}::{name}")),
+                false => is_public,
+            };
             match item.kind() {
-                ItemKind::InnerAttribute(it) if it.name().as_str() == "targets" => {
+                ItemKind::InnerAttribute(it) if !is_library && it.name().as_str() == "targets" => {
                     let mut targets = Vec::new();
                     let mut index = 0;
                     while let Some(target) = it.arguments().get(index) {
@@ -90,39 +154,50 @@ impl Printer {
                     }
                     self.line(&format!("crate {module} {}", targets.join(" ")));
                 }
-                ItemKind::Function(it) if is_public => self.function(module, item, it)?,
-                ItemKind::Struct(it) if is_public => {
-                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty())?;
+                ItemKind::Function(it) if is_public && !is_library => {
+                    let lines = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
+                    self.function(module, item, it, lines)?
+                }
+                ItemKind::Struct(it) if is_type(it.name().as_str()) => {
+                    let lines = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
+                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty(), lines)?;
                     let fields = match it.fields() {
                         Fields::Unit => None,
                         Fields::Named(fields) | Fields::Tuple(fields) => Some(fields),
                     };
                     if let Some(fields) = fields {
-                        self.fields(fields)?;
+                        self.fields(fields, text, docs::end(it.name().span()))?;
                     }
                     self.type_end(module, it.name().as_str());
                 }
-                ItemKind::Enum(it) if is_public => {
-                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty())?;
+                ItemKind::Enum(it) if is_type(it.name().as_str()) => {
+                    let lines = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
+                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty(), lines)?;
                     self.line("    enum");
                     let mut index = 0;
+                    let mut before = docs::end(it.name().span());
                     while let Some(variant) = it.variants().get(index) {
                         index += 1;
+                        let name = variant.name().span();
+                        let lines = docs::before(text, before, docs::start(name), variant.attributes())?;
+                        before = docs::end(name);
                         let (form, fields) = match variant.fields() {
                             Fields::Unit => ("unit", None),
                             Fields::Tuple(fields) => ("tuple", Some(fields)),
                             Fields::Named(fields) => ("named", Some(fields)),
                         };
                         self.line(&format!("    variant \"{}\" {form}", variant.name().as_str()));
+                        self.docs(&lines);
                         // Up to the next variant, these are its own.
                         if let Some(fields) = fields {
-                            self.fields(fields)?;
+                            before = self.fields(fields, text, before)?;
                         }
                     }
                     self.type_end(module, it.name().as_str());
                 }
-                ItemKind::Impl(it) => self.implementation(module, it, is_public_module)?,
+                ItemKind::Impl(it) => self.implementation(module, it, is_public_module, text)?,
                 ItemKind::Module { name, items } => {
+                    let start = docs::end(name.span());
                     let name = name.as_str();
                     let inner = format!("{module}::{name}");
                     let inner_folder = format!("{folder}/{name}");
@@ -130,7 +205,7 @@ impl Printer {
                         return Err(format!("no translation for the `#[path]` of {inner}"));
                     }
                     match items {
-                        Some(items) => self.items(&inner, items, &inner_folder, is_public)?,
+                        Some(inside) => self.items(&inner, inside, &inner_folder, is_public, (text, start))?,
                         None => self.file(&inner, &format!("{folder}/{name}.rt"), &inner_folder, is_public)?,
                     }
                 }
@@ -140,11 +215,19 @@ impl Printer {
         Ok(())
     }
 
-    fn function(&mut self, module: &str, item: Item<'_>, it: Function<'_>) -> Result<(), String> {
+    fn docs(&mut self, lines: &[String]) {
+        for it in lines {
+            let line = format!("    doc {it}");
+            self.line(line.trim_end());
+        }
+    }
+
+    fn function(&mut self, module: &str, item: Item<'_>, it: Function<'_>, lines: Vec<String>) -> Result<(), String> {
         let path = format!("{module}::{}", it.name().as_str());
         self.line(&format!("public_fn {path} {{"));
-        let types = match self.checked.find(&path) {
-            Some(found) => Some(self.checked.types_of(found)?),
+        self.docs(&lines);
+        let types = match self.crates.own.find(&path) {
+            Some(found) => Some(self.crates.types_of(found)?),
             None => None,
         };
         self.signature(item, it, types)
@@ -155,20 +238,29 @@ impl Printer {
         &mut self,
         item: Item<'_>,
         it: Function<'_>,
-        types: Option<(Vec<String>, String)>,
+        types: Option<Vec<Vec<String>>>,
     ) -> Result<(), String> {
-        let (parameters, result) = types.unwrap_or_else(|| (Vec::new(), String::new()));
+        // The result's come first.
+        let types = types.unwrap_or_default();
+        for paths in &types {
+            let others = paths.iter().filter(|it| self.crates.is_library_type(it)).cloned().collect();
+            self.want(others);
+        }
+        let names = |index: usize| match types.get(index) {
+            Some(paths) => paths.iter().map(|it| format!(" \"{it}\"")).collect::<Vec<_>>().concat(),
+            None => String::new(),
+        };
         if item.is_unsafe() {
             self.line("    unsafe");
         }
         self.generics(it.generics())?;
         let mut index = 0;
         while let Some(parameter) = it.parameters().get(index) {
-            let names = parameters.get(index).map_or("", |it| it.as_str());
             index += 1;
+            let names = names(index);
             let ty = match parameter {
                 Parameter::Pattern { ty: Some(ty), pattern } if is_self(pattern) => format!("receiver {}", quoted(&format!("self: {}", ty.written().as_str()))?),
-                Parameter::Pattern { ty: Some(ty), .. } => format!("parameter {}", written(ty)?),
+                Parameter::Pattern { ty: Some(ty), pattern } => format!("parameter {} {}", name_of(pattern), written(ty)?),
                 Parameter::Pattern { ty: None, .. } => String::from("receiver \"self\""),
                 Parameter::Receiver { lifetime, access, .. } => {
                     let lifetime = lifetime.map_or(String::new(), |it| format!("{} ", it.as_str()));
@@ -180,7 +272,7 @@ impl Printer {
             self.line(&format!("    {ty}{names}"));
         }
         if let Some(ty) = it.result() {
-            self.line(&format!("    result {}{result}", written(ty)?));
+            self.line(&format!("    result {}{}", written(ty)?, names(0)));
         }
         index = 0;
         while let Some(clause) = it.clauses().get(index) {
@@ -216,8 +308,10 @@ impl Printer {
         name: &str,
         generics: List<'_, Generic<'_>>,
         has_no_bounds: bool,
+        lines: Vec<String>,
     ) -> Result<(), String> {
         self.line(&format!("public_type {module}::{name} {{"));
+        self.docs(&lines);
         self.generics(generics)?;
         if !has_no_bounds {
             self.line("    generic \"where\"");
@@ -239,16 +333,23 @@ impl Printer {
     /// What the compiler found out about a type.
     fn type_end(&mut self, module: &str, name: &str) {
         let mut lines = Vec::new();
-        if let Some(ty) = self.checked.find(&format!("{module}::{name}")) {
+        let path = format!("{module}::{name}");
+        let checked = self.checked();
+        if let Some(ty) = checked.find(&path) {
             for (marker, word) in [("Send", "send"), ("Sync", "sync")] {
-                if self.checked.has_marker(ty, marker) {
+                if checked.has_marker(ty, marker) {
                     lines.push(format!("    {word}"));
                 }
             }
-            if self.checked.has_owns(ty) {
+            for (module, name) in [("core::clone", "Clone"), ("std::fmt", "Debug"), ("core::cmp", "PartialEq"), ("core::cmp", "Eq")] {
+                if checked.has_impl(ty, module, name) {
+                    lines.push(format!("    implements \"{name}\""));
+                }
+            }
+            if checked.has_owns(ty) {
                 lines.push(String::from("    owns"));
             }
-            if let Some(drop) = self.checked.drop_of(ty) {
+            if let Some(drop) = checked.drop_of(ty) {
                 lines.push(format!("    drop \"{drop}\""));
             }
         }
@@ -256,10 +357,15 @@ impl Printer {
             self.line(line);
         }
         self.line("}");
+        if self.only.is_none() {
+            self.want_fields(&path);
+        }
     }
 
-    fn fields(&mut self, fields: List<'_, syntax::Field<'_>>) -> Result<(), String> {
+    /// Where the last one ends, if the first is the first after `before`.
+    fn fields(&mut self, fields: List<'_, syntax::Field<'_>>, text: &str, start: usize) -> Result<usize, String> {
         let mut index = 0;
+        let mut before = start;
         while let Some(field) = fields.get(index) {
             let visibility = match field.visibility() {
                 Visibility::Public => "public",
@@ -271,21 +377,35 @@ impl Printer {
                         Some(name) => String::from(name.as_str()),
                         None => format!("{index}"),
                     };
+                    let to = match name_span(field) {
+                        Some(span) => docs::start(span),
+                        None => docs::start(ty.span()),
+                    };
+                    let lines = docs::before(text, before, to, field.attributes())?;
+                    before = docs::end(ty.span());
                     let is_in_invariant = is_mentioned(fields, &name);
                     let mark = if is_in_invariant { " invariant" } else { "" };
                     self.line(&format!("    field \"{name}\" {} {visibility}{mark}", written(ty)?));
+                    self.docs(&lines);
                 }
-                FieldKind::Ghost { name, .. } => self.line(&format!("    ghost \"{}\"", name.as_str())),
+                FieldKind::Ghost { name, ty, .. } => {
+                    self.line(&format!("    ghost \"{}\"", name.as_str()));
+                    before = docs::end(ty.span());
+                }
             }
             index += 1;
         }
-        Ok(())
+        Ok(before)
     }
 
     /// Conversions are how safe Rust makes a type with an invariant, and reads it. Rattle refuses clauses on their methods.
-    fn implementation(&mut self, module: &str, it: Impl<'_>, is_public: bool) -> Result<(), String> {
+    fn implementation(&mut self, module: &str, it: Impl<'_>, is_public: bool, text: &str) -> Result<(), String> {
+        // `mir2rs` writes no conversion of another crate's type, and `implements` has what it asks of the other traits.
+        if self.only.is_some() {
+            return Ok(());
+        }
         let Some(path) = it.trait_path() else {
-            return if is_public { self.methods(module, it) } else { Ok(()) };
+            return if is_public { self.methods(module, it, text) } else { Ok(()) };
         };
         if it.polarity() != Polarity::Positive {
             return Ok(());
@@ -308,28 +428,33 @@ impl Printer {
     }
 
     /// The public methods of an `impl` of no trait, by their paths in MIR.
-    fn methods(&mut self, module: &str, whole: Impl<'_>) -> Result<(), String> {
+    fn methods(&mut self, module: &str, whole: Impl<'_>, text: &str) -> Result<(), String> {
         let ty = written(whole.self_type())?;
         let plain = whole.self_type().written();
         let head = plain.as_str().split('<').next().unwrap_or("").trim();
         let mut at = 0;
+        let mut before = docs::end(whole.self_type().span());
         while let Some(item) = whole.members().get(at) {
             at += 1;
+            let from = before;
+            before = docs::end(item.span());
             let ItemKind::Function(it) = item.kind() else { continue };
             if !is_pub(item) {
                 continue;
             }
             let name = it.name().as_str();
-            let (path, on, types) = match self.checked.method(module, last(head), name) {
+            let (path, on, types) = match self.crates.own.method(module, last(head), name) {
                 Some((method, on)) => (
                     String::from(method.path().as_str()),
                     String::from(on.path().as_str()),
-                    self.checked.types_of(method)?,
+                    self.crates.types_of(method)?,
                 ),
                 // An export of it then fails, as no function has this path.
                 None => continue,
             };
+            let lines = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
             self.line(&format!("public_fn \"{path}\" {{"));
+            self.docs(&lines);
             self.line(&format!("    on {ty} \"{on}\""));
             let mut index = 0;
             while let Some(generic) = whole.generics().get(index) {
@@ -358,6 +483,23 @@ fn is_self(pattern: Pattern<'_>) -> bool {
         PatternKind::Path(path) => path.written().as_str() == "self",
         PatternKind::Binding { name, .. } => name.as_str() == "self",
         _ => false,
+    }
+}
+
+/// The one name that a parameter has, or `_`, which `mir2rs` refuses.
+fn name_of(pattern: Pattern<'_>) -> String {
+    let name = match pattern.kind() {
+        PatternKind::Path(path) => String::from(path.written().as_str()),
+        PatternKind::Binding { name, .. } => String::from(name.as_str()),
+        _ => String::from("_"),
+    };
+    if name.contains("::") { String::from("_") } else { name }
+}
+
+fn name_span(field: syntax::Field<'_>) -> Option<base::Span> {
+    match field.kind() {
+        FieldKind::Real { name: Some(name), .. } => Some(name.span()),
+        _ => None,
     }
 }
 

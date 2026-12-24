@@ -141,10 +141,37 @@ fn a_hash_that_was_cut_off_is_refused() {
     fs::create_dir(folder.path().join("mir")).unwrap();
     let path = folder.path().join("mir").join(HASH_FILE);
     let digest = Digest::of(b"");
-    fs::write(&path, hash_file(digest)).unwrap();
+    let alone = hash_file(digest, &BTreeMap::new());
+    fs::write(&path, &alone).unwrap();
     assert_eq!(committed(folder.path()).unwrap(), digest);
     for text in ["", "e3b0  program.mir\n", &digest.to_string()] {
         fs::write(&path, text).unwrap();
         assert!(committed(folder.path()).is_err(), "{text}");
     }
+}
+
+#[test]
+fn files_of_two_proofs_are_refused() {
+    let folder = TempDir::new().unwrap();
+    let mir = folder.path().join("mir");
+    fs::create_dir(&mir).unwrap();
+    let write = |name: &str, text: &str| fs::write(mir.join(name), text).unwrap();
+    let digest = Digest::of(b"");
+    let names = ["interface.txt", "sources.sha256", "f_cases.txt"];
+    let beside = names.map(|it| (it.to_owned(), Digest::of(it.as_bytes())));
+    write(HASH_FILE, &hash_file(digest, &beside.into()));
+    for name in names {
+        write(name, name);
+    }
+    assert_eq!(committed(folder.path()).unwrap(), digest);
+    for name in names {
+        write(name, "of another proof");
+        assert!(committed(folder.path()).is_err(), "{name}");
+        fs::remove_file(mir.join(name)).unwrap();
+        assert!(committed(folder.path()).is_err(), "no {name}");
+        write(name, name);
+    }
+    write("g_cases.txt", "left behind");
+    let refused = committed(folder.path()).unwrap_err().to_string();
+    assert!(refused.contains("`just mir`"), "{refused}");
 }

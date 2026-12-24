@@ -40,11 +40,13 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// The number of its first chunk.
     #[total]
     pub fn first(&self) -> u32 {
         self.first
     }
 
+    /// The number behind that of its last chunk.
     #[total]
     pub fn end(&self) -> u32 {
         self.end
@@ -329,6 +331,7 @@ impl Cache {
         self.arena.set(id, Meta { pins, ..meta })
     }
 
+    /// Undoes one `pin`.
     #[total]
     pub fn unpin(&mut self, id: GroupId) {
         let Some(meta) = self.arena.meta(id) else { return };

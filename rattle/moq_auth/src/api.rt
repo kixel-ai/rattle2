@@ -1,109 +1,160 @@
-//! What the cases call, by names that `parity/auth` has for the real crate too.
+//! What the cases call, by names that `parity/auth` has for the real crate too. All of it goes through `decide`.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use kio::clock::{Instant, Wall};
+use kio::clock::Wall;
 
-use crate::access::Access;
-use crate::grant::{Deadline, Link, Publish};
-use crate::lease::{Bytes, Closed, Due, Lease, Reason};
-use crate::rate::Rate;
-use crate::refusal::{self, Detail, Refusal};
-use crate::token_id::TokenId;
-use crate::wire::Grants;
+use crate::decide::{self, Code, Fields, Lease};
+use crate::lease::Due;
+use crate::refusal::Reason;
 
-pub use crate::claims::{Claims, Scope};
+pub use crate::decide::{Permissions, Refused};
 pub use crate::error::shown;
-pub use crate::grant::Grant;
-pub use kixel_net::{InvalidPrefix, Prefix, Prefixes};
 
-pub fn parse(text: &str) -> Result<Prefix, InvalidPrefix> {
-    Prefix::parse(text)
+pub type Prefix = String;
+pub type Prefixes = Vec<String>;
+
+/// As `decide::Scope`, for methods that borrow it.
+#[derive(Default, Drop)]
+pub struct Scope {
+    pub root: String,
+    pub publish: Prefixes,
+    pub subscribe: Prefixes,
+}
+
+impl Scope {
+    fn whole(&self) -> decide::Scope {
+        decide::Scope { root: self.root.clone(), publish: self.publish.clone(), subscribe: self.subscribe.clone() }
+    }
+
+    pub fn validate(&self) -> Result<(), Refused> {
+        self.whole().validate()
+    }
+
+    pub fn allows(&self, claims: &Claims) -> bool {
+        // `authorize` has to agree that the scope allows them.
+        let exceeds = match self.whole().authorize(claims.whole(), &claims.root) {
+            Err(refused) => refused.code == Code::ScopeExceeded,
+            Ok(_) => false,
+        };
+        self.whole().allows(claims.whole()) && !exceeds
+    }
+}
+
+/// As `decide::Claims`, for methods that borrow it.
+#[derive(Default, Drop)]
+pub struct Claims {
+    pub root: String,
+    pub publish: Prefixes,
+    pub subscribe: Prefixes,
+}
+
+impl Claims {
+    fn whole(&self) -> decide::Claims {
+        decide::Claims { root: self.root.clone(), publish: self.publish.clone(), subscribe: self.subscribe.clone() }
+    }
+
+    pub fn validate(&self) -> Result<(), Refused> {
+        self.whole().validate()
+    }
+
+    pub fn authorize(&self, path: &str) -> Result<Permissions, Refused> {
+        self.whole().authorize(path)
+    }
+}
+
+/// As `decide::Grant`, with maps and with the types that moq-auth has for times.
+#[derive(Default, Drop)]
+pub struct Grant {
+    pub publish: Prefixes,
+    pub subscribe: Prefixes,
+    pub dial: Prefixes,
+    pub accept: Prefixes,
+    pub root: Option<String>,
+    pub mounts: BTreeMap<String, String>,
+    pub expires: Option<Wall>,
+    pub revalidate: Option<Duration>,
+    pub tier: Option<String>,
+    pub label: Option<String>,
+    pub metadata: BTreeMap<String, String>,
+}
+
+pub fn parse(text: &str) -> Result<Prefix, Refused> {
+    decide::check_prefix(text)?;
+    Ok(text.to_string())
 }
 
 pub fn set(prefixes: Vec<Prefix>) -> Prefixes {
-    Prefixes::from_vec(prefixes)
+    prefixes
 }
 
 pub fn texts(prefixes: &Prefixes) -> Vec<String> {
-    let mut all = Vec::new();
-    for prefix in prefixes.as_slice() {
-        all.push(prefix.as_str().to_string());
-    }
-    all
+    prefixes.clone()
 }
 
-pub fn access(path: Prefixes) -> Access {
-    Access::new(path)
+pub fn access(path: Prefixes) -> Prefixes {
+    path
 }
 
-pub fn publish(path: Prefixes) -> Publish {
-    Publish::new(path)
+pub fn publish(path: Prefixes) -> Prefixes {
+    path
 }
 
 pub fn wall(nanos: u64) -> Wall {
     Wall::from_nanos(nanos)
 }
 
-fn checked(text: &str, result: Result<(), crate::error::Error>) -> Result<String, String> {
+/// The text, or why it was refused.
+fn checked(text: &str, result: Result<(), Refused>) -> Result<String, String> {
     match result {
         Ok(()) => Ok(text.to_string()),
-        Err(error) => Err(shown(&error)),
+        Err(refused) => Err(refused.message),
     }
 }
 
 pub fn valid_root(text: &str) -> Result<String, String> {
-    checked(text, crate::path::validate(text))
+    checked(text, decide::check_root(text))
 }
 
 pub fn signable(text: &str) -> Result<String, String> {
-    checked(text, crate::path::signable(text))
+    checked(text, decide::check_signable(text))
 }
 
 pub fn tier(text: &str) -> Result<String, String> {
-    checked(text, crate::tier::validate(text))
+    checked(text, decide::check_tier(text))
 }
 
 pub fn token_id(text: &str) -> Result<String, String> {
-    match TokenId::decode(text) {
-        Ok(id) => Ok(id.as_str().to_string()),
-        Err(error) => Err(shown(&error)),
-    }
+    checked(text, decide::check_token_id(text))
 }
 
 pub fn detail(text: &str) -> Result<String, String> {
-    match Detail::new(text) {
-        Ok(detail) => Ok(detail.as_str().to_string()),
-        Err(error) => Err(shown(&error)),
-    }
+    checked(text, decide::check_detail(text))
 }
 
 pub fn link(text: &str) -> Result<String, String> {
-    match text.parse::<Link>() {
+    match decide::parse_link(text) {
         Ok(link) => Ok(shown(&link)),
-        Err(error) => Err(error.to_string()),
+        Err(refused) => Err(refused.message),
     }
 }
 
 pub fn reason(text: &str) -> String {
-    shown(&Reason::read(text))
+    Lease::new(None, None, 0, 0).close(text, 0, 0).reason
 }
 
 /// The pattern that a grant writes for what it read.
 pub fn patterns(text: &str) -> Result<String, String> {
-    match crate::wire::read(text) {
-        Ok(prefix) => Ok(crate::wire::written(&prefix)),
-        Err(error) => Err(shown(&error)),
+    match decide::read_pattern(text) {
+        Ok(prefix) => decide::write_pattern(&prefix).map_err(|refused| refused.message),
+        Err(refused) => Err(refused.message),
     }
 }
 
 /// The root that a refusal keeps.
 pub fn rooted(text: &str) -> Option<String> {
-    match Refusal::read(refusal::Reason::Refused, Some(text), None, None) {
-        Ok(refusal) => refusal.root,
-        Err(_) => None,
-    }
+    decide::refused_root(text)
 }
 
 pub fn metadata(items: &[&str]) -> BTreeMap<String, String> {
@@ -116,11 +167,30 @@ pub fn metadata(items: &[&str]) -> BTreeMap<String, String> {
     all
 }
 
-pub fn validated(grant: &Grant, now: u64) -> Result<String, String> {
-    match grant.validate(wall(now)) {
-        Ok(()) => Ok(String::new()),
-        Err(error) => Err(shown(&error)),
+fn pairs(map: &BTreeMap<String, String>) -> Vec<(String, String)> {
+    let mut all = Vec::new();
+    for (key, value) in map.iter() {
+        all.push((key.clone(), value.clone()));
     }
+    all
+}
+
+pub fn validated(grant: &Grant, now: u64) -> Result<String, String> {
+    let grant = decide::Grant {
+        publish: grant.publish.clone(),
+        subscribe: grant.subscribe.clone(),
+        dial: grant.dial.clone(),
+        accept: grant.accept.clone(),
+        root: grant.root.clone(),
+        mounts: pairs(&grant.mounts),
+        expires: grant.expires.map(|it| it.to_nanos()),
+        // The cases make it of a `u64`.
+        revalidate: grant.revalidate.map(|it| it.as_nanos().try_into().unwrap_or(u64::MAX)),
+        tier: grant.tier.clone(),
+        label: grant.label.clone(),
+        metadata: pairs(&grant.metadata),
+    };
+    checked("", grant.validate(now))
 }
 
 fn owned(items: Vec<&str>) -> Vec<String> {
@@ -131,57 +201,52 @@ fn owned(items: Vec<&str>) -> Vec<String> {
     all
 }
 
-fn role(items: Option<Vec<&str>>) -> Result<Option<Access>, String> {
-    let Some(items) = items else { return Ok(None) };
-    let mut prefixes = Vec::new();
-    for item in items {
-        match crate::wire::read(item) {
-            Ok(prefix) => prefixes.push(prefix),
-            Err(error) => return Err(shown(&error)),
-        }
-    }
-    Ok(Some(Access::new(set(prefixes))))
-}
-
 pub fn decoded(
     put: Option<Vec<&str>>,
     get: Option<Vec<&str>>,
     publish: Option<Vec<&str>>,
     subscribe: Option<Vec<&str>>,
 ) -> Result<(Prefixes, Prefixes), String> {
-    let grants = Grants {
+    let fields = Fields {
         put: put.map(|it| owned(it)),
         get: get.map(|it| owned(it)),
-        publish: role(publish)?,
-        subscribe: role(subscribe)?,
+        publish: publish.map(|it| owned(it)),
+        subscribe: subscribe.map(|it| owned(it)),
     };
-    let (publish, subscribe) = grants.decode()?;
-    Ok((publish.path, subscribe.path))
+    match fields.read() {
+        Ok(it) => Ok((it.publish, it.subscribe)),
+        Err(refused) => Err(refused.message),
+    }
 }
 
 pub fn read(link: &str, peer: Option<bool>) -> Result<String, String> {
-    match crate::wire::link(link.parse::<Link>().ok(), peer)? {
-        Some(link) => Ok(shown(&link)),
-        None => Ok(String::new()),
+    match decide::read_link(decide::parse_link(link).ok(), peer) {
+        Ok(Some(link)) => Ok(shown(&link)),
+        Ok(None) => Ok(String::new()),
+        Err(refused) => Err(refused.message),
     }
 }
 
 pub fn claims_seconds(seconds: u64) -> Option<u64> {
-    crate::wire::from_seconds(seconds).map(|it| it.to_nanos())
+    decide::from_seconds(seconds)
 }
 
 pub fn written_seconds(nanos: u64) -> (u64, u64) {
-    (crate::wire::seconds(wall(nanos)), crate::wire::seconds_after(wall(nanos)))
+    (decide::expiry_seconds(nanos), decide::not_before_seconds(nanos))
 }
 
 pub fn cadence(cadence: Duration) -> u64 {
-    crate::wire::cadence_seconds(cadence)
+    decide::cadence_seconds(cadence.as_nanos().try_into().unwrap_or(u64::MAX))
 }
 
 pub fn bps(bps: u64) -> Result<String, String> {
-    match Rate::from_bps(bps) {
-        Ok(rate) => Ok(shown(&rate)),
-        Err(error) => Err(shown(&error)),
+    match decide::check_rate(bps) {
+        Ok(()) => {
+            let mut text = shown(&bps);
+            text.push_str("bps");
+            Ok(text)
+        }
+        Err(refused) => Err(refused.message),
     }
 }
 
@@ -189,33 +254,25 @@ pub fn bps(bps: u64) -> Result<String, String> {
 #[derive(Drop)]
 pub struct Held {
     lease: Lease,
-    now: Instant,
-    wall: Wall,
+    now: u64,
+    wall: u64,
 }
 
-fn grant(expires: Option<u64>, revalidate: Option<u64>) -> Grant {
-    let mut grant = Grant::default();
-    grant.expires = expires.map(|it| wall(it));
-    grant.revalidate = revalidate.map(|it| Duration::from_nanos(it));
-    grant
-}
-
-fn ended(closed: &Closed) -> String {
-    let mut text = shown(&closed.reason);
+fn ended(closed: &decide::Closed) -> String {
+    let mut text = closed.reason.clone();
     text.push(' ');
-    text.push_str(&shown(&closed.bytes.sent));
+    text.push_str(&shown(&closed.sent));
     text
 }
 
 impl Held {
-    pub fn new(expires: Option<u64>, revalidate: Option<u64>, now: u64, at: u64) -> Held {
-        let (now, at) = (Instant::from_nanos(now), wall(at));
-        Held { lease: Lease::new(grant(expires, revalidate), now, at), now, wall: at }
+    pub fn new(expires: Option<u64>, revalidate: Option<u64>, now: u64, wall: u64) -> Held {
+        Held { lease: Lease::new(expires, revalidate, now, wall), now, wall }
     }
 
-    pub fn advance(&mut self, now: u64, at: u64) {
-        self.now = Instant::from_nanos(now);
-        self.wall = wall(at);
+    pub fn advance(&mut self, now: u64, wall: u64) {
+        self.now = now;
+        self.wall = wall;
     }
 
     pub fn due(&mut self) -> &'static str {
@@ -228,7 +285,7 @@ impl Held {
 
     pub fn failed(&mut self, jitter: u32) -> u64 {
         // moq-auth draws from this range.
-        self.lease.failed(self.now, 750 + jitter % 501).as_nanos().try_into().unwrap_or(u64::MAX)
+        self.lease.failed(self.now, 750 + jitter % 501)
     }
 
     pub fn ask(&mut self) {
@@ -240,41 +297,34 @@ impl Held {
     }
 
     pub fn renew(&mut self, expires: Option<u64>, revalidate: Option<u64>) {
-        self.lease.renew(grant(expires, revalidate), self.now, self.wall);
+        self.lease.renew(expires, revalidate, self.now, self.wall);
     }
 
     /// The session ends it.
     pub fn close(&mut self, reason: &str, sent: u64) -> String {
-        shown(&self.lease.close(Reason::read(reason), Bytes { sent, received: 0 }).reason)
+        self.lease.close(reason, sent, 0).reason
     }
 
     pub fn forbid(&mut self, detail: &str) -> String {
-        let closed = Closed { reason: Reason::Forbidden, bytes: Bytes::default(), detail: Detail::new(detail).ok() };
-        shown(&self.lease.end(closed).reason)
+        self.lease.refuse(Reason::Forbidden, Some(detail)).reason
     }
 
     pub fn refuse(&mut self, reason: &str, detail: &str) -> String {
         let reason = match reason {
-            "forbidden" => refusal::Reason::Forbidden,
-            "expired" => refusal::Reason::Expired,
-            "malformed" => refusal::Reason::Malformed,
-            _ => refusal::Reason::Refused,
+            "forbidden" => Reason::Forbidden,
+            "expired" => Reason::Expired,
+            "malformed" => Reason::Malformed,
+            _ => Reason::Refused,
         };
-        match Refusal::read(reason, None, None, Some(detail)) {
-            Ok(refusal) => ended(self.lease.end(Closed::refused(refusal))),
-            Err(error) => shown(&error),
-        }
+        ended(&self.lease.refuse(reason, Some(detail)))
     }
 
     pub fn next(&self) -> Option<u64> {
-        self.lease.clock().next().map(|it| it.to_nanos())
+        self.lease.next()
     }
 
     pub fn expires(&self) -> Option<u64> {
-        match self.lease.clock().expires() {
-            Deadline::At(at) => Some(at.to_nanos()),
-            Deadline::Never | Deadline::OutOfRange => None,
-        }
+        self.lease.expires()
     }
 
     pub fn epoch(&self) -> u64 {
@@ -283,10 +333,10 @@ impl Held {
 
     pub fn closed(&self) -> String {
         let Some(closed) = self.lease.closed() else { return "no".to_string() };
-        let mut text = ended(closed);
+        let mut text = ended(&closed);
         if let Some(detail) = &closed.detail {
             text.push(' ');
-            text.push_str(detail.as_str());
+            text.push_str(detail);
         }
         text
     }

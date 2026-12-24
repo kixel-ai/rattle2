@@ -65,6 +65,11 @@ def judge(row, outcomes):
     return None
 
 
+def generated(workspace, crate):
+    """This crate and those below it, as far as `mir2rs` writes them."""
+    return [it for it in workspace.closure(crate)[0] if workspace.is_generated(it)]
+
+
 def try_group(workspace, folder, mistake, kind, group):
     """Builds the crates of these rows with their mistake, and gives what is wrong with each row. `group` has the crates
     that the mistake changes."""
@@ -73,7 +78,9 @@ def try_group(workspace, folder, mistake, kind, group):
     crates = sorted({crate for _, changed in group for crate in changed})
     select = [word for test in sorted({row.test for row, _ in group}) for word in ("--test", test)]
     into = folder / f"{mistake or ITSELF}-{kind}"
-    built = gate.build(workspace, target, into, crates, select, ("--features", FEATURE), environment, keeps_going=True)
+    # Cargo takes the feature only for a crate that itself needs `mir2rs`.
+    names = sorted({*crates, *(it for crate in crates for it in generated(workspace, crate))})
+    built = gate.build(workspace, target, into, names, select, ("--features", FEATURE), environment, keeps_going=True)
 
     def run(pair):
         row, crate = pair
@@ -110,8 +117,9 @@ def main(names):
 
     right, translator = Translator(workspace, folder), Translator(workspace, folder, ["planted"])
     crates = sorted({crate for row in table for crate in row.crates} - {ITSELF})
-    below = sorted({it for crate in crates for it in workspace.closure(crate)[0] if workspace.is_generated(it)})
-    pairs = sorted({(crate, row.mistake) for row in table for crate in row.crates if crate != ITSELF})
+    written = {it: generated(workspace, it) for it in crates}
+    pairs = sorted({(it, row.mistake) for row in table for crate in row.crates if crate != ITSELF for it in written[crate]})
+    below = sorted({it for own in written.values() for it in own})
     with ThreadPoolExecutor(CPUS) as pool:
         shipped = dict(zip(below, pool.map(lambda it: right.digest(it, "speed"), below)))
         without = dict(zip(below, pool.map(lambda it: translator.digest(it, "speed"), below)))
@@ -125,11 +133,13 @@ def main(names):
             changed = row.crates
             key = passes.key(workspace, ITSELF, {}, program, repr(row))
         else:
-            changed = tuple(it for it in row.crates if planted[it, row.mistake] != shipped[it])
+            # A crate over generated ones is changed when any of theirs is.
+            wrong = {crate: shipped | {it: planted[it, row.mistake] for it in written[crate]} for crate in row.crates}
+            changed = tuple(it for it in row.crates if wrong[it] != shipped)
             if not changed:
                 problems[row] = "it changes the Rust of none of its crates, so it tests nothing"
                 continue
-            parts = [passes.key(workspace, it, shipped | {it: planted[it, row.mistake]}, program, row.target) for it in changed]
+            parts = [passes.key(workspace, it, wrong[it], program, row.target) for it in changed]
             key = sha(repr(row), *parts)
         if passes.has(key):
             before.append(row)

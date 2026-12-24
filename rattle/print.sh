@@ -22,10 +22,9 @@ cd /proofs
 ./mirtext list "$crate.mir" >"$work/list.txt"
 # How safe Rust makes a type that has an invariant, and reads it.
 mapfile -t conversions < <(grep -E "^$crate::(.*::)?impl-(TryFrom|From)-.*::(try_)?from\$" "$work/list.txt" || true)
-./mirtext interface "$crate" "/ours/$folder/src/main.rt" "$crate.expansion" "$crate.rti" >"$work/interface.txt"
-for library in "${libraries[@]}"; do
-	./mirtext library "${library##*/}" "/ours/$library/src/lib.rt" >>"$work/interface.txt"
-done
+others=()
+for library in "${libraries[@]}"; do others+=("${library##*/}" "/ours/$library/src/lib.rt" "${library##*/}.rti"); done
+./mirtext interface "$crate" "/ours/$folder/src/main.rt" "$crate.expansion" "$crate.rti" "${others[@]}" >"$work/interface.txt"
 mapfile -t destructors < <(sed -n 's/^    drop "\(.*\)"$/\1/p' "$work/interface.txt")
 {
 	if [ ${#shown[@]} -gt 0 ]; then

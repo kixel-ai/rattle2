@@ -176,6 +176,15 @@ says 'DIFFERS rattle/test_shipped/mir/program.sha256'
 says '`just mir test_shipped` writes'
 if elsewhere fetch; then fail "a fetch found a wrong hash"; fi
 rm -r "$beside" && cp -r "$work/beside" "$beside"
+# A merge can leave the interface of one proof beside the sources of another.
+echo 'crate other' >>"$beside/interface.txt"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed the interface of another proof"; fi
+says 'DIFFERS rattle/test_shipped/mir/interface.txt'
+if elsewhere fetch; then fail "a fetch took the interface of another proof"; fi
+says "aren't those that one proof wrote"
+if "$snek" rs emit test_shipped --out "$work/emitted" >"$work/log" 2>&1; then fail "the interface of another proof was translated"; fi
+says "didn't come with this MIR"
+rm -r "$beside" && cp -r "$work/beside" "$beside"
 sed -i '1i // An edit.' "$double"
 if elsewhere fetch; then fail "a fetch took the MIR of other sources"; fi
 says 'the MIR that Git has of test_shipped is of other sources than these'

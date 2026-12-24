@@ -1,7 +1,8 @@
 quest/**/*.md merge=quest
 
 # Large, and written by `just mir`.
-rattle/**/mir/** linguist-generated -diff
+# Git merges none of these, or the files of two proofs would stand together.
+rattle/**/mir/** linguist-generated -diff -merge
 # A copy of kodecs' own.
 generated/comb/tests/kodecs/comb.rs linguist-vendored
 generated/h264_transform/tests/kodecs/mod.rs linguist-vendored

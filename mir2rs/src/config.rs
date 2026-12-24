@@ -1,7 +1,7 @@
 //! Writes a whole crate's Rust from the `[rs]` of its `snek.toml`.
 
 use crate::emit::{self, Goal, Request};
-use crate::{LINTS, interface, parse, runtime, types::Types};
+use crate::{DOC_LINTS, LINTS, interface, parse, runtime, types::Types};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -118,16 +118,28 @@ pub fn store() -> Result<PathBuf> {
     Ok(cache.join("snek/mir"))
 }
 
-/// Where the MIR of the crate in this folder is on this host if it is there, and its hash.
-fn stored(folder: &Path) -> Result<(PathBuf, String)> {
+/// The hash that the folder has of this file from its proof.
+fn committed(folder: &Path, file: &str) -> Result<String> {
     let path = folder.join(HASH);
     let text = read(&path)?;
-    let hash = text
-        .split(' ')
-        .next()
+    let mut lines = text.lines().filter_map(|it| it.split_once("  "));
+    let hash = lines
+        .find(|it| it.1 == file)
+        .map(|it| it.0)
         .filter(|it| it.len() == 64 && it.bytes().all(|it| it.is_ascii_hexdigit()));
-    let hash = hash.ok_or(format!("{} has no hash", path.display()))?;
-    Ok((store()?.join(format!("{hash}.mir")), hash.to_string()))
+    let hash = hash.ok_or(format!("{} has no hash of {file}", path.display()))?;
+    Ok(hash.to_owned())
+}
+
+fn hash_of(bytes: &[u8]) -> String {
+    let hash = Sha256::digest(bytes);
+    hash.iter().map(|it| format!("{it:02x}")).collect()
+}
+
+/// Where the MIR of the crate in this folder is on this host if it is there, and its hash.
+fn stored(folder: &Path) -> Result<(PathBuf, String)> {
+    let hash = committed(folder, "program.mir")?;
+    Ok((store()?.join(format!("{hash}.mir")), hash))
 }
 
 /// The MIR of the crate in this folder, which has the hash that the folder says.
@@ -136,19 +148,25 @@ pub fn mir(folder: &Path) -> Result<String> {
     let help = "`just fetch` gets it, or on x86-64 Linux `just mir` proves it";
     let bytes =
         std::fs::read(&path).map_err(|_| format!("this host lacks the MIR {hash}; {help}"))?;
-    let found: String = Sha256::digest(&bytes)
-        .iter()
-        .map(|it| format!("{it:02x}"))
-        .collect();
-    if found != hash {
+    if hash_of(&bytes) != hash {
         return Err(format!("{} is damaged; {help}", path.display()));
     }
     String::from_utf8(bytes).map_err(|_| format!("{} isn't UTF-8", path.display()))
 }
 
+/// Fails if the interface is of another proof than the MIR.
+fn check_interface(folder: &Path) -> Result<()> {
+    if hash_of(read(&folder.join(INTERFACE))?.as_bytes()) == committed(folder, "interface.txt")? {
+        return Ok(());
+    }
+    Err(format!("{INTERFACE} didn't come with this MIR; on x86-64 Linux `just mir` writes both"))
+}
+
 /// Writes the files of [`generate`] for the crate in this folder, whose MIR [`mir`] has.
 pub fn write(folder: &Path, out: &Path, goal: Goal) -> Result<()> {
-    let files = mir(folder).and_then(|it| generate(folder, &it, goal));
+    let files = check_interface(folder)
+        .and_then(|()| mir(folder))
+        .and_then(|it| generate(folder, &it, goal));
     for (name, text) in files.map_err(|error| format!("{}: {error}", folder.display()))? {
         let path = out.join(name);
         std::fs::write(&path, text)
@@ -192,7 +210,7 @@ pub fn generate(folder: &Path, mir: &str, goal: Goal) -> Result<[(&'static str, 
          #[allow(dead_code, unexpected_cfgs, unused_unsafe, reason = \"no crate needs all of it, and none declares `mir2rs_scalar`\")]\n\
          mod simd;\n\npub use api::*;\n";
     let api = format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
+        "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
         output.library.trim_end()
     ) + "\n";
     let [(rt, rt_text), (simd, simd_text)] = runtime();

@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.reply.crate.given use receive-given, sum_elsewhere-given
+from std.Bool use cond
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- Whoever has slept finds the flag set, so nobody sleeps twice.
+abbrev pub receive {𝓁} : (generics : _) → receive-given {𝓁, _} generics
+receive _ = record {
+  loop-waiter = λ now. now.waiter.level ≡ now.args.waiter.level;
+  loop-waiter-measure = λ now. cond now.waiter.has_waited 0 1;
+}
+
+abbrev pub sum_elsewhere {𝓁} : (generics : _) → sum_elsewhere-given {𝓁} generics
+sum_elsewhere _ = record {
+  with_level-brand-ghosts = λ _. record { level = 1 };
+  with_level-reply-ghosts = λ _. record { level = some 0 };
+}

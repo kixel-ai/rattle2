@@ -225,7 +225,8 @@ impl Session {
             self.conclude(engine, at, malformed());
         } else if !it.wants(key) {
             self.ignore(engine, id, StreamError::Cancel);
-            self.end_stream(engine, at);
+            // Its publisher won't send it again, should we want it later.
+            self.lose_group(engine, at, key);
         } else if header.sub_group_id != 0 {
             // The engine has one sequence of frames for each group.
             self.ignore(engine, id, StreamError::NotSupported);

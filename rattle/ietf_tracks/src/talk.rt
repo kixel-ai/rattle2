@@ -1,6 +1,6 @@
 //! What each kind of stream says, and when it may.
 //!
-//! As in `session_tracks::talk`, a method that writes a message requires a state that has it. False from one says that the
+//! As in `session_parts::talk`, a method that writes a message requires a state that has it. False from one says that the
 //! message didn't fit or can't be written, and then nothing was.
 
 use crate::wire::VERSION;

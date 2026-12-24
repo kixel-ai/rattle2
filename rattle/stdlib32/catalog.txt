@@ -106,7 +106,7 @@ loudness: 565 functions, 561 of the library, 1 only for 64 bits
   core::num::elementary::faithful::next_one
 moq_archive: 1150 functions, 795 of the library, 0 only for 64 bits
 moq_auth: 1476 functions, 1147 of the library, 0 only for 64 bits
-moq_ietf_session: 2153 functions, 1172 of the library, 0 only for 64 bits
+moq_ietf_session: 2154 functions, 1172 of the library, 0 only for 64 bits
 moq_jitter: 967 functions, 664 of the library, 0 only for 64 bits
 moq_json: 531 functions, 465 of the library, 0 only for 64 bits
 moq_model: 1925 functions, 1213 of the library, 1 only for 64 bits

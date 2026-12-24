@@ -29,7 +29,7 @@ macro_rules! agree {
 }
 
 agree! {
-    pair_cases / 24 peer_cases / 24
+    pair_cases / 40 peer_cases / 24
 }
 
 const COUNT: u32 = 5000;

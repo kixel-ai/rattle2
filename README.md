@@ -2522,16 +2522,20 @@ A group can overtake the SUBSCRIBE_OK that names its track. Its stream then wait
 
 **The Rust is tested** on [296 conversations](rattle/moq_ietf_session/cases.py) that Rattle's interpreter runs too, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen, 19 in the code are refused by a contract, and 12 more, which the contracts don't rule out, fail [a test](generated/moq_ietf_session/tests/endpoints.rs).
 
-The interpreter found a mistake that the proof allowed. A stream that waited for its name and was given up kept its role, and so was worked on again and again. Each step ended, and `next` never came to rest.
+The proof allowed three mistakes that we know of. The interpreter found the first and a review the others, which each have a test now:
+
+- A stream that waited for its name and was given up kept its role, and so was worked on again and again. Each step ended, and `next` never came to rest.
+- A track that left out 64 groups in different places lost its subscription.
+- A group that came while its subscription wanted less was waited for once it wanted more.
 
 **It takes fewer instructions than `moq-net`**, counted as for `lite`, which is beside it:
 
 | Frames of a group | `moq-net` | ours | | steps | ours for `lite` |
 |---|---:|---:|---:|---:|---:|
-| 1 of 64 B | 140,220 | 32,875 | −77% | 20,170 | 33,761 |
-| 30 of 64 B | 505,239 | 86,837 | −83% | 73,471 | 83,992 |
-| 30 of 1200 B | 508,582 | 267,029 | −47% | 139,591 | 269,153 |
-| 30 of 1200 B, each as it comes | 1,769,283 | 418,060 | −76% | 179,000 | 441,700 |
+| 1 of 64 B | 140,220 | 32,871 | −77% | 20,170 | 33,761 |
+| 30 of 64 B | 505,239 | 86,833 | −83% | 73,471 | 83,992 |
+| 30 of 1200 B | 508,582 | 267,025 | −47% | 139,591 | 269,153 |
+| 30 of 1200 B, each as it comes | 1,769,283 | 418,056 | −76% | 179,000 | 441,700 |
 
 These don't do the same work either, for the same reasons.
 

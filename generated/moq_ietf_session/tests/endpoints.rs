@@ -917,6 +917,62 @@ fn a_publisher_hears_updates() {
     assert_eq!(it.closed(), None);
 }
 
+/// A track may leave out any number of groups, and a subscriber may pause as often as it likes.
+#[test]
+fn gaps_end_no_subscription() {
+    // More than a subscription tells apart, but for Miri, which only looks for undefined behavior.
+    let count = if cfg!(miri) { 5 } else { 100 };
+    let (mut pair, source, _, stream) = subscribed(1, Start::Oldest);
+    pair.settle();
+    for key in 1..count {
+        put(&mut pair.ends[0], source, 2 * key, b"some");
+        pair.settle();
+    }
+    pair.ends[0].finish_track(source);
+    pair.settle();
+    assert_eq!(pair.groups(), count as usize, "{:#?}", log(&pair));
+    assert!(pair.is_complete(stream), "{:#?}", log(&pair));
+
+    let mut it = Alone::publisher(1);
+    let (asked, _) = it.open(true, &asks(0, &[0]));
+    for round in 0..count {
+        // The numbers of requests take two bytes, with a bit set to say so.
+        for (at, is_paused) in [(0, true), (1, false)] {
+            let number = (0x8000 + 2 + 4 * round + 2 * at) as u16;
+            let [high, low] = number.to_be_bytes();
+            it.tell(asked, &[2, 5, high, low, 1, 0x11, is_paused.into()]);
+            put(&mut it.end, it.track, 2 * round + at + 1, b"some");
+            it.turn();
+        }
+    }
+    assert!(
+        !it.has("reset 0 0x0") && it.closed().is_none(),
+        "{:?}",
+        it.log
+    );
+    let opened = it.log.iter().filter(|it| it.starts_with("open ")).count();
+    // Its SETUP, the first group, and those that came after a pause.
+    assert_eq!(opened, 2 + count as usize, "{:?}", it.log);
+}
+
+/// A group that came while the subscription wanted less isn't waited for once it wants more.
+#[test]
+fn a_group_that_was_unwanted_is_lost() {
+    let (mut it, asked) = Alone::subscriber();
+    it.tell(asked, &accepts(7));
+    assert!(it.end.update(asked, 0, Some(2)));
+    it.turn();
+    it.tell(asked, &[7, 1, 0]);
+    it.send(&stream(7, 2, b"unwanted"));
+    assert!(it.end.update(asked, 0, Some(3)));
+    it.turn();
+    it.tell(asked, &[7, 1, 0]);
+    it.send(&stream(7, 0, b"0"));
+    assert!(!it.has("complete 1"), "{:?}", it.log);
+    it.send(&stream(7, 1, b"1"));
+    assert!(it.has("complete 1"), "{:?}", it.log);
+}
+
 /// A pause resets the groups that are still being sent, and an unsubscribe those and all else.
 #[test]
 fn a_subscriber_can_pause_and_leave() {

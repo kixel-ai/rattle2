@@ -151,6 +151,15 @@ impl Publication {
         self.response.agree(&RequestOk { active: None, largest: told })
     }
 
+    /// The groups up to `end` got a stream or never will. After too many pauses and updates, the lowest that lie between two of
+    /// them won't either, and nothing says so on the wire.
+    fn pass(&mut self, end: u64)
+        ensures { self.new ≡ record self.old { sent = self.new.sent; next = self.new.next } }
+    {
+        let _ = self.sent.insert(self.next, end);
+        self.next = end;
+    }
+
     /// Finds no more groups.
     pub fn stop(&mut self, engine: &mut Engine)
         ensures { self.new ≡ record self.old { finder = self.new.finder } }
@@ -215,21 +224,17 @@ impl Publication {
         match engine.poll(finder, waker) {
             Step::Wait(_) => Pumped::Idle,
             Step::Group(key) => {
-                self.next = key.saturating_add(1);
                 if self.sent.contains(key) {
+                    self.next = key.saturating_add(1);
                     self.stop(engine);
                     return Pumped::Again;
                 }
-                if self.sent.insert(key, self.next).is_some() {
-                    // Too many updates left too many pieces.
-                    self.fail(engine, PublishDoneStatus::InternalError);
-                    return Pumped::Failed;
-                }
+                self.pass(key.saturating_add(1));
                 self.finder = None;
                 Pumped::Open { reader: finder, key, slice: placed.slice(key), ticket: self.response.open() }
             }
             Step::Skipped(last) => {
-                self.next = last.saturating_add(1);
+                self.pass(last.saturating_add(1));
                 Pumped::Again
             }
             Step::End(Ended::Range) => {

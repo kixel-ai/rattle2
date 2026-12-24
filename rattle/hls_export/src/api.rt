@@ -9,6 +9,7 @@ use hls_window::{Cursor, Next};
 
 use crate::cases::{put, put_all, put_option};
 use crate::clock::Clock;
+use crate::counts::Counts;
 use crate::export;
 use crate::rendition::Rendition;
 
@@ -267,17 +268,49 @@ fn put_segment(rendition: &Rendition, tag: &[u8], segment: u64, out: &mut Vec<u8
 #[derive(Drop)]
 pub struct Replaced {
     rendition: Rendition,
+    counts: Counts,
+    depth: u64,
     least: u64,
     runs: u8,
 }
 
+const NAME: &[u8] = b"video";
+
 impl Replaced {
     pub fn new(config: Config, depth: u64, least: u64) -> Replaced {
-        let mut rendition = Rendition::new(source(config), depth as u128, 0);
+        let mut counts = Counts::new();
+        let count = counts.join(NAME.to_vec());
+        let mut rendition = Rendition::new(source(config), depth as u128, count);
         rendition.raise_target_duration(least);
-        let mut it = Replaced { rendition, least, runs: 0 };
+        let mut it = Replaced { rendition, counts, depth, least, runs: 0 };
         it.set_max_age(config);
         it
+    }
+
+    /// Once the catalog dropped the rendition, it has another of the same name. A recording may still read the last one, and a
+    /// rendition of another name may have come in between.
+    pub fn back(&mut self, config: Config, is_held: bool, is_between: bool) {
+        self.counts.reach(NAME, self.rendition.discontinuity());
+        if !is_held {
+            self.counts.leave(NAME);
+        }
+        if is_between {
+            self.counts.join(b"other".to_vec());
+            self.counts.forget();
+            self.counts.leave(b"other");
+        }
+        let count = self.counts.join(NAME.to_vec());
+        self.counts.forget();
+        self.rendition = Rendition::new(source(config), self.depth as u128, count);
+        self.rendition.raise_target_duration(self.least);
+        if self.runs > 0 {
+            self.rendition.label(Some(self.run()));
+        }
+        self.set_max_age(config);
+    }
+
+    fn run(&self) -> Token {
+        token(&[b'r', b'u', b'n', b'0' + self.runs % 8])
     }
 
     fn set_max_age(&mut self, config: Config) {
@@ -350,11 +383,12 @@ impl Replaced {
     /// The first run only gets a name.
     pub fn restart(&mut self) {
         self.runs = self.runs.wrapping_add(1);
-        let name = [b'r', b'u', b'n', b'0' + self.runs % 8];
+        let name = Some(self.run());
         if self.runs == 1 {
-            self.rendition.label(Some(token(&name)));
+            self.rendition.label(name);
         } else {
-            self.rendition.restart(Some(token(&name)));
+            self.counts.restart();
+            self.rendition.restart(name);
         }
     }
 

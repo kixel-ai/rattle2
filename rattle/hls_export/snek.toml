@@ -5,6 +5,12 @@ deps = ["hls_escape", "hls_grid", "hls_mpd", "hls_playlist", "hls_rendition", "h
 # What safe Rust can call.
 exports = [
   "hls_export::clock::impl-Clock::new",
+  "hls_export::counts::impl-Counts::forget",
+  "hls_export::counts::impl-Counts::join",
+  "hls_export::counts::impl-Counts::leave",
+  "hls_export::counts::impl-Counts::new",
+  "hls_export::counts::impl-Counts::reach",
+  "hls_export::counts::impl-Counts::restart",
   "hls_export::export::groups",
   "hls_export::export::groups_at",
   "hls_export::export::manifest",
@@ -17,6 +23,7 @@ exports = [
   "hls_export::rendition::impl-Rendition::break_continuity",
   "hls_export::rendition::impl-Rendition::cut",
   "hls_export::rendition::impl-Rendition::depth",
+  "hls_export::rendition::impl-Rendition::discontinuity",
   "hls_export::rendition::impl-Rendition::end",
   "hls_export::rendition::impl-Rendition::fail",
   "hls_export::rendition::impl-Rendition::fail_all",

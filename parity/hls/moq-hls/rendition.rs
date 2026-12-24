@@ -223,6 +223,8 @@ pub(crate) struct Replaced {
     /// The one that the catalog has, or had last.
     newest: Arc<Rendition>,
     watched: VecDeque<Watched>,
+    /// Ones that left the catalog, which a recording still reads.
+    held: Vec<Arc<Rendition>>,
     runs: u8,
     /// Closing any of them would end the rendition.
     _open: (
@@ -240,12 +242,13 @@ impl Replaced {
         let (spawner, driver) = Spawner::new();
         let producer = renditions::Producer::new(Duration::from_nanos(depth), spawner, false);
         set_baseline(&producer, least);
-        let newest = register(&producer, Self::rendition(&producer, &source, config));
+        let newest = register(&producer, Self::rendition(&producer, &source, "video", config));
         let mut it = Self {
             producer,
             source,
             newest,
             watched: VecDeque::new(),
+            held: Vec::new(),
             runs: 0,
             _open: (origin, broadcast, driver),
         };
@@ -256,13 +259,13 @@ impl Replaced {
     fn rendition(
         producer: &renditions::Producer,
         source: &moq_mux::Source,
+        name: &str,
         config: Config,
     ) -> Rendition {
         let interval = Duration::from_nanos(config.interval);
         let video = config.video();
-        let name = "video".into();
         let mut rendition =
-            Rendition::video(name, &video, source, interval, None, producer.fanout())
+            Rendition::video(name.into(), &video, source, interval, None, producer.fanout())
                 .expect("a plain config");
         rendition.tag = tag(config.tag).into();
         *rendition.max_age.lock().expect("one thread") = config.max_age.map(Duration::from_nanos);
@@ -330,7 +333,7 @@ impl Replaced {
 
     pub(crate) fn replace(&mut self, config: Config) {
         let handoff = self.newest.retire(Some(&config.video()));
-        let next = Self::rendition(&self.producer, &self.source, config).after(Some(&handoff));
+        let next = Self::rendition(&self.producer, &self.source, "video", config).after(Some(&handoff));
         drop(handoff);
         self.newest = register(&self.producer, next);
         self.watch();
@@ -339,6 +342,27 @@ impl Replaced {
     pub(crate) fn retire(&mut self) {
         drop(self.newest.retire(None));
         self.go_on();
+    }
+
+    /// What `sync` does of a name that the catalog has once more.
+    pub(crate) fn back(&mut self, config: Config, is_held: bool, is_between: bool) {
+        self.watched.clear();
+        if is_held {
+            self.held.push(self.newest.clone());
+        }
+        let next = Self::rendition(&self.producer, &self.source, "video", config);
+        if is_between {
+            let other = Self::rendition(&self.producer, &self.source, "other", config);
+            // Until then the last one is still alive.
+            self.newest = Arc::new(next);
+            let other = register(&self.producer, other);
+            let next = std::mem::replace(&mut self.newest, other);
+            let next = Arc::into_inner(next).expect("no other has it");
+            self.newest = register(&self.producer, next);
+        } else {
+            self.newest = register(&self.producer, next);
+        }
+        self.watch();
     }
 
     pub(crate) fn is_waiting(&self) -> bool {

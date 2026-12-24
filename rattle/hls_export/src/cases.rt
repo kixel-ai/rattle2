@@ -469,7 +469,8 @@ fn max_age(script: &mut Script<'_>) -> Option<u64> {
     if script.flag(3) { Some(script.byte() as u64 % 32 * SECOND) } else { None }
 }
 
-/// A rendition whose track is replaced, whose picture changes its size, and whose publisher starts anew.
+/// A rendition whose track is replaced, whose picture changes its size, that leaves the catalog and comes back, and whose publisher
+/// starts anew.
 pub fn replace(bytes: &[u8]) -> Vec<u8> {
     let mut script = Script { rest: bytes };
     let mut out = Vec::new();
@@ -489,7 +490,8 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
     let mut is_listed = true;
     let mut again = 0;
     for _ in 0..200 {
-        if script.rest.is_empty() {
+        // The interpreter runs this too, which is slow.
+        if script.rest.is_empty() || out.len() > 100_000 {
             break;
         }
         let was_waiting = it.is_waiting();
@@ -530,6 +532,12 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
                 if is_listed {
                     again = count;
                     it.replace(feed.config);
+                    it.set_init(script.byte() % 8);
+                } else if is_followed {
+                    // The catalog has it once more, with a rendition of its own.
+                    again = count;
+                    is_listed = true;
+                    it.back(feed.config, script.flag(2), script.flag(2));
                     it.set_init(script.byte() % 8);
                 }
             }

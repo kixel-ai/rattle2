@@ -99,7 +99,7 @@ pub fn text(random: &mut impl Rng) -> Vec<u8> {
 fn event(random: &mut impl Rng, out: &mut Vec<u8>) {
     let any: u8 = random.random();
     let few = random.random_range(0..4);
-    match random.random_range(0..100) {
+    match random.random_range(0..104) {
         // The catalog has another config, mostly with the size that keyframes have by now.
         0..45 => {
             let change = (any & 0xf8) + if random.random_bool(0.8) { 0 } else { few + 4 };
@@ -120,6 +120,17 @@ fn event(random: &mut impl Rng, out: &mut Vec<u8>) {
         94..97 => out.push(30),
         97 => out.extend([28, [1, 2, 7, 1][usize::from(few)]]),
         98 => out.extend([28, 3]),
+        // The catalog drops it, and has it once more.
+        99..103 => {
+            out.extend([28, 1]);
+            if random.random_bool(0.5) {
+                out.extend([0, few, 0, 0, 0]);
+            }
+            if random.random_bool(0.3) {
+                out.extend([27, 1, any]);
+            }
+            out.extend([22, 0, 0, 0, few, random.random(), random.random(), any]);
+        }
         _ => out.extend([28, 5, 0, 0]),
     }
 }

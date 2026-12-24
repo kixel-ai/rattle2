@@ -29,5 +29,5 @@ macro_rules! agree {
 }
 
 agree! {
-    export_cases grid_cases master_cases media_cases mpd_cases
+    export_cases grid_cases master_cases media_cases mpd_cases replace_cases
 }

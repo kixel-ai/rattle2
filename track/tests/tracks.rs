@@ -629,7 +629,7 @@ fn a_skipped_group_that_came_is_the_newest() {
     let mut commands = tracks.commands();
     let track = commands.open_track(None, 0, false).expect("room");
     let newest = |commands: &Commands<'_>| commands.newest(track, u64::MAX).map(|it| it.key);
-    let mut write = |commands: &mut Commands<'_>, key| {
+    let write = |commands: &mut Commands<'_>, key| {
         let group = commands.begin(track, key).expect("room");
         commands.write(group, b"some", 0);
         assert!(commands.finish(group));
@@ -643,8 +643,10 @@ fn a_skipped_group_that_came_is_the_newest() {
     }
     assert_eq!(commands.next_key(track), Some(6));
     // It stays as the newest one does, and the others go.
-    commands.advance(10);
-    commands.sweep();
+    for now in [10, 20] {
+        commands.advance(now);
+        commands.sweep();
+    }
     let sizes = [0, 3, 5].map(|key| commands.group_size(track, key));
     assert_eq!(sizes[..2], [0, 0]);
     assert!(sizes[2] > 0);

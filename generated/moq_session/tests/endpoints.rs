@@ -1582,8 +1582,8 @@ fn an_empty_frame_waits_for_room_only_so_long() {
             peer.end.fin(group);
         }
         let mut stops = 0;
-        for now in 0..=20 {
-            peer.end.advance(now * 100);
+        for now in [0, 1000, 2000] {
+            peer.end.advance(now);
             let events = std::iter::from_fn(|| match peer.end.next() {
                 Event::Idle => None,
                 event => Some(event),
@@ -1593,7 +1593,8 @@ fn an_empty_frame_waits_for_room_only_so_long() {
             let is_stop = |it: &&Event| matches!(it, Event::Stop(_, EVICTED));
             stops += events.iter().filter(is_stop).count();
         }
-        assert_eq!(stops, 1);
+        // Nothing is left to stop once the peer has ended the stream.
+        assert_eq!(stops, usize::from(!ends));
         assert_eq!(read(&mut peer.end, peer.reader), [Read::Lost]);
     }
 }

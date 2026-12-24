@@ -2169,7 +2169,7 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 
 What differs from `moq-net`, which the scripts leave out:
 
-- **Room.** Ours has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. `hold` then has the writer wait until there is room, and drops its group once it got nowhere for the config's `grace`. `moq-net` never waits for memory. Small groups that moved to the heap can take up to half of the slabs' room beside them, which `allocated` leaves out. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
+- **Room.** Ours has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. `hold` then has the writer wait until there is room, also if there was no memory for a slab, and drops its group once it got nowhere for the config's `grace`. `moq-net` never waits for memory. Small groups that moved to the heap can take up to half of the slabs' room beside them, which `allocated` leaves out. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
 - **Two tracks can't show one group.** It is in one track.
 - **What one reader reads.** `moq-net`'s has any number of ranges by time, finds their groups itself, and can take the newest first, or each as it comes. Ours reads one run of groups by their keys, in order. So its caller finds the first and last one of a range, and opens a reader for each range. What all of them ask the publisher for adds up to the same in both. A group's key is the time where it starts, so `newest` finds the one that a time is in. If that one ended by then, `moq-net` starts at the next one, and ours starts there. Ours can't yet take [the newest first](https://github.com/kixel-ai/rattle2/issues/206).
 - **Batches.** `moq-net` takes frames in batches, counts them as read before it gives them, and still gives them once their group is aborted. The scripts' readers take whole batches, or all that is there, where both count the same.
@@ -2196,19 +2196,19 @@ What differs from `moq-net`, which the scripts leave out:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 1 | 55,046 | 10,360 | −81% |
-| 1 of 64 B | 64 | 1,413,129 | 81,770 | −94% |
-| 1 of 64 B | 512 | 13,872,437 | 575,268 | −96% |
-| 30 of 64 B | 1 | 188,526 | 41,236 | −78% |
-| 30 of 64 B | 64 | 5,210,323 | 743,175 | −86% |
-| 30 of 64 B | 512 | 43,101,442 | 5,726,784 | −87% |
-| 30 of 1200 B | 1 | 176,250 | 40,495 | −77% |
-| 30 of 1200 B | 64 | 5,190,988 | 740,805 | −86% |
-| 30 of 1200 B | 512 | 42,881,561 | 5,710,259 | −87% |
+| 1 of 64 B | 1 | 55,046 | 10,349 | −81% |
+| 1 of 64 B | 64 | 1,413,129 | 81,759 | −94% |
+| 1 of 64 B | 512 | 13,872,437 | 575,257 | −96% |
+| 30 of 64 B | 1 | 188,526 | 40,819 | −78% |
+| 30 of 64 B | 64 | 5,210,323 | 742,758 | −86% |
+| 30 of 64 B | 512 | 43,101,442 | 5,726,367 | −87% |
+| 30 of 1200 B | 1 | 176,250 | 40,289 | −77% |
+| 30 of 1200 B | 64 | 5,190,988 | 740,599 | −86% |
+| 30 of 1200 B | 512 | 42,881,561 | 5,710,053 | −87% |
 
 Timestamps, budgets that change and the pace cost the engine 16% to 40% more for a group of one frame, 12% to 15% more for 30 frames and one reader, and nothing for 30 frames and more readers.
 
-These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 2.2 times as much for the recorded `ahead`, and 1.9 times for `datagrams`, of which `memcpy` and `memset` are 98% and 89%. For threads there would be [one engine each](#workers).
+These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 11 times as much for the recorded `ahead`, whose scripts fill new slabs with zeros most of the time, and 1.6 times for `datagrams`. `memcpy` and `memset` are 99% of `ahead`. For threads there would be [one engine each](#workers).
 
 [moq#13065](https://github.com/moq-dev/moq/pull/13065) made a group dearer for one reader, from 242,000 instructions to 375,000, through a relay's whole front. The engine has no such layer, so that number isn't compared here.
 
@@ -2337,10 +2337,10 @@ Each has [a test](generated/moq_session/tests/announce.rs) that fails without it
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 139,143 | 33,440 | −76% | 20,341 |
-| 30 of 64 B | 472,452 | 86,519 | −82% | 72,372 |
-| 30 of 1200 B | 475,689 | 275,406 | −42% | 148,113 |
-| 30 of 1200 B, each as it comes | 1,276,708 | 447,491 | −65% | 191,146 |
+| 1 of 64 B | 139,187 | 33,743 | −76% | 20,430 |
+| 30 of 64 B | 472,224 | 84,131 | −82% | 69,981 |
+| 30 of 1200 B | 475,461 | 269,171 | −43% | 142,211 |
+| 30 of 1200 B, each as it comes | 1,275,993 | 441,476 | −65% | 185,845 |
 
 These don't do the same work. `moq-net` also has timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 

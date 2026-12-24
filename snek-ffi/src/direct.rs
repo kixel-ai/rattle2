@@ -166,10 +166,10 @@ impl Direct<'_> {
             }
             match &function.err {
                 None => {}
-                Some(err @ (Type::Record(_) | Type::Enum(_))) if self.kind(err).is_none() => {
+                Some(err @ (Type::Record(_) | Type::Enum(_) | Type::Object(_))) => {
                     given(err, "error")?;
                 }
-                Some(_) => return refuse(&at("error"), "it is neither a struct nor an enum"),
+                Some(_) => return refuse(&at("error"), "it has no name"),
             }
         }
         Ok(())

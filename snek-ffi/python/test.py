@@ -12,6 +12,7 @@ import threading
 import time
 
 import moq_auth
+import moq_mux_core
 import moq_track
 import moq_wire
 import rattle2_spike
@@ -259,6 +260,18 @@ def test_close():
     assert waits.live() == 49
     del guest, guests
     assert waits.live() == 0
+
+
+def test_variants():
+    """An enum that crosses as an object, as it has one in it."""
+    Lead = moq_mux_core.Lead
+    span = moq_mux_core.next_unit(b"\0\0\0\1\x65rust", True)
+    assert span is not None
+    leads = [Lead.new_short(7), Lead.new_carries(span), Lead.new_lacks(9), Lead.new_unreadable()]
+    assert [it.which() for it in leads] == [0, 1, 2, 3]
+    carried = leads[1].into_carries()
+    assert carried is not None and (carried.start(), carried.end()) == (span.start(), span.end()) == (4, 9)
+    assert leads[0].into_carries() is None and leads[2].into_lacks() == 9
 
 
 def test_events():

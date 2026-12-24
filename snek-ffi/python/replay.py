@@ -1,7 +1,8 @@
 """Makes the calls that Rattle's interpreter recorded of a crate, and compares each answer. `../examples/replay` writes what calls this,
-with the crate's calls as Python's values. The arguments are the crate's folder of answers, `positions` or `names`, and each function
-that another test calls."""
+with the crate's calls as Python's values. The arguments are the crate's folder of answers, `positions` or `names`, and a pattern of
+functions that another test calls."""
 
+import fnmatch
 import itertools
 import pathlib
 import sys
@@ -18,8 +19,9 @@ class Name:
 
 @dataclass
 class Shown:
-    """An object that the interpreter showed, by what each of these methods tells of it."""
+    """An object that the interpreter showed: its class, and what each of these methods tells of it."""
 
+    kind: type
     tells: dict[str, object]
 
 
@@ -38,6 +40,9 @@ class Different(Exception):
     pass
 
 
+CALLED: set[str] = set()
+
+
 def same(got, expected, named):
     """Compares the classes too, as `True == 1` and an `IntEnum` is equal to its number."""
 
@@ -49,8 +54,10 @@ def same(got, expected, named):
         case Name(name):
             expect(got is not None and not isinstance(got, (int, str, tuple, list, memoryview)))
             named[name] = got
-        case Shown(tells):
+        case Shown(kind, tells):
+            expect(type(got) is kind)
             for method, answer in tells.items():
+                CALLED.add(f"{kind.__name__}.{method}")
                 same(getattr(got, method)(), answer, named)
         case bytes():
             expect(type(got) is memoryview and got == expected and bytes(got) == expected)
@@ -92,16 +99,15 @@ def attribute(module, path):
 
 
 def replay(module, calls, cases, everything):
-    folder, mode, *elsewhere = pathlib.Path(sys.argv[1]), *sys.argv[2:]
+    folder, mode, elsewhere = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
     named: dict[str, object] = {}
-    called = set(elsewhere)
     for line, path, *call in calls:
         try:
             if path == "drop":
                 named.pop(*call)
                 continue
             args, names, expected = call
-            called.add(path)
+            CALLED.add(path)
             function, args = attribute(module, path), given(args, named)
             before = len(args) - len(names)
             if mode == "names":
@@ -125,7 +131,7 @@ def replay(module, calls, cases, everything):
     inputs = [bytes.fromhex(it) for it in (folder / "cases.txt").read_text().splitlines()]
     count = 0
     for name in cases:
-        called.add(name)
+        CALLED.add(name)
         function = getattr(module, name)
         answers = (folder / f"{name}.txt").read_text().splitlines()
         for at, (case, answer) in enumerate(itertools.zip_longest(inputs, answers)):
@@ -135,6 +141,6 @@ def replay(module, calls, cases, everything):
                 if type(got) is not int or got != int(answer):
                     sys.exit(f"line {at + 1} of {module.__name__}'s cases.txt: {name} gives {got} and not {answer}")
             count += 1
-    if missing := set(everything) - called:
+    if missing := [it for it in everything if it not in CALLED and not fnmatch.fnmatchcase(it, elsewhere)]:
         sys.exit(f"no test calls {', '.join(sorted(missing))} of {module.__name__}")
     print(f"{module.__name__} agrees, by {mode}: {len(calls)} calls and {count} cases")

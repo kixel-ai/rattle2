@@ -355,7 +355,7 @@ paths = [
 after = ["mir"]
 run = "mir2rs/tests/planted.py"
 
-# What four proven crates export, called from three versions of CPython with AddressSanitizer.
+# What five proven crates export, called from three versions of CPython with AddressSanitizer.
 [tests.snek-ffi-python]
 tier = "gate"
 paths = [
@@ -366,6 +366,7 @@ paths = [
   "generated/build.rs",
   "generated/lib.rs",
   "generated/moq_auth/**",
+  "generated/moq_mux_core/**",
   "generated/moq_track/**",
   "generated/moq_wire/**",
   "generated/slab/**",
@@ -374,6 +375,7 @@ paths = [
   "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/moq_auth/mir/**",
+  "rattle/moq_mux_core/mir/**",
   "rattle/moq_track/mir/**",
   "rattle/moq_wire/mir/**",
   "rattle/slab/mir/**",
@@ -401,6 +403,7 @@ paths = [
   "generated/build.rs",
   "generated/lib.rs",
   "generated/moq_auth/**",
+  "generated/moq_mux_core/**",
   "generated/moq_track/**",
   "generated/moq_wire/**",
   "generated/slab/**",
@@ -409,6 +412,7 @@ paths = [
   "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/moq_auth/mir/**",
+  "rattle/moq_mux_core/mir/**",
   "rattle/moq_track/mir/**",
   "rattle/moq_wire/mir/**",
   "rattle/slab/mir/**",

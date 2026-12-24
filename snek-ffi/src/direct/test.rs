@@ -52,7 +52,7 @@ fn each_type_that_it_lacks_is_refused_by_name() {
     );
     let error = of_live("err", json!("String"));
     assert!(
-        error.contains("waits::live's error: it is neither a struct nor an enum"),
+        error.contains("waits::live's error: it has no name"),
         "{error}"
     );
 }

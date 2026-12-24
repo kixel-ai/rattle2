@@ -10,7 +10,7 @@
 mod stub;
 
 use crate::direct::{Direct, Given, Kind, built, is_leaf, names, owned};
-use crate::ir::{Access, Api, Enum, Field, Function, Mutability, Receiver, Type};
+use crate::ir::{Api, Enum, Field, Function, Mutability, Receiver, Type};
 use crate::name::snake;
 use crate::package::{Files, Library};
 use rattle_ir::plant;
@@ -672,12 +672,6 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
 
     /// A function's documentation, with what Python adds to it.
     fn about(&self, owner: Option<&Type>, function: &Function) -> String {
-        let made = match (&function.access, owner) {
-            (Access::Make(Some(it)), _) => format!("Makes a `{it}`."),
-            (Access::Take(Some(it)), _) => format!("The parts of a `{it}`, if this is one."),
-            (Access::Which, _) => "Which variant this is, counted from 0.".into(),
-            _ => String::new(),
-        };
         let lent = match self.direct.lending(function) {
             None => String::new(),
             Some(it) => {
@@ -701,7 +695,7 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
             None => String::new(),
             Some(it) => format!("Raises `{}`.", self.exception(it)),
         };
-        let parts = [function.docs.trim(), &made, &lent, &raises];
+        let parts = [function.docs.trim(), &lent, &raises];
         let parts: Vec<&str> = parts.into_iter().filter(|it| !it.is_empty()).collect();
         parts.join("\n\n")
     }

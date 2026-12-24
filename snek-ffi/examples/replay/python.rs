@@ -221,6 +221,11 @@ impl Writer<'_> {
                     .collect();
                 format!("({})", items?)
             }
+            // Nothing tells what is in it.
+            Type::Record(i) if self.api.records[*i].opaque.is_some() => {
+                let variable = self.variable(ty);
+                variable.unwrap_or_else(|| format!("Shown(m.{}, {{}})", self.name(ty)))
+            }
             Type::Record(i) => {
                 let it = &self.api.records[*i];
                 self.made(
@@ -261,7 +266,7 @@ impl Writer<'_> {
                     };
                     tells.push(format!("{:?}: {answer}", method.name()));
                 }
-                format!("Shown({{{}}})", tells.join(", "))
+                format!("Shown(m.{}, {{{}}})", self.name(ty), tells.join(", "))
             }
             ty => return Err(format!("no Python for {ty:?}").into()),
         })

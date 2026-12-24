@@ -11,10 +11,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 mkdir -p .tmp
-crates=(slab moq_wire moq_auth moq_track)
+crates=(slab moq_wire moq_auth moq_mux_core moq_track)
 by_hand=(waits rattle2_spike)
-# No recorded call has these. test.py calls them.
-events=(Event.{into,new}_{evicted,fetch,fold} Event.which)
+# Functions that no recorded call has, but test.py: an enum with an object in it is one itself, with functions for its variants.
+elsewhere() {
+	case $1 in moq_mux_core) echo 'Lead.new_*' ;; moq_track) echo 'Event.*' ;; esac
+}
 
 # Always the same folder, which one run uses at a time and starts empty. To Cargo, the same crate elsewhere is another one.
 exec 9>.tmp/python-ffi.lock
@@ -39,7 +41,7 @@ python() {
 	env "PYTHONPATH=$out/$abi:snek-ffi/python" "${malloc[@]}" "${run[@]}" "$pythons/$version/bin/python3" "${@:2}"
 }
 replay() {
-	python "$1" "$out/replay/replay_$2.py" "rattle/$2/mir" "$3" "${@:4}"
+	python "$1" "$out/replay/replay_$2.py" "rattle/$2/mir" "$3" "$(elsewhere "$2")"
 }
 writer() {
 	cargo run -q -p snek-ffi --example replay -- --python "rattle/$1" >"$out/replay/replay_$1.py"
@@ -79,12 +81,10 @@ for version in oldest newest free-threaded; do
 	python "$version" snek-ffi/python/test.py &
 	jobs+=($!)
 	for mode in positions names; do
-		for it in slab moq_wire moq_auth; do
+		for it in "${crates[@]}"; do
 			replay "$version" "$it" "$mode" &
 			jobs+=($!)
 		done
-		replay "$version" moq_track "$mode" "${events[@]}" &
-		jobs+=($!)
 	done
 done
 typed &

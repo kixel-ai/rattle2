@@ -559,12 +559,15 @@ impl<'a> Collector<'a> {
             };
             functions.push(Raw {
                 path: self.path(&[&it.name, &take]),
-                docs: match it.is_enum {
-                    true => format!(
+                docs: match (it.is_enum, self.object(i).copy) {
+                    (true, true) => {
+                        format!("The fields of `{}::{name}`, or none if it is another variant.", it.name)
+                    }
+                    (true, false) => format!(
                         "The fields of `{0}::{name}`, or none if it is another variant, which is then lost: ask {0}'s `which` first.",
                         it.name
                     ),
-                    false => "Its fields.".into(),
+                    (false, _) => "Its fields.".into(),
                 },
                 receiver: Some(own.clone()),
                 params: Vec::new(),

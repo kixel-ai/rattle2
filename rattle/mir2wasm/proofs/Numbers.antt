@@ -26,6 +26,9 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
+abbrev pub the : (A : Type 0) → A → A
+the _ a = a
+
 -- ---- Running code
 
 pub and_then-assoc : (first : Outcome) (f g : Machine → Outcome)

@@ -1,0 +1,272 @@
+-- An operand's code puts its value on the stack.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Locals use Focus, Stored, focus, gets_right, outside
+from Rattle.mir2wasm.crate.proofs.Numbers use at, the
+from Rattle.mir2wasm.crate.proofs.Operators use One, the_some
+from Rattle.mir2wasm.specs.Lower use constant, constants, count_of, first_scalar, gets, is_float, leaves_of, push, scalar_of, slot_of, slots, type_of
+from Rattle.mir2wasm.specs.Means use Holds, Is, Names, covers_operand, covers_type, is_constant, is_number, operand_of, scalar_for, type_for, word
+from Rattle.mir2wasm.types use
+    Local, lower-Local as Slot, lower-Lower as Scope, mir-Operand as Operand, types-Key as Key, types-Scalar as Scalar,
+    types-Type as TypeAt, types-Types as Types
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, bits_of, goes, i32, i64, steps, truth
+from Rattle.wasm.types use code-Instr as Instr, types-Signature as Signature
+from RattleDenotation.Context use Context, concrete, has_type
+from RattleDenotation.Expressions use read, scalar_value
+from RattleLanguage.Layout.Scalars use pointer_layout
+from RattleLanguage.Options use bind, is_some, only_if
+from RattleLanguage.Operators use constant_value
+from RattleLanguage.Proofs.Value use fits-from_bits
+from RattleLanguage.Syntax use IntTy, Ty, i16, i8, u16, u32, u64, u8
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Target use Target, bits64
+from RattleLanguage.Types use Declarations, concrete_type, scalar
+from RattleLanguage.Value use Pointer, Value, bool, fits, from_bits, int, no_provenance, ptr, unit, width
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, eqb-eq-true_iff, leb, ltb, ltb-eq-true_iff
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], append-nil, reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, get_or, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+apart : {A : Type 0} {a : A} → the (Option A) none ≡ some a → ⊥
+apart is = cc
+
+pub not_true : (b : Bool) → not b ≡ true → b ≡ false
+not_true true is = absurd (false≢true is)
+not_true false is = refl
+
+pub both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true b is = (refl, is)
+both false b is = absurd (false≢true is)
+
+-- A scalar's type has just that one variable.
+pub one_holds : (table : List TypeAt) (ty : ℕ) (it : Scalar) (v : Value) (x : wasm.Value)
+    → scalar_of table ty ≡ some it → One it v x → Holds table ty v [ x ]
+one_holds table ty it (bool b) x is (kind, held) = (is ∙ ap some kind, ap (λ x. [ x ]) held)
+one_holds table ty it (int own n) x is (kind, small, held) = (it, kind, is, small, ap (λ x. [ x ]) held)
+one_holds table ty it (ptr p) x is (kind, small, held) = (is ∙ ap some kind, small, ap (λ x. [ x ]) held)
+one_holds table ty it unit x is one = absurd one
+one_holds table ty it (Value.float _ _) x is one = absurd one
+one_holds table ty it (Value.maybe_nan _ _) x is one = absurd one
+one_holds table ty it (Value.any_bytes _ _) x is one = absurd one
+one_holds table ty it (Value.aggregate _ _ _) x is one = absurd one
+
+some_leaf : (table : List TypeAt) (ty : ℕ) (it : Scalar) → scalar_of table ty ≡ some it → count_of table ty ≡ 0 → ⊥
+some_leaf table ty it is empty = by_entry (get_elem? table ty) is empty
+  where
+    by_leaves : (key : Key) (leaves : List Scalar) → first_scalar key leaves ≡ some it → length leaves ≡ 0 → ⊥
+    by_leaves Key.Scalar [] is empty = cc
+    by_leaves (Key.Named _ _) [] is empty = cc
+    by_leaves (Key.Array _ _) [] is empty = cc
+    by_leaves _ (_ ∷ leaves) is empty = omega empty
+
+    by_entry : (found : Option TypeAt) → elim found [ some it ↦ first_scalar it.key it.leaves | none ↦ none ] ≡ some it
+        → length (elim found [ some it ↦ it.leaves | none ↦ [] ]) ≡ 0 → ⊥
+    by_entry none is empty = cc
+    by_entry (some entry) is empty = by_leaves entry.key entry.leaves is empty
+
+pub holds_one : (table : List TypeAt) (ty : ℕ) (it : Scalar) (v : Value) (held : List wasm.Value)
+    → scalar_of table ty ≡ some it → Holds table ty v held → (x : wasm.Value) × (held ≡ [ x ]) × One it v x
+holds_one table ty it unit held is (empty, _) = absurd (some_leaf table ty it is empty)
+holds_one table ty it (bool b) held is (kind, all) = (truth b, all, (the_some (sym is ∙ kind), refl))
+holds_one table ty it (int own n) held is (other, kind, same, small, all) =
+    (word own n, all, (kind ∙ sym same ∙ is, small, refl))
+holds_one table ty it (ptr p) held is (kind, small, all) = (i64 p.address, all, (the_some (sym is ∙ kind), small, refl))
+holds_one table ty it (Value.float _ _) held is holds = absurd holds
+holds_one table ty it (Value.maybe_nan _ _) held is holds = absurd holds
+holds_one table ty it (Value.any_bytes _ _) held is holds = absurd holds
+holds_one table ty it (Value.aggregate _ _ _) held is holds = absurd holds
+
+-- The type of a number has one variable.
+pub count_one : (table : List TypeAt) (ty : ℕ) (it : Scalar) → covers_type table ty ≡ true → scalar_of table ty ≡ some it
+    → count_of table ty ≡ 1
+count_one table zero it covered is = absurd (some_leaf table 0 it is ((eqb-eq-true_iff _ _).0 covered))
+count_one table (suc ty) it covered is = (eqb-eq-true_iff (count_of table (suc ty)) 1).0 (both (is_number table (suc ty)) (eqb (count_of table (suc ty)) 1) covered).1
+
+pub holds-length : (table : List TypeAt) (ty : ℕ) (v : Value) (held : List wasm.Value) → covers_type table ty ≡ true
+    → Holds table ty v held → length held ≡ count_of table ty
+holds-length table ty unit held covered (empty, all) = ap length all ∙ sym empty
+holds-length table ty (bool b) held covered (kind, all) = ap length all ∙ sym (count_one table ty _ covered kind)
+holds-length table ty (int own n) held covered (other, _, kind, _, all) = ap length all ∙ sym (count_one table ty other covered kind)
+holds-length table ty (ptr p) held covered (kind, _, all) = ap length all ∙ sym (count_one table ty _ covered kind)
+holds-length table ty (Value.float _ _) held covered holds = absurd holds
+holds-length table ty (Value.maybe_nan _ _) held covered holds = absurd holds
+holds-length table ty (Value.any_bytes _ _) held covered holds = absurd holds
+holds-length table ty (Value.aggregate _ _ _) held covered holds = absurd holds
+
+-- ---- Constants
+
+mod _ (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World) where
+  -- An integer by its bits.
+  constant_int : (own : IntTy) (it : Scalar) (bits : ℕ) → scalar_for own ≡ some it → ltb bits (2 ^ width own) ≡ true
+      → steps calls signatures [ constant it bits ] (at locals stack world)
+        ≡ goes (at locals (word own (from_bits own bits) ∷ stack) world)
+  constant_int u8 Scalar.U8 bits _ small = ap (λ x. goes (at locals (i32 x ∷ stack) world)) grind_qf
+  constant_int u16 Scalar.U16 bits _ small = ap (λ x. goes (at locals (i32 x ∷ stack) world)) grind_qf
+  constant_int u32 Scalar.U32 bits _ small = ap (λ x. goes (at locals (i32 x ∷ stack) world)) grind_qf
+  constant_int i8 Scalar.I8 bits _ small = ap (λ x. goes (at locals (i32 x ∷ stack) world)) grind_qf
+  constant_int i16 Scalar.I16 bits _ small = ap (λ x. goes (at locals (i32 x ∷ stack) world)) grind_qf
+  constant_int mir.i32 Scalar.I32 bits _ small = ap (λ x. goes (at locals (i32 x ∷ stack) world)) grind_qf
+  constant_int u64 Scalar.U64 bits _ small = ap (λ x. goes (at locals (i64 x ∷ stack) world)) grind_qf
+  constant_int mir.i64 Scalar.I64 bits _ small = ap (λ x. goes (at locals (i64 x ∷ stack) world)) grind_qf
+  constant_int _ _ _ is _ = absurd (grind only is)
+
+  constant_bool : (bits : ℕ) → ltb bits 2 ≡ true
+      → steps calls signatures [ constant Scalar.Bool bits ] (at locals stack world) ≡ goes (at locals (truth (eqb bits 1) ∷ stack) world)
+  constant_bool bits small = ap (λ x. goes (at locals (i32 x ∷ stack) world)) grind_qf
+
+  constant_address : (bits : ℕ) → bits < 2 ^ 64
+      → steps calls signatures [ constant Scalar.Address bits ] (at locals stack world) ≡ goes (at locals (i64 bits ∷ stack) world)
+  constant_address bits small = ap (λ x. goes (at locals (i64 x ∷ stack) world)) grind_qf
+
+is_some-only_if : {A : Type 0} (holds : Bool) (a : A) → is_some (only_if holds a) ≡ true → holds ≡ true
+is_some-only_if true a is = refl
+is_some-only_if false a is = absurd (false≢true is)
+
+pointer_fits : (target : Target) (p : Pointer) (lowest : ℕ) → target.pointer_size ≡ bits64
+    → is_some ((pointer_layout target lowest).encode 0 (ptr p)) ≡ true → p.address < 2 ^ 64
+pointer_fits target p lowest wide typed =
+    (ltb-eq-true_iff p.address (2 ^ 64)).0
+      (both (leb lowest p.address) (ltb p.address (2 ^ 64)) (is_some-only_if _ _ (rw wide at typed))).1
+
+mod _ (declarations : Declarations) (name : ℕ → Ty) where
+  -- A covered function has no generics.
+  abbrev pub context_here : Context
+  context_here = record { declarations = declarations; environment = [] }
+
+  -- What the code of a constant leaves on the stack is its value, if it has one.
+  abbrev pub Pushes : (found : Option Value) (it : Scalar) (code : List Instr) → Type 0
+  Pushes found it code =
+      (found ≡ none)
+      ⊎ ((v : Value) × (x : wasm.Value) × (found ≡ some v) × One it v x
+        × ((calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World)
+          → steps calls signatures code (at locals stack world) ≡ goes (at locals (x ∷ stack) world)))
+
+  checked : (it : Scalar) (code : List Instr) (v : Value) (x : wasm.Value) (is_typed : Bool) → (is_typed ≡ true → One it v x)
+      → (is_typed ≡ true → (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World)
+        → steps calls signatures code (at locals stack world) ≡ goes (at locals (x ∷ stack) world))
+      → Pushes (only_if is_typed v) it code
+  checked it code v x false one gives = inl refl
+  checked it code v x true one gives = inr (v, x, refl, one refl, gives refl)
+
+  sized : (it : Scalar) (code : List Instr) (v : Value) (x : wasm.Value) (fits : Bool) (typed : Value → Bool)
+      → (fits ≡ true → One it v x)
+      → (fits ≡ true → (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World)
+        → steps calls signatures code (at locals stack world) ≡ goes (at locals (x ∷ stack) world))
+      → Pushes (bind (only_if fits v) (λ value. only_if (typed value) value)) it code
+  sized it code v x false typed one gives = inl refl
+  sized it code v x true typed one gives = checked it code v x (typed v) (λ _. one refl) (λ _. gives refl)
+
+  int_value : (own : IntTy) (it : Scalar) (ty : Ty) (bits : ℕ) → scalar_for own ≡ some it
+      → concrete context_here ty ≡ some (scalar (mir.int own))
+      → Pushes (scalar_value context_here ty bits) it [ constant it bits ]
+  int_value own it ty bits kind is =
+      rw is (sized it [ constant it bits ] (int own (from_bits own bits)) (word own (from_bits own bits)) (ltb bits (2 ^ width own))
+        _
+        (λ small. (kind, fits-from_bits own bits ((ltb-eq-true_iff bits (2 ^ width own)).0 small), refl))
+        (λ small calls signatures locals stack world. constant_int calls signatures locals stack world own it bits kind small))
+
+  bool_value : (ty : Ty) (bits : ℕ) → concrete context_here ty ≡ some (scalar mir.bool)
+      → Pushes (scalar_value context_here ty bits) Scalar.Bool [ constant Scalar.Bool bits ]
+  bool_value ty bits is =
+      rw is (sized Scalar.Bool [ constant Scalar.Bool bits ] (bool (eqb bits 1)) (truth (eqb bits 1)) (ltb bits 2) _
+        (λ _. (refl, refl))
+        (λ small calls signatures locals stack world. constant_bool calls signatures locals stack world bits small))
+
+  address_value : (ty : Ty) (bits : ℕ) → declarations.target.pointer_size ≡ bits64
+      → concrete context_here ty ≡ some (scalar mir.raw_pointer)
+      → Pushes (scalar_value context_here ty bits) Scalar.Address [ constant Scalar.Address bits ]
+  address_value ty bits wide is =
+      let null : Pointer = record { address = bits; provenance = no_provenance } in
+      rw is (checked Scalar.Address [ constant Scalar.Address bits ] (ptr null) (i64 bits) _
+        (λ typed. (refl, pointer_fits declarations.target null 0 wide typed, refl))
+        (λ typed calls signatures locals stack world.
+          constant_address calls signatures locals stack world bits (pointer_fits declarations.target null 0 wide typed)))
+
+  nonnull_value : (ty : Ty) (bits : ℕ) → concrete context_here ty ≡ some (scalar mir.non_null)
+      → scalar_value context_here ty bits ≡ none
+  nonnull_value ty bits is = rw is refl
+
+  scalar_right : (it : Scalar) (ty : Ty) (bits : ℕ) → declarations.target.pointer_size ≡ bits64 → is_float it ≡ false
+      → Is it (concrete context_here ty) → Pushes (scalar_value context_here ty bits) it [ constant it bits ]
+  scalar_right Scalar.Bool ty bits wide _ is = bool_value ty bits is
+  scalar_right Scalar.U8 ty bits wide _ is = int_value u8 Scalar.U8 ty bits refl is
+  scalar_right Scalar.U16 ty bits wide _ is = int_value u16 Scalar.U16 ty bits refl is
+  scalar_right Scalar.U32 ty bits wide _ is = int_value u32 Scalar.U32 ty bits refl is
+  scalar_right Scalar.U64 ty bits wide _ is = int_value u64 Scalar.U64 ty bits refl is
+  scalar_right Scalar.I8 ty bits wide _ is = int_value i8 Scalar.I8 ty bits refl is
+  scalar_right Scalar.I16 ty bits wide _ is = int_value i16 Scalar.I16 ty bits refl is
+  scalar_right Scalar.I32 ty bits wide _ is = int_value mir.i32 Scalar.I32 ty bits refl is
+  scalar_right Scalar.I64 ty bits wide _ is = int_value mir.i64 Scalar.I64 ty bits refl is
+  scalar_right Scalar.F32 ty bits wide float is = absurd (false≢true (sym float))
+  scalar_right Scalar.F64 ty bits wide float is = absurd (false≢true (sym float))
+  scalar_right Scalar.Address ty bits wide _ (inl is) = address_value ty bits wide is
+  scalar_right Scalar.Address ty bits wide _ (inr is) = inl (nonnull_value ty bits is)
+
+  -- ---- Operands
+
+  mod _ (types : RefValue Types) (names : Names declarations types.now.types name) (vars : List ℕ) (top frame : ℕ) where
+    abbrev pub scope_here : Scope
+    scope_here = record { types = types; locals = slots types.now.types vars 0; top = top; frame = frame }
+
+    -- What an operand or an expression has, and what its code leaves on the stack.
+    abbrev pub Gives : (found : Option Value) (ty : ℕ) (code : List Instr) (locals : List wasm.Value) → Type 0
+    Gives found ty code locals =
+        (found ≡ none)
+        ⊎ ((v : Value) × (held : List wasm.Value) × (found ≡ some v) × Holds types.now.types ty v held
+          × (length held ≡ count_of types.now.types ty)
+          × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+            → steps calls signatures code (at locals stack world) ≡ goes (at locals (reverse held ++ stack) world)))
+
+    pub operand_right : (source : Operand) (values : ℕ → Option Value) (locals : List wasm.Value)
+        → is_constant types.now.types source ≡ true → Stored types.now.types vars values locals
+        → Gives (read context_here values (operand_of name source)) (type_of scope_here source) (push scope_here source) locals
+    operand_right (Local local) values locals _ stored = by_type (get_elem? vars local) refl (values local) refl
+      where
+        slot : Slot
+        slot = slot_of scope_here local
+
+        by_type : (found : Option ℕ) → get_elem? vars local ≡ found → (value : Option Value) → values local ≡ value
+            → Gives (values local) (slot_of scope_here local).ty
+              (gets (slot_of scope_here local).first (count_of types.now.types (slot_of scope_here local).ty)) locals
+        by_type _ _ none is_none = inl is_none
+        by_type none is (some v) is_some = absurd (apart (sym (outside types.now.types vars values locals local is stored) ∙ is_some))
+        by_type (some ty) is (some v) is_some =
+            let it = focus types.now.types vars values locals local ty 0 is stored in
+            let at_slot : slot_of scope_here local ≡ record { ty = ty; first = length it.before } =
+                ap (λ slot. get_or slot (record { ty = 0; first = 0 })) it.slot
+                ∙ ap (λ first. record { ty = ty; first = first }) omega in
+            subst (λ slot. Gives (values local) slot.ty (gets slot.first (count_of types.now.types slot.ty)) locals) (sym at_slot)
+              (inr (v, it.own, is_some, it.holds v is_some, it.size,
+                λ calls signatures stack world.
+                  rw (it.is, sym it.size) (gets_right calls signatures world it.before it.own it.after stack)))
+    operand_right (Operand.Bits zero bits) values locals covered stored =
+        rw names.nothing (by_size (eqb bits 0))
+      where
+        empty : count_of types.now.types 0 ≡ 0
+        empty = (eqb-eq-true_iff _ _).0 covered
+
+        by_size : (is_unit : Bool)
+            → Gives (bind (only_if is_unit unit) (λ value. only_if (has_type context_here value mir.unit) value)) 0 [] locals
+        by_size true = inr (unit, [], refl, (empty, refl), sym empty, λ calls signatures stack world. refl)
+        by_size false = inl refl
+    operand_right (Operand.Bits (suc ty) bits) values locals covered stored =
+        by_scalar (scalar_of types.now.types (suc ty)) refl
+      where
+        by_scalar : (found : Option Scalar) → scalar_of types.now.types (suc ty) ≡ found
+            → Gives (scalar_value context_here (name (suc ty)) bits) (suc ty) (constants (scalar_of types.now.types (suc ty)) bits) locals
+        by_scalar none is =
+            absurd (false≢true (rw is at (both (is_number types.now.types (suc ty)) (eqb (count_of types.now.types (suc ty)) 1) covered).0))
+        by_scalar (some it) is =
+            let not_float : is_float it ≡ false =
+                not_true (is_float it) (rw is at (both (is_number types.now.types (suc ty)) (eqb (count_of types.now.types (suc ty)) 1) covered).0) in
+            rw is (elim (scalar_right it (name (suc ty)) bits names.wide not_float (names.scalars (suc ty) it is)) [
+              | inl is_none ↦ inl is_none
+              | inr (v, x, found, one, gives) ↦
+                  inr (v, [ x ], found, one_holds types.now.types (suc ty) it v x is one,
+                    sym (count_one types.now.types (suc ty) it covered is), λ calls signatures stack world. gives calls signatures locals stack world)
+            ])

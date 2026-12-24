@@ -209,12 +209,16 @@ abbrev pub is_number : List TypeAt → (ty : ℕ) → Bool
 is_number table ty = elim (scalar_of table ty) [ some it ↦ not (is_float it) | none ↦ false ]
 
 abbrev pub covers_type : List TypeAt → (ty : ℕ) → Bool
-covers_type table ty =
-    cond (eqb ty 0) (eqb (count_of table 0) 0) (is_number table ty && eqb (count_of table ty) 1)
+covers_type table zero = eqb (count_of table 0) 0
+covers_type table (suc ty) = is_number table (suc ty) && eqb (count_of table (suc ty)) 1
 
-abbrev pub covers_operand : List TypeAt → Operand → Bool
-covers_operand _ (Local _) = true
-covers_operand table (Operand.Bits ty _) = eqb ty 0 || is_number table ty
+abbrev pub is_constant : List TypeAt → Operand → Bool
+is_constant _ (Local _) = true
+is_constant table (Operand.Bits ty _) = covers_type table ty
+
+-- An operand of this type.
+abbrev pub covers_operand : Scope → Operand → (ty : ℕ) → Bool
+covers_operand scope source ty = eqb (type_of scope source) ty && is_constant (table_of scope) source
 
 abbrev pub is_narrow_signed : Scalar → Bool
 is_narrow_signed Scalar.I8 = true
@@ -253,51 +257,50 @@ covers_binary _ _ = true
 abbrev pub holds_scalar : List TypeAt → (ty : ℕ) → (Scalar → Bool) → Bool
 holds_scalar table ty test = elim (scalar_of table ty) [ some it ↦ test it | none ↦ false ]
 
--- A value with no translation in memory, for a variable of this type.
+abbrev pub is_bool : Scalar → Bool
+is_bool Scalar.Bool = true
+is_bool _ = false
+
+-- A value for a variable of this type.
 abbrev pub covers_value : Scope → (target : ℕ) → Rvalue → Bool
-covers_value scope target (Use source) =
-    covers_operand (table_of scope) source && eqb (type_of scope source) target
+covers_value scope target (Use source) = covers_operand scope source target
 covers_value scope target (Rvalue.Binary op ty left right) =
-    holds_scalar (table_of scope) ty (covers_binary op) && covers_operand (table_of scope) left
-    && covers_operand (table_of scope) right && eqb (cond (is_comparison op) 1 ty) target
-covers_value scope target (Not source) = covers_operand (table_of scope) source && eqb target 1
+    holds_scalar (table_of scope) ty (covers_binary op) && covers_operand scope left ty && covers_operand scope right ty
+    && cond (is_comparison op) (holds_scalar (table_of scope) target is_bool) (eqb ty target)
+covers_value scope target (Not source) =
+    holds_scalar (table_of scope) target is_bool && covers_operand scope source target
 covers_value scope target (Rvalue.Cast from to source) =
-    is_number (table_of scope) from && is_number (table_of scope) to && covers_operand (table_of scope) source
-    && eqb to target
+    is_number (table_of scope) from && is_number (table_of scope) to && covers_operand scope source from && eqb to target
 covers_value _ _ _ = false
 
 abbrev pub covers_all : Scope → List Operand → (types : List ℕ) → Bool
 covers_all _ [] [] = true
-covers_all scope (source ∷ rest) (ty ∷ types) =
-    covers_operand (table_of scope) source && eqb (type_of scope source) ty && covers_all scope rest types
+covers_all scope (source ∷ rest) (ty ∷ types) = covers_operand scope source ty && covers_all scope rest types
 covers_all _ _ _ = false
 
 abbrev pub all_hold : Scalar → (keys : List ℕ) → Bool
 all_hold _ [] = true
 all_hold it (key ∷ rest) = holds it key && all_hold it rest
 
--- The variable exists, so that its slot is its own.
-abbrev pub has_local : Scope → (local : ℕ) → Bool
-has_local scope local = ltb local (length scope.locals)
-
 mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (result : ℕ) where
   abbrev mutual
     -- It uses no memory, no struct and no float, and calls only functions that do the same.
     pub covers_statement : Statement → Bool
-    covers_statement (Assign local value) = has_local scope local && covers_value scope (slot_of scope local).ty value
+    covers_statement (Assign local value) =
+        covers_type (table_of scope) (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value
     covers_statement (Statement.Call local function sources) =
-        has_local scope local && is_covered function
+        covers_type (table_of scope) (slot_of scope local).ty && is_covered function
         && elim (get_elem? functions function) [
           | some it ↦ covers_all scope sources (take it.params it.locals) && eqb it.result (slot_of scope local).ty
           | none ↦ false
         ]
     covers_statement (Cond condition on_true on_false) =
-        covers_operand (table_of scope) condition && covers_body on_true && covers_body on_false
+        is_constant (table_of scope) condition && covers_body on_true && covers_body on_false
     covers_statement (Switch source arms) =
-        covers_operand (table_of scope) source && covers_arms (type_of scope source) arms
+        is_constant (table_of scope) source && covers_arms (type_of scope source) arms
     covers_statement (Statement.Block body) = covers_body body
     covers_statement (Statement.Loop body) = covers_body body
-    covers_statement (Return source) = covers_operand (table_of scope) source && eqb (type_of scope source) result
+    covers_statement (Return source) = covers_operand scope source result
     covers_statement (Exit _) = true
     covers_statement Abort = true
     covers_statement Unreachable = true

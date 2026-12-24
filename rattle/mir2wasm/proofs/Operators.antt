@@ -76,7 +76,7 @@ small_width mir.i128 it is = absurd cc
 small_width u8 it is = omega
 small_width _ it is = omega
 
-no_float : (ty : IntTy) (it : Scalar) → scalar_for ty ≡ some it → is_float it ≡ false
+pub no_float : (ty : IntTy) (it : Scalar) → scalar_for ty ≡ some it → is_float it ≡ false
 no_float ty Scalar.F32 is = absurd (never ty is)
   where
     never : (ty : IntTy) → scalar_for ty ≡ some Scalar.F32 → ⊥
@@ -90,11 +90,11 @@ no_float ty Scalar.F64 is = absurd (never ty is)
 no_float ty Scalar.U8 is = refl
 no_float ty _ is = refl
 
-never_bool : (ty : IntTy) → scalar_for ty ≡ some Scalar.Bool → ⊥
+pub never_bool : (ty : IntTy) → scalar_for ty ≡ some Scalar.Bool → ⊥
 never_bool u8 is = grind only is
 never_bool _ is = grind only is
 
-never_address : (ty : IntTy) → scalar_for ty ≡ some Scalar.Address → ⊥
+pub never_address : (ty : IntTy) → scalar_for ty ≡ some Scalar.Address → ⊥
 never_address u8 is = grind only is
 never_address _ is = grind only is
 

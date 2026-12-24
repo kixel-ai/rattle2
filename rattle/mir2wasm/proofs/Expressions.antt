@@ -1,0 +1,386 @@
+-- An expression's code puts its value on the stack.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Locals use Stored
+from Rattle.mir2wasm.crate.proofs.Numbers use at, cast_by_width, reg, signed-same, steps-append, the, wide-same
+from Rattle.mir2wasm.crate.proofs.Operators use Computes, One, bind-some, never_bool, only_if-some, operator_right, small_width, the_some
+from Rattle.mir2wasm.crate.proofs.Values use
+    Gives, both, context_here, count_one, holds_one, not_true, one_holds, operand_right, scope_here
+from Rattle.mir2wasm.specs.Lower use
+    cast_code, casting, count_of, fix_code, is_float, is_signed, is_wide, lowered, push, scalar_of, type_of, value_code
+from Rattle.mir2wasm.specs.Means use
+    Holds, Is, Names, binary_of, covers_binary, covers_operand, covers_type, covers_value, holds_scalar, is_bool, is_comparison,
+    is_long, is_number, operand_of, rvalue_of, scalar_for, type_for, word
+from Rattle.mir2wasm.types use
+    Addr, AddressOf, AnyNan, Construct, Extract, Load, Local, Not, Opcode, Repeat, Same, SizeOf, Strict, Use, VariantAt, VariantOf, WithAddr,
+    Wrapping, lower-Lower as Scope, mir-Operand as Operand, mir-Rvalue as Rvalue, ops-Binary as BinaryOp, ops-Mode as Mode, types-Scalar as Scalar,
+    types-Type as TypeAt, types-Types as Types
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, and_then, goes, i32, i64, steps, truth
+from Rattle.wasm.types use Numeric, code-Instr as Instr, types-Signature as Signature
+from RattleDenotation.Context use Action, Context, concrete, gives, has_type
+from RattleDenotation.Expressions use evaluate, gives_in, read, read_as
+from RattleLanguage.Operators use binary_mode, binary_value, cast_value, unary_value
+from RattleLanguage.Options use bind, only_if, ◌>>=◌
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use IntTy, Ty, i16, i8, u16, u32, u64, u8
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Types use Concrete, Declarations, scalar
+from RattleLanguage.Value use Value, bool, fits, int, ptr, unit
+from RattleOwnership.References use RefValue
+from RattleTrees.Node use ret
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], append-nil, reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Code behind code goes on from where that one ends.
+pub chain : (calls : Calls) (signatures : List Signature) (first rest : List Instr) (machine next : wasm.Machine) (result : wasm.Outcome)
+    → steps calls signatures first machine ≡ goes next → steps calls signatures rest next ≡ result
+    → steps calls signatures (first ++ rest) machine ≡ result
+chain calls signatures first rest machine next result one other =
+    steps-append calls signatures first rest machine ∙ ap (λ it. and_then it (steps calls signatures rest)) one ∙ other
+
+plain_mode : (op : BinaryOp) (it : Scalar) (v : Value) → covers_binary op it ≡ true → gives_in (binary_mode (binary_of op)) v ≡ gives v
+plain_mode (BinaryOp.Add AnyNan) it v covered = absurd (no_nan it covered)
+  where
+    no_nan : (it : Scalar) → covers_binary (BinaryOp.Add AnyNan) it ≡ true → ⊥
+    no_nan Scalar.Bool covered = false≢true covered
+    no_nan _ covered = false≢true covered
+plain_mode (BinaryOp.Sub AnyNan) it v covered = absurd (no_nan it covered)
+  where
+    no_nan : (it : Scalar) → covers_binary (BinaryOp.Sub AnyNan) it ≡ true → ⊥
+    no_nan Scalar.Bool covered = false≢true covered
+    no_nan _ covered = false≢true covered
+plain_mode (BinaryOp.Mul AnyNan) it v covered = absurd (no_nan it covered)
+  where
+    no_nan : (it : Scalar) → covers_binary (BinaryOp.Mul AnyNan) it ≡ true → ⊥
+    no_nan Scalar.Bool covered = false≢true covered
+    no_nan _ covered = false≢true covered
+plain_mode (BinaryOp.Div AnyNan) it v covered = absurd (no_nan it covered)
+  where
+    no_nan : (it : Scalar) → covers_binary (BinaryOp.Div AnyNan) it ≡ true → ⊥
+    no_nan Scalar.Bool covered = false≢true covered
+    no_nan _ covered = false≢true covered
+plain_mode (BinaryOp.Rem AnyNan) it v covered = absurd (no_nan it covered)
+  where
+    no_nan : (it : Scalar) → covers_binary (BinaryOp.Rem AnyNan) it ≡ true → ⊥
+    no_nan Scalar.Bool covered = false≢true covered
+    no_nan _ covered = false≢true covered
+plain_mode (BinaryOp.Add Strict) it v covered = refl
+plain_mode _ it v covered = refl
+
+-- The scalar that holds what a test on it is true for.
+pub tested : (table : List TypeAt) (ty : ℕ) (test : Scalar → Bool) → holds_scalar table ty test ≡ true
+    → (it : Scalar) × (scalar_of table ty ≡ some it) × (test it ≡ true)
+tested table ty test holds = by_scalar (scalar_of table ty) refl holds
+  where
+    by_scalar : (found : Option Scalar) → scalar_of table ty ≡ found → elim found [ some it ↦ test it | none ↦ false ] ≡ true
+        → (it : Scalar) × (scalar_of table ty ≡ some it) × (test it ≡ true)
+    by_scalar none is holds = absurd (false≢true holds)
+    by_scalar (some it) is holds = (it, is, holds)
+
+only_bool : (it : Scalar) → is_bool it ≡ true → it ≡ Scalar.Bool
+only_bool Scalar.Bool is = refl
+only_bool Scalar.U8 is = absurd (false≢true is)
+only_bool _ is = absurd (false≢true is)
+
+-- The one variable of a number, a `bool` or an address.
+word_of : Value → wasm.Value
+word_of (bool b) = truth b
+word_of (int own n) = word own n
+word_of (ptr p) = i64 p.address
+word_of _ = i32 0
+
+one_word : (it : Scalar) (v : Value) (x : wasm.Value) → One it v x → x ≡ word_of v
+unfolding word_of
+one_word it (bool b) x (_, held) = held
+one_word it (int own n) x (_, _, held) = held
+one_word it (ptr p) x (_, _, held) = held
+one_word it unit x one = absurd one
+one_word it (Value.float _ _) x one = absurd one
+one_word it (Value.maybe_nan _ _) x one = absurd one
+one_word it (Value.any_bytes _ _) x one = absurd one
+one_word it (Value.aggregate _ _ _) x one = absurd one
+
+only_truth : (v : Value) (x : wasm.Value) → One Scalar.Bool v x → (b : Bool) × (v ≡ bool b) × (x ≡ truth b)
+only_truth (bool b) x (_, held) = (b, refl, held)
+only_truth (int own n) x (is, _, _) = absurd (never_bool own is)
+only_truth (ptr p) x (is, _, _) = absurd cc
+only_truth unit x one = absurd one
+only_truth (Value.float _ _) x one = absurd one
+only_truth (Value.maybe_nan _ _) x one = absurd one
+only_truth (Value.any_bytes _ _) x one = absurd one
+only_truth (Value.aggregate _ _ _) x one = absurd one
+
+eqz : (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World) (b : Bool)
+    → steps calls signatures [ Numeric 0x45 ] (at locals (truth b ∷ stack) world) ≡ goes (at locals (truth (not b) ∷ stack) world)
+eqz calls signatures locals stack world true = refl
+eqz calls signatures locals stack world false = refl
+
+-- ---- Casts
+
+-- What a cast has, and what its code makes of its operand.
+abbrev Becomes : (found : Option Value) (to : Scalar) (code : List Instr) (x : wasm.Value) → Type 0
+Becomes found to code x =
+    (found ≡ none)
+    ⊎ ((v : Value) × (y : wasm.Value) × (found ≡ some v) × One to v y
+      × ((calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World)
+        → steps calls signatures code (at locals (x ∷ stack) world) ≡ goes (at locals (y ∷ stack) world)))
+
+bit_fits : (ty : IntTy) (b : Bool) → fits ty (pos (cond b 1 0)) ≡ true
+bit_fits u8 true = refl
+bit_fits u8 false = refl
+bit_fits _ true = refl
+bit_fits _ false = refl
+
+cast_to_int : (from to : Scalar) (ty : IntTy) (v : Value) (x : wasm.Value) → scalar_for ty ≡ some to → One from v x
+    → Becomes (cast_value (mir.int ty) v) to (cast_code (casting from to)) x
+cast_to_int from to ty (int own n) x is (kind, small, held) = by_fits (fits ty n) refl
+  where
+    by_fits : (inside : Bool) → fits ty n ≡ inside → Becomes (only_if inside (int ty n)) to (cast_code (casting from to)) x
+    by_fits false _ = inl refl
+    by_fits true inside = inr (int ty n, word ty n, refl, (is, inside, refl), λ calls signatures locals stack world.
+      rw (held, wide-same own from kind, wide-same ty to is, signed-same own from kind)
+        (cast_by_width calls signatures locals stack world own ty n (is_long own) (is_long ty) refl (small_width own from kind) small))
+cast_to_int from to ty (bool b) x is (kind, held) = rw (kind, held, wide-same ty to is) (by_width (is_long ty) refl b)
+  where
+    by_width : (long : Bool) → is_long ty ≡ long → (b : Bool)
+        → Becomes (some (int ty (pos (cond b 1 0)))) to (cast_code (cond long (Opcode 0xad) Same)) (truth b)
+    by_width long is_so b =
+        inr (int ty (pos (cond b 1 0)), reg long (pos (cond b 1 0)), refl,
+          (is, bit_fits ty b, ap (λ long. reg long (pos (cond b 1 0))) (sym is_so)),
+          λ calls signatures locals stack world. by_bit calls signatures locals stack world long b)
+      where
+        by_bit : (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World) (long b : Bool)
+            → steps calls signatures (cast_code (cond long (Opcode 0xad) Same)) (at locals (truth b ∷ stack) world)
+              ≡ goes (at locals (reg long (pos (cond b 1 0)) ∷ stack) world)
+        by_bit calls signatures locals stack world true true = refl
+        by_bit calls signatures locals stack world true false = refl
+        by_bit calls signatures locals stack world false true = refl
+        by_bit calls signatures locals stack world false false = refl
+cast_to_int from to ty (ptr p) x is _ = inl refl
+cast_to_int from to ty unit x is one = absurd one
+cast_to_int from to ty (Value.float _ _) x is one = absurd one
+cast_to_int from to ty (Value.maybe_nan _ _) x is one = absurd one
+cast_to_int from to ty (Value.any_bytes _ _) x is one = absurd one
+cast_to_int from to ty (Value.aggregate _ _ _) x is one = absurd one
+
+-- Nothing but a number becomes a float, and nothing else becomes a `bool` or an address.
+cast_to_none : (from to : Scalar) (ty : Ty) (v : Value) (x : wasm.Value) → (ty ≡ mir.bool) ⊎ (ty ≡ mir.raw_pointer) ⊎ (ty ≡ mir.non_null)
+    → One from v x → cast_value ty v ≡ none
+cast_to_none from to ty v x (inl is) one = rw is (by_kind v one)
+  where
+    by_kind : (v : Value) → One from v x → cast_value mir.bool v ≡ none
+    by_kind (int _ _) _ = refl
+    by_kind _ _ = refl
+cast_to_none from to ty v x (inr (inl is)) one = rw is (by_kind v one)
+  where
+    by_kind : (v : Value) → One from v x → cast_value mir.raw_pointer v ≡ none
+    by_kind (int _ _) _ = refl
+    by_kind _ _ = refl
+cast_to_none from to ty v x (inr (inr is)) one = rw is (by_kind v one)
+  where
+    by_kind : (v : Value) → One from v x → cast_value mir.non_null v ≡ none
+    by_kind (int _ _) _ = refl
+    by_kind _ _ = refl
+
+cast_right : (from to : Scalar) (ty : Option Concrete) (v : Value) (x : wasm.Value) → is_float to ≡ false → Is to ty → One from v x
+    → Becomes (bind ty (elim [ scalar ty ↦ cast_value ty v | _ ↦ none ])) to (cast_code (casting from to)) x
+cast_right from Scalar.U8 ty v x _ is one = rw is (cast_to_int from Scalar.U8 u8 v x refl one)
+cast_right from Scalar.U16 ty v x _ is one = rw is (cast_to_int from Scalar.U16 u16 v x refl one)
+cast_right from Scalar.U32 ty v x _ is one = rw is (cast_to_int from Scalar.U32 u32 v x refl one)
+cast_right from Scalar.U64 ty v x _ is one = rw is (cast_to_int from Scalar.U64 u64 v x refl one)
+cast_right from Scalar.I8 ty v x _ is one = rw is (cast_to_int from Scalar.I8 i8 v x refl one)
+cast_right from Scalar.I16 ty v x _ is one = rw is (cast_to_int from Scalar.I16 i16 v x refl one)
+cast_right from Scalar.I32 ty v x _ is one = rw is (cast_to_int from Scalar.I32 mir.i32 v x refl one)
+cast_right from Scalar.I64 ty v x _ is one = rw is (cast_to_int from Scalar.I64 mir.i64 v x refl one)
+cast_right from Scalar.Bool ty v x _ is one = inl (rw is (cast_to_none from Scalar.Bool mir.bool v x (inl refl) one))
+cast_right from Scalar.Address ty v x _ (inl is) one =
+    inl (rw is (cast_to_none from Scalar.Address mir.raw_pointer v x (inr (inl refl)) one))
+cast_right from Scalar.Address ty v x _ (inr is) one =
+    inl (rw is (cast_to_none from Scalar.Address mir.non_null v x (inr (inr refl)) one))
+cast_right from Scalar.F32 ty v x float is one = absurd (false≢true (sym float))
+cast_right from Scalar.F64 ty v x float is one = absurd (false≢true (sym float))
+
+no_calls : Calls
+no_calls _ _ _ = wasm.Ended.stuck
+
+no_world : World
+no_world = record { global = 0; memory = λ _. 0; size = 0; nans = λ _. 0 }
+
+mod _ (declarations : Declarations) (name : ℕ → Ty) (types : RefValue Types) (names : Names declarations types.now.types name)
+    (vars : List ℕ) (top frame : ℕ) where
+  abbrev table : List TypeAt
+  table = types.now.types
+
+  abbrev scope : Scope
+  scope = scope_here declarations name types names vars top frame
+
+  abbrev context : Context
+  context = context_here declarations name
+
+  -- What an expression has, if it isn't undefined, and what its code leaves on the stack.
+  abbrev pub Evaluates : (found : Option Action) (ty : ℕ) (code : List Instr) (locals : List wasm.Value) → Type 0
+  Evaluates found ty code locals =
+      (found ≡ none)
+      ⊎ ((v : Value) × (held : List wasm.Value) × (found ≡ some (ret v)) × Holds table ty v held × (length held ≡ count_of table ty)
+        × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+          → steps calls signatures code (at locals stack world) ≡ goes (at locals (reverse held ++ stack) world)))
+
+  pub operand_as : (source : Operand) (ty : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_operand scope source ty ≡ true → Stored table vars values locals
+      → Gives declarations name types names vars top frame (read context values (operand_of name source)) ty (push scope source) locals
+  operand_as source ty values locals covered stored =
+      let (same, constant) = both (eqb (type_of scope source) ty) _ covered in
+      subst (λ ty. Gives declarations name types names vars top frame (read context values (operand_of name source)) ty (push scope source) locals)
+        ((eqb-eq-true_iff _ _).0 same) (operand_right declarations name types names vars top frame source values locals constant stored)
+
+  -- An operand of a scalar's type has one variable.
+  abbrev pub Reads : (source : Operand) (it : Scalar) (values : ℕ → Option Value) (locals : List wasm.Value) → Type 0
+  Reads source it values locals =
+      (read context values (operand_of name source) ≡ none)
+      ⊎ ((v : Value) × (x : wasm.Value) × (read context values (operand_of name source) ≡ some v) × One it v x
+        × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+          → steps calls signatures (push scope source) (at locals stack world) ≡ goes (at locals (x ∷ stack) world)))
+
+  scalar_as : (source : Operand) (ty : ℕ) (it : Scalar) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → scalar_of table ty ≡ some it → covers_operand scope source ty ≡ true → Stored table vars values locals
+      → Reads source it values locals
+  scalar_as source ty it values locals is covered stored = elim (operand_as source ty values locals covered stored) [
+    | inl is_none ↦ inl is_none
+    | inr (v, held, found, holds, _, gives) ↦
+        let (x, one, inside) = holds_one table ty it v held is holds in
+        inr (v, x, found, inside, λ calls signatures stack world.
+          gives calls signatures stack world ∙ ap (λ held. goes (at locals (reverse held ++ stack) world)) one)
+  ]
+
+  pub value_right : (value : Rvalue) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target value ≡ true → covers_type table target ≡ true → Stored table vars values locals
+      → Evaluates (evaluate context values (rvalue_of name value)) target (value_code scope value) locals
+  value_right (Use source) target values locals covered typed stored = elim (operand_as source target values locals covered stored) [
+    | inl is_none ↦ inl (ap (λ found. bind found gives) is_none)
+    | inr (v, held, found, holds, size, does) ↦ inr (v, held, ap (λ found. bind found gives) found, holds, size, does)
+  ]
+  value_right (Rvalue.Binary op ty left right) target values locals covered typed stored =
+      let (others, same) = both (holds_scalar table ty (covers_binary op) && covers_operand scope left ty && covers_operand scope right ty)
+        (cond (is_comparison op) (holds_scalar table target is_bool) (eqb ty target)) covered in
+      let (others, on_right) = both (holds_scalar table ty (covers_binary op) && covers_operand scope left ty)
+        (covers_operand scope right ty) others in
+      let (is_covered, on_left) = both (holds_scalar table ty (covers_binary op)) (covers_operand scope left ty) others in
+      let (it, is, op_covered) = tested table ty (covers_binary op) is_covered in
+      by_operands it is op_covered (result it is (is_comparison op) same)
+        (scalar_as left ty it values locals is on_left stored) (scalar_as right ty it values locals is on_right stored)
+    where
+      result : (it : Scalar) → scalar_of table ty ≡ some it → (compares : Bool)
+          → cond compares (holds_scalar table target is_bool) (eqb ty target) ≡ true
+          → scalar_of table target ≡ some (cond compares Scalar.Bool it)
+      result it is true same = let (other, found, kind) = tested table target is_bool same in found ∙ ap some (only_bool other kind)
+      result it is false same = subst (λ ty. scalar_of table ty ≡ some it) ((eqb-eq-true_iff ty target).0 same) is
+
+      by_operands : (it : Scalar) → scalar_of table ty ≡ some it → covers_binary op it ≡ true
+          → scalar_of table target ≡ some (cond (is_comparison op) Scalar.Bool it) → Reads left it values locals → Reads right it values locals
+          → Evaluates (evaluate context values (rvalue_of name (Rvalue.Binary op ty left right))) target
+            (value_code scope (Rvalue.Binary op ty left right)) locals
+      by_operands it is op_covered to (inl is_none) _ = inl (rw is_none refl)
+      by_operands it is op_covered to (inr _) (inl is_none) = inl (undefined is_none (read_as context values (name ty) (operand_of name left)))
+        where
+          undefined : read context values (operand_of name right) ≡ none → (first : Option Value)
+              → (first >>= λ a. read context values (operand_of name right) >>= λ b.
+                  binary_value (binary_of op) a b >>= gives_in (binary_mode (binary_of op))) ≡ none
+          undefined is none = refl
+          undefined is (some a) = rw is refl
+      by_operands it is op_covered to (inr (a, x, first, one, before)) (inr (b, y, second, two, after)) =
+          rw (first, second, is) (by_type (has_type context a (name ty)))
+        where
+          code : List Instr
+          code = Numeric (lowered op it).opcode ∷ fix_code (lowered op it).fix
+
+          by_value : (found : Option Value) → binary_value (binary_of op) a b ≡ found
+              → Evaluates (found >>= gives_in (binary_mode (binary_of op))) target (push scope left ++ (push scope right ++ code)) locals
+          by_value none _ = inl refl
+          by_value (some v) by =
+              let in_general = λ (calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World).
+                operator_right calls signatures locals stack world op it a b v x y op_covered one two by in
+              let held = (in_general no_calls [] [] no_world).1 in
+              let named = one_word (cond (is_comparison op) Scalar.Bool it) v _ held in
+              inr (v, [ word_of v ], plain_mode op it v op_covered,
+                one_holds table target _ v (word_of v) to (subst (One (cond (is_comparison op) Scalar.Bool it) v) named held),
+                sym (count_one table target _ typed to),
+                λ calls signatures stack world.
+                  let (z, inside, does) = in_general calls signatures stack world in
+                  chain calls signatures (push scope left) _ _ _ _ (before calls signatures stack world)
+                    (chain calls signatures (push scope right) _ _ _ _ (after calls signatures (x ∷ stack) world)
+                      (does ∙ ap (λ z. goes (at locals (z ∷ stack) world)) (one_word _ v z inside))))
+
+          by_type : (is_typed : Bool)
+              → Evaluates (only_if is_typed a >>= λ a. some b >>= λ b.
+                  binary_value (binary_of op) a b >>= gives_in (binary_mode (binary_of op))) target
+                (push scope left ++ (push scope right ++ code)) locals
+          by_type false = inl refl
+          by_type true = by_value (binary_value (binary_of op) a b) refl
+  value_right (Not source) target values locals covered typed stored =
+      let (to, on_source) = both (holds_scalar table target is_bool) (covers_operand scope source target) covered in
+      let (it, is, kind) = tested table target is_bool to in
+      by_operand (is ∙ ap some (only_bool it kind)) (scalar_as source target Scalar.Bool values locals (is ∙ ap some (only_bool it kind)) on_source stored)
+    where
+      by_operand : scalar_of table target ≡ some Scalar.Bool
+          → Reads source Scalar.Bool values locals
+          → Evaluates (evaluate context values (rvalue_of name (Not source))) target (value_code scope (Not source)) locals
+      by_operand is (inl is_none) = inl (rw is_none refl)
+      by_operand is (inr (v, x, found, one, before)) =
+          let (b, same, held) = only_truth v x one in
+          rw (found, same) (by_type b held (has_type context (bool b) mir.bool))
+        where
+          by_type : (b : Bool) → x ≡ truth b → (is_typed : Bool)
+              → Evaluates (only_if is_typed (bool b) >>= unary_value mir.not >>= gives) target (push scope source ++ [ Numeric 0x45 ]) locals
+          by_type b held false = inl refl
+          by_type b held true =
+              inr (bool (not b), [ truth (not b) ], refl, (is, refl), sym (count_one table target _ typed is),
+                λ calls signatures stack world.
+                  chain calls signatures (push scope source) _ _ _ _ (before calls signatures stack world)
+                    (rw held (eqz calls signatures locals stack world b)))
+  value_right (Rvalue.Cast from to source) target values locals covered typed stored =
+      let (others, same) = both (is_number table from && is_number table to && covers_operand scope source from) (eqb to target) covered in
+      let (others, on_source) = both (is_number table from && is_number table to) (covers_operand scope source from) others in
+      let (is_from, is_to) = both (is_number table from) (is_number table to) others in
+      let (old, before, _) = tested table from (λ it. not (is_float it)) is_from in
+      let (new, after, some_int) = tested table to (λ it. not (is_float it)) is_to in
+      by_operand old before new after (not_true (is_float new) some_int) ((eqb-eq-true_iff to target).0 same)
+        (scalar_as source from old values locals before on_source stored)
+    where
+      by_operand : (old : Scalar) → scalar_of table from ≡ some old → (new : Scalar) → scalar_of table to ≡ some new
+          → is_float new ≡ false → to ≡ target → Reads source old values locals
+          → Evaluates (evaluate context values (rvalue_of name (Rvalue.Cast from to source))) target
+            (value_code scope (Rvalue.Cast from to source)) locals
+      by_operand old before new after _ same (inl is_none) = inl (rw is_none refl)
+      by_operand old before new after not_float same (inr (v, x, found, one, pushes)) =
+          rw (found, before, after) (by_type (has_type context v (name from)))
+        where
+          by_type : (is_typed : Bool)
+              → Evaluates ((only_if is_typed v >>= λ value. bind (concrete context (name to)) (elim [ scalar ty ↦ cast_value ty value | _ ↦ none ])) >>= gives)
+                target (push scope source ++ cast_code (casting old new)) locals
+          by_type false = inl refl
+          by_type true = elim (cast_right old new (concrete context (name to)) v x not_float (names.scalars to new after) one) [
+            | inl is_none ↦ inl (ap (λ found. bind found gives) is_none)
+            | inr (w, y, is_some, inside, does) ↦
+                let typed_as : scalar_of table target ≡ some new = subst (λ to. scalar_of table to ≡ some new) same after in
+                inr (w, [ y ], ap (λ found. bind found gives) is_some, one_holds table target new w y typed_as inside,
+                  sym (count_one table target new typed typed_as),
+                  λ calls signatures stack world.
+                    chain calls signatures (push scope source) _ _ _ _ (pushes calls signatures stack world)
+                      (does calls signatures locals stack world))
+          ]
+  value_right (Construct _ _ _) target values locals covered _ _ = absurd (false≢true covered)
+  value_right (Repeat _ _) target values locals covered _ _ = absurd (false≢true covered)
+  value_right (Extract _ _ _) target values locals covered _ _ = absurd (false≢true covered)
+  value_right (VariantOf _) target values locals covered _ _ = absurd (false≢true covered)
+  value_right (SizeOf _) target values locals covered _ _ = absurd (false≢true covered)
+  value_right (Load _) target values locals covered _ _ = absurd (false≢true covered)
+  value_right (VariantAt _) target values locals covered _ _ = absurd (false≢true covered)
+  value_right (AddressOf _) target values locals covered _ _ = absurd (false≢true covered)
+  value_right (Addr _) target values locals covered _ _ = absurd (false≢true covered)
+  value_right (WithAddr _ _) target values locals covered _ _ = absurd (false≢true covered)

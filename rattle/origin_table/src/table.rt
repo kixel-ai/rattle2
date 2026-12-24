@@ -560,7 +560,7 @@ impl Table {
     pub fn demote(&mut self, path: &Path, silent: Identity, live: Identity) -> bool
         ensures { specs.IsKept path.now.text self.old self.new }
     {
-        if !self.is_exact(path, &silent, false) || !self.is_exact(path, &live, false) {
+        if silent == live || !self.is_exact(path, &silent, false) || !self.is_exact(path, &live, false) {
             return false;
         }
         let depth = depth(path);

@@ -28,6 +28,10 @@ unfolding scan
 tokens-scan-returns known = grind with_elements
 
 
+pub tokens-lengthened-returns {𝓁} : needs.tokens-lengthened-returns-goal {𝓁}
+unfolding ended scan is_control
+tokens-lengthened-returns known = grind with_elements
+
 pub tokens-longer-overflow_sub-result {𝓁} : needs.tokens-longer-overflow_sub-result-goal {𝓁}
 tokens-longer-overflow_sub-result known = let less = not_long known.args.part.now known.args.text.now known.args.at known.requires.unnamed-1 in omega
 

@@ -100,6 +100,21 @@ pub fn ended(mode: Mode<'_>, byte: u8) -> (Option<Token<'_>>, Mode<'_>)
     }
 }
 
+/// What a byte is part of then, if that is all it does: it goes on with a word, a text or a comment, as most do.
+#[inline]
+pub fn lengthened<'a>(mode: Mode<'a>, text: &'a [u8], at: usize, byte: u8) -> Option<Mode<'a>>
+    requires is_there { specs.IsThere text.now at byte }
+    requires so_far { specs.SoFar mode text.now at }
+    ensures { (next : _) → result ≡ Some next → specs.Lengthens mode byte next }
+{
+    match mode {
+        Mode::Comment => if is_control(byte) { None } else { Some(mode) },
+        Mode::InWord(word) => if is_word(byte) { Some(Mode::InWord(longer(word, text, at, byte))) } else { None },
+        Mode::InText(quoted) => if byte == b'"' || byte == b'\\' || is_control(byte) { None } else { Some(Mode::InText(longer(quoted, text, at, byte))) },
+        Mode::Between(_) => None,
+    }
+}
+
 /// The byte of the text there, and what it makes of the bytes before it.
 pub fn scan<'a>(mode: Mode<'a>, text: &'a [u8], at: usize, byte: u8) -> Result<(Option<Token<'a>>, Mode<'a>), Why>
     requires is_there { specs.IsThere text.now at byte }

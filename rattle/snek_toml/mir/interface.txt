@@ -130,10 +130,35 @@ public_fn snek_toml::replay::replay {
     parameter text "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_fn snek_toml::replay::coded {
+    total
+    parameter why "Why" "snek_toml::tokens::Why"
+    result "(u8, u8)"
+}
+public_fn snek_toml::replay::texts {
+    total
+    parameter items "&[&[u8]]"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_toml::replay::write {
+    total
+    parameter text "&[u8]"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_toml::replay::number {
+    total
+    parameter it "u64"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
 public_fn snek_toml::replay::replayed {
     doc A hash of what `replay` writes, for the interpreter, which only prints numbers.
     total
     parameter text "&[u8]"
+    result "u64"
+}
+public_fn snek_toml::replay::hashed {
+    total
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_type snek_toml::tokens::Why {
@@ -251,6 +276,19 @@ public_fn snek_toml::tokens::ended {
     parameter mode "Mode<'_>" "snek_toml::tokens::Mode"
     parameter byte "u8"
     result "(Option<Token<'_>>, Mode<'_>)" "snek_toml::tokens::Token" "snek_toml::tokens::Mode"
+    clause "ensures"
+}
+public_fn snek_toml::tokens::lengthened {
+    doc What a byte is part of then, if that is all it does: it goes on with a word, a text or a comment, as most do.
+    total
+    lifetime "'a"
+    parameter mode "Mode<'a>" "snek_toml::tokens::Mode"
+    parameter text "&'a [u8]"
+    parameter at "usize"
+    parameter byte "u8"
+    result "Option<Mode<'a>>" "snek_toml::tokens::Mode"
+    clause "requires"
+    clause "requires"
     clause "ensures"
 }
 public_fn snek_toml::tokens::scan {

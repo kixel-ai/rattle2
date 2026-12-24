@@ -6,7 +6,7 @@ from Rattle.core.specs.Lemmas.Auto use with_elements
 use Rattle.snek_toml.crate.needs as needs
 from Prim.Native.Nat use ◌+◌, ◌<◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, is_nil
-from Rattle.snek_toml.specs.Lemmas.Fits use after_step, from_first, no_number, run_ends, run_fails, run_goes_on, stays_word
+from Rattle.snek_toml.specs.Lemmas.Fits use after_step, from_first, lengthens, no_number, run_ends, run_fails, run_goes_on, stays_word
 from Rattle.snek_toml.specs.Lines use finish, number, number_from, parser, plain, read, run, step, take, with_digit
 from Rattle.snek_toml.specs.Tokens use SoFar
 from Rattle.snek_toml.types use Between, Other, Start
@@ -47,9 +47,9 @@ pub lines-take-returns {𝓁} : needs.lines-take-returns-goal {𝓁}
 unfolding take
 lines-take-returns known = grind_qf
 
-pub lines-take-returns-else-token {𝓁} : needs.lines-take-returns-else-token-goal {𝓁}
+pub lines-taken-returns {𝓁} : needs.lines-taken-returns-goal {𝓁}
 unfolding take
-lines-take-returns-else-token known = grind_qf
+lines-taken-returns known = grind_qf
 
 pub lines-with_digit-returns {𝓁} : needs.lines-with_digit-returns-goal {𝓁}
 unfolding with_digit
@@ -83,8 +83,19 @@ lines-parse-returns-in_err-next known =
       ∙ run_fails known.bytes.now known.bytes.mode known.element-text.value (drop (i + 1) text) known.in_err-next.field-0
           (sym known.step-next.ensures.value ∙ known.in_err-next.is))
 
+-- The byte only lengthens what it is part of.
 pub lines-parse-bytes-preserved {𝓁} : needs.lines-parse-bytes-preserved-goal {𝓁}
 lines-parse-bytes-preserved known =
+    let text = known.args.text.now in let i = known.bytes.i in let next = known.in-Some.field-0 in
+    let stepped = lengthens known.bytes.now known.bytes.mode known.element-text.value next (known.lengthened.ensures.value next known.in-Some.is) in
+    rw known.i.is
+      (known.bytes.invariant.0 ∙ ap (run known.bytes.now known.bytes.mode) (drop_next text i known.element-text.is)
+        ∙ run_goes_on known.bytes.now known.bytes.mode known.element-text.value (drop (i + 1) text) known.bytes.now next stepped,
+        after_step known.bytes.now known.bytes.mode text i known.element-text.value known.bytes.now next known.bytes.invariant.1 known.element-text.is stepped,
+        omega (at_bound text i known.element-text.is))
+
+pub lines-parse-bytes-preserved-2 {𝓁} : needs.lines-parse-bytes-preserved-2-goal {𝓁}
+lines-parse-bytes-preserved-2 known =
     let text = known.args.text.now in let i = known.bytes.i in let next = known.in_ok-next.field-0 in
     let stepped = sym known.step-next.ensures.value ∙ known.in_ok-next.is in
     rw known.i.is

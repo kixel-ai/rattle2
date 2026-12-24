@@ -95,6 +95,10 @@ unfoldable pub ended : Mode → ℕ → Option Token × Mode
 ended (InWord word) byte = cond (is_word byte) (None, InWord word) (Some (Word word), Between Other)
 ended mode _ = (None, mode)
 
+-- The byte ends no word and is no token.
+abbrev pub Lengthens : Mode → ℕ → Mode → Type 0
+Lengthens mode byte next = (ended mode byte ≡ (None, mode)) × (scan mode byte ≡ Ok (None, next))
+
 -- ---- Where that is in the text
 
 abbrev pub IsThere : Bytes → ℕ → ℕ → Type 0

@@ -1,6 +1,6 @@
 //! What each line of a text says, from its words, texts and marks.
 
-use crate::tokens::{Last, Mode, Token, Why, ended, scan};
+use crate::tokens::{Last, Mode, Token, Why, ended, lengthened, scan};
 use std::str::from_utf8;
 
 /// What a key is set to.
@@ -100,7 +100,13 @@ fn parse(text: &[u8]) -> Result<Vec<Line<'_>>, Fault>
     let mut mode = Mode::Between(Last::Other);
     let mut i = 0;
     'bytes: while i < text.len() {
-        let next = step(now, mode, text, i, text[i])?;
+        let byte = text[i];
+        if let Some(next) = lengthened(mode, text, i, byte) {
+            mode = next;
+            i += 1;
+            continue 'bytes;
+        }
+        let next = step(now, mode, text, i, byte)?;
         now = next.0;
         mode = next.1;
         i += 1;
@@ -144,9 +150,16 @@ fn finish<'a>(now: Parser<'a>, mode: Mode<'a>) -> Result<Vec<Line<'a>>, Fault>
 fn take<'a>(now: Parser<'a>, token: Option<Token<'a>>) -> Result<Parser<'a>, Fault>
     ensures { result ≡ specs.take now token }
 {
-    let Some(token) = token else {
-        return Ok(now);
-    };
+    match token {
+        Some(token) => taken(now, token),
+        None => Ok(now),
+    }
+}
+
+/// What there is after one more token.
+fn taken<'a>(now: Parser<'a>, token: Token<'a>) -> Result<Parser<'a>, Fault>
+    ensures { result ≡ specs.take now (Some token) }
+{
     let Parser { state, mut lines, number } = now;
     match next(state, token) {
         Err(why) => Err(Fault { line: number, why }),

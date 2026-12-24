@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.snek_toml.specs.Lines use and_mode, finish, number, number_from, run, scan_after, scanned, step, take
 from Rattle.snek_toml.specs.Tokens use
-    Bytes, EndsAt, IsThere, Scan, SoFar, after_text, between, ended, goes_on as goes_on_with, is, is_close, is_control, is_empty,
+    Bytes, EndsAt, IsThere, Lengthens, Scan, SoFar, after_text, between, ended, goes_on as goes_on_with, is, is_close, is_control, is_empty,
     is_open, is_word, more_marks, other_byte, ref, scan
 from Rattle.snek_toml.types use
     AfterClose, AfterOpen, Between, Close, Comma, Comment, Control, Dot, End, Equals, Escape, InText, InWord, Inline, Literal, Multiline, NoValue,
@@ -136,6 +136,11 @@ after_scan now (Ok (token, other)) text at next mode fine is = go (take now toke
     go : (taken : Result Parser Fault) → and_mode other taken ≡ Ok (next, mode) → SoFar mode text at
     go (Err _) is = absurd (grind_qf only is)
     go (Ok _) is = subst (λ mode. SoFar mode text at) (grind_qf only is) fine
+
+-- Such a byte changes nothing that was read before.
+pub lengthens : (now : Parser) (mode : Mode) (byte : ℕ) (next : Mode) → Lengthens mode byte next → step now mode byte ≡ Ok (now, next)
+unfolding step take
+lengthens now mode byte next (no_word, is) = grind_qf only (no_word, is)
 
 -- However a step goes on, it has what comes just before.
 pub after_step : (now : Parser) (mode : Mode) (text : Bytes) (at byte : ℕ) (next : Parser) (after : Mode) → SoFar mode text at → IsThere text at byte

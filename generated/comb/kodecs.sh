@@ -7,7 +7,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 # tests/kodecs/comb.rs is this commit's.
-commit=6fd4959dda2f60ad68ff2d06033ee9b54bdd8178
+commit=$(rattle/snek.sh pins kodecs.comb)
 mode=${1:-}
 root=$PWD
 ours=$root/generated/comb
@@ -32,7 +32,7 @@ git checkout -q --force "$commit"
 opus=kodecs-opus/src/safe/celt/comb.rs
 cmp "$opus" "$ours/tests/kodecs/comb.rs"
 mkdir -p comb/src
-(cd "$root" && cargo run -q -p mir2rs -- "$ours/mir2rs.toml" "$copy/comb/src")
+(cd "$root" && rattle/snek.sh rs emit comb --out "$copy/comb/src")
 cp "$ours/tests/kodecs/adapter.rs" "$opus"
 printf '[package]\nname = "comb"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n' >comb/Cargo.toml
 sed -i 's/^\[dependencies\]$/&\ncomb = { path = "..\/comb" }/' kodecs-opus/Cargo.toml

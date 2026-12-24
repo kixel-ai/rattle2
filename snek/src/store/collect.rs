@@ -101,6 +101,18 @@ pub fn collect(root: &Path, limits: Limits, now: SystemTime, is_dry: bool) -> Re
             fs::remove_file(root.join("roots").join(flake.to_string()))?;
         }
     }
+    // Whoever needs that MIR again proves or fetches it.
+    let mirs = root.join("mir");
+    let mirs = if mirs.exists() {
+        files(&mirs, ".mir")?
+    } else {
+        Vec::new()
+    };
+    for (digest, meta) in mirs {
+        if is_old(meta.modified()?, limits, now) {
+            fs::remove_file(root.join("mir").join(format!("{digest}.mir")))?;
+        }
+    }
     Ok(collected)
 }
 

@@ -191,9 +191,10 @@ fn hints_become_attributes() {
 /// A crate that is built for size has the same functions, but rustc may refuse to inline them.
 #[test]
 fn a_small_crate_always_inlines_nothing() {
-    let config = Path::new("../generated/slab/mir2rs.toml");
+    let folder = Path::new("../rattle/slab");
+    let mir = mir2rs::mir(folder).expect("its MIR");
     let of = |goal| {
-        let files = mir2rs::generate(config, goal).expect("a translation");
+        let files = mir2rs::generate(folder, &mir, goal, None).expect("a translation");
         let [(_, mir)] = files
             .iter()
             .filter(|it| it.0 == "mir.rs")

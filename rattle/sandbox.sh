@@ -17,8 +17,12 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=rattle/pin.sh
-source "$repo/rattle/pin.sh"
+# A sealed one gets nothing of the pinned Rattle but what follows.
+RATTLE_COMMIT='' RATTLE_CACHE='' STDLIB=''
+if [ "${1:-}" != --sealed ]; then
+	pins=$("$repo/rattle/snek.sh" pins)
+	eval "$pins"
+fi
 
 network=()
 checkout=(--ro-bind "$RATTLE_CACHE/src" /rattle)
@@ -26,7 +30,8 @@ folders=()
 home=(--bind "$RATTLE_CACHE/home" /home/build)
 ours=(--ro-bind "$repo/rattle" /ours)
 folder=/rattle/rattle
-roots=$RATTLE_CACHE/roots
+# They depend on the flake, and not on which Rattle is pinned.
+roots=${XDG_CACHE_HOME:-$HOME/.cache}/rattle2/roots
 root=
 # use (--bind | --ro-bind) FOLDER: gives the command this folder at /proofs, after any other that uses it, and the standard
 # library.
@@ -96,6 +101,7 @@ fi
 
 exec "$bwrap" --unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session \
 	--clearenv --setenv PATH /usr/bin --setenv HOME /home/build --setenv USER build --setenv LANG C.UTF-8 --setenv TERM dumb \
+	--setenv RATTLE_COMMIT "$RATTLE_COMMIT" \
 	--ro-bind /nix/store /nix/store --tmpfs "$glibc/etc" --ro-bind "$libraries" "$glibc/etc/ld.so.cache" \
 	--ro-bind "$root/usr" /usr \
 	--symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \

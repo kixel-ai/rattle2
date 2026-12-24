@@ -1,11 +1,12 @@
 [package]
-name = "native-shard"
+name = "shard"
 version = "0.0.0"
 edition = "2024"
 publish = false
+build = "../../../generated/build.rs"
 
 [lib]
-name = "shard"
+path = "../../../generated/lib.rs"
 
 [build-dependencies]
 mir2rs = { path = "../../../mir2rs" }

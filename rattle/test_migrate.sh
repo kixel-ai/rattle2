@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests migrate.sh on a small crate of Rust and one that uses it, which come out proven. It needs the toolchain.
+# Tests migrate.sh on a small crate of Rust and one that uses it, which come out proven, in rattle/ too. It needs the toolchain.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -49,5 +49,20 @@ printf 'pub fn wrong() -> u8\n    ensures { result ≡ 2 }\n{\n    1\n}\n' >>"$w
 rm -r "$work/new/test_uses"
 if migrate test_uses --dep "$work/new/test_ones"; then fail "a false contract in a dependency was proven"; fi
 grep -q "test_ones.theorem failed" "$work/log" || fail "it failed elsewhere"
+
+# In rattle/, of a copy of this checkout, where `snek` finds them by the `snek.toml` that it writes.
+copy=$work/copy
+mkdir "$copy"
+git ls-files -z -co --exclude-standard | xargs -0 cp -P --parents -t "$copy"
+git -C "$copy" init -q
+git -C "$copy" add .
+target=$(realpath "${CARGO_TARGET_DIR:-target}")
+within() { CARGO_TARGET_DIR=$target "$copy/rattle/migrate.sh" "$work/rust/$1" "$copy/rattle/$1" "${@:2}" >"$work/log" 2>&1; }
+within test_ones || fail "a crate in rattle/"
+if within test_uses --dep "$work/dep"; then fail "a crate in rattle/ has a dependency that isn't there"; fi
+grep -q "isn't in rattle/" "$work/log" || fail "it failed elsewhere"
+within test_uses --dep "$copy/rattle/test_ones" || fail "a crate in rattle/ with a dependency"
+CARGO_TARGET_DIR=$target "$copy/rattle/snek.sh" prove test_uses >"$work/log" 2>&1 || fail "its snek.toml lacks something"
+grep -q "^rattle/test_uses: proven" "$work/log" || fail "it isn't proven"
 
 echo "migrate.sh passes"

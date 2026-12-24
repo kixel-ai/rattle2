@@ -51,6 +51,12 @@ pub struct Outcome {
     pub notes: Vec<Note>,
     /// The files of this checkout that it wrote.
     pub wrote: Vec<String>,
+    /// Those that it deleted there, as no proof writes them any more.
+    pub deleted: Vec<String>,
+    /// Those that have something else than what it proved.
+    pub differs: Vec<String>,
+    /// The names of the programs with those.
+    pub outdated: BTreeSet<String>,
 }
 
 /// Where the sandbox's `/crates/NAME` is for the user.
@@ -110,7 +116,7 @@ fn describe(standing: &Standing, folders: &BTreeMap<String, String>) -> String {
             format!("stale (was {was}; {} {why})", it.step())
         }
         Standing::Unproved => "compiled, and unproved".to_owned(),
-        Standing::Answered => "the interpreter's answers are written".to_owned(),
+        Standing::Answered => "the interpreter answered".to_owned(),
         Standing::Failed { steps, blocked } => match (steps.is_empty(), blocked.is_empty()) {
             (false, _) => format!("FAILED at {}", steps.join(", ")),
             (true, false) => format!("not proven, as {} didn't run", blocked.join(", ")),
@@ -180,6 +186,10 @@ impl Outcome {
                     let _ = writeln!(text, "{line}");
                 }
             }
+            if let Some(name) = failure.step.strip_suffix(".answers") {
+                let file = outside(&format!("/crates/{name}/snek.toml"), folders);
+                let _ = writeln!(text, "{file} names the functions that it prints and runs");
+            }
             if failure.broken.is_none() {
                 let _ = writeln!(
                     text,
@@ -201,8 +211,18 @@ impl Outcome {
                 describe(&line.standing, folders)
             );
         }
+        for file in &self.differs {
+            let _ = writeln!(text, "DIFFERS {file} isn't what was proved");
+        }
+        if !self.differs.is_empty() {
+            let names: Vec<_> = self.outdated.iter().map(String::as_str).collect();
+            let _ = writeln!(text, "`just mir {}` writes these files", names.join(" "));
+        }
         for file in &self.wrote {
             let _ = writeln!(text, "wrote {file}");
+        }
+        for file in &self.deleted {
+            let _ = writeln!(text, "deleted {file}");
         }
         let steps = if self.ran.len() == 1 { "step" } else { "steps" };
         let _ = writeln!(

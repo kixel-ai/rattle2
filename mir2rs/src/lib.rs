@@ -36,7 +36,7 @@ mod syntax;
 mod test;
 mod types;
 
-pub use config::{build, generate, write};
+pub use config::{build, generate, mir, store, write};
 pub use emit::Goal;
 
 /// The names and the text of the files of support code that each translation has a copy of.

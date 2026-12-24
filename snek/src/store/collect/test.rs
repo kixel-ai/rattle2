@@ -494,3 +494,19 @@ fn what_goes_follows_the_rules() {
     }
     assert!(evicted > 100 && over > 100, "{evicted} {over}");
 }
+
+#[test]
+fn mir_that_nothing_needed_for_long_goes() {
+    let root = TempDir::new().unwrap();
+    drop(open(&root, 0));
+    let mirs = crate::mir::Mirs::new(root.path());
+    let [old, used] = [b"old", b"new"].map(|it| mirs.path(mirs.add(it).unwrap()));
+    for path in [&old, &used] {
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    }
+    // Whoever proves or fetches it again uses it.
+    mirs.add(b"new").unwrap();
+    collect(root.path(), days(30), SystemTime::now(), false).unwrap();
+    assert_eq!((old.exists(), used.exists()), (false, true));
+}

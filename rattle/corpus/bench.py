@@ -43,7 +43,7 @@ def translated():
     mir = answers.run("/proofs/mirtext", "program", answers.OUT / "whole", "bench::run")
     folder = Path("/tmp/rust")
     folder.mkdir()
-    rust = subprocess.run(["/mir2rs/mir2rs", "--entries", "bench::run"], input=mir, stdout=subprocess.PIPE, check=True).stdout
+    rust = subprocess.run(["/mir2rs/snek", "rs", "emit", "--entries", "bench::run"], input=mir, stdout=subprocess.PIPE, check=True).stdout
     (folder / "mir.rs").write_bytes(rust)
     for file in ("rt.rs", "simd.rs"):
         (folder / file).write_bytes(Path("/mir2rs/src", file).read_bytes())

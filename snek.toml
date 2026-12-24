@@ -1,0 +1,50 @@
+# What all crates share. Each has a `snek.toml` of its own, in its folder in rattle/.
+
+# Where a crate's Rust is tested, unless its own file says.
+targets = ["host", "asan", "wasm32", "armv7"]
+
+# The repository whose releases have the standard library and the MIR. Getting them takes `gh auth login`.
+repository = "kixel-ai/rattle2"
+
+# The Rattle that proves all of them. `just bootstrap` built the compiler from that commit, and others got the same file:
+# https://github.com/anthropics/rattle/issues/13
+[rattle]
+commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+compiler = "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
+
+# That compiler with its logic and standard library, checked and proven, which `just stdlib` built from the same commit.
+[rattle.stdlib]
+release = "stdlib-3237c149"
+sha256 = "ed0eff63bc4401008137d0b09a4d79fef21ee8188d606429ac89f46112bdb6aa"
+
+# What the crates port, or are compared with, by the commit that each was ported from.
+[upstream.moq]
+url = "https://github.com/moq-dev/moq"
+
+[upstream.moq.pins]
+archive = "08e77e1a5f8dee13f6a28269257566b5fcecfb88"
+auth = "2e5af74809cea837435169bdcf2351b4b88d3d07"
+cache = "4b945b473ae158ba06e3b910572674bba13e6e74"
+# What the fanout ring is compared with.
+fanout = "b6c15ed3c4b1babf95f5a48d34f3e0635a934ff5"
+hls = "da8c7e5ecccf5b5c7cdf8bb8b6665657cc061cd1"
+kongest = "7274b5ec45122df3e38b0712f8ce0416d17b1f78"
+mux = "2e5af74809cea837435169bdcf2351b4b88d3d07"
+paths = "a7571453301a395b9f9d45cf73c890f397159cdc"
+quic-base = "2e5af74809cea837435169bdcf2351b4b88d3d07"
+quic-ids = "813cb4ca85355acf32abde8b81502b746869fc1c"
+quic-wire = "08e77e1a5f8dee13f6a28269257566b5fcecfb88"
+# https://github.com/moq-dev/moq/pull/13172, which was never merged.
+ring = "8796a78f1ad94fdacd1817bf2b73fed601f8d205"
+subscribe = "34c9411dce8ed3830d034a0c8575f1771139c344"
+wire = "e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5"
+
+[upstream.kodecs]
+url = "https://github.com/moq-dev/kodecs"
+
+[upstream.kodecs.pins]
+comb = "6fd4959dda2f60ad68ff2d06033ee9b54bdd8178"
+h264 = "df83e17e3e0e6193c0e7d907cd8e5b763989aae9"
+# What the transforms are timed beside.
+h264-kernels = "0fce471e53f72eb0ce1f019874ea9d7c5425a2c9"
+parsers = "b89032a7058717ac734cfb72b24da6d4bb192446"

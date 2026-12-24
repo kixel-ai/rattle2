@@ -142,12 +142,12 @@ fn relays(log: &mut Log<Here>) {
     call!(log, Node::reports(log.object("two", &mut two)));
     call!(log, Node::moved(log.object("two", &two)));
     let camera = camera();
-    call!(log, Node::blocks(log.object("two", &two), &camera));
-    call!(log, Node::blocks_for(log.object("two", &two), 20, &camera));
-    call!(log, Node::forward(log.object("two", &two), 99, None, &camera));
-    call!(log, Node::forward(log.object("two", &two), 99, Some(name(1)), &camera));
-    call!(log, Node::forward(log.object("two", &two), 20, None, &camera));
-    call!(log, Node::forward(log.object("one", &one), 10, None, &camera));
+    call!(log, Node::blocks(log.object("two", &mut two), &camera));
+    call!(log, Node::blocks_for(log.object("two", &mut two), 20, &camera));
+    call!(log, Node::forward(log.object("two", &mut two), 99, None, &camera));
+    call!(log, Node::forward(log.object("two", &mut two), 99, Some(name(1)), &camera));
+    call!(log, Node::forward(log.object("two", &mut two), 20, None, &camera));
+    call!(log, Node::forward(log.object("one", &mut one), 10, None, &camera));
 
     // An application that asks for a part, and one mount of it.
     let app = port(Role::Scoped(list(&["demo"])));
@@ -161,6 +161,7 @@ fn relays(log: &mut Log<Here>) {
         call!(log, Node::recv(log.object("two", &mut two), key, Msg::Ask(Edit { remove: Vec::new(), add: list(&["demo"]) })));
         call!(log, Node::flush(log.object("two", &mut two)));
         while call!(log, Node::wire(log.object("two", &mut two), key)).is_some() {}
+        call!(log, Node::presented(log.object("two", &two), key));
         let other = Edit { remove: list(&["demo"]), add: list(&["demo/a", "live"]) };
         call!(log, Node::ask(log.object("two", &mut two), key, other));
         call!(log, Node::asking(log.object("two", &two), key));
@@ -191,7 +192,7 @@ fn relays(log: &mut Log<Here>) {
     call!(log, Node::released(log.object("two", &mut two)));
     call!(log, Node::release_orphans(log.object("two", &mut two)));
     call!(log, Node::released(log.object("two", &mut two)));
-    call!(log, Node::forward(log.object("two", &two), 99, None, &camera));
+    call!(log, Node::forward(log.object("two", &mut two), 99, None, &camera));
     log.drops("one");
     log.drops("two");
 }
@@ -210,7 +211,7 @@ fn refusals(log: &mut Log<Here>) {
     call!(log, Node::connect(log.object("endpoint", &mut node), 1, free));
     if let Ok(key) = call!(log, Node::connect(log.object("endpoint", &mut node), 1, port(Role::Endpoint))) {
         let nameless = Broadcast { path: text("demo"), identity: text(""), minted: false };
-        call!(log, Node::blocks(log.object("endpoint", &node), &nameless));
+        call!(log, Node::blocks(log.object("endpoint", &mut node), &nameless));
         let changed = Changed { broadcast: camera(), change: claim(1) };
         let messages: [Msg; 8] = [
             Msg::Edited,

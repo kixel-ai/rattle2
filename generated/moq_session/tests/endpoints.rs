@@ -251,7 +251,7 @@ fn pair(mut publisher: Endpoint, before: u64, start: Start) -> (Pair, Track, Tra
     }
     let sink = subscriber.open_track().unwrap();
     let stream = subscriber
-        .subscribe("a", "v", start, None, 0, sink)
+        .subscribe("a", None, "v", start, None, 0, sink)
         .unwrap();
     (Pair::new(publisher, subscriber), source, sink, stream)
 }
@@ -461,7 +461,7 @@ fn a_track_survives_a_subscription_that_never_was() {
     let sink = end.open_track().unwrap();
     let mut streams = 0;
     while end
-        .subscribe("a", "v", Start::Oldest, None, 0, sink)
+        .subscribe("a", None, "v", Start::Oldest, None, 0, sink)
         .is_some()
     {
         streams += 2;
@@ -471,7 +471,7 @@ fn a_track_survives_a_subscription_that_never_was() {
     let long = "v".repeat(10_000);
     let mut other = endpoint();
     let track = other.open_track().unwrap();
-    let none = other.subscribe("a", &long, Start::Oldest, None, 0, track);
+    let none = other.subscribe("a", None, &long, Start::Oldest, None, 0, track);
     assert!(none.is_none());
     // Two are for the SETUP and announcements.
     for (mut end, track, opens) in [(end, sink, 66), (other, track, 2)] {
@@ -506,7 +506,7 @@ fn asking(broadcast: &str, name: &str) -> Vec<u8> {
     let mut end = endpoint();
     let sink = end.open_track().unwrap();
     let stream = end
-        .subscribe(broadcast, name, Start::Oldest, None, 0, sink)
+        .subscribe(broadcast, None, name, Start::Oldest, None, 0, sink)
         .unwrap();
     all_bytes(&mut end, stream)
 }
@@ -610,7 +610,7 @@ impl Peer {
         let sink = end.open_track().unwrap();
         let reader = end.open_reader(sink, Some(0)).unwrap();
         let asked = end
-            .subscribe("a", "v", Start::Oldest, None, 0, sink)
+            .subscribe("a", None, "v", Start::Oldest, None, 0, sink)
             .unwrap();
         let mut events = Vec::new();
         let mut bidis = Vec::new();
@@ -1098,7 +1098,7 @@ fn track(pair: &mut Pair, from: usize, at: usize) -> (Track, Stream, Track) {
     }
     let subscriber = &mut pair.ends[1 - from];
     let sink = subscriber.open_track().unwrap();
-    let stream = subscriber.subscribe("a", &name, Start::Oldest, None, 0, sink);
+    let stream = subscriber.subscribe("a", None, &name, Start::Oldest, None, 0, sink);
     (source, stream.expect("there is room"), sink)
 }
 
@@ -1476,7 +1476,7 @@ fn starved(frames: &[&[u8]]) -> (Pair, Track, moq_session::Group) {
     assert_eq!(subscriber.write(hog, &[9; 256], 1000), Some(256));
     assert!(
         subscriber
-            .subscribe("a", "v", Start::Oldest, None, 0, sink)
+            .subscribe("a", None, "v", Start::Oldest, None, 0, sink)
             .is_some()
     );
     let group = publisher.begin(source, 0).unwrap();

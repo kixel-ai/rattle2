@@ -1,0 +1,64 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.snek_goals.crate.given use
+    goals-is_among-given, goals-is_margin-given, goals-parse-given, goals-reach-given, goals-settle-given, pieces-after-given,
+    pieces-number-given, pieces-split-given, pieces-trimmed-given
+from Rattle.snek_goals.specs.Pieces use after, number, number_from, pieces, split, trimmed
+from Rattle.snek_goals.specs.Reading use found_in, is_among, is_margin, is_one_of, reach, read_all, settled, start
+from Rattle.snek_goals.specs.Lemmas.Pieces use parts_of, prefixed, size
+from native.List use drop, take
+from std.List use ◌++◌
+
+abbrev pub pieces-after {𝓁} : pieces-after-given {𝓁, _}
+pieces-after = record {
+  bytes = λ now. (after now.word.now now.text.now ≡ after (drop now.i now.word.now) (drop now.i now.text.now))
+    × (now.i ≤ length now.word.now) × (now.i ≤ length now.text.now);
+  bytes-measure = λ now. length now.word - now.i;
+}
+
+abbrev pub pieces-split {𝓁} : pieces-split-given {𝓁, _}
+pieces-split = record {
+  bytes = λ now. (split now.byte now.text.now ≡ prefixed (take now.i now.text.now) (split now.byte (drop now.i now.text.now)))
+    × (now.i ≤ length now.text.now);
+  bytes-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub pieces-trimmed {𝓁} : pieces-trimmed-given {𝓁, _}
+pieces-trimmed = record {
+  spaces = λ now. (trimmed now.text.now ≡ trimmed (drop now.i now.text.now)) × (now.i ≤ length now.text.now);
+  spaces-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub pieces-number {𝓁} : pieces-number-given {𝓁, _}
+pieces-number = record { digits = λ now. number now.text.now ≡ number_from now.value now.digits-iterator }
+
+abbrev pub goals-is_margin {𝓁} : goals-is_margin-given {𝓁, _}
+goals-is_margin = record { bytes = λ now. is_margin now.text.now ≡ is_margin now.bytes-iterator }
+
+abbrev pub goals-is_among {𝓁} : goals-is_among-given {𝓁, _}
+goals-is_among = record {
+  names = λ now. is_among now.name.now now.args.names.now ≡ is_one_of now.name.now (parts_of 32 now.rest);
+  names-measure = λ now. size now.rest;
+}
+
+abbrev pub goals-reach {𝓁} : goals-reach-given {𝓁, _}
+goals-reach = record {
+  lines = λ now. (reach now.name.now now.lines.now ≡ now.i + reach now.name.now (drop now.i now.lines.now))
+    × (now.i ≤ length now.lines.now);
+  lines-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub goals-settle {𝓁} : goals-settle-given {𝓁, _}
+goals-settle = record {
+  lines = λ now. (now.lines.old ≡ take now.i now.args.lines.old ++ settled (drop now.i now.args.lines.old))
+    × (now.found ≡ found_in (settled (drop now.i now.args.lines.old))) × (now.i ≤ length now.args.lines.old);
+  lines-measure = λ now. now.i;
+}
+
+abbrev pub goals-parse {𝓁} : goals-parse-given {𝓁, _}
+goals-parse = record {
+  lines = λ now. read_all start (pieces 10 now.text.now) ≡ now.lines ++ read_all now.now (parts_of 10 now.rest);
+  lines-measure = λ now. size now.rest;
+}

@@ -222,7 +222,7 @@ public_type moq_route::node::Msg {
     field "hop" "Hop" private
     field "far" "NodeName" private
     variant "Drain" named
-    doc The node sent GOAWAY.
+    doc The node sent GOAWAY, as older relays say. It is only checked.
     field "node" "NodeName" private
     variant "Announce" named
     doc Claims of the sender's own, on a session that has no routes.
@@ -506,7 +506,7 @@ public_fn "moq_route::node::impl-Node::forward" {
     doc Where a request of the session `tag` goes, which may name the node to ask.
     on "Node" "moq_route::node::Node"
     total
-    receiver "&self" "moq_route::node::Node"
+    receiver "&mut self" "moq_route::node::Node"
     parameter tag "u64"
     parameter named "Option<NodeName>" "moq_route::node::NodeName"
     parameter broadcast "&Broadcast" "moq_route::node::Broadcast"
@@ -516,7 +516,7 @@ public_fn "moq_route::node::impl-Node::blocks" {
     doc Whether a request for the broadcast has to wait.
     on "Node" "moq_route::node::Node"
     total
-    receiver "&self" "moq_route::node::Node"
+    receiver "&mut self" "moq_route::node::Node"
     parameter broadcast "&Broadcast" "moq_route::node::Broadcast"
     result "Result<bool, Refused>" "moq_route::node::Refused"
 }
@@ -524,7 +524,7 @@ public_fn "moq_route::node::impl-Node::blocks_for" {
     doc Whether a request of the session `tag` for the broadcast has to wait.
     on "Node" "moq_route::node::Node"
     total
-    receiver "&self" "moq_route::node::Node"
+    receiver "&mut self" "moq_route::node::Node"
     parameter tag "u64"
     parameter broadcast "&Broadcast" "moq_route::node::Broadcast"
     result "Result<bool, Refused>" "moq_route::node::Refused"
@@ -542,6 +542,15 @@ public_fn "moq_route::node::impl-Node::wire" {
     receiver "&mut self" "moq_route::node::Node"
     parameter key "u64"
     result "Option<Msg>" "moq_route::node::Msg"
+}
+public_fn "moq_route::node::impl-Node::presented" {
+    doc How many claims the peer was told at prefixes inside them, once for each prefix. Limit it: the peer can ask for many
+    doc prefixes inside many claims.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&self" "moq_route::node::Node"
+    parameter key "u64"
+    result "usize"
 }
 public_fn "moq_route::node::impl-Node::serve" {
     doc The next change to what the session serves into the origin.

@@ -182,13 +182,13 @@ impl Reading {
         let (ours, stream) = if script.is_meta {
             let track = end.open_headers().unwrap();
             let reader = end.open_headers_reader(track, Some(0)).unwrap();
-            let stream = end.subscribe_headers("a/b", "video", Start::Oldest, None, 0, track);
+            let stream = end.subscribe_headers("a/b", None, "video", Start::Oldest, None, 0, track);
             (Ours::Headers(track, reader), stream)
         } else {
             let track = end.open_track().unwrap();
             let reader = end.open_reader(track, Some(0)).unwrap();
             let inflater = script.is_compressed.then(|| Inflater::new(1 << 20));
-            let stream = end.subscribe("a/b", "video", Start::Oldest, None, 0, track);
+            let stream = end.subscribe("a/b", None, "video", Start::Oldest, None, 0, track);
             (Ours::Payloads(track, reader, inflater), stream)
         };
         let now = Wanted {

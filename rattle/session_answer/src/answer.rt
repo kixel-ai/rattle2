@@ -85,7 +85,6 @@ enum Step {
     /// All claims of this node's were said, as of this revision.
     Floor(NodeName, Rev),
     Dead(Hop, NodeName),
-    Drain(NodeName),
     /// A change to a claim without a route.
     Change(Broadcast, Change),
     /// The peer's edit takes effect.
@@ -502,7 +501,6 @@ impl Answer {
                 self.later(Step::Floor(origin, floor));
             }
             Msg::Dead { hop, far } => self.later(Step::Dead(hop, far)),
-            Msg::Drain { node } => self.later(Step::Drain(node)),
             Msg::Announce { changes } => {
                 'changes: for (broadcast, change) in changes {
                     self.later(Step::Change(broadcast, change));
@@ -526,8 +524,8 @@ impl Answer {
                 }
             }
             Msg::Synced(path) => return self.synced(node, key, &path),
-            // The other half asks.
-            Msg::Ask(_) => {}
+            // The other half asks. Only older relays send DRAIN: that a session drains goes with its routes.
+            Msg::Ask(_) | Msg::Drain { .. } => {}
         }
         Ok(())
     }
@@ -619,7 +617,6 @@ impl Answer {
             _ if !says.is_routing() => false,
             Step::Route(origin, offer) => self.route(says, origin, offer),
             Step::Dead(hop, far) => says.dead(out::hop(hop), out::node(far)),
-            Step::Drain(node) => says.drain(out::node(node)),
         };
         if is_said { Ok(Stepped::More) } else { Err(INTERNAL) }
     }

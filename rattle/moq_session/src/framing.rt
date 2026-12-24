@@ -188,14 +188,14 @@ pub fn frame_cases(bytes: &[u8]) -> u64 {
     let reads = if kind / 4 % 2 == 0 {
         let Some(sink) = subscriber.open_track() else { return 6 };
         let Some(reader) = subscriber.open_reader(sink, Some(0)) else { return 7 };
-        if subscriber.subscribe("a/b", "video", start, None, 0, sink).is_none() {
+        if subscriber.subscribe("a/b", None, "video", start, None, 0, sink).is_none() {
             return 8;
         }
         Reads::Payloads(reader)
     } else {
         let Some(sink) = subscriber.open_headers() else { return 9 };
         let Some(reader) = subscriber.open_headers_reader(sink, Some(0)) else { return 10 };
-        if subscriber.subscribe_headers("a/b", "video", start, None, 0, sink).is_none() {
+        if subscriber.subscribe_headers("a/b", None, "video", start, None, 0, sink).is_none() {
             return 11;
         }
         Reads::Headers(reader)

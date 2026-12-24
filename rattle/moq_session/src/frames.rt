@@ -1,6 +1,6 @@
 //! What an [`Endpoint`] does with frames that have times, that are compressed, or of which only the headers come.
 
-use crate::edge::{Endpoint, Group, Info, Reader, Start, Stream, Track};
+use crate::edge::{Endpoint, Group, Identity, Info, Reader, Start, Stream, Track};
 use moq_coding::StreamError;
 use session_frames::inflate::{Inflated as Came, Inflater as Of};
 use session_frames::pack::{SIZE_MAX, size};
@@ -157,9 +157,9 @@ impl Endpoint {
 
     /// As `subscribe`, but only the headers of the frames come: when each is, and how large. They get lost as the frames would.
     pub fn subscribe_headers(
-        &mut self, broadcast: &str, name: &str, start: Start, end: Option<u64>, priority: i8, track: Headers,
+        &mut self, path: &str, identity: Option<&Identity>, name: &str, start: Start, end: Option<u64>, priority: i8, track: Headers,
     ) -> Option<Stream> {
-        self.ask(broadcast, name, start, end, priority, track.0, true)
+        self.ask(path, identity, name, start, end, priority, track.0, true)
     }
 
     pub fn open_headers_reader(&mut self, track: Headers, start: Option<u64>) -> Option<HeadersReader> {

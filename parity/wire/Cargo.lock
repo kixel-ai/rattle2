@@ -519,13 +519,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "moq_route"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
 name = "moq_session"
 version = "0.0.0"
 dependencies = [
@@ -585,10 +578,8 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "kio",
- "kixel-net",
  "moq-net",
  "moq_ietf_session",
- "moq_route",
  "moq_session",
  "moq_track",
  "rand",

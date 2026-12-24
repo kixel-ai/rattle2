@@ -270,7 +270,7 @@ fn offered(info: Info, start: Start) -> (Pair, Track, Track, Stream) {
     let source = publisher.open_track().unwrap();
     assert!(publisher.publish("a", &named("i"), "v", info, source));
     let sink = subscriber.open_track().unwrap();
-    let asked = subscriber.subscribe("a", "v", start, None, 0, sink).unwrap();
+    let asked = subscriber.subscribe("a", None, "v", start, None, 0, sink).unwrap();
     (Pair::new(publisher, subscriber), source, sink, asked)
 }
 
@@ -532,7 +532,7 @@ fn headers_come_alone() {
     let headers = pair.ends[1].open_headers().unwrap();
     let mut reader = pair.ends[1].open_headers_reader(headers, Some(0)).unwrap();
     let asked = pair.ends[1]
-        .subscribe_headers("a", "v", Start::Oldest, None, 0, headers)
+        .subscribe_headers("a", None, "v", Start::Oldest, None, 0, headers)
         .unwrap();
     pair.settle();
     assert_eq!(pair.ends[1].info(asked).unwrap().timescale, Some(1000));

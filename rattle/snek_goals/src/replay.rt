@@ -1,0 +1,97 @@
+//! Writes what each line of a report is as bytes: how `snek` in Rust is compared with this. No contract says that they are right.
+
+use crate::goals::{Kind, Line, parse, uses};
+
+/// Reads a report and writes each line's kind, as its number and what it has. A text has its length before it, and a goal has the facts
+/// that it may use after it, each by the number of its line.
+pub fn replay(text: &[u8]) -> Vec<u8> {
+    let lines = parse(text);
+    let mut out = Vec::new();
+    'lines: for i in 0..lines.len() {
+        match lines[i].kind {
+            Kind::Unknown => out.push(0),
+            Kind::Empty => out.push(1),
+            Kind::Count(more) => {
+                out.push(2);
+                number(more, &mut out);
+            }
+            Kind::Error(message, function, lacks_goals) => {
+                out.push(3);
+                write(message, &mut out);
+                match function {
+                    Some(name) => {
+                        out.push(1);
+                        write(name, &mut out);
+                    }
+                    None => out.push(0),
+                }
+                out.push(lacks_goals as u8);
+            }
+            Kind::Place(file, line, column) => {
+                out.push(4);
+                write(file, &mut out);
+                number(line, &mut out);
+                number(column, &mut out);
+            }
+            Kind::Source => out.push(5),
+            Kind::Detail => out.push(6),
+            Kind::Fact(name, claim, _) => {
+                out.push(7);
+                write(name, &mut out);
+                write(claim, &mut out);
+            }
+            Kind::More => out.push(8),
+            Kind::Gone(_) => out.push(9),
+            Kind::Goal(goal) => {
+                out.push(10);
+                write(goal.name, &mut out);
+                match goal.line {
+                    Some(line) => {
+                        out.push(1);
+                        number(line, &mut out);
+                    }
+                    None => out.push(0),
+                }
+                write(goal.claim, &mut out);
+                used(&lines, i, &mut out);
+            }
+            Kind::Hint(note) => {
+                out.push(11);
+                write(note, &mut out);
+            }
+        }
+    }
+    out
+}
+
+fn used(lines: &[Line<'_>], goal: usize, out: &mut Vec<u8>) {
+    let mut facts = Vec::new();
+    'facts: for fact in 0..goal {
+        if uses(lines, goal, fact) {
+            facts.push(fact as u64);
+        }
+    }
+    number(facts.len() as u64, out);
+    'used: for &fact in &facts {
+        number(fact, out);
+    }
+}
+
+fn write(text: &[u8], out: &mut Vec<u8>) {
+    number(text.len() as u64, out);
+    out.extend_from_copies(text);
+}
+
+fn number(it: u64, out: &mut Vec<u8>) {
+    out.extend_from_copies(&it.to_le_bytes());
+}
+
+/// A hash of what `replay` writes, for the interpreter, which only prints numbers.
+pub fn replayed(text: &[u8]) -> u64 {
+    let out = replay(text);
+    let mut hash: u64 = 0xcbf29ce484222325;
+    'bytes: for &byte in &out {
+        hash = (hash ^ byte as u64).wrapping_mul(0x100000001b3);
+    }
+    hash
+}

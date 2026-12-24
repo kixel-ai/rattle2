@@ -7,7 +7,7 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.jitter_engine.specs.Lemmas.Sorting use keeps_refl, keeps_trans
 from Rattle.jitter_store.specs.Lemmas.Within use spent_append, within_append, within_back, within_front, within_nil, within_refl, within_trans
 from Rattle.moq_jitter.crate.needs use
-    buffer-impl-Handoff-T-finish-held-preserved-goal, buffer-split-held-init-goal, buffer-split-held-preserved-goal, buffer-split-returns-clause-order-goal, buffer-impl-Replacement-T-queue-held-init-goal, buffer-impl-Replacement-T-queue-held-preserved-goal, buffer-impl-Replacement-T-queue-destroy_empty-requires-goal, buffer-impl-Replacement-T-hold-returns-clause-order-goal, buffer-impl-Replacement-T-hold-returns-clause-all-goal, buffer-impl-Buffer-T-clear-keys-init-goal, buffer-impl-Buffer-T-clear-keys-preserved-goal, buffer-impl-Replacement-T-queue-returns-clause-order-goal, buffer-impl-Replacement-T-queue-returns-clause-all-goal, buffer-impl-Replacement-T-passed-keys-preserved-goal, buffer-impl-Buffer-T-push-returns-then-not-is_among-goal, buffer-impl-Buffer-T-push-returns-then-is_among-goal, buffer-impl-Buffer-T-poll_pending-returns-in_default-clause-order-goal, buffer-impl-Buffer-T-poll_pending-returns-clause-order-goal, buffer-impl-Buffer-T-poll_pending-returns-clause-all-goal, buffer-impl-Buffer-T-hold_pending-returns-clause-all-goal, buffer-impl-Buffer-T-take_pending-returns-clause-order-goal, buffer-impl-Buffer-T-resume_pending-returns-in_err-key-clause-order-goal, buffer-impl-Buffer-T-resume_pending-returns-clause-order-goal, buffer-impl-Buffer-T-commit-returns-clause-order-goal, buffer-impl-Buffer-T-commit-returns-clause-all-goal, buffer-impl-Buffer-T-cancel-returns-clause-order-goal, buffer-impl-Buffer-T-adopted-returns-clause-order-goal
+    buffer-impl-Handoff-T-finish-held-preserved-goal, buffer-split-held-init-goal, buffer-split-held-preserved-goal, buffer-split-returns-clause-order-goal, buffer-impl-Replacement-T-queue-held-init-goal, buffer-impl-Replacement-T-queue-held-preserved-goal, buffer-impl-Replacement-T-queue-destroy_empty-requires-goal, buffer-impl-Replacement-T-hold-returns-clause-order-goal, buffer-impl-Replacement-T-hold-returns-clause-all-goal, buffer-impl-Buffer-T-clear-keys-init-goal, buffer-impl-Buffer-T-clear-keys-preserved-goal, buffer-impl-Replacement-T-queue-returns-clause-order-goal, buffer-impl-Replacement-T-queue-returns-clause-all-goal, buffer-impl-Replacement-T-passed-keys-preserved-goal, buffer-impl-Buffer-T-push-returns-then-not-is_among-goal, buffer-impl-Buffer-T-push-returns-then-is_among-goal, buffer-impl-Buffer-T-poll_pending-returns-in_default-clause-order-goal, buffer-impl-Buffer-T-poll_pending-returns-clause-order-goal, buffer-impl-Buffer-T-poll_pending-returns-clause-all-goal, buffer-impl-Buffer-T-hold_pending-returns-clause-all-goal, buffer-impl-Buffer-T-take_pending-returns-clause-order-goal, buffer-impl-Buffer-T-resume_pending-returns-in_err-key-clause-order-goal, buffer-impl-Buffer-T-resume_pending-returns-clause-order-goal, buffer-impl-Buffer-T-commit-returns-clause-order-goal, buffer-impl-Buffer-T-commit-returns-clause-all-goal, buffer-impl-Buffer-T-cancel-returns-clause-order-goal, buffer-impl-Buffer-T-adopted-returns-clause-order-goal, buffer-impl-Buffer-T-forget-returns-then-is_among-clause-order-goal, buffer-impl-Buffer-T-forget-returns-clause-order-goal
 from Rattle.moq_jitter.specs use Accepts, Keeps, Passes, Splits, Within, apart, course, issued, leaving, left, line, lone, maybe, next, only, pending, previews, spent, stock, total, weight
 from Rattle.moq_jitter.specs.Lemmas.Handing use hold_step, issued_append, last_out, none_left, over, passes_push, queue_step, release_step, split_more, split_one, split_other
 from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
@@ -351,3 +351,24 @@ buffer-impl-Buffer-T-adopted-returns-clause-order generics known =
         | inl way ↦ subst (λ (s : _). Within (line s.shelf k) (line self.old.active.shelf k)) (sym way.self-active-is) (way.clear.ensures.keeps.0 k)
         | inr way ↦ subst (λ (s : _). Within (line s.shelf k) (line self.old.active.shelf k)) (sym way.self-active-is) (within_refl (line self.old.active.shelf k))
       ])
+
+pub buffer-impl-Buffer-T-forget-returns-then-is_among-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-forget-returns-then-is_among-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-forget-returns-then-is_among-clause-order generics known =
+    let self = known.args.self in
+    let was = known.in-Pending.field-0 in
+    let now = known.borrow-it.new in
+    let shelf = known.borrow-forget-then-is_among.new.shelf in
+    λ k. let step : Within (next now k) (next was k) =
+        subst (λ r. Within (next r k) (next was k)) (sym known.end-it)
+          (within_append (previews k was.held) (previews k was.held) (line shelf k) (line was.engine.shelf k) (within_refl (previews k was.held)) (known.forget.ensures.value.0 k)) in
+      (subst (λ (s : _). Within (line s.active.shelf k) (line self.old.active.shelf k)) (sym known.end-self) (within_refl (line self.old.active.shelf k)),
+       subst (λ (s : _). Within (course s.handoff k) (course self.old.handoff k)) (sym known.end-self)
+         (over self.old.handoff known.borrow-handoff.new was now known.in-Pending.is known.end-value (λ a b. Within a b) k step))
+
+pub buffer-impl-Buffer-T-forget-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-forget-returns-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-forget-returns-clause-order generics known =
+    let self = known.args.self in
+    λ k. let same : course self.old.handoff k ≡ course known.borrow-handoff.new k = grind in
+      (subst (λ (s : _). Within (line s.active.shelf k) (line self.old.active.shelf k)) (sym known.end-self) (known.forget-2.ensures.value.0 k),
+       subst (λ (s : _). Within (course s.handoff k) (course self.old.handoff k)) (sym known.end-self)
+         (subst (λ l. Within l (course self.old.handoff k)) same (within_refl (course self.old.handoff k))))

@@ -211,6 +211,8 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::forget" {
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     parameter gone "&mut Vec<T>" "alloc::vec::Vec"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "moq_jitter::buffer::impl-Buffer-T::full" {
     doc Whether to stop reading a track, and when to ask again if no frame goes out before.

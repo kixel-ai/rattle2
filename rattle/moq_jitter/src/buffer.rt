@@ -525,7 +525,13 @@ impl<T> Buffer<T> {
     }
 
     /// Forgets a track that pushes no more, and drops what it has queued.
-    pub fn forget(&mut self, key: usize, gone: &mut Vec<T>) {
+    pub fn forget(&mut self, key: usize, gone: &mut Vec<T>)
+        ensures order {
+            (k : ℕ) → specs.Within (specs.line self.new.active.shelf k) (specs.line self.old.active.shelf k)
+                × specs.Within (specs.course self.new.handoff k) (specs.course self.old.handoff k)
+        }
+        ensures all { (w : T → ℕ) → specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old }
+    {
         match &mut self.handoff {
             Handoff::Pending(it) if is_among(&it.keys, key) => {
                 it.engine.forget(key, gone);

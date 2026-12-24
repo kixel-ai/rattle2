@@ -1,0 +1,67 @@
+-- The paths' counters stay ahead of the key that they share.
+from RattleGenerated.Prelude use ThisTarget
+mod Sealing ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_recovery.crate.needs as needs
+from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_same
+from Rattle.kuic_packet.specs.Nonces use MaySeal, next
+from Rattle.kuic_recovery.specs.Sealing use Ahead, AheadOn, ahead_open, ahead_set
+from native.List use get_elem?, length, set
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+pub sealing-impl-Sealing-open-invariant_of-self {𝓁} : needs.sealing-impl-Sealing-open-invariant_of-self-goal {𝓁}
+sealing-impl-Sealing-open-invariant_of-self known =
+    let old = known.args.self.old in
+    let ahead = known.ranges.self-invariant.ahead in
+    elim known.if-len-lt1000.branch [
+      inl way ↦ record {
+        ahead = ahead_open old.key.sent old.lanes _ way.new.result (way.self-lanes-is ∙ way.push.ensures.value) ahead;
+      }
+      | inr way ↦ record { ahead = subst (Ahead old.key.sent) (sym way.self-lanes-is) ahead }
+    ]
+
+pub sealing-impl-Sealing-close-invariant_of-self {𝓁} : needs.sealing-impl-Sealing-close-invariant_of-self-goal {𝓁}
+sealing-impl-Sealing-close-invariant_of-self known =
+    let old = known.args.self.old in
+    let ahead = known.ranges.self-invariant.ahead in
+    elim known.if-path-len.branch [
+      inl way ↦
+        let is : known.if-path-len.self-lanes ≡ set old.lanes known.args.path none =
+          grind_qf only (way.self-lanes-is, way.deref_mut.ensures, way.end-value) in
+        record { ahead = ahead_set old.key.sent old.lanes _ known.args.path none is (omega (way.if-path-len.is, known.len.ensures.value)) tt ahead }
+      | inr way ↦ record { ahead = subst (Ahead old.key.sent) (sym way.self-lanes-is) ahead }
+    ]
+
+mod _ {𝓁} where
+  pub sealing-impl-Sealing-begin-invariant_of-self : needs.sealing-impl-Sealing-begin-invariant_of-self-goal {𝓁}
+  sealing-impl-Sealing-begin-invariant_of-self known =
+      let old = known.args.self.old in
+      let ahead = known.ranges.self-invariant.ahead in
+      let was : get_elem? old.lanes known.args.path ≡ some (some known.in-Some-get.field-0) = grind (auto) in
+      let on = subst (AheadOn (next old.key.sent known.args.path)) was (ahead known.args.path) in
+      let is : known.borrow-deref_mut.new ≡ set old.lanes known.args.path (some known.borrow-take.new) =
+        grind_qf only (known.deref_mut.ensures, known.end-value) in
+      record {
+        ahead = ahead_set old.key.sent old.lanes _ known.args.path (some known.borrow-take.new) is
+          (at_bound old.lanes known.args.path was) (grind (on, known.take-number.ensures.value, known.in_ok-number.is)) ahead;
+      }
+
+  pub sealing-impl-Sealing-begin-returns-clause-takes : needs.sealing-impl-Sealing-begin-returns-clause-takes-goal {𝓁}
+  sealing-impl-Sealing-begin-returns-clause-takes known number is =
+      let old = known.args.self.old in
+      let path = known.args.path in
+      let was : get_elem? old.lanes path ≡ some (some known.in-Some-get.field-0) = grind (auto) in
+      let on = subst (AheadOn (next old.key.sent path)) was (known.ranges.self-invariant.ahead path) in
+      let took : (known.in-Some-get.field-0.numbers.next ≤ number) × (number < 2 ^ 62) × (known.borrow-take.new.numbers.next ≡ number + 1) =
+        grind (known.take-number.ensures.value, known.in_ok-number.is, is) in
+      let set_is : known.borrow-deref_mut.new ≡ set old.lanes path (some known.borrow-take.new) =
+        grind_qf only (known.deref_mut.ensures, known.end-value) in
+      let now : get_elem? known.args.self.new.lanes path ≡ some (some known.borrow-take.new) =
+        grind_qf only (known.end-self, set_is, at_set_same old.lanes path (some known.borrow-take.new) (at_bound old.lanes path was)) in
+      let key : known.args.self.new.key ≡ old.key = grind_qf only (known.end-self) in
+      (subst (λ it. MaySeal it.sent path number) (sym key) (omega (on, took.0), took.1),
+        subst (AheadOn (number + 1)) (sym now) (omega took.2))

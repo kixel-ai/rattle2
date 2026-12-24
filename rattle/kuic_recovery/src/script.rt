@@ -299,6 +299,35 @@ fn sealed(space: u8, phase: bool, odd: u8, len: u8, secret: u8, path: u32, numbe
     packet
 }
 
+/// Packets are sealed on several paths, while keys change and paths come and go.
+pub fn seal_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let first = byte(&mut rest);
+    let mut sealing = api::Sealing::new(first, word(&mut rest));
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        let path = byte(&mut rest) as usize % 6;
+        match kind {
+            0..=23 => sealing.open(word(&mut rest)),
+            24..=31 => sealing.close(path),
+            32..=55 => sealing.update(kind),
+            56..=79 => {
+                for _ in 0..kind {
+                    let _ = sealing.begin(path, kind as u64 * 0x0101_0101_0101_0101);
+                }
+            }
+            _ => {
+                let payload = bytes_of(&mut rest, kind as usize % 24);
+                let distance = number(&mut rest);
+                sealing.seal(path, distance, distance, &payload, &mut log);
+            }
+        }
+    }
+    sealing.finish();
+    fold(&log)
+}
+
 /// Packets are opened while keys change.
 pub fn key_cases(bytes: &[u8]) -> u64 {
     let mut log = Vec::new();

@@ -3,7 +3,7 @@
 use crate::log::{note_bytes, note_flag, note_shown, note_some};
 use kuic_fields::{ConnectionId, PathId};
 use kuic_packet::{
-    FixedLength, Header, HeaderKey, Packet, PacketError, PacketKey, PacketNumber, PartialDecode, Protected, SpaceId, VERSION,
+    FixedLength, Header, HeaderKey, Packet, PacketError, PacketKey, PacketNumber, PartialDecode, Protected, Sent, SpaceId, VERSION,
 };
 
 /// Covers what a header key has to with a mask of the two bytes that it looks at.
@@ -43,16 +43,21 @@ impl HeaderKey for Mask {
 }
 
 /// Changes every byte of a payload, and ends it with a sum of three.
-struct Seal;
+#[derive(Drop)]
+struct Seal {
+    sent: Sent,
+}
 
 impl PacketKey for Seal {
+    ghost sent = { λ key. key.sent };
     ghost tag = { λ _. 3 };
 
     fn tag_len(&self) -> usize {
         3
     }
 
-    fn encrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+    fn encrypt(&mut self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+        self.sent.add(path, number);
         let end = packet.len() - 3;
         let key = (number % 0x100) as u8 ^ (path.0 % 0x100) as u8;
         let mut sum = key;
@@ -219,6 +224,9 @@ fn cid(bytes: &[u8]) -> ConnectionId {
 pub fn write_packet(kind: u8, numbers: [u64; 4], cids: [&[u8]; 2], token: &[u8], log: &mut Vec<u64>) {
     let [n, distance, most, path] = numbers;
     let Some(number) = PacketNumber::new(n, n.saturating_sub(distance % 0x100000000)) else { return log.push(0) };
+    if n >= 1 << 62 {
+        return;
+    }
     if token.len() > 64 {
         return;
     }
@@ -238,8 +246,10 @@ pub fn write_packet(kind: u8, numbers: [u64; 4], cids: [&[u8]; 2], token: &[u8],
     log.push(partial.header_len as u64);
     out.extend_from_copies(token);
     out.extend_from_copies(&[kind; 8]);
-    let key = if kind % 3 == 1 { None } else { Some((PathId((path % 0x100000000) as u32), n, &Seal)) };
-    partial.finish(&mut out[partial.start..], &Mask, key);
+    // One that seals nothing but this.
+    let mut key = Seal { sent: Sent::new() };
+    let crypto = if kind % 3 == 1 { None } else { Some((PathId((path % 0x100000000) as u32), n, &mut key)) };
+    partial.finish(&mut out[partial.start..], &Mask, crypto);
     note_bytes(log, &out);
     packet(&out[1..], dst_cid.len(), false, log);
 }

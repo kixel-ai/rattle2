@@ -2323,7 +2323,7 @@ A few things differ from kodecs:
 - RTMP's decoder waits for a whole chunk header, so an unfinished one counts towards the 64 MiB that can wait to be read.
 - A caller passes in the handshake's random numbers, and a message copies its data.
 - AMF0 is written to the caller's buffer, so an error leaves what came before it there. kodecs then returns nothing.
-- In Rust, the H.265 structs are plain and have kodecs' own fields, but a `Pps` comes without its SPS, which kodecs shares by `Arc`. `Parser::vps`, `sps` and `pps` give copies.
+- In Rust, the H.265 structs are plain and have kodecs' own fields, but a `Pps` comes without its SPS, which kodecs shares by `Arc`. `Parser::vps`, `sps` and `pps` give copies. `Sps::visible_rectangle` and `max_dpb_size` take the SPS by value, as `mir2rs` doesn't lend MIR a struct with a `Vec` of structs.
 
 ### H.264 and Opus
 

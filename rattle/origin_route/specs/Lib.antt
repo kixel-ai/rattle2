@@ -3,6 +3,7 @@
 pub mod Route
 pub mod Rank
 pub mod Pick
+pub mod Lemmas
 pub from Route use *
 pub from Rank use *
 pub from Pick use *

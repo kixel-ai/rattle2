@@ -5,10 +5,12 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kixel_net.specs.Path use within
 from Rattle.origin_route.crate.given use
+    pick-closest-given, pick-current-given, pick-epochs-given, pick-first-given, pick-of-given,
     rank-fnv-given, route-depth-given, route-has-given, route-hides-given, route-impl-Grant-opens-given
+from Rattle.origin_route.specs.Pick use IsPlaced, closest, current, epochs, held, is_current, is_of, least, only
 from Rattle.origin_route.specs.Rank use fnv
 from Rattle.origin_route.specs.Route use any_above, any_hides, any_is, cuts, is_dotted, is_exact
-from RattleGenerated.Prelude use eqb, false, length, true, ⊤, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌, ◌++◌, ◌&&◌, not
+from RattleGenerated.Prelude use None, [], eqb, false, length, true, ⊤, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌, ◌++◌, ◌&&◌, not
 from native.List use drop
 
 abbrev pub rank-fnv {𝓁} : rank-fnv-given {𝓁, _}
@@ -39,3 +41,30 @@ route-impl-Grant-opens = record {
     (any_above now.self.now.closed now.path.now.text ≡ false)
     × (any_hides now.veiled-iterator now.path.now.text ≡ any_hides now.self.now.veiled now.path.now.text);
 }
+
+-- ---- The best route
+
+abbrev pub pick-epochs {𝓁} : pick-epochs-given {𝓁, _}
+pick-epochs = record { all = λ now. epochs now.latest now.all-iterator ≡ epochs [] now.args.all.now }
+
+abbrev pub pick-closest {𝓁} : pick-closest-given {𝓁, _}
+pick-closest = record {
+  all = λ now. closest now.args.latest.now now.found now.all-iterator ≡ closest now.args.latest.now [] now.args.all.now;
+}
+
+abbrev pub pick-current {𝓁} : pick-current-given {𝓁, _}
+pick-current = record {
+  all = λ now.
+    (now.found ++ only (is_current now.args.all.now) now.all-iterator ≡ only (is_current now.args.all.now) now.args.all.now)
+    × ((now.latest ≡ epochs [] now.args.all.now) × (now.closest ≡ closest now.latest [] now.args.all.now));
+}
+
+abbrev pub pick-first {𝓁} : pick-first-given {𝓁, _}
+pick-first = record {
+  all = λ now.
+    (least now.args.path.now.text (held now.first) now.all-iterator ≡ least now.args.path.now.text None (current now.args.all.now))
+    × IsPlaced now.args.path.now.text now.first;
+}
+
+abbrev pub pick-of {𝓁} : pick-of-given {𝓁, _}
+pick-of = record { all = λ now. now.found ++ only (is_of now.args.identity.now) now.all-iterator ≡ only (is_of now.args.identity.now) now.args.all.now }

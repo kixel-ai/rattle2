@@ -18,7 +18,9 @@ pub fn is_open(route: &Route, path: &Path, horizon: &Horizon, excluded: &BTreeSe
 }
 
 /// The latest run of each claim's publisher, but for those that have only the first.
-fn epochs(all: &[&Route]) -> BTreeMap<Claim, u64> {
+fn epochs(all: &[&Route]) -> BTreeMap<Claim, u64>
+    ensures { result ≡ specs.epochs [] all.now }
+{
     let mut latest = BTreeMap::new();
     'all: for route in all {
         let says = &route.says;
@@ -35,7 +37,9 @@ fn epochs(all: &[&Route]) -> BTreeMap<Claim, u64> {
 }
 
 /// A later run of its publisher has replaced it.
-fn is_old(latest: &BTreeMap<Claim, u64>, route: &Route) -> bool {
+fn is_old(latest: &BTreeMap<Claim, u64>, route: &Route) -> bool
+    ensures { result ≡ specs.is_old latest.now route.now }
+{
     if latest.is_empty() {
         return false;
     }
@@ -46,7 +50,9 @@ fn is_old(latest: &BTreeMap<Claim, u64>, route: &Route) -> bool {
 }
 
 /// The claims that are here by their closest way.
-fn closest(all: &[&Route], latest: &BTreeMap<Claim, u64>) -> BTreeSet<(u64, Identity)> {
+fn closest(all: &[&Route], latest: &BTreeMap<Claim, u64>) -> BTreeSet<(u64, Identity)>
+    ensures { result ≡ specs.closest latest.now [] all.now }
+{
     let mut found = BTreeSet::new();
     'all: for route in all {
         let says = &route.says;
@@ -58,13 +64,17 @@ fn closest(all: &[&Route], latest: &BTreeMap<Claim, u64>) -> BTreeSet<(u64, Iden
 }
 
 /// The closest way to its claim is here too. A change reaches one way after the other, so for a moment another one may look better.
-fn is_detour(closest: &BTreeSet<(u64, Identity)>, route: &Route) -> bool {
+fn is_detour(closest: &BTreeSet<(u64, Identity)>, route: &Route) -> bool
+    ensures { result ≡ specs.is_detour closest.now route.now }
+{
     let says = &route.says;
     !says.is_primary && says.node.is_some() && closest.contains(&(says.showing, says.identity.clone()))
 }
 
 /// Those of these that no later run of their publisher has replaced, and that aren't a longer way to a claim whose closest way is here.
-pub fn current<'a>(all: &[&'a Route]) -> Vec<&'a Route> {
+pub fn current<'a>(all: &[&'a Route]) -> Vec<&'a Route>
+    ensures { result ≡ specs.current all.now }
+{
     let latest = epochs(all);
     let closest = closest(all, &latest);
     let mut found = Vec::new();
@@ -77,9 +87,12 @@ pub fn current<'a>(all: &[&'a Route]) -> Vec<&'a Route> {
 }
 
 /// The first of these, which all may serve the path. It need not serve it, and then hides the others.
-pub fn first<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route> {
+pub fn first<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route>
+    ensures { result ≡ specs.first path.now.text all.now }
+{
     let mut first: Option<(&'a Route, Place)> = None;
-    'all: for route in current(all) {
+    let all = current(all);
+    'all: for &route in &all {
         let at = place(path, route);
         let is_first = match &first {
             Some((_, best)) => is_before(&at, best),
@@ -94,13 +107,17 @@ pub fn first<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route> {
 }
 
 /// The one of these that serves the path. None does if the first only hides the others.
-pub fn best<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route> {
+pub fn best<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route>
+    ensures { result ≡ specs.best path.now.text all.now }
+{
     let route = first(path, all)?;
     if route.serves(path) { Some(route) } else { None }
 }
 
 /// Those of one identity.
-pub fn of<'a>(all: &[&'a Route], identity: &Identity) -> Vec<&'a Route> {
+pub fn of<'a>(all: &[&'a Route], identity: &Identity) -> Vec<&'a Route>
+    ensures { result ≡ specs.of all.now identity.now }
+{
     let mut found = Vec::new();
     'all: for &route in all {
         if route.says.identity == *identity {

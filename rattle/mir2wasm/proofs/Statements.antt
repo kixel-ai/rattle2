@@ -7,27 +7,31 @@ from Rattle.mir2wasm.crate.proofs.Fields use construct_right
 from Rattle.mir2wasm.crate.proofs.Frames use Framed, Stack, crowded, reserved, framed-after, has_stack, kept-refl, kept-trans, mirrors-global
 from Rattle.mir2wasm.crate.proofs.Layouts use aggregate_of, layout_at
 from Rattle.mir2wasm.crate.proofs.Loads use by_tag_size, lays-known, lays-parts, loads_right, tag_right
-from Rattle.mir2wasm.crate.proofs.Locals use Focus, Stored, at_address, at_top, focus, set_address, sets_right
-from Rattle.mir2wasm.crate.proofs.Memory use Agrees, allocate-right, allocated, free-right, live_after, load-right, new_at
+from Rattle.mir2wasm.crate.proofs.Locals use Focus, Stored, at_address, at_top, focus, outside, set_address, sets_right
+from Rattle.mir2wasm.crate.proofs.Memory use Agrees, allocate-right, allocated, free-right, live_after, load-right, new_at, store-right
 from Rattle.mir2wasm.crate.proofs.Numbers use at, eq_words, the, wide-same
 from Rattle.mir2wasm.crate.proofs.Operators use bind-some, only_if-some, small_width, the_some
-from Rattle.mir2wasm.crate.proofs.Places use place_right
-from Rattle.mir2wasm.crate.proofs.Slices use Same, around, cut, cut-length
+from Rattle.mir2wasm.crate.proofs.Places use has, place_right
+from Rattle.mir2wasm.crate.proofs.Slices use around, cut, cut-length, get-left, get-right, get-small, Same
+from Rattle.mir2wasm.crate.proofs.Stores use Outside, stores_right
 from Rattle.mir2wasm.crate.proofs.Switches use any_right
 from Rattle.mir2wasm.crate.proofs.Trees use
-    Turned, within-aborting, within-again, within-bind, within-call, within-fault, within-iterate, within-less, within-or_fault,
-    within-memory, within-pure, within-reserving
+    Turned, within-aborting, within-again, within-bind, within-call, within-fault, within-iterate, within-less, within-memory, within-nans,
+    within-or_fault, within-pure, within-reserving
 from Rattle.mir2wasm.crate.proofs.Values use apart, both, context_here, count_one, holds-length, is_some-only_if, not_true, operand_right, scope_here, slot_at
 from Rattle.mir2wasm.specs.Lower use
-    address_of, align_up, all_vals, arms_code, assign, body_code, constant, construct, count_of, depth_of, element_of, frame_address, frame_of, frame_of_arms, frame_of_statement, is_any, keep_address, larger, leaves_of,
-    load_code, load_tag, most_depth, offset_at, place_code, push, push_all, reserve, scalar_of, set_local, sets, signature_of, size_of, slot_of, slots, statement_code, tag_of, type_at, type_of, val_of,
-    value_code, vals_of, variants_of, width
+    address_of, align_up, all_vals, arms_code, assign, body_code, constant, construct, count_of, depth_of, element_of, frame_address, frame_of,
+    frame_of_arms, frame_of_statement, is_any, keep_address, larger, leaves_of, load_code, load_tag, most_depth, offset_at, place_code, push,
+    push_all, push_leaf, reserve, scalar_of, set_local, sets, signature_of, size_of, slot_of, slots, statement_code, store_code, tag_of, type_at,
+    type_of, val_of, vals_of, value_code, variants_of, width
 from Rattle.mir2wasm.specs.Means use
-    Clear, Crowded, HasStack, HoldAll, Holds, Kept, Mirrors, Names, Reading, arms_of, body_of, covers_all, covers_arms, covers_body, covers_construct, covers_operand, covers_place, covers_statement, covers_storage, covers_type,
-    covers_value, holds_scalar, is_address, is_apart_from, is_constant, is_frame_align, is_tag_size, is_u32, lays, lays_tag, lays_variants, operand_of, parts_in, place_of, rvalue_of, scalar_for, some_keys, statement_of, tag_numbers, tag_range, untagged_of, whole_of, word
+    arms_of, body_of, Clear, covers_all, covers_arms, covers_body, covers_constant, covers_construct, covers_operand, covers_place, covers_statement,
+    covers_storage, covers_type, covers_value, Crowded, HasStack, HoldAll, Holds, holds_scalar, is_address, is_apart_from, is_constant,
+    is_frame_align, is_number, is_tag_size, is_u32, Kept, lays, lays_tag, lays_variants, Mirrors, Names, operand_of, parts_in, place_of, Reading,
+    rvalue_of, scalar_for, some_keys, statement_of, tag_numbers, tag_range, untagged_of, whole_of, word
 from Rattle.mir2wasm.specs.Runs use Within
 from Rattle.mir2wasm.types use
-    Abort, Addr, AddressOf, Arm, Assign, Cond, Construct, Exit, Extract, Load, Not, Otherwise, Repeat, Return, Seq, SizeOf, Skip,
+    Abort, Addr, AddressOf, Arm, Assign, Cond, Construct, Exit, Extract, Load, Local, Not, Otherwise, Repeat, Return, Seq, SizeOf, Skip,
     Store, Switch, Unreachable, Use, VariantAt, VariantOf, WithAddr, WithStorage, lower-Local as Slot, lower-Lower as Scope,
     mir-Arms as Arms, mir-Body as Body, mir-Function as Function, mir-Operand as Operand, mir-Place as Place, mir-Rvalue as Rvalue,
     layout-Tag as Tag, mir-Statement as Statement, types-Scalar as Scalar, types-Type as TypeAt, types-Types as Types
@@ -43,10 +47,10 @@ from RattleDenotation.Denotation use
 from RattleDenotation.Expressions use begin_storage, end_storage, evaluate, needed_align, offset_by, read, update
 from RattleDenotation.Operations use Call, Invocation, Op, call, on_memory
 use RattleDenotation.Program as whole
-from RattleLanguage.Bytes use Bytes, Range, read_number
+from RattleLanguage.Bytes use Bytes, in_range, range, Range, read_number
 from RattleLanguage.Layout use Layout, layout_of
 from RattleLanguage.Layout.Shapes use index_of_tag, read_variant
-from RattleLanguage.MemoryOp use allocate_stack, free_stack, load
+from RattleLanguage.MemoryOp use allocate_stack, free_stack, load, store
 from RattleLanguage.Options use all, bind, find, is_some, only_if, traverse
 from RattleLanguage.Syntax use AbortKind, IntTy, Ty, u32, user_abort
 use RattleLanguage.Syntax as mir
@@ -59,7 +63,7 @@ from RattleTrees.Node use ret, ◌⊕◌
 from RattleTrees.Proofs.Tree use again
 from RattleTrees.Tree use Tree, iterate, node, pure, ◌>>=◌
 from native.Bool use eqb, eqb-eq-true_iff, leb, ltb, ltb-eq-true_iff
-from native.List use drop, drop_left, get_elem?, length, length-append, length-map, length-reverse, set, take, take_left
+from native.List use drop, drop_left, get_elem?, length, length-append, length-map, length-reverse, set, take, take-length, take_left
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, map, reverse, reverse-append, reverse-reverse, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -367,6 +371,46 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
           | inr (w, held, found, holds, size, does) ↦
               (held, subst (λ v. Holds table (type_of scope source) v held) (the_some (sym found ∙ is)) holds, size, does)
         ]
+
+    -- The same for each scalar of it on its own.
+    leaves_right : (calls : Calls) (signatures : List Signature) (source : Operand) (values : ℕ → Option Value) (locals : List wasm.Value) (v : Value)
+        → is_constant table source ≡ true → Stored table base vars values locals → read context values (operand_of reading.name source) ≡ some v
+        → (held : List wasm.Value) × Holds table (type_of scope source) v held × (length held ≡ count_of table (type_of scope source))
+          × ((leaf : ℕ) (x : wasm.Value) → get_elem? held leaf ≡ some x → (stack : List wasm.Value) (world : World)
+            → steps calls signatures (push_leaf scope source leaf) (at locals stack world) ≡ goes (at locals (x ∷ stack) world))
+    leaves_right calls signatures (Local local) values locals v covered stored is = by_type (get_elem? vars local) refl
+      where
+        by_type : (found : Option ℕ) → get_elem? vars local ≡ found
+            → (held : List wasm.Value) × Holds table (slot_of scope local).ty v held × (length held ≡ count_of table (slot_of scope local).ty)
+              × ((leaf : ℕ) (x : wasm.Value) → get_elem? held leaf ≡ some x → (stack : List wasm.Value) (world : World)
+                → steps calls signatures [ LocalGet ((slot_of scope local).first + leaf) ] (at locals stack world) ≡ goes (at locals (x ∷ stack) world))
+        by_type none at_type = absurd (apart (sym (outside table base vars values locals local at_type stored) ∙ is))
+        by_type (some ty) at_type =
+            let it = focus table base vars values locals local ty 0 at_type stored in
+            subst (λ (slot : Slot). (held : List wasm.Value) × Holds table slot.ty v held × (length held ≡ count_of table slot.ty)
+                × ((leaf : ℕ) (x : wasm.Value) → get_elem? held leaf ≡ some x → (stack : List wasm.Value) (world : World)
+                  → steps calls signatures [ LocalGet (slot.first + leaf) ] (at locals stack world) ≡ goes (at locals (x ∷ stack) world)))
+              (sym (slot_at reading types names vars base frame values locals local ty it))
+              (it.own, it.holds v is, it.size, λ leaf x at_leaf stack world.
+                let there : get_elem? locals (length it.before + leaf) ≡ some x =
+                  ap (λ list. get_elem? list (length it.before + leaf)) it.is ∙ get-right it.before (it.own ++ it.after) leaf
+                  ∙ get-left it.own it.after leaf (get-small it.own leaf x at_leaf) ∙ at_leaf in
+                rw there refl)
+    leaves_right calls signatures (Operand.Bits ty bits) values locals v covered stored is =
+        let (held, holds, size, does) = reads (Operand.Bits ty bits) values locals v covered stored is in
+        (held, holds, size, by_length ty covered held size does)
+      where
+        by_length : (ty : ℕ) → covers_constant table ty ≡ true → (held : List wasm.Value) → length held ≡ count_of table ty
+            → ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+              → steps calls signatures (push scope (Operand.Bits ty bits)) (at locals stack world) ≡ goes (at locals (reverse held ++ stack) world))
+            → (leaf : ℕ) (x : wasm.Value) → get_elem? held leaf ≡ some x → (stack : List wasm.Value) (world : World)
+            → steps calls signatures (push_leaf scope (Operand.Bits ty bits) leaf) (at locals stack world) ≡ goes (at locals (x ∷ stack) world)
+        by_length ty covered [] size does leaf x at_leaf stack world = absurd (omega (get-small [] leaf x at_leaf))
+        by_length zero covered (_ ∷ _) size does leaf x at_leaf stack world = absurd (omega (size, (eqb-eq-true_iff (count_of table 0) 0).0 covered))
+        by_length (suc ty) covered (y ∷ []) size does zero x at_leaf stack world = does calls signatures stack world ∙ ap (λ x. goes (at locals (x ∷ stack) world)) (the_some at_leaf)
+        by_length (suc ty) covered (y ∷ []) size does (suc leaf) x at_leaf stack world = absurd (omega (get-small [ y ] (suc leaf) x at_leaf))
+        by_length (suc ty) covered (_ ∷ _ ∷ _) size does leaf x at_leaf stack world =
+            absurd (omega (size, (eqb-eq-true_iff (count_of table (suc ty)) 1).0 (both (is_number table (suc ty)) (eqb (count_of table (suc ty)) 1) covered).1))
 
     operands_right : (sources : List Operand) (tys : List ℕ) (values : ℕ → Option Value) (locals : List wasm.Value) (vs : List Value)
         → covers_all scope sources tys ≡ true → Stored table base vars values locals
@@ -870,6 +914,69 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
               resumes wasm.Ended.unfinished returned = returned
               resumes wasm.Ended.stuck returned = returned
 
+      -- Memory gets the bytes that Rattle stores, and the variables keep what they have.
+      store_right : (place : Place) (source : Operand) (labels : List Bool) (used : ℕ) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ)
+          (memory : Memory) (world : World) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+          → covers_statement functions is_covered scope result (Store place source) ≡ true
+          → Stored table base vars values locals → Frames used memory world
+          → Runs n memory (run_statement context (map reading.name vars) (statement_of reading.name (Store place source)) values) Post
+          → Ends labels Post memory (runs_code (statement_code scope (Store place source) labels used) (at locals stack world))
+      store_right place source labels used Post n memory world values locals stack covered stored framed runs =
+          let (covered, lay) = both (covers_place scope place && covers_operand scope source (type_at scope place)) _ covered in
+          let (at_place, source_covered) = both (covers_place scope place) _ covered in
+          let (same, constant) = both (eqb (type_of scope source) (type_at scope place)) (is_constant table source) source_covered in
+          let same = (eqb-eq-true_iff (type_of scope source) (type_at scope place)).0 same in
+          let (nans, less, _, runs) = within-nans target callee Aborts nest n memory (read context values (operand_of reading.name source)) _
+            (within-bind target callee Aborts nest n memory _ _ Post runs) in
+          let (pointer, own, start, at_start, at_own, runs, does) =
+            place_right reading types names vars base frame callee Aborts nest values locals stored place at_place less memory _ _
+              (within-bind target callee Aborts nest less memory _ _ Post runs) in
+          let (layout, at_layout) = layout_here calls signatures labels Post used memory world framed (type_at scope place) own
+            (lays-known reading table names world framed.mirrors.bytes most_depth (type_at scope place) lay) at_own in
+          let runs = rw at_layout at runs in
+          let (bytes, at_bytes, runs) = has reading types names vars base frame callee Aborts nest values locals stored less memory
+            (bind (read context values (operand_of reading.name source)) (layout.encode nans)) _ _ runs in
+          let (v, is_v, encoded) = bind-some (read context values (operand_of reading.name source)) (layout.encode nans) bytes at_bytes in
+          let (left, _, chosen) = within-memory target callee Aborts nest less memory (store pointer layout.size (needed_align (place_of reading.name place) layout.align) bytes)
+            (λ _. some unit) (λ left after _. Runs left after (pure (normally values)) Post) runs in
+          let (after, (_, _, runs), there_is, keeps) = store-right target memory world pointer layout.size (needed_align (place_of reading.name place) layout.align) bytes
+            (λ it. (v : Value) × (some unit ≡ some v) × Runs left it.1 (pure (normally values)) Post) framed.mirrors (chosen tt) in
+          let start_is : 0 < layout.size → within_32 calls signatures labels Post used memory world framed start ≡ start = λ some_size. omega (there_is some_size, at_start, framed.mirrors.small) in
+          let now = within_32 calls signatures labels Post used memory world framed start in
+          let kept_locals = set locals (address_of scope) (i32 now) in
+          let kept_stored = set_address table base vars values locals now stored in
+          let (held, holds, size, leaves) = leaves_right calls signatures source values kept_locals v constant kept_stored is_v in
+          let count : count_of table (type_at scope place) ≡ length held = ap (count_of table) (sym same) ∙ sym size in
+          let holds : Holds table (type_at scope place) v (cut 0 (count_of table (type_at scope place)) held) =
+            subst (Holds table (type_at scope place) v) (sym (ap (λ count. take count held) count ∙ take-length held)) (subst (λ ty. Holds table ty v held) same holds) in
+          let (changed, wrote, agrees, stores) = stores_right reading types names vars base frame source kept_locals held now calls signatures (suc bound)
+            (at_address table base vars values locals now stored) leaves most_depth (type_at scope place) own layout 0 (offset_at scope place) nans v bytes world lay at_own at_layout encoded
+            (omega count) holds framed.mirrors.bytes (λ some_size. omega (there_is some_size, at_start, start_is some_size)) in
+          let (mirrors, live) = keeps changed (record {
+            global = wrote.global;
+            size_is = wrote.size_is;
+            outside = λ address is. wrote.outside address (away pointer.address (now + offset_at scope place) layout.size address (λ some_size. omega (at_start, start_is some_size)) is);
+            inside = λ i m p below is. ap changed.memory (omega (at_start, start_is (omega below))) ∙ agrees i m p below is;
+            small = wrote.small;
+          }) in
+          subst (Ends labels Post memory)
+            (sym (ap (λ it. wasm.and_then it (runs_code (store_code scope source most_depth (type_at scope place) 0 (offset_at scope place))))
+                (keeps_right calls signatures labels Post used memory world framed place start locals stack does) ∙ stores stack))
+            (left, after, values, within-pure target callee Aborts nest left after (normally values) Post runs, kept_stored,
+              record { mirrors = mirrors; global = wrote.global ∙ framed.global; size = wrote.size_is ∙ framed.size; live = live })
+        where
+          away : (first other size address : ℕ) → (0 < size → first ≡ other) → in_range (range first size) address ≡ false → Outside other size address
+          away first other size address same is = by_side (ltb address other) refl
+            where
+              by_side : (below : Bool) → ltb address other ≡ below → Outside other size address
+              by_side true below = inl (grind_qf only below)
+              by_side false below = by_end (leb (other + size) address) refl
+                where
+                  by_end : (above : Bool) → leb (other + size) address ≡ above → Outside other size address
+                  by_end true above = inr (grind_qf only above)
+                  by_end false above =
+                      let some_size : 0 < size = grind_qf only (below, above) in absurd (grind_qf only (is, below, above, same some_size))
+
       -- What is left to run once the body has ended, and once the frame's variable has its address.
       abbrev Frees : (ty : ℕ) (Post : ℕ → Memory → Flow → Type 0) (pointer : Value) → ℕ → Memory → Flow → Type 0
       Frees ty Post pointer left after flow = Runs left after (run_action (end_storage context (reading.name ty) pointer) >>= λ _. pure flow) Post
@@ -1113,7 +1220,8 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
             inl (user_abort, within-aborting target callee Aborts nest n memory user_abort Post runs)
         statement_right Unreachable labels used Post n memory world values locals stack covered fits_in room small stored framed runs =
             absurd (within-fault target callee Aborts nest n memory Post runs)
-        statement_right (Store _ _) labels used Post n memory world values locals stack covered _ _ _ _ _ _ = absurd (false≢true covered)
+        statement_right (Store place source) labels used Post n memory world values locals stack covered fits_in room small stored framed runs =
+            store_right place source labels used Post n memory world values locals stack covered stored framed runs
         statement_right (WithStorage local ty body) labels used Post n memory world values locals stack covered fits_in room small stored framed runs =
             let (others, body_covered) = both
               (covers_type table (slot_of scope local).ty && holds_scalar table (slot_of scope local).ty is_address && covers_storage table ty)

@@ -3,20 +3,21 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.mir2wasm.specs.Runs use Performs, Within, WithinNode
 from RattleDenotation.Context use performs
-from RattleDenotation.Denotation use aborting, or_fault, reserving, run_action
+from RattleDenotation.Denotation use aborting, choose_nans, or_fault, reserving, run_action
+from RattleDenotation.Expressions use holds_of
 from RattleDenotation.Operations use
     Call, Invocation, Op, Room, abort, atomic, await_reply, fence, find_thread_local, on_memory, on_world, plain, remap_pages, reserve, spawn,
     system_call, wait, wake
 from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp
 from RattleLanguage.Syntax use AbortKind
 from RattleLanguage.Target use Target
-from RattleLanguage.Value use Value
+from RattleLanguage.Value use Value, has_nan
 from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
 from RattleMemory.Result use Result, done, impossible, undefined
-from RattleTrees.Node use Node, choose, fault, graft, op, ret, ◌⊕◌
+from RattleTrees.Node use Node, choose, fault, graft, op, ret, ω, ◌⊕◌
 from RattleTrees.Proofs.Tree use again, iterate_unfold, root-bind, root-node, trigger-bind
 from RattleTrees.Tree use Tree, iterate, node, pure, root, step, trigger, ◌>>=◌
-from std.Bool use Bool, false, true
+from std.Bool use Bool, cond, false, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌≡◌
@@ -165,6 +166,17 @@ mod _ (target : Target) (callee : Invocation → Tree (Op ⊕ Call) Value) (Abor
         → Within target callee Aborts calls n memory (or_fault found) Holds → (a : A) × (found ≡ some a) × Holds n memory a
     within-or_fault n memory (some a) Holds it = (a, refl, within-pure n memory a Holds it)
     within-or_fault n memory none Holds it = absurd (within-fault n memory Holds it)
+
+    -- The bits of its NaNs are chosen for a value that has any.
+    pub within-nans : (n : ℕ) (memory : Memory) (found : Option Value) (Holds : ℕ → Memory → ℕ → Type 0)
+        → Within target callee Aborts calls n memory (choose_nans found) Holds → (nans : ℕ) × (left : ℕ) × (left ≤ n) × Holds left memory nans
+    within-nans n memory found Holds it = by_need n (holds_of found has_nan) it
+      where
+        by_need : (n : ℕ) (needed : Bool) → Within target callee Aborts calls n memory (cond needed (node (choose ω pure)) (pure 0)) Holds
+            → (nans : ℕ) × (left : ℕ) × (left ≤ n) × Holds left memory nans
+        by_need n false it = (0, n, omega, within-pure n memory 0 Holds it)
+        by_need zero true it = absurd (within-node 0 memory (choose ω pure) Holds it)
+        by_need (suc n) true it = (0, n, omega, within-pure n memory 0 Holds (within-node (suc n) memory (choose ω pure) Holds it 0))
 
     pub within-reserving : {A : Type 0} (n : ℕ) (memory : Memory) (needed : Bool) (room : Room) (t : Tree (Op ⊕ Call) A)
         (Holds : ℕ → Memory → A → Type 0) → Within target callee Aborts calls n memory (reserving needed room t) Holds

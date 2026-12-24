@@ -623,7 +623,7 @@ covers_storage table ty = elim (get_elem? table ty) [ some it ↦ is_frame_align
 
 mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (result : ℕ) where
   abbrev mutual
-    -- It uses no float, writes no memory, and calls only functions that do the same.
+    -- It uses no float, has no array in memory, and calls only functions that do the same.
     pub covers_statement : Statement → Bool
     covers_statement (Assign local value) =
         covers_type (table_of scope) (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value
@@ -642,11 +642,12 @@ mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (r
         is_constant (table_of scope) source && covers_arms (type_of scope source) arms
     covers_statement (Statement.Block body) = covers_body body
     covers_statement (Statement.Loop body) = covers_body body
+    covers_statement (Store place source) =
+        covers_place scope place && covers_operand scope source (type_at scope place) && lays (table_of scope) most_depth (type_at scope place)
     covers_statement (Return source) = covers_operand scope source result
     covers_statement (Exit _) = true
     covers_statement Abort = true
     covers_statement Unreachable = true
-    covers_statement _ = false
 
     pub covers_body : Body → Bool
     covers_body Skip = true

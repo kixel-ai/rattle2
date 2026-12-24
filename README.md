@@ -25,7 +25,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [TypeScript, Python and C](#other-languages) get the same from the codecs and the frame cache as Rust does | **Tested**, [as below](#other-languages) |
-| [Cryptography that others wrote in Rattle](#cryptography-in-rattle) computes what its definitions say | **Proven** by Rattle, about its MIR and down to its executables, with no axiom |
+| [Cryptography that others wrote in Rattle](#cryptography-in-rattle) computes what its definitions say | **Proven** by Rattle, about its MIR and the executables that Rattle itself makes of it, with no axiom. What `mir2rs` makes of it is only tested |
 | Those definitions are what the standards say, and it works with `rustls` | **Tested**, [as below](#what-we-tested). Nothing says how long it takes, or that a secret can't leak that way |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
 | `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
@@ -463,7 +463,7 @@ TLS has one profile: `TLS_AES_256_GCM_SHA384`, X25519 with ML-KEM-768, an ML-DSA
 
 All of this ran on the executables that have a verdict:
 
-- **Their own tests**: 69 of 69 pass (`just third-party-tests`), with NIST's vectors and handshakes with OpenSSL. Three of them also ask for exactly OpenSSL 3.5.5. We have 3.5.9, and skip that one line.
+- **Their own tests**: 69 of 69 pass (`just third-party-tests`), with NIST's vectors and handshakes with OpenSSL 3.5.5.
 - **[Ours](parity/crypto/src)** (`just crypto-check`) share no code with theirs:
   - Wycheproof, from [its own repository](parity/crypto/fetch.sh): all 1,076 tests of X25519, HMAC-SHA-384 and 512 and ML-DSA-65, and the 66 of AES-GCM with a key, nonce and tag of the sizes that it takes.
   - 4,500 random inputs of X25519, SHA-2, HMAC and AES-GCM, and 25 keys of ML-DSA-65 with damaged signatures too. [`rind`](https://github.com/kixel-ai/rind) and [`aws-lc-rs`](https://github.com/aws/aws-lc-rs) give the same answers.
@@ -472,7 +472,7 @@ All of this ran on the executables that have a verdict:
 
 ### What it costs
 
-`just crypto-bench`, in µs on one core of an Intel Core Ultra 7 270K Plus. It is the CPU time of many operations, the least of 7 rounds, and a second run gave the same within 1%. [The benchmark](rattle/corpus/bench/src/main.rt) has a verdict too. A handshake is both sides, with `rustls` on `rind` and on `aws-lc`, and the same suite, keys and certificates.
+`just crypto-bench`, in µs on one core of an Intel Core Ultra 7 270K Plus. It is the CPU time of many operations, the least of 7 rounds, and other runs gave the same within 2%. [The benchmark](rattle/corpus/bench/src/main.rt) has a verdict too. A handshake is both sides, with `rustls` on `rind` and on `aws-lc`, and the same suite, keys and certificates.
 
 | Compiled by Rattle at `-O3` | `rattle-cat` | `rind` | `aws-lc` | Slower than `rind` | Than `aws-lc` |
 |---|--:|--:|--:|--:|--:|

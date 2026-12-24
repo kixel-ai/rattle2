@@ -21,6 +21,8 @@ tests)
 		python3 -I /ours/corpus/theirs.py $(($(nproc) / 2)) "$@"
 	;;
 bench)
+	# What reads the MIR for mir2rs.
+	for it in mirtext corpus; do rattle/sandbox.sh --offline --proofs python3 -I /ours/steps.py "$it"; done
 	# The sandbox has the Nix store, and so the dev shell's compiler.
 	path=$(dirname "$(realpath "$(command -v rustc)")"):$(dirname "$(realpath "$(command -v cc)")")
 	exec rattle/sandbox.sh --offline --read-proofs --ro-bind "$work/src" /third_party --ro-bind "$work/proofs/verdicts" /verdicts \

@@ -5,11 +5,10 @@ executables that have our verdict, and prints a line for each: whether it passed
 it wrote. What each program got on stdin and answered goes to /recorded, two files for each run of a program, from which
 requests.py picks. NAME picks the tests whose `REPOSITORY/SCRIPT` has it.
 
-These are their authors' checks, with their authors' copies of the vectors. audit/ checks the same programs without them.
+These are their authors' checks, with their authors' copies of the vectors. parity/crypto checks the same programs without them.
 """
 
 import os
-import re
 import subprocess
 import sys
 import time
@@ -42,8 +41,6 @@ TESTS = {
     "rattle_cat#signer": ("app/signer/check/signer_check", ["signer_chain"]),
 }
 PLACES = {"rattle_http_shared": "shared"}
-# Three of them want exactly the OpenSSL that their authors had. Ours is later.
-VERSION = re.compile(r"FAIL OpenSSL (version: OpenSSL )?3\.5\.\d+\b")
 # Keeps a copy of stdin, as it comes, since some tests wait for an answer before they send more.
 WRAPPER = """#!/bin/bash
 log=$(mktemp /recorded/{name}.{script}.XXXXXX) && tee "$log" | {program} "$@" | tee "$log.answers"
@@ -75,9 +72,6 @@ def run(job):
         status, printed = done.returncode, done.stdout.decode(errors="replace").strip()
     except subprocess.TimeoutExpired:
         status, printed = "late", ""
-    wrong = [line for line in printed.splitlines() if line.startswith("FAIL")]
-    if status == 1 and wrong and all(VERSION.match(line) for line in wrong):
-        status, printed = 0, "all but its check that OpenSSL is 3.5.5"
     return f"{name}/{script}", status, time.monotonic() - start, printed
 
 

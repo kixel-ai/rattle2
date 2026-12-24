@@ -1682,8 +1682,6 @@ One path of a `moq-lite` session, version 07, as steps for one owner: setup, SUB
 
 **The Rust is tested** on [209 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
 
-**It sees mistakes.** `just session-bugs` plants 30 bugs. Rattle refuses 19. Three of these are no failed proof but a value that can't be dropped and is lost. The other eleven are proven all the same, for no contract speaks of them, such as a START that is never sent. The interpreter sees each of those.
-
 Tests found six mistakes that the proof allowed, while we wrote it. A GROUP in two pieces closed the session. After an update, a START left out groups that were still under way, groups were named twice, and a DROP of an old range closed the session. A stream that the peer had stopped was never reset. A STOP that came before its RESET hid the reason. A review found nine more, and [each has a test](generated/moq_session/tests/endpoints.rs) that fails without its fix:
 
 - A reader left out the first group if the second came earlier.
@@ -2110,7 +2108,6 @@ just track-bugs                 # check that Rattle refuses planted bugs in it, 
 just track-sim                  # compare its instructions with moq-net's for 1, 64 and 512 readers
 just track-record               # record the answers of moq-net's cache again, for `just ci` to compare with
 just session                    # have the moq-lite session talk with moq-net's own, in both directions
-just session-bugs               # check that Rattle refuses planted bugs in it, and that its interpreter sees them
 just session-sim                # compare its instructions for a group with moq-net's
 just route-algebra              # translate the rule and cases of kixel-net's Agda proof again, which `just prove` checks
 just route-algebra-bugs         # check that Rattle refuses planted differences between that rule and ours

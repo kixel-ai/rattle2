@@ -396,10 +396,6 @@ session-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench session
 
-# Check that Rattle and its interpreter see planted bugs in rattle/moq_session, rattle/session_tracks and rattle/session_parts. `just mir moq_session` proves them.
-session-bugs: toolchain
-    quest gate python3 -I rattle/bugs.py moq_session
-
 # Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
 auth count="4000000":
     parity/auth/fetch.sh

@@ -2,7 +2,7 @@
 
 ## Goal
 
-`just ci`, which runs before every push, passes on `mini`, as it does on `azure-arm`, and checks there all that a Mac can. Then the quests from `m13` to `m15` don't all have to share the x86-64 hosts.
+`just ci`, which runs before every push, passes on `mini`, as it does on `azure-arm`, and checks there all that a Mac can. Then the quests in `m13`, `m14`, and `mir2llvm` (`m17`) don't all have to share the x86-64 hosts.
 
 ## Plan
 
@@ -15,7 +15,7 @@
 
 ## Related
 
-- [snek test and bugs](/quest/m7/snek-test-bugs.md) - replaces [`planted.py`](/mir2rs/tests/planted.py), and has to keep what this skips and accepts
+- [snek test across targets](/quest/m7/snek-test.md) - [`planted.py`](/mir2rs/tests/planted.py) stays as the translator negative test and keeps what this skips and accepts
 
 ## Hosts
 

@@ -1,10 +1,10 @@
-# Closing the chain of proofs, and tools in Rattle
+# Tools in Rattle and closing the chain of proofs
 
 ## Goal
 
-Fewer things to trust between a contract and what runs. The core of our own tool becomes a native Rattle binary. For WebAssembly, one proof covers our compiler from MIR, and others cover the bytes that LLVM made.
+Fewer things to trust between a contract and what runs. The proof core of `snek` becomes a native Rattle binary. Lean proofs for four compiled WebAssembly leaves (`varint`, `packet`, `auth`, `lite`) are done; `mir2wasm` soundness moved to [`m17`](/quest/m17/README.md).
 
 ## Plan
 
-- **Keep the proofs apart.** Rattle's proof covers its MIR, a proof of `mir2wasm` would cover its translation, and a Lean proof covers one module's bytes. Say which one a claim rests on, and never add them up.
-- `mir2rs` stays the one backend that ships for native code and WebAssembly. Changing that is the maintainer's decision.
+- **Keep the proofs apart.** Rattle's proof covers its MIR, and a Lean proof covers one module's compiled bytes. Say which one a claim rests on, and never add them up.
+- `mir2rs` stays the one backend that ships for native code until the maintainer decides otherwise.

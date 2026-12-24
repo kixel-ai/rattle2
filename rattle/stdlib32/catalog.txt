@@ -86,6 +86,7 @@ fanout: 598 functions, 497 of the library, 2 only for 64 bits
 flate: 656 functions, 478 of the library, 0 only for 64 bits
 h264_transform: 160 functions, 126 of the library, 0 only for 64 bits
 hls: 519 functions, 457 of the library, 0 only for 64 bits
+hls_export: 922 functions, 641 of the library, 0 only for 64 bits
 kernels: 44 functions, 42 of the library, 0 only for 64 bits
 kodecs_h264: 1012 functions, 797 of the library, 0 only for 64 bits
 kodecs_h265: 1127 functions, 838 of the library, 0 only for 64 bits
@@ -95,6 +96,7 @@ kuic_base: 938 functions, 793 of the library, 0 only for 64 bits
 kuic_buffer: 956 functions, 816 of the library, 0 only for 64 bits
 kuic_ids: 832 functions, 613 of the library, 0 only for 64 bits
 kuic_recovery: 2041 functions, 1131 of the library, 0 only for 64 bits
+kuic_streams: 2039 functions, 1125 of the library, 0 only for 64 bits
 kuic_wire: 1195 functions, 793 of the library, 0 only for 64 bits
 lock_free: 627 functions, 572 of the library, 3 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
@@ -114,7 +116,7 @@ moq_mux_fmp4: 1111 functions, 858 of the library, 0 only for 64 bits
 moq_priority: 944 functions, 869 of the library, 2 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
   core::sync::atomic::plain::impl-Atomic-u64::load
-moq_relay: 1006 functions, 833 of the library, 0 only for 64 bits
+moq_relay: 1385 functions, 1110 of the library, 0 only for 64 bits
 moq_route: 2311 functions, 1493 of the library, 0 only for 64 bits
 moq_session: 1921 functions, 1067 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest

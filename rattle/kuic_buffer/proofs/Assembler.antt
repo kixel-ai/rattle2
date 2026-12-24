@@ -10,6 +10,7 @@ from Rattle.kuic_buffer.crate.needs use
     assembler-impl-Assembler-advance-overflow_add-read-goal,
     assembler-impl-Assembler-advance-returns-goal,
     assembler-impl-Assembler-buffered-returns-clause-bounded-goal,
+    assembler-impl-Assembler-buffered-returns-clause-none-goal,
     assembler-impl-Assembler-buffered-returns-goal,
     assembler-impl-Assembler-insert-invariant_of-self-2-goal,
     assembler-impl-Assembler-insert-returns-goal,
@@ -102,6 +103,24 @@ assembler-impl-Assembler-buffered-returns-clause-bounded known =
       | inl none ↦ omega (is.exact, ap filled none, ordered_last it.read it.pieces is.ordered, is.inside.0)
       | inr none ↦ omega (is.exact, ap total none, filled_fits it.cells, is.inside.1)
     ]
+
+no_spans : (from_ : ℕ) (spans : Spans) (at : ℕ) → Ordered from_ spans → total spans ≡ 0 → look spans at ≡ None
+no_spans _ [] _ _ _ = refl
+no_spans _ (_ ∷ _) _ ordered none = absurd (omega (ordered.1, none))
+
+no_cells : (cells : Cells) (i : ℕ) → filled cells ≡ 0 → flat (get_elem? cells i) ≡ None
+no_cells [] _ _ = refl
+no_cells (None ∷ _) zero _ = refl
+no_cells (Some _ ∷ _) _ none = absurd (omega none)
+no_cells (None ∷ rest) (suc i) none = no_cells rest i (omega none)
+
+pub assembler-impl-Assembler-buffered-returns-clause-none {𝓁} : assembler-impl-Assembler-buffered-returns-clause-none-goal {𝓁}
+assembler-impl-Assembler-buffered-returns-clause-none known none at =
+    let it = known.args.self.now in
+    let is = known.ranges.self-invariant in
+    ap (λ a. or_else a (cell_at it.read it.cells at)) (no_spans it.read it.pieces at is.ordered (omega (is.exact, none)))
+      ∙ ap (cond (ltb at it.read) None) (no_cells it.cells (at - it.read) (omega (is.exact, none)))
+      ∙ cond_same (ltb at it.read) None
 
 -- ---- Reading from the window
 

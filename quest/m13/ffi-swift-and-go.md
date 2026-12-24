@@ -2,7 +2,7 @@
 
 ## Goal
 
-`snek ffi --lang swift,go` writes Swift and Go bindings over the C ABI of [the core](/quest/m13/rattle-ir-and-ffi-core.md). Both give what Rattle's interpreter gives for `moq_wire` and `slab`.
+`snek ffi --lang swift,go` writes Swift and Go bindings over [the C ABI](/README.md#other-languages-without-rust2) of a proven crate. Both give what Rattle's interpreter gives for `moq_wire` and `slab`.
 
 Not in scope: `async` in these languages, and Dart or C# (dropped unless requested).
 
@@ -21,10 +21,6 @@ Not in scope: `async` in these languages, and Dart or C# (dropped unless request
 **Decisions**
 
 - Decided 2026-12-23: ✅ ship Swift and Go only, dropping Dart and C# unless requested (rejected: restoring Dart and C# from rust2 history).
-
-## Required
-
-- [The core](/quest/m13/rattle-ir-and-ffi-core.md) - has the C ABI that both call
 
 ## Hosts
 

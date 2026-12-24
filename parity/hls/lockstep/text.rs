@@ -1,0 +1,105 @@
+//! Has the port write each multivariant playlist and each manifest too. A module of moq-hls's `export`.
+
+use kio::clock::Wall;
+use port::Token;
+
+use super::Kind;
+use super::log::{note, same_text};
+use super::master::{self, LiveAudio, VideoVariant};
+use super::mpd::{self, Manifest, Representation};
+
+pub(super) fn token(text: &str) -> Token {
+    port::token(text.as_bytes()).expect("moq-hls makes tags of letters, digits, - and _")
+}
+
+pub(crate) fn render_live(video: &[VideoVariant], audio: &[LiveAudio]) -> String {
+    let real = master::render_live_alone(video, audio);
+    let of_video = |it: &VideoVariant| port::Video {
+        uri: it.uri.clone().into(),
+        bandwidth: it.bandwidth,
+        width: it.width,
+        height: it.height,
+        codec: it.codec.clone().into(),
+    };
+    let of_audio = |it: &LiveAudio| port::Audio {
+        name: it.variant.name.clone().into(),
+        uri: it.variant.uri.clone().into(),
+        bandwidth: it.variant.bandwidth,
+        codec: it.variant.codec.clone().into(),
+        lang: it.lang.clone().map(Into::into),
+    };
+    let port = port::multivariant(
+        video.iter().map(of_video).collect(),
+        audio.iter().map(of_audio).collect(),
+    );
+    same_text("master", &real, &port);
+    note("master", 1, "the same");
+    real
+}
+
+pub(crate) fn rendition_uri(identity: &str, kind: Kind, name: &str, query: Option<&str>) -> String {
+    let real = master::rendition_uri_alone(identity, kind, name, query);
+    let kind = match kind {
+        Kind::Video => port::Kind::Video,
+        Kind::Audio => port::Kind::Audio,
+    };
+    let port = port::rendition_uri(
+        identity.as_bytes(),
+        kind,
+        name.as_bytes(),
+        query.map(str::as_bytes),
+    );
+    same_text("uri", &real, &port);
+    note("uri", 1, "the same");
+    real
+}
+
+fn nanos(at: Wall) -> u64 {
+    let since = at
+        .checked_duration_since(Wall::UNIX_EPOCH)
+        .expect("after 1970");
+    u64::try_from(since.as_nanos()).expect("a wall clock has 64 bits")
+}
+
+pub(crate) fn render_manifest(manifest: &Manifest, query: Option<&str>) -> String {
+    let real = mpd::render_manifest_alone(manifest, query);
+    let mut all = manifest.video.iter().chain(&manifest.audio);
+    if all.any(|it| it.timescale != 1000) {
+        note("mpd", 0, "a timescale that only a test has");
+        return real;
+    }
+    let representation = |it: &Representation| port::Representation {
+        name: it.name.clone().into(),
+        bandwidth: it.bandwidth,
+        codec: it.codec.clone().into(),
+        width: it.width,
+        height: it.height,
+        framerate: it.framerate.map(f64::to_bits),
+        sample_rate: it.sample_rate,
+        channel_count: it.channel_count,
+        segments: it
+            .segments
+            .iter()
+            .map(|&(start, duration)| port::Span { start, duration })
+            .collect(),
+        init: token(&it.init),
+        tag: token(&it.tag),
+        generation: it.generation.as_deref().map(token),
+    };
+    let port = port::Manifest {
+        identity: manifest.identity.as_bytes().to_vec(),
+        availability_start: manifest.availability_start.map(nanos),
+        publish: nanos(manifest.publish),
+        window: manifest.window.as_nanos(),
+        is_finished: manifest.finished,
+        video: manifest.video.iter().map(representation).collect(),
+        audio: manifest.audio.iter().map(representation).collect(),
+    };
+    same_text(
+        "mpd",
+        &real,
+        &port::manifest(port, query.map(str::as_bytes)),
+    );
+    note("mpd", 1, "the same");
+    real
+}

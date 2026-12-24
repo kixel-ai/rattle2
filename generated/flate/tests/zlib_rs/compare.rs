@@ -1,4 +1,4 @@
-//! Compares our codec with zlib-rs, behind `flate2` as in `rattle-model`: each reads what the other sends, and both answer
+//! Compares our codec with zlib-rs, behind `flate2` as in moq-net: each reads what the other sends, and both answer
 //! the same to frames that were changed on the way.
 //!
 //! They differ in one thing on purpose. A frame that stops inside a block is refused by ours, and zlib-rs takes it. No
@@ -11,6 +11,9 @@ use rand_pcg::Pcg64Mcg;
 
 /// What a sync flush ends in. It isn't sent.
 const TAIL: [u8; 4] = [0, 0, 255, 255];
+
+/// What a segment has at most.
+const SEGMENT: usize = 1 << 20;
 
 /// A group's frames as zlib-rs sends them.
 pub fn deflated(level: u32, frames: &[Vec<u8>]) -> Vec<Vec<u8>> {
@@ -97,6 +100,18 @@ impl Theirs {
             Err(Refused::WrongSize)
         }
     }
+}
+
+/// Our decoder's answer in one piece.
+pub fn read(ours: &mut Decoder, sent: &[u8], size: usize) -> Result<Vec<u8>, Refused> {
+    let mut segments = ours.frame(sent, size)?;
+    let mut all = Vec::new();
+    while let Some(it) = segments.next() {
+        assert!(all.len() % SEGMENT == 0, "each is full but the last");
+        assert!(!it.is_empty() && it.len() <= SEGMENT);
+        all.extend(it);
+    }
+    Ok(all)
 }
 
 const WORDS: [&[u8]; 12] = [
@@ -194,7 +209,12 @@ impl std::ops::AddAssign for Seen {
 }
 
 /// Reads a group with both until a frame is refused.
-fn answers(ours: &mut Decoder, theirs: &mut Theirs, group: &[(Vec<u8>, usize)], seen: &mut Seen) {
+pub fn answers(
+    ours: &mut Decoder,
+    theirs: &mut Theirs,
+    group: &[(Vec<u8>, usize)],
+    seen: &mut Seen,
+) {
     ours.reset();
     theirs.reset();
     for (at, (sent, size)) in group.iter().enumerate() {
@@ -207,7 +227,7 @@ fn answers(ours: &mut Decoder, theirs: &mut Theirs, group: &[(Vec<u8>, usize)], 
                 &sent[sent.len().saturating_sub(40)..]
             )
         };
-        match (ours.frame(sent, *size), theirs.frame(sent, *size)) {
+        match (read(ours, sent, *size), theirs.frame(sent, *size)) {
             (Ok(ours), Ok(theirs)) => assert!(ours == theirs, "another frame: {}", which()),
             (Err(ours), Err(theirs)) => {
                 seen.refused += 1;
@@ -256,7 +276,7 @@ pub fn both_ways(
         theirs.reset();
         for (frame, sent) in frames.iter().zip(sent) {
             assert!(
-                reader.frame(sent, frame.len()).as_ref() == Ok(frame),
+                read(reader, sent, frame.len()).as_ref() == Ok(frame),
                 "we read {} bytes wrongly, at level {level}",
                 sent.len()
             );

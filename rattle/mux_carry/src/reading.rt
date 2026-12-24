@@ -2,6 +2,88 @@
 
 use mux_init::boxes::{Defaults, Header, Matrix, Media};
 
+pub const FTYP: u32 = 0x6674_7970;
+pub const MOOV: u32 = 0x6d6f_6f76;
+pub const MVHD: u32 = 0x6d76_6864;
+pub const MVEX: u32 = 0x6d76_6578;
+pub const MEHD: u32 = 0x6d65_6864;
+pub const TREX: u32 = 0x7472_6578;
+pub const TRAK: u32 = 0x7472_616b;
+pub const TKHD: u32 = 0x746b_6864;
+pub const EDTS: u32 = 0x6564_7473;
+pub const ELST: u32 = 0x656c_7374;
+pub const META: u32 = 0x6d65_7461;
+pub const TREF: u32 = 0x7472_6566;
+pub const UDTA: u32 = 0x7564_7461;
+pub const KIND: u32 = 0x6b69_6e64;
+const PSSH: u32 = 0x7073_7368;
+pub const IODS: u32 = 0x696f_6473;
+pub const MDIA: u32 = 0x6d64_6961;
+pub const MDHD: u32 = 0x6d64_6864;
+pub const HDLR: u32 = 0x6864_6c72;
+pub const ELNG: u32 = 0x656c_6e67;
+pub const ILST: u32 = 0x696c_7374;
+pub const MINF: u32 = 0x6d69_6e66;
+pub const VMHD: u32 = 0x766d_6864;
+pub const SMHD: u32 = 0x736d_6864;
+pub const DINF: u32 = 0x6469_6e66;
+pub const DREF: u32 = 0x6472_6566;
+pub const STBL: u32 = 0x7374_626c;
+pub const STSD: u32 = 0x7374_7364;
+pub const STTS: u32 = 0x7374_7473;
+pub const CTTS: u32 = 0x6374_7473;
+pub const STSC: u32 = 0x7374_7363;
+pub const STSZ: u32 = 0x7374_737a;
+pub const STSS: u32 = 0x7374_7373;
+pub const STCO: u32 = 0x7374_636f;
+pub const CO64: u32 = 0x636f_3634;
+pub const SBGP: u32 = 0x7362_6770;
+pub const SGPD: u32 = 0x7367_7064;
+const FREE: u32 = 0x6672_6565;
+const SKIP: u32 = 0x736b_6970;
+
+/// Whether moq-mux drops boxes of this kind wherever they are: those that only take up room, and those with keys for some DRM.
+pub fn is_room(kind: u32) -> bool {
+    kind == FREE || kind == SKIP || kind == PSSH
+}
+
+/// Whether these bytes are UTF-8.
+pub fn is_text(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok()
+}
+
+/// A text up to the zero that ends it, or up to the end.
+pub fn text(bytes: &[u8]) -> Option<&[u8]> {
+    let mut end = 0;
+    'bytes: while end < bytes.len() && bytes[end] != 0 {
+        end += 1;
+    }
+    let text = &bytes[..end];
+    if is_text(text) { Some(text) } else { None }
+}
+
+/// Reads bytes.
+#[derive(Clone, Copy, Drop)]
+pub struct Reader<'a> {
+    pub rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    pub fn take(&mut self, count: usize) -> Option<&'a [u8]>
+        ensures { (it : _) → result ≡ Some it → length it.now ≡ count }
+    {
+        let (taken, rest) = self.rest.split_at_checked(count)?;
+        self.rest = rest;
+        Some(taken)
+    }
+
+    pub fn byte(&mut self) -> Option<u8> {
+        let (first, rest) = self.rest.split_first()?;
+        self.rest = rest;
+        Some(*first)
+    }
+}
+
 /// Reads big-endian fields.
 #[derive(Clone, Copy, Drop)]
 pub struct Fields<'a> {
@@ -34,9 +116,16 @@ impl<'a> Fields<'a> {
         }
     }
 
-    pub fn long(&mut self) -> Option<u64> {
-        let (high, low) = (self.word()?, self.word()?);
-        Some(((high as u64) << 32) | low as u64)
+    pub fn long(&mut self) -> Option<u64>
+        ensures { (it : ℕ) → result ≡ Some it → self.old.rest.now ≡ specs.long it ++ self.new.rest.now }
+    {
+        match self.rest {
+            &[a, b, c, d, e, f, g, h, ref rest @ ..] => {
+                self.rest = rest;
+                Some(u64::from_be_bytes([a, b, c, d, e, f, g, h]))
+            }
+            _ => None,
+        }
     }
 
     /// 64 bits in the first version of a box, and 32 in the one before.
@@ -57,26 +146,36 @@ pub struct Found<'a> {
     pub body: &'a [u8],
 }
 
-/// Takes the first box, if it's whole and says its size in 32 bits.
+/// Takes the first box, if it's whole. It says its size in 32 bits or in 64, or it takes up the rest.
 pub fn next<'a>(rest: &mut &'a [u8]) -> Option<Found<'a>>
-    ensures {
-        (it : _) → result ≡ Some it → rest.old.now ≡ specs.box it.kind it.body.now ++ rest.new.now
+    ensures splits {
+        (it : _) → result ≡ Some it →
+            (header : _) × (rest.old.now ≡ header ++ (it.body.now ++ rest.new.now)) × specs.IsHeader it.kind it.body.now header
     }
+    ensures shorter { (it : _) → result ≡ Some it → length rest.new.now < length rest.old.now }
 {
     let mut fields = Fields { rest: *rest };
     let size = fields.word()?;
     let kind = fields.word()?;
-    let (body, after) = fields.rest.split_at_checked(size.checked_sub(8)? as usize)?;
+    let size = match size {
+        0 => fields.rest.len(),
+        1 => usize::try_from(fields.long()?.checked_sub(16)?).ok()?,
+        _ => size.checked_sub(8)? as usize,
+    };
+    let (body, after) = fields.rest.split_at_checked(size)?;
     *rest = after;
     Some(Found { kind, body })
 }
 
-/// Whether this is boxes, and each of one of these kinds. Only `many` may be there more than once.
-pub fn has_only(data: &[u8], kinds: &[u32], many: Option<u32>) -> bool {
+/// Whether this is boxes, and each of one of these kinds or dropped. Only `many` may be there more than once.
+pub fn has_only(data: &[u8], kinds: &[u32], many: &[u32]) -> bool {
     let mut rest = data;
     let mut seen = 0_u32;
     'boxes: while !rest.is_empty() {
         let Some(it) = next(&mut rest) else { return false };
+        if is_room(it.kind) {
+            continue 'boxes;
+        }
         let mut at = 0;
         'kinds: while at < kinds.len() && kinds[at] != it.kind {
             at += 1;
@@ -85,7 +184,7 @@ pub fn has_only(data: &[u8], kinds: &[u32], many: Option<u32>) -> bool {
             return false;
         }
         let bit = 1_u32 << at as u32;
-        if seen & bit != 0 && many != Some(it.kind) {
+        if seen & bit != 0 && !many.contains(&it.kind) {
             return false;
         }
         seen |= bit;
@@ -96,7 +195,7 @@ pub fn has_only(data: &[u8], kinds: &[u32], many: Option<u32>) -> bool {
 /// The last box of a kind.
 pub fn find<'a>(data: &'a [u8], kind: u32) -> Option<&'a [u8]>
     ensures {
-        (body : _) → result ≡ Some body → specs.Within (specs.box kind body.now) data.now
+        (body : _) → result ≡ Some body → specs.Has kind body.now data.now
     }
 {
     let mut rest = data;
@@ -107,18 +206,6 @@ pub fn find<'a>(data: &'a [u8], kind: u32) -> Option<&'a [u8]>
         }
     }
     found
-}
-
-/// How many boxes of a kind there are.
-pub fn count(data: &[u8], kind: u32) -> usize {
-    let mut rest = data;
-    let mut count = 0;
-    'boxes: while let Some(it) = next(&mut rest) {
-        if it.kind == kind {
-            count += 1;
-        }
-    }
-    count
 }
 
 fn matrix(fields: &mut Fields<'_>) -> Option<Matrix> {
@@ -168,7 +255,11 @@ pub fn mdhd(body: &[u8]) -> Option<Media> {
     }
     let (created, modified) = (fields.wide(version)?, fields.wide(version)?);
     let scale = fields.word()?;
-    let duration = fields.wide(version)?;
+    let duration = match fields.wide(version)? {
+        // No duration, in 32 bits.
+        0xffff_ffff if version == 0 => 0xffff_ffff_ffff_ffff,
+        known => known,
+    };
     let language = fields.half()? & 0x7fff;
     let _ = fields.half()?;
     if !fields.is_empty() {

@@ -1,8 +1,11 @@
 //! How a relay that stops lets its sessions go: moq-relay's `shutdown.rs`, with one owner and the time as an argument.
 //!
-//! Sockets, GOAWAYs on the wire, tasks and clocks stay in Rust, which carries out each [`Step`](drain::Step).
+//! [`Drain`](drain::Drain) is one drain, and [`Drains`](drains::Drains) all of a relay, whose links to other relays may have one of
+//! their own. Sockets, GOAWAYs on the wire, tasks and clocks stay in Rust, which carries out each [`Step`](drain::Step).
 
 #![total]
 
 pub mod drain;
+pub mod drains;
+pub mod due;
 pub mod table;

@@ -1,0 +1,9 @@
+//! Cuts frames into CMAF fragments, as moq-mux's `container/fmp4` does: whole segments, parts of a segment that is still coming,
+//! and a track that is written from its start.
+
+#![total]
+#![never_panics]
+
+pub mod export;
+pub mod muxer;
+pub mod parts;

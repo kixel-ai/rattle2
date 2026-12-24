@@ -1,0 +1,8 @@
+//! When the frames of a fragment decode, and how long each lasts, as moq-mux's `container/fmp4` and `container/declared` say it.
+
+#![total]
+#![never_panics]
+
+pub mod clock;
+pub mod opus;
+pub mod timing;

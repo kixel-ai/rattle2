@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use max, ◌+◌, ◌*◌, ◌≤◌
+from Rattle.jitter_steer.crate.given use acquire-acquired_by-given
+from Rattle.jitter_steer.specs use or_none
+
+abbrev pub acquire-acquired_by {𝓁} : acquire-acquired_by-given {𝓁, _}
+acquire-acquired_by = record {
+  late = λ now. now.end ≤ now.args.acquire.since + now.args.pilot.now.delay;
+  marks = λ now. now.end ≤ now.args.acquire.since + now.args.pilot.now.delay;
+  awaited = λ now. now.wait ≤ max (2 * now.args.pilot.now.delay) (or_none now.args.pilot.now.awaiting);
+}

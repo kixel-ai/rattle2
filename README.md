@@ -71,7 +71,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
 | [`fanout`](#fanout), a log that many threads read without a lock, tells each reader exactly how many messages it missed, and never gives it one that isn't what the log has there | **Proven** by Rattle, about its MIR, [as below](#fanout) |
 | `fanout` loses no wake, and calls a message missed only if it was evicted | **Tested**, [as below](#fanout) |
-| [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics, and its workers make only [the system calls that it lists](rattle/native_relay/specs/Allows.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
+| [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
+| Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
 | [`slab`](#slabs), a store for moq's frames, never uses memory again that someone still reads, and never changes what they read | **Proven** by Rattle, about its MIR, [as below](#slabs) |
 | [`worker`](#workers), a relay's state with an engine for each thread and no lock, never panics, loses no reference to its bytes, and counts each group that a reader misses | **Proven** by Rattle, about its MIR, [as below](#workers) |
@@ -1281,7 +1282,7 @@ just native-relay                       # prove it, compile it at -O3, and test 
 | Claim | How we know |
 |---|---|
 | The program has no undefined behavior and never panics, whatever its peers send | **Proven** by Rattle for the executable, given its models of x86-64 and Linux and the rest of [what it trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted). It can still run out of memory or stack, and abort |
-| A worker's loop makes [12 system calls](rattle/native_relay/specs/Allows.antt), beside those for memory and locks: for its sockets, `epoll`, the clock, and to read and write what is open. None opens a file, starts a program or connects a socket | **Proven**, but in the theorem of its crate, not in the program's, [as below](#what-the-limit-says) |
+| A worker first [gives its rights up](#locked-down). Only if that worked it goes on, and then makes [11 system calls](rattle/native_relay/specs/Lib.antt), beside those for memory and locks: for its sockets, `epoll`, the clock, and to read and write what is open. None opens a file, starts a program or connects a socket | **Proven**, but in the theorem of its crate, not in the program's, [as below](#what-the-limit-says) |
 | `shard` and the 13 crates below it make no system call but for memory and locks | **Proven**, each in its own theorem |
 | A worker holds at most 64 KiB of a peer's unfinished record, and 400 KiB of output that waits for it to read | **Proven**, as [invariants of the types](rattle/native_relay/shard/src/peer.rt). Requests that a publisher has yet to get wait beside that, one for each track at most, by the limit below |
 | A worker takes at most 16,384 peers, 1,024 subscriptions at a time and 1,024 announcements ever from each, 65,536 tracks, 256 KiB for a group, and 64 MiB each for the groups that it keeps and for unfinished ones | **Checked** by the code, which no theorem says, nor that it bounds the notes between workers. **Tested**, but for the peers and the tracks: a peer that wants one more is closed, 120 MB of a group that never ends cost 32 to 34 MiB, and tracks that are over make room for others |
@@ -1294,13 +1295,50 @@ just native-relay                       # prove it, compile it at -O3, and test 
 
 ### What the limit says
 
-- **It is the crate's.** A function with a limit can't call `spawn`, so `main` starts the workers outside of any. The program's theorem only has the limit of `main`, which has none. That `relay` keeps its own is part of the theorem of the crate, which the same `just prove` checks.
+- **It is the crate's.** Only one thread of a program can own the log of its calls, so `main` starts the workers outside of any claim about it. Rattle proves [`relay::run`](rattle/native_relay/src/relay.rt) twice, with its clauses about IO and without. The first is part of the crate's theorem, which the same `just prove` checks. The program's theorem says nothing of it, nor that `main` runs its workers by this function.
 - **It names calls, and not what they are given.** One that allows `sendto` and `sendmsg` allows any address, and one that allows `write` any open descriptor. That datagrams go only to where a peer's subscription came from is not proven.
-- **It lists calls and not when.** `setup` opens the sockets before the workers start, with a longer list of its own.
+- **It says when only for the first four.** After those, the 11 may come in any order. `setup` opens the sockets before the workers start, with [a list of its own](rattle/native_relay/specs/Allows.antt) that has no read.
+
+### Locked down
+
+[`lockdown`](rattle/lockdown) is one function without foreign code, `lock_down`, for any thread that has all it needs open. It takes four system calls: no new privileges, no capabilities, and a Landlock domain that has every right of Linux 6.12 and no rule, so that all of those are denied.
+
+| Claim | How we know |
+|---|---|
+| A worker of `native_relay` makes these four calls first, with exactly these arguments, each only after the one before it worked. Unless all four did, `relay::run` makes no other call, and `main` then says why and ends the program. So it reads no byte of a peer before that | **Proven** by Rattle, in the theorems of `lockdown` and of `native_relay`'s crate, given Rattle's models of Linux and x86-64 |
+| The proof notices a mistake | **Tested** by hand, which no recipe repeats. Rattle refused the relay with the call after its loop, with it after one read, with its answer ignored, and with one more kind of call. It refused `lock_down` with an answer ignored, twice, and with one right left out |
+| Linux does what these calls ask | **Assumed.** Rattle's model says what is called and returned, and not what Landlock then refuses |
+| Afterwards the thread, and one that it starts, can't open a file, or connect or bind a TCP socket. What was open still works, and all capabilities are gone | **Tested** by `just lockdown` on Linux 6.18, with a file and ports that worked just before |
+| All threads of the relay have `no_new_privs` and no capability | **Tested** by `just native-relay` |
+
+- **It leaves some rights.** A thread that is taken over can still send UDP anywhere, which the test shows too. By Linux's documentation it can also connect to a Unix socket by its path, and change a file's mode, owner and times, as far as its user may. Only its list of calls, which Rattle proves for the code as it is, says that it does none of that.
+- **It wants Linux 6.12.** An older one refuses these rules. Then `lock_down` returns false and the relay ends, instead of going on with some of its rights.
+- **It is for one thread,** and leaves one descriptor open in each. The main one locks itself down before it starts the workers, which no contract says. Each worker does it again, so that its own proof depends on nobody else.
+- **The test can't show that `no_new_privs` changes,** as our sandbox had already set it.
+- **It costs nothing for each frame** that we could measure: 4.23 µs of CPU time, 4.10 to 4.50, against 4.57, 4.26 to 5.27, before it with 1 worker, and 4.67, 4.48 to 5.16, against 4.61, 4.40 to 5.69, with 4. That is six runs of each on a shared cloud machine, which has no counter for instructions.
+
+### What else Linux offers
+
+What `std` has beside that, and whether it could replace the C and Rust that [`native_ffi`](#foreign-calls) trusts. It has 25 axioms, 3 of them for UDP, and still does. `native_relay` and `lockdown` have none. We only read the rows without a "used" or "measured", and built nothing for them:
+
+| | Worth it? |
+|---|---|
+| `lock_down` elsewhere | **For a native program that gets its input open,** such as a demuxer: it needs no rule. moq's and kodecs' run in Rust, inside the app's process, so they would need a process of their own first, and Rust's own Landlock crate. A worker that dials or opens files after it starts needs rules by port or path, which `std` has and we haven't tried |
+| Vectored and batched IO | **Not for UDP.** `send_message` and `receive_message` take no control data, so no GSO, GRO or ECN, and there is no `sendmmsg` or `recvmmsg`. For streams it is used: `native_relay` writes by `send_message` |
+| Socket options, about 30 to set | **For TCP, yes,** and `TCP_NODELAY` is used. **Not for QUIC:** of what `kuic-sock` and our C set, `std` has `SO_REUSEPORT` and the sizes of the buffers, and lacks `UDP_SEGMENT`, `UDP_GRO`, `IP_RECVTOS`, `IP_PKTINFO` and `IP_MTU_DISCOVER`. So the 3 axioms stay |
+| `sendfile`, `splice`, `copy_file_range` | **No.** What a relay sends is in memory. A file sent over HTTPS or QUIC is encrypted in the program first, and `std` can't turn on the kernel's TLS |
+| `memfd_create` and seals | **No.** They are for memory that processes share, and nothing here does. There is no `mmap` to read it by either |
+| `timerfd`, `eventfd2` | **Yes,** and [both are used](rattle/native_relay/src/alarm.rt) |
+| `Signals` | **Not yet.** It would replace no foreign code. [`moq_drain`](#a-relay-that-leaves) decides whom to send a GOAWAY and when to close, but the records of `native_relay` have none, so a relay that speaks QUIC is the one to use both |
+| `Logged`, for a claim about a file's calls | **Not for the archive,** whose [order of writes](#archive-core) is proven of a model, while Rust talks to an object store. It fits [`snek`'s cache and ledger](quest/m12/snek-native-rattle.md), if those get a claim about files |
+| `std::env` | **Yes,** and it is used. The arguments and the environment are in memory from the start, so they take no system call |
+| `net::dns::Resolver`, to dial only what is allowed | **No.** `look_up` promises only not to panic, and not whose addresses it gives. A check of an address can be proven without it, and the dialing is in Rust |
+
+**What is missing:** `io_uring`, `sendmmsg`, `recvmmsg`, `seccomp`, `mmap`, `fork` and `execve`. So a native program can't limit which system calls it makes but by its proof, nor start another. TLS, AEAD and batched UDP stay foreign, with their axioms.
 
 ### What it costs
 
-`just native-relay-bench` counts what a relay spends on each frame that it delivers, in the shape of moq's `chat`: 2,000 viewers of one track, and a group of one 300-byte frame every 100 ms. `mir2rs` can't translate threads or sockets, so its table has [a loop in Rust](parity/native/src/bin/relay.rs) around the same `shard`, which asks Linux for the same things and passes the same tests. These are the medians and ranges of three runs, on four fast cores of a Core Ultra 7 270K Plus:
+`just native-relay-bench` counts what a relay spends on each frame that it delivers, in the shape of moq's `chat`: 2,000 viewers of one track, and a group of one 300-byte frame every 100 ms. `mir2rs` can't translate threads or sockets, so its table has [a loop in Rust](parity/native/src/bin/relay.rs) around the same `shard`, which asks Linux for the same things, but keeps its rights, and passes the same tests but the one for those. These are the medians and ranges of three runs, on four fast cores of a Core Ultra 7 270K Plus, from before the workers [locked themselves down](#locked-down):
 
 **Rattle's own binary,** `native_relay` at `-O3`:
 
@@ -1332,6 +1370,7 @@ just native-relay                       # prove it, compile it at -O3, and test 
 ### What it lacks
 
 - **TLS, QUIC and authorization.** Anyone who connects can publish anything, and there is no congestion control but TCP's. [Foreign calls](#foreign-calls) are one way to the first two.
+- **A graceful end.** It stops when it is killed.
 - **Interop.** There is no `SETUP` and no discovery: a reader has to know the path and the identity of a broadcast. It is IPv4 on loopback only.
 - **Most of MoQ.** A subscription is live, for whole groups, from the newest one on. There is no fetch, and one group at a time for each track.
 - **A life of many tracks.** The number of a track isn't used again, so a relay ends its service after 65,536 of them. It also stays subscribed to a track that nobody reads any more.
@@ -2450,6 +2489,7 @@ just fanout                     # prove rattle/fanout, and run it
 just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
 just native-ffi                 # prove rattle/native_ffi, given its axioms, and run it
 just native-ffi-bench bench     # time calls between Rattle and foreign code beside Rust alone, or count instructions (sim)
+just lockdown                   # prove rattle/lockdown, and let Linux refuse what its probe tries after it
 just native-relay               # prove rattle/native_relay, compile it at -O3, and test it over loopback
 just native-relay-bench         # compare its instructions and time for each frame with the same cores through mir2rs and rustc
 just cancellation-sim           # prove rattle/cancellation, compare its two receivers, and count the instructions of each

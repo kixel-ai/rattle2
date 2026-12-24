@@ -731,6 +731,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2js"
+version = "0.0.0"
+dependencies = [
+ "rattle-ir",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [

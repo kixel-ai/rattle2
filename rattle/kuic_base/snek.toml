@@ -39,3 +39,15 @@ interpreted = [
 
 # It prints a line for each call in `mir/calls.txt`.
 calls = "kuic_base::recorded"
+
+# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these, and a part of why it refuses each.
+[js.refused]
+"kuic_base::plain::impl-Offsets::new" = "a pointer with another one's address"
+"kuic_base::plain::impl-Offsets::len" = "a pointer with another one's address"
+"kuic_base::plain::impl-Offsets::contains" = "a pointer with another one's address"
+"kuic_base::plain::impl-Offsets::insert" = "a pointer with another one's address"
+"kuic_base::plain::impl-Offsets::remove" = "a pointer with another one's address"
+"kuic_base::plain::impl-Offsets::min" = "a pointer with another one's address"
+"kuic_base::plain::impl-Offsets::pop_min" = "a pointer with another one's address"
+"kuic_base::plain::impl-Offsets::overlapping" = "a pointer with another one's address"
+"kuic_base::script::sets_cases" = "a pointer with another one's address"

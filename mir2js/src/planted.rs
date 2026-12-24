@@ -1,0 +1,55 @@
+//! The mistakes that `mir2js/tests/planted.py` plants in the runtime. `plant!` has those in the translator.
+
+pub use rattle_ir::planted::picked;
+
+/// Mistakes in the runtime: the file, what is there once, and what takes its place.
+const RUNTIME: [(&str, &str, &str, &str); 5] = [
+    (
+        "carry",
+        "rs/wide.ts",
+        "const hi = hiOf(a) + sign * hiOf(b) + Math.floor(lo / 4294967296);",
+        "const hi = hiOf(a) + sign * hiOf(b);",
+    ),
+    (
+        "carry-128",
+        "rs/wide.ts",
+        "const w2 = x.w2 + sign * y.w2 + Math.floor(w1 / 4294967296);",
+        "const w2 = x.w2 + sign * y.w2;",
+    ),
+    (
+        "endian",
+        "rs/memory.ts",
+        "num(block, i) | (num(block, i + 1) << 8)",
+        "num(block, i + 1) | (num(block, i) << 8)",
+    ),
+    (
+        "store-word",
+        "rs/memory.ts",
+        "word(value, k >> 2)",
+        "word(value, 0)",
+    ),
+    (
+        "overlap",
+        "rs/memory.ts",
+        "if (to === from && j < i)",
+        "if (to === from && j > i)",
+    ),
+];
+
+/// The text of this file of the runtime.
+#[expect(
+    clippy::panic,
+    reason = "a mistake that can't be made has to stop the test"
+)]
+pub fn runtime(file: &str, text: &str) -> String {
+    for (name, of, right, wrong) in RUNTIME {
+        if picked() == Some(name) && file == of {
+            let count = text.matches(right).count();
+            if count != 1 {
+                panic!("{file} has {count} of `{right}`, so `{name}` can't be planted");
+            }
+            return text.replace(right, wrong);
+        }
+    }
+    text.to_string()
+}

@@ -4,6 +4,7 @@ members = [
   "generated/*",
   "kuic_buffer",
   "migrate",
+  "mir2js",
   "mir2rs",
   "model",
   "mux",
@@ -36,6 +37,7 @@ undocumented_unsafe_blocks = "deny"
 [workspace.dependencies]
 getrandom = "0.4"
 kio = "0.7.3"
+mir2js = { path = "mir2js" }
 mir2rs = { path = "mir2rs" }
 rattle-ir = { path = "rattle-ir" }
 record = { path = "record" }

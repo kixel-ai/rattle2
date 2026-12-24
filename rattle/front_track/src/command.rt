@@ -1,0 +1,193 @@
+//! What the front hears of, and what it asks for.
+
+use kio::clock::Instant;
+
+/// A route that the table selected. The front knows it by the table's number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Candidate {
+    pub route: u64,
+    /// It is a broadcast that was published here.
+    pub is_local: bool,
+    /// Its publisher named the identity, and not a session. So another copy is the same stream.
+    pub is_carried: bool,
+    /// It is a claim, which the table keeps for a while once its session has closed.
+    pub is_claim: bool,
+    /// It is about to go, so no standby watches it.
+    pub is_draining: bool,
+}
+
+/// What a failure says of another try.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// The source judged nothing, so it may answer another time.
+    Passing,
+    /// The source lost its way to the content, so only another route helps.
+    Unroutable,
+    /// It judged what was asked, and would again.
+    Final,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// Rust's number of the error that it reported.
+    Said { number: u64, kind: Kind },
+    /// No route is left.
+    Unroutable,
+    /// A copy of the track isn't what the first one said it is.
+    Differs,
+    /// Nobody needs the front any more.
+    Retired,
+    /// The origin has closed.
+    Closed,
+}
+
+impl Why {
+    pub fn kind(self) -> Kind {
+        match self {
+            Why::Said { number: _, kind } => kind,
+            Why::Unroutable => Kind::Unroutable,
+            Why::Differs | Why::Retired | Why::Closed => Kind::Final,
+        }
+    }
+}
+
+/// A track of the front, until it is forgotten. No later one has the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Id {
+    pub slot: u32,
+    pub serial: u64,
+}
+
+/// A track that somebody reads, who has to be told how it ends.
+///
+/// It is linear, so code that forgets a reader doesn't compile. It ends by [`Command::Finish`], [`Command::Abort`] or
+/// [`Command::Release`], or since the readers left.
+pub struct Owed {
+    track: Id,
+}
+
+impl Owed {
+    pub fn new(track: Id) -> Owed {
+        Owed { track }
+    }
+
+    /// Its readers know, or have left.
+    pub fn settle(self) -> Id {
+        let Owed { track } = self;
+        track
+    }
+}
+
+/// A route that was asked for the broadcast, and has yet to answer. It is linear too, and ends by Rust's answer, by
+/// [`Command::Abandon`] or by [`Command::AbandonAlternate`].
+pub struct Flight {
+    route: u64,
+}
+
+impl Flight {
+    pub fn new(route: u64) -> Flight
+        ensures { result.route ≡ route }
+    {
+        Flight { route }
+    }
+
+    pub fn route(&self) -> u64
+        ensures { result ≡ self.now.route }
+    {
+        self.route
+    }
+
+    pub fn land(self) -> u64 {
+        let Flight { route } = self;
+        route
+    }
+}
+
+/// A source that Rust holds for the front. It is linear as well, and ends by [`Command::Detach`].
+pub struct Source {
+    id: u64,
+}
+
+impl Source {
+    pub fn new(id: u64) -> Source
+        ensures { result.id ≡ id }
+    {
+        Source { id }
+    }
+
+    pub fn id(&self) -> u64
+        ensures { result ≡ self.now.id }
+    {
+        self.id
+    }
+
+    /// Rust has let go of it.
+    pub fn end(self) -> u64 {
+        let Source { id } = self;
+        id
+    }
+}
+
+/// Those who asked for the broadcast before a source was there. They are told once, by [`Command::Resolve`] or [`Command::Reject`].
+pub struct Requesters {
+    is_told: (),
+}
+
+impl Requesters {
+    pub fn new() -> Requesters {
+        Requesters { is_told: () }
+    }
+
+    pub fn settle(self) {
+        let Requesters { is_told: _ } = self;
+    }
+}
+
+/// What Rust does. Sources and routes are numbers here, and the front's own handles come back when it is done with them.
+pub enum Command {
+    /// Read the route table, and answer with `selected`.
+    Reselect,
+    /// Ask this route for the broadcast, and answer with `attached` or `refused`.
+    Request { route: u64 },
+    /// Ask this other route too, and answer with `alternate_attached` or `alternate_refused`.
+    RequestAlternate { route: u64 },
+    /// Nobody waits for this route's answer any more. One that still comes changes nothing.
+    Abandon(Flight),
+    /// The same for `RequestAlternate`. The same route may still be asked to serve.
+    AbandonAlternate(Flight),
+    /// Let go of this source. With `is_draining`, what it was asked for tracks may still be answered.
+    Detach { source: Source, is_draining: bool },
+    /// The broadcast has a source.
+    Resolve(Requesters),
+    /// It will never have one, for the reason of the `End` before.
+    Reject(Requesters),
+    /// Ask the source for its copy of the track, and answer with `track_info` or `track_refused`.
+    Query { track: Id, source: u64 },
+    /// Read the track from this copy, each reader from where it is.
+    Splice { track: Id, source: u64 },
+    /// Nobody reads the track now, so drop its copy.
+    Park { track: Id },
+    /// Nobody has read the track for a while. Drop it and answer with `forgotten`, unless somebody reads it by now.
+    Forget { track: Id },
+    /// The track has ended, but its groups may still be read. If so, ask the source for a copy, as for `Query`.
+    Reroute { track: Id, source: u64 },
+    /// No other copy of this ended track will come.
+    Conclude { track: Id },
+    /// The track is whole.
+    Finish(Owed),
+    /// The track failed.
+    Abort(Owed, Why),
+    /// The front is over. The track is read to the end of the copy that it has, or was asked for. If there is none, it failed, for this
+    /// reason or else that of the front.
+    Release(Owed, Option<Why>),
+    /// Call `deadline` at this time, and at no other.
+    Arm(Option<Instant>),
+    /// Nobody needs the front. Close the broadcast and answer with `retired`, or with `held` if somebody took it since.
+    Retire,
+    /// The front is over. Nothing may join it from now on.
+    End(Why),
+    /// Watch this route's copy beside the one that the track reads, and answer with `lagged` or `quiet`. The patience doubles so many
+    /// times. Without a source, the route has yet to answer.
+    Watch { track: Id, route: u64, source: Option<u64>, patience: u32 },
+    Unwatch { track: Id },
+}

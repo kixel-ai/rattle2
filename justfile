@@ -94,6 +94,15 @@ upload *programs: toolchain
 fetch *programs:
     rattle/snek.sh fetch {{ programs }}
 
+# Write the TypeScript that `mir2js` makes of a program's MIR to .tmp/typescript/PROGRAM.
+js program *options:
+    rattle/snek.sh js {{ program }} {{ options }}
+
+# Compare that TypeScript with the WebAssembly of mir2rs and with moq's own JavaScript: how fast each is, and how large.
+js-bench:
+    rattle/snek.sh upstream parity/wire
+    quest gate mir2js/bench/run.py
+
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 rs program:
     rattle/snek.sh rs emit {{ program }}
@@ -109,6 +118,10 @@ mir2wasm: toolchain
 # Check that the engines or the encoder see planted bugs in rattle/mir2wasm, which Rattle proves all the same.
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
+
+# Check that Rattle refuses each planted mistake in how rattle/cpython_bytes treats an object of CPython's, the GIL or an exception.
+cpython-bugs: toolchain
+    quest gate python3 -I rattle/cpython_bytes/bugs.py
 
 # Compile the leaves in wasm2lean to WebAssembly, or only these, and check the Lean proofs about those bytes. Only azure-x64
 # and azure-arm may run Lean.
@@ -163,12 +176,17 @@ test *args:
 # Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2llvm --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
 llvm *args:
     cargo build -p mir2llvm --example check
     nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" {{ args }}
+
+# Make a shared and a static library that C calls of these crates, which have a `[c]` in their snek.toml, from their MIR and with no Rust. It goes to .tmp/c, and `just fetch` gets the MIR.
+c +arguments:
+    cargo build -p snek
+    nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/snek" c {{ arguments }}
 
 # Compare `mir2llvm` with `mir2rs` through `rustc`, and with Rattle's own compiler where that runs: `run` for the code, `compile` for the time to make it.
 llvm-bench part *args:

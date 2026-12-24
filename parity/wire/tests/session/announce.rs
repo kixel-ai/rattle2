@@ -1,7 +1,7 @@
 //! What each side announces, and what the rights let through. Time is tokio's, as in `control`.
 
 use super::control::{accepted, beneath, dial, dialled, granted, may_subscribe, run, token};
-use super::{Driver, Theirs, during, link, until};
+use super::{Driver, Theirs, during, link, named, until};
 use moq_net::announce::Event;
 use moq_net::auth::Grant;
 use moq_net::origin::{self, Producer, Route, RouteOptions};
@@ -15,7 +15,7 @@ use std::task::Poll;
 const LOST: u64 = 800;
 
 /// The sessions of this one pass on what others announced if it `forwards`.
-fn producer(forwards: bool) -> Producer {
+pub(super) fn producer(forwards: bool) -> Producer {
     let mut config = origin::Config::default();
     config.proxy = forwards;
     let (producer, driver) = Producer::new(config);
@@ -23,7 +23,7 @@ fn producer(forwards: bool) -> Producer {
     producer
 }
 
-fn config(id: u64, forwards: bool) -> Config {
+pub(super) fn config(id: u64, forwards: bool) -> Config {
     Config {
         limits: Limits {
             streams: 256,
@@ -40,7 +40,7 @@ fn config(id: u64, forwards: bool) -> Config {
     }
 }
 
-fn endpoint(id: u64, forwards: bool) -> Endpoint {
+pub(super) fn endpoint(id: u64, forwards: bool) -> Endpoint {
     let config = config(id, forwards);
     Endpoint::with_config(1 << 20, 4096, 256, config, Rights::all(), None, None)
 }
@@ -53,7 +53,7 @@ fn rights(subscribe: &[&str], publish: &[&str]) -> Rights {
 }
 
 /// Who dials, how many bytes a stream holds, and whether both sides forward, so that they trade routes.
-const WAYS: [(bool, usize, bool); 6] = [
+pub(super) const WAYS: [(bool, usize, bool); 6] = [
     (true, 1 << 20, false),
     (false, 1 << 20, false),
     (true, 60, false),
@@ -73,7 +73,7 @@ impl Shown {
         while let Some(it) = driver.endpoint.announced() {
             let key = (
                 driver.endpoint.path().to_string(),
-                driver.endpoint.identity().to_string(),
+                driver.endpoint.identity().unwrap().as_str().to_string(),
             );
             match it {
                 Announced::Live { epoch, .. } => {
@@ -93,7 +93,7 @@ impl Shown {
     }
 }
 
-fn route(origin: &Producer, path: &str, identity: &str, epoch: u64) -> Route {
+pub(super) fn route(origin: &Producer, path: &str, identity: &str, epoch: u64) -> Route {
     let identity: Identity = identity.parse().unwrap();
     let options = RouteOptions::default().with_identity(identity, epoch);
     origin.route(path, options).unwrap()
@@ -179,7 +179,7 @@ fn they_hear_what_we_announce() {
         run(async {
             let origin = producer(forwards);
             let mut endpoint = endpoint(7, forwards);
-            assert!(endpoint.announce("a/b", "one", 1));
+            assert!(endpoint.announce("a/b", &named("one"), 1));
             let mut read = Heard::new(&origin);
             let theirs = Theirs {
                 publish: Some(&origin),
@@ -189,13 +189,13 @@ fn they_hear_what_we_announce() {
             let (_session, mut driver) = link(theirs, is_client, room, endpoint).await;
             read.becomes(&mut driver, &["a/b"]).await;
             let long = format!("a/{}", "x".repeat(300));
-            assert!(driver.endpoint.announce(&long, "two", 1));
+            assert!(driver.endpoint.announce(&long, &named("two"), 1));
             read.becomes(&mut driver, &["a/b", &long]).await;
             // Another run of the same one is no news of its path.
-            assert!(driver.endpoint.announce("a/b", "one", 2));
-            assert!(driver.endpoint.unannounce(&long, "two"));
+            assert!(driver.endpoint.announce("a/b", &named("one"), 2));
+            assert!(driver.endpoint.unannounce(&long, &named("two")));
             read.becomes(&mut driver, &["a/b"]).await;
-            assert!(driver.endpoint.announce("c", "three", 1));
+            assert!(driver.endpoint.announce("c", &named("three"), 1));
             read.becomes(&mut driver, &["a/b", "c"]).await;
             driver.endpoint.leave();
             read.becomes(&mut driver, &[]).await;
@@ -217,11 +217,11 @@ fn their_relay_carries_what_we_announce_to_us() {
             let (_second, mut reader) = link(theirs(), false, room, endpoint(8, forwards)).await;
             assert!(reader.endpoint.want(""));
             let mut shown = Shown::default();
-            assert!(publisher.endpoint.announce("a/b", "one", 3));
-            assert!(publisher.endpoint.announce("c", "two", 1));
+            assert!(publisher.endpoint.announce("a/b", &named("one"), 3));
+            assert!(publisher.endpoint.announce("c", &named("two"), 1));
             let wanted = broadcasts(&[("a/b", "one", 3), ("c", "two", 1)]);
             both(&mut publisher, &mut reader, |it| shown.read(it) == &wanted).await;
-            assert!(publisher.endpoint.unannounce("c", "two"));
+            assert!(publisher.endpoint.unannounce("c", &named("two")));
             let wanted = broadcasts(&[("a/b", "one", 3)]);
             both(&mut publisher, &mut reader, |it| shown.read(it) == &wanted).await;
             publisher.endpoint.leave();
@@ -232,7 +232,11 @@ fn their_relay_carries_what_we_announce_to_us() {
 }
 
 /// Drives both of our ends until `done` says that the second is.
-async fn both(first: &mut Driver, second: &mut Driver, mut done: impl FnMut(&mut Driver) -> bool) {
+pub(super) async fn both(
+    first: &mut Driver,
+    second: &mut Driver,
+    mut done: impl FnMut(&mut Driver) -> bool,
+) {
     std::future::poll_fn(|cx| {
         first.poll(cx);
         second.poll(cx);
@@ -293,7 +297,7 @@ fn they_hear_what_the_rights_let_through() {
         let mut endpoint = endpoint(7, false);
         let all = ["a/b", "a/c", "b/a", "c"];
         for path in all {
-            assert!(endpoint.announce(path, path, 1));
+            assert!(endpoint.announce(path, &named(path), 1));
         }
         let mut read = Heard::new(&origin);
         let theirs = Theirs {
@@ -346,7 +350,7 @@ fn their_relay_waits_for_our_rights() {
         };
         let ours = Endpoint::with_config(1 << 20, 4096, 256, config, Rights::none(), None, None);
         let (_session, mut driver, _) = dial(client, ours).await;
-        assert!(driver.endpoint.announce("b", "two", 1));
+        assert!(driver.endpoint.announce("b", &named("two"), 1));
         until(&mut driver, |it| {
             it.events
                 .iter()
@@ -373,7 +377,7 @@ fn their_token_gives_them_our_announcements() {
         let client = Client::new().with_subscriber(origin.clone());
         let (session, mut driver, _) = dialled(client, Rights::none()).await;
         for path in ["a/b", "c"] {
-            assert!(driver.endpoint.announce(path, path, 1));
+            assert!(driver.endpoint.announce(path, &named(path), 1));
         }
         let mut read = Heard::new(&origin);
         let _credential = session.auth().add("secret").unwrap();
@@ -405,7 +409,7 @@ fn our_token_gives_us_their_announcements() {
         };
         let (_session, mut driver, _, mut requests) = accepted(server, Rights::all(), admit).await;
         for path in ["c/d", "e"] {
-            assert!(driver.endpoint.announce(path, path, 1));
+            assert!(driver.endpoint.announce(path, &named(path), 1));
         }
         assert!(driver.endpoint.want(""));
         // With the empty one, our end knows what it may do, and otherwise they leave out the same.

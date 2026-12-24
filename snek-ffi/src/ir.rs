@@ -127,7 +127,7 @@ impl Api {
         };
         if function
             .slots()
-            .any(|(_, loan)| loan.lenders.contains(&Arg::Param(n)))
+            .any(|(_, loan)| loan.lender == Some(Arg::Param(n)))
         {
             return false;
         }
@@ -192,11 +192,6 @@ impl Api {
             }
             _ => false,
         }
-    }
-
-    /// Whether a call may make a value that isn't `Send`. A binding with a loop then wakes that value's thread to free it.
-    pub fn unsent(&self) -> bool {
-        self.objects.iter().any(|o| !o.send)
     }
 }
 
@@ -293,11 +288,8 @@ pub struct Object {
     pub path: Path,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub docs: String,
-    /// Whether it is `Sync`: if not, `&self` borrows it on one thread at a time. One that isn't `Send` isn't `Sync` here
-    /// either, as only its thread borrows it.
+    /// Whether it is `Sync`: if not, one call at a time uses it, whatever its thread. Each is `Send`.
     pub sync: bool,
-    /// Whether it is `Send`: if not, its value stays on the thread that made it, which alone borrows, moves or drops it.
-    pub send: bool,
     /// Whether it is `Copy`, but has padding: taken by value, it is copied out of its handle rather than moved out.
     pub copy: bool,
     /// How many lifetime parameters it has, each `'static` in the glue.
@@ -329,8 +321,8 @@ impl Traits {
 /// The borrow in one slot of what a call returns.
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Loan {
-    /// The arguments that it borrows from: each whose lifetime the slot's type names.
-    pub lenders: Vec<Arg>,
+    /// What it borrows from, the one argument whose lifetime the slot's type names, or `'static`. None if it borrows nothing.
+    pub lender: Option<Arg>,
     /// Whether it is of an object that isn't `Clone`, so that no copy of it can cross.
     pub strict: bool,
 }
@@ -349,13 +341,12 @@ pub struct Function {
     /// The error of a `Result` it returns.
     pub err: Option<Type>,
     /// Whether what it returns is an object that borrows from its arguments: C owns a handle that keeps a shared borrow of
-    /// each lender, or a copy of it, until its value drops.
+    /// the lender, or a copy of it, until its value drops.
     pub holds: bool,
     /// Whether Rattle proved that it ends, and that it never panics.
     pub total: bool,
     /// Whether no code that it can reach is foreign, a callback or a Rust stand-in, nor may the glue drop another value around
-    /// it. See [`crate::leaf`]. A `_homed` twin waits for another thread, whatever this and `no_block` say.
-    /// A `_ref` twin may drop what other threads left to this one, unless the runtime's `Ref::is_direct` holds for each borrow.
+    /// it. See [`crate::leaf`].
     pub no_foreign_callback: bool,
     /// Whether no code that it can reach waits, loops, allocates or frees. See [`crate::leaf`].
     ///
@@ -399,6 +390,11 @@ impl Function {
 
     pub fn name(&self) -> &str {
         self.path.last().map_or("", String::as_str)
+    }
+
+    /// Whether what it returns keeps an argument borrowed.
+    pub fn keeps(&self) -> bool {
+        self.holds && (self.loans.iter()).any(|it| !matches!(it.lender, None | Some(Arg::Static)))
     }
 
     /// Whether only its `_ref` twin can cross: it returns a borrow that no copy stands for.

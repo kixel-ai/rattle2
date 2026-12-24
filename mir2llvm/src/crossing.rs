@@ -1,0 +1,816 @@
+//! Functions that C calls by the names of a [`Binding`], and those of C's that a crate only declares.
+//!
+//! Between our own functions a value goes as `form.rs` says, and C has the ways of `abi.rs`. Where those differ, a value goes
+//! through memory, which LLVM then removes.
+
+use crate::abi::{self, Convention, Part, Value, Way};
+use crate::code::{Code, Kind, POINTER, Scalar, U64};
+use crate::emit::Emitter;
+use crate::form::Form;
+use crate::value::{self, at};
+use crate::{Target, planted};
+use rattle_ir::interface::{Shape, Signature, Written, refuse_alias};
+use rattle_ir::layout::Layout;
+use rattle_ir::types::{Id, Result, Type};
+
+/// A parameter on its way to or from C.
+struct Crossing {
+    ty: Id,
+    /// A slice's address and its length, or one value.
+    values: Vec<Value>,
+    /// For a slice, what an address that isn't null has to be aligned to.
+    slice: Option<u64>,
+}
+
+/// What a function takes from C and gives back, or the other way around.
+struct Boundary {
+    parameters: Vec<Crossing>,
+    convention: Convention,
+}
+
+impl<'t> Emitter<'t, '_> {
+    // ---- What C has a type for
+
+    /// `source` is what the crate says of this function.
+    fn boundary(&mut self, source: &Signature, parameters: &[Id], result: Id) -> Result<Boundary> {
+        refuse_alias(&source.aliases)?;
+        let written = source.receiver.iter();
+        let written: Vec<_> = written
+            .chain(source.parameters.iter().map(|it| &it.ty))
+            .collect();
+        if written.len() != parameters.len() {
+            return Err("its interface has other parameters".into());
+        }
+        for (&ty, it) in parameters.iter().zip(written) {
+            self.check_address(ty, it)?;
+        }
+        if let Some(it) = &source.result {
+            self.check_address(result, it)?;
+        }
+        let mut crossings = Vec::new();
+        for &ty in parameters {
+            crossings.push(self.crossing(ty)?);
+        }
+        let is_token = self.is_token(result)?;
+        let result = match self.types.get(result) {
+            Type::Unit => None,
+            _ if is_token => None,
+            _ if self.slice_of(result).is_some() => {
+                return Err(self.no_type(result, "C can't return a slice"));
+            }
+            _ => Some(self.c_value(result)?),
+        };
+        let mut values: Vec<Value> = Vec::new();
+        for it in &crossings {
+            values.extend(it.values.iter().cloned());
+        }
+        let target = planted!(self.options, OtherRules => match self.options.target {
+            Target::WindowsX64 => Target::LinuxX64,
+            _ => Target::WindowsX64,
+        }, self.options.target);
+        Ok(Boundary {
+            convention: abi::convention(target, &values, result.as_ref())?,
+            parameters: crossings,
+        })
+    }
+
+    fn crossing(&mut self, ty: Id) -> Result<Crossing> {
+        if self.is_token(ty)? {
+            return Ok(Crossing {
+                ty,
+                values: Vec::new(),
+                slice: None,
+            });
+        }
+        let Some(element) = self.slice_of(ty) else {
+            return Ok(Crossing {
+                ty,
+                values: vec![self.c_value(ty)?],
+                slice: None,
+            });
+        };
+        let one = |scalar: Scalar| Value {
+            size: 8,
+            align: 8,
+            scalars: vec![(0, scalar)],
+            is_aggregate: false,
+        };
+        Ok(Crossing {
+            ty,
+            values: planted!(self.options, SwappedSlice => vec![one(U64), one(POINTER)],
+                vec![one(POINTER), one(U64)]),
+            slice: Some(self.layout(element)?.align),
+        })
+    }
+
+    /// Whether C passes nothing for this, as it is a struct of ours without a `repr` that has no bytes. Such a value stands for what
+    /// its owner may do, and for whoever calls us that is one more promise.
+    fn is_token(&mut self, ty: Id) -> Result<bool> {
+        let Type::Named(path, _) = self.types.get(ty) else {
+            return Ok(false);
+        };
+        let shape = self.request.interface.and_then(|it| it.types.get(path));
+        let is_ours = shape.is_some_and(|it| it.reprs.is_empty() && it.variants.is_none());
+        Ok(is_ours && !self.is_opaque(ty) && self.layout(ty)?.size == 0)
+    }
+
+    /// Whether only C knows what is in one.
+    fn is_opaque(&self, ty: Id) -> bool {
+        let Type::Named(path, _) = self.types.get(ty) else {
+            return false;
+        };
+        let binding = self.request.binding;
+        binding.is_some_and(|it| it.opaque.contains(path))
+    }
+
+    /// Whether this is an address that is never null, and that C has as nothing more. A `Box` is one of what only C knows, as
+    /// nothing of ours can free that. The `check_c` of it comes first.
+    fn is_address(&mut self, ty: Id) -> Result<bool> {
+        let ty = self.within(ty)?;
+        Ok(match self.types.get(ty).clone() {
+            Type::NonNull => true,
+            Type::Named(path, arguments) if path == BOX => {
+                let is_c = arguments.first().is_some_and(|&it| self.is_opaque(it));
+                // An allocator may have bytes too.
+                is_c && self.layout(ty)?.size == 8
+            }
+            _ => false,
+        })
+    }
+
+    /// What C has for a `repr(transparent)` struct: its one field with bytes. Any other type is itself.
+    fn within(&mut self, mut ty: Id) -> Result<Id> {
+        while let Type::Named(path, arguments) = self.types.get(ty).clone() {
+            let shape = self.request.interface.and_then(|it| it.types.get(&path));
+            if !shape.is_some_and(|it| it.reprs == ["transparent"]) {
+                break;
+            }
+            let mut found = None;
+            for field in self.types.variants(&path, &arguments)?.concat() {
+                if self.layout(field)?.size > 0 && found.replace(field).is_some() {
+                    return Err(self.no_type(ty, "two of its fields have a size"));
+                }
+            }
+            ty = found.ok_or_else(|| self.no_type(ty, "nothing there has no size"))?;
+        }
+        Ok(ty)
+    }
+
+    /// The type of a slice's elements.
+    fn slice_of(&self, ty: Id) -> Option<Id> {
+        match self.types.get(ty) {
+            Type::Named(path, arguments)
+                if ["core::slice::RefSlice", "core::slice::MutSlice"].contains(&path.as_str()) =>
+            {
+                arguments.first().copied()
+            }
+            _ => None,
+        }
+    }
+
+    fn no_type(&self, ty: Id, why: &str) -> String {
+        format!("no translation for {} in C: {why}", self.types.name(ty))
+    }
+
+    /// A value that C passes by itself.
+    fn c_value(&mut self, ty: Id) -> Result<Value> {
+        self.check_c(ty, false)?;
+        let ty = self.within(ty)?;
+        let mut scalars = Vec::new();
+        self.scalars(ty, 0, &mut scalars)?;
+        if self.layout(ty)?.size <= 16 && self.has_lost_floats(ty)? {
+            return Err(self.no_type(
+                ty,
+                "`clang` 23 loses a part of an enum by value, if its number has 64 bits and only some variants have an `f64` or two `f32` after it. Give it a smaller number, or pass its address",
+            ));
+        }
+        scalars.sort_by_key(|it| it.0);
+        // The variants of an enum have their tag in one place.
+        scalars.dedup();
+        let is_aggregate = match self.types.get(ty) {
+            Type::Named(path, _) if [OPTION, RESULT, BOX].contains(&path.as_str()) => false,
+            // An enum without data is its tag.
+            Type::Named(..) => {
+                self.is_struct(ty)? || self.layout(ty)?.size != self.layout(ty)?.tag.1
+            }
+            _ => false,
+        };
+        let layout = self.layout(ty)?;
+        Ok(Value {
+            size: layout.size,
+            align: layout.align,
+            scalars,
+            is_aggregate,
+        })
+    }
+
+    /// Refuses a type that C may lay out in another way, or has none of. Rattle allows these for its own `extern "C"`.
+    fn check_c(&mut self, ty: Id, is_inside: bool) -> Result<()> {
+        if let Some(element) = self.slice_of(ty) {
+            return self.check_c(element, true);
+        }
+        match self.types.get(ty).clone() {
+            Type::Bool
+            | Type::Usize
+            | Type::Isize
+            | Type::RawPointer
+            | Type::NonNull
+            | Type::Float(_)
+            | Type::MaybeNan(_) => Ok(()),
+            Type::Int(it) if it.bits() <= 64 => Ok(()),
+            Type::Int(_) => Err(self.no_type(ty, "Windows has no such number")),
+            Type::Unit => Err(self.no_type(ty, "nothing there has no size")),
+            Type::Simd(..) => {
+                Err(self.no_type(ty, "how a vector is passed depends on the processor"))
+            }
+            Type::MaybeUninit(_) | Type::Array(..) if !is_inside => {
+                Err(self.no_type(ty, "it is only a field there"))
+            }
+            Type::Array(_, 0) => Err(self.no_type(ty, "nothing there has no size")),
+            Type::MaybeUninit(inner) | Type::Array(inner, _) => self.check_c(inner, true),
+            Type::Named(path, arguments) if path == OPTION => match arguments[..] {
+                [it] if *self.types.get(it) == Type::NonNull => Ok(()),
+                [it] if self.is_address(it)? => self.check_c(it, false),
+                _ => Err(self.no_type(ty, "only an address can be missing")),
+            },
+            // Null is the error, and has no more to say.
+            Type::Named(path, arguments) if path == RESULT => match arguments[..] {
+                // MIR lacks what a reference leads to, and this doesn't look for it in the source.
+                [it, _] if *self.types.get(it) == Type::NonNull => {
+                    Err(self.no_type(ty, "a reference there needs an `Option`"))
+                }
+                [it, error] if self.is_address(it)? && self.is_token(error)? => {
+                    self.check_c(it, false)
+                }
+                _ => Err(self.no_type(ty, "it needs an address, and an error without bytes")),
+            },
+            Type::Named(path, _) if path == BOX => match self.is_address(ty)? {
+                true => Ok(()),
+                false => Err(self.no_type(
+                    ty,
+                    "only our heap can free one, unless C alone knows what is in it",
+                )),
+            },
+            // C has no such field, and its struct is the same.
+            Type::Named(path, _) if path == PHANTOM && is_inside => Ok(()),
+            Type::Named(path, arguments) => {
+                let shape = self.check_repr(ty, &path)?;
+                let written = match &shape.variants {
+                    Some(variants) => variants.iter().map(|it| &it.fields).collect(),
+                    None => vec![&shape.fields],
+                };
+                let variants = self.types.variants(&path, &arguments)?;
+                let counts = variants.iter().map(Vec::len);
+                if !counts.eq(written.iter().map(|it| it.len())) {
+                    return Err(self.no_type(ty, "its interface has other fields"));
+                }
+                let is_inside = is_inside || shape.reprs != ["transparent"];
+                for (ty, field) in variants.iter().flatten().zip(written.into_iter().flatten()) {
+                    let is_phantom =
+                        matches!(self.types.get(*ty), Type::Named(it, _) if it == PHANTOM);
+                    self.check_c(*ty, is_inside || is_phantom)?;
+                    let text = field.ty.clone();
+                    let paths = Vec::new();
+                    self.check_address(*ty, &Written { text, paths })?;
+                }
+                match self.layout(ty)?.size {
+                    0 => Err(self.no_type(ty, "nothing there has no size")),
+                    _ => Ok(()),
+                }
+            }
+            Type::Const(_) | Type::Witness(..) => Err(self.no_type(ty, "it is no type")),
+        }
+    }
+
+    /// Refuses a reference to what C may lay out in another way. MIR has no more of one than that it is an address, so the source
+    /// has to say where it leads. A raw pointer is only an address to both sides, and nobody promised what it leads to.
+    fn check_address(&mut self, ty: Id, written: &Written) -> Result<()> {
+        if !self.has_address(ty) {
+            return Ok(());
+        }
+        self.check_target(written)
+            .map_err(|why| format!("no translation for `{}` in C: {why}", written.text))
+    }
+
+    /// Whether the source may have a reference here.
+    fn has_address(&self, ty: Id) -> bool {
+        match self.types.get(ty) {
+            Type::NonNull => true,
+            Type::MaybeUninit(inner) | Type::Array(inner, _) => self.has_address(*inner),
+            Type::Named(path, arguments) if path == OPTION => {
+                arguments.iter().any(|it| self.has_address(*it))
+            }
+            Type::Named(..) => self.slice_of(ty).is_some(),
+            _ => false,
+        }
+    }
+
+    fn check_target(&mut self, written: &Written) -> Result<()> {
+        // Goes past all that is before a number or the name of a type.
+        let mut text = written.text.trim();
+        loop {
+            let inner = |start, end| text.strip_prefix(start)?.strip_suffix(end);
+            if text.starts_with('*') || inner("NonNull<", ">").is_some() {
+                return Ok(());
+            }
+            let next = if let Some(it) = text.strip_prefix('&') {
+                let it = it.trim_start();
+                let it = match it.starts_with('\'') {
+                    true => it.split_once(' ').ok_or("it ends too early")?.1,
+                    false => it,
+                };
+                let it = it.strip_prefix("mut ").unwrap_or(it).trim();
+                match it.strip_prefix('[').and_then(|it| it.strip_suffix(']')) {
+                    Some(element) if !element.contains(';') => element,
+                    _ => it,
+                }
+            } else if let Some(it) = inner("Option<", ">") {
+                if !it.starts_with('&') && !it.starts_with("NonNull<") {
+                    return Err("only an address can be missing".into());
+                }
+                it
+            } else if let Some(it) = inner("MaybeUninit<", ">") {
+                it
+            } else if let Some((it, _)) = inner("[", "]").and_then(|it| it.rsplit_once(';')) {
+                it
+            } else {
+                break;
+            };
+            text = next.trim();
+        }
+        if NUMBERS.contains(&text) {
+            return Ok(());
+        }
+        let (name, arguments) = text.split_once('<').unwrap_or((text, ">"));
+        let is_word = |it: char| it == ':' || it == '_' || it.is_ascii_alphanumeric();
+        let is_lifetime = |it: &str| it.is_empty() || it.trim().starts_with('\'');
+        let is_name = name.chars().all(is_word)
+            && arguments
+                .strip_suffix('>')
+                .is_some_and(|it| it.split(',').all(is_lifetime));
+        match &written.paths[..] {
+            [path] if is_name => {
+                let ty = self.types.intern(Type::Named(path.clone(), Vec::new()));
+                match self.is_opaque(ty) {
+                    true => Ok(()),
+                    false => self.check_c(ty, true),
+                }
+            }
+            _ => Err(format!(
+                "nothing says that C has the layout of `{text}`. A reference leads to numbers or, but for one in a field, to a public type of our crates"
+            )),
+        }
+    }
+
+    /// MIR has each type's layout, and not whether the source promised that it is C's.
+    fn check_repr(&self, ty: Id, path: &str) -> Result<&'t Shape> {
+        let shape = self.request.interface.and_then(|it| it.types.get(path));
+        let Some(shape) = shape else {
+            return Err(self.no_type(ty, "it isn't a public type of our crates, with a `repr`"));
+        };
+        refuse_alias(&shape.aliases)?;
+        if !shape.generics.is_empty() {
+            return Err(self.no_type(ty, "C has no generic types"));
+        }
+        let reprs: Vec<&str> = shape.reprs.iter().map(String::as_str).collect();
+        let is_number = |it: &str| {
+            let digits = it.strip_prefix(['u', 'i']).unwrap_or_default();
+            ["8", "16", "32", "64"].contains(&digits)
+        };
+        match (&reprs[..], shape.variants.is_some()) {
+            (["C"] | ["transparent"], false) => Ok(shape),
+            ([it], true) if is_number(it) => Ok(shape),
+            (_, true) => Err(self.no_type(ty, "an enum needs a `repr` with just its number")),
+            (_, false) => Err(self.no_type(ty, "a struct needs `repr(C)`, and nothing else in it")),
+        }
+    }
+
+    /// Adds each scalar of a value at this offset, in every variant.
+    fn scalars(&mut self, ty: Id, offset: u64, into: &mut Vec<(u64, Scalar)>) -> Result<()> {
+        if let Some(it) = Scalar::of(self.types, ty) {
+            into.push((offset, it));
+            return Ok(());
+        }
+        match self.types.get(ty).clone() {
+            Type::MaybeUninit(inner) => self.scalars(inner, offset, into)?,
+            Type::Array(element, len) => {
+                let size = self.layout(element)?.size;
+                // Nobody asks about more than fits in registers, which is 32 bytes.
+                for index in 0..len.min(33) {
+                    self.scalars(element, offset + index * size, into)?;
+                }
+            }
+            Type::Named(path, _) if [OPTION, RESULT, BOX].contains(&path.as_str()) => {
+                into.push((offset, POINTER));
+            }
+            Type::Named(path, arguments) => {
+                let layout = self.layout(ty)?;
+                let (at, bytes) = layout.tag;
+                if bytes > 0 {
+                    let bits = 8 * bytes as u32;
+                    into.push((offset + at, self.tag_of(ty, bits)));
+                }
+                let variants = self.types.variants(&path, &arguments)?;
+                for (fields, offsets) in variants.iter().zip(&layout.offsets) {
+                    for (field, at) in fields.iter().zip(offsets) {
+                        self.scalars(*field, offset + at, into)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Whether `clang` may drop half of what comes after the number of an enum in this value. For x86-64 it takes the type of these eight
+    /// bytes from the first of the largest variants. If that has one `f32` there, it passes only four bytes, whatever the others have.
+    fn has_lost_floats(&mut self, ty: Id) -> Result<bool> {
+        let (path, arguments) = match self.types.get(ty).clone() {
+            Type::MaybeUninit(inner) | Type::Array(inner, _) => return self.has_lost_floats(inner),
+            Type::Named(path, _)
+                if [OPTION, RESULT, BOX].contains(&path.as_str())
+                    || self.slice_of(ty).is_some() =>
+            {
+                return Ok(false);
+            }
+            Type::Named(path, arguments) => (path, arguments),
+            _ => return Ok(false),
+        };
+        let layout = self.layout(ty)?;
+        let variants = self.types.variants(&path, &arguments)?;
+        let mut kinds = Vec::new();
+        for (fields, offsets) in variants.iter().zip(&layout.offsets) {
+            let mut scalars = Vec::new();
+            for (&field, &at) in fields.iter().zip(offsets) {
+                if self.has_lost_floats(field)? {
+                    return Ok(true);
+                }
+                self.scalars(field, at, &mut scalars)?;
+            }
+            scalars.sort_by_key(|it| it.0);
+            if !scalars.is_empty() {
+                kinds.push(scalars);
+            }
+        }
+        let is_float = |it: &(u64, Scalar)| matches!(it.1.kind, Kind::Float(_));
+        Ok(layout.tag == (0, 8)
+            && kinds.iter().flatten().all(is_float)
+            && kinds.iter().any(|it| Some(it) != kinds.first()))
+    }
+
+    /// An enum's number, which its `repr` says the sign of.
+    fn tag_of(&self, ty: Id, bits: u32) -> Scalar {
+        let tag = match self.types.get(ty) {
+            Type::Named(path, _) => self.types.program.definitions.get(path),
+            _ => None,
+        };
+        let tag = tag.and_then(|it| it.repr.tag);
+        Scalar::integer(bits, tag.is_some_and(|it| it.is_signed()))
+    }
+
+    // ---- C calls us
+
+    /// A function of C's with this name, which passes its arguments on to ours.
+    pub fn c_export(&mut self, path: &str, symbol: &str) -> Result<String> {
+        self.check_callbacks(path)?;
+        let (parameters, result) = self.types_of(path, &[])?;
+        let source = self.request.interface.and_then(|it| it.functions.get(path));
+        let source = source.ok_or("its interface lacks it")?;
+        let boundary = self.boundary(source, &parameters, result)?;
+        let signature = self.signature(&parameters, result)?;
+        let name = self.function(path, &[])?;
+        let form = self.form(result)?;
+        let mut code = Code::new(self.options);
+        let (mut own, mut arguments) = (Vec::new(), Vec::new());
+        let returned = match &boundary.convention.result {
+            Way::Address(attributes) => {
+                own.push(format!("ptr {attributes} %result"));
+                "%result".to_string()
+            }
+            Way::Parts(parts) if signature.is_result_in_memory => {
+                room(&mut code, &form.layout, end(parts), 8)
+            }
+            Way::Parts(_) => String::new(),
+        };
+        if signature.is_result_in_memory {
+            arguments.push(format!("ptr {returned}"));
+        }
+        let mut ways = boundary.convention.parameters.iter();
+        for it in &boundary.parameters {
+            let form = self.form(it.ty)?;
+            let mut taken = Vec::new();
+            for way in ways.by_ref().take(it.values.len()) {
+                let mut registers = Vec::new();
+                for ty in types(way) {
+                    let name = format!("%a{}", own.len());
+                    own.push(format!("{ty} {name}"));
+                    registers.push(name);
+                }
+                if it.slice.is_some() {
+                    taken.extend(registers);
+                } else {
+                    arguments.extend(ours(&mut code, &form, way, &registers));
+                }
+            }
+            if let (Some(align), [first, second]) = (it.slice, &taken[..]) {
+                let (address, len) =
+                    planted!(self.options, SwappedSlice => (second, first), (first, second));
+                // C may give null for a slice without elements, and Rattle has no such slice.
+                let is_null = code.value(format_args!("icmp eq ptr {address}, null"));
+                let address = code.value(format_args!(
+                    "select i1 {is_null}, ptr inttoptr (i64 {align} to ptr), ptr {address}"
+                ));
+                arguments.extend([format!("ptr {address}"), format!("i64 {len}")]);
+            }
+        }
+        let call = format!(
+            "call fastcc {} {name}({})",
+            signature.result,
+            arguments.join(", ")
+        );
+        let registers = if signature.result == "void" {
+            code.line(format_args!("{call}"));
+            Vec::new()
+        } else {
+            let value = code.value(format_args!("{call}"));
+            let count = form.registers().map_or(0, |it| it.len());
+            value::split(&mut code, &signature.result, count, value)
+        };
+        let way = &boundary.convention.result;
+        match way {
+            Way::Address(_) => {
+                if !signature.is_result_in_memory {
+                    value::put(&mut code, &form, &registers, &returned);
+                }
+                code.line(format_args!("ret void"));
+            }
+            Way::Parts(parts) => {
+                let registers = match signature.is_result_in_memory {
+                    true => vec![returned],
+                    false => registers,
+                };
+                let values = match parts[..] {
+                    [] => Vec::new(),
+                    _ => theirs(&mut code, &form, way, &registers),
+                };
+                let typed = parts.iter().zip(values);
+                let typed: Vec<_> = typed
+                    .map(|(it, value)| format!("{} {value}", it.ty))
+                    .collect();
+                value::returns(&mut code, &typed);
+            }
+        }
+        let storage = match self.options.target.triple().contains("windows") {
+            true => "dllexport ",
+            false => "",
+        };
+        let symbol =
+            planted!(self.options, WrongSymbol => format!("{symbol}_"), symbol.to_string());
+        Ok(format!(
+            "\n; {path}\ndefine {storage}{} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
+            result_text(way),
+            own.join(", "),
+            code.text
+        ))
+    }
+
+    // ---- We call C
+
+    /// The body of a function that a crate only declares: it calls C's, in the place of the program's model.
+    pub fn import_text(
+        &mut self,
+        path: &str,
+        symbol: &str,
+        parameters: &[Id],
+        result: Id,
+    ) -> Result<String> {
+        let source = self.request.interface.and_then(|it| it.imports.get(path));
+        let source = source.ok_or("its interface lacks it")?;
+        let boundary = self.boundary(source, parameters, result)?;
+        let signature = self.signature(parameters, result)?;
+        let form = self.form(result)?;
+        let mut code = Code::new(self.options);
+        let (mut declared, mut given) = (Vec::new(), Vec::new());
+        let returned = match (&boundary.convention.result, signature.is_result_in_memory) {
+            (_, true) => "%a0".to_string(),
+            (Way::Address(_), false) => room(&mut code, &form.layout, 0, 1),
+            (Way::Parts(_), false) => String::new(),
+        };
+        if let Way::Address(attributes) = &boundary.convention.result {
+            declared.push(format!("ptr {attributes}"));
+            given.push(format!("ptr {attributes} {returned}"));
+        }
+        let mut next = usize::from(signature.is_result_in_memory);
+        let mut ways = boundary.convention.parameters.iter();
+        for it in &boundary.parameters {
+            let form = self.form(it.ty)?;
+            let count = form.registers().map_or(1, |it| it.len());
+            let registers: Vec<_> = (next..next + count).map(|it| format!("%a{it}")).collect();
+            next += count;
+            for (index, way) in ways.by_ref().take(it.values.len()).enumerate() {
+                let index =
+                    planted!(self.options, SwappedSlice if it.slice.is_some() => 1 - index, index);
+                let values = match it.slice {
+                    Some(_) => vec![registers[index].clone()],
+                    None => theirs(&mut code, &form, way, &registers),
+                };
+                for (ty, value) in types(way).into_iter().zip(values) {
+                    given.push(format!("{ty} {value}"));
+                    declared.push(ty);
+                }
+            }
+        }
+        let way = &boundary.convention.result;
+        let call = format!(
+            "call {} @{symbol}({}) nounwind",
+            result_text(way),
+            given.join(", ")
+        );
+        match way {
+            Way::Parts(parts) if !parts.is_empty() => {
+                let ty = whole_type(parts);
+                let value = code.value(format_args!("{call}"));
+                let values = value::split(&mut code, &ty, parts.len(), value);
+                if signature.is_result_in_memory {
+                    put(&mut code, parts, &values, &returned);
+                    code.line(format_args!("ret void"));
+                } else {
+                    let typed = ours(&mut code, &form, way, &values);
+                    value::returns(&mut code, &typed);
+                }
+            }
+            _ => {
+                code.line(format_args!("{call}"));
+                let typed = match (way, signature.is_result_in_memory) {
+                    (Way::Address(_), false) => value::passed(&mut code, &form, &returned),
+                    _ => Vec::new(),
+                };
+                value::returns(&mut code, &typed);
+            }
+        }
+        self.imported.push(format!(
+            "declare {} @{symbol}({}) nounwind\n",
+            result_text(way),
+            declared.join(", ")
+        ));
+        Ok(code.text)
+    }
+}
+
+const OPTION: &str = "core::option::Option";
+const RESULT: &str = "core::result::Result";
+const BOX: &str = "alloc::boxed::Box";
+const PHANTOM: &str = "core::marker::PhantomData";
+
+/// The numbers that C has too, as the source names them.
+const NUMBERS: [&str; 15] = [
+    "bool",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "usize",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "isize",
+    "f32",
+    "f64",
+    "MaybeNan<f32>",
+    "MaybeNan<f64>",
+];
+
+/// Whether C has the same registers for a value as our own calls.
+fn is_same(form: &Form, parts: &[Part]) -> bool {
+    let own: Vec<(u64, String)> = match (&form.leaves, &form.words) {
+        (Some(leaves), _) => leaves
+            .iter()
+            .map(|it| (it.offset, it.scalar.text()))
+            .collect(),
+        (None, Some(words)) => words.clone(),
+        (None, None) => return false,
+    };
+    let c = parts.iter().map(|it| (it.offset, &it.ty));
+    own.iter().map(|it| (it.0, &it.1)).eq(c)
+}
+
+/// What C passed, as our own call takes it, with the types.
+fn ours(code: &mut Code, form: &Form, way: &Way, registers: &[String]) -> Vec<String> {
+    match (way, registers) {
+        (Way::Parts(parts), _) if is_same(form, parts) => parts
+            .iter()
+            .zip(registers)
+            .map(|(part, it)| format!("{} {it}", part.ty))
+            .collect(),
+        (Way::Parts(parts), _) => {
+            let room = room(code, &form.layout, end(parts), 8);
+            put(code, parts, registers, &room);
+            value::passed(code, form, &room)
+        }
+        // The memory is only the callee's.
+        (Way::Address(_), [address, ..]) => value::passed(code, form, address),
+        (Way::Address(_), []) => Vec::new(),
+    }
+}
+
+/// What our own call passed, as C takes it, without the types.
+fn theirs(code: &mut Code, form: &Form, way: &Way, registers: &[String]) -> Vec<String> {
+    match way {
+        Way::Parts(parts) if is_same(form, parts) => registers.to_vec(),
+        Way::Parts(parts) => {
+            let from = memory(code, form, registers, end(parts), 8, true);
+            let load = |it: &Part| {
+                let from = at(code, &from, it.offset);
+                code.value(format_args!("load {}, ptr {from}, align 8", it.ty))
+            };
+            parts.iter().map(load).collect()
+        }
+        // C may write to what it gets, so it needs a copy, which LLVM makes only for `byval`. The stack has nothing with a smaller
+        // alignment.
+        Way::Address(attributes) => {
+            let is_copied = !attributes.is_empty();
+            vec![memory(code, form, registers, 0, 8, is_copied)]
+        }
+    }
+}
+
+/// The types of the parameters that a value takes, with what LLVM has to know of each.
+fn types(way: &Way) -> Vec<String> {
+    let text = |ty: &str, attribute: &str| format!("{ty} {attribute}").trim_end().to_string();
+    match way {
+        Way::Address(attributes) => vec![text("ptr", attributes)],
+        Way::Parts(parts) => parts.iter().map(|it| text(&it.ty, it.attribute)).collect(),
+    }
+}
+
+/// The type of what a call gives in registers.
+fn whole_type(parts: &[Part]) -> String {
+    match parts {
+        [] => "void".into(),
+        [only] => only.ty.clone(),
+        _ => {
+            let types: Vec<&str> = parts.iter().map(|it| it.ty.as_str()).collect();
+            format!("{{ {} }}", types.join(", "))
+        }
+    }
+}
+
+fn result_text(way: &Way) -> String {
+    match way {
+        Way::Address(_) => "void".into(),
+        Way::Parts(parts) => {
+            let attribute = parts.first().map_or("", |it| it.attribute);
+            format!("{attribute} {}", whole_type(parts))
+                .trim_start()
+                .into()
+        }
+    }
+}
+
+/// Where the last part ends.
+fn end(parts: &[Part]) -> u64 {
+    parts.last().map_or(0, |it| it.offset + it.bytes)
+}
+
+/// New memory for a value, with at least this size and alignment.
+fn room(code: &mut Code, layout: &Layout, bytes: u64, align: u64) -> String {
+    code.value(format_args!(
+        "alloca [{} x i8], align {}",
+        layout.size.max(bytes),
+        layout.align.max(align)
+    ))
+}
+
+/// Where a value is that our own call passes, with at least this many bytes there, and this alignment. Our caller may use it again, so
+/// it is only the caller's own if it `is_read` there and nothing more.
+fn memory(
+    code: &mut Code,
+    form: &Form,
+    registers: &[String],
+    bytes: u64,
+    align: u64,
+    is_read: bool,
+) -> String {
+    let layout = &form.layout;
+    if form.registers().is_some() {
+        let room = room(code, layout, bytes, align);
+        value::put(code, form, registers, &room);
+        return room;
+    }
+    let own = registers.first().cloned().unwrap_or_default();
+    if is_read && bytes <= layout.size && align <= layout.align {
+        return own;
+    }
+    let room = room(code, layout, bytes, align);
+    value::copy(code, layout, &room, &own, false);
+    room
+}
+
+/// Puts what C passed in registers into memory that `room` made for it.
+fn put(code: &mut Code, parts: &[Part], registers: &[String], to: &str) {
+    for (part, value) in parts.iter().zip(registers) {
+        let to = at(code, to, part.offset);
+        code.line(format_args!("store {} {value}, ptr {to}, align 8", part.ty));
+    }
+}

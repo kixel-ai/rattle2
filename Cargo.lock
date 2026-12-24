@@ -119,6 +119,7 @@ dependencies = [
 name = "boundary"
 version = "0.0.0"
 dependencies = [
+ "boundary",
  "mir2rs",
  "record",
  "stand-ins",
@@ -463,6 +464,7 @@ name = "h264_transform"
 version = "0.0.0"
 dependencies = [
  "chosen",
+ "h264_transform",
  "mir2rs",
  "record",
  "swole",
@@ -762,7 +764,9 @@ dependencies = [
 name = "loudness"
 version = "0.0.0"
 dependencies = [
+ "loudness",
  "mir2rs",
+ "record",
  "swole",
 ]
 
@@ -811,12 +815,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2js"
+version = "0.0.0"
+dependencies = [
+ "boundary",
+ "comb",
+ "kuic_base",
+ "mir2rs",
+ "rattle-ir",
+ "record",
+ "serde",
+ "serde_json",
+ "spike",
+ "tempfile",
+ "toml",
+ "varint",
+]
+
+[[package]]
 name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
  "mir2llvm",
  "mir2rs",
  "rattle-ir",
+ "serde_json",
  "tempfile",
  "toml",
 ]
@@ -889,11 +912,20 @@ name = "moq_mux_core"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "moq_mux_core",
  "record",
 ]
 
 [[package]]
 name = "moq_mux_fmp4"
+version = "0.0.0"
+dependencies = [
+ "chosen",
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_origin"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -1018,6 +1050,7 @@ dependencies = [
  "snek",
  "snek_ledger",
  "snek_plan",
+ "snek_schedule",
 ]
 
 [[package]]
@@ -1348,6 +1381,8 @@ dependencies = [
  "memchr",
  "mir2rs",
  "moq_mux_core",
+ "rbsp",
+ "record",
  "swole",
 ]
 
@@ -1691,7 +1726,10 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "mir2js",
+ "mir2llvm",
  "mir2rs",
+ "rattle-ir",
  "rustix",
  "serde",
  "serde_json",
@@ -1739,6 +1777,13 @@ dependencies = [
 
 [[package]]
 name = "snek_plan"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_schedule"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -2184,6 +2229,7 @@ dependencies = [
  "mir2rs",
  "record",
  "swole",
+ "wire_simd",
 ]
 
 [[package]]

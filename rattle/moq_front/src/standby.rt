@@ -1,0 +1,311 @@
+//! The other routes of the broadcast, and the sources that tracks hold on them.
+
+ghost { from native.List use get_elem? };
+
+use front_track::command::{Candidate, Command, Flight, Source};
+use front_track::track::{Around, Detour, Life, Reading, Track};
+
+pub enum Hold {
+    Asking(Flight),
+    Attached(Source),
+    /// It refused, or its source closed. It isn't asked again while it stands.
+    Spent,
+}
+
+pub struct Held {
+    pub route: u64,
+    /// How many tracks use it, for a standby or for a copy that they read, ask or drain.
+    pub uses: u32,
+    pub hold: Hold,
+}
+
+pub struct Standbys {
+    /// The other routes, the best first.
+    routes: Vec<Candidate>,
+    held: Vec<Held>,
+    ghost apart: { specs.Apart held },
+}
+
+fn add(routes: &mut Vec<u64>, route: u64) {
+    if !routes.contains(&route) {
+        routes.push(route);
+    }
+}
+
+impl Standbys {
+    pub fn new() -> Standbys
+        ensures { (result.held ≡ []) × (result.routes ≡ []) }
+    {
+        Standbys { routes: Vec::new(), held: Vec::new() }
+    }
+
+    fn find(&self, route: u64) -> Option<usize>
+        ensures none { result ≡ None → specs.has self.now.held route ≡ false }
+        ensures found {
+            (at : _) → result ≡ Some at
+            → (at < length self.now.held) × (one : _) × (get_elem? self.now.held at ≡ Some one) × (one.route ≡ route)
+        }
+    {
+        'held: for index in 0..self.held.len() {
+            if self.held[index].route == route {
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    /// The source on a route, once it has one.
+    pub fn source_of(&self, route: u64) -> Option<u64>
+        ensures { result ≡ specs.seek self.now.held route }
+    {
+        match &self.held[self.find(route)?].hold {
+            Hold::Attached(source) => Some(source.id()),
+            Hold::Asking(_) | Hold::Spent => None,
+        }
+    }
+
+    /// The route of a source, if it is one of these.
+    pub fn detour_of(&self, source: u64) -> Option<Detour>
+        ensures { (it : _) → result ≡ Some it → (it.source ≡ source) × (specs.seek self.now.held it.route ≡ Some source) }
+    {
+        'held: for index in 0..self.held.len() {
+            let held = &self.held[index];
+            if let Hold::Attached(it) = &held.hold {
+                if it.id() == source {
+                    return Some(Detour { route: held.route, source });
+                }
+            }
+        }
+        None
+    }
+
+    fn is_spent(&self, route: u64) -> bool {
+        match self.find(route) {
+            Some(index) => matches!(&self.held[index].hold, Hold::Spent),
+            None => false,
+        }
+    }
+
+    /// The routes that a track's standby takes turns on. Those that the track moved away from come last.
+    pub fn candidates(&self, track: &Track, around: &Around) -> Vec<u64> {
+        let mut fresh = Vec::new();
+        let Some(serving) = around.serving else { return fresh };
+        if track.is_meta || track.reading().is_none() || serving.is_closing {
+            return fresh;
+        }
+        let reading = match track.detour {
+            Some(detour) => detour.route,
+            None => serving.by.route,
+        };
+        let mut demoted = Vec::new();
+        self.offer(serving.by, reading, track, &mut fresh, &mut demoted);
+        'routes: for it in &self.routes {
+            if it.route != serving.by.route {
+                self.offer(*it, reading, track, &mut fresh, &mut demoted);
+            }
+        }
+        fresh.append(&mut demoted);
+        fresh
+    }
+
+    fn offer(&self, by: Candidate, reading: u64, track: &Track, fresh: &mut Vec<u64>, demoted: &mut Vec<u64>) {
+        if by.is_draining || by.route == reading || track.shunned.contains(&by.route) || self.is_spent(by.route) {
+            return;
+        }
+        if track.demoted.contains(&by.route) {
+            demoted.push(by.route);
+        } else {
+            fresh.push(by.route);
+        }
+    }
+
+    fn turn_of(&self, track: &Track, around: &Around) -> Option<u64> {
+        let candidates = self.candidates(track, around);
+        if candidates.is_empty() {
+            return None;
+        }
+        Some(candidates[track.turn as usize % candidates.len()])
+    }
+
+    /// What a track's standby should watch: a route, and its source once it has one.
+    pub fn watch_for(&self, track: &Track, around: &Around) -> Option<(u64, Option<u64>)> {
+        let route = self.turn_of(track, around)?;
+        let should = track.source(around)?;
+        match track.reading()? {
+            Reading::Querying(source) | Reading::Spliced(source) => {
+                if source == should { Some((route, self.source_of(route))) } else { None }
+            }
+            Reading::Idle => None,
+        }
+    }
+
+    /// The routes that a track uses.
+    pub fn needs(&self, track: &Track, around: &Around) -> Vec<u64> {
+        let mut needs = Vec::new();
+        if let Some(detour) = track.detour {
+            if matches!(&track.life, Life::Read { .. } | Life::Unread(_)) {
+                add(&mut needs, detour.route);
+            }
+        }
+        if let Some(Reading::Querying(source) | Reading::Spliced(source)) = track.reading() {
+            if let Some(it) = self.detour_of(source) {
+                add(&mut needs, it.route);
+            }
+        }
+        if let Some(source) = track.draining {
+            if let Some(it) = self.detour_of(source) {
+                add(&mut needs, it.route);
+            }
+        }
+        if let Some(route) = self.turn_of(track, around) {
+            add(&mut needs, route);
+        }
+        needs
+    }
+
+    /// One more track uses this route, which is asked if it is the first.
+    pub fn take(&mut self, route: u64, out: &mut Vec<Command>)
+        ensures { specs.Alike self.old.held self.new.held }
+        ensures same { self.new.routes ≡ self.old.routes }
+    {
+        if let Some(index) = self.find(route) {
+            let uses = &mut self.held[index].uses;
+            *uses = uses.saturating_add(1);
+            return;
+        }
+        self.held.push(Held { route, uses: 1, hold: Hold::Asking(Flight::new(route)) });
+        out.push(Command::RequestAlternate { route });
+    }
+
+    /// One track fewer uses this route. Returns whether to let go of it.
+    pub fn give_back(&mut self, route: u64) -> bool
+        ensures { specs.Alike self.old.held self.new.held }
+        ensures same { self.new.routes ≡ self.old.routes }
+    {
+        let Some(index) = self.find(route) else { return false };
+        let held = &mut self.held[index];
+        held.uses = held.uses.saturating_sub(1);
+        held.uses == 0 && !matches!(&held.hold, Hold::Spent)
+    }
+
+    /// Lets go of a route. Returns the source that it had, which tracks may still use.
+    pub fn leave(&mut self, route: u64, out: &mut Vec<Command>) -> Option<Detour>
+        ensures { specs.Drops self.old.held self.new.held result }
+        ensures same { self.new.routes ≡ self.old.routes }
+    {
+        self.leave_at(self.find(route)?, out)
+    }
+
+    pub fn leave_at(&mut self, index: usize, out: &mut Vec<Command>) -> Option<Detour>
+        requires { index < length self.old.held }
+        ensures shorter { length self.new.held < length self.old.held }
+        ensures { specs.Drops self.old.held self.new.held result }
+        ensures same { self.new.routes ≡ self.old.routes }
+    {
+        let Held { route, uses: _, hold } = self.held.remove(index);
+        abandon(route, hold, out)
+    }
+
+    /// The source on this route has closed.
+    pub fn spend(&mut self, route: u64, out: &mut Vec<Command>) -> Option<Detour>
+        ensures { specs.Drops self.old.held self.new.held result }
+        ensures same { self.new.routes ≡ self.old.routes }
+    {
+        let index = self.find(route)?;
+        let hold = std::mem::replace(&mut self.held[index].hold, Hold::Spent);
+        abandon(route, hold, out)
+    }
+
+    pub fn is_asking(&self, route: u64) -> bool
+        ensures { result ≡ true → (specs.has self.now.held route ≡ true) × (specs.seek self.now.held route ≡ None) }
+    {
+        match self.find(route) {
+            Some(index) => matches!(&self.held[index].hold, Hold::Asking(_)),
+            None => false,
+        }
+    }
+
+    /// A route has answered that `is_asking`, with this source or none.
+    pub fn resolve(&mut self, route: u64, source: Option<u64>)
+        requires { specs.has self.old.held route ≡ true }
+        ensures { specs.Puts route source self.old.held self.new.held }
+        ensures same { self.new.routes ≡ self.old.routes }
+    {
+        let Some(index) = self.find(route) else { return };
+        let to = match source {
+            Some(source) => Hold::Attached(Source::new(source)),
+            None => Hold::Spent,
+        };
+        match std::mem::replace(&mut self.held[index].hold, to) {
+            Hold::Asking(flight) => {
+                flight.land();
+            }
+            Hold::Attached(source) => {
+                source.end();
+            }
+            Hold::Spent => {}
+        }
+    }
+
+    /// Takes the routes that there are now, up to so many.
+    pub fn list(&mut self, mut routes: Vec<Candidate>, most: u32)
+        ensures { (self.new.held ≡ self.old.held) × (length self.new.routes ≤ most) }
+    {
+        routes.truncate(most as usize);
+        self.routes = routes;
+    }
+
+    /// The routes that stand, of those that a track may use.
+    pub fn standing(&self, serving: Option<u64>) -> Vec<u64> {
+        let mut standing = Vec::new();
+        'routes: for it in &self.routes {
+            standing.push(it.route);
+        }
+        if let Some(route) = serving {
+            standing.push(route);
+        }
+        standing
+    }
+
+    /// The first one held whose route doesn't stand.
+    pub fn fallen(&self, standing: &[u64]) -> Option<usize>
+        ensures { (at : _) → result ≡ Some at → at < length self.now.held }
+    {
+        'held: for index in 0..self.held.len() {
+            if !standing.contains(&self.held[index].route) {
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    /// The front is over.
+    pub fn release(self, out: &mut Vec<Command>) {
+        let Standbys { routes: _, mut held } = self;
+        'held: while let Some(Held { route: _, uses: _, hold }) = held.pop() {
+            match hold {
+                Hold::Asking(flight) => out.push(Command::AbandonAlternate(flight)),
+                Hold::Attached(source) => out.push(Command::Detach { source, is_draining: true }),
+                Hold::Spent => {}
+            }
+        }
+        held.destroy_empty();
+    }
+}
+
+fn abandon(route: u64, hold: Hold, out: &mut Vec<Command>) -> Option<Detour>
+    ensures { result ≡ elim (specs.source_on hold) [ None ↦ None | Some source ↦ Some (record { route = route; source = source; }) ] }
+{
+    match hold {
+        Hold::Asking(flight) => {
+            out.push(Command::AbandonAlternate(flight));
+            None
+        }
+        Hold::Attached(source) => {
+            let gone = Detour { route, source: source.id() };
+            out.push(Command::Detach { source, is_draining: false });
+            Some(gone)
+        }
+        Hold::Spent => None,
+    }
+}

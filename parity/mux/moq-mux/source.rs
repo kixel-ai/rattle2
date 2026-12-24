@@ -1,10 +1,12 @@
 //! Below `container/source.rs`, so that a source can have what moq-mux learns from a track, without one.
 
+use std::task::Poll;
 use std::time::Duration;
 
-use bytes::Bytes;
+use kio::clock::Instant;
 
-use super::{ExportSource, Reading, Resume, SourceState};
+use super::{Event, ExportSource, Resume, SourceState};
+use crate::container::Frame;
 
 /// Leaves the frames as they are.
 pub(crate) fn plain(source: &mut ExportSource) {
@@ -14,13 +16,6 @@ pub(crate) fn plain(source: &mut ExportSource) {
 /// As a keyframe says how large the pictures are.
 pub(crate) fn resolve(source: &mut ExportSource) {
     source.video_dimensions = Some((640, 360));
-}
-
-/// What a frame says that its catalog left out, or that changed.
-#[derive(Clone)]
-pub(crate) struct Learnt {
-    pub record: Option<Vec<u8>>,
-    pub size: Option<(u32, u32)>,
 }
 
 /// Where a source is in its track.
@@ -41,23 +36,28 @@ pub(crate) fn read(source: &mut ExportSource) {
     source.read = true;
 }
 
-/// As reading a frame does.
-pub(crate) fn follow(source: &mut ExportSource, at: Duration, group: u64, learnt: Option<Learnt>) {
+/// Passes on a frame of a group as `poll_track` does, or takes it for its parameter sets.
+pub(crate) fn pass(
+    source: &mut ExportSource,
+    frame: Frame,
+    group: u64,
+) -> crate::Result<Option<Event>> {
     source.read = true;
-    source.latest = Some(source.latest.map_or(at, |latest| latest.max(at)));
-    let taken = match source.reading {
-        Some(reading) if reading.group == group => reading.taken,
-        _ => 0,
-    };
-    source.reading = Some(Reading {
-        group,
-        taken: taken + 1,
-        replay: 0,
-    });
-    source.delivered = Some(group);
-    if let Some(learnt) = learnt {
-        source.description = learnt.record.map(Bytes::from);
-        source.video_dimensions = learnt.size;
+    // The script goes on where the last subscription was.
+    if let Some(reading) = &mut source.reading {
+        reading.replay = 0;
+    }
+    let fresh = source.fresh(group);
+    match source.passed(frame, Instant::now(), fresh) {
+        Poll::Ready(event) => {
+            let event = event?;
+            if let Some(Event::Frame { frame, .. }) = &event {
+                let at = Duration::try_from(frame.timestamp)?;
+                source.latest = Some(source.latest.map_or(at, |latest| latest.max(at)));
+            }
+            Ok(event)
+        }
+        Poll::Pending => Ok(None),
     }
 }
 

@@ -1,0 +1,446 @@
+//! Which step to look up or start next, and what is told of each.
+
+use snek_key::request::Entry;
+use snek_ledger::ledger::{Input, Ledger, Source, State, Step, Toolchain, written};
+
+/// What the order of steps goes by.
+#[derive(Clone, Copy)]
+pub struct Kind {
+    /// Of those that could start, one with a lower rank does so first.
+    pub rank: usize,
+    /// Whether another run may use what it made.
+    pub is_reusable: bool,
+}
+
+/// Which steps may reuse what an earlier run made.
+#[derive(Clone, Copy)]
+pub enum Policy {
+    /// Any may.
+    Reuse,
+    /// None may.
+    Afresh,
+    /// None runs, so what isn't there is missing.
+    OnlyLook,
+}
+
+/// How far a step has come.
+#[derive(Clone, Copy)]
+pub enum Mark {
+    /// It waits for its inputs or for its turn.
+    Waiting,
+    /// It is being looked up.
+    Looking,
+    /// It was looked up, isn't there, and waits for its turn.
+    Lacking,
+    /// It runs.
+    Running,
+    /// Its outputs come from an earlier run.
+    Reused,
+    /// It ran now, and passed.
+    Passed,
+    /// It ran now, and its command failed.
+    Refused,
+    /// It ran now, and gave no answer, or not all its outputs.
+    Broken,
+    /// It would have to run.
+    Missing,
+    /// One that it needs didn't pass.
+    Blocked,
+}
+
+/// What to do next with the step of this number. [`Ledger::asked`] says what it reads.
+#[derive(Clone, Copy)]
+pub enum Order {
+    /// Look for what it made before, by its key.
+    Look(usize),
+    /// Run it.
+    Run(usize),
+}
+
+/// What the cache has for a key.
+#[derive(Drop)]
+pub enum Found {
+    /// Its outputs, each checked against its hash.
+    Whole(Vec<Entry>),
+    /// No entry, or a damaged one.
+    Nothing,
+}
+
+/// How a step ended.
+#[derive(Drop)]
+pub enum Ended {
+    /// Its command passed, and these are all its outputs.
+    Passed(Vec<Entry>),
+    /// Its command failed.
+    Refused,
+    /// It gave no answer, as its sandbox didn't start or finish.
+    Broken,
+}
+
+/// What a step's inputs are up to.
+#[derive(Clone, Copy)]
+enum Need {
+    /// All are there.
+    Whole,
+    /// One may still come.
+    Later,
+    /// One can't come any more.
+    Never,
+}
+
+/// What a step that waits can do.
+#[derive(Clone, Copy)]
+enum Turn {
+    Nothing,
+    Look,
+    Run,
+}
+
+/// A plan on its way. What came of its steps is in the ledger, which says what that proves.
+#[derive(Drop)]
+pub struct Schedule {
+    pub ledger: Ledger,
+    /// One for each step.
+    pub kinds: Vec<Kind>,
+    pub marks: Vec<Mark>,
+    pub policy: Policy,
+    /// How many steps may run at once.
+    pub jobs: usize,
+    pub running: usize,
+    ghost sound: { specs.IsSound ledger marks policy jobs running },
+}
+
+impl Schedule {
+    /// Starts a plan, unless a step reads from one that isn't before it, or none may run.
+    pub fn new(toolchain: Toolchain, steps: Vec<Step>, kinds: Vec<Kind>, policy: Policy, jobs: usize) -> Option<Self>
+        ensures story { (it : _) → result ≡ Some it → specs.Held [] it }
+        ensures ledger { (it : _) → result ≡ Some it → (h : List specs.Run) → specs.Grounded h it.ledger }
+        ensures plan {
+            (it : _) → result ≡ Some it
+            → (it.ledger.toolchain ≡ toolchain) × (it.ledger.steps ≡ steps) × (it.kinds ≡ kinds) × (it.policy ≡ policy) × (it.jobs ≡ jobs)
+        }
+        ensures kinds { (it : _) → result ≡ Some it → length kinds ≡ length steps }
+    {
+        if jobs == 0 || kinds.len() != steps.len() || !is_ordered(&steps) {
+            return None;
+        }
+        let mut marks = Vec::new();
+        'steps: while marks.len() < steps.len() {
+            marks.push(Mark::Waiting);
+        }
+        Some(Schedule { ledger: Ledger::new(toolchain, steps), kinds, marks, policy, jobs, running: 0 })
+    }
+
+    /// What can start now, or nothing until something ends. If nothing is on its way either, the plan is over.
+    pub fn next(&mut self) -> Option<Order>
+        ensures story { (h : List specs.Event) → specs.Held h self.old → specs.Held (specs.ordered result h) self.new }
+        ensures asked { (id : ℕ) → specs.is_for result id ≡ true → (r : specs.Request) × (specs.asked self.new.ledger id ≡ Some r) }
+        ensures over { result ≡ None → specs.IsIdle self.new.marks → specs.IsOver self.new.marks }
+        ensures kept { specs.IsSame self.old self.new }
+        ensures ledger { (h : List specs.Run) → specs.Grounded h self.old.ledger → specs.Grounded h self.new.ledger }
+    {
+        let mut best: Option<usize> = None;
+        let mut id = 0;
+        'steps: while id < self.marks.len() {
+            match self.turn(id) {
+                Turn::Nothing => {}
+                Turn::Look => return Some(Order::Look(id)),
+                Turn::Run => {
+                    if self.is_before(id, best) {
+                        best = Some(id);
+                    }
+                }
+            }
+            id += 1;
+        }
+        let id = best?;
+        if self.running >= self.jobs {
+            return None;
+        }
+        self.put(id, Mark::Running);
+        Some(Order::Run(id))
+    }
+
+    /// Takes what the cache has for a step, and says how far that brings it, or nothing if it isn't being looked up.
+    pub fn found(&mut self, id: usize, found: Found) -> Option<Mark>
+        ensures story { (h : List specs.Event) → specs.Held h self.old → specs.Held (specs.heard id result h) self.new }
+        ensures ledger {
+            (h : List specs.Run) → specs.Grounded h self.old.ledger
+            → ((r : specs.Request) → specs.asked self.old.ledger id ≡ Some r → specs.IsKeptIf h r found)
+            → specs.Grounded h self.new.ledger
+        }
+        ensures says { (mark : _) → result ≡ Some mark → specs.says_found found mark ≡ true }
+        ensures done { result ≡ Some types.Reused → specs.is_done (specs.at self.new.ledger.states id) ≡ true }
+        ensures takes { specs.at self.old.marks id ≡ Some types.Looking → result ≡ None → ⊥ }
+        ensures unasked { result ≡ None → self.new ≡ self.old }
+        ensures kept { specs.IsSame self.old self.new }
+    {
+        if id >= self.marks.len() || !is_looking(self.marks[id]) {
+            return None;
+        }
+        let is_there = match found {
+            Found::Whole(files) => {
+                self.ledger.found(id, files);
+                is_done(&self.ledger.states, id)
+            }
+            Found::Nothing => false,
+        };
+        let mark = if is_there { Mark::Reused } else { Mark::Lacking };
+        self.put(id, mark);
+        Some(mark)
+    }
+
+    /// Takes how a step ended, and says how far that brings it, or nothing if it isn't running.
+    pub fn ended(&mut self, id: usize, ended: Ended) -> Option<Mark>
+        ensures story { (h : List specs.Event) → specs.Held h self.old → specs.Held (specs.heard id result h) self.new }
+        ensures ledger {
+            (h : List specs.Run) → specs.Grounded h self.old.ledger
+            → ((r : specs.Request) → specs.asked self.old.ledger id ≡ Some r → specs.RanIf h r ended)
+            → specs.Grounded h self.new.ledger
+        }
+        ensures says { (mark : _) → result ≡ Some mark → specs.says ended mark ≡ true }
+        ensures done { result ≡ Some types.Passed → specs.is_done (specs.at self.new.ledger.states id) ≡ true }
+        ensures takes { specs.at self.old.marks id ≡ Some types.Running → result ≡ None → ⊥ }
+        ensures unasked { result ≡ None → self.new ≡ self.old }
+        ensures kept { specs.IsSame self.old self.new }
+    {
+        if id >= self.marks.len() || !is_running(self.marks[id]) {
+            return None;
+        }
+        let mark = match ended {
+            Ended::Passed(files) => {
+                self.ledger.passed(id, files);
+                if is_done(&self.ledger.states, id) { Mark::Passed } else { Mark::Broken }
+            }
+            Ended::Refused => {
+                self.ledger.failed(id);
+                Mark::Refused
+            }
+            Ended::Broken => {
+                self.ledger.failed(id);
+                Mark::Broken
+            }
+        };
+        self.put(id, mark);
+        Some(mark)
+    }
+
+    /// Starts to look a step up if it may be there, or says that it could run. If it never can, that is settled.
+    fn turn(&mut self, id: usize) -> Turn
+        ensures { specs.Turned self.old id result self.new }
+    {
+        if id >= self.marks.len() {
+            return Turn::Nothing;
+        }
+        let mark = self.marks[id];
+        if !is_open(mark) {
+            return Turn::Nothing;
+        }
+        match self.need(id) {
+            Need::Later => return Turn::Nothing,
+            Need::Never => {
+                self.put(id, Mark::Blocked);
+                return Turn::Nothing;
+            }
+            Need::Whole => {}
+        }
+        if self.may_look(id, mark) {
+            self.put(id, Mark::Looking);
+            return Turn::Look;
+        }
+        if is_only_look(self.policy) {
+            self.ledger.missed(id);
+            self.put(id, Mark::Missing);
+            return Turn::Nothing;
+        }
+        Turn::Run
+    }
+
+    /// Moves a step on.
+    fn put(&mut self, id: usize, to: Mark)
+        requires is_there { id < length self.old.marks }
+        requires goes { (from : _) → specs.at self.old.marks id ≡ Some from → specs.goes from to ≡ true }
+        requires few { specs.is_running to ≡ true → self.old.running < self.old.jobs }
+        requires blocked { to ≡ types.Blocked → specs.HasCause self.old.ledger self.old.marks id }
+        requires missing { to ≡ types.Missing → self.old.policy ≡ types.OnlyLook }
+        ensures { self.new ≡ specs.moved self.old id to }
+    {
+        if is_running(to) {
+            self.running += 1;
+        } else if is_running(self.marks[id]) {
+            self.running -= 1;
+        }
+        self.marks[id] = to;
+    }
+
+    /// Whether to look for what this step made before.
+    fn may_look(&self, id: usize, mark: Mark) -> bool
+        ensures { result ≡ true → mark ≡ types.Waiting }
+    {
+        let is_new = match mark {
+            Mark::Waiting => true,
+            _ => false,
+        };
+        let may_reuse = match self.policy {
+            Policy::Afresh => false,
+            _ => true,
+        };
+        is_new && may_reuse && id < self.kinds.len() && self.kinds[id].is_reusable
+    }
+
+    /// Whether this step goes before the best so far. The first of a rank does.
+    fn is_before(&self, id: usize, best: Option<usize>) -> bool
+        ensures { best ≡ None → result ≡ true }
+    {
+        match best {
+            None => true,
+            Some(best) => id < self.kinds.len() && best < self.kinds.len() && self.kinds[id].rank < self.kinds[best].rank,
+        }
+    }
+
+    /// Whether all that a step reads is there.
+    fn need(&self, id: usize) -> Need
+        ensures whole { result ≡ types.Whole → specs.IsReady self.now id }
+        ensures later { result ≡ types.Later → specs.Waits self.now.ledger.steps self.now.marks id }
+        ensures never { result ≡ types.Never → id < length self.now.marks → specs.HasCause self.now.ledger self.now.marks id }
+    {
+        if id >= self.ledger.steps.len() {
+            return Need::Never;
+        }
+        let step = &self.ledger.steps[id];
+        let mut is_whole = true;
+        let mut i = 0;
+        'inputs: while i < step.inputs.len() {
+            match self.has(&step.inputs[i]) {
+                Need::Whole => {}
+                Need::Later => is_whole = false,
+                Need::Never => return Need::Never,
+            }
+            i += 1;
+        }
+        if is_whole { Need::Whole } else { Need::Later }
+    }
+
+    /// The same of one file.
+    fn has(&self, input: &Input) -> Need
+        ensures { specs.HasInput self.now.ledger.states self.now.marks input.now result }
+    {
+        match input.source {
+            Source::File(_) => Need::Whole,
+            Source::Step(from) => {
+                if from >= self.marks.len() {
+                    return Need::Never;
+                }
+                if !is_over(self.marks[from]) {
+                    return Need::Later;
+                }
+                if is_there(self.marks[from]) && written(&self.ledger.states, from, &input.path).is_some() {
+                    Need::Whole
+                } else {
+                    Need::Never
+                }
+            }
+        }
+    }
+}
+
+/// Whether each step reads only from those before it.
+fn is_ordered(steps: &[Step]) -> bool
+    ensures { result ≡ true → specs.IsOrdered steps.now }
+{
+    let mut id = 0;
+    'steps: while id < steps.len() {
+        if !is_after(&steps[id].inputs, id) {
+            return false;
+        }
+        id += 1;
+    }
+    true
+}
+
+fn is_after(inputs: &[Input], id: usize) -> bool
+    ensures { result ≡ true → specs.IsAfter inputs.now id }
+{
+    let mut i = 0;
+    'inputs: while i < inputs.len() {
+        match inputs[i].source {
+            Source::File(_) => {}
+            Source::Step(from) => {
+                if from >= id {
+                    return false;
+                }
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+fn is_done(states: &[State], id: usize) -> bool
+    ensures { result ≡ true → specs.is_done (specs.at states.now id) ≡ true }
+{
+    if id >= states.len() {
+        return false;
+    }
+    match states[id] {
+        State::Done(_) => true,
+        _ => false,
+    }
+}
+
+fn is_only_look(policy: Policy) -> bool
+    ensures { result ≡ true → policy ≡ types.OnlyLook }
+{
+    match policy {
+        Policy::OnlyLook => true,
+        _ => false,
+    }
+}
+
+/// Whether it may still be looked up or run.
+fn is_open(mark: Mark) -> bool
+    ensures { result ≡ specs.is_open mark }
+{
+    match mark {
+        Mark::Waiting | Mark::Lacking => true,
+        _ => false,
+    }
+}
+
+fn is_looking(mark: Mark) -> bool
+    ensures { result ≡ specs.is_looking mark }
+{
+    match mark {
+        Mark::Looking => true,
+        _ => false,
+    }
+}
+
+fn is_running(mark: Mark) -> bool
+    ensures { result ≡ specs.is_running mark }
+{
+    match mark {
+        Mark::Running => true,
+        _ => false,
+    }
+}
+
+/// Whether its outputs are there.
+fn is_there(mark: Mark) -> bool
+    ensures { result ≡ specs.is_there mark }
+{
+    match mark {
+        Mark::Reused | Mark::Passed => true,
+        _ => false,
+    }
+}
+
+/// Whether nothing more comes of it.
+pub fn is_over(mark: Mark) -> bool
+    ensures { result ≡ specs.is_over mark }
+{
+    match mark {
+        Mark::Waiting | Mark::Looking | Mark::Lacking | Mark::Running => false,
+        _ => true,
+    }
+}

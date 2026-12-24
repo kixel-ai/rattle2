@@ -9,6 +9,7 @@
 pub mod cases;
 pub mod color;
 pub mod error;
+pub mod frame;
 pub mod obu;
 pub mod sequence;
 

@@ -137,6 +137,7 @@ public_fn "snek_ledger::ledger::impl-Ledger::passed" {
     result "bool"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "snek_ledger::ledger::impl-Ledger::found" {
     doc Takes what the cache has for a step's key. Whoever calls this promises that a run which had that key wrote these.
@@ -146,6 +147,7 @@ public_fn "snek_ledger::ledger::impl-Ledger::found" {
     parameter id "usize"
     parameter files "Vec<Entry>" "alloc::vec::Vec" "snek_key::request::Entry"
     result "bool"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -158,6 +160,7 @@ public_fn "snek_ledger::ledger::impl-Ledger::failed" {
     result "bool"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "snek_ledger::ledger::impl-Ledger::missed" {
     doc Takes that a step has no result, and won't run.
@@ -166,6 +169,7 @@ public_fn "snek_ledger::ledger::impl-Ledger::missed" {
     receiver "&mut self" "snek_ledger::ledger::Ledger"
     parameter id "usize"
     result "bool"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }

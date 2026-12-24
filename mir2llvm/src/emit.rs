@@ -88,7 +88,11 @@ impl<K: Clone + Eq + std::hash::Hash> Names<K> {
 pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
     pub options: &'t Options,
-    request: &'t Request<'t>,
+    pub request: &'t Request<'t>,
+    /// The path and C's name of each function there that the program calls, by the path that MIR has for it.
+    symbols: BTreeMap<String, (&'t str, &'t str)>,
+    /// Their declarations.
+    pub imported: Vec<String>,
     /// Every witness that has a table, by its number.
     tables: Vec<Id>,
     /// How many tables there were when what is being written first listed them. It may add one after that.
@@ -110,6 +114,8 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         types,
         options,
         request,
+        symbols: request.binding.map(|it| it.symbols()).unwrap_or_default(),
+        imported: Vec::new(),
         tables: Vec::new(),
         listed: None,
         compares_tables: false,
@@ -121,10 +127,23 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         thread_locals: Names::new(),
         queue: VecDeque::new(),
     };
+    for it in request.binding.iter().flat_map(|it| &it.opaque) {
+        if !emitter.types.program.definitions.contains_key(it) {
+            return Err(format!(
+                "{it} can't be opaque: this program has no such type"
+            ));
+        }
+        emitter.types.hide(it);
+    }
     let mut exports = String::new();
     for path in request.exports {
         exports += &emitter
             .export(path)
+            .map_err(|error| format!("can't export {path}: {error}"))?;
+    }
+    for (path, symbol) in request.binding.iter().flat_map(|it| &it.exports) {
+        exports += &emitter
+            .c_export(path, symbol)
             .map_err(|error| format!("can't export {path}: {error}"))?;
     }
     let mut written: Vec<Written> = Vec::new();
@@ -174,6 +193,7 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
     }
     text += &exports;
     text += DECLARATIONS;
+    text.extend(emitter.imported.iter().map(String::as_str));
     text += &emitter.attributes();
     Ok(text)
 }
@@ -192,6 +212,12 @@ declare void @mir2llvm_wake(ptr, i32) nounwind
 declare i64 @mir2llvm_write(i32, ptr, i64) nounwind
 declare i32 @memcmp(ptr, ptr, i64) nounwind
 ";
+
+/// Whether a crate of ours only declares this function, and the program defines it. In the standard library it is the allocator.
+fn is_declared(path: &str) -> bool {
+    let name = path.rsplit("::").next().unwrap_or(path);
+    name.starts_with("extern-") && !path.starts_with("global::")
+}
 
 /// The end of a path as a name for LLVM.
 fn short(path: &str) -> String {
@@ -328,6 +354,8 @@ impl<'p> Emitter<'_, 'p> {
         // LLVM may ignore a hint, as Rattle may.
         let hint = function.hint;
         let inline = match hint.inline {
+            // The hint is the model's.
+            _ if self.symbols.contains_key(path) => " alwaysinline",
             None => "",
             Some(Inline::Always) => " alwaysinline",
             Some(Inline::Hint) => " inlinehint",
@@ -344,6 +372,10 @@ impl<'p> Emitter<'_, 'p> {
             self.allocator_text(operation, &parameters, result)?
         } else if path == HAS_KEPT {
             "  ret i1 false\n".into()
+        } else if let Some(&(path, symbol)) = self.symbols.get(path) {
+            self.import_text(path, symbol, &parameters, result)?
+        } else if is_declared(path) {
+            return Err("no translation for a function that its crate only declares, and that no name in C is given to. The program's own definition of it may be a model".into());
         } else {
             let first = path.split("::").next().unwrap_or_default();
             if self.request.stand_ins.iter().any(|it| it == first) {
@@ -536,7 +568,7 @@ impl<'p> Emitter<'_, 'p> {
     }
 
     /// C has no closure, whose table would be none of ours.
-    fn check_callbacks(&self, path: &str) -> Result<()> {
+    pub fn check_callbacks(&self, path: &str) -> Result<()> {
         let Some(it) = self.request.interface else {
             return Ok(());
         };

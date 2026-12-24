@@ -1,0 +1,19 @@
+# Not a member of the root's workspace: only `just parity moq_origin` needs moq's repository, which `snek` gets.
+[workspace]
+
+[package]
+name = "parity-origin"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Before the port in this order, which is Cargo's too: once it has seen our workspace, it takes moq's crates for ours.
+moq-net = { path = "../../.tmp/origin/moq/rs/moq-net", features = ["async"] }
+port = { package = "moq_origin", path = "../../generated/moq_origin" }
+
+# So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

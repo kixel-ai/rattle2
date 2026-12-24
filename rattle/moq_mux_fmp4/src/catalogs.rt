@@ -1,22 +1,17 @@
 //! A whole export behind plain types: its catalog changes, its subscriptions are queues here, and `poll` says what is written.
 //! `cases.rt` calls this by names that moq-mux has too in `parity/mux`.
 
+use crate::codecs;
 use crate::heads::{self, Rendition};
 use crate::writer::{frame, piece, refusal, time, Given, Piece, PASSES};
 use mux_catalog::entry::{self, Origin};
 use mux_catalog::rendition;
 use mux_catalog::tracks::{self, Act, Event, Refusal, Stage, Step, Tracks};
 use mux_order::order::INIT_SHARE;
+use mux_size::track::{Sample, Track};
 use mux_timing::timing::nanos;
 use std::collections::VecDeque;
 use std::slot::{self, Slot};
-
-/// What a frame says that its catalog left out, or that changed: the codec's record, and how large the pictures are.
-#[derive(Clone, Drop)]
-pub struct Learnt {
-    pub record: Option<Vec<u8>>,
-    pub size: Option<(u32, u32)>,
-}
 
 /// A rendition of the catalog.
 #[derive(Clone, Drop)]
@@ -30,8 +25,8 @@ pub struct Listed {
 /// What a track has.
 #[derive(Drop)]
 pub enum Mark {
-    /// A frame and its group.
-    Frame(Given, u64, Option<Learnt>),
+    /// A frame as its track has it, and its group. What its catalog left out is read from it.
+    Frame(Given, u64),
     /// Something that isn't a frame of its own.
     Read,
     End((u64, u64)),
@@ -39,6 +34,9 @@ pub enum Mark {
     Finish,
     Fail,
 }
+
+/// Added to the number of an error in a frame of a video. See `codecs.rt`.
+const UNREADABLE: u8 = 80;
 
 #[derive(Drop)]
 pub enum Next {
@@ -74,7 +72,7 @@ pub struct State {
 }
 
 /// A subscription.
-#[derive(Clone, Drop)]
+#[derive(Drop)]
 struct Source {
     id: u64,
     name: Vec<u8>,
@@ -83,8 +81,21 @@ struct Source {
     skips: u64,
     latest: Option<u64>,
     cursor: Cursor,
-    needs_record: bool,
+    /// What its frames say, or `None` of audio.
+    video: Option<Track>,
     is_derived: bool,
+}
+
+/// What a subscription made of what it has next, and what it knows since if that changed.
+#[derive(Drop)]
+enum Came {
+    Frame(Given, u64, bool, Option<entry::Learnt>),
+    /// A frame without a picture, or something else that isn't written.
+    Read(Option<entry::Learnt>),
+    End((u64, u64)),
+    Close,
+    Finish,
+    Fail,
 }
 
 /// What arrived of a track, by the name of its rendition.
@@ -155,34 +166,25 @@ fn number(error: Refusal) -> u8 {
     }
 }
 
-/// The record that moq-mux makes of an H.264 codec string and a size, if they say enough.
-fn derived(it: &Rendition) -> Option<Vec<u8>> {
-    let [profile, constraints, level, ..] = it.details;
-    let has_size = it.width.is_some_and(|it| it != 0) && it.height.is_some_and(|it| it != 0);
-    if it.codec != 0 || !it.is_in_band || it.record.is_some() || it.init.is_some() || !has_size {
-        return None;
+/// What a subscription to a rendition knows.
+fn learnt(video: &Option<Track>, it: &Rendition) -> entry::Learnt {
+    match video {
+        Some(video) => known(video, codecs::is_derived(it)),
+        None => entry::Learnt { record: it.record.clone(), size: None, is_ready: true, is_derived: false },
     }
-    let mut record = Vec::new();
-    record.extend_from_slice(&[1, profile, constraints, level, 0xff, 0xe0, 0]);
-    match profile {
-        66 | 77 | 88 => {}
-        100 => record.extend_from_slice(&[0xfd, 0xf8, 0xf8, 0]),
-        _ => return None,
-    }
-    Some(record)
 }
 
-/// What a subscription to this rendition knows at once.
+fn known(video: &Track, is_derived: bool) -> entry::Learnt {
+    entry::Learnt { record: video.record().map(|it| it.to_vec()), size: video.size(), is_ready: video.is_ready(), is_derived }
+}
+
+fn video(it: &Rendition) -> Result<Option<Track>, u8> {
+    if it.is_video() { Ok(Some(codecs::track(it, true)?)) } else { Ok(None) }
+}
+
+/// What a subscription to this rendition knows at once. If its record can't be read, opening that fails.
 fn fresh(it: &Rendition) -> entry::Learnt {
-    let size = match (it.width, it.height) {
-        (Some(width), Some(height)) if width != 0 && height != 0 => Some((width, height)),
-        _ => None,
-    };
-    let derived = derived(it);
-    let is_derived = derived.is_some();
-    let record = if is_derived { derived } else { it.record.clone() };
-    let is_ready = !(it.codec < 2) || record.is_some();
-    entry::Learnt { record, size, is_ready, is_derived }
+    learnt(&video(it).unwrap_or(None), it)
 }
 
 impl Reader {
@@ -208,9 +210,10 @@ impl Reader {
     }
 
     /// Does what the export wants of its subscriptions, in order.
-    fn perform(&mut self, acts: Vec<Act>) {
+    fn perform(&mut self, acts: Vec<Act>) -> Result<(), u8> {
         let mut acts = acts;
         acts.reverse();
+        let mut is_open = Ok(());
         'acts: while let Some(act) = acts.pop() {
             match act {
                 Act::Open { id, name, origin } => {
@@ -219,7 +222,7 @@ impl Reader {
                         Origin::Continued(handle) => (self.forget(handle.close()), true),
                         Origin::Resumed(handle) => (self.forget(handle.close()), false),
                     };
-                    self.open(id, name, old, is_moved);
+                    is_open = is_open.and(self.open(id, name, old, is_moved));
                 }
                 Act::Leave { id, past } => self.leave(id, past),
                 Act::Close(handle) => {
@@ -228,6 +231,7 @@ impl Reader {
             }
         }
         acts.destroy_empty();
+        is_open
     }
 
     /// A subscription reads no more. It goes on behind this group, if it's in that.
@@ -243,10 +247,9 @@ impl Reader {
         }
     }
 
-    fn open(&mut self, id: u64, name: Vec<u8>, old: Option<Source>, is_moved: bool) {
+    fn open(&mut self, id: u64, name: Vec<u8>, old: Option<Source>, is_moved: bool) -> Result<(), u8> {
         for it in self.listed.iter() {
             if it.name == name {
-                let known = fresh(&it.config);
                 let mut source = Source {
                     id,
                     name,
@@ -255,8 +258,8 @@ impl Reader {
                     skips: 0,
                     latest: None,
                     cursor: Cursor::Start,
-                    needs_record: it.config.codec < 2 && it.config.record.is_none(),
-                    is_derived: known.is_derived,
+                    video: video(&it.config)?,
+                    is_derived: codecs::is_derived(&it.config),
                 };
                 if let Some(old) = old {
                     source.latest = old.latest;
@@ -268,35 +271,25 @@ impl Reader {
                     }
                 }
                 self.sources.push(source);
-                return;
+                return Ok(());
             }
         }
+        Ok(())
     }
 
     /// What a subscription has next.
-    fn read(&mut self, id: u64) -> Option<(Mark, bool)> {
+    fn read(&mut self, id: u64) -> Result<Option<Came>, u8> {
         for source in self.sources.iter_mut() {
             if source.id == id {
                 for queue in self.queues.iter_mut() {
                     if queue.place == source.place && queue.name == source.name {
-                        let mark = queue.marks.pop_front()?;
-                        source.follow(&mark);
-                        return Some((mark, source.is_opus));
+                        let Some(mark) = queue.marks.pop_front() else { return Ok(None) };
+                        return Ok(Some(source.take(mark)?));
                     }
                 }
             }
         }
-        None
-    }
-
-    fn learnt(&self, id: u64, it: Learnt) -> entry::Learnt {
-        for source in self.sources.iter() {
-            if source.id == id {
-                let is_ready = !source.needs_record || it.record.is_some();
-                return entry::Learnt { record: it.record, size: it.size, is_ready, is_derived: source.is_derived };
-            }
-        }
-        entry::Learnt { record: it.record, size: it.size, is_ready: true, is_derived: false }
+        Ok(None)
     }
 }
 
@@ -330,7 +323,8 @@ impl Broadcast {
             let mut acts = Vec::new();
             self.is_over = true;
             self.slot.get_mut().stop(&mut acts);
-            self.reader.perform(acts);
+            // It only drops subscriptions.
+            let _ = self.reader.perform(acts);
         }
     }
 
@@ -373,8 +367,9 @@ impl Broadcast {
         self.reader.listed = list;
         let mut acts = Vec::new();
         let done = self.slot.get_mut().update(all, &mut acts);
-        self.reader.perform(acts);
-        done.map_err(number)
+        let is_open = self.reader.perform(acts);
+        done.map_err(number)?;
+        is_open
     }
 
     /// Gives a track what its subscription has next, if it wants that. False if there is nothing.
@@ -384,20 +379,16 @@ impl Broadcast {
         }
         let tracks = self.slot.get_mut();
         let Some(id) = tracks.wants(at) else { return Ok(false) };
-        let Some((mark, is_opus)) = self.reader.read(id) else { return Ok(false) };
-        match mark {
-            Mark::Frame(it, group, learnt) => {
-                let learnt = match learnt {
-                    Some(learnt) => Some(self.reader.learnt(id, learnt)),
-                    None => None,
-                };
+        let Some(came) = self.reader.read(id)? else { return Ok(false) };
+        match came {
+            Came::Frame(it, group, is_opus, learnt) => {
                 tracks.push(at, Event::Frame { frame: frame(&it, is_opus)?, bytes: &it.bytes, group, learnt })
             }
-            Mark::Read => tracks.push(at, Event::Read),
-            Mark::End(end) => tracks.push(at, Event::End(time(end)?)),
-            Mark::Close => tracks.push(at, Event::Close),
-            Mark::Finish => tracks.push(at, Event::Finish),
-            Mark::Fail => tracks.push(at, Event::Fail),
+            Came::Read(learnt) => tracks.push(at, Event::Read(learnt)),
+            Came::End(end) => tracks.push(at, Event::End(time(end)?)),
+            Came::Close => tracks.push(at, Event::Close),
+            Came::Finish => tracks.push(at, Event::Finish),
+            Came::Fail => tracks.push(at, Event::Fail),
         }.map_err(number)?;
         Ok(true)
     }
@@ -418,8 +409,10 @@ impl Broadcast {
         }
         let mut acts = Vec::new();
         let step = self.slot.get_mut().next(self.now, &mut acts);
-        self.reader.perform(acts);
-        step.map_err(number)
+        let is_open = self.reader.perform(acts);
+        let step = step.map_err(number)?;
+        is_open?;
+        Ok(step)
     }
 
     pub fn poll(&mut self) -> Result<Next, u8> {
@@ -490,26 +483,49 @@ impl Broadcast {
 }
 
 impl Source {
-    /// Notes where it is once this was read.
-    fn follow(&mut self, mark: &Mark) {
-        match mark {
-            Mark::Frame(it, group, _) => {
-                let taken = match self.cursor {
-                    Cursor::Within(own, taken) if own == *group => taken,
-                    _ => 0,
-                };
-                self.cursor = Cursor::Within(*group, taken.saturating_add(1));
+    /// Notes that it read another frame or end of this group.
+    fn pass(&mut self, group: u64) {
+        let taken = match self.cursor {
+            Cursor::Within(own, taken) if own == group => taken,
+            _ => 0,
+        };
+        self.cursor = Cursor::Within(group, taken.saturating_add(1));
+    }
+
+    fn take(&mut self, mark: Mark) -> Result<Came, u8> {
+        Ok(match mark {
+            Mark::Frame(it, group) => {
+                self.pass(group);
+                let mut it = it;
+                let mut news = None;
+                if let Some(video) = &mut self.video {
+                    let taken = video.take(it.bytes.as_slice(), it.is_keyframe).map_err(|error| UNREADABLE + codecs::number(error))?;
+                    if taken.is_news {
+                        news = Some(known(video, self.is_derived));
+                    }
+                    it.is_keyframe = taken.is_keyframe;
+                    match taken.sample {
+                        Sample::Same => {}
+                        Sample::New(sample) => it.bytes = sample,
+                        Sample::Absorbed => return Ok(Came::Read(news)),
+                    }
+                }
                 if let Ok(at) = time(it.at) {
                     let at = u64::try_from(nanos(at)).unwrap_or(u64::MAX);
                     self.latest = Some(at.max(self.latest.unwrap_or(0)));
                 }
+                Came::Frame(it, group, self.is_opus, news)
             }
+            Mark::Read => Came::Read(None),
+            Mark::End(end) => Came::End(end),
             Mark::Close => {
                 if let Cursor::Within(group, _) = self.cursor {
                     self.cursor = Cursor::After(group);
                 }
+                Came::Close
             }
-            _ => {}
-        }
+            Mark::Finish => Came::Finish,
+            Mark::Fail => Came::Fail,
+        })
     }
 }

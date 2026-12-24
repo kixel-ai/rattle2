@@ -1,0 +1,28 @@
+deps = ["c_abi", "record"]
+
+# The library that `just c` makes, which has no Rust in it.
+[c]
+# It prints a line for each call in `mir/calls.txt`.
+calls = "c_abi_models::recorded"
+# The C that has the imports, but for the one in `mir2llvm`'s runtime.
+sources = ["imports.c"]
+
+# What C can call, and its name there.
+[c.exports]
+"c_abi::crowded" = "c_abi_crowded"
+"c_abi::loudest" = "c_abi_loudest"
+"c_abi::moved" = "c_abi_moved"
+"c_abi::nth" = "c_abi_nth"
+"c_abi::peeked" = "c_abi_peeked"
+"c_abi::picked" = "c_abi_picked"
+"c_abi::retimed" = "c_abi_retimed"
+"c_abi::turned" = "c_abi_turned"
+
+# What `c_abi_raw` declares, and the C function in the place of its model. `imports.axioms` says what each has to do.
+[c.imports]
+"c_abi_raw::call" = "mir2llvm_call"
+"c_abi_raw::first" = "c_abi_first"
+"c_abi_raw::is_odd" = "c_abi_is_odd"
+"c_abi_raw::later" = "c_abi_later"
+"c_abi_raw::shifted" = "c_abi_shifted"
+"c_abi_raw::swapped" = "c_abi_swapped"

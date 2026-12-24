@@ -1,0 +1,106 @@
+//! What a publisher says of one broadcast's tracks.
+//!
+//! As in [`talk`](crate::talk), a method requires a state that has its message, and false says that nothing was written.
+
+use crate::pipe::{OUT_MAX, Pipe};
+use moq_lite::{Kind, Listed, TracksEvent, Version};
+
+/// The room that any message fits in: a name of 4,096 bytes, and some numbers.
+pub const MESSAGE_MAX: usize = 4352;
+
+/// The send half of a Tracks Stream that the peer opened. It says SYNCED once, and again only after each TRACKS_INCOMPLETE,
+/// which goes only to a peer that knows it.
+pub struct Lists {
+    pipe: Pipe,
+    version: Version,
+    synced: bool,
+}
+
+impl Lists {
+    pub fn new(pipe: Pipe, version: Version) -> Lists
+        ensures { (result.pipe ≡ pipe) × (result.synced ≡ false) }
+    {
+        Lists { pipe, version, synced: false }
+    }
+
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pipe }
+    {
+        &self.pipe
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        &mut self.pipe
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pipe }
+    {
+        let Lists { pipe, version: _, synced: _ } = self;
+        pipe
+    }
+
+    /// Whether another message can go, whichever it is.
+    pub fn has_room(&self) -> bool
+        ensures { result ≡ true → self.now.pipe.ends ≡ false }
+        ensures no { result ≡ false → specs.HasRoom self.now → ⊥ }
+    {
+        self.pipe.is_open() && self.pipe.held() <= OUT_MAX - MESSAGE_MAX
+    }
+
+    /// Whether the peer was told that it has all.
+    pub fn is_synced(&self) -> bool
+        ensures { result ≡ self.now.synced }
+    {
+        self.synced
+    }
+
+    fn say(&mut self, event: &TracksEvent<'_>) -> bool
+        requires { self.old.pipe.ends ≡ false }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        self.pipe.listed(event, self.version)
+    }
+
+    pub fn add(&mut self, name: &str, info: Listed) -> bool
+        requires { self.old.pipe.ends ≡ false }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        self.say(&TracksEvent::Added { name, info })
+    }
+
+    /// The track is there no more, as it finished or for another reason.
+    pub fn remove(&mut self, kind: Kind, name: &str, is_finished: bool) -> bool
+        requires { self.old.pipe.ends ≡ false }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        if is_finished { self.say(&TracksEvent::Finished { kind, name }) } else { self.say(&TracksEvent::Removed { kind, name }) }
+    }
+
+    /// The peer has all tracks that there were.
+    pub fn sync(&mut self) -> bool
+        requires { (self.old.synced ≡ false) × (self.old.pipe.ends ≡ false) }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe; synced = result } }
+    {
+        self.synced = self.say(&TracksEvent::Synced);
+        self.synced
+    }
+
+    /// It may not have all any more, and the tracks that it has may be gone. The peer has to know this message, as its SETUP
+    /// says.
+    pub fn unsync(&mut self) -> bool
+        requires { (self.old.synced ≡ true) × (self.old.pipe.ends ≡ false) }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe; synced = not result } }
+    {
+        let is_said = self.say(&TracksEvent::Incomplete);
+        self.synced = !is_said;
+        is_said
+    }
+
+    /// Ends the stream, once all is written: the broadcast ended.
+    pub fn finish(&mut self)
+        ensures { self.new.pipe.ends ≡ true }
+    {
+        self.pipe.finish();
+    }
+}

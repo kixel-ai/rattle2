@@ -26,6 +26,7 @@ slab-saturating | saturating | slab | interpreter | debug | left == right
 slab-precondition | subtraction | slab | interpreter | debug | unsafe precondition
 slab-bounds | bounds | slab | interpreter | debug | unsafe precondition
 slab-leak | leak | slab | interpreter | asan | LeakSanitizer
+slab-zeros | dirty-zeros | slab | zeros | debug | left == right
 worker-saturating | saturating | worker | interpreter | debug | left == right
 comb-float | float | comb | interpreter | debug | left == right
 comb-precondition | subtraction | comb | interpreter | debug | unsafe precondition
@@ -154,6 +155,9 @@ lane-half | lane-half | h264_transform | interpreter | neon | left == right
 lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
 lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
 lane-width | lane-width | wire_simd | interpreter | debug | left == right
+set-choice | set-choice | loudness | interpreter | no-fma | SIGILL
+set-leak | set-leak | rbsp | interpreter | no-avx2 | SIGILL
+set-feature | set-feature | mir2rs | sets only_the_copies | avx2 | calls what is one instruction
 lane-bounds | bounds | wire_simd | interpreter xor_cases | asan | -buffer-overflow
 rbsp-bitmask | bitmask | rbsp | interpreter start_codes | debug | left == right
 rbsp-bounds | bounds | rbsp | interpreter start_codes | asan | -buffer-overflow

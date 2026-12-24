@@ -2,7 +2,7 @@
 
 use crate::half::{Ending, Half, How};
 use moq_coding::coding::{Encoder, Form};
-use moq_lite::{AnnounceBroadcast, AuthReply, Message, SubscribeResponse, Version, message};
+use moq_lite::{AnnounceBroadcast, AuthReply, Message, SubscribeResponse, TracksEvent, Version, message};
 
 /// The most bytes that wait to be written on one stream.
 pub const OUT_MAX: usize = 8192;
@@ -152,6 +152,19 @@ impl Pipe {
         let before = self.out.len();
         let mut w = Encoder::new(std::mem::take(&mut self.out), version.form());
         let is_written = msg.encode(&mut w, version).is_ok();
+        let (out, is_kept) = keep(w, before, is_written);
+        self.out = out;
+        is_kept
+    }
+
+    /// Writes a message of a Tracks Stream. False if it can't be written or doesn't fit.
+    pub(crate) fn listed(&mut self, event: &TracksEvent<'_>, version: Version) -> bool
+        requires { self.old.ends ≡ false }
+        ensures { self.new.ends ≡ self.old.ends }
+    {
+        let before = self.out.len();
+        let mut w = Encoder::new(std::mem::take(&mut self.out), version.form());
+        let is_written = event.encode(&mut w, version).is_ok();
         let (out, is_kept) = keep(w, before, is_written);
         self.out = out;
         is_kept

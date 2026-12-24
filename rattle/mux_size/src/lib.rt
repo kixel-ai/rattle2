@@ -1,0 +1,10 @@
+//! How large the pictures of a track are, by its codec's record or a keyframe: moq-mux's `codec_dimensions`, `in_band_dimensions`
+//! and `frame_size`. And what a track's frames say of it that its catalog left out.
+
+#![total]
+#![never_panics]
+
+pub mod record;
+pub mod size;
+pub mod track;
+pub mod vpx;

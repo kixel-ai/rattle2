@@ -127,6 +127,13 @@ trait Register: Copy {
 
     /// The byte of the table at each index, or 0 if it is past the end.
     fn look_up(table: Self, indices: Self) -> Option<Self>;
+
+    /// This many bytes of the one and of the other in turn, from their first halves or their second ones. Only NEON has it,
+    /// since LLVM finds the others' instructions by itself.
+    #[inline(always)]
+    fn interleave(_unit: usize, _is_high: bool, _a: Self, _b: Self) -> Option<Self> {
+        None
+    }
 }
 
 // ---- What each target has
@@ -712,6 +719,24 @@ mod arch {
         fn look_up(table: Self, indices: Self) -> Option<Self> {
             // SAFETY: as above.
             Some(unsafe { vqtbl1q_u8(table, indices) })
+        }
+
+        #[inline(always)]
+        fn interleave(unit: usize, is_high: bool, a: Self, b: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe {
+                match (unit, is_high) {
+                    (1, false) => vzip1q_u8(a, b),
+                    (1, true) => vzip2q_u8(a, b),
+                    (2, false) => on!(vzip1q_u16(a, b): uint16x8_t),
+                    (2, true) => on!(vzip2q_u16(a, b): uint16x8_t),
+                    (4, false) => on!(vzip1q_u32(a, b): uint32x4_t),
+                    (4, true) => on!(vzip2q_u32(a, b): uint32x4_t),
+                    (8, false) => on!(vzip1q_u64(a, b): uint64x2_t),
+                    (8, true) => on!(vzip2q_u64(a, b): uint64x2_t),
+                    _ => return None,
+                }
+            })
         }
     }
 }
@@ -1368,6 +1393,36 @@ pub fn look_up<T: Lane, const LENGTH: usize, const N: usize>(
         return it;
     }
     core::array::from_fn(|i| table.get(index(indices[i])).copied().unwrap_or(T::ZERO))
+}
+
+/// The lanes that `otherwise` gives. Each register of them has some lanes of two others in turn: how many at a time, whether
+/// from their second halves, and which two, counting through `a` and `b`. From a list of lanes, LLVM also makes moves for
+/// NEON that change nothing.
+#[inline(always)]
+pub fn interleaved<
+    T: Lane,
+    const A: usize,
+    const B: usize,
+    const N: usize,
+    const REGISTERS: usize,
+>(
+    a: &[T; A],
+    b: &[T; B],
+    registers: [(usize, bool, usize, usize); REGISTERS],
+    otherwise: impl Fn() -> [T; N],
+) -> [T; N] {
+    let from = |register: usize| {
+        let at = register * Narrow::BYTES;
+        match at.checked_sub(size_of::<[T; A]>()) {
+            Some(at) => load(b, at),
+            None => load(a, at),
+        }
+    };
+    build!(Narrow, 'at: |at| {
+        let (unit, is_high, first, second) = registers[at / Narrow::BYTES];
+        Narrow::interleave(unit * size_of::<T>(), is_high, from(first), from(second))
+    })
+    .unwrap_or_else(otherwise)
 }
 
 /// The same lanes, which stay in registers here if they fill more than a narrow one. LLVM sees each move of lanes by

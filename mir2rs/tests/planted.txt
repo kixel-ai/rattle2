@@ -142,6 +142,7 @@ non-null-field | non-null-field | mir2rs | runs | debug | unsafe precondition
 field-alignment | field-alignment | spike boundary | interpreter | debug | another alignment
 bitmask | bitmask | boundary | interpreter | debug | left == right
 lane-order | lane-order | h264_transform | interpreter | debug | left == right
+lane-half | lane-half | h264_transform | interpreter | neon | left == right
 lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
 lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
 lane-width | lane-width | wire_simd | interpreter | debug | left == right

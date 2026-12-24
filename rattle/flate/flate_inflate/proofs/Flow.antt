@@ -3,23 +3,25 @@ from RattleGenerated.Prelude use ThisTarget
 mod Flow {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.common.specs.Lemmas.Blocks use unloaded
 from Rattle.common.specs.Output use Gives
-from Rattle.common.types use Error
+from Rattle.common.types use Error, bits-Bits as Bits
 from Rattle.flate_flush.specs.Frames use moved
-from Rattle.flate_inflate.crate.proofs.Lemmas use after_longer, at_end, coded_longer, goes_on, headed, last_fails, like, refused, stops
-from Rattle.flate_inflate.crate.proofs.Steps use after_slides, copies, first_goes, no_room, over, rest_slides, same_size, slid, to_like
+from Rattle.flate_inflate.crate.proofs.Lemmas use after_longer, at_end, coded_longer, goes_on, headed, last_fails, like, refused, splits, stops
+from Rattle.flate_inflate.crate.proofs.Steps use after_slides, block_both, copies, ends_alike, first_goes, no_room, over, rest_both, rest_slides, same_size, slid, to_like
 from Rattle.flate_inflate.contracts use flow-Flow-invariant-as-written
-from Rattle.flate_inflate.specs use Goes, IsOver, Slides, after, flush, text, unread, written
+from Rattle.flate_inflate.specs use Ends_at, Goes, HasOwn, IsOver, Slides, after, bits, flush, kind_of, own_within, position, text, unread, written
 from Rattle.flate_inflate.types use flow-Flow as Flow
+from Rattle.format.specs.Bits use from_lsb, lsb
 from Rattle.format.specs.Parser use and_then
+from Rattle.inflate.types use tables-Tables as Tables
 from Rattle.inflate.specs.Symbols use Comes, rest
 from Rattle.flate_flush.specs.Steps use flush_short, unless_last
 from Rattle.lemmas.specs.Base use
-    List, Option, and_mask, ap, append_assoc, drop, inl, inr, length, lengths, none, refl, some, split, subst, sym, take, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌⊎◌
+    List, Option, and_mask, ap, append_assoc, cases_eq, drop, inl, inr, length, lengths, none, refl, some, split, subst, suc, sym, take, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.lemmas.specs.Chained.Deflate use block
 from Rattle.lemmas.specs.Fuel use block_follows
 from Rattle.lemmas.specs.Num use ahead, length-ahead
 from Rattle.moq_data.specs.Written use length-written
-from RattleGenerated.Prelude use Ok
+from RattleGenerated.Prelude use Err, Ok, Result
 from std.Path use ap₂
 use Rattle.flate_inflate.crate.needs {𝓁} as needs
 
@@ -126,42 +128,68 @@ flow-impl-Flow-copied-invariant_of-self-2 known =
     let more = (block_follows 0 _ (text old) _ is).0 in
     in_place old known.borrow-as_mut_slice.new known.in_ok-bits.field-0.1 it (omega (more, it.order, lengths)) inside long
 
-pub flow-impl-Flow-copied-returns : needs.flow-impl-Flow-copied-returns-goal
-flow-impl-Flow-copied-returns known =
+pub flow-impl-Flow-copied-returns-clause-gives : needs.flow-impl-Flow-copied-returns-clause-gives-goal
+flow-impl-Flow-copied-returns-clause-gives known =
     let old = known.args.self.old in
     let (reads, inside, is) = copy known.at-invariant_of-self-2 in
     let less = (block_follows 0 _ (text old) _ is).1 in
     rw known.end-self (reads, omega (less, length-ahead, known.requires.reads.inside, reads.inside), refl, refl, goes_on is)
 
-pub flow-impl-Flow-stored-returns-else-copied : needs.flow-impl-Flow-stored-returns-else-copied-goal
-flow-impl-Flow-stored-returns-else-copied known =
-    let copied = known.copied.ensures.value in
+pub flow-impl-Flow-stored-returns-else-copied-clause-gives : needs.flow-impl-Flow-stored-returns-else-copied-clause-gives-goal
+flow-impl-Flow-stored-returns-else-copied-clause-gives known =
+    let copied = known.copied.ensures.gives in
     rw known.end-self (copies known.args.self.old known.borrow-copied.new known.args.input.now known.args.bits known.copied.result (λ _ is. absurd (elim known.not-in-Err.branch [
         inl way ↦ grind only (way.in-Ok.is, is)
         | inr way ↦ grind only (way.in-Err.is, way.in-Invalid.is, is)
       ])) copied)
 
-pub flow-impl-Flow-stored-returns-then-not-slide : needs.flow-impl-Flow-stored-returns-then-not-slide-goal
-flow-impl-Flow-stored-returns-then-not-slide known =
+pub flow-impl-Flow-stored-returns-then-not-slide-clause-gives : needs.flow-impl-Flow-stored-returns-then-not-slide-clause-gives-goal
+flow-impl-Flow-stored-returns-then-not-slide-clause-gives known =
     let old = known.args.self.old in
-    let (same, _) = rw (known.in-Err.is, known.in-TooSmall.is) at known.copied.ensures.value in
+    let (same, _) = rw (known.in-Err.is, known.in-TooSmall.is) at known.copied.ensures.gives in
     let is : IsOver old = subst IsOver same (rw known.if-not-slide.is at known.slide.ensures.value) in
     over old known.ranges.self-invariant.order (after_longer 0 _ _) is
 
-pub flow-impl-Flow-stored-returns : needs.flow-impl-Flow-stored-returns-goal
-flow-impl-Flow-stored-returns known =
+pub flow-impl-Flow-stored-returns-clause-gives : needs.flow-impl-Flow-stored-returns-clause-gives-goal
+flow-impl-Flow-stored-returns-clause-gives known =
     let input = known.args.input.now in
     let b = known.args.bits in
     let old = known.args.self.old in
     let mid = known.borrow-slide.new in
-    let (same, _) = rw (known.in-Err.is, known.in-TooSmall.is) at known.copied.ensures.value in
+    let (same, _) = rw (known.in-Err.is, known.in-TooSmall.is) at known.copied.ensures.gives in
     let slides : Slides old mid = subst (λ f. Slides f mid) same (rw known.if-not-slide.is at known.slide.ensures.value) in
     let it = known.ranges-returned-self-2.self-invariant in
     first_goes old mid known.args.self.new known.copied-2.result slides.1
       (slid old mid (after 0 (unread input b)) known.ranges.self-invariant.order (after_slides 0 input b) slides)
-      (copies mid known.args.self.new input b known.copied-2.result (λ small _. no_room mid input b it.order it.ready (omega slides.4) small) known.copied-2.ensures.value)
+      (copies mid known.args.self.new input b known.copied-2.result (λ small _. no_room mid input b it.order it.ready (omega slides.4) small) known.copied-2.ensures.gives)
+
+pub flow-impl-Flow-stored-returns-clause-ends : needs.flow-impl-Flow-stored-returns-clause-ends-goal
+flow-impl-Flow-stored-returns-clause-ends known =
+    let old = known.args.self.old in
+    let mid = known.borrow-slide.new in
+    let (same, _) = rw (known.in-Err.is, known.in-TooSmall.is) at known.copied.ensures.gives in
+    let slides : Slides old mid = subst (λ f. Slides f mid) same (rw known.if-not-slide.is at known.slide.ensures.value) in
+    go {input = known.args.input.now} {b = known.args.bits} known.copied-2.result (λ q e. ends_alike old mid (block 0 (unread known.args.input.now known.args.bits))
+      known.ranges.self-invariant.order (block_both 0 known.args.input.now known.args.bits) slides q e) known.copied-2.ensures.ends
+  where
+    go : {input : List ℕ} {b : Bits} {out out' : List ℕ} (result : Result Bits Error)
+        → ((q : List ℕ × List ℕ)
+          → block 0 (unread input b) out ≡ some q
+          → (o : List ℕ) × (block 0 (unread input b) out' ≡ some (o, q.1)))
+        → Ends_at 0 input b out result
+        → Ends_at 0 input b out' result
+    go (Ok to) on (o, is) = on _ is
+    go (Err e) on is = tt
 
 -- ---- a block with codes
+
+pub flow-impl-Flow-coded-parts-init : needs.flow-impl-Flow-coded-parts-init-goal
+flow-impl-Flow-coded-parts-init known =
+    let (_, reads, on, same) = rw known.in-Some.is at known.tables.ensures.starts in
+    ( known.ranges.self-invariant, reads, on, refl
+    , λ before whole l. like (ap (λ d. and_then d (unless_last 0)) (same (text known.args.self.old))) l
+    , λ q e. (q.0, same (text known.args.self.old) ∙ e))
+
 
 pub flow-impl-Flow-coded-returns-in-None-clause-gives : needs.flow-impl-Flow-coded-returns-in-None-clause-gives-goal
 flow-impl-Flow-coded-returns-in-None-clause-gives known =
@@ -170,7 +198,7 @@ flow-impl-Flow-coded-returns-in-None-clause-gives known =
 
 pub flow-impl-Flow-coded-returns-then-not-has_room-clause-gives : needs.flow-impl-Flow-coded-returns-then-not-has_room-clause-gives-goal
 flow-impl-Flow-coded-returns-then-not-has_room-clause-gives known =
-    let (it, reads, on, size, goes) = known.parts.invariant in
+    let (it, reads, on, size, goes, _) = known.parts.invariant in
     let stop = over known.parts.self it.order (coded_longer _ _ _ _) (rw known.if-not-has_room.is at known.has_room.ensures.value) in
     λ before whole l. same_size Error.TooSmall size (stop before whole (goes before whole l))
 
@@ -182,7 +210,7 @@ entered : (known : needs.flow-impl-Flow-coded-at-symbols-requires-clause-ready)
           (left (text known.borrow-has_room.new)) known.args.self.old known.borrow-has_room.new
       × (known.borrow-has_room.new.output.size ≡ known.args.self.old.output.size)
 entered known =
-    let (it, reads, on, size, goes) = known.parts.invariant in
+    let (it, reads, on, size, goes, _) = known.parts.invariant in
     let mid = known.borrow-has_room.new in
     let left = λ (out : List ℕ).
       and_then (rest known.in-Some.field-0.0.now known.args.input.now known.parts.bits out) (unless_last 0) in
@@ -213,6 +241,29 @@ came known =
         sym known.end-value, sym known.as_mut_slice.ensures.after) at
       known.symbols.ensures.value
 
+-- where the rest ends, the block does
+entered_ends : (known : needs.flow-impl-Flow-coded-at-symbols-requires-clause-ready)
+    → (q : List ℕ × List ℕ)
+    → rest known.in-Some.field-0.0.now known.args.input.now known.parts.bits (text known.borrow-has_room.new) ≡ some q
+    → (o : List ℕ)
+      × (block known.args.kind (unread known.args.input.now known.args.bits) (text known.args.self.old) ≡ some (o, q.1))
+entered_ends known q e =
+    let (it, _, _, _, _, ends) = known.parts.invariant in
+    let left = rest known.in-Some.field-0.0.now known.args.input.now known.parts.bits in
+    elim (rw known.if-not-has_room.is at known.has_room.ensures.value).0 [
+      inl same ↦ ends q (sym (ap (λ (f : Flow). left (text f)) same) ∙ e)
+      | inr slides ↦
+        let (o, is) = ends_alike known.parts.self known.borrow-has_room.new left it.order
+          (rest_both known.in-Some.field-0.0.now known.args.input.now known.parts.bits) slides q e in
+        ends (o, q.1) is
+    ]
+
+pub flow-impl-Flow-coded-returns-then-is_over-clause-ends : needs.flow-impl-Flow-coded-returns-then-is_over-clause-ends-goal
+flow-impl-Flow-coded-returns-then-is_over-clause-ends known =
+    let (_, _, _, _, is) = rw (known.in-Some-symbols.is, same_text known.at-symbols-requires-clause-ready,
+        sym known.end-value, sym known.as_mut_slice.ensures.after) at known.symbols.ensures.value in
+    entered_ends known.at-symbols-requires-clause-ready _ (rw known.if-is_over.is at is)
+
 pub flow-impl-Flow-coded-returns-then-is_over-clause-gives : needs.flow-impl-Flow-coded-returns-then-is_over-clause-gives-goal
 flow-impl-Flow-coded-returns-then-is_over-clause-gives known =
     let (goes, size) = entered known.at-symbols-requires-clause-ready in
@@ -233,7 +284,8 @@ flow-impl-Flow-coded-parts-preserved known =
       ∙ ap (λ (l : List ℕ). length l) known.as_mut_slice.ensures.before in
     ( in_place mid known.borrow-as_mut_slice.new known.in-Some-symbols.field-0.end it (omega (grew, it.order, lengths)) inside long
     , reads, omega (on, known.parts.invariant.2), size
-    , λ before whole l. like (ap (λ d. and_then d (unless_last 0)) same) (goes before whole l))
+    , λ before whole l. like (ap (λ d. and_then d (unless_last 0)) same) (goes before whole l)
+    , λ q e. entered_ends known.at-symbols-requires-clause-ready q (same ∙ e))
 
 pub flow-impl-Flow-coded-parts-smaller : needs.flow-impl-Flow-coded-parts-smaller-goal
 flow-impl-Flow-coded-parts-smaller known =
@@ -246,30 +298,30 @@ flow-impl-Flow-coded-parts-smaller known =
 pub flow-impl-Flow-block-returns-clause-gives : needs.flow-impl-Flow-block-returns-clause-gives-goal
 flow-impl-Flow-block-returns-clause-gives known =
     elim known.if-kind-eq0.branch [
-      inl way ↦ rw (way.value-is, way.if-kind-eq0.is) way.stored.ensures.value
+      inl way ↦ rw (way.value-is, way.if-kind-eq0.is) way.stored.ensures.gives
       | inr way ↦ rw way.value-is way.coded.ensures.gives
     ]
 
 pub flow-impl-Flow-blocks-blocks-init : needs.flow-impl-Flow-blocks-blocks-init-goal
 unfolding ahead
 flow-impl-Flow-blocks-blocks-init known =
-    (known.ranges.self-invariant, unloaded _ 0 omega, known.requires.kept, refl, λ before whole l. l)
+    (known.ranges.self-invariant, unloaded _ 0 omega, known.requires.kept, inl refl, (λ h. h), refl, λ before whole l. l)
 
 pub flow-impl-Flow-blocks-returns-then-count-eq0-clause-gives : needs.flow-impl-Flow-blocks-returns-then-count-eq0-clause-gives-goal
 flow-impl-Flow-blocks-returns-then-count-eq0-clause-gives known =
-    let (_, _, _, size, goes) = known.blocks.invariant in
+    let (_, _, _, _, _, size, goes) = known.blocks.invariant in
     let filled = known.fill-bits.ensures in
     rw known.end-self (size, λ before whole l.
       like (at_end _ _ _ (omega (filled.full, filled.stays, known.if-count-eq0.is))) (goes before whole l))
 
 pub flow-impl-Flow-blocks-returns-then-count-lt3-clause-gives : needs.flow-impl-Flow-blocks-returns-then-count-lt3-clause-gives-goal
 flow-impl-Flow-blocks-returns-then-count-lt3-clause-gives known =
-    let (_, _, _, _, goes) = known.blocks.invariant in
+    let (_, _, _, _, _, _, goes) = known.blocks.invariant in
     λ before whole l. stops (goes before whole l) (flush_short _ _ (omega length-ahead) (omega length-ahead))
 
 pub flow-impl-Flow-blocks-returns-then-head-eq1-clause-gives : needs.flow-impl-Flow-blocks-returns-then-head-eq1-clause-gives-goal
 flow-impl-Flow-blocks-returns-then-head-eq1-clause-gives known =
-    let (_, _, _, _, goes) = known.blocks.invariant in
+    let (_, _, _, _, _, _, goes) = known.blocks.invariant in
     let filled = known.fill-bits.ensures in
     λ before whole l. stops (goes before whole l) (rw (← filled.stays, headed (text known.blocks.self) filled.reads known.if-count-lt3.is known.head.is)
       (last_fails _ _ (sym (and_mask known.head.result 1) ∙ known.if-head-eq1.is)))
@@ -289,14 +341,65 @@ is_block known =
 
 pub flow-impl-Flow-blocks-returns-in_err-bits-clause-gives : needs.flow-impl-Flow-blocks-returns-in_err-bits-clause-gives-goal
 flow-impl-Flow-blocks-returns-in_err-bits-clause-gives known =
-    let (_, _, _, size, goes) = known.blocks.invariant in
+    let (_, _, _, _, _, size, goes) = known.blocks.invariant in
     let stop = rw known.in_err-bits.is at known.block-bits.ensures.gives in
     λ before whole l. same_size known.in_err-bits.field-0 size
       (stop before whole (like (is_block known.at-block-bits-requires-clause-kind) (goes before whole l)))
 
+-- the bits of the block's head, and what follows them
+head_is : (known : needs.flow-impl-Flow-blocks-at-block-bits-requires-clause-kind)
+    → (kind_of (unread known.args.input.now known.blocks.bits) ≡ known.head.result / 2)
+      × (drop 3 (unread known.args.input.now known.blocks.bits) ≡ unread known.args.input.now known.skip.result)
+unfolding from_lsb
+head_is known =
+    let filled = known.fill-bits.ensures in
+    let input = known.args.input.now in
+    let b = known.fill-bits.result in
+    let v = known.head.result in
+    let next = ahead input (position b + 3) in
+    let small : v < 8 = omega (and_mask b.word 3, known.head.is) in
+    let split : unread input known.blocks.bits ≡ lsb 3 v ++ next =
+      ap (ahead input) (sym filled.stays) ∙ splits filled.reads known.if-count-lt3.is known.head.is in
+    ( ap kind_of split ∙ omega small
+    , ap (drop 3) split ∙ ap (ahead input) (sym (known.skip.ensures.reads _ _ filled.reads).1))
+
+own_here : (known : needs.flow-impl-Flow-blocks-at-block-bits-requires-clause-kind)
+    → known.head.result / 2 ≡ 2
+    → HasOwn (unread known.args.input.now known.blocks.bits)
+unfolding own_within
+own_here known two = (1, inl ((head_is known).0 ∙ two))
+
+own_later : (known : needs.flow-impl-Flow-blocks-at-block-bits-requires-clause-kind) (to : Bits)
+    → Ends_at (known.head.result / 2) known.args.input.now known.skip.result (text known.blocks.self) (Ok to)
+    → HasOwn (unread known.args.input.now to)
+    → HasOwn (unread known.args.input.now known.blocks.bits)
+unfolding own_within
+own_later known to (o, is) (n, h) =
+    let (kind, next) = head_is known in
+    ( suc n
+    , inr (text known.blocks.self, (o, unread known.args.input.now to)
+      , ap₂ (λ (k : ℕ) (bs : List ℕ). block k bs (text known.blocks.self)) kind next ∙ is, h))
+
+-- The tables are as they were, or this block or an earlier one has codes of its own.
+spared : (known : needs.flow-impl-Flow-blocks-at-block-bits-requires-clause-kind) (own : Option Tables)
+    → (known.head.result / 2 ≢ 2 → own ≡ known.blocks.own)
+    → (own ≡ known.args.own.old) ⊎ HasOwn (bits known.args.input.now)
+spared known own same =
+    let (_, _, _, spares, carries, _, _) = known.blocks.invariant in
+    elim (cases_eq (known.head.result / 2) 2) [
+      inl two ↦ inr (carries (own_here known two))
+      | inr other ↦ elim spares [ inl is ↦ inl (same other ∙ is) | inr has ↦ inr has ]
+    ]
+
+pub flow-impl-Flow-blocks-returns-in_err-bits-clause-spares : needs.flow-impl-Flow-blocks-returns-in_err-bits-clause-spares-goal
+flow-impl-Flow-blocks-returns-in_err-bits-clause-spares known =
+    rw known.end-own (spared known.at-block-bits-requires-clause-kind _ known.block-bits.ensures.spares)
+
 pub flow-impl-Flow-blocks-blocks-preserved : needs.flow-impl-Flow-blocks-blocks-preserved-goal
 flow-impl-Flow-blocks-blocks-preserved known =
-    let (_, _, _, size, goes) = known.blocks.invariant in
+    let (_, _, _, _, _, size, goes) = known.blocks.invariant in
     let (reads, _, size', more) = rw known.in_ok-bits.is at known.block-bits.ensures.gives in
-    ( known.ranges-returned-self.self-invariant, reads, known.block-bits.ensures.kept, size' ∙ size
+    ( known.ranges-returned-self.self-invariant, reads, known.block-bits.ensures.kept, spared known.at-block-bits-requires-clause-kind _ known.block-bits.ensures.spares
+    , (λ h. known.blocks.invariant.4 (own_later known.at-block-bits-requires-clause-kind known.in_ok-bits.field-0
+        (rw known.in_ok-bits.is at known.block-bits.ensures.ends) h)), size' ∙ size
     , λ before whole l. more before whole (like (is_block known.at-block-bits-requires-clause-kind) (goes before whole l)))

@@ -174,8 +174,8 @@ struct Port {
 impl Port {
     fn new(case: &Case) -> Self {
         // What moq-net bills, so that both keep the same groups.
-        let [entry, lost, slot, segment] = moq_net::open::cached::costs();
-        let config = Config::new(CAPACITY).with_costs(entry, lost, 64, slot, segment);
+        let [entry, lost, gap, slot, segment, _] = moq_net::open::cached::costs();
+        let config = Config::new(CAPACITY).with_costs(entry, lost, gap, slot, segment);
         let mut engine = Engine::new(config);
         let track = engine.open_track(None, 0, false).unwrap();
         let readers =

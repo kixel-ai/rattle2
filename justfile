@@ -311,6 +311,13 @@ flate-native *tracks: toolchain
     quest gate cargo build --release --manifest-path parity/flate/Cargo.toml
     nix develop .#bench --command quest gate python3 -I parity/flate/native.py {{ tracks }}
 
+# Ask moq's TypeScript what the scripts of rattle/moq_track ask moq-net's track, on the recorded inputs and this many random ones of each kind.
+track-js count="20000":
+    rattle/snek.sh upstream parity/wire
+    parity/npm.sh wire pako
+    quest gate cargo build --profile cache --manifest-path parity/wire/Cargo.toml
+    quest gate node --disable-warning=ExperimentalWarning parity/js/track.ts .tmp/wire/moq/js {{ count }}
+
 # List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
 msf-js count="200000":
     rattle/snek.sh upstream parity/msf

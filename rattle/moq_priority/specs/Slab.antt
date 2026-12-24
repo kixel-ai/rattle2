@@ -1,0 +1,57 @@
+-- What a contract sees of the slab: the list of its slots, where a vacant one is `None`.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, ⊤, ◌+◌, ◌≡◌, ◌≢◌, ◌∷◌
+from Rattle.moq_priority.types use Occupied, Vacant, slab-Entry
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+
+mod _ {T : Type 0} where
+  abbrev pub slot : slab-Entry T → Option T
+  slot (Vacant _) = None
+  slot (Occupied value) = Some value
+
+  abbrev pub slots : List (slab-Entry T) → List (Option T)
+  slots [] = []
+  slots (entry ∷ rest) = slot entry ∷ slots rest
+
+  abbrev pub joined : Option (Option T) → Option T
+  joined None = None
+  joined (Some it) = it
+
+  abbrev pub at : List (Option T) → ℕ → Option T
+  at list key = joined (get_elem? list key)
+
+  abbrev pub seen : Option (RefValue T) → Option T
+  seen None = None
+  seen (Some it) = Some it.now
+
+  -- The slot becomes occupied, or is a new one at the end.
+  abbrev pub put : List (Option T) → ℕ → T → List (Option T)
+  put [] _ value = [ Some value ]
+  put (_ ∷ rest) zero value = Some value ∷ rest
+  put (first ∷ rest) (suc key) value = first ∷ put rest key value
+
+  -- The slot that a vacant one names.
+  abbrev pub link : slab-Entry T → Option ℕ
+  link (Vacant after) = Some after
+  link (Occupied _) = None
+
+  abbrev pub links : List (slab-Entry T) → List (Option ℕ)
+  links [] = []
+  links (entry ∷ rest) = link entry ∷ links rest
+
+abbrev pub occupied : List (Option ℕ) → ℕ
+occupied [] = 0
+occupied (Some _ ∷ rest) = occupied rest
+occupied (None ∷ rest) = occupied rest + 1
+
+abbrev pub Without : ℕ → List ℕ → Type 0
+Without _ [] = ⊤
+Without key (first ∷ rest) = (key ≢ first) × Without key rest
+
+-- From `next`, each vacant slot names the one after it, never the same one twice, and the last names the end.
+abbrev pub Chain : List (Option ℕ) → (next : ℕ) → (free : List ℕ) → Type 0
+Chain links next [] = next ≡ length links
+Chain links next (key ∷ free) =
+    (next ≡ key) × Without key free
+    × ((after : ℕ) × (get_elem? links key ≡ Some (Some after)) × Chain links after free)

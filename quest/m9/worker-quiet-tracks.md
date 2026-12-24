@@ -6,7 +6,7 @@ A single publisher creating many quiet tracks with small groups cannot exhaust a
 
 ## Plan
 
-- Separate small groups into their own slabs (mirroring `append` vs `append_whole` lanes) or compact/evict the longest-quiet track's small live groups when `StreamSlab::vacant` returns `None`, matching the direction chosen for [`moq_track`](/quest/m11/moq-track-full-parity.md).
+- Separate small groups into their own slabs (mirroring `append` vs `append_whole` lanes) or compact/evict the longest-quiet track's small live groups when `StreamSlab::vacant` returns `None`, as [`moq_track`](/README.md#tracks) does: it moves small groups from their slabs to the heap, the smallest first, until an eighth of the slabs is free, if at most half of the slabs' room is in use.
 - Prove that no quiet-track workload can block new groups while total live bytes remain below the worker's budget, preserving `AllOut` refcount exactness and cursor loss accounting.
 - **No memory:** `vacant` aborts the process today when a new slab can't be allocated, though its contract allows `None`. Give `None` there too, by the patch and the test in [issue 171](https://github.com/kixel-ai/rattle2/issues/171), and **prove** by `("store", fallible_allocations)` in `specs/Allows.antt` that the store never aborts for memory. No free slab and no memory then take the same way through `worker`: evict small groups first, and only then lose one. `slab::cache` and the callers' own lists may still abort.
 - Each program that uses `slab` needs its MIR again: `kuic_buffer`, `moq_track`, `worker`, `native_relay` and its `shard`.
@@ -19,7 +19,6 @@ A single publisher creating many quiet tracks with small groups cannot exhaust a
 
 ## Related
 
-- [Full track parity](/quest/m11/moq-track-full-parity.md) - solves the same slab-starvation issue (`#77`) in `moq_track`
 - [Native x86-64 QUIC relay](/quest/m16/native-quic-relay.md) - runs the worker store under hostile publishers
 
 ## Hosts

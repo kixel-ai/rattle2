@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_demand.crate.given use cover-impl-Cover-extend-given, script-asked_trace-given
+from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+
+abbrev pub cover-impl-Cover-extend {𝓁} : cover-impl-Cover-extend-given {𝓁, _}
+cover-impl-Cover-extend = record {
+  runs = λ now. (now.one ≤ length now.old) × (now.two ≤ length now.other.now.runs);
+  runs-measure = λ now. length now.old - now.one + (length now.other.runs - now.two);
+  joins = λ _. 0 ≤ 0;
+}
+
+abbrev pub script-asked_trace {𝓁} : script-asked_trace-given {𝓁, _}
+script-asked_trace = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. length now.bytes - now.step;
+}

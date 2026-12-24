@@ -4,6 +4,10 @@ version = "0.0.0"
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+# It has none, and rustdoc reads what was built after cargo let go of its lock, while another task may write it again.
+doctest = false
+
 [features]
 # The mistakes of mir2rs/tests/planted.py, which the environment picks from. Only that test turns it on.
 planted = []

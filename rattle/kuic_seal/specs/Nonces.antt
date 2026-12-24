@@ -1,0 +1,26 @@
+-- What a nonce is, and that none comes twice.
+from Prim.Native.Nat use bit_xor, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from native.List use get_elem?
+from std.List use List
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+-- The path ID in 32 bits, two zeros and the number in 62 bits, under the IV (RFC 10069, section 2.4). On path 0 this is RFC 9001's,
+-- section 5.3, which connections with one path use.
+abbrev pub nonce : (iv path number : ℕ) → ℕ
+nonce iv path number = bit_xor iv (path * 2 ^ 64 + number)
+
+-- The RFC's own example, its figure 3.
+example : nonce 0x6b26114b9cba2b63a9e8dd4f 3 54321 ≡ 0x6b2611489cba2b63a9e8097e
+example = refl
+
+-- Every number fits in its 62 bits.
+abbrev pub AllFit : (sent : List (ℕ × ℕ)) → Type 0
+AllFit sent = (i : ℕ) (a : ℕ × ℕ) → get_elem? sent i ≡ some a → a.1 < 2 ^ 62
+
+-- Of all calls that a key took, no two had one nonce, whatever its IV is.
+abbrev pub NeverTwice : (sent : List (ℕ × ℕ)) → Type 0
+NeverTwice sent =
+    (iv i j : ℕ) (a b : ℕ × ℕ) → i < j → get_elem? sent i ≡ some a → get_elem? sent j ≡ some b
+    → nonce iv a.0 a.1 ≢ nonce iv b.0 b.1

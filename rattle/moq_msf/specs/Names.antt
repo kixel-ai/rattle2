@@ -1,0 +1,147 @@
+-- What the names and the numbers of a catalog mean.
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.moq_msf.specs.Inits use IsNamed
+use Rattle.moq_msf.types as types
+from Rattle.moq_msf.types use
+    names-Packaging as Packaging, names-Role as Role, tracks-Kind as Kind, tracks-Listed as Listed, tracks-Track as Track
+from RattleGenerated.Prelude use None, Option, Some, length, max
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌||◌
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- Names
+
+abbrev pub packaging : List ℕ → Packaging
+packaging text =
+    cond (text_eq text (bytes "loc")) types.names-Packaging.Loc
+      (cond (text_eq text (bytes "cmaf")) types.names-Packaging.Cmaf
+        (cond (text_eq text (bytes "legacy")) types.names-Packaging.Legacy
+          (cond (text_eq text (bytes "mediatimeline")) types.names-Packaging.MediaTimeline
+            (cond (text_eq text (bytes "eventtimeline")) types.names-Packaging.EventTimeline
+              (cond (text_eq text (bytes "raw")) types.names-Packaging.Raw
+                (cond (text_eq text (bytes "cts")) types.names-Packaging.Cts
+                  (cond (text_eq text (bytes "mpeg2ts")) types.names-Packaging.Mpeg2ts types.names-Packaging.Unknown)))))))
+
+abbrev pub role : List ℕ → Role
+role text =
+    cond (text_eq text (bytes "video")) types.names-Role.Video
+      (cond (text_eq text (bytes "audio")) types.names-Role.Audio
+        (cond (text_eq text (bytes "audiodescription")) types.names-Role.AudioDescription
+          (cond (text_eq text (bytes "caption")) types.names-Role.Caption
+            (cond (text_eq text (bytes "subtitle")) types.names-Role.Subtitle
+              (cond (text_eq text (bytes "signlanguage")) types.names-Role.SignLanguage types.names-Role.Unknown)))))
+
+abbrev pub is_container : Packaging → Bool
+is_container types.names-Packaging.Loc = true
+is_container types.names-Packaging.Cmaf = true
+is_container types.names-Packaging.Legacy = true
+is_container types.names-Packaging.MediaTimeline = false
+is_container types.names-Packaging.EventTimeline = false
+is_container types.names-Packaging.Raw = true
+is_container types.names-Packaging.Cts = true
+is_container types.names-Packaging.Mpeg2ts = false
+is_container types.names-Packaging.Unknown = false
+
+abbrev pub is_text_codec : List ℕ → Bool
+is_text_codec text =
+    text_eq text (bytes "vtt") || (text_eq text (bytes "ttml") || (text_eq text (bytes "utf8")
+      || (text_eq text (bytes "transcript") || text_eq text (bytes "cea608"))))
+
+-- ---- What a track is
+
+abbrev pub if_text : Option (List ℕ) → Option Kind
+if_text None = None
+if_text (Some codec) = cond (is_text_codec codec) (Some types.tracks-Kind.Text) None
+
+abbrev pub kind_of : Role → (codec : Option (List ℕ)) → Packaging → Option Kind
+kind_of types.names-Role.Video _ it = cond (is_container it) (Some types.tracks-Kind.Video) None
+kind_of types.names-Role.Audio _ it = cond (is_container it) (Some types.tracks-Kind.Audio) None
+kind_of types.names-Role.AudioDescription _ _ = None
+kind_of types.names-Role.Caption _ _ = Some types.tracks-Kind.Text
+kind_of types.names-Role.Subtitle _ _ = Some types.tracks-Kind.Text
+kind_of types.names-Role.SignLanguage _ _ = None
+kind_of types.names-Role.Unknown codec _ = if_text codec
+
+abbrev pub kind_by : (role : Option (List ℕ)) → (codec : Option (List ℕ)) → Packaging → Option Kind
+kind_by None _ _ = None
+kind_by (Some text) codec it = kind_of (role text) codec it
+
+abbrev pub kind : Track → Packaging → Option Kind
+kind track it = kind_by track.role track.codec it
+
+-- ---- Numbers
+
+abbrev pub max_millis : ℕ
+max_millis = 9007199254740991
+
+abbrev pub millis_up : ℕ → ℕ
+millis_up nanos = (nanos + 999999) / 1000000
+
+abbrev pub read_group : ℕ → Option ℕ
+read_group millis = cond (leb millis max_millis) (Some (millis * 1000000)) None
+
+abbrev pub write_group : ℕ → Option ℕ
+write_group nanos = cond (leb (millis_up nanos) max_millis) (Some (millis_up nanos)) None
+
+-- The longest group of the audio and video, after one of `longest`. 0 is none.
+abbrev pub longer : (longest : ℕ) → Kind → (group : Option ℕ) → Option ℕ
+longer longest types.tracks-Kind.Text _ = Some longest
+longer longest types.tracks-Kind.Video None = None
+longer longest types.tracks-Kind.Audio None = None
+longer longest types.tracks-Kind.Video (Some group) = cond (eqb group 0) None (Some (max longest group))
+longer longest types.tracks-Kind.Audio (Some group) = cond (eqb group 0) None (Some (max longest group))
+
+abbrev pub interval_after : (longest : Option ℕ) → List (Option Listed) → Option ℕ
+interval_after None _ = None
+interval_after (Some longest) [] = cond (eqb longest 0) None (Some longest)
+interval_after (Some longest) (None ∷ rest) = interval_after (Some longest) rest
+interval_after (Some longest) (Some it ∷ rest) = interval_after (longer longest it.kind it.group) rest
+
+abbrev pub join_interval : List (Option Listed) → Option ℕ
+join_interval = interval_after (Some 0)
+
+-- ---- Tracks
+
+abbrev pub is_multiplex : Packaging → Bool
+is_multiplex types.names-Packaging.Mpeg2ts = true
+is_multiplex _ = false
+
+-- How many have a role and aren't a whole multiplex.
+abbrev pub renditions : List (Bool × Packaging) → ℕ
+renditions [] = 0
+renditions (track ∷ rest) = cond track.0 (cond (is_multiplex track.1) 0 1) 0 + renditions rest
+
+abbrev pub name_of : Track → List ℕ
+name_of track = track.name
+
+abbrev pub ShowsAs : Track → Packaging → Option Listed → Type 0
+ShowsAs track it None = kind track it ≡ None
+ShowsAs track it (Some listed) =
+    (kind track it ≡ Some listed.kind) × (listed.packaging ≡ it) × (listed.group ≡ track.group)
+
+-- What a track is by itself.
+abbrev pub Shows : Track → Option Listed → Type 0
+Shows track shown = ShowsAs track (packaging track.packaging) shown
+
+abbrev pub IsLastTrack : List Track → ℕ → Track → Type 0
+IsLastTrack tracks at track = (later : ℕ) → later < length tracks → IsNamed name_of tracks later track.name → later ≤ at
+
+-- Of those below `end`, the last track with a name is what it is by itself, and no other is listed.
+abbrev pub IsShown : List Track → List (Option Listed) → (end : ℕ) → Type 0
+IsShown tracks shown end =
+    (at : ℕ) (track : Track) (it : Option Listed) → at < end → get_elem? tracks at ≡ Some track
+      → get_elem? shown at ≡ Some it
+      → (IsLastTrack tracks at track → Shows track it) × ((it ≡ None → ⊥) → IsLastTrack tracks at track)
+
+abbrev pub Lists : List Track → List (Option Listed) → Type 0
+Lists tracks shown = (length shown ≡ length tracks) × IsShown tracks shown (length tracks)
+
+-- The track at an index is listed.
+abbrev pub IsListed : List Track → List (Option Listed) → ℕ → Track → Type 0
+IsListed tracks shown at track =
+    (get_elem? tracks at ≡ Some track) × ((it : Listed) × (get_elem? shown at ≡ Some (Some it)))

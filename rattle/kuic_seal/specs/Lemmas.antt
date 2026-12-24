@@ -1,0 +1,62 @@
+-- One more call: its number is above all of its path, so its nonce is new.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_packet.specs.Nonces use MaySeal, next
+from Rattle.kuic_seal.specs.Nonces use AllFit, NeverTwice, nonce
+from native.Bits use bit_xor_cancel_left
+from native.List use get_elem?, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- What a call of a list is in one that has one more: one of those before, or the last.
+placed : (sent : List (ℕ × ℕ)) (new : ℕ × ℕ) (i : ℕ) (a : ℕ × ℕ) → get_elem? (sent ++ [ new ]) i ≡ some a
+    → ((i < length sent) × (get_elem? sent i ≡ some a)) ⊎ ((i ≡ length sent) × (a ≡ new))
+placed [] new zero a is = inr (refl, grind_qf only is)
+placed [] new (suc i) a is = grind_qf only is
+placed (first ∷ rest) new zero a is = inl (omega, is)
+placed (first ∷ rest) new (suc i) a is = elim (placed rest new i a is) [
+    inl it ↦ inl (omega it.0, it.1)
+    | inr it ↦ inr (omega it.0, it.1)
+  ]
+
+-- The next number of a path is above each that it used.
+pub above : (sent : List (ℕ × ℕ)) (i : ℕ) (a : ℕ × ℕ) → get_elem? sent i ≡ some a → a.1 < next sent a.0
+above [] i a is = grind_qf only is
+above (first ∷ rest) zero a is = let same : first ≡ a = grind_qf only is in grind (same)
+above (first ∷ rest) (suc i) a is = let later = above rest i a is in grind (later)
+
+-- An IV hides which nonce is which, but two that differ still do. A number is below 2^64, so it doesn't reach the path.
+pub nonce_tells : (iv : ℕ) (a b : ℕ × ℕ) → a.1 < 2 ^ 62 → b.1 < 2 ^ 62 → nonce iv a.0 a.1 ≡ nonce iv b.0 b.1 → (a.0 ≡ b.0) × (a.1 ≡ b.1)
+nonce_tells iv a b fits_a fits_b same =
+    let bare : a.0 * 2 ^ 64 + a.1 ≡ b.0 * 2 ^ 64 + b.1 =
+      sym (bit_xor_cancel_left iv _) ∙ ap (bit_xor iv) same ∙ bit_xor_cancel_left iv _ in
+    (omega (bare, fits_a, fits_b), omega (bare, fits_a, fits_b))
+
+pub all_fit : (sent : List (ℕ × ℕ)) (path packet : ℕ) → AllFit sent → MaySeal sent path packet → AllFit (sent ++ [ (path, packet) ])
+all_fit sent path packet fits may i a is = elim (placed sent (path, packet) i a is) [
+    inl it ↦ fits i a it.1
+    | inr it ↦ let same = ap (λ (it : ℕ × ℕ). it.1) it.1 in omega (same, may.1)
+  ]
+
+pub never_twice : (sent : List (ℕ × ℕ)) (path packet : ℕ) → AllFit sent → NeverTwice sent → MaySeal sent path packet
+    → NeverTwice (sent ++ [ (path, packet) ])
+never_twice sent path packet fits once may iv i j a b before at_i at_j same =
+    let old = placed sent (path, packet) i a at_i in
+    let new = placed sent (path, packet) j b at_j in
+    elim new [
+      inl later ↦ elim old [
+        inl earlier ↦ once iv i j a b before earlier.1 later.1 same
+        | inr last ↦ absurd (omega (before, later.0, last.0))
+      ]
+      | inr last ↦ elim old [
+        inl earlier ↦
+          let path_b = ap (λ (it : ℕ × ℕ). it.0) last.1 in
+          let packet_b = ap (λ (it : ℕ × ℕ). it.1) last.1 in
+          let equal = nonce_tells iv a b (fits i a earlier.1) (omega (packet_b, may.1)) same in
+          let low = above sent i a earlier.1 in
+          let where_ : next sent a.0 ≡ next sent path = ap (next sent) (equal.0 ∙ path_b) in
+          absurd (omega (low, where_, equal.1, packet_b, may.0))
+        | inr also ↦ absurd (omega (before, also.0, last.0))
+      ]
+    ]

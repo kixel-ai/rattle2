@@ -1,6 +1,6 @@
 //! Slice segment headers.
 
-use crate::bits::{ceil_log2, BitReader};
+use rbsp::bits::{ceil_log2, BitReader};
 use crate::error::{ensure, ParseError};
 use crate::nal::{self, Nalu};
 use crate::pps::{Deblocking, Pps};

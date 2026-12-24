@@ -1,0 +1,215 @@
+//! What the cases call, by names that `parity/msf` has for moq's own crates too.
+
+use std::collections::BTreeMap;
+use std::num::MaybeNan;
+
+use crate::inits::{self, Entry, Wired};
+use crate::names::{self, Packaging, Role};
+use crate::numbers::{self, Number};
+use crate::tracks::{self, Kind, Reason};
+
+/// A track as a case has it.
+#[derive(Drop)]
+pub struct Track {
+    pub name: String,
+    pub namespace: Option<String>,
+    pub packaging: String,
+    pub role: Option<String>,
+    pub codec: Option<String>,
+    /// Its init data is an OpusHead of so many channels, or an init segment of VP8 and such Opus for CMAF.
+    pub channels: Option<u8>,
+    pub samplerate: Option<u32>,
+    pub channel_config: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// The bits of a float.
+    pub framerate: Option<u64>,
+    /// In milliseconds.
+    pub group: Option<u64>,
+}
+
+/// A track that is listed.
+#[derive(Drop)]
+pub struct Shown {
+    pub section: &'static str,
+    pub name: String,
+    pub container: String,
+    pub broadcast: Option<String>,
+    pub framerate: Option<u64>,
+    pub samplerate: Option<u32>,
+    pub channels: Option<u32>,
+}
+
+fn whole(track: &Track) -> tracks::Track {
+    // Opus decodes at 48 kHz. An init segment says what it has, and other init data needs the codec.
+    let is_known = track.packaging == "cmaf" || track.codec.as_deref() == Some("opus");
+    let derived = match track.channels {
+        Some(channels) if is_known => Some((48_000, channels as u32)),
+        _ => None,
+    };
+    tracks::Track {
+        name: track.name.clone(),
+        namespace: track.namespace.clone(),
+        packaging: track.packaging.clone(),
+        role: track.role.clone(),
+        codec: track.codec.clone(),
+        has_init: track.channels.is_some(),
+        width: track.width,
+        height: track.height,
+        framerate: track.framerate.map(|it| MaybeNan::new(f64::from_bits(it))),
+        samplerate: track.samplerate,
+        channel_config: track.channel_config.clone(),
+        derived,
+        group: match track.group {
+            Some(group) => numbers::read_group(Number::Whole(group)).and_then(|it| numbers::write_group(it)),
+            None => None,
+        },
+    }
+}
+
+fn all(tracks: &Vec<Track>) -> Vec<tracks::Track> {
+    let mut all = Vec::new();
+    for track in tracks {
+        all.push(whole(track));
+    }
+    all
+}
+
+pub fn renditions_fit(tracks: &Vec<Track>) -> bool {
+    let mut all = Vec::new();
+    for track in tracks {
+        all.push((track.role.is_some(), Packaging::parse(&track.packaging)));
+    }
+    tracks::renditions_fit(all)
+}
+
+fn reason(reason: Reason) -> &'static str {
+    match reason {
+        Reason::DuplicateEntry => "duplicate entry",
+        Reason::TooMuchInit => "too much init",
+        Reason::MissingEntry => "missing entry",
+        Reason::UnknownEntry => "unknown entry",
+        Reason::Conflict => "conflict",
+        Reason::Namespace => "namespace",
+        Reason::MissingInit => "missing init",
+        Reason::MissingCodec => "missing codec",
+        Reason::MissingAudio => "missing audio",
+        Reason::InvalidNumber => "invalid number",
+    }
+}
+
+/// The tracks in the order of their section and name, and the join interval.
+pub fn list(base: &str, tracks: &Vec<Track>) -> Result<(Vec<Shown>, Option<u64>), String> {
+    let listed = match tracks::list(all(tracks), base) {
+        Ok(listed) => listed,
+        Err(refused) => return Err(reason(refused.reason).to_string()),
+    };
+    let interval = listed.join_interval;
+    let mut sorted: BTreeMap<(u8, String), Shown> = BTreeMap::new();
+    for (track, it) in tracks.iter().zip(listed.tracks) {
+        let Some(it) = it else {
+            continue;
+        };
+        let (order, section) = match it.kind {
+            Kind::Video => (0, "video"),
+            Kind::Audio => (1, "audio"),
+            Kind::Text => (2, "text"),
+        };
+        let container = match it.packaging.name() {
+            Some(name) if it.packaging.is_container() => name,
+            _ => "unknown",
+        };
+        let shown = Shown {
+            section,
+            name: track.name.clone(),
+            container: container.to_string(),
+            broadcast: it.broadcast.clone(),
+            framerate: it.framerate.map(|it| it.to_bits()),
+            samplerate: it.audio.map(|it| it.0),
+            channels: it.audio.map(|it| it.1),
+        };
+        sorted.insert((order, track.name.clone()), shown);
+    }
+    let mut shown = Vec::new();
+    for (_, it) in sorted {
+        shown.push(it);
+    }
+    Ok((shown, interval))
+}
+
+/// The init data of each track.
+pub fn read_inits(
+    entries: &Vec<(String, String, String)>,
+    tracks: &Vec<(Option<String>, Option<String>)>,
+) -> Result<Vec<Option<String>>, String> {
+    let mut list = Vec::new();
+    for it in entries {
+        list.push(Entry { id: it.0.clone(), kind: it.1.clone(), data: it.2.clone() });
+    }
+    let mut wired = Vec::new();
+    for it in tracks {
+        wired.push(Wired { data: it.0.clone(), reference: it.1.clone() });
+    }
+    match inits::read(list, wired) {
+        Ok(all) => Ok(all),
+        // Which fault it names is no rule: moq adds up all sizes before it looks at the first track.
+        Err(_) => Err("invalid".to_string()),
+    }
+}
+
+/// The list and each track's pointer, as they are written.
+pub fn write_inits(all: &Vec<Option<String>>) -> String {
+    let written = inits::write(all.clone());
+    let mut out = String::new();
+    for it in &written.entries {
+        for text in [it.id.as_str(), it.kind.as_str(), it.data.as_str()] {
+            out.push_str(text);
+            out.push('\t');
+        }
+        out.push('\n');
+    }
+    for it in &written.tracks {
+        out.push_str(it.data.as_deref().unwrap_or("-"));
+        out.push('\t');
+        out.push_str(it.reference.as_deref().unwrap_or("-"));
+        out.push('\n');
+    }
+    out
+}
+
+/// The name that it is written with again.
+pub fn packaging(text: &str) -> String {
+    Packaging::parse(text).name().unwrap_or(text).to_string()
+}
+
+/// The same for a role.
+pub fn role(text: &str) -> String {
+    Role::parse(text).name().unwrap_or(text).to_string()
+}
+
+pub fn is_reserved(name: &str) -> bool {
+    names::is_reserved(name)
+}
+
+pub fn place(namespace: &str, base: &str) -> Result<Option<String>, String> {
+    match tracks::place(namespace, base) {
+        Ok(it) => Ok(it),
+        Err(it) => Err(reason(it).to_string()),
+    }
+}
+
+fn number(is_whole: bool, digits: u64) -> Number {
+    if is_whole { Number::Whole(digits) } else { Number::Float(MaybeNan::new(f64::from_bits(digits))) }
+}
+
+pub fn reads_version(is_whole: bool, digits: u64) -> bool {
+    numbers::reads_version(Some(number(is_whole, digits)))
+}
+
+pub fn read_group(is_whole: bool, digits: u64) -> Option<u128> {
+    numbers::read_group(number(is_whole, digits))
+}
+
+pub fn write_group(nanos: u128) -> Option<u128> {
+    numbers::write_group(nanos).map(|it| it as u128)
+}

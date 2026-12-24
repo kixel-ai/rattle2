@@ -5,7 +5,7 @@ use crate::c::{hex, is_name, number, parts, result, variant};
 use serde_json::Value;
 use snek_ffi::abi::Abi;
 use snek_ffi::go::{package, pascal};
-use snek_ffi::ir::{Field, Function, Mutability, Receiver, Type};
+use snek_ffi::ir::{Field, Function, Receiver, Type};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -195,7 +195,15 @@ impl Writer<'_> {
         let mut args = Vec::new();
         let mut has_text = false;
         for (param, value) in function.params.iter().zip(given) {
-            args.push(self.value(&param.ty, value)?);
+            let given = self.value(&param.ty, value)?;
+            args.push(
+                match self.abi.owns(&param.ty)
+                    && !matches!(param.ty, Type::Object(_) | Type::Ref(..))
+                {
+                    true => format!("{}.Copy({given})", self.package),
+                    false => given,
+                },
+            );
             takes(&param.ty, value);
             self.abi.inside(&param.ty, &mut |it| {
                 has_text |= matches!(it, Type::Str | Type::String);
@@ -212,35 +220,6 @@ impl Writer<'_> {
         };
         self.count += 1;
         let n = self.count;
-        if let Type::Ref(m, _) = ok {
-            // Both forms see the same.
-            let wanted = self.value(&function.ok, answer)?;
-            if *m == Mutability::Not {
-                writeln!(
-                    self.lines,
-                    "\tgot{n}, err{n} := {made}\n\tsame(t, at, err{n}, nil)\n\tsame(t, at, got{n}, {wanted})"
-                )?;
-            }
-            let mut args = args;
-            args.push(format!(
-                "func(lent []byte) error {{\n\t\tsame(t, at, lent, {wanted})\n\t\treturn errView\n\t}}"
-            ));
-            let view = format!("{callee}View({})", args.join(", "));
-            match is_optional {
-                true => {
-                    let (is_there, why) = match answer.is_null() {
-                        true => ("false", "nil"),
-                        false => ("true", "errView"),
-                    };
-                    writeln!(
-                        self.lines,
-                        "\tthere{n}, viewed{n} := {view}\n\tsame(t, at, there{n}, {is_there})\n\tsame(t, at, viewed{n}, {why})"
-                    )?;
-                }
-                false => writeln!(self.lines, "\tsame(t, at, {view}, errView)")?,
-            }
-            return Ok(());
-        }
         let (held, error) = match &function.err {
             None => (answer, "nil".to_string()),
             Some(err) => match result(answer)? {
@@ -276,6 +255,18 @@ impl Writer<'_> {
                 .is_some()
             {
                 return Err(format!("another is called {held} still").into());
+            }
+            return Ok(());
+        }
+        // What has memory says so.
+        if self.abi.owns(ok) || matches!(ok, Type::Ref(..)) {
+            match error == "nil" && !(is_optional && held.is_null()) {
+                true => writeln!(
+                    self.lines,
+                    "\tholds(t, at, got{n}, {})",
+                    self.value(ok, held)?
+                )?,
+                false => writeln!(self.lines, "\tsame(t, at, got{n} == nil, true)")?,
             }
             return Ok(());
         }

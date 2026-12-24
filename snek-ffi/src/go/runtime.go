@@ -28,20 +28,20 @@ const (
 	ended_ = 1 << 41
 )
 
-// handle_ is Rust's value behind an object. It has Rust's rules: any number of calls may share it, or one has it alone. What
-// would break them fails, and never waits. Whoever uses an ended one last frees it.
+// handle_ is what comes first in all that holds something of Rust's. It has Rust's rules: any number of calls may share it, or
+// one has it alone. What would break them fails, and never waits. Whoever uses an ended one last frees it.
 type handle_ struct {
-	raw     unsafe.Pointer
-	free    func(unsafe.Pointer)
-	state   atomic.Int64
-	cleanup runtime.Cleanup
+	state atomic.Int64
+	// free is nil if there is nothing to free.
+	free func(*handle_)
+	// raw is Rust's value behind an object.
+	raw unsafe.Pointer
 }
 
-// start_ has `object`, which holds h, own what Rust returned. The garbage collector frees what nobody else did.
-func start_[T any](object *T, h *handle_, raw unsafe.Pointer, free func(unsafe.Pointer)) *T {
-	h.raw, h.free = raw, free
-	h.cleanup = runtime.AddCleanup(object, free, raw)
-	return object
+// start_ has h own what `free` ends. If nobody else ends it, the garbage collector does, once nothing has h.
+func (h *handle_) start_(free func(*handle_)) {
+	h.free = free
+	runtime.SetFinalizer(h, (*handle_).end_)
 }
 
 func (h *handle_) share_() error {
@@ -72,10 +72,10 @@ func (h *handle_) take_() error {
 	}
 }
 
-// leave_ ends what share_ (1) or take_ (alone_) began. As it uses h after the call, no cleanup runs before.
+// leave_ ends what share_ (1) or take_ (alone_) began. As it uses h after the call, no finalizer runs before.
 func (h *handle_) leave_(use int64) {
-	if h.state.Add(-use) == ended_ {
-		h.free(h.raw)
+	if h.state.Add(-use) == ended_ && h.free != nil {
+		h.free(h)
 	}
 }
 
@@ -86,15 +86,135 @@ func (h *handle_) end_() {
 			return
 		}
 		if h.state.CompareAndSwap(it, it|ended_) {
-			h.cleanup.Stop()
-			// Without this, another user's end can make h garbage before Stop, and the cleanup then frees it again.
-			runtime.KeepAlive(h)
+			if h.free == nil {
+				return
+			}
+			runtime.SetFinalizer(h, nil)
 			if it == 0 {
-				h.free(h.raw)
+				h.free(h)
 			}
 			return
 		}
 	}
+}
+
+// Held is a value that is still in Rust's memory: bytes that an object lends, or what a call returned. Nothing was copied. Copy
+// makes a value of Go's own, and View looks at it where it is.
+//
+// While it holds a loan, no call can change the object that lent it: such a call fails with ErrBorrowed. Free ends the loan, or
+// frees the memory. The garbage collector does the same some time after nothing has it anymore.
+type Held[T any] struct {
+	h    handle_
+	lift func(h *handle_, copies bool) T
+}
+
+// Bytes are bytes in Rust's memory.
+type Bytes = Held[[]byte]
+
+// Text is a string in Rust's memory.
+type Text = Held[string]
+
+// Copy returns a copy, which is Go's own.
+func (self *Held[T]) Copy() (T, error) {
+	if err := self.h.share_(); err != nil {
+		return zero_[T](), err
+	}
+	defer self.h.leave_(1)
+	return self.lift(&self.h, true), nil
+}
+
+// View calls `view` with the value where it is. Its bytes and strings are Rust's memory, which `view` must not change, and must
+// not keep once it returned. Free doesn't take them away before. Only a struct or a list around them is made for Go.
+func (self *Held[T]) View(view func(T)) error {
+	if err := self.h.share_(); err != nil {
+		return err
+	}
+	defer self.h.leave_(1)
+	view(self.lift(&self.h, false))
+	return nil
+}
+
+// Free ends it now: a later call fails with ErrFreed. It may be called again, from any goroutine, and on nil.
+func (self *Held[T]) Free() {
+	if self != nil {
+		self.h.end_()
+	}
+}
+
+// BytesMut are bytes that an object lends to write to. Meanwhile no other call can use that object.
+type BytesMut struct {
+	Bytes
+}
+
+// View calls `view` with the bytes where they are, to read and write. It must not keep them. One view has them at a time.
+func (self *BytesMut) View(view func([]byte)) error {
+	if err := self.h.take_(); err != nil {
+		return err
+	}
+	defer self.h.leave_(alone_)
+	view(self.lift(&self.h, false))
+	return nil
+}
+
+// Free ends the loan now, as that of Bytes does.
+func (self *BytesMut) Free() {
+	if self != nil {
+		self.h.end_()
+	}
+}
+
+// lent_ is a loan, which keeps its lender, and its use of that.
+type lent_ struct {
+	Bytes
+	lender *handle_
+	use    int64
+	at     []byte
+}
+
+func lend_(lender *handle_, use int64, at []byte) *lent_ {
+	it := &lent_{lender: lender, use: use, at: at}
+	it.lift = lift_lent
+	it.h.start_(free_lent)
+	return it
+}
+
+func lift_lent(h *handle_, copies bool) []byte {
+	at := (*lent_)(unsafe.Pointer(h)).at
+	if copies {
+		return append([]byte{}, at...)
+	}
+	return at
+}
+
+func free_lent(h *handle_) {
+	it := (*lent_)(unsafe.Pointer(h))
+	it.lender.leave_(it.use)
+}
+
+// owned_ is what a call returned: V is C's type of it.
+type owned_[T, V any] struct {
+	Held[T]
+	c V
+}
+
+// own_ needs no finalizer for a value that has nothing to free, such as a message without text.
+func own_[T, V any](c V, owns bool, lift func(*handle_, bool) T, free func(*handle_)) *Held[T] {
+	it := &owned_[T, V]{c: c}
+	it.lift = lift
+	if owns {
+		it.h.start_(free)
+	}
+	return &it.Held
+}
+
+// Copied is a value of Go's own that Rust gets a copy of, which only Copy makes.
+type Copied[T any] struct {
+	it T
+}
+
+// Copy says that Rust gets a copy of `it`, as a function that takes a Copied keeps its own.
+func Copy[T any](it T) Copied[T] {
+	return Copied[T]{it}
 }
 
 // arena_ keeps the memory of Go that C reads through other memory where it is, until the call returned.

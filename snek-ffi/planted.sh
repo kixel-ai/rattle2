@@ -11,8 +11,9 @@ mkdir -p .tmp
 out=$(mktemp -d "$PWD/.tmp/snek-ffi-planted.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
-# A mistake, the test of `cargo test -p snek-ffi` that sees it or `c` and a program of test.sh, and what that then says. `go` is
-# the Go of test.sh, over a library without the mistake. None of these hangs, and Go's own limit would stop one after a minute.
+# A mistake, the test of `cargo test -p snek-ffi` that sees it or a program of test.sh, and what that then says.
+# `go` is the Go of test.sh, over a library without the mistake. None of them hangs: Go stops its tests after a minute, test.sh
+# stops a program after two minutes, and this each run after ten, and either isn't seen.
 mistakes='
 leaf-loop | leaf::test::a_loop | left == right
 leaf-recursion | leaf::test::a_call_of_itself | left == right
@@ -23,43 +24,53 @@ leaf-stand-in | leaf::test::a_stand_in | left == right
 leaf-drop | collect::test::what_the_glue_drops | !facts
 leaf-partial | leaves | it takes a lock, so nothing proves
 loan-first | collect::test::a_result_of_either | left == right
-object-sync | c handles | error[E0277]
-enum-discriminant | c handles | error[E0080]
-argument-swap | c boundary | of boundary.s calls.txt, plain: this isn.t so
-free-items | c boundary | LeakSanitizer
-free-inside | c moq_wire | LeakSanitizer
-variant-number | c boundary | of boundary.s calls.txt, plain: this isn.t so
-early-end | c handles | lends: this isn.t so
-end-first | c handles | heap-use-after-free
+object-sync | handles.c | error[E0277]
+enum-discriminant | handles.c | error[E0080]
+argument-swap | boundary.c | of boundary.s calls.txt, plain: this isn.t so
+free-items | boundary.c | LeakSanitizer
+free-inside | moq_wire.c | LeakSanitizer
+variant-number | boundary.c | of boundary.s calls.txt, plain: this isn.t so
+early-end | handles.c | lends: this isn.t so
+end-first | handles.c | heap-use-after-free
+cpp-argument-swap | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
+cpp-tag | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
+cpp-status | handles.cpp | moves: this isn.t so
+cpp-free-items | boundary.cpp | LeakSanitizer
+cpp-drop-frees | handles.cpp | heap-use-after-free
+cpp-lent-taken | boundary.cpp | AddressSanitizer
+cpp-given-stays | handles.cpp | AddressSanitizer
+cpp-empty-null | messages.cpp | messages: this isn.t so
 go-swap | go | of calls.txt: got
 go-exclusive | go | got <nil>, not slab: the object is borrowed
 go-moved | go | a handle.s value was moved out
 go-leak | go | LeakSanitizer
-go-early | go | heap-use-after-free
+go-early | go | the object was freed, or taken by a call
 go-dangling | go | invalid pointer found on stack
 go-twice | go | heap-use-after-free
 go-early-end | go | heap-use-after-free
 go-forget | go | LeakSanitizer
+go-loan-stays | go | the garbage collector didn.t free it
+go-loan-ends | go | got <nil>, not slab: the object is borrowed
 '
 
 # Whether a run failed, and said this.
 seen() {
 	local status=$1 message=$2 output=$3
-	[ "$status" != 0 ] && grep -q -- "$(sed 's/\[/\\[/g; s/\]/\\]/g' <<<"$message")" "$output"
+	[ "$status" != 0 ] && [ "$status" != 124 ] && ! grep -q ' hangs$' "$output" && grep -q -- "$(sed 's/\[/\\[/g; s/\]/\\]/g' <<<"$message")" "$output"
 }
 one() {
 	local mistake=$1 test=$2 message=$3 status=0
 	local features=planted
-	[ "$test" != "c moq_wire" ] || features+=,moq_wire
+	[[ "$test" != moq_wire.* && "$test" != messages.* ]] || features+=,moq_wire
 	if [ "$test $(uname)" = "go Darwin" ]; then
 		echo "not on a Mac: $mistake"
 		return
 	elif [ "$test" = go ]; then
-		GO_MISTAKE=$mistake PROGRAMS=go snek-ffi/test.sh --features planted >"$out/$mistake" 2>&1 || status=$?
-	elif [[ "$test" = "c "* ]]; then
-		MIR2RS_PLANTED=$mistake PROGRAMS=${test#c } snek-ffi/test.sh --no-default-features --features "$features" >"$out/$mistake" 2>&1 || status=$?
+		GO_MISTAKE=$mistake PROGRAMS=go timeout -k 5 600 snek-ffi/test.sh --features planted >"$out/$mistake" 2>&1 || status=$?
+	elif [[ "$test" = *.c || "$test" = *.cpp ]]; then
+		MIR2RS_PLANTED=$mistake PROGRAMS=$test timeout -k 5 600 snek-ffi/test.sh --no-default-features --features "$features" >"$out/$mistake" 2>&1 || status=$?
 	else
-		(cd snek-ffi && MIR2RS_PLANTED=$mistake cargo test -q -p snek-ffi --features planted "$test" -- --exact) >"$out/$mistake" 2>&1 || status=$?
+		(cd snek-ffi && MIR2RS_PLANTED=$mistake timeout -k 5 600 cargo test -q -p snek-ffi --features planted "$test" -- --exact) >"$out/$mistake" 2>&1 || status=$?
 	fi
 	seen "$status" "$message" "$out/$mistake" && echo "seen: $mistake" && return
 	echo "no test sees $mistake, or for another reason than '$message':" >&2

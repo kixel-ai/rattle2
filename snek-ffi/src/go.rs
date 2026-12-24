@@ -1,16 +1,15 @@
 //! Go over the C ABI, through cgo: one package for a library. It has what `moq_wire` and `slab` need, and refuses the rest by
 //! name. Rust2's Go has more.
 //!
-//! - Text, bytes, lists, records and enums are values of Go's own, copied out of what Rust returned, which is then freed.
 //! - An object is a pointer to a handle, which `Free` ends, or else the garbage collector. Overlapping use that Rust forbids
 //!   fails before the call, as [`runtime.go`](go/runtime.go) has Rust's rules of borrowing.
-//! - Bytes that an object lends cross as a copy, or without one through a function that sees them until it returns.
+//! - Nothing is copied without a word. What Rust lends, and what it returns that has memory of its own, is a `Held`, which has
+//!   an explicit `Copy`. What Rust makes a copy of is a `Copied`. All else crosses as it is.
 
 use crate::abi::{Abi, Sig, Ty};
 use crate::header;
 use crate::ir::{Access, Arg, Collection, Field, Function, Int, Mutability, Receiver, Type};
 use crate::name::{escape, snake};
-use crate::package::STD_HEADER;
 use rattle_ir::plant;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,13 +23,18 @@ pub fn package(abi: &Abi) -> String {
     abi.prefix.replace('_', "").to_lowercase()
 }
 
-/// The files of the package, in a folder of its name below `go/`.
-pub fn files(abi: &Abi) -> Result<crate::Files> {
+/// The Go package over the C functions of [`crate::files`], with the headers that it needs, in a folder of its name below `go/`.
+pub fn files(library: &crate::Library) -> Result<crate::Files> {
+    write(&Abi::new(&library.api, &library.name)?)
+}
+
+fn write(abi: &Abi) -> Result<crate::Files> {
     let mut writer = Writer {
         abi,
         shims: String::new(),
         out: String::new(),
         named: BTreeMap::new(),
+        held: BTreeMap::new(),
     };
     writer.write()?;
     let Writer { shims, out, .. } = writer;
@@ -54,6 +58,7 @@ import "C"
 
 import (
 	"fmt"
+	"strings"
 	"unsafe"
 )
 
@@ -78,12 +83,20 @@ func lower_bytes(a *arena_, it []byte) C.snek_buf {{
 	return C.snek_buf{{ptr: (*C.uint8_t)(a.pin_(unsafe.Pointer(unsafe.SliceData(it)), len(it))), len: C.size_t(len(it))}}
 }}
 
-func lift_string(c C.snek_buf) string {{
-	return string(unsafe.Slice((*byte)(c.ptr), c.len))
+func lift_string(c C.snek_buf, copies bool) string {{
+	it := unsafe.String((*byte)(c.ptr), c.len)
+	if copies {{
+		return strings.Clone(it)
+	}}
+	return it
 }}
 
-func lift_bytes(c C.snek_buf) []byte {{
-	return append([]byte{{}}, unsafe.Slice((*byte)(c.ptr), c.len)...)
+func lift_bytes(c C.snek_buf, copies bool) []byte {{
+	it := unsafe.Slice((*byte)(c.ptr), c.len)
+	if copies {{
+		return append([]byte{{}}, it...)
+	}}
+	return it
 }}
 
 func debug_(name string, it any) string {{
@@ -100,19 +113,26 @@ func debug_(name string, it any) string {{
             runtime().replace("PACKAGE", &package),
         ),
         (format!("go/{package}/{prefix}.h"), header::header(abi).text),
-        (format!("go/{package}/snek/std.h"), STD_HEADER.into()),
+        (
+            format!("go/{package}/snek/std.h"),
+            include_str!("../../snek-std/include/snek/std.h").into(),
+        ),
     ])
 }
 
 /// What every package shares, with what a mistake changes in it.
 fn runtime() -> String {
     let changed = [
-        // The collector frees what Free did.
-        plant!(("", ""), "go-twice" => ("\t\t\th.cleanup.Stop()\n", "")),
+        // Free frees again.
+        plant!(("", ""), "go-twice" => ("it, it|ended_", "it, it")),
         // Free doesn't wait for a call that another goroutine is in.
         plant!(("", ""), "go-early-end" => ("if it == 0 {", "{")),
         // Free leaves it to such a call, which doesn't do it either.
         plant!(("", ""), "go-forget" => ("h.state.Add(-use) == ended_", "h.state.Add(-use) == alone_|ended_")),
+        // The collector ends what something still has.
+        plant!(("", ""), "go-early" => ("SetFinalizer(h, (*handle_).end_)", "SetFinalizer(new([64]byte), func(*[64]byte) { h.end_() })")),
+        // A forgotten loan stays.
+        plant!(("", ""), "go-loan-stays" => ("it.h.start_(free_lent)", "it.h.free = free_lent")),
     ];
     (changed.iter()).fold(include_str!("go/runtime.go").into(), |it, (old, new)| {
         it.replace(old, new)
@@ -126,6 +146,8 @@ struct Writer<'a> {
     out: String,
     /// What each name of the package, or of one of its structs, is for.
     named: BTreeMap<String, String>,
+    /// What makes a `Held` of each type that a function returns one of, by its key.
+    held: BTreeMap<String, String>,
 }
 
 /// An argument of a call.
@@ -163,7 +185,8 @@ impl Writer<'_> {
 
     fn write(&mut self) -> Result<()> {
         let (abi, api) = (self.abi, self.abi.api);
-        for name in ["ErrBorrowed", "ErrFreed", "ErrText"] {
+        let own = "Bytes BytesMut Copied Copy ErrBorrowed ErrFreed ErrText Held Text";
+        for name in own.split(' ') {
             self.claim(name, "the runtime")?;
         }
         let paths = (api.records.iter().map(|it| &it.path))
@@ -193,6 +216,8 @@ impl Writer<'_> {
             self.function(owner.as_ref(), function)
                 .map_err(within(&function.path))?;
         }
+        let held = std::mem::take(&mut self.held);
+        held.into_values().for_each(|it| self.line(it));
         // Each free that something calls. One that got a pointer to a result would else move that to the heap.
         let calls = self.out.split("C.").skip(1);
         let calls = calls.filter_map(|it| Some(it.split_once('(')?.0));
@@ -254,20 +279,76 @@ impl Writer<'_> {
     /// The Go value of the C one in the place `e`, which stays as it is.
     fn lift(&self, ty: &Type, e: &str) -> String {
         let abi = self.abi;
+        // Only what has memory may be a copy, or a view of that.
+        let how = if abi.owns(ty) { ", copies" } else { "" };
         match ty {
             Type::Bool => format!("bool({e})"),
             Type::Int(int) => format!("{}({e})", go_int(*int)),
             Type::Option(inner) => match **inner {
                 Type::Vec | Type::List(..) | Type::String => {
-                    format!("lift_option_{}({e})", abi.key(inner))
+                    format!("lift_option_{}({e}{how})", abi.key(inner))
                 }
-                _ => format!("lift_{}(&{e})", abi.option(inner)),
+                _ => format!("lift_{}(&{e}{how})", abi.option(inner)),
             },
-            Type::List(_, item) => format!("lift_{}({e})", abi.list(item)),
-            Type::Record(i) => format!("lift_{}(&{e})", abi.record(*i)),
-            Type::Enum(i) => format!("lift_{}(&{e})", abi.enumeration(*i)),
-            ty => format!("lift_{}({e})", abi.key(ty)),
+            Type::List(_, item) => format!("lift_{}({e}{how})", abi.list(item)),
+            Type::Record(i) => format!("lift_{}(&{e}{how})", abi.record(*i)),
+            Type::Enum(i) => format!("lift_{}(&{e}{how})", abi.enumeration(*i)),
+            ty => format!("lift_{}({e}{how})", abi.key(ty)),
         }
+    }
+
+    /// What a lifting function of the type takes after the C value.
+    fn copies(&self, ty: &Type) -> &'static str {
+        if self.abi.owns(ty) {
+            ", copies bool"
+        } else {
+            ""
+        }
+    }
+
+    /// Whether the C value in the place `e` has something to free, if its type may.
+    fn owns(&self, ty: &Type, e: &str) -> Option<String> {
+        let abi = self.abi;
+        abi.owns(ty).then(|| match ty {
+            Type::Option(inner) if !Abi::nullable(inner) => {
+                let inner = self.owns(inner, &format!("{e}.value"));
+                format!("bool({e}.some) && {}", inner.as_deref().unwrap_or("true"))
+            }
+            Type::Option(inner) => self.owns(inner, e).unwrap_or_default(),
+            Type::Record(i) => format!("owns_{}(&{e})", abi.record(*i)),
+            Type::Enum(i) => format!("owns_{}(&{e})", abi.enumeration(*i)),
+            _ => format!("{e}.owner != nil"),
+        })
+    }
+
+    /// Whether any of these fields of the C struct `c` has something to free.
+    fn own_fields(&self, fields: &[Field]) -> String {
+        let all = fields
+            .iter()
+            .filter_map(|it| self.owns(&it.ty, &format!("c.{}", c_field(&escape(&it.name)))));
+        let all: Vec<String> = all.collect();
+        if all.is_empty() {
+            "false".into()
+        } else {
+            all.join(" || ")
+        }
+    }
+
+    /// The function that makes a `Held` of a C value, and that type.
+    fn hold(&mut self, ty: &Type) -> Result<(String, String)> {
+        let go = self.go(ty)?;
+        let (key, c) = (self.abi.key(ty), self.c(&self.abi.ty(ty)));
+        let place = format!("(*owned_[{go}, {c}])(unsafe.Pointer(h)).c");
+        let lift = self.lift(ty, &place);
+        let owns = self.owns(ty, "c").ok_or("it has nothing to hold")?;
+        let free = plant!(self.free(ty, &place), "go-leak" => String::new());
+        let code = format!(
+            "func hold_{key}(c {c}) *Held[{go}] {{\n\treturn own_(c, {owns}, lift_held_{key}, free_held_{key})\n}}\n\n\
+             func lift_held_{key}(h *handle_, copies bool) {go} {{\n\treturn {lift}\n}}\n\n\
+             func free_held_{key}(h *handle_) {{\n{free}}}\n"
+        );
+        self.held.insert(key.clone(), code);
+        Ok((format!("hold_{key}"), held(&go)))
     }
 
     /// What frees what Rust put in the place `e`, if that owns anything.
@@ -298,8 +379,9 @@ impl Writer<'_> {
         self.line(format!(
             "func lower_{name}(a *arena_, it *{go}) (c C.{name}) {{\n\
              \tif it != nil {{\n\t\tc.some, c.value = true, {lower}\n\t}}\n\treturn c\n}}\n\n\
-             func lift_{name}(c *C.{name}) *{go} {{\n\
-             \tif !c.some {{\n\t\treturn nil\n\t}}\n\treturn ptr_({lift})\n}}\n"
+             func lift_{name}(c *C.{name}{}) *{go} {{\n\
+             \tif !c.some {{\n\t\treturn nil\n\t}}\n\treturn ptr_({lift})\n}}\n",
+            self.copies(inner)
         ));
         Ok(())
     }
@@ -313,6 +395,13 @@ impl Writer<'_> {
         let c = self.c(&self.abi.ty(item));
         let lower = self.lower(item, "it");
         let lift = self.lift(item, "all[i]");
+        // C's numbers are Go's.
+        let same = match item {
+            Type::Int(_) => format!(
+                "\tif !copies {{\n\t\treturn unsafe.Slice((*{go})(unsafe.Pointer(c.ptr)), c.len)\n\t}}\n"
+            ),
+            _ => String::new(),
+        };
         // Memory of its own on the heap has the alignment that C gives any of these.
         self.line(format!(
             "func lower_{name}(a *arena_, all []{go}) (c C.{name}) {{\n\
@@ -320,7 +409,7 @@ impl Writer<'_> {
              \tfor i, it := range all {{\n\t\titems[i] = {lower}\n\t}}\n\
              \tc.ptr = (*{c})(a.pin_(unsafe.Pointer(unsafe.SliceData(items)), len(items)))\n\
              \tc.len = C.size_t(len(items))\n\treturn c\n}}\n\n\
-             func lift_{name}(c C.{name}) []{go} {{\n\
+             func lift_{name}(c C.{name}, copies bool) []{go} {{\n{same}\
              \tall := unsafe.Slice(c.ptr, c.len)\n\titems := make([]{go}, len(all))\n\
              \tfor i := range all {{\n\t\titems[i] = {lift}\n\t}}\n\treturn items\n}}\n"
         ));
@@ -337,13 +426,13 @@ impl Writer<'_> {
         };
         let stem = if c == "snek_buf" { key } else { c };
         let lifted = match some {
-            "it" => format!("lift_{stem}(c)"),
-            _ => format!("ptr_(lift_{stem}(c))"),
+            "it" => format!("lift_{stem}(c, copies)"),
+            _ => format!("ptr_(lift_{stem}(c, copies))"),
         };
         self.line(format!(
             "func lower_option_{key}(a *arena_, it {whole}) (c C.{c}) {{\n\
              \tif it != nil {{\n\t\tc = lower_{stem}(a, {some})\n\t}}\n\treturn c\n}}\n\n\
-             func lift_option_{key}(c C.{c}) {whole} {{\n\
+             func lift_option_{key}(c C.{c}, copies bool) {whole} {{\n\
              \tif c.ptr == nil {{\n\t\treturn nil\n\t}}\n\treturn {lifted}\n}}\n"
         ));
     }
@@ -380,9 +469,16 @@ impl Writer<'_> {
         self.line(format!(
             "{}type {name} struct {{\n{declared}}}\n\n\
              func lower_{c}(a *arena_, it {name}) (c C.{c}) {{\n{lowered}\treturn c\n}}\n\n\
-             func lift_{c}(c *C.{c}) {name} {{\n\treturn {name}{{\n{lifted}\t}}\n}}\n",
-            docs(&it.docs, "")
+             func lift_{c}(c *C.{c}{}) {name} {{\n\treturn {name}{{\n{lifted}\t}}\n}}\n",
+            docs(&it.docs, ""),
+            self.copies(&Type::Record(i))
         ));
+        if self.abi.owns(&Type::Record(i)) {
+            let owns = self.own_fields(&it.fields);
+            self.line(format!(
+                "func owns_{c}(c *C.{c}) bool {{\n\treturn {owns}\n}}\n"
+            ));
+        }
         Ok(())
     }
 
@@ -428,7 +524,8 @@ impl Writer<'_> {
             ));
             return Ok(());
         }
-        let [mut types, mut lowers, mut lifts] = [const { String::new() }; 3];
+        let [mut types, mut lowers, mut lifts, mut owned] = [const { String::new() }; 4];
+        let ty = Type::Enum(i);
         for (v, shown) in it.variants.iter().zip(&shown) {
             let tag = self.abi.constant(i, &v.name);
             let payload = self.abi.payload(i, &v.name);
@@ -461,6 +558,10 @@ impl Writer<'_> {
                 );
             }
             lowers += &format!("\tcase {shown}:\n\t\tc.tag = C.{tag}\n{lower}");
+            if self.abi.owns(&ty) && v.fields.iter().any(|it| self.abi.owns(&it.ty)) {
+                let owns = self.own_fields(&v.fields);
+                owned += &format!("\tcase C.{tag}:\n{lift}\t\treturn {owns}\n");
+            }
             lifts += &format!("\tcase C.{tag}:\n{lift}\t\treturn {shown}{{\n{lifted}\t\t}}\n");
         }
         let (error, all) = (if is_error { "\terror\n" } else { "" }, shown.join(", "));
@@ -468,9 +569,15 @@ impl Writer<'_> {
             "{about}//\n// It is one of {all}.\ntype {name} interface {{\n{error}\tis{name}()\n}}\n\n{types}\
              func lower_{c}(a *arena_, it {name}) (c C.{c}) {{\n\tswitch it := it.(type) {{\n{lowers}\
              \tdefault:\n\t\tpanic(fmt.Sprintf(\"%T is no {name}\", it))\n\t}}\n\treturn c\n}}\n\n\
-             func lift_{c}(c *C.{c}) {name} {{\n\tswitch c.tag {{\n{lifts}\t}}\n\
-             \tpanic(\"no {name} has this tag\")\n}}\n"
+             func lift_{c}(c *C.{c}{}) {name} {{\n\tswitch c.tag {{\n{lifts}\t}}\n\
+             \tpanic(\"no {name} has this tag\")\n}}\n",
+            self.copies(&ty)
         ));
+        if self.abi.owns(&ty) {
+            self.line(format!(
+                "func owns_{c}(c *C.{c}) bool {{\n\tswitch c.tag {{\n{owned}\t}}\n\treturn false\n}}\n"
+            ));
+        }
         Ok(())
     }
 
@@ -483,20 +590,13 @@ impl Writer<'_> {
             return Err("Go has no binding for a type that borrows yet".into());
         }
         let (c, name) = (self.abi.object(i), pascal(&it.path[1..]));
-        // What a cleanup watches has to be what the caller holds.
-        let watched = plant!("it", "go-early" => "new([16]byte)");
-        let start = format!("start_({watched}, &it.h, unsafe.Pointer(c), free_{c})");
-        let start = match watched {
-            "it" => format!("return {start}"),
-            _ => format!("{start}\n\treturn it"),
-        };
         self.line(format!(
             "{}type {name} struct {{\n\th handle_\n}}\n\n\
              // Free ends it now: a later call fails with ErrFreed, and its value drops once no call uses it. It may be called again, and\n\
              // from any goroutine. The garbage collector does the same some time after nothing has it anymore.\n\
              func (self *{name}) Free() {{\n\tself.h.end_()\n}}\n\n\
-             func free_{c}(c unsafe.Pointer) {{\n\tC.{c}_free((*C.{c})(c))\n}}\n\n\
-             func lift_{c}(c *C.{c}) *{name} {{\n\tif c == nil {{\n\t\treturn nil\n\t}}\n\tit := new({name})\n\t{start}\n}}\n",
+             func free_{c}(h *handle_) {{\n\tC.{c}_free((*C.{c})(h.raw))\n}}\n\n\
+             func lift_{c}(c *C.{c}) *{name} {{\n\tif c == nil {{\n\t\treturn nil\n\t}}\n\tit := new({name})\n\tit.h.raw = unsafe.Pointer(c)\n\tit.h.start_(free_{c})\n\treturn it\n}}\n",
             docs(&it.docs, "")
         ));
         Ok(())
@@ -536,13 +636,9 @@ impl Writer<'_> {
                         .into(),
                 );
             }
-            // A write to a copy would be lost.
-            if *m == Mutability::Not {
-                self.write_function(&host, owner, function, Lends::Copy)?;
-            }
-            return self.write_function(&host, owner, function, Lends::View);
+            return self.write_function(&host, owner, function, Some(*m));
         }
-        self.write_function(&host, owner, function, Lends::Nothing)
+        self.write_function(&host, owner, function, None)
     }
 
     fn write_function(
@@ -550,13 +646,13 @@ impl Writer<'_> {
         host: &str,
         owner: Option<&Type>,
         function: &Function,
-        lends: Lends,
+        lends: Option<Mutability>,
     ) -> Result<()> {
         let mut body = Body::default();
         let mut params = Vec::new();
         let mut args = Vec::new();
         if let (Some(receiver), Some(owner)) = (function.receiver, owner) {
-            args.push(self.handle(owner, receiver, "self", &mut body)?);
+            args.push(self.handle(owner, receiver, "self", lends.is_some(), &mut body)?);
         }
         for param in &function.params {
             let name = local(&param.name);
@@ -572,38 +668,32 @@ impl Writer<'_> {
             args.swap(first, first + 1);
         }
         let is_fallible = !body.holds.is_empty() || body.has_text || function.err.is_some();
-        let has_view = lends == Lends::View;
-        let is_optional = matches!(function.ok, Type::Option(_));
         // The Go types that it returns.
         let mut returns = Vec::new();
-        match (&function.ok, has_view) {
-            (Type::Unit, _) | (_, true) if !is_optional => {}
-            (_, true) => returns.push("bool".to_string()),
-            (Type::Object(_), _) => returns.push(self.object_type(&function.ok)?),
-            (Type::Option(it), _) if matches!(**it, Type::Object(_)) => {
-                returns.push(self.object_type(it)?);
-            }
-            _ if lends == Lends::Copy => returns.push("[]byte".into()),
-            (ok, _) => returns.push(self.go(ok)?),
+        let ok = match &function.ok {
+            Type::Option(it) => it,
+            ty => ty,
+        };
+        match (ok, lends) {
+            (Type::Unit, _) => {}
+            (_, Some(Mutability::Not)) => returns.push("*Bytes".to_string()),
+            (_, Some(Mutability::Mut)) => returns.push("*BytesMut".into()),
+            (Type::Object(_), _) => returns.push(self.object_type(ok)?),
+            _ if self.abi.owns(ok) => returns.push(held(&self.go(ok)?)),
+            _ => returns.push(self.go(&function.ok)?),
         }
         let value = returns.first().cloned();
-        if has_view {
-            params.push("view func([]byte) error".into());
-        }
         if is_fallible {
             returns.push("error".into());
         }
         let name = pascal(std::slice::from_ref(
             function.path.last().ok_or("it has no name")?,
         ));
-        let mut name = match (function.receiver, host, &*name) {
+        let name = match (function.receiver, host, &*name) {
             (Some(_), _, name) | (_, "", name) => name.to_string(),
             (_, host, "New") => format!("New{host}"),
             (_, host, name) => format!("{host}{name}"),
         };
-        if has_view {
-            name += "View";
-        }
         let what = function.path.join("::");
         let signature = match function.receiver {
             Some(_) => {
@@ -612,6 +702,7 @@ impl Writer<'_> {
             }
             None => {
                 // `Read` may be a type too, whose name comes first.
+                let mut name = name;
                 if self.named.contains_key(&name) {
                     name.push('_');
                 }
@@ -635,8 +726,8 @@ impl Writer<'_> {
             code += &format!("\tif a.err != nil {{\n\t\t{failed}a.err\n\t}}\n");
         }
         code += &match lends {
-            Lends::Nothing => self.plain(owner, function, args, &body.takes, is_fallible)?,
-            _ => self.lent(owner, function, args, &body.takes, is_optional, has_view)?,
+            None => self.plain(owner, function, args, &body.takes, is_fallible)?,
+            Some(m) => self.lent(owner, function, args, &body.takes, m)?,
         };
         let returns = match &returns[..] {
             [] => String::new(),
@@ -644,21 +735,23 @@ impl Writer<'_> {
             all => format!(" ({})", all.join(", ")),
         };
         let mut about = function.docs.clone();
-        about += match (lends, function.receiver, is_optional) {
-            (Lends::Nothing, ..) => "",
-            (Lends::Copy, _, true) => {
-                "\n\nThe bytes are a copy, and nil if there are none to have."
+        let is_held = value.as_deref().is_some_and(|it| {
+            it.starts_with("*Held[") || ["*Bytes", "*BytesMut", "*Text"].contains(&it)
+        });
+        about += match (lends, function.receiver) {
+            (None, _) if is_held => {
+                "\n\nWhat it returns is in Rust's memory. Free it, or leave that to the garbage collector."
             }
-            (Lends::Copy, _, false) => "\n\nThe bytes are a copy.",
-            (Lends::View, Some(Receiver::Mut), _) => {
-                "\n\nview gets Rust's own memory to write to, which it may use until it returns, and must not keep.\nMeanwhile no other call can use this object."
+            (None, _) => "",
+            (Some(_), Some(Receiver::Mut)) => {
+                "\n\nThe bytes are the object's own. Until Free ends the loan, no other call can use this object."
             }
-            (Lends::View, ..) => {
-                "\n\nview gets Rust's own memory without a copy, to read until it returns. It must not keep or change that.\nMeanwhile no other call can change this object."
+            (Some(_), _) => {
+                "\n\nThe bytes are the object's own. Until Free ends the loan, no other call can change this object."
             }
         };
-        if has_view && is_optional {
-            about += "\nIt returns whether there was any, and what view returned.";
+        if is_held && matches!(function.ok, Type::Option(_)) {
+            about += " It is nil if there is none.";
         }
         self.line(format!(
             "{}{signature}({}){returns} {{\n{code}}}\n",
@@ -676,7 +769,14 @@ impl Writer<'_> {
     }
 
     /// How a call uses the handle in `e`, and what C gets of it.
-    fn handle(&self, ty: &Type, how: Receiver, e: &str, body: &mut Body) -> Result<String> {
+    fn handle(
+        &self,
+        ty: &Type,
+        how: Receiver,
+        e: &str,
+        lends: bool,
+        body: &mut Body,
+    ) -> Result<String> {
         let Type::Object(i) = ty else {
             return Err("Go has no binding for a function of a value yet".into());
         };
@@ -688,9 +788,15 @@ impl Writer<'_> {
         } else {
             ("take_", "alone_")
         };
-        body.holds += &format!(
-            "\tif err := {e}.h.{begin}(); err != nil {{\n\t\tFAILED err\n\t}}\n\tdefer {e}.h.leave_({use_})\n"
-        );
+        // What it lends keeps the use.
+        let leave = match lends {
+            true => format!(
+                "lends := false\n\tdefer func() {{\n\t\tif !lends {{\n\t\t\t{e}.h.leave_({use_})\n\t\t}}\n\t}}()\n"
+            ),
+            false => format!("defer {e}.h.leave_({use_})\n"),
+        };
+        body.holds +=
+            &format!("\tif err := {e}.h.{begin}(); err != nil {{\n\t\tFAILED err\n\t}}\n\t{leave}");
         if how == Receiver::Owned && !self.abi.api.objects[*i].copy {
             body.takes += &plant!(format!("\t{e}.h.end_()\n"), "go-moved" => String::new());
         }
@@ -709,7 +815,7 @@ impl Writer<'_> {
             ty => (ty, Receiver::Owned),
         };
         if matches!(object, Type::Object(_)) {
-            let pass = self.handle(object, how, name, body)?;
+            let pass = self.handle(object, how, name, false, body)?;
             return Ok(Given {
                 ty: self.object_type(object)?,
                 pass,
@@ -722,7 +828,13 @@ impl Writer<'_> {
             Type::Ref(..) => return Err(format!("Go has no binding for {} yet", what(ty))),
             ty => ty,
         };
-        let go = self.go(value)?;
+        let mut go = self.go(value)?;
+        let mut from = name.to_string();
+        // Rust makes a value of its own of these.
+        if value == ty && self.abi.owns(value) {
+            go = format!("Copied[{go}]");
+            from += ".it";
+        }
         if matches!(self.abi.ty(value), Ty::Struct(_)) && self.shows_bytes(value) {
             return Err(
                 "Go has no binding for a struct with bytes in it as a parameter yet".into(),
@@ -732,7 +844,7 @@ impl Writer<'_> {
         // Go keeps in place what a call gets in its arguments themselves.
         let pass = match value {
             Type::Slice | Type::Vec => {
-                body.lowers += &format!("\t{name}_ := lend_bytes({name})\n");
+                body.lowers += &format!("\t{name}_ := lend_bytes({from})\n");
                 format!("{name}_")
             }
             Type::Bool | Type::Int(_) => self.lower(value, name),
@@ -744,7 +856,7 @@ impl Writer<'_> {
                 self.abi.inside(value, &mut |it| {
                     body.has_text |= matches!(it, Type::Str | Type::String);
                 });
-                body.lowers += &format!("\t{name}_ := {}\n", self.lower(value, name));
+                body.lowers += &format!("\t{name}_ := {}\n", self.lower(value, &from));
                 format!("{name}_")
             }
         };
@@ -808,34 +920,21 @@ impl Writer<'_> {
                     if is_fallible { "\treturn nil\n" } else { "" }
                 ),
                 ty => {
-                    let is_object = matches!(ty, Type::Object(_))
-                        || matches!(ty, Type::Option(it) if matches!(**it, Type::Object(_)));
-                    let lifted = match ty {
-                        Type::Object(i) => format!("lift_{}({call})", abi.object(*i)),
-                        Type::Option(it) if let Type::Object(i) = **it => {
-                            format!("lift_{}({call})", abi.object(i))
-                        }
-                        ty if ty.scalar() => self.lift(ty, &call),
-                        ty => {
-                            code += &format!("\tout := {call}\n");
-                            self.lift(ty, "out")
-                        }
-                    };
-                    let free = self.free_planted(ty, "out");
-                    let free = if is_object { String::new() } else { free };
-                    if takes.is_empty() && free.is_empty() {
-                        format!("{code}\treturn {lifted}{ok}\n")
-                    } else {
-                        format!("{code}\tresult := {lifted}\n{takes}{free}\treturn result{ok}\n")
-                    }
+                    let value = self.value(ty, &call, Some(takes), is_fallible, &mut code)?;
+                    format!("{code}\treturn {value}{ok}\n")
                 }
             });
         };
         let Type::Enum(_) = err else {
             return Err(format!("Go has no error for {} yet", what(err)));
         };
+        if self.abi.owns(err) {
+            return Err(format!(
+                "Go has no error that has memory yet, as {}",
+                what(err)
+            ));
+        }
         if function.ok != Type::Unit {
-            self.go(&function.ok)?;
             let c = self.c(&abi.ty(&function.ok));
             code += &format!("\tvar out aligned_[{c}]\n");
             args.push("&out.c".into());
@@ -845,63 +944,98 @@ impl Writer<'_> {
         args.extend(has_status.then_some(null));
         let failed = self.lift(err, "failure.c");
         let zero = match &function.ok {
-            Type::Unit => String::new(),
+            Type::Unit => "".to_string(),
+            ty if self.pointed(ty) => "nil, ".into(),
             ty => format!("zero_[{}](), ", self.go(ty)?),
         };
-        let free_error = self.free(err, "failure.c");
         code += &format!(
-            "\tis_ok := {}\n{takes}\tif !is_ok {{\n\t\tfailed := {failed}\n{free_error}\t\treturn {zero}failed\n\t}}\n",
+            "\tis_ok := {}\n{takes}\tif !is_ok {{\n\t\tfailed := {failed}\n\t\treturn {zero}failed\n\t}}\n",
             call(&args)
         );
         code += &match &function.ok {
             Type::Unit => "\treturn nil\n".to_string(),
             ty => {
-                let lifted = self.lift(ty, "out.c");
-                let free = self.free_planted(ty, "out.c");
-                format!("\tresult := {lifted}\n{free}\treturn result, nil\n")
+                let mut made = String::new();
+                let value = self.value(ty, "out.c", None, true, &mut made)?;
+                format!("{made}\treturn {value}, nil\n")
             }
         };
         Ok(code)
     }
 
-    fn free_planted(&self, ty: &Type, e: &str) -> String {
-        plant!(self.free(ty, e), "go-leak" => String::new())
+    /// Whether a result is a pointer in Go, and nil for none.
+    fn pointed(&self, ty: &Type) -> bool {
+        self.abi.owns(ty) || matches!(ty, Type::Option(_))
     }
 
-    /// The call of what lends bytes, which either are copied, or a function gets. The handle's rules keep them in place meanwhile.
+    /// What Go gets of the C value `e`, or else of what the call `e` returns, after which `takes` ends what it took. `code` is
+    /// what comes before.
+    fn value(
+        &mut self,
+        ty: &Type,
+        e: &str,
+        takes: Option<&str>,
+        is_fallible: bool,
+        code: &mut String,
+    ) -> Result<String> {
+        let e = match takes {
+            Some(takes) => {
+                *code += &format!("\tout := {e}\n{takes}");
+                "out".to_string()
+            }
+            None => e.to_string(),
+        };
+        let object = match ty {
+            Type::Option(it) => it,
+            ty => ty,
+        };
+        if let Type::Object(i) = object {
+            return Ok(format!("lift_{}({e})", self.abi.object(*i)));
+        }
+        if !self.abi.owns(ty) {
+            return Ok(self.lift(ty, &e));
+        }
+        let Type::Option(inner) = ty else {
+            return Ok(format!("{}({e})", self.hold(ty)?.0));
+        };
+        let nothing = if is_fallible { "nil, nil" } else { "nil" };
+        let (is_none, some) = match Abi::nullable(inner) {
+            true => (format!("{e}.ptr == nil"), e),
+            false => (format!("!{e}.some"), format!("{e}.value")),
+        };
+        *code += &format!("\tif {is_none} {{\n\t\treturn {nothing}\n\t}}\n");
+        Ok(format!("{}({some})", self.hold(inner)?.0))
+    }
+
+    /// The call of what lends bytes. The loan has the handle's use, which keeps them in place.
     fn lent(
         &mut self,
         owner: Option<&Type>,
         function: &Function,
         args: Vec<String>,
         takes: &str,
-        is_optional: bool,
-        has_view: bool,
+        m: Mutability,
     ) -> Result<String> {
         let abi = self.abi;
         let twin = abi.twin(function, owner).ok_or("C has no borrow of it")?;
-        let plain = abi
-            .export(function, owner)
-            .ok_or("C has no copy of it")?
-            .call;
+        let plain = abi.export(function, owner).ok_or("C has no copy of it")?;
         // C's, as only its header may make a borrow of a handle.
-        let shim = format!("{}_lent", plain.name);
-        if !self.shims.contains(&format!(" {shim}(")) {
-            self.shims += &self.lent_shim(&shim, &plain, &twin.export.call, function);
-            self.fast(&shim);
-        }
+        let shim = format!("{}_lent", plain.call.name);
+        self.shims += &self.lent_shim(&shim, &plain.call, &twin.export.call, m);
+        self.fast(&shim);
         let mut code = format!("\tout := C.{shim}({})\n{takes}", args.join(", "));
-        let copy = "append([]byte{}, lent...)";
-        let lent = "\tlent := unsafe.Slice((*byte)(out.ptr), out.len)\n";
-        if is_optional {
-            let none = if has_view { "false" } else { "nil" };
-            code += &format!("\tif out.ptr == nil {{\n\t\treturn {none}, nil\n\t}}\n");
+        if matches!(function.ok, Type::Option(_)) {
+            code += "\tif out.ptr == nil {\n\t\treturn nil, nil\n\t}\n";
         }
-        code += lent;
-        code += &match (has_view, is_optional) {
-            (false, _) => format!("\treturn {copy}, nil\n"),
-            (true, true) => "\treturn true, view(lent)\n".into(),
-            (true, false) => "\treturn view(lent)\n".into(),
+        code += plant!("\tlends = true\n", "go-loan-ends" => "");
+        let use_ = match function.receiver {
+            Some(Receiver::Mut) => "alone_",
+            _ => "1",
+        };
+        let loan = format!("lend_(&self.h, {use_}, unsafe.Slice((*byte)(out.ptr), out.len))");
+        code += &match m {
+            Mutability::Not => format!("\treturn &{loan}.Bytes, nil\n"),
+            Mutability::Mut => format!("\treturn (*BytesMut)(unsafe.Pointer({loan})), nil\n"),
         };
         Ok(code)
     }
@@ -922,7 +1056,7 @@ impl Writer<'_> {
     }
 
     /// A C function that takes what [`Self::shim`]'s does, and gives where the bytes are that the twin lends.
-    fn lent_shim(&self, name: &str, plain: &Sig, twin: &Sig, function: &Function) -> String {
+    fn lent_shim(&self, name: &str, plain: &Sig, twin: &Sig, m: Mutability) -> String {
         let mut params = Vec::new();
         let mut args = Vec::new();
         for (n, ((it, ty), (_, to))) in plain.params.iter().zip(&twin.params).enumerate() {
@@ -949,9 +1083,10 @@ impl Writer<'_> {
                 _ => it,
             });
         }
-        let is_mut = matches!(&function.ok, Type::Ref(Mutability::Mut, _))
-            || matches!(&function.ok, Type::Option(it) if matches!(**it, Type::Ref(Mutability::Mut, _)));
-        let raw = if is_mut { "shared.raw" } else { "raw" };
+        let raw = match m {
+            Mutability::Mut => "shared.raw",
+            Mutability::Not => "raw",
+        };
         // Rust has no bytes at an address that Go's garbage collector takes for a broken pointer.
         let empty = plant!("if (lent.ptr && !lent.len) lent.ptr = \"\";\n\t", "go-dangling" => "");
         format!(
@@ -986,12 +1121,13 @@ fn taken(n: usize, name: &str, ty: &Ty) -> (String, String) {
     }
 }
 
-/// How bytes cross that a function lends.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Lends {
-    Nothing,
-    Copy,
-    View,
+/// The Go type of a value in Rust's memory.
+fn held(go: &str) -> String {
+    match go {
+        "[]byte" => "*Bytes".into(),
+        "string" => "*Text".into(),
+        go => format!("*Held[{go}]"),
+    }
 }
 
 fn within(path: &[String]) -> impl Fn(String) -> String {
@@ -1030,7 +1166,7 @@ pub fn pascal(path: &[String]) -> String {
 /// made of the parameter of that name.
 fn local(name: &str) -> String {
     const TAKEN: &str = " C a aligned append arena bool break byte case chan const continue default defer else err error failed failure \
-        fallthrough false fmt for func go goto if import int interface lent len map new nil out package panic range result return \
+        fallthrough false fmt for func go goto if import int interface len lends map new nil out package panic range result return \
         select self string struct switch true type uint unsafe var view zero ";
     let name = pascal(&[snake(name)]);
     let mut all = name.chars();

@@ -45,17 +45,22 @@ func filled(t *testing.T, bytes string) (*slab.Cache, *slab.GroupId) {
 	return cache, id
 }
 
+// A copy of what a call returned, which it frees.
+func copied[T any](t *testing.T) func(held[T], error) T {
+	return func(it held[T], err error) T {
+		t.Helper()
+		fails(t, err, nil)
+		defer it.Free()
+		return must[T](t)(it.Copy())
+	}
+}
+
 func TestUseAfterFree(t *testing.T) {
 	cache, id := filled(t, "abc")
 	defer cache.Free()
 	id.Free()
 	id.Free()
 	_, err := cache.Chunk(id, 0)
-	fails(t, err, slab.ErrFreed)
-	_, err = cache.ChunkView(id, 0, func([]byte) error {
-		t.Error("it lent the bytes of what was freed")
-		return nil
-	})
 	fails(t, err, slab.ErrFreed)
 	// What failed doesn't hold the cache.
 	fails(t, cache.Trim(), nil)
@@ -65,42 +70,85 @@ func TestUseAfterFree(t *testing.T) {
 	fails(t, err, slab.ErrFreed)
 }
 
-// Rust's rules of borrowing, while a view lends.
+// Neither a loan nor what a call returned gives anything after Free, whatever became of it.
+func TestHeldAfterFree(t *testing.T) {
+	cache, id := filled(t, "abc")
+	defer cache.Free()
+	defer id.Free()
+	stream := slab.NewStreamSlab(16, 2)
+	defer stream.Free()
+	lent := must[*slab.Bytes](t)(cache.Chunk(id, 0))
+	tail := must[*slab.BytesMut](t)(stream.Tail(4))
+	path := must[*moqwire.Text](t)(moqwire.JoinPaths("a", "b"))
+	// It has nothing to free, but is no different.
+	group := moqwire.Message_Group{Value: moqwire.Group{Subscribe: 7, Key: 9}}
+	bytes := copied[[]byte](t)(moqwire.Write(moqwire.Version_Lite07, moqwire.Copy[moqwire.Message](group)))
+	read := must[*moqwire.Held[moqwire.Read]](t)(moqwire.Read_(moqwire.Version_Lite07, moqwire.Kind_Group, bytes))
+	ended(t, held[[]byte](lent), slab.ErrFreed)
+	ended(t, held[[]byte](tail), slab.ErrFreed)
+	ended(t, held[string](path), moqwire.ErrFreed)
+	ended(t, held[moqwire.Read](read), moqwire.ErrFreed)
+
+	// There is none, which has nothing to free.
+	none, err := cache.Chunk(id, 1)
+	same(t, "no chunk", none == nil && err == nil, true)
+	none.Free()
+	var no_tail *slab.BytesMut
+	no_tail.Free()
+}
+
+func ended[T any](t *testing.T, it held[T], freed error) {
+	t.Helper()
+	it.Free()
+	it.Free()
+	_, err := it.Copy()
+	fails(t, err, freed)
+	fails(t, it.View(func(T) { t.Error("it lent what was freed") }), freed)
+}
+
+// Rust's rules of borrowing, as long as something is lent.
 func TestBorrows(t *testing.T) {
 	cache, id := filled(t, "abc")
 	defer cache.Free()
 	defer id.Free()
-	is_there, err := cache.ChunkView(id, 0, func(lent []byte) error {
-		// Any number may read.
-		same(t, "a copy", must[[]byte](t)(cache.Chunk(id, 0)), []byte("abc"))
-		_, err := cache.ChunkView(id, 0, func(again []byte) error {
-			same(t, "a view in a view", again, lent)
-			return nil
-		})
-		fails(t, err, nil)
-		// None may write, on this goroutine or another.
-		fails(t, cache.Trim(), slab.ErrBorrowed)
-		done := make(chan error)
-		go func() { done <- cache.Trim() }()
-		fails(t, <-done, slab.ErrBorrowed)
-		return nil
-	})
-	fails(t, err, nil)
-	same(t, "a view", is_there, true)
+	lent := must[*slab.Bytes](t)(cache.Chunk(id, 0))
+	// Any number may read.
+	again := must[*slab.Bytes](t)(cache.Chunk(id, 0))
+	fails(t, lent.View(func(lent []byte) {
+		fails(t, again.View(func(again []byte) {
+			same(t, "a view", again, []byte("abc"))
+			same(t, "whether nothing was copied", &again[0] == &lent[0], true)
+		}), nil)
+	}), nil)
+	// None may write, on this goroutine or another, until the last loan ended.
+	fails(t, cache.Trim(), slab.ErrBorrowed)
+	done := make(chan error)
+	go func() { done <- cache.Trim() }()
+	fails(t, <-done, slab.ErrBorrowed)
+	// The key was only for the call.
+	id.Free()
+	again.Free()
+	again.Free()
+	fails(t, cache.Trim(), slab.ErrBorrowed)
+	lent.Free()
 	fails(t, cache.Trim(), nil)
 
 	stream := slab.NewStreamSlab(16, 2)
 	defer stream.Free()
-	_, err = stream.TailView(4, func(tail []byte) error {
-		_, err := stream.Allocated()
+	tail := must[*slab.BytesMut](t)(stream.Tail(4))
+	_, err := stream.Allocated()
+	fails(t, err, slab.ErrBorrowed)
+	fails(t, tail.View(func(bytes []byte) {
+		copy(bytes, "wxyz")
+		// Nothing reads what a view may write.
+		_, err := tail.Copy()
 		fails(t, err, slab.ErrBorrowed)
-		fails(t, stream.Trim(), slab.ErrBorrowed)
-		copy(tail, "wxyz")
-		return nil
-	})
-	fails(t, err, nil)
+		fails(t, tail.View(nil), slab.ErrBorrowed)
+	}), nil)
+	fails(t, stream.Trim(), slab.ErrBorrowed)
+	tail.Free()
 	piece := must[*slab.SliceRef](t)(stream.Publish(4))
-	same(t, "what the view wrote", must[[]byte](t)(stream.Get(piece)), []byte("wxyz"))
+	same(t, "what the view wrote", copied[[]byte](t)(stream.Get(piece)), []byte("wxyz"))
 	fails(t, stream.Release(piece), nil)
 }
 
@@ -110,40 +158,39 @@ func TestTaken(t *testing.T) {
 	defer stream.Free()
 	defer other.Free()
 	piece := must[*slab.SliceRef](t)(stream.Append([]byte("abc")))
-	_, err := stream.GetView(piece, func([]byte) error {
-		fails(t, stream.Release(piece), slab.ErrBorrowed)
-		fails(t, other.Release(piece), slab.ErrBorrowed)
-		return nil
-	})
-	fails(t, err, nil)
+	lent := must[*slab.Bytes](t)(stream.Get(piece))
+	fails(t, stream.Release(piece), slab.ErrBorrowed)
+	lent.Free()
 	same(t, "its length", must[uint32](t)(piece.Len()), 3)
 	fails(t, stream.Release(piece), nil)
-	_, err = piece.Len()
+	_, err := piece.Len()
 	fails(t, err, slab.ErrFreed)
 	fails(t, stream.Release(piece), slab.ErrFreed)
 	piece.Free()
 }
 
-// Another goroutine frees both objects while a view reads the bytes. That neither waits nor takes them away.
+// Another goroutine frees everything while a view reads the bytes. That neither waits nor takes them away.
 func TestFreeDuringView(t *testing.T) {
 	cache, id := filled(t, "abc")
+	lent := must[*slab.Bytes](t)(cache.Chunk(id, 0))
 	reads, freed := make(chan bool), make(chan bool)
 	go func() {
 		<-reads
 		cache.Free()
 		id.Free()
 		cache.Free()
+		lent.Free()
 		freed <- true
 	}()
-	_, err := cache.ChunkView(id, 0, func(lent []byte) error {
+	fails(t, lent.View(func(bytes []byte) {
 		reads <- true
 		<-freed
-		same(t, "a view of a freed cache", lent, []byte("abc"))
+		same(t, "a view of a freed cache", bytes, []byte("abc"))
 		_, err := cache.Used()
 		fails(t, err, slab.ErrFreed)
-		return nil
-	})
-	fails(t, err, nil)
+		_, err = lent.Copy()
+		fails(t, err, slab.ErrFreed)
+	}), nil)
 	fails(t, cache.Trim(), slab.ErrFreed)
 }
 
@@ -152,8 +199,10 @@ func TestPanicInView(t *testing.T) {
 	defer cache.Free()
 	defer id.Free()
 	func() {
+		lent := must[*slab.Bytes](t)(cache.Chunk(id, 0))
+		defer lent.Free()
 		defer func() { same(t, "the panic", recover(), any("stop")) }()
-		cache.ChunkView(id, 0, func([]byte) error { panic("stop") })
+		lent.View(func([]byte) { panic("stop") })
 	}()
 	fails(t, cache.Trim(), nil)
 }
@@ -166,10 +215,10 @@ func TestGoroutines(t *testing.T) {
 		for n := range 8 {
 			all.Go(func() {
 				for i := range 50 {
-					bytes, err := cache.Chunk(id, 0)
+					lent, err := cache.Chunk(id, 0)
 					switch {
 					case err == nil:
-						same(t, "a chunk", bytes, []byte("abc"))
+						same(t, "a chunk", copied[[]byte](t)(lent, nil), []byte("abc"))
 					case !errors.Is(err, slab.ErrFreed) && !errors.Is(err, slab.ErrBorrowed):
 						t.Error(err)
 					}
@@ -240,17 +289,34 @@ func TestGarbage(t *testing.T) {
 	settle(t)
 }
 
-// What Go still has stays, also in a call that is the last to use it.
+// The garbage collector ends a loan that nobody freed, and so what that blocked.
+func TestForgottenLoan(t *testing.T) {
+	cache, id := filled(t, "abc")
+	defer cache.Free()
+	defer id.Free()
+	func() {
+		lent := must[*slab.Bytes](t)(cache.Chunk(id, 0))
+		settle(t)
+		// The collector ends none that Go still has.
+		fails(t, cache.Trim(), slab.ErrBorrowed)
+		fails(t, lent.View(func(bytes []byte) {
+			settle(t)
+			same(t, "a view", bytes, []byte("abc"))
+		}), nil)
+	}()
+	collect(t, func() bool { return cache.Trim() == nil })
+}
+
+// What Go still has stays, also in a call that is the last to use it, and what lent it stays with it.
 func TestNoEarlyFree(t *testing.T) {
 	cache, id := filled(t, "abc")
 	settle(t)
-	same(t, "a chunk", must[[]byte](t)(cache.Chunk(id, 0)), []byte("abc"))
-	_, err := cache.ChunkView(id, 0, func(lent []byte) error {
+	lent := must[*slab.Bytes](t)(cache.Chunk(id, 0))
+	settle(t)
+	fails(t, lent.View(func(bytes []byte) {
 		settle(t)
-		same(t, "a view", lent, []byte("abc"))
-		return nil
-	})
-	fails(t, err, nil)
+		same(t, "a view", bytes, []byte("abc"))
+	}), nil)
 }
 
 // deep needs so much stack that Go moves it, and then looks at each pointer there.
@@ -268,7 +334,7 @@ func TestEmpty(t *testing.T) {
 	// Slabs without bytes, so that Rust has no memory to point into.
 	stream := slab.NewStreamSlab(0, 2)
 	defer stream.Free()
-	look := func(lent []byte) error {
+	look := func(lent []byte) {
 		// A new goroutine starts with a small stack. Go only looks at what is used later.
 		done := make(chan bool)
 		go func() {
@@ -277,15 +343,15 @@ func TestEmpty(t *testing.T) {
 			close(done)
 		}()
 		<-done
-		return errView
 	}
-	is_there, err := stream.TailView(0, look)
-	same(t, "whether there is a tail", is_there, true)
-	fails(t, err, errView)
+	tail := must[*slab.BytesMut](t)(stream.Tail(0))
+	fails(t, tail.View(look), nil)
+	tail.Free()
 	piece := must[*slab.SliceRef](t)(stream.Publish(0))
-	same(t, "an empty copy", must[[]byte](t)(stream.Get(piece)), []byte{})
+	same(t, "an empty copy", copied[[]byte](t)(stream.Get(piece)), []byte{})
 	fails(t, stream.Release(piece), nil)
-	same(t, "no bytes", must[[]byte](t)(stream.Get(must[*slab.SliceRef](t)(slab.NewStreamSlab(8, 2).Append([]byte("abc"))))), nil)
+	none, err := stream.Get(must[*slab.SliceRef](t)(slab.NewStreamSlab(8, 2).Append([]byte("abc"))))
+	same(t, "no bytes", none == nil && err == nil, true)
 }
 
 // Bytes beside a pointer of Go's, as in a pool of packets, whose memory C may not get as a whole.
@@ -299,10 +365,10 @@ func TestBytesInside(t *testing.T) {
 	defer cache.Free()
 	defer id.Free()
 	same(t, "whether it fits", must[bool](t)(cache.Push(id, it.bytes[1:])), true)
-	same(t, "a chunk", must[[]byte](t)(cache.Chunk(id, 1)), []byte{2, 3, 4})
+	same(t, "a chunk", copied[[]byte](t)(cache.Chunk(id, 1)), []byte{2, 3, 4})
 	message := moqwire.Message_Datagram{Value: moqwire.Datagram{Payload: it.bytes[1:]}}
-	bytes := must[[]byte](t)(moqwire.Write(moqwire.Version_Lite07, message))
-	read := must[moqwire.Read](t)(moqwire.Read_(moqwire.Version_Lite07, moqwire.Kind_Datagram, bytes))
+	bytes := copied[[]byte](t)(moqwire.Write(moqwire.Version_Lite07, moqwire.Copy[moqwire.Message](message)))
+	read := copied[moqwire.Read](t)(moqwire.Read_(moqwire.Version_Lite07, moqwire.Kind_Datagram, bytes))
 	same(t, "a message", read.Message, moqwire.Message(message))
 	same(t, "a peer", *it.from, "a peer")
 }
@@ -318,14 +384,14 @@ func panics(t *testing.T, call func()) {
 }
 
 func TestValues(t *testing.T) {
-	asks := func(prefix string) moqwire.Message {
-		return moqwire.Message_AnnounceRequest{Value: moqwire.AnnounceRequest{Prefix: prefix}}
+	asks := func(prefix string) moqwire.Copied[moqwire.Message] {
+		return moqwire.Copy[moqwire.Message](moqwire.Message_AnnounceRequest{Value: moqwire.AnnounceRequest{Prefix: prefix}})
 	}
 	_, err := moqwire.Write(moqwire.Version_Lite05, asks("caf\xc3\xa9"))
 	fails(t, err, nil)
 	_, err = moqwire.Write(moqwire.Version_Lite05, asks("caf\xc3"))
 	fails(t, err, moqwire.ErrText)
-	panics(t, func() { moqwire.Write(moqwire.Version_Lite05, nil) })
+	panics(t, func() { moqwire.Write(moqwire.Version_Lite05, moqwire.Copied[moqwire.Message]{}) })
 	panics(t, func() { moqwire.Write(moqwire.Version(99), asks("a")) })
 	same(t, "a name", fmt.Sprint(moqwire.Version_Lite07, moqwire.Version(99)), "Lite07 Version(99)")
 }

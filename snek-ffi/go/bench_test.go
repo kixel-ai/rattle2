@@ -57,20 +57,36 @@ func BenchmarkCalls(b *testing.B) {
 			sink += int(it)
 		})
 	})
+	look := func(lent []byte) { sink += int(lent[0]) }
 	b.Run("copy", func(b *testing.B) {
 		costs(b, func() {
-			it, err := cache.Chunk(id, 0)
+			lent, err := cache.Chunk(id, 0)
 			ok(b, err)
+			it, err := lent.Copy()
+			ok(b, err)
+			lent.Free()
 			sink += int(it[0])
 		})
 	})
 	b.Run("view", func(b *testing.B) {
 		costs(b, func() {
-			_, err := cache.ChunkView(id, 0, func(lent []byte) error {
-				sink += int(lent[0])
-				return nil
-			})
+			lent, err := cache.Chunk(id, 0)
 			ok(b, err)
+			ok(b, lent.View(look))
+			lent.Free()
+		})
+	})
+	b.Run("again", func(b *testing.B) {
+		lent, err := cache.Chunk(id, 0)
+		ok(b, err)
+		defer lent.Free()
+		costs(b, func() { ok(b, lent.View(look)) })
+	})
+	b.Run("forgotten", func(b *testing.B) {
+		costs(b, func() {
+			lent, err := cache.Chunk(id, 0)
+			ok(b, err)
+			ok(b, lent.View(look))
 		})
 	})
 	b.Run("handle", func(b *testing.B) {
@@ -93,18 +109,24 @@ func BenchmarkCalls(b *testing.B) {
 		kind    moqwire.Kind
 		message moqwire.Message
 	}{{"group", moqwire.Kind_Group, group}, {"datagram", moqwire.Kind_Datagram, datagram}} {
-		var bytes []byte
 		b.Run("write_"+it.name, func(b *testing.B) {
 			costs(b, func() {
-				bytes, err = moqwire.Write(moqwire.Version_Lite07, it.message)
+				bytes, err := moqwire.Write(moqwire.Version_Lite07, moqwire.Copy(it.message))
 				ok(b, err)
+				ok(b, bytes.View(look))
+				bytes.Free()
 			})
 		})
+		written, err := moqwire.Write(moqwire.Version_Lite07, moqwire.Copy(it.message))
+		ok(b, err)
+		bytes, err := written.Copy()
+		ok(b, err)
 		b.Run("read_"+it.name, func(b *testing.B) {
 			costs(b, func() {
 				read, err := moqwire.Read_(moqwire.Version_Lite07, it.kind, bytes)
 				ok(b, err)
-				sink += int(read.Consumed)
+				ok(b, read.View(func(read moqwire.Read) { sink += int(read.Consumed) }))
+				read.Free()
 			})
 		})
 	}

@@ -1,7 +1,7 @@
 //! What Go has no binding for has to be refused, and named. That what it does have is right, only calls can show: see
 //! `snek-ffi/test.sh`.
 
-use super::files;
+use super::write;
 use crate::abi::Abi;
 use crate::ir::{Api, Arg, Collection, Int, Mutability, Receiver, Type};
 use std::path::Path;
@@ -19,7 +19,7 @@ fn method<'a>(api: &'a mut Api, name: &str) -> &'a mut crate::ir::Function {
 }
 
 fn written(api: &Api) -> Result<crate::Files, String> {
-    files(&Abi::new(api, "slab")?)
+    write(&Abi::new(api, "slab")?)
 }
 
 /// What Go says of `slab` after `change`.
@@ -33,7 +33,7 @@ fn refused(change: impl FnOnce(&mut Api)) -> String {
 fn whole_crates() {
     for name in ["moq_wire", "slab"] {
         let library = crate::read(&Path::new("../rattle").join(name));
-        let files = library.and_then(|it| crate::go_files(&it));
+        let files = library.and_then(|it| super::files(&it));
         assert_eq!(
             files
                 .unwrap_or_else(|error| panic!("{name}: {error}"))

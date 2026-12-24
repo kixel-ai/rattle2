@@ -11,7 +11,11 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Language {
+    /// The C ABI, which each other language's needs and writes too
     C,
+    /// C++23 over it
+    Cpp,
+    /// Go over it, through cgo
     Go,
 }
 
@@ -46,19 +50,21 @@ pub fn run(task: Task) -> Result<()> {
         task.lock,
         task.breaking,
     )?;
-    for language in &task.lang {
-        let files = match language {
-            Language::C => snek_ffi::files(&library),
-            Language::Go => snek_ffi::go_files(&library),
-        };
-        for (path, text) in files.map_err(|it| anyhow!(it))? {
-            let path = out.join(path);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&path, text).with_context(|| path.display().to_string())?;
-            println!("wrote {}", path.display());
+    let mut files = snek_ffi::files(&library).map_err(|it| anyhow!(it))?;
+    for lang in task.lang {
+        files.extend(match lang {
+            Language::C => Vec::new(),
+            Language::Cpp => snek_ffi::cpp::files(&library).map_err(|it| anyhow!(it))?,
+            Language::Go => snek_ffi::go::files(&library).map_err(|it| anyhow!(it))?,
+        });
+    }
+    for (path, text) in files {
+        let path = out.join(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
         }
+        fs::write(&path, text).with_context(|| path.display().to_string())?;
+        println!("wrote {}", path.display());
     }
     Ok(())
 }

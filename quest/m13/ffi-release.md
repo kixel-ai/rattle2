@@ -29,7 +29,7 @@ It publishes nothing.
 
 ## Required
 
-- [C++ and one library of several crates](/quest/m13/rattle-ir-and-ffi-core.md) - writes the C++ that is packed, and libraries like [`ffi`](/ffi)
+- [One library of several crates](/quest/m13/rattle-ir-and-ffi-core.md) - writes libraries like [`ffi`](/ffi), which are packed
 - [Python and Kotlin](/quest/m13/ffi-python-and-kotlin.md) - writes what the wheels, the JAR and the AAR hold
 - [Swift](/quest/m13/ffi-swift-and-go.md) - writes what their packages hold
 - [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - writes what the npm packages hold

@@ -5,16 +5,12 @@ package replay
 import (
 	"bufio"
 	"encoding/hex"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
 )
-
-// What each view returns, for its caller to get back.
-var errView = errors.New("what the view returned")
 
 func some[T any](it T) *T {
 	return &it
@@ -28,6 +24,32 @@ func same[T any](t *testing.T, at string, got, wanted T) {
 	t.Helper()
 	if !reflect.DeepEqual(got, wanted) {
 		t.Fatalf("%s: got %+v, and Rattle's interpreter gives %+v", at, got, wanted)
+	}
+}
+
+// held is what each package has for a value in Rust's memory.
+type held[T any] interface {
+	Copy() (T, error)
+	View(func(T)) error
+	Free()
+}
+
+// holds compares it in place and as a copy, which has to outlive it, and frees it.
+func holds[T any](t *testing.T, at string, got held[T], wanted T) {
+	t.Helper()
+	viewed := false
+	err := got.View(func(it T) {
+		viewed = true
+		same(t, at, it, wanted)
+	})
+	same(t, at, err, nil)
+	same(t, at, viewed, true)
+	copied, err := got.Copy()
+	same(t, at, err, nil)
+	got.Free()
+	same(t, at, copied, wanted)
+	if _, err := got.Copy(); err == nil {
+		t.Fatalf("%s: it gave a copy after Free", at)
 	}
 }
 

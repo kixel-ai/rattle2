@@ -882,10 +882,10 @@ fn listed(all: &[Place], turns: u8) -> Vec<catalogs::Listed> {
 
 fn put_state(out: &mut Vec<u8>, it: &catalogs::State) {
     put_bytes(out, it.name.as_slice());
-    out.push(it.number as u8);
+    out.push((it.number % 256) as u8);
     out.push(it.stage);
     put_bool(out, it.is_described);
-    out.push(it.skips as u8);
+    out.push((it.skips % 256) as u8);
     put_option(out, it.latest);
     match it.cursor {
         catalogs::Cursor::Start => out.push(0),
@@ -914,22 +914,22 @@ fn put_state(out: &mut Vec<u8>, it: &catalogs::State) {
 /// What each track is now, by number.
 fn put_states(out: &mut Vec<u8>, broadcast: &catalogs::Broadcast) {
     let all = broadcast.states();
-    out.push(all.len() as u8);
+    out.push((all.len() % 256) as u8);
     let mut last = 0;
     for _ in 0..all.len() {
-        let mut next: Option<usize> = None;
-        for (at, it) in all.iter().enumerate() {
+        let mut next: Option<&catalogs::State> = None;
+        for it in all.iter() {
             let is_lower = match next {
-                Some(next) => it.number < all[next].number,
+                Some(next) => it.number < next.number,
                 None => true,
             };
             if it.number > last && is_lower {
-                next = Some(at);
+                next = Some(it);
             }
         }
         if let Some(next) = next {
-            last = all[next].number;
-            put_state(out, &all[next]);
+            last = next.number;
+            put_state(out, next);
         }
     }
 }
@@ -980,7 +980,7 @@ fn feed(broadcast: &mut catalogs::Broadcast, it: &mut Place, script: &mut Script
             if options / 8 % 8 != 1 {
                 broadcast.arrive(&name, it.place, catalogs::Mark::Close);
             }
-            it.group += 1;
+            it.group = it.group.saturating_add(1);
         }
         if options == 255 {
             broadcast.arrive(&name, it.place, catalogs::Mark::Read);
@@ -1000,16 +1000,17 @@ fn feed(broadcast: &mut catalogs::Broadcast, it: &mut Place, script: &mut Script
         bytes.push(options);
         // A picture that is decoded ahead of the ones that are shown before it.
         let ahead = if it.is_video && !is_keyframe && options % 8 == 1 { 80 } else { 0 };
+        let at = it.at.saturating_add(ahead);
         let given = api::Given {
-            at: (it.at + ahead, 1000),
+            at: (at, 1000),
             duration: if options / 8 % 8 == 2 { Some((20, 1000)) } else { None },
             is_keyframe,
             bytes,
         };
         broadcast.arrive(&name, it.place, catalogs::Mark::Frame(given, it.group, learnt));
         it.is_started = true;
-        it.shown = it.shown.max(it.at + ahead + 1);
-        it.at += if it.is_video { 40 } else { 20 };
+        it.shown = it.shown.max(at.saturating_add(1));
+        it.at = it.at.saturating_add(if it.is_video { 40 } else { 20 });
     }
 }
 
@@ -1069,7 +1070,7 @@ fn run_catalog(out: &mut Vec<u8>, script: &mut Script<'_>) -> Result<(), u8> {
         });
     }
     broadcast.update(listed(all.as_slice(), turns));
-    let mut now = 0;
+    let mut now: u64 = 0;
     for round in 0..script.byte() % 24 {
         let options = script.byte();
         for it in all.iter_mut() {
@@ -1100,10 +1101,7 @@ fn run_catalog(out: &mut Vec<u8>, script: &mut Script<'_>) -> Result<(), u8> {
         } else if options == 254 && round > 4 {
             broadcast.end();
         }
-        let mut some = 0;
-        for it in all.iter() {
-            some += it.is_listed as u8;
-        }
+        let some = all.iter().filter(|it| it.is_listed).count();
         match follow(out, &mut broadcast) {
             Ok(true) => {}
             Ok(false) => return Ok(()),
@@ -1111,7 +1109,7 @@ fn run_catalog(out: &mut Vec<u8>, script: &mut Script<'_>) -> Result<(), u8> {
             Err(63) if some > 1 => return Err(255),
             Err(error) => return Err(error),
         }
-        now += 160;
+        now = now.saturating_add(160);
     }
     let options = script.byte();
     for it in all.iter() {

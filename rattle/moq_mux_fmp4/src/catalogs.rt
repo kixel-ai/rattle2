@@ -95,19 +95,25 @@ struct Queue {
     marks: VecDeque<Mark>,
 }
 
+/// The subscriptions, and what arrived for them.
+#[derive(Drop)]
+struct Reader {
+    /// The last catalog.
+    listed: Vec<Listed>,
+    sources: Vec<Source>,
+    queues: Vec<Queue>,
+}
+
 /// The export. It is full for as long as it's open, and gives back its subscriptions when it goes.
 pub struct Broadcast {
     slot: Slot<Tracks>,
     is_open: bool,
     ghost full: { is_open ≡ true → specs.IsFull slot },
-    catalogs: VecDeque<Vec<Listed>>,
+    catalogs: Vec<Vec<Listed>>,
     is_ended: bool,
     /// No catalog is taken any more.
     is_over: bool,
-    /// The last catalog.
-    listed: Vec<Listed>,
-    sources: Vec<Source>,
-    queues: Vec<Queue>,
+    reader: Reader,
     now: u64,
 }
 
@@ -116,7 +122,7 @@ impl Drop for Broadcast {
         if self.is_open {
             self.is_open = false;
             let mut acts = self.slot.take().close();
-            while let Some(act) = acts.pop() {
+            'acts: while let Some(act) = acts.pop() {
                 let _ = close(act);
             }
             acts.destroy_empty();
@@ -179,48 +185,8 @@ fn fresh(it: &Rendition) -> entry::Learnt {
     entry::Learnt { record, size, is_ready, is_derived }
 }
 
-impl Broadcast {
-    /// `share` is how much each track reads before the init segment is written, if not the usual.
-    pub fn new(cap: Option<u64>, share: Option<u64>, takes_late: bool) -> Broadcast {
-        let [slot] = slot::from_array([Tracks::new(cap, share.unwrap_or(INIT_SHARE), takes_late)]);
-        Broadcast {
-            slot,
-            is_open: true,
-            catalogs: VecDeque::new(),
-            is_ended: false,
-            is_over: false,
-            listed: Vec::new(),
-            sources: Vec::new(),
-            queues: Vec::new(),
-            now: 0,
-        }
-    }
-
-    /// The next catalog, the videos first.
-    pub fn update(&mut self, list: Vec<Listed>) {
-        self.catalogs.push_back(list);
-    }
-
-    /// No other catalog comes.
-    pub fn end(&mut self) {
-        self.is_ended = true;
-    }
-
-    pub fn stop(&mut self) {
-        if self.is_open {
-            let mut acts = Vec::new();
-            self.is_over = true;
-            self.slot.get_mut().stop(&mut acts);
-            self.perform(acts);
-        }
-    }
-
-    /// Time passes, in nanoseconds.
-    pub fn wait(&mut self, nanos: u64) {
-        self.now = self.now.saturating_add(nanos);
-    }
-
-    pub fn arrive(&mut self, name: &[u8], place: u64, mark: Mark) {
+impl Reader {
+    fn arrive(&mut self, name: &[u8], place: u64, mark: Mark) {
         for it in self.queues.iter_mut() {
             if it.place == place && it.name.as_slice() == name {
                 it.marks.push_back(mark);
@@ -234,14 +200,11 @@ impl Broadcast {
 
     /// The subscription with this number, which is gone from here.
     fn forget(&mut self, id: u64) -> Option<Source> {
-        let mut at = 0;
-        'sources: while at < self.sources.len() {
-            if self.sources[at].id == id {
-                return Some(self.sources.swap_remove(at));
-            }
-            at += 1;
+        let mut found = None;
+        for it in std::mem::replace(&mut self.sources, Vec::new()) {
+            if it.id == id { found = Some(it) } else { self.sources.push(it) }
         }
-        None
+        found
     }
 
     /// Does what the export wants of its subscriptions, in order.
@@ -258,23 +221,26 @@ impl Broadcast {
                     };
                     self.open(id, name, old, is_moved);
                 }
-                Act::Leave { id, past } => {
-                    for it in self.sources.iter_mut() {
-                        if it.id == id {
-                            if let (Some(past), Cursor::Within(group, _)) = (past, it.cursor) {
-                                if past == group {
-                                    it.cursor = Cursor::After(group);
-                                }
-                            }
-                        }
-                    }
-                }
+                Act::Leave { id, past } => self.leave(id, past),
                 Act::Close(handle) => {
                     self.forget(handle.close());
                 }
             }
         }
         acts.destroy_empty();
+    }
+
+    /// A subscription reads no more. It goes on behind this group, if it's in that.
+    fn leave(&mut self, id: u64, past: Option<u64>) {
+        for it in self.sources.iter_mut() {
+            if it.id == id {
+                if let (Some(past), Cursor::Within(group, _)) = (past, it.cursor) {
+                    if past == group {
+                        it.cursor = Cursor::After(group);
+                    }
+                }
+            }
+        }
     }
 
     fn open(&mut self, id: u64, name: Vec<u8>, old: Option<Source>, is_moved: bool) {
@@ -332,81 +298,141 @@ impl Broadcast {
         }
         entry::Learnt { record: it.record, size: it.size, is_ready: true, is_derived: false }
     }
+}
 
-    fn feed(&mut self, at: usize) -> Result<bool, u8> {
-        if !self.is_open {
-            return Ok(false);
+impl Broadcast {
+    /// `share` is how much each track reads before the init segment is written, if not the usual.
+    pub fn new(cap: Option<u64>, share: Option<u64>, takes_late: bool) -> Broadcast {
+        let [slot] = slot::from_array([Tracks::new(cap, share.unwrap_or(INIT_SHARE), takes_late)]);
+        Broadcast {
+            slot,
+            is_open: true,
+            catalogs: Vec::new(),
+            is_ended: false,
+            is_over: false,
+            reader: Reader { listed: Vec::new(), sources: Vec::new(), queues: Vec::new() },
+            now: 0,
         }
-        let Some(id) = self.slot.get().wants(at) else { return Ok(false) };
-        let Some((mark, is_opus)) = self.read(id) else { return Ok(false) };
-        match mark {
-            Mark::Frame(it, group, learnt) => {
-                let learnt = match learnt {
-                    Some(learnt) => Some(self.learnt(id, learnt)),
-                    None => None,
-                };
-                let event = Event::Frame { frame: frame(&it, is_opus)?, bytes: &it.bytes, group, learnt };
-                self.slot.get_mut().push(at, event).map_err(number)?;
-            }
-            Mark::Read => self.slot.get_mut().push(at, Event::Read).map_err(number)?,
-            Mark::End(end) => self.slot.get_mut().push(at, Event::End(time(end)?)).map_err(number)?,
-            Mark::Close => self.slot.get_mut().push(at, Event::Close).map_err(number)?,
-            Mark::Finish => self.slot.get_mut().push(at, Event::Finish).map_err(number)?,
-            Mark::Fail => self.slot.get_mut().push(at, Event::Fail).map_err(number)?,
+    }
+
+    /// The next catalog, the videos first.
+    pub fn update(&mut self, list: Vec<Listed>) {
+        self.catalogs.push(list);
+    }
+
+    /// No other catalog comes.
+    pub fn end(&mut self) {
+        self.is_ended = true;
+    }
+
+    pub fn stop(&mut self) {
+        if self.is_open {
+            let mut acts = Vec::new();
+            self.is_over = true;
+            self.slot.get_mut().stop(&mut acts);
+            self.reader.perform(acts);
         }
-        Ok(true)
+    }
+
+    /// Time passes, in nanoseconds.
+    pub fn wait(&mut self, nanos: u64) {
+        self.now = self.now.saturating_add(nanos);
+    }
+
+    /// What a track has next, by the name of its rendition.
+    pub fn arrive(&mut self, name: &[u8], place: u64, mark: Mark) {
+        self.reader.arrive(name, place, mark);
+    }
+
+    fn came(&mut self) -> Vec<Vec<Listed>> {
+        std::mem::replace(&mut self.catalogs, Vec::new())
     }
 
     /// Takes the catalogs that came.
     fn follow(&mut self) -> Result<(), u8> {
-        if self.is_over {
-            return Ok(());
-        }
-        'catalogs: while let Some(list) = self.catalogs.pop_front() {
-            if !self.is_open {
-                return Ok(());
+        for list in self.came() {
+            if !self.is_over {
+                self.take(list)?;
             }
-            let mut all = Vec::new();
-            for it in list.iter() {
-                all.push(tracks::Listed {
-                    name: it.name.clone(),
-                    place: it.place,
-                    config: it.config.clone(),
-                    fresh: fresh(&it.config),
-                });
-            }
-            self.listed = list;
-            let mut acts = Vec::new();
-            let done = self.slot.get_mut().update(all, &mut acts);
-            self.perform(acts);
-            done.map_err(number)?;
         }
-        if self.is_ended && self.is_open {
+        if self.is_ended && self.is_open && !self.is_over {
             self.is_over = true;
             self.slot.get_mut().end();
         }
         Ok(())
     }
 
-    pub fn poll(&mut self) -> Result<Next, u8> {
-        'passes: for _ in 0..PASSES {
-            self.follow()?;
-            if !self.is_open {
-                break 'passes;
+    fn take(&mut self, list: Vec<Listed>) -> Result<(), u8> {
+        if !self.is_open {
+            return Ok(());
+        }
+        let mut all = Vec::new();
+        for it in list.iter() {
+            all.push(tracks::Listed { name: it.name.clone(), place: it.place, config: it.config.clone(), fresh: fresh(&it.config) });
+        }
+        self.reader.listed = list;
+        let mut acts = Vec::new();
+        let done = self.slot.get_mut().update(all, &mut acts);
+        self.reader.perform(acts);
+        done.map_err(number)
+    }
+
+    /// Gives a track what its subscription has next, if it wants that. False if there is nothing.
+    fn feed(&mut self, at: usize) -> Result<bool, u8> {
+        if !self.is_open {
+            return Ok(false);
+        }
+        let tracks = self.slot.get_mut();
+        let Some(id) = tracks.wants(at) else { return Ok(false) };
+        let Some((mark, is_opus)) = self.reader.read(id) else { return Ok(false) };
+        match mark {
+            Mark::Frame(it, group, learnt) => {
+                let learnt = match learnt {
+                    Some(learnt) => Some(self.reader.learnt(id, learnt)),
+                    None => None,
+                };
+                tracks.push(at, Event::Frame { frame: frame(&it, is_opus)?, bytes: &it.bytes, group, learnt })
             }
-            self.slot.get_mut().begin().map_err(number)?;
-            for at in 0..self.slot.get().len() {
+            Mark::Read => tracks.push(at, Event::Read),
+            Mark::End(end) => tracks.push(at, Event::End(time(end)?)),
+            Mark::Close => tracks.push(at, Event::Close),
+            Mark::Finish => tracks.push(at, Event::Finish),
+            Mark::Fail => tracks.push(at, Event::Fail),
+        }.map_err(number)?;
+        Ok(true)
+    }
+
+    /// Starts a pass. Gives how many tracks there are.
+    fn begin(&mut self) -> Result<usize, u8> {
+        if !self.is_open {
+            return Ok(0);
+        }
+        let tracks = self.slot.get_mut();
+        tracks.begin().map_err(number)?;
+        Ok(tracks.len())
+    }
+
+    fn step(&mut self) -> Result<Step, u8> {
+        if !self.is_open {
+            return Ok(Step::Done);
+        }
+        let mut acts = Vec::new();
+        let step = self.slot.get_mut().next(self.now, &mut acts);
+        self.reader.perform(acts);
+        step.map_err(number)
+    }
+
+    pub fn poll(&mut self) -> Result<Next, u8> {
+        for _ in 0..PASSES {
+            self.follow()?;
+            for at in 0..self.begin()? {
                 'reads: for _ in 0..PASSES {
                     if !self.feed(at)? {
                         break 'reads;
                     }
                 }
             }
-            let mut acts = Vec::new();
-            let now = self.now;
-            let step = self.slot.get_mut().next(now, &mut acts);
-            self.perform(acts);
-            match step.map_err(number)? {
+            match self.step()? {
                 Step::Again => {}
                 Step::Init(bytes) => return Ok(Next::Init(bytes)),
                 Step::Fragment(_, cut) => return Ok(Next::Fragment(piece(cut))),
@@ -450,7 +476,7 @@ impl Broadcast {
                     None => None,
                 },
             };
-            for source in self.sources.iter() {
+            for source in self.reader.sources.iter() {
                 if Some(source.id) == it.id {
                     state.skips = if it.stage == Stage::Leaving || it.stage == Stage::Aside { 0 } else { source.skips };
                     state.latest = source.latest;

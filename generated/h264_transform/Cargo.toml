@@ -13,6 +13,7 @@ path = "../lib.rs"
 mir2rs = { workspace = true }
 
 [dev-dependencies]
+chosen = { workspace = true }
 record = { workspace = true }
 swole = "=0.2.0"
 

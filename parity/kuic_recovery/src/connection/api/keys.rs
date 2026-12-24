@@ -1,12 +1,8 @@
-//! Which keys open a packet, with the keys that `rattle/kuic_recovery/src/keys.rt` has too.
+//! The keys that `rattle/kuic_recovery/src/keys.rt` has too, behind `kuic`'s traits.
 
-use super::super::packet_crypto::{PrevCrypto, decrypt_packet_body, unprotect_header};
-use super::super::route::Many;
-use super::super::spaces::{PacketSpace, PacketSpaces, Spaces};
-use super::{LAST, note_bytes, note_flag};
+use super::LAST;
 use crate::crypto::{CryptoError, HeaderKey, KeyPair, Keys, PacketKey};
-use crate::packet::{FixedLengthConnectionIdParser, PartialDecode, SpaceId};
-use crate::{ResetToken, TransportErrorCode, instant, path};
+use crate::path;
 use bytes::BytesMut;
 
 pub(super) struct Mask;
@@ -37,7 +33,8 @@ impl HeaderKey for Mask {
     }
 }
 
-pub(super) struct Seal(pub(super) u8);
+/// What a key's secret is, and how many packets it may seal.
+struct Seal(u8, u64);
 
 impl Seal {
     fn key(&self, path: path::Id, number: u64) -> u8 {
@@ -77,6 +74,10 @@ impl PacketKey for Seal {
     fn tag_len(&self) -> usize {
         3
     }
+
+    fn confidentiality_limit(&self) -> u64 {
+        self.1
+    }
 }
 
 pub(crate) fn protect(
@@ -90,146 +91,24 @@ pub(crate) fn protect(
     packet.extend([0; 3]);
     let len = packet.len();
     if header_len <= len - 3 && len >= number_at + 6 && number <= LAST {
-        Seal(secret).encrypt(path::Id(path), number, packet, header_len);
+        Seal(secret, 1).encrypt(path::Id(path), number, packet, header_len);
         Mask.encrypt(number_at, packet);
     }
 }
 
-fn pair(secret: u8) -> KeyPair<Box<dyn PacketKey>> {
+pub(super) fn pair(secret: u8, seals: u64) -> KeyPair<Box<dyn PacketKey>> {
     KeyPair {
-        local: Box::new(Seal(secret)),
-        remote: Box::new(Seal(secret)),
+        local: Box::new(Seal(secret, seals)),
+        remote: Box::new(Seal(secret, seals)),
     }
 }
 
-pub(super) fn keys(secret: u8) -> Keys {
+pub(super) fn keys(secret: u8, seals: u64) -> Keys {
     Keys {
         header: KeyPair {
             local: Box::new(Mask),
             remote: Box::new(Mask),
         },
-        packet: pair(secret),
-    }
-}
-
-fn space(number: u8) -> SpaceId {
-    match number % 3 {
-        0 => SpaceId::Initial,
-        1 => SpaceId::Handshake,
-        _ => SpaceId::Data,
-    }
-}
-
-pub(crate) struct Keyring {
-    spaces: PacketSpaces,
-    numbers: Spaces,
-    phase: bool,
-    prev: Option<PrevCrypto<path::Id>>,
-    next: KeyPair<Box<dyn PacketKey>>,
-}
-
-impl Keyring {
-    pub(crate) fn new() -> Self {
-        Self {
-            spaces: PacketSpaces::new(PacketSpace::new()),
-            numbers: Spaces::with_handshake(instant(0)),
-            phase: false,
-            prev: None,
-            next: pair(0),
-        }
-    }
-
-    pub(crate) fn install(&mut self, at: u8, secret: u8) {
-        if let Some(it) = self.spaces.get_mut(space(at)) {
-            it.crypto = Some(keys(secret));
-        }
-    }
-
-    pub(crate) fn discard(&mut self, at: u8) {
-        if let Some(it) = self.spaces.get_mut(space(at)) {
-            it.discard();
-        }
-    }
-
-    pub(crate) fn end_handshake(&mut self) {
-        self.spaces.end_handshake();
-        self.numbers.end_handshake();
-    }
-
-    pub(crate) fn receive(&mut self, at: u8, number: u64) {
-        let at = space(at);
-        if self.numbers.has(at) {
-            let it = &mut self.numbers[at];
-            it.dedup.insert(number.min(LAST));
-            it.rx_packet = it.rx_packet.max(number);
-        }
-    }
-
-    pub(crate) fn update(
-        &mut self,
-        before: u8,
-        next: u8,
-        end: Option<(u32, u64)>,
-        update_unacked: bool,
-    ) {
-        self.prev = Some(PrevCrypto {
-            crypto: pair(before),
-            end_packet: end.map(|(path, number)| (path::Id(path), number, instant(0))),
-            update_unacked,
-        });
-        self.next = pair(next);
-        self.phase = !self.phase;
-    }
-
-    pub(crate) fn forget(&mut self) {
-        self.prev = None;
-    }
-
-    pub(crate) fn open(
-        &self,
-        datagram: &[u8],
-        path: u32,
-        token: Option<u8>,
-        phase_start: Option<u64>,
-        log: &mut Vec<u64>,
-    ) {
-        let parser = FixedLengthConnectionIdParser::new(8);
-        let Ok((partial, _)) = PartialDecode::new(BytesMut::from(datagram), &parser, false) else {
-            return log.push(50);
-        };
-        let token = token.map(|it| ResetToken::from([it; 16]));
-        let Some(shown) = unprotect_header(partial, &self.spaces, token) else {
-            return log.push(51);
-        };
-        note_flag(log, shown.stateless_reset);
-        let Some(mut packet) = shown.packet else {
-            return log.push(52);
-        };
-        let opened = decrypt_packet_body::<Many>(
-            &mut packet,
-            path::Id(path),
-            &self.spaces,
-            &self.numbers,
-            self.phase,
-            self.prev.as_ref(),
-            Some(&self.next),
-            phase_start,
-        );
-        match opened {
-            Ok(Some(it)) => {
-                log.push(it.number);
-                note_bytes(log, &packet.payload);
-                note_flag(log, it.current);
-                note_flag(log, it.outgoing_key_update_acked);
-                note_flag(log, it.incoming_key_update);
-            }
-            Err(None) => log.push(60),
-            Ok(None) => log.push(61),
-            Err(Some(error)) => log.push(match error.code {
-                TransportErrorCode::PROTOCOL_VIOLATION => 62,
-                TransportErrorCode::KEY_UPDATE_ERROR => 63,
-                _ => 64,
-            }),
-        }
+        packet: pair(secret, seals),
     }
 }

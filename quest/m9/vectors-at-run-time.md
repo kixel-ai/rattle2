@@ -19,10 +19,6 @@ The Rust that `mir2rs` writes uses AVX2 and FMA wherever the CPU has them, in a 
 - Plant a second copy without its `target_feature`, a choice that ignores FMA, and an inner function that is compiled for the wrong set. See each caught, by the tests or by the instructions in the binary.
 - Measure `h264_transform`, `loudness` and the search for start codes against a build for AVX2 and against the hand-written code, and also a call on a few bytes, where the choice costs most. Say how much larger each library gets.
 
-## Required
-
-- [Vector kernels as fast as by hand](/quest/m9/simd-kernels-and-regressions.md) - changes the same functions of `simd.rs`
-
 ## Closes
 
 - [Pick AVX2 and FMA as a program runs, not only when it compiles](https://github.com/kixel-ai/rattle2/issues/205)

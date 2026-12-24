@@ -82,6 +82,48 @@ public_fn h264_transform::quant4x4 {
     clause "ensures"
     clause "ensures"
 }
+public_fn h264_transform::satd16x4 {
+    doc `satd4x4` of four blocks side by side, from the left. Each slice starts at the first row of its first block, and is
+    doc `None` if a slice ends before its last block.
+    total
+    parameter src "&[u8]"
+    parameter src_stride "usize"
+    parameter pred "&[u8]"
+    parameter pred_stride "usize"
+    result "Option<[u32; 4]>"
+    clause "ensures"
+}
+public_fn h264_transform::satd16x16 {
+    doc The sum of `satd4x4` of the 16 blocks of a macroblock. Each slice starts at its first row, and it is `None` if one ends
+    doc before the last.
+    total
+    parameter src "&[u8]"
+    parameter src_stride "usize"
+    parameter pred "&[u8]"
+    parameter pred_stride "usize"
+    result "Option<u32>"
+    clause "ensures"
+}
+public_fn h264_transform::forward16x4 {
+    doc `forward4x4` of four blocks, which are as in `satd16x4`.
+    total
+    parameter src "&[u8]"
+    parameter src_stride "usize"
+    parameter pred "&[u8]"
+    parameter pred_stride "usize"
+    result "Option<[Coefficients; 4]>" "h264_transform::Coefficients"
+    clause "ensures"
+}
+public_fn h264_transform::quant16x4 {
+    doc `quant4x4` of each of four blocks.
+    total
+    parameter coefficients "[Coefficients; 4]" "h264_transform::Coefficients"
+    parameter qp "Qp" "h264_transform::Qp"
+    parameter skip_dc "bool"
+    result "[Levels; 4]" "h264_transform::Levels"
+    clause "ensures"
+    clause "ensures"
+}
 public_fn h264_transform::scalar_satd4x4 {
     doc `satd4x4`, one sample at a time.
     total

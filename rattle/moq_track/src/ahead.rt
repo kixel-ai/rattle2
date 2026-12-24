@@ -80,7 +80,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
                     let waits = engine.hold(it.id, size, window(bytes, it.key), 1000);
                     pair(words, 20, waits as u64);
                     if !waits || kind > 4 {
-                        engine.write(it.id, frame.as_slice().split_at((size as usize).min(FRAME)).0, true);
+                        engine.write(it.id, frame.as_slice().split_at((size as usize).min(FRAME)).0, 0);
                     }
                 }
             }
@@ -159,7 +159,7 @@ fn read(engine: &mut Engine, reader: Id, words: &mut Vec<u8>) -> bool {
     'finds: while left > 0 && frames < BATCH {
         left -= 1;
         match engine.poll(reader, 2000) {
-            Step::Chunk { len: _, last } => frames = frames.saturating_add(last as u64),
+            Step::Chunk { len: _, left } => frames = frames.saturating_add((left == 0) as u64),
             Step::Group(key) => {
                 pair(words, 1, key);
                 return true;
@@ -170,12 +170,12 @@ fn read(engine: &mut Engine, reader: Id, words: &mut Vec<u8>) -> bool {
                 return true;
             }
             Step::Skipped(_) => {}
-            Step::Wait(_) | Step::End => {
+            Step::Wait(_) | Step::End(_) => {
                 pair(words, 2, frames);
                 pair(words, 6, 0);
                 return true;
             }
-            Step::Shed(_) | Step::Dropped(_) | Step::Cut(_) => {
+            Step::Shed(_) | Step::Dropped { key: _, is_late: _ } | Step::Cut(_) => {
                 pair(words, 2, frames);
                 pair(words, 4, 0);
                 return false;

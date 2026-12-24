@@ -144,6 +144,7 @@ pub(crate) mod crypto {
             payload: &mut BytesMut,
         ) -> Result<(), CryptoError>;
         fn tag_len(&self) -> usize;
+        fn confidentiality_limit(&self) -> u64;
     }
 
     pub(crate) struct KeyPair<T> {

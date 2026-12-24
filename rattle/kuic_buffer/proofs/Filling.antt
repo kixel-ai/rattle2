@@ -1,21 +1,20 @@
--- The goals of `read_into`, which fills a slice from one piece after another.
+-- The goals of reads, and of `read_into`, which fills a slice from one piece after another.
 from RattleGenerated.Prelude use ThisTarget
 mod Filling ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
 from Rattle.kuic_buffer.crate.needs use
-    assembler-copy-returns-goal,
     assembler-impl-Assembler-read_into-fill-init-goal,
     assembler-impl-Assembler-read_into-fill-preserved-goal,
-    assembler-impl-Assembler-read_piece-returns-goal,
-    assembler-impl-Assembler-read_piece-returns-then-not-is_empty-goal,
-    assembler-impl-Assembler-read_piece-returns-then-start-read-goal
-from Rattle.kuic_buffer.crate.proofs.Assembler use front_of, in_pieces, is_nil
+    assembler-impl-Assembler-read-returns-goal,
+    assembler-impl-Assembler-read_piece-returns-goal
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.kuic_buffer.crate.proofs.Look use
-    byte_after, byte_before, byte_join, byte_none, cases, either, if_ge, if_lt, look_before, or_none
-from Rattle.kuic_buffer.crate.proofs.Stored use cell_before, first_span
-from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Spans, byte_at, look, or_else
-from Rattle.kuic_buffer.specs.State use Reads, cell_at, patch, stored
+    byte_after, byte_before, byte_from, byte_join, byte_none, cases, either, if_ge, if_lt, or_none
+from Rattle.kuic_buffer.crate.proofs.Stored use before_read
+from Rattle.kuic_buffer.specs.Bytes use Spans, Tiles, byte_at, look, or_else
+from Rattle.kuic_buffer.specs.State use Next, Reads, Within, patch, stored
+from Rattle.kuic_buffer.types use assembler-Assembler
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], cond, drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from native.Bool use ltb
@@ -75,61 +74,52 @@ patch_back list at bytes within =
       ∙ ap (λ n. drop n ((take at list ++ bytes) ++ drop (at + length bytes) list)) (sym (patch_size list at bytes within))
       ∙ drop_left (take at list ++ bytes) (drop (at + length bytes) list)
 
-pub assembler-copy-returns {𝓁} : assembler-copy-returns-goal {𝓁}
-assembler-copy-returns known =
-    let out = known.args.out.old in
-    let at = known.args.at in
-    let one = known.split_at_mut.ensures in
-    let two = known.split_at_mut-2.ensures in
-    let len = known.len.ensures.value in
-    known.end-out ∙ one.writes_back
-      ∙ ap (λ (it : List ℕ). it ++ known.split_at_mut.result.1.new) (known.end-value-2.0 ∙ one.front)
-      ∙ ap (λ (it : List ℕ). take at out ++ it)
-        (known.end-value-2.1.0 ∙ two.writes_back
-          ∙ ap (λ (it : List ℕ). it ++ known.split_at_mut-2.result.1.new) (known.end-value.0 ∙ known.copy_from_slice.ensures.value)
-          ∙ ap (λ (it : List ℕ). known.args.bytes.now ++ it)
-            (known.end-value.1.0 ∙ two.rest ∙ ap (drop known.len.result) one.rest ∙ drop-drop known.len.result at out
-              ∙ ap (λ n. drop (at + n) out) len))
-
 -- ---- One piece
 
-pub assembler-impl-Assembler-read_piece-returns-then-start-read {𝓁} : assembler-impl-Assembler-read_piece-returns-then-start-read-goal {𝓁}
-assembler-impl-Assembler-read_piece-returns-then-start-read known =
-    let it = known.args.self.old in
-    let (span, at, start, _, _) = rw known.in_ok-start.is at known.span-start.ensures.value in
-    let is = first_span it.pieces span at in
-    let here = subst (Ordered it.read) is known.ranges.self-invariant.ordered in
-    (known.end-self, known.end-out,
-      in_pieces it.read it.pieces it.cells it.read (is_nil it.cells known.is_empty.ensures.value known.if-not-is_empty.is)
-        ∙ ap (λ (spans : Spans). look spans it.read) is
-        ∙ look_before span.0 (span ∷ drop 1 it.pieces) it.read (omega, here.1, here.2) (omega (start, known.if-start-read.is)))
+-- What came next is read once it is gone.
+read_next : (it new : assembler-Assembler Spans) (bytes : List ℕ) (count : ℕ) → Tiles it.read it.front it.pieces
+    → Within it.front (it.read + it.window) it.pages → Next it bytes → count ≡ length bytes
+    → (new.read ≡ it.read + count) × ((o : ℕ) → stored new o ≡ cond (ltb o (it.read + count)) None (stored it o))
+    → Reads (stored it) (stored new) it.read new.read bytes
+read_next it new bytes count whole inside next size (to, left) =
+    (omega only (to, size),
+      (λ at before. elim (cases at it.read) [
+        | inl lt ↦ before_read it whole inside at lt ∙ sym (byte_before it.read bytes at lt)
+        | inr ge ↦
+          let i = at - it.read in
+          let here : it.read + i ≡ at = omega only ge in
+          ap (stored it) (sym here) ∙ next.1 i (omega only (before, to, size, ge)) ∙ sym (byte_from it.read bytes at ge)
+      ]),
+      λ at. left at ∙ ap (λ n. cond (ltb at n) None (stored it at)) (sym to))
 
-pub assembler-impl-Assembler-read_piece-returns-then-not-is_empty {𝓁} : assembler-impl-Assembler-read_piece-returns-then-not-is_empty-goal {𝓁}
-assembler-impl-Assembler-read_piece-returns-then-not-is_empty known =
-    let bytes = known.in_ok-bytes.field-0 in
-    let (reads, most, some) = rw known.in_ok-bytes.is at known.read_cells-bytes.ensures.value in
-    let same : known.deref.result.now ≡ bytes = grind_qf only (known.deref.ensures.value) in
-    let room = known.most.is in
-    let size = known.len.ensures.value in
-    (bytes, known.len-then-not-is_empty.ensures.value, omega (some (omega (room, size, known.requires)), known.len-then-not-is_empty.ensures.value),
-      omega (most, room, size, known.requires, known.len-then-not-is_empty.ensures.value),
-      known.end-out ∙ known.copy.ensures.value ∙ ap (patch known.args.out.old known.args.at) same, reads)
+pub assembler-impl-Assembler-read-returns {𝓁} : assembler-impl-Assembler-read-returns-goal {𝓁}
+assembler-impl-Assembler-read-returns known =
+    let it = known.args.self.old in
+    let new = known.args.self.new in
+    let is = known.ranges.self-invariant in
+    let bytes = known.in_ok-bytes.field-0.now in
+    let (next, most, some) = rw known.in_ok-bytes.is at known.next-bytes.ensures.value in
+    let (clones, are, made) = known.extend_from_slice.ensures.value in
+    let out : known.borrow-extend_from_slice.new ≡ bytes =
+      made ∙ ap (λ (list : List ℕ). list ++ clones) known.with_capacity-out.ensures.value ∙ equal_clones bytes clones are in
+    let len = ap (λ (list : List ℕ). length list) out in
+    (subst (Reads (stored it) (stored new) it.read new.read) (sym out)
+        (read_next it new bytes known.len-count.result is.whole is.inside next known.len-count.ensures.value known.advance.ensures.value),
+      omega only (len, most),
+      λ any. omega only (len, some any))
 
 pub assembler-impl-Assembler-read_piece-returns {𝓁} : assembler-impl-Assembler-read_piece-returns-goal {𝓁}
 assembler-impl-Assembler-read_piece-returns known =
     let it = known.args.self.old in
-    let (span, at, start, _, _) = rw known.in_ok-start.is at known.span-start.ensures.value in
-    let front = front_of it.read it.pieces span at (omega (start, known.if-start-read.is)) known.ranges.self-invariant.ordered in
-    let count = known.min-count.result in
-    let bytes = known.bytes-bytes.ensures.value span at in
-    let size = ap (λ (it : List ℕ). length it) bytes in
-    let least = known.min-count.ensures.value in
-    let all = known.len-2.ensures.value in
-    let len = length-take_of_le count span.1 (omega (least, all, size)) in
-    (take count span.1, sym len, omega (least, all, size, front.2, known.most.is, known.len.ensures.value, known.requires),
-      omega (least, known.most.is, known.len.ensures.value, known.requires),
-      known.end-out ∙ known.copy-2.ensures.value ∙ ap (patch known.args.out.old known.args.at) (known.split_at.ensures.front ∙ ap (take count) bytes),
-      known.advance.ensures.value span at)
+    let new = known.args.self.new in
+    let is = known.ranges.self-invariant in
+    let bytes = known.in_ok-bytes.field-0.now in
+    let (next, most, some) = rw known.in_ok-bytes.is at known.next-bytes.ensures.value in
+    let size = known.len-count.ensures.value in
+    let len = known.len.ensures.value in
+    (bytes, size, omega only (size, some (omega only (len, known.requires))), omega only (size, most, len, known.requires),
+      known.end-out ∙ known.copy.ensures.value,
+      read_next it new bytes known.len-count.result is.whole is.inside next size known.advance.ensures.value)
 
 -- ---- All of them
 
@@ -140,8 +130,7 @@ assembler-impl-Assembler-read_into-fill-init known =
       within = omega;
       len = refl;
       reads = reads_nothing (stored it) it.read
-        (λ at lt. either (look it.pieces at) (cell_at it.read it.cells at) None None
-          (look_before it.read it.pieces at known.ranges.self-invariant.ordered lt) (cell_before it.read it.cells at lt));
+        (before_read it known.ranges.self-invariant.whole known.ranges.self-invariant.inside);
       rest = refl;
       window = refl;
     }

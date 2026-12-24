@@ -458,7 +458,7 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 | In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 2,486 inputs | 26 |
 | In release | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
 | AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
-| Miri, also for leaks | 203 inputs | those of up to 12 bytes, and 7 for the vectors | the 57 shortest | every 24th | |
+| Miri, also for leaks | 203 inputs | those of up to 12 bytes, and 7 for the vectors | [13](#which-cases-miri-runs) | [9 to 41](#which-cases-miri-runs) | |
 | wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 2,486, in wasmtime | 26, only compiled |
 | armv7, with debug checks | Refused, as above | 203 inputs, in QEMU | 180, in QEMU | 2,486, in QEMU | |
 | aarch64 Linux, by hand, in debug | | 203 inputs | 180 | | |
@@ -472,7 +472,33 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 - **To run less**: `just test slab --target asan,armv7` tests one crate on two targets, `mir2rs/tests/planted.py leak` one mistake, and `RATTLE2_NO_CACHE=1` takes no earlier pass. `rattle/snek.sh test --target asan -- test -p slab` runs Cargo with your own arguments as that target does.
 - **`--target interp`** has Rattle's interpreter give again the answers that these tests compare with, as `snek prove --check` does in `just ci`.
 
-**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. Miri interprets x86-64 on every host, as it lacks NEON's shifts, so it never sees the code for NEON. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` says.
+**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. Miri interprets x86-64 on every host, as it lacks NEON's shifts, so it never sees the code for NEON. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` or [its list](#which-cases-miri-runs) says.
+
+### Which cases Miri runs
+
+The slowest tests with one thread have a list of the recorded cases that Miri runs, such as [`kongest`'s](generated/kongest/tests/miri/kongest_cases.txt). [`choose.py`](record/chosen/choose.py) picks the cheapest it finds that reach the same code as the cases before, and [`chosen`](record/chosen/src/lib.rs) gives them to the test. **All other targets still run every case.** This is only **tested**.
+
+- **A list that is stale fails natively.** It has the hash of the recorded cases and answers that it was made from. If one changed, the test fails on every other target and names the command that chooses again: `just miri-cases kongest kongest_cases`. That finds the cases of the old list by their input, and stops if one is no longer recorded.
+- **"The same code"** is each region that `rustc -Cinstrument-coverage` counts, in debug, once for each function that rustc makes of a generic one. It is the union of two builds, with SSE2's registers and with `--cfg mir2rs_scalar`, as Miri has both targets. Code only for Miri, such as the condition variables in place of futexes, isn't in it, nor is the standard library's own.
+- **Two inputs through the same regions can still differ to Miri**: in how a pointer is aligned, in an offset at the end of a buffer, or in the order of the regions. So of each kind of input that the list is for, the smallest and the largest are always in. The rest is a risk that we take, and the reason why tests of threads and of random schedules have no list.
+- **What nothing checks** is that a list still reaches as much after an edit of the code that changes no answer. `just miri-cases` says how much all cases reach, and `--all` picks some that reach all of it. That often costs several times more, and Miri didn't do it before.
+
+| Test | Cases before | Now | CPU seconds in Miri before | Now |
+|---|---|---|---|---|
+| `real_h265_agrees` | 14 | 14 | 750 | 189 |
+| `moq_jitter`'s `moq_mux_agrees` | 51 | 25 | 267 | 106 |
+| `jitter_cases` | 38 | 19 | 226 | 100 |
+| `kongest_cases` | 57 | 13 | 151 | 22 |
+| `real_crates_agree` | 111 | 65 | 140 | 90 |
+| `real_h264_agrees` | 4 | 4 | 94 | 21 |
+| `the_largest_coefficients_match_kodecs` | 1,664 | 2 | 66 | 1 |
+| `comb_cases` | 186 | 15 | 58 | 4 |
+| `av1_sequence`'s `moq_mux_agrees` | 34 | 11 | 51 | 4 |
+| The 16 of `moq_wire::interpreter` | 47 each | 9 to 41 | 585 | 80 |
+| The 10 of `moq_archive::interpreter` | 96 each | 5 to 22 | 337 | 13 |
+| The 6 of `moq_relay::interpreter` | 117 each | 9 to 17 | 286 | 18 |
+
+No test lost a region. About 1 second of each is Miri's own start. Part of the gain isn't from fewer cases: Miri took 13 seconds a test to go through a file of 270 KB, so a list says where each case starts, and the two H.26x tests sort the text that they compare [in fewer steps](generated/sorted.rs).
 
 ### On a Mac
 
@@ -622,7 +648,7 @@ comb::filter_in_place(&mut right, comb)?;
 
 **Proven**: every index is in bounds, nothing overflows, and both filters end. [The proof](rattle/comb/proofs/Invariants.antt) is one bound and one measure per loop, and Rattle's tactic does the rest. It says nothing about which samples come out.
 
-**Tested**: the samples are the same bits as Rattle's interpreter gives on [186 inputs](rattle/comb/cases.py) and as [`kodecs`' own source](generated/comb/tests/original.rs) gives on 9,000, of music, noise and any floats. Only which NaN it is may differ, as Rust leaves that open. That holds in debug, release, AddressSanitizer, wasm32 and armv7, and in Miri for all of the first and a few of the others. Inside `kodecs-opus`, all of its tests pass, which compare it with C libopus bit for bit.
+**Tested**: the samples are the same bits as Rattle's interpreter gives on [186 inputs](rattle/comb/cases.py) and as [`kodecs`' own source](generated/comb/tests/original.rs) gives on 9,000, of music, noise and any floats. Only which NaN it is may differ, as Rust leaves that open. That holds in debug, release, AddressSanitizer, wasm32 and armv7, and in Miri for [15 of the first](#which-cases-miri-runs) and a few of the others. Inside `kodecs-opus`, all of its tests pass, which compare it with C libopus bit for bit.
 
 | [`swole`](generated/comb/kodecs.sh), against today's `kodecs-opus` | Instructions | Time |
 |---|---|---|
@@ -634,47 +660,82 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 
 ## Kernels on vectors
 
-[`rattle/h264_transform`](rattle/h264_transform/src/main.rt) has the SATD, the forward transform and the quantization of a 4x4 block from [`kodecs-h264`](https://github.com/moq-dev/kodecs/blob/df83e17e3e0e6193c0e7d907cd8e5b763989aae9/kodecs-h264/src/encode/transform.rs). [`rattle/wire_simd`](rattle/wire_simd/src/main.rt) reads runs of QUIC varints, and does the XOR with four repeating bytes that masks a WebSocket payload or a QUIC packet number. Only the payload is long enough for vectors. Each kernel is there twice, with `Simd<T, N>` and one element at a time.
+[`rattle/h264_transform`](rattle/h264_transform/src/main.rt) has the SATD, the forward transform and the quantization of a 4x4 block from [`kodecs-h264`](https://github.com/moq-dev/kodecs/blob/df83e17e3e0e6193c0e7d907cd8e5b763989aae9/kodecs-h264/src/encode/transform.rs). [`rattle/wire_simd`](rattle/wire_simd/src/main.rt) reads runs of QUIC varints, and does the XOR with four repeating bytes that masks a WebSocket payload or a QUIC packet number. Only the payload is long enough for vectors. Each kernel is there twice, with `Simd<T, N>` and one element at a time. Those of H.264 also take four blocks side by side on `Simd<i16, 16>` (`satd16x4`, `forward16x4`, `quant16x4`), and `satd16x16` sums the cost of a macroblock, as `kodecs-h264` now does by hand.
 
 | Claim | How we know |
 |---|---|
 | No kernel panics, overflows or reads out of bounds, and each ends (`#![never_panics]`, `#![total]`) | **Proven** |
-| **SATD, transform and quantization give what [the matrices](rattle/h264_transform/specs/Lib.antt) say,** with vectors and without, so the two are equal | **Proven** |
+| **SATD, transform and quantization give what [the matrices](rattle/h264_transform/specs/Lib.antt) say,** with vectors and without, and four at once, so all are equal. `satd16x16` is the sum over its 16 blocks | **Proven** |
 | **A run of varints** has as many values as fit, each as `kuic_base` [specifies it](#quic-base), and stops only at the end of either slice, with vectors and without | **Proven** ([`ReadsAll`](rattle/wire_simd/specs/Lib.antt)). The values after the run can be anything |
 | **A mask** changes each byte by the right one of the key, with vectors and without | **Proven** (`masked`) |
-| The Rust does what Rattle's interpreter does, on each set of registers | **Tested** on 151 and 238 inputs with SSE2, AVX2, NEON in QEMU, `simd128` and loops, with debug checks. SSE2 also runs in release, AddressSanitizer and Miri, and the loops in Miri and on armv7 |
-| It does what the original does | **Tested** against `kodecs-h264`'s source on 200,000 random blocks, and against other varint and mask code on 50,000 runs and 2,000 lengths. The RFCs' examples pass too |
-| Our tests see a wrong instruction | **Tested** by six planted mistakes in `mir2rs`, such as lanes in another order |
+| The Rust does what Rattle's interpreter does, on each set of registers | **Tested** on 192 and 238 inputs with SSE2, AVX2, NEON in QEMU, `simd128` and loops, with debug checks. SSE2 also runs in release, AddressSanitizer and Miri, and the loops in Miri and on armv7 |
+| It does what the original does | **Tested** against `kodecs-h264`'s source on 200,000 random blocks and 20,000 macroblocks, and against other varint and mask code on 50,000 runs and 2,000 lengths. The RFCs' examples pass too |
+| Our tests see a wrong instruction | **Tested** by seven planted mistakes in `mir2rs`, such as lanes in another order |
 
 **Rattle's proof says nothing about the instructions.** They are ours, and only tested.
 
-A script that `just rs-bench` has replaced compared them with loops over the lanes, which is all that `mir2rs` wrote before. LLVM still turns many of those into vectors. All are medians of five runs in turn. A macroblock is 16 blocks, and a run is 1,000 varints. "By hand" is kodecs-h264's scalar source for the first four, the usual `match` on the length for varints, and [tungstenite](https://github.com/snapview/tungstenite-rs)'s mask.
+A script that `just rs-bench` has replaced compared them with loops over the lanes (`--cfg mir2rs_scalar`), many of which LLVM still turns into vectors. Each is the median of five runs in turn, with their range. Both hosts also did other work, but the counts of instructions never changed. All are of a macroblock, which is 16 blocks, or of a run of 1,000 varints. "By hand" is the scalar source of `kodecs-h264` that we ported, or, for all 16 and for both steps, what [replaced it](https://github.com/moq-dev/kodecs/pull/456), which picks AVX2 as it runs. For varints it is the usual `match` on the length, and for the mask [tungstenite](https://github.com/snapview/tungstenite-rs)'s.
 
-| x86-64, Ryzen 9 9950X | Loops | SSE2 | Loops, AVX2 | AVX2 | By hand |
+| x86-64, Ryzen 9 9950X, ns | Loops | SSE2 | Loops, AVX2 | AVX2 | By hand |
 |---|---:|---:|---:|---:|---:|
-| SATD of a macroblock | 157 ns | 63 ns | 94 ns | 59 ns | 181 ns |
-| Transform | 212 ns | 71 ns | 98 ns | 119 ns | 163 ns |
-| Quantization | 171 ns | 124 ns | 126 ns | 97 ns | 193 ns |
-| Transform and quantization | 505 ns | 279 ns | 270 ns | 360 ns | |
-| Varints, all of one byte | 506 ns | 131 ns | 313 ns | 151 ns | 454 ns |
-| Varints, 95% of one byte | 570 ns | 329 ns | 415 ns | 311 ns | 584 ns |
-| Varints, half of one byte | 1,053 ns | 956 ns | 984 ns | 927 ns | 672 ns |
-| Mask of 1,200 bytes | 16.2 ns | 14.9 ns | 9.6 ns | 9.6 ns | 14.8 ns |
+| SATD, a block at a time | 152 (151–155) | 62 (62–63) | 93 (93–150) | 56 (56–57) | 180 (177–182) |
+| SATD, 4 blocks | 161 (160–164) | 43 (42–60) | 33 (32–54) | 18.4 (18.3–18.4) | |
+| SATD, all 16 | 139 (137–143) | 31 | 114 (109–377) | 11.5 (11.4–11.6) | 13.5 (13.4–13.9) |
+| Transform, a block at a time | 210 (208–212) | 70 (70–71) | 99 (97–100) | 70 (69–71) | 160 (160–161) |
+| Transform, 4 blocks | 96 (96–98) | 32 (31–34) | 55 (54–56) | 18.8 (18.6–19) | |
+| Quantization, a block at a time | 187 (183–190) | 111 (110–114) | 122 (121–126) | 85 (85–97) | 195 (189–198) |
+| Quantization, 4 blocks | 187 (186–190) | 104 (104–106) | 63 (63–102) | 49 (49–50) | |
+| Both steps, a block at a time | 529 (521–594) | 267 (264–271) | 278 (269–435) | 190 (189–191) | |
+| Both steps, 4 blocks | 299 (295–305) | 156 (154–156) | 131 (131–136) | 90 (89–136) | 185 (182–193) |
+| Varints, all of one byte | 497 (494–513) | 126 (124–130) | 332 (327–334) | 82 (81–84) | 447 (437–903) |
+| Varints, 95% of one byte | 506 (501–522) | 187 (186–194) | 340 (336–343) | 181 (175–185) | 631 (600–764) |
+| Varints, half of one byte | 668 (658–684) | 475 (464–484) | 554 (547–557) | 482 (478–506) | 683 (673–859) |
+| Mask of 1,200 bytes | 16.7 (16.7–16.8) | 15 (14.5–25.4) | 13.2 (13–13.3) | 12.8 (12.7–13.1) | 15.5 (13–24) |
 
-| | ARM64, Azure: loops | NEON | By hand | wasm32, in wasmtime: loops | `simd128` | By hand |
+| | ARM64, Neoverse-V3, ns: loops | NEON | By hand | wasm32, in wasmtime, cycles: loops | `simd128` | By hand |
 |---|---:|---:|---:|---:|---:|---:|
-| SATD of a macroblock | 189 ns | 80 ns | 186 ns | 1,604 cycles | 1,365 | 1,384 |
-| Transform | 201 ns | 99 ns | 178 ns | 1,426 | 1,981 | 1,220 |
-| Quantization | 259 ns | 203 ns | 246 ns | 1,526 | 1,102 | 1,451 |
-| Transform and quantization | 546 ns | 305 ns | | 3,074 | 3,814 | |
-| Varints, all of one byte | 225 ns | 436 ns | 478 ns | 2,386 | 1,267 | 3,645 |
-| Varints, 95% of one byte | 597 ns | 497 ns | 481 ns | 6,394 | 5,349 | 5,283 |
-| Varints, half of one byte | 1,719 ns | 1,500 ns | 883 ns | 14,730 | 14,489 | 6,007 |
-| Mask of 1,200 bytes | 28.5 ns | 26.9 ns | 19.3 ns | 2,221 | 160 | 93 |
+| SATD, a block at a time | 187 (187–192) | 80 | 187 (186–187) | 1,577 (1,577–1,591) | 1,364 (1,343–1,370) | 1,399 (1,384–1,402) |
+| SATD, 4 blocks | 190 (190–191) | 56 | | 1,018 (999–1,030) | 420 (408–424) | |
+| SATD, all 16 | 208 | 48 | 43 | 2,615 (2,579–2,652) | 339 (302–346) | 229 (224–243) |
+| Transform, a block at a time | 190 | 99 | 217 (216–217) | 1,417 (1,408–1,452) | 1,459 (1,450–1,465) | 1,426 (1,415–1,446) |
+| Transform, 4 blocks | 190 | 67 (66–67) | | 1,007 (967–1,080) | 495 (484–508) | |
+| Quantization, a block at a time | 264 | 175 (123–209) | 245 (245–249) | 1,553 (1,544–1,558) | 573 (565–593) | 1,574 (1,534–1,601) |
+| Quantization, 4 blocks | 309 | 130 (130–131) | | 1,520 (1,504–1,568) | 448 (437–454) | |
+| Both steps, a block at a time | 553 (552–554) | 245 (245–251) | | 3,077 (3,065–3,177) | 2,654 (2,629–2,656) | |
+| Both steps, 4 blocks | 503 (503–504) | 206 | 362 (362–367) | 2,847 (2,828–3,243) | 1,242 (1,075–1,261) | 2,632 (2,592–2,815) |
+| Varints, all of one byte | 225 (225–228) | 171 (171–183) | 478 (477–627) | 2,431 (2,402–2,786) | 1,183 (928–1,375) | 3,624 (3,535–4,041) |
+| Varints, 95% of one byte | 383 (383–403) | 337 (333–360) | 480 (480–481) | 5,136 (4,594–5,165) | 4,499 (4,138–4,611) | 5,472 (5,392–5,517) |
+| Varints, half of one byte | 1,174 (1,147–1,202) | 1,134 (1,125–1,136) | 893 (891–911) | 10,430 (10,304–10,818) | 10,448 (10,202–10,565) | 5,834 (4,392–7,054) |
+| Mask of 1,200 bytes | 28.5 (28.2–28.6) | 26.5 (26.5–26.6) | 19.4 | 2,188 (1,991–2,206) | 143 (135–148) | 88 (75–91) |
 
-- **`kodecs-h264` is still faster.** Since [we took its source](https://github.com/moq-dev/kodecs/pull/456), it does four blocks at once by hand. That SATD takes 14 ns on x86-64 and 43 ns on ARM64. Both steps together take 164 ns on x86-64, and on ARM64 320 ns, which ours beats. Ours takes one block, as the original did.
-- **AVX2 and `simd128` lose to the loops in the transform,** though they execute fewer instructions. On AVX2 the caller loads 32 bytes right after the kernel stored them as two halves, and we think that it waits there.
-- **NEON loses to the loops if every varint is of one byte.** We don't know why.
+| Instructions | SSE2 | By hand | AVX2 | By hand | NEON | By hand | `simd128` | By hand |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| SATD, a block at a time | 1,796 | 6,356 | 1,588 | 5,556 | 1,165 | 4,285 | 4,105 | 8,554 |
+| SATD, 4 blocks | 906 | | 486 | | 596 | | 1,480 | |
+| SATD, all 16 | 870 | 536 | 320 | 534 | 444 | 552 | 1,744 | 1,332 |
+| Transform, a block at a time | 2,111 | 5,020 | 1,982 | 4,972 | 1,518 | 3,911 | 4,187 | 7,771 |
+| Transform, 4 blocks | 978 | | 502 | | 643 | | 1,640 | |
+| Quantization, a block at a time | 2,640 | 4,902 | 1,760 | 4,786 | 1,498 | 5,066 | 2,914 | 8,840 |
+| Quantization, 4 blocks | 2,213 | | 1,205 | | 1,090 | | 2,407 | |
+| Both steps, a block at a time | 4,625 | | 3,634 | | 2,926 | | 6,825 | |
+| Both steps, 4 blocks | 3,270 | 3,782 | 1,669 | 3,556 | 1,682 | 3,231 | 4,254 | 12,175 |
+| Varints, all of one byte | 4,534 | 15,021 | 3,287 | 15,021 | 3,157 | 13,018 | 10,248 | 24,025 |
+| Varints, 95% of one byte | 8,119 | 15,347 | 7,268 | 15,347 | 6,205 | 13,355 | 25,659 | 24,820 |
+| Varints, half of one byte | 17,752 | 18,340 | 17,619 | 18,340 | 14,125 | 16,511 | 56,940 | 32,960 |
+| Mask of 1,200 bytes | 421 | 400 | 255 | 180 | 473 | 316 | 1,223 | 689 |
+
+`just rs-bench h264_transform wire_simd` counts the instructions of ours and of those by hand, and `--wall` takes the time.
+
+- **Four blocks at once keep up with `kodecs-h264`,** but for some SATDs. Both steps together take from about half to 84% of its time. SATD takes 85% of its time in a build for AVX2, and 1.12 times as long on ARM64, or 1.03 times by the cycles. In a build for any x86-64 it takes 2.3 times as long, since ours then [stays with SSE2](quest/m9/vectors-at-run-time.md). On wasm32 it [still takes](quest/m9/simd-kernels-and-regressions.md) 1.5 times as long, all of it for the checks below.
+- **Checked numbers are what wasm32 pays for.** Rattle proved `core` for 64 bits, so on 32 `mir2rs` checks arithmetic. In a build without those checks, `satd16x16` took 225 cycles, as `kodecs-h264` does, and the run of mixed varints took 3,753, less than by hand. The checks stay until there is a proof.
+- **The transform of one block is no faster than a loop on `simd128`.** It runs half the instructions, but wasmtime stores some arguments of each call as 4 bytes and loads them as 8, for which the CPU waits, in the loops too. With four blocks at once there are a quarter of the calls, and it takes half the time of the loops.
+- **Varints of mixed lengths** load 2, 4 or 8 bytes at once, and no longer one at a time. That halved their time on x86-64, where they now beat the code by hand. They [still lose to it](quest/m9/simd-kernels-and-regressions.md) on ARM64, by 1.27 times, and on wasm32, by 1.8 times.
+
+**Why some lost to the loops**, as they did before:
+
+- **AVX2 waited for its own stores.** LLVM stored 32 bytes as the two halves they came from, and the caller then loaded all of them, which a CPU can't forward: 25 times for a macroblock's transform. `mir2rs` now keeps what a shuffle gives in one register, with an `asm!` of no instructions. LLVM doesn't unroll a loop with an `asm!`, so nothing else has one but a cast that widens on AVX2.
+- **wasm has no shift by a different amount for each lane,** and LLVM makes such shifts from a multiplication by powers of two, one lane at a time. It also stored some vectors lane by lane. An instruction that changes nothing hides both from it.
+- **NEON had too many instructions, not slow ones.** The Neoverse-V3 ran two vector instructions in a cycle, and eight varints took 19, to look at their lengths and widen them to 64 bits. A table lookup for each register does it now, and a multiplication gathers the eight top bits. LLVM also added moves that change nothing to shuffles of pairs and fours of lanes, so `mir2rs` picks the instruction itself where each register takes turns from two others.
 
 ### A start code, and the low-level helpers
 
@@ -738,7 +799,9 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | **Ranges are in order, not empty, and have a gap between any two** (`Apart`). So both sets have the same ranges for the same numbers ([`same`](rattle/kuic_base/lemmas/Ranges.antt)) | **Proven**, as an invariant of both types |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_base/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and by `just parity kuic_base` on 2 million random inputs of each kind |
 
-**It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. [`plain.rt`](rattle/kuic_base/src/plain.rt) is what Rust can call: both sets, as `Offsets` and `Packets`, and varints as numbers. That it ends and doesn't panic is **proven**. That it answers as the types below it is only **tested**, by its recorded calls. We haven't compared speeds.
+**It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. [`plain.rt`](rattle/kuic_base/src/plain.rt) is what Rust can call: both sets, as `Offsets` and `Packets`, and varints as numbers. That it ends and doesn't panic is **proven**. That it answers as the types below it is only **tested**, by its recorded calls.
+
+**A varint is loaded in one piece,** of 1, 2, 4 or 8 bytes. That took 18% off the instructions of our recorded varints, 8% off those of [`kuic_wire`](rattle/kuic_wire)'s written frames, 3% off its frames and parameters that are read, and under 1.5% off all else that uses it. Nothing took more. We haven't compared speeds with `kuic`.
 
 ## QUIC buffers
 
@@ -748,48 +811,46 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 |---|---|
 | **No panic, overflow or read out of bounds,** whatever a peer sends, and every method always ends (`#![never_panics]`, `#[total]`), for a 32-bit and a 64-bit `usize` | **Proven** |
 | **`insert` adds exactly the bytes that are new** and in the window, and changes no other. What comes twice counts once. If it is beyond the window, nothing changes | **Proven**, for each offset ([`stored`](rattle/kuic_buffer/specs/State.antt)) |
-| **`read` gives the next bytes in order,** moves by as many, and stops only at a gap, a piece's end or `max`. `read_into` does the same into a reader's own buffer, leaves what is after them as it was, and stops only at a gap or once that is full | **Proven** (`Reads`) |
-| **Pieces are in order and never overlap,** and `buffered` is exactly how many bytes came and weren't read, at most the window | **Proven** (`Ordered`, `counted`) |
+| **`read` gives the next bytes in order,** moves by as many, and stops only at a gap, the end of a piece or page, or `max`. `read_into` does the same into a reader's own buffer, leaves what is after them as it was, and stops only at a gap or once that is full | **Proven** (`Reads`) |
+| **`buffered` is exactly how many bytes came** and weren't read, each once, and at most the window | **Proven** (`counted`) |
 | **The send buffer has every byte from `acked` to `offset`,** with no gap, and `ack` frees only what it covers | **Proven** (`Tiles`) |
 | **A range is sent again only if it was lost** and the peer lacks it, what is lost stays until it is sent, and a frame's bytes, offset and length fit in the space that its caller gives, if that is 16 bytes at least. The caller leaves room for the type and the stream's ID | **Proven** |
-| A peer's gaps make at most 2,048 pieces, and then one window of cells | **Proven** |
-| What an assembler keeps of a peer's bytes takes at most four windows of memory and 8 slabs, not counting its list of pieces. A send buffer has no window, and keeps what its caller wrote, in slabs that are each as large as the stream so far, from 64 bytes to 4 KiB. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. If `truncate` leaves only gaps in the one window of cells, that stays until the missing bytes come and are read, or until `clear`. A slab is freed once its bytes are gone, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_buffer` on 300,000 random inputs of each kind |
+| **What comes after a gap is in pages of 1 KiB,** each of which has a byte that wasn't read, and which together cover at most the window and the rest of a page at each end. Both hold between any two calls | **Proven** ([`Used`](rattle/kuic_buffer/specs/State.antt), and `bounded` of [`Assembler`](rattle/kuic_buffer/src/assembler.rt)) |
+| **A frame costs its own bytes** and a look-up for each page of them, whatever gaps a peer left and however far ahead it writes | **Measured** below. Rattle proves nothing about time |
+| What an assembler keeps of a peer's bytes takes at most the window, an eighth of it for bits, and a few pages and slabs, not counting its list of pieces and its map of pages. A single byte after a gap takes a page of 1,160 bytes. A send buffer has no window, and keeps what its caller wrote, in slabs that are each as large as the stream so far, from 64 bytes to 4 KiB. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. A page is freed with its last byte, and a slab too, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_buffer` on 500,000 random inputs of each kind |
 | [`rattle-kuic-buffer`](kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against [plain maps](kuic_buffer/tests/buffers.rs), also in Miri, with no leak. It forbids `unsafe` |
 
 **It differs from `kuic` inside.**
 
-- **Pieces.** `kuic` keeps frames that overlap, sorted by a handwritten order, and skips what is double as it reads or compacts. Ours stores only the gaps that a frame fills, so the count is exact and there is no order to define. The first byte that came for an offset stays, which matters only for a peer that breaks QUIC.
-- **The window.** `kuic` has a bitmap beside its dense bytes, about 1.125 bytes for each offset. Ours has a `VecDeque<Option<u8>>`, which takes 2. Both leave it once it is empty.
+- **Pages.** Both have pages of 1 KiB with a bit for each byte in a `BTreeMap`, and pieces for what comes in order. Ours also counts each page's bytes, so it knows when the last is gone. Bytes go behind the pieces only while there is no page.
+- **What comes twice.** The first byte that came for an offset stays in ours, and a later one can replace it in `kuic`. That matters only for a peer that breaks QUIC.
 - **Limits.** `Assembler::new` takes the window, and `insert` refuses what is beyond it. `kuic` relies on its caller for both. `ack` and `retransmit` also ignore what wasn't sent.
-- **Copies.** Each byte is copied into a slab, and out of it on a read, where `kuic` keeps the datagram's `Bytes`. `read` allocates for each piece, and `read_into` only while the bytes are in one window, and now and then for its list of free slabs, which doubles and is kept.
-- **One answer.** For an end that was already read, `kuic`'s `is_contiguous_to` says no in one mode if a gap follows, and yes in the other. Ours says yes. `kuic` never asks, so the comparison doesn't either.
+- **Copies.** Both copy each byte that came out of its datagram, and out of the buffer on a read. The send buffer copies what is written into slabs, where `kuic` keeps the writer's `Bytes`. `read` allocates for each piece or page, and `read_into` only now and then for its list of free slabs, which doubles and is kept.
 
 ### What the buffers cost
 
-`just rs-bench kuic_buffer` counts instructions, and takes CPU time with `--wall`. Both run the translation beside `kuic`'s own `assembler.rs` and `send_buffer.rs`. All of this is measured, and none of it proven. "Before" is the port when it freed its last slab each time a stream was empty, so that every packet in order allocated and zeroed another, and when it only had `read`. Instructions are `swole sim`'s. Times are on a shared Xeon 6973P-C without LTO, the median of three runs, but one run for "before".
+`just rs-bench kuic_buffer` counts instructions, and takes CPU time with `--wall`. Both run the translation beside `kuic`'s own [`assembler.rs`](https://github.com/moq-dev/moq/blob/8c6d16d6522c4128c6835174b9a6ac52c4a9b2f8/rs/kuic/src/connection/assembler.rs) and `send_buffer.rs`. All of this is measured, and none of it proven. "Before" is the port when it kept a cell of `Option<u8>` for each offset once there were 2,048 pieces. Instructions are `swole sim`'s. Times are on a shared Ryzen 9 9950X without LTO, the least of three runs, as some took twice as long.
 
 | 64 frames of 1,200 bytes | `kuic` | Before | Now |
 |---|---:|---:|---:|
-| In order, each copied to the reader's buffer, window of 64 KiB | 33,005, 2.85 µs | 386,143, 7.17 µs | **45,293, 2.83 µs** |
-| The same, 4 MiB | 33,005, 2.85 µs | 648,287, 8.33 µs | **45,293, 2.59 µs** |
-| The same, 16 MiB | 33,005, 2.85 µs | 2,221,471, 15.3 µs | **45,293, 2.56 µs** |
-| In order, each taken as `Bytes`, 64 KiB | 20,845, 2.34 µs | 375,330, 6.76 µs | 68,578, 3.37 µs |
-| The same, 4 MiB | 20,845, 2.34 µs | 637,474, 7.99 µs | 68,578, 3.46 µs |
-| The same, 16 MiB | 20,845, 2.33 µs | 2,210,658, 15.0 µs | 72,034, 3.63 µs |
-| The first is lost and comes last | 28,738, 3.24 µs | 135,971, 4.82 µs | 112,417, 4.50 µs |
-| Shuffled | 42,980, 3.74 µs | 186,354, 7.66 µs | 142,750, 5.71 µs |
-| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 72,508, 4.69 µs | 207,032, 9.05 µs | 200,830, 9.00 µs |
-| The same, from writes of 200 bytes | 140,527, 14.5 µs | 247,603, 12.4 µs | 240,023, 11.1 µs |
+| In order, each copied to the reader's buffer, window of 64 KiB, 4 MiB or 16 MiB | 56,866, 2.03 µs | 44,909 | **44,461, 1.74 µs** |
+| In order, each taken as `Bytes`, 64 KiB or 4 MiB | 44,514, 1.59 µs | 68,194 | 68,386, 2.29 µs |
+| The same, 16 MiB | 44,514, 1.58 µs | 71,650 | 71,842, 2.54 µs |
+| The first is lost and comes last | 208,878, 5.52 µs | 111,904 | **160,334, 6.83 µs** |
+| Shuffled | 209,979, 5.61 µs | 141,342 | **175,868, 7.70 µs** |
+| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 73,090, 3.08 µs | 197,550 | 197,492, 4.51 µs |
+| The same, from writes of 200 bytes | 141,057, 9.85 µs | 235,727 | 235,672, 6.37 µs |
 
-| 4,200 frames, every other one first, so that both buffers use one window | `kuic` | Before | Now |
+| A window of 4 MiB with gaps | `kuic` | Before | Now |
 |---|---:|---:|---:|
-| Of 1 byte | 2,763,055, 225 µs | 1,153,008, 71.0 µs | **1,157,004, 66.6 µs** |
-| Of 600 bytes | 59,991,330, 4.13 ms | 148,432,831, 11.4 ms | 150,950,571, 10.8 ms |
+| 4,200 frames of 1 byte, every other one first | 770,592, 26.1 µs | 1,107,128 | 856,347, 27.3 µs |
+| Of 600 bytes | 8,655,842, 451 µs | 138,320,992 | **6,044,642, 522 µs** |
+| 1 byte at the far end after 2,049 gaps, and a `truncate` | 1,000, 33 ns | 67,109,012 | 1,114, 31 ns |
 
-- **A reader that keeps up** costs about as much as in `kuic`, whatever the window, if it calls `read_into`. `read` allocates for each packet. Neither side counts what a datagram's own allocation costs, which only `kuic` keeps past the packet.
-- **What waits for a gap or an acknowledgement** fills several slabs, and all but one are freed and zeroed again each time. That is half of the port's cycles there. To keep more would cost memory on each idle stream.
-- **The window of large frames** takes 2.6 times as long, as it checks and copies one `Option<u8>` at a time.
+- **A reader that keeps up** costs a fifth less than in `kuic`, whatever the window, if it calls `read_into`. `read` allocates for each packet, which takes 3 instructions more than before.
+- **A gap that closes soon** costs up to 43% more instructions than before, as pages zero and count what pieces only list. A [whole stream](#quic-streams) with 1 packet in 10 lost takes 15% more for each packet, and still 7% less than `kuic`'s.
+- **What waits for an acknowledgement** fills several slabs, and all but one are freed and zeroed again each time. To keep more would cost memory on each idle stream.
 
 ## QUIC wire
 
@@ -841,11 +902,40 @@ key.retire();                                                     // Without thi
 | An implementation of `PacketKey` calls its cipher once for each `encrypt`, with that path and number, and the cipher makes the nonce of them as the RFCs say | Trusted. For [`native_crypto`](#foreign-calls) that is `rustls` |
 | No two `SealingKey`s have the same secret and IV | Trusted. Rattle doesn't see secrets, so whoever derives them has to |
 | The AEAD hides and protects what it seals if no nonce comes twice | Trusted |
-| [A connection's paths](rattle/kuic_recovery/src/sealing.rt) that open, close and share a key over its phases, such as path 1 from packet 0 after path 0 has sent some, give the same packets as `kuic`'s | **Tested** by `seal_cases`, [as below](#quic-recovery) |
 
 **This holds only as long as the caller is Rattle.** A contract is no check at run time, and Rust ignores ours. Rust can forget a key, which does no harm, but could also copy one that an export hands it, or call `encrypt` with an old number. So keep the key inside: `mir2rs` refuses a public linear type.
 
 **It costs nothing.** The ghost list is gone in the Rust that we generate, where a `SealingKey` is as large as its key. To write and read back a short packet takes 6,642 instructions as before (Callgrind on a Xeon 6973P, with the tests' key), and no more through a `SealingKey`.
+
+### The keys of a connection
+
+[`kuic_keys`](rattle/kuic_keys) holds every key of a connection in one linear [`Keyring`](rattle/kuic_keys/src/keyring.rt), from the first Initial to the last key update. It ports `packet_crypto.rs` and the functions of `connection/mod.rs` that change keys, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic).
+
+```rust
+keys.install(space, level_keys, &mut session);                    // The handshake gave the keys of a level.
+let room = keys.prepare(space, &mut session);                     // Starts a key phase in time, and says if a packet has room.
+keys.seal(space, path, number, skipped, header, packet);          // Owes that `number` is above all that `path` used with this key.
+let opened = keys.open(&read, packet, &arrival, &mut session)?;   // Follows the peer into its next key phase.
+keys.on_acked(path, number);                                      // Until one of this phase is, we can't start the next.
+keys.retire();
+```
+
+| | |
+|---|---|
+| **No two packets that one key sealed have the same nonce,** at any level and in any key phase | **Proven**, as each is in a `SealingKey` |
+| **Only `seal` moves a key's numbers on.** No other call does, also none that installs, changes or drops keys ([`NoneNew`](rattle/kuic_keys/specs/State.antt)). So a connection keeps each path's counter above what every key used | **Proven**. [`sealing.rt`](rattle/kuic_recovery/src/sealing.rt) is a worked example, with paths that open and close |
+| **No key seals more packets than its limit** | **Proven**, for the limit that the crypto provider gives |
+| **Once more packets are forged than the limit allows, none opens** ([`Counts`](rattle/kuic_keys/specs/State.antt)) | **Proven**, for the limit of the last level that got its keys |
+| **We follow the peer into a key phase only after its next key opened a packet** ([`Follows`](rattle/kuic_keys/specs/State.antt)) | **Proven** |
+| **We start one only as [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001#section-6.1) allows** ([`may_start`](rattle/kuic_keys/specs/State.antt)): the handshake is confirmed, the keys of the phase before are gone, and the peer acknowledged a packet at or after one that this phase's key sealed on that path ([`Answers`](rattle/kuic_keys/specs/State.antt)) | **Proven**, given that the caller passes on only ACKs of packets that it sent |
+| No panic, overflow or read out of bounds, and every call ends | **Proven** |
+| **Two endpoints keep reading each other** while both start key phases, over a network that loses, repeats and reorders packets, and neither takes the other's update for an error | **Tested** by [`klaw`](generated/kuic_recovery/tests/keys.rs) within its bounds, below |
+| The same packets, answers, key phases and timers as `kuic`'s own functions | **Tested** by [`key_cases`](rattle/kuic_recovery/src/script.rt), [as below](#quic-recovery) |
+| The limits are right for the cipher, [`OpenKey`](rattle/kuic_keys/src/open.rt) opens only what the peer sealed, and each new key has a secret of its own | Trusted to the crypto provider |
+
+**`klaw` runs the translated keyring itself,** in five scenes of 64,348 to 205,657 states: up to three packets and two key phases from each side, on one path or two, where packets come twice, or later than the three probe timeouts after which the old keys go. It finds two planted mistakes: an update without an ACK, and old keys that are forgotten while their packets are under way.
+
+A key that opens is a type of its own, which can't seal. Both sides of the comparison get only the key updates that the RFC allows, and [our own tests](generated/kuic_recovery/tests/keys.rs) check each refusal. We haven't compared speeds.
 
 ## QUIC IDs and settings
 
@@ -886,10 +976,10 @@ Seven more crates know what a connection sent and received, and when it has to a
 | [`kuic_sent`](rattle/kuic_sent) | The packets that wait for an answer, and what of them is in flight | `slots.rs`, `sent_packets.rs`, `paths.rs` |
 | [`kuic_timing`](rattle/kuic_timing) | Timers, RTT, keep-alive, ACK frequency, counters and the phases of a connection | `timer.rs`, `paths.rs`, `keep_alive.rs`, `ack_frequency.rs`, `stats.rs`, `state.rs` |
 | [`kuic_probe`](rattle/kuic_probe) | The searches for the MTU and for more bandwidth | `mtud.rs`, `bandwidth_probe.rs` |
-| [`kuic_spaces`](rattle/kuic_spaces) | Packet number spaces, their keys, and the packets that count as lost | `spaces.rs`, `packet_crypto.rs`, `lost_packets.rs` |
+| [`kuic_spaces`](rattle/kuic_spaces) | Packet number spaces, and the packets that count as lost | `spaces.rs`, `lost_packets.rs` |
 | [`kuic_paths`](rattle/kuic_paths) | Paths, and the addresses that each was at | `paths.rs` |
 
-[`kuic_recovery`](rattle/kuic_recovery) is the program that runs them.
+[`kuic_recovery`](rattle/kuic_recovery) is the program that runs them, and [the keys](#the-keys-of-a-connection).
 
 | | |
 |---|---|
@@ -902,9 +992,8 @@ Seven more crates know what a connection sent and received, and when it has to a
 | The next deadline is the first one that is set. A connection's phase only moves forward, and it keeps its first reason to close | **Proven** |
 | The MTU rises only when a probe is acknowledged, and no probe is larger than what the peer takes | **Proven** |
 | Which packets an ACK is the first to acknowledge, and that one of a skipped number is an error ([`newly_acked`](rattle/kuic_spaces/src/numbers.rt)). What waits to be sent again. When a path asks for fewer ACKs | Only **tested**, as in the last row. No contract says what they do, only that they end and never panic |
-| What a key does. [`OpenKey`](rattle/kuic_spaces/src/keys.rt) says what we ask of one | Trusted. The tests' keys only mix bytes |
 | When a loss is found, what an ACK does to the round trip, and which timer is set then. That is `kuic`'s connection, which [isn't ported yet](quest/m10/kuic-connection.md) | Neither |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 13 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 200,000 random inputs of each kind |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 2 million random inputs of each kind |
 
 The scripts reach every function of the seven crates.
 
@@ -1024,20 +1113,20 @@ It shares the order, the line of writers and the credit with [QMux](#qmux), in `
 
 | Instructions for each packet | `kuic` | Ours | |
 |---|---|---|---|
-| 1 stream, 10 in flight | 10,337 | 7,728 | −25% |
-| 1 stream, 1,000 in flight | 10,110 | 7,866 | −22% |
-| The same, 1 in 10 lost | 13,376 | 10,837 | −19% |
-| 1,000 streams, 10 in flight | 10,234 | 10,990 | +7% |
-| 1,000 streams, 1,000 in flight, 1 in 10 lost | 11,514 | 12,752 | +11% |
-| A stream for each packet, 10 in flight | 12,435 | 10,703 | −14% |
-| A stream for each packet, 1,000 in flight | 12,614 | 11,238 | −11% |
-| The same, 1 in 10 lost | 14,183 | 14,331 | +1% |
-| Datagrams, 10 in flight | 6,998 | 4,414 | −37% |
-| Datagrams, 1,000 in flight, 1 in 10 lost | 7,310 | 4,424 | −39% |
+| 1 stream, 10 in flight | 10,337 | 7,584 | −27% |
+| 1 stream, 1,000 in flight | 10,110 | 7,857 | −22% |
+| The same, 1 in 10 lost | 13,376 | 12,464 | −7% |
+| 1,000 streams, 10 in flight | 10,234 | 10,873 | +6% |
+| 1,000 streams, 1,000 in flight, 1 in 10 lost | 11,514 | 12,757 | +11% |
+| A stream for each packet, 10 in flight | 12,435 | 10,314 | −17% |
+| A stream for each packet, 1,000 in flight | 12,614 | 11,337 | −10% |
+| The same, 1 in 10 lost | 14,183 | 14,350 | +1% |
+| Datagrams, 10 in flight | 6,998 | 4,421 | −37% |
+| Datagrams, 1,000 in flight, 1 in 10 lost | 7,310 | 4,431 | −39% |
 
 `kuic` hands each waiting task a waker. The comparison's table of those tasks takes 348 to 3,931 instructions, which are left out here. Ours has its own table of who waits, and the numbers have what that costs. A tenth means little: glibc's allocator takes other ways from build to build, which moved single flows by up to that much on either side.
 
-**An ACK walks no lost packet that it isn't about.** On a single stream, to lose one packet in ten adds 3,000 instructions to each packet on either side, with 1,000 in flight.
+**An ACK walks no lost packet that it isn't about.** On a single stream, to lose one packet in ten adds 3,300 instructions to each packet in `kuic` and 4,600 in ours, with 1,000 in flight. In ours, what waits for a lost packet is [in pages](#what-the-buffers-cost).
 
 **With many streams open, ours costs a little more,** as we look a stream up in trees, where `kuic` has hash maps.
 
@@ -1779,7 +1868,7 @@ moq's sans-IO core at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbd
 
 Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_OK`, `PUBLISH` and `FETCH`, whose parameters are a sorted list, and moq-lite's `SETUP`, `SUBSCRIBE_UPDATE`, `TRACK_INFO` and announcements. `SUBSCRIBE` is only proven for lite-07, and where a live join's limits are whole milliseconds, which is all that the wire has.
 
-**The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th.
+**The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th of these, and [some](#which-cases-miri-runs) of those that the interpreter ran.
 
 No contract speaks of defaults, or of what a log may show, such as a credential. Those are only **tested**, by the recorded inputs.
 
@@ -2253,6 +2342,9 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 | Once a group, a gap or a track's end is asked at a time, nobody waits there for that time or an earlier one, by the clock or by the media | **Proven** (`expire` of each). That each frame and `advance` ask those that are due is only **tested** |
 | A reader that changes its range or budget no longer waits for what it wanted before, and is woken if it did | **Proven** ([`retune`](rattle/track_engine/src/asks.rt)) |
 | A writer only waits for readers while its group is open and has the chunk that the fastest one takes next | **Proven** ([`Group`](rattle/track_parts/src/group.rt)). That this one's next step wakes it, or its leaving, is **tested** |
+| A writer that waits for room is woken before its group ends or is evicted. There is one for each group, and another that takes its place wakes it | **Proven**, by the type of its [place in line](rattle/track_engine/src/stall.rt), which can only be settled. That it is woken once there is room, and the first in line once a tick to evict what can go by then, is **tested** by [scripts](generated/moq_track/tests/stalled.rs) |
+| The newest group up to a key isn't after it | **Proven** ([`newest`](rattle/track_engine/src/engine.rt)). That there is none between them, how many frames it has and whether it is over is **tested** |
+| The frame that a reader goes on with after some are gone is the first one there | **Proven** that a group counts each whole frame that it dropped ([`Group`](rattle/track_parts/src/group.rt)). That the reader is told of that count is **tested** |
 | Everyone who waits for a datagram is woken once the next one or the end comes | **Proven** ([`Held`](rattle/track_datagrams/src/held.rt)) |
 | What is billed is never more than the maximum. It is the sum of all bills, and each account has the sum of its own | **Proven** ([`Ledger`](rattle/track_ledger/src/ledger.rt)) |
 | When a write or an eviction changes a group's content, its bill becomes what the group costs then | **Proven**. For which accounts it counts then is only **tested** |
@@ -2268,18 +2360,18 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 | Script | What it does |
 |---|---|
 | [`cache`](parity/wire/moq-net/cached.rs) | Writes to three tracks until groups go. Compares the bytes of every recent group, what is used, pinned and floating, what readers have on record, parked encoders, and groups that are asked for again |
-| [`late`](parity/wire/moq-net/late.rs) | Groups come late or never, with frames of any time, and four readers in order change their budgets and where they stop |
+| [`late`](parity/wire/moq-net/late.rs) | Groups come late or never, with frames of any time, and four readers in order change their budgets and where they stop. Compares why a group was dropped too: too late, or gone |
 | [`ahead`](parity/wire/moq-net/ahead.rs) | Writers wait while they are a window ahead of their group's fastest reader |
 | [`moves`](parity/wire/moq-net/moves.rs) | Readers ask for groups, from a route that breaks off or that another one replaces |
-| [`heads`](parity/wire/moq-net/heads.rs) | A session is over its budget, so that live groups lose their middle, and keep their first frames for new readers |
+| [`heads`](parity/wire/moq-net/heads.rs) | A session is over its budget, so that live groups lose their middle, and keep their first frames for new readers. Compares the newest group, its newest frame, and whether it is over |
 | [`asked`](parity/wire/moq-net/asked.rs) | Readers change their ranges, priorities and orders, and the publisher sees what they add up to |
 | [`datagrams`](parity/wire/moq-net/datagrams.rs) | Datagrams of up to 64 KiB, and readers with priorities, some of whom come too late |
 
 What differs from `moq-net`, which the scripts leave out:
 
-- **Room.** Ours has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. Small groups that moved to the heap can take up to half of the slabs' room beside them, which `allocated` leaves out. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
+- **Room.** Ours has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. `hold` then has the writer wait until there is room, also if there was no memory for a slab, and drops its group once it got nowhere for the config's `grace`. `moq-net` never waits for memory. Small groups that moved to the heap can take up to half of the slabs' room beside them, which `allocated` leaves out. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
 - **Two tracks can't show one group.** It is in one track.
-- **What one reader reads.** `moq-net`'s has any number of ranges by time, finds their groups itself, and can take the newest first, or each as it comes. Ours reads one run of groups by their keys, in order. So its caller finds the first and last one of a range, and opens a reader for each range. What all of them ask the publisher for adds up to the same in both. Ours can't yet say [which group has a time](quest/m11/moq-track-session-api.md), nor take [the newest first](https://github.com/kixel-ai/rattle2/issues/206).
+- **What one reader reads.** `moq-net`'s has any number of ranges by time, finds their groups itself, and can take the newest first, or each as it comes. Ours reads one run of groups by their keys, in order. So its caller finds the first and last one of a range, and opens a reader for each range. What all of them ask the publisher for adds up to the same in both. A group's key is the time where it starts, so `newest` finds the one that a time is in. If that one ended by then, `moq-net` starts at the next one, and ours starts there. Ours can't yet take [the newest first](https://github.com/kixel-ai/rattle2/issues/206).
 - **Batches.** `moq-net` takes frames in batches, counts them as read before it gives them, and still gives them once their group is aborted. The scripts' readers take whole batches, or all that is there, where both count the same.
 - **Gaps.** `moq-net`'s reader decides that a missing group is too late when it takes the group before it, and ours when it comes to the gap. So ours still gives one that lands in between, in order. That shows only if the reader's range ends before the next group. A group whose reader has more time again is waited for again in ours, if nobody passed it yet.
 - **Who is told when.** The most patient reader says how long all of them wait for a missing group. If that one's budget shrinks, `moq-net` wakes the others when the old time is up, and ours at once.
@@ -2287,7 +2379,7 @@ What differs from `moq-net`, which the scripts leave out:
 - **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller.
 - **Asking again.** Ours remembers, and bills, which groups can be asked for again, and in `moq-net` that is any key. An answer stays in ours while its reader is in it, and in `moq-net` until the reader took it.
 - **Once a track ended,** ours forgets its gaps, makes room for what its readers have on record, and can still be asked for groups that it lost. `moq-net` bills those gaps until the track is gone, and makes no room. The scripts have no broadcast, so in them `moq-net`'s can't be asked any more, and [our own script](rattle/moq_track/src/cases.rt) tests that alone.
-- **Short of memory.** If all tracks together have too much, `moq-net` drops what readers took of live groups before it drops cold ones, and asks for the middle again if somebody wants it. Ours drops cold groups first, and a reader that fell off the front goes on where the group still has frames, and is told so.
+- **Short of memory.** If all tracks together have too much, `moq-net` drops what readers took of live groups before it drops cold ones, and asks for the middle again if somebody wants it. Ours drops cold groups first, and a reader that fell off the front goes on where the group still has frames, and is told which frame that is.
 
 **What moq's TypeScript does.** `just track-js` gives three of the scripts to [`js/net`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net), at the same commit, on 20,000 random inputs and the recorded ones. `asked` and `datagrams` always give what `moq-net` gives, but for the bytes that are kept in the end, which it has no name for. `late` does so for 99% of its inputs, if we don't count the frames that `js/net` still gives of a group before it says that it was dropped. We looked at a few of the other 1%, which most often have a dropped group or one without a frame:
 
@@ -2304,19 +2396,19 @@ What differs from `moq-net`, which the scripts leave out:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 1 | 54,974 | 10,261 | −81% |
-| 1 of 64 B | 64 | 1,429,459 | 81,914 | −94% |
-| 1 of 64 B | 512 | 14,003,302 | 577,674 | −96% |
-| 30 of 64 B | 1 | 187,147 | 40,984 | −78% |
-| 30 of 64 B | 64 | 5,226,142 | 748,447 | −86% |
-| 30 of 64 B | 512 | 43,214,303 | 5,772,851 | −87% |
-| 30 of 1200 B | 1 | 175,020 | 40,610 | −77% |
-| 30 of 1200 B | 64 | 5,205,777 | 746,690 | −86% |
-| 30 of 1200 B | 512 | 43,009,130 | 5,757,004 | −87% |
+| 1 of 64 B | 1 | 55,046 | 10,349 | −81% |
+| 1 of 64 B | 64 | 1,413,129 | 81,759 | −94% |
+| 1 of 64 B | 512 | 13,872,437 | 575,257 | −96% |
+| 30 of 64 B | 1 | 188,526 | 40,819 | −78% |
+| 30 of 64 B | 64 | 5,210,323 | 742,758 | −86% |
+| 30 of 64 B | 512 | 43,101,442 | 5,726,367 | −87% |
+| 30 of 1200 B | 1 | 176,250 | 40,289 | −77% |
+| 30 of 1200 B | 64 | 5,190,988 | 740,599 | −86% |
+| 30 of 1200 B | 512 | 42,881,561 | 5,710,053 | −87% |
 
 Timestamps, budgets that change and the pace cost the engine 16% to 40% more for a group of one frame, 12% to 15% more for 30 frames and one reader, and nothing for 30 frames and more readers.
 
-These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 2.2 times as much for the recorded `ahead`, and 1.9 times for `datagrams`, of which `memcpy` and `memset` are 98% and 89%. For threads there would be [one engine each](#workers).
+These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 11 times as much for the recorded `ahead`, whose scripts fill new slabs with zeros most of the time, and 1.6 times for `datagrams`. `memcpy` and `memset` are 99% of `ahead`. For threads there would be [one engine each](#workers).
 
 [moq#13065](https://github.com/moq-dev/moq/pull/13065) made a group dearer for one reader, from 242,000 instructions to 375,000, through a relay's whole front. The engine has no such layer, so that number isn't compared here.
 
@@ -2389,7 +2481,7 @@ All this says nothing of longer tracks, of two tracks at once, or of a delivery 
 
 [Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through.
 
-**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, update, unsubscribe and refuse. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire.
+**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire.
 
 **The Rust is tested** on [343 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
 
@@ -2445,14 +2537,16 @@ Each has [a test](generated/moq_session/tests/announce.rs) that fails without it
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 139,143 | 33,440 | −76% | 20,341 |
-| 30 of 64 B | 472,452 | 86,519 | −82% | 72,372 |
-| 30 of 1200 B | 475,689 | 275,406 | −42% | 148,113 |
-| 30 of 1200 B, each as it comes | 1,276,708 | 447,491 | −65% | 191,146 |
+| 1 of 64 B | 139,187 | 33,743 | −76% | 20,430 |
+| 30 of 64 B | 472,224 | 84,131 | −82% | 69,981 |
+| 30 of 1200 B | 475,461 | 269,171 | −43% | 142,211 |
+| 30 of 1200 B, each as it comes | 1,275,993 | 441,476 | −65% | 185,845 |
 
 These don't do the same work. `moq-net` also has timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
-**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, and fetches. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and leaves out the announcements of versions before 07, which `moq` 0.23 drops. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
+**A subscriber without room** leaves a group's bytes to its stream, whose flow control then holds the publisher back. Only a group that gets nowhere for a second is lost, as `EVICTED`.
+
+**What it can't do:** timestamps of frames, compression, datagrams, more than one range and fetches. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and leaves out the announcements of versions before 07, which `moq` 0.23 drops. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
 
 The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
@@ -3125,7 +3219,7 @@ None costs far more than the varint did: at most 3.2 times the lines, and 2.3 ti
 | **The index has what the listings say.** What was dropped doesn't come back, and a failed read drops an object only if a whole listing lacks it | **Proven** |
 | **A hole reads as skipped only where the source said so,** as lost elsewhere, and as neither if an object beside it can't say | **Proven** |
 | Keys, tables, the index, holes and the model do the same as moq's own | **Tested** by [`just parity moq_archive_objects`](parity/archive), which has both crates: 500,000 random inputs of each kind, in a copy of moq-archive that has our tests in it |
-| The Rust does the same as Rattle's interpreter | **Tested**, both crates on [3,253 inputs](rattle/moq_archive_objects/mir/cases.txt), and against [2,900 answers of moq's](rattle/moq_archive_objects/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th |
+| The Rust does the same as Rattle's interpreter | **Tested**, both crates on [3,253 inputs](rattle/moq_archive_objects/mir/cases.txt), and against [2,900 answers of moq's](rattle/moq_archive_objects/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes [5 to 22 of the first](#which-cases-miri-runs), and every 24th of the others |
 
 **Nothing compares the loader or the cuts with moq,** which has no loader with a budget and no cuts by size yet. Rattle's interpreter and the Rust agree on them. What happens at a cap is our choice too:
 
@@ -3641,6 +3735,7 @@ just test                       # test the Rust of all crates on each target tha
 just test slab --target asan    # do that for one crate on one target
 just miri                       # look for undefined behavior and leaks with Miri, in each crate that didn't pass before
 just miri -E 'package(slab)'    # do that for one crate or for tests by name, whatever passed before
+just miri-cases kongest kongest_cases  # choose again which recorded cases Miri runs of a test, once its answers changed
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just snek-bugs                  # check that the tests of `snek` see mistakes in it
 just stdlib                     # prove the standard library from source instead, which takes minutes

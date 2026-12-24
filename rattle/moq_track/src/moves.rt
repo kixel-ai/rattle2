@@ -177,7 +177,7 @@ fn write(engine: &mut Engine, it: &mut Slot, count: u64) {
         piece.push((it.key.wrapping_mul(31).wrapping_add(frames.wrapping_mul(17)).wrapping_add(offset) % 256) as u8);
         offset = offset.saturating_add(1);
     }
-    engine.write(id, &piece, count == left);
+    engine.write(id, &piece, left.saturating_sub(count));
     it.gave = true;
     it.partial = count < left;
 }
@@ -247,7 +247,7 @@ fn read(engine: &mut Engine, index: u64, it: &mut Slot, words: &mut Vec<u8>) {
             pair(words, 99, index);
         }
         match step {
-            Step::Chunk { len: _, last: _ } => {
+            Step::Chunk { .. } => {
                 if let Some(bytes) = engine.bytes(reader) {
                     'bytes: for byte in bytes.iter() {
                         it.hash = it.hash.wrapping_mul(31).wrapping_add(*byte as u64 + 1);

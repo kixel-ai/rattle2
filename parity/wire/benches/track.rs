@@ -199,9 +199,9 @@ impl Port {
         loop {
             match self.engine.poll(reader, index as u64) {
                 Step::Wait => return count,
-                Step::Chunk { last, .. } => {
+                Step::Chunk { left, .. } => {
                     black_box(self.engine.bytes(reader).unwrap());
-                    count += usize::from(last);
+                    count += usize::from(left == 0);
                 }
                 Step::Group(_) | Step::Finished(_) => {}
                 _ => unreachable!("no reader is late"),
@@ -225,7 +225,7 @@ impl Port {
         self.next += 1;
         let mut count = 0;
         for _ in 0..frames {
-            let written = self.engine.write(group, &self.payload, true);
+            let written = self.engine.write(group, &self.payload, 0);
             assert!(matches!(written, Some(Taken::All)));
             count += self.wake();
         }

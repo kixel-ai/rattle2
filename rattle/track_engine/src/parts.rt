@@ -1,6 +1,7 @@
 //! What the engine keeps for each group, track, reader and session.
 
-use crate::engine::READ_BOOST;
+use crate::engine::{Newest, READ_BOOST};
+use crate::stall::{Queued, Stall};
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::Group;
 use track_demand::demand::{Demand, Range};
@@ -46,6 +47,9 @@ pub(crate) struct Cached {
     pub codec: u64,
     /// It ended, but its publisher may have had more of it.
     pub is_cut: bool,
+    /// Whether its last write found no room, and its writer if that waits for some.
+    pub stall: Option<Stall>,
+    pub queued: Option<Queued>,
 }
 
 impl Cached {
@@ -148,6 +152,8 @@ pub(crate) struct Track {
     /// What its readers ask for.
     pub demand: Demand,
     pub latest: Option<Id>,
+    /// How far the newest group came that it ever had, if that isn't here any more.
+    pub last: Option<Newest>,
     pub gaps_bill: Bill,
     /// The evicted groups that a reader can ask for again, and when each was evicted last.
     pub lost: BTreeMap<u64, u64>,
@@ -172,6 +178,17 @@ pub(crate) struct Track {
     /// What its readers have on record, and how much of that they were asked to fold.
     pub recorded: u64,
     pub folding: u64,
+}
+
+impl Track {
+    /// Who waits past groups that are too late may find now that they aren't, or that they are gone.
+    #[total]
+    pub fn look_back(&mut self, woken: &mut Vec<u64>) {
+        if self.looks_back {
+            self.looks_back = false;
+            self.line.wake(woken);
+        }
+    }
 }
 
 impl Track {

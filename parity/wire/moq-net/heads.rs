@@ -165,6 +165,16 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         tell(session.edges.used());
         for it in &tracks {
             tell(size(&it.track, it.next.saturating_sub(1)));
+            match it.track.largest() {
+                Some(largest) => {
+                    tell(largest.group);
+                    tell(largest.frame);
+                    tell(u64::from(
+                        it.track.state.read().cache.largest_finished(largest),
+                    ));
+                }
+                None => tell(u64::MAX),
+            }
         }
     }
     words

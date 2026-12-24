@@ -34,6 +34,8 @@ impl Config {
         Config(self.0.with_floor(ticks))
     }
 
+    /// How long readers wait for a late group. A group whose writer finds no room for that long is dropped too, so with
+    /// `u64::MAX` none is.
     #[total]
     pub fn with_grace(self, ticks: u64) -> Config {
         Config(self.0.with_grace(ticks))

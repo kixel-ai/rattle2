@@ -120,6 +120,8 @@ impl Timeline {
             self.close_gaps(key, key, woken);
             self.lower(key);
             self.groups.insert(key, id);
+            // Those up to `next` may have been skipped, and it is the newest that came.
+            self.newest = self.newest.max(key + 1);
             return Landed::Late;
         }
         let start = self.start(key);

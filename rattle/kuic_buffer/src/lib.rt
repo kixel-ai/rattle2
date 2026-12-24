@@ -2,5 +2,6 @@
 #![never_panics]
 
 pub mod assembler;
+mod page;
 mod pieces;
 pub mod send_buffer;

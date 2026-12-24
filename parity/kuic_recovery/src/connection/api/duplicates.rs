@@ -33,7 +33,7 @@ impl Probing {
             (),
         );
         let mut spaces = PacketSpaces::new(PacketSpace::new());
-        spaces.data.crypto = Some(keys(0));
+        spaces.data.crypto = Some(keys(0, 0));
         Self(Conn {
             bandwidth_probe: BandwidthProbe::new(&config, instant(now)),
             state: Established,

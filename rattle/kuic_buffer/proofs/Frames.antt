@@ -1,0 +1,249 @@
+-- The goals of `insert`, which puts a frame behind the pieces and into pages.
+from RattleGenerated.Prelude use ThisTarget
+mod Frames ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.kuic_buffer.crate.needs use
+    assembler-impl-Assembler-append-put-count-requires-clause-before-goal,
+    assembler-impl-Assembler-append-slabs-preserved-goal,
+    assembler-impl-Assembler-insert-overflow_sub-end-goal,
+    assembler-impl-Assembler-insert-pages-init-goal,
+    assembler-impl-Assembler-insert-pages-preserved-goal,
+    assembler-impl-Assembler-insert-returns-then-count-len-goal,
+    assembler-impl-Assembler-insert-returns-then-is_empty-goal
+from Rattle.kuic_buffer.crate.proofs.Assembler use front_after, is_nil
+from Rattle.kuic_buffer.crate.proofs.Look use
+    behind, byte_after, byte_drop, byte_join, byte_none, cases, cond_same, if_ge, if_lt, last_since, neither, or_none, or_or, or_same, tiles_last, tiles_total
+from Rattle.kuic_buffer.crate.proofs.Place use done_more, put_some
+from Rattle.kuic_buffer.crate.proofs.Slabs use inside
+from Rattle.kuic_buffer.crate.proofs.Stored use some_in_pieces, unclipped
+from Rattle.kuic_buffer.specs.Bytes use Put, Spans, Tiles, byte_at, last_end, look, or_else
+from Rattle.kuic_buffer.specs.State use arrives, paged, stored
+from Rattle.kuic_buffer.types use assembler-Assembler
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, inl, inr, length, min, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.Bool use ltb
+from native.List use drop-drop, length-drop, length-take_of_le, take-append-drop, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Behind the pieces
+
+pub assembler-impl-Assembler-append-put-count-requires-clause-before {𝓁} : assembler-impl-Assembler-append-put-count-requires-clause-before-goal {𝓁}
+assembler-impl-Assembler-append-put-count-requires-clause-before known =
+    let pieces = known.slabs.self-pieces in
+    let read = known.args.self.old.read in
+    let whole = take_of_length-le pieces {i = known.len.result} (omega only known.len.ensures.value) in
+    omega (ap (last_end 0) whole, last_since 0 read pieces, tiles_last read known.slabs.self-front pieces known.slabs.invariant.whole)
+
+pub assembler-impl-Assembler-append-slabs-preserved {𝓁} : assembler-impl-Assembler-append-slabs-preserved-goal {𝓁}
+assembler-impl-Assembler-append-slabs-preserved known =
+    let it = known.args.self.old in
+    let was = known.slabs.invariant in
+    let pieces = known.slabs.self-pieces in
+    let new = known.borrow-put.new in
+    let front = known.slabs.self-front in
+    let count = known.put-count.result in
+    let rest = known.slabs.rest.now in
+    let bytes = known.args.bytes.now in
+    let done = known.slabs.done in
+    let within = known.put-count.ensures.count in
+    let put = subst (λ n. Put pieces new n front (take count rest)) known.len.ensures.value
+      (put_some pieces new known.len.result front count rest known.if-count-eq0.is known.put-count.ensures.unnamed-2) in
+    let more = behind it.read front pieces new (take count rest) was.whole put in
+    let len = length-take_of_le count rest within in
+    let left = known.split_at-rest.ensures.rest in
+    record {
+      ends = omega only (known.done.is, was.ends, ap (λ (it : List ℕ). length it) left, length-drop count rest, within);
+      rest = left ∙ ap (drop count) was.rest ∙ drop-drop count done bytes ∙ ap (λ n. drop n bytes) (sym known.done.is);
+      same = refl;
+      front = omega only (was.front, known.done.is);
+      exact = omega only (was.exact, tiles_total it.read front pieces was.whole);
+      whole = subst (λ n. Tiles it.read (front + n) new) len more.0;
+      holds = λ o.
+        more.1 o ∙ ap (λ got. or_else got (byte_at front (take count rest) o)) (was.holds o)
+          ∙ or_or (look it.pieces o) (byte_at it.front (take done bytes) o) (byte_at front (take count rest) o)
+          ∙ ap (λ (list : List ℕ). or_else (look it.pieces o) (or_else (byte_at it.front (take done bytes) o) (byte_at front (take count list) o))) was.rest
+          ∙ ap (λ n. or_else (look it.pieces o) (or_else (byte_at it.front (take done bytes) o) (byte_at n (take count (drop done bytes)) o))) was.front
+          ∙ ap (or_else (look it.pieces o)) (sym (done_more it.front done count bytes o (omega only was.ends)))
+          ∙ ap (λ n. or_else (look it.pieces o) (byte_at it.front (take n bytes) o)) (sym known.done.is);
+    }
+
+-- ---- What a frame has before the front
+
+ending : (got : Option ℕ) (Holds : Type 0) (value it : ℕ)
+    → elim got [ Some it ↦ Holds × (it ≡ value) | None ↦ ¬ Holds ] → got ≡ Some it → it ≡ value
+ending None _ _ _ _ is = absurd (grind only is)
+ending (Some _) _ _ _ says is = sym (inside _ _ is) ∙ says.1
+
+-- It came already.
+came : (it : assembler-Assembler Spans) (offset : ℕ) (bytes : List ℕ) (o : ℕ) → Tiles it.read it.front it.pieces → o < it.front
+    → or_else (stored it o) (arrives it.read offset bytes o) ≡ stored it o
+came it offset bytes o whole before = elim (cases o it.read) [
+    | inl lt ↦ ap (or_else (stored it o)) (if_lt o it.read None (byte_at offset bytes o) lt) ∙ or_none (stored it o)
+    | inr ge ↦ or_same (stored it o) (arrives it.read offset bytes o)
+        (λ none. some_in_pieces it.read it.front it.pieces o whole ge before (neither (look it.pieces o) (paged it.pages o) none).0)
+  ]
+
+pub assembler-impl-Assembler-insert-overflow_sub-end {𝓁} : assembler-impl-Assembler-insert-overflow_sub-end-goal {𝓁}
+assembler-impl-Assembler-insert-overflow_sub-end known =
+    omega only (known.if-end-front.is, front_after known.args.self.old known.ranges.self-invariant.whole)
+
+pub assembler-impl-Assembler-insert-returns-then-is_empty {𝓁} : assembler-impl-Assembler-insert-returns-then-is_empty-goal {𝓁}
+assembler-impl-Assembler-insert-returns-then-is_empty known o =
+    let it = known.args.self.old in
+    let offset = known.args.offset in
+    let bytes = known.args.bytes.now in
+    let whole = known.ranges.self-invariant.whole in
+    let end : known.in-Some.field-0 ≡ offset + length bytes =
+      (rw known.in-Some.is at known.checked_add-end.ensures.value).1 ∙ omega known.len.ensures.value in
+    let nothing : arrives it.read offset bytes o ≡ None → stored it o ≡ or_else (stored it o) (arrives it.read offset bytes o) =
+      λ none. sym (ap (or_else (stored it o)) none ∙ or_none (stored it o)) in
+    ap (λ (self : assembler-Assembler Spans). stored self o) known.end-self ∙ (elim known.after-if-end-front-2.branch [
+      | inl way ↦ (elim (cases o it.front) [
+          | inl lt ↦ sym (came it offset bytes o whole lt)
+          | inr ge ↦ nothing (ap (cond (ltb o it.read) None) (byte_after offset bytes o (omega only (way.if-end-front.is, end, ge)))
+              ∙ cond_same (ltb o it.read) None)
+        ])
+      | inr way ↦ nothing (ap (λ (list : List ℕ). arrives it.read offset list o) (is_nil bytes way.is_empty.ensures.value way.if-is_empty.is)
+          ∙ ap (cond (ltb o it.read) None) (byte_none offset o) ∙ cond_same (ltb o it.read) None)
+    ])
+
+-- ---- What is left of a frame
+
+-- These bytes are what a frame brings beside those that came, and none is before the front.
+abbrev Rest : (it : assembler-Assembler Spans) (offset : ℕ) → List ℕ → (rest : ℕ) → List ℕ → Type 0
+Rest it offset bytes rest left =
+    (offset ≤ rest) × (rest + length left ≡ offset + length bytes) × (it.front ≤ rest)
+    × ((o : ℕ) → or_else (stored it o) (byte_at rest left o) ≡ or_else (stored it o) (arrives it.read offset bytes o))
+
+rest_after : (it : assembler-Assembler Spans) (offset : ℕ) (bytes : List ℕ) → Tiles it.read it.front it.pieces → offset < it.front
+    → it.front < offset + length bytes → Rest it offset bytes it.front (drop (it.front - offset) bytes)
+rest_after it offset bytes whole before past =
+    (omega only before, omega only (length-drop (it.front - offset) bytes, before, past), omega,
+      λ o.
+        let part = byte_drop offset it.front bytes o (omega only before) in
+        ap (or_else (stored it o)) part ∙ (elim (cases o it.front) [
+          | inl lt ↦ ap (or_else (stored it o)) (if_lt o it.front None (byte_at offset bytes o) lt) ∙ or_none (stored it o) ∙ sym (came it offset bytes o whole lt)
+          | inr ge ↦ ap (or_else (stored it o)) (if_ge o it.front None (byte_at offset bytes o) ge
+              ∙ sym (if_ge o it.read None (byte_at offset bytes o) (omega only (ge, front_after it whole))))
+        ]))
+
+rest_all : (it : assembler-Assembler Spans) (offset : ℕ) (bytes : List ℕ) → Tiles it.read it.front it.pieces → it.front ≤ offset → Rest it offset bytes offset bytes
+rest_all it offset bytes whole after =
+    (omega, refl, after, λ o. ap (or_else (stored it o)) (unclipped it.read offset bytes o (omega only (after, front_after it whole))))
+
+rest_of : (it : assembler-Assembler Spans) (offset : ℕ) (bytes : List ℕ) (rest : ℕ) (left : List ℕ) → Tiles it.read it.front it.pieces
+    → ((offset < it.front) × (it.front < offset + length bytes) × (rest ≡ it.front) × (left ≡ drop (it.front - offset) bytes))
+        ⊎ ((it.front ≤ offset) × (rest ≡ offset) × (left ≡ bytes))
+    → Rest it offset bytes rest left
+rest_of it offset bytes rest left whole (inl (before, past, to, part)) =
+    subst (λ n. Rest it offset bytes n left) (sym to) (subst (Rest it offset bytes it.front) (sym part) (rest_after it offset bytes whole before past))
+rest_of it offset bytes rest left whole (inr (after, to, part)) =
+    subst (λ n. Rest it offset bytes n left) (sym to) (subst (Rest it offset bytes offset) (sym part) (rest_all it offset bytes whole after))
+
+-- To put the first of some bytes and then the others is to put them all.
+stepped : (old new : Option ℕ) (offset count : ℕ) (bytes : List ℕ) (o : ℕ) → count ≤ length bytes
+    → new ≡ or_else old (byte_at offset (take count bytes) o)
+    → or_else new (byte_at (offset + count) (drop count bytes) o) ≡ or_else old (byte_at offset bytes o)
+stepped old new offset count bytes o within is =
+    let first = take count bytes in
+    let last = byte_at (offset + count) (drop count bytes) o in
+    ap (λ it. or_else it last) is ∙ or_or old (byte_at offset first o) last
+      ∙ ap (or_else old)
+        (ap (λ n. or_else (byte_at offset first o) (byte_at (offset + n) (drop count bytes) o)) (sym (length-take_of_le count bytes within))
+          ∙ sym (byte_join offset first (drop count bytes) o) ∙ ap (λ (it : List ℕ). byte_at offset it o) (take-append-drop count bytes))
+
+pub assembler-impl-Assembler-insert-pages-init {𝓁} : assembler-impl-Assembler-insert-pages-init-goal {𝓁}
+assembler-impl-Assembler-insert-pages-init known =
+    let it = known.args.self.old in
+    let offset = known.args.offset in
+    let bytes = known.args.bytes.now in
+    let whole = known.ranges.self-invariant.whole in
+    let end : known.in-Some.field-0 ≡ offset + length bytes =
+      (rw known.in-Some.is at known.checked_add-end.ensures.value).1 ∙ omega known.len.ensures.value in
+    let first = known.if-offset-front in
+    let left = first.bytes.now in
+    let rest : Rest it offset bytes first.offset left = rest_of it offset bytes first.offset left whole (elim first.branch [
+      | inl way ↦ inl (way.if-offset-front.is, omega only (known.if-end-front.is, end), way.offset-is,
+          ap (λ (list : RefValue (List ℕ)). list.now) way.bytes-is ∙ way.split_at-bytes.ensures.rest)
+      | inr way ↦ inr (way.if-offset-front.is, way.offset-is, ap (λ (list : RefValue (List ℕ)). list.now) way.bytes-is)
+    ]) in
+    let after = known.after-if-offset-front in
+    elim after.branch [
+      | inl way ↦
+        let count = way.append-count.result in
+        let says = way.append-count.ensures in
+        let to = way.offset-is ∙ way.offset.is in
+        let part = ap (λ (list : RefValue (List ℕ)). list.now) way.bytes-is ∙ way.split_at-bytes-then-is_empty.ensures.rest in
+        let state = way.self-is in
+        record {
+          within = (omega only (to, rest.0),
+            omega only (to, ap (λ (list : List ℕ). length list) part, length-drop count left, says.count, rest.1));
+          front = omega only (ap (λ (self : assembler-Assembler Spans). self.front) state, says.read.2, to, way.if-offset-front-2.is);
+          same = (ap (λ (self : assembler-Assembler Spans). self.read) state ∙ says.read.0,
+            ap (λ (self : assembler-Assembler Spans). self.window) state ∙ says.read.1);
+          holds = λ o.
+            ap (λ (self : assembler-Assembler Spans). or_else (stored self o) (byte_at after.offset after.bytes.now o)) state
+              ∙ ap (λ n. or_else (stored way.borrow-append.new o) (byte_at n after.bytes.now o)) to
+              ∙ ap (λ (list : List ℕ). or_else (stored way.borrow-append.new o) (byte_at (first.offset + count) list o)) part
+              ∙ stepped (stored it o) (stored way.borrow-append.new o) first.offset count left o says.count
+                (says.unnamed-2 o ∙ ap (λ n. or_else (stored it o) (byte_at n (take count left) o)) (sym way.if-offset-front-2.is))
+              ∙ rest.3 o;
+        }
+      | inr way ↦
+        let to = way.offset-is in
+        let part = ap (λ (list : RefValue (List ℕ)). list.now) way.bytes-is in
+        let state = way.self-is in
+        record {
+          within = (omega only (to, rest.0), omega only (to, ap (λ (list : List ℕ). length list) part, rest.1));
+          front = omega only (ap (λ (self : assembler-Assembler Spans). self.front) state, to, rest.2);
+          same = (ap (λ (self : assembler-Assembler Spans). self.read) state, ap (λ (self : assembler-Assembler Spans). self.window) state);
+          holds = λ o.
+            ap (λ (self : assembler-Assembler Spans). or_else (stored self o) (byte_at after.offset after.bytes.now o)) state
+              ∙ ap (λ n. or_else (stored it o) (byte_at n after.bytes.now o)) to
+              ∙ ap (λ (list : List ℕ). or_else (stored it o) (byte_at first.offset list o)) part ∙ rest.3 o;
+        }
+    ]
+
+pub assembler-impl-Assembler-insert-pages-preserved {𝓁} : assembler-impl-Assembler-insert-pages-preserved-goal {𝓁}
+assembler-impl-Assembler-insert-pages-preserved known =
+    let was = known.pages.invariant in
+    let bytes = known.pages.bytes.now in
+    let count = known.min-count.result in
+    let within : count ≤ length bytes = omega only (known.min-count.ensures.value, known.len-2.ensures.value) in
+    let put = known.put.ensures in
+    let part = known.split_at-first.ensures.rest in
+    let to = known.offset.is in
+    record {
+      within = (omega only (to, was.within.0), omega only (to, ap (λ (list : List ℕ). length list) part, length-drop count bytes, within, was.within.1));
+      front = omega only (put.read.2, to, was.front);
+      same = (put.read.0 ∙ was.same.0, put.read.1 ∙ was.same.1);
+      holds = λ o.
+        ap (λ n. or_else (stored known.borrow-put.new o) (byte_at n known.split_at-first.result.1.now o)) to
+          ∙ ap (λ (list : List ℕ). or_else (stored known.borrow-put.new o) (byte_at (known.pages.offset + count) list o)) part
+          ∙ stepped (stored known.pages.self o) (stored known.borrow-put.new o) known.pages.offset count bytes o within
+            (put.value o ∙ ap (λ (list : List ℕ). or_else (stored known.pages.self o) (byte_at known.pages.offset list o)) known.split_at-first.ensures.front)
+          ∙ was.holds o;
+    }
+
+-- All of it went behind the pieces.
+pub assembler-impl-Assembler-insert-returns-then-count-len {𝓁} : assembler-impl-Assembler-insert-returns-then-count-len-goal {𝓁}
+assembler-impl-Assembler-insert-returns-then-count-len known o =
+    let it = known.args.self.old in
+    let offset = known.args.offset in
+    let bytes = known.args.bytes.now in
+    let whole = known.ranges.self-invariant.whole in
+    let end : known.in-Some.field-0 ≡ offset + length bytes =
+      (rw known.in-Some.is at known.checked_add-end.ensures.value).1 ∙ omega known.len.ensures.value in
+    let first = known.if-offset-front in
+    let left = first.bytes.now in
+    let rest : Rest it offset bytes first.offset left = rest_of it offset bytes first.offset left whole (elim first.branch [
+      | inl way ↦ inl (way.if-offset-front.is, omega only (known.if-end-front.is, end), way.offset-is,
+          ap (λ (list : RefValue (List ℕ)). list.now) way.bytes-is ∙ way.split_at-bytes.ensures.rest)
+      | inr way ↦ inr (way.if-offset-front.is, way.offset-is, ap (λ (list : RefValue (List ℕ)). list.now) way.bytes-is)
+    ]) in
+    let all = take_of_length-le left {i = known.append-count.result} (omega only (known.if-count-len.is, known.len-then-is_empty.ensures.value)) in
+    ap (λ (self : assembler-Assembler Spans). stored self o) known.end-self ∙ known.append-count.ensures.unnamed-2 o
+      ∙ ap (λ (list : List ℕ). or_else (stored it o) (byte_at it.front list o)) all
+      ∙ ap (λ n. or_else (stored it o) (byte_at n left o)) (sym known.if-offset-front-2.is) ∙ rest.3 o

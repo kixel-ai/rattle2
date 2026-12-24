@@ -320,9 +320,9 @@ def test_events():
     group = engine.begin(track, 0)
     reader = engine.open_reader(track, None, 2**62, 1 << 20)
     assert engine.poll(reader, 5) == moq_track.Step.Group(0) and engine.poll(reader, 5) == moq_track.Step.Wait()
-    assert engine.write(group, b"frame", True) == moq_track.Taken.All()
+    assert engine.write(group, b"frame", 0) == moq_track.Taken.All()
     assert engine.pop_woken() == 5 and engine.pop_woken() is None
-    assert engine.poll(reader, 5) == moq_track.Step.Chunk(5, True) and engine.bytes(reader) == b"frame"
+    assert engine.poll(reader, 5) == moq_track.Step.Chunk(5, 0) and engine.bytes(reader) == b"frame"
 
 
 def together(count, run):

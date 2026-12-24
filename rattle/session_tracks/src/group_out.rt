@@ -1,10 +1,8 @@
-//! One group's stream to a subscriber.
-//!
-//! The engine keeps the group in chunks, which don't always end with a frame, and a frame starts with its length. Then a
-//! second reader goes ahead to add that up.
+//! One group's stream to a subscriber. The engine keeps the group in chunks, of which the first of each frame says how long it
+//! is, so that goes out before the rest came.
 
 use crate::publish::Lost;
-use crate::wire::{VERSION, ticks};
+use crate::wire::{Slice, VERSION, ticks};
 use moq_coding::StreamError;
 use moq_lite::{Group, Groups};
 use track_engine::engine::Engine;
@@ -23,15 +21,6 @@ const CHUNKS: u32 = 64;
 /// The number of a Group Stream.
 const KIND: u64 = 0;
 
-/// A frame whose length isn't known yet.
-#[derive(Clone, Copy)]
-struct Measure {
-    /// Its first chunk.
-    first: usize,
-    /// What it has so far.
-    sum: u64,
-}
-
 pub struct GroupOut {
     pub frames: Frames,
     /// The stream of its subscription.
@@ -42,16 +31,9 @@ pub struct GroupOut {
     reader: Id,
     /// When a later group came, if this one was evicted since.
     evicted: Option<u64>,
-    /// How many chunks the reader gave.
-    seen: u64,
-    scout: Option<Id>,
-    /// How many the scout gave.
-    ahead: u64,
-    measure: Option<Measure>,
-    /// The last chunk of a frame that was started is still to come.
-    is_inside: bool,
-    /// It has a frame.
-    has_frames: bool,
+    /// Which of its frames go out, and the index of the next one.
+    slice: Slice,
+    next: u64,
     /// What is written next of the reader's last chunk: where it starts, and how much is left.
     at: usize,
     left: usize,
@@ -61,7 +43,7 @@ pub struct GroupOut {
 
 impl GroupOut {
     /// Starts a group's stream. False if that can't be written.
-    pub fn new(frames: Frames, publication: Id, track: Id, key: u64, max_age: Option<Duration>, reader: Id) -> GroupOut {
+    pub fn new(frames: Frames, publication: Id, track: Id, key: u64, slice: Slice, max_age: Option<Duration>, reader: Id) -> GroupOut {
         GroupOut {
             frames,
             publication,
@@ -70,12 +52,8 @@ impl GroupOut {
             max_age,
             reader,
             evicted: None,
-            seen: 0,
-            scout: None,
-            ahead: 0,
-            measure: None,
-            is_inside: false,
-            has_frames: false,
+            slice,
+            next: 0,
             at: 0,
             left: 0,
             lost: None,
@@ -85,7 +63,7 @@ impl GroupOut {
     /// Says which group it is.
     pub fn name(&mut self, subscribe: u64) {
         if !self.frames.is_named() && self.frames.pipe().is_open() {
-            if !self.frames.group(KIND, &Group { subscribe, key: self.key, frame_start: 0 }, VERSION) {
+            if !self.frames.group(KIND, &Group { subscribe, key: self.key, frame_start: self.slice.first }, VERSION) {
                 self.give_up(StreamError::Internal);
             }
         }
@@ -120,9 +98,6 @@ impl GroupOut {
     pub fn retune(&mut self, engine: &mut Engine, max_age: Option<Duration>) {
         self.max_age = max_age;
         engine.set_budget(self.reader, Moment::at(ticks(max_age)));
-        if let Some(scout) = self.scout {
-            engine.set_budget(scout, Moment::at(ticks(max_age)));
-        }
     }
 
     /// When its time is up, also if nothing of it can be written. The engine only tells those who wait for a chunk.
@@ -174,16 +149,15 @@ impl GroupOut {
     /// Starts a frame, or gives up.
     fn start(&mut self, len: u64) {
         let is_ready = self.frames.is_named() && !self.frames.is_ended() && self.frames.left() == 0 && self.frames.pipe().is_open();
-        self.has_frames = true;
         if !is_ready || !self.frames.frame(len, VERSION) {
             self.give_up(StreamError::Internal);
         }
     }
 
-    /// The group ends. GROUP_END says if that is all of it, which one without a frame can't say.
+    /// The group ends. GROUP_END says if that is all of it, which can't be the first thing that is said of a group.
     fn finish(&mut self, is_whole: bool) {
         let is_ready = self.frames.is_named() && !self.frames.is_ended() && self.frames.left() == 0 && self.frames.pipe().is_open();
-        if !is_ready || (is_whole && self.has_frames && !self.frames.end(VERSION)) {
+        if !is_ready || (is_whole && (self.next > 0 || self.slice.first > 0) && !self.frames.end(VERSION)) {
             return self.give_up(StreamError::Internal);
         }
         self.frames.finish();
@@ -221,46 +195,26 @@ impl GroupOut {
             if self.left > 0 || !self.frames.pipe().is_open() || self.frames.pipe().room() < HEAD_MAX {
                 return false;
             }
-            if let Some(measure) = self.measure {
-                let step = match self.scout(engine) {
-                    Some(scout) => engine.poll(scout, waker),
-                    None => Step::End,
-                };
-                match step {
-                    Step::Wait(_) => return false,
-                    Step::Group(_) => {}
-                    // What it hasn't read is gone, which the reader did read.
-                    Step::Shed(position) if position <= self.seen => self.ahead = position,
-                    Step::Chunk { len, last } => {
-                        self.ahead = self.ahead.saturating_add(1);
-                        if self.ahead > self.seen {
-                            let sum = measure.sum.saturating_add(len as u64);
-                            self.measure = if last { None } else { Some(Measure { first: measure.first, sum }) };
-                            if last {
-                                self.start(sum);
-                                self.lend(engine, measure.first);
-                            }
-                        }
-                    }
-                    _ => self.give_up(StreamError::Evicted),
-                }
-                continue;
+            if self.frames.left() == 0 && self.slice.end.is_some_and(|end| self.next >= end) {
+                // The subscriber wants none of the rest, and nobody says whether there is any.
+                self.finish(false);
+                return false;
             }
             match engine.poll(self.reader, waker) {
                 Step::Wait(_) => return false,
-                Step::Chunk { len, last } => {
-                    self.seen = self.seen.saturating_add(1);
-                    let is_first = !self.is_inside;
-                    self.is_inside = !last;
-                    if is_first && !last {
-                        self.measure = Some(Measure { first: len as usize, sum: len as u64 });
-                        continue;
+                Step::Chunk { len, left } => {
+                    if self.next >= self.slice.first {
+                        if self.frames.left() == 0 {
+                            self.start(left.saturating_add(len as u64));
+                        }
+                        self.lend(engine, len as usize);
                     }
-                    if is_first {
-                        self.start(len as u64);
+                    if left == 0 {
+                        self.next = self.next.saturating_add(1);
                     }
-                    self.lend(engine, len as usize);
                 }
+                // The subscriber wants none of what went.
+                Step::Shed(frame) if frame <= self.slice.first => self.next = frame,
                 Step::Finished(_) => {
                     self.finish(true);
                     return false;
@@ -269,18 +223,12 @@ impl GroupOut {
                     self.finish(false);
                     return false;
                 }
-                // Its time isn't up yet, so the engine had no room for it.
+                Step::Dropped { key: _, is_late: true } => self.give_up(StreamError::Old),
+                // The engine had no room for it.
                 _ => self.give_up(StreamError::Evicted),
             }
         }
         true
-    }
-
-    fn scout(&mut self, engine: &mut Engine) -> Option<Id> {
-        if self.scout.is_none() {
-            self.scout = engine.open_reader(self.track, Some(self.key), self.key.saturating_add(1), ticks(self.max_age));
-        }
-        self.scout
     }
 
     /// The engine's readers go. Gives the stream back.
@@ -293,20 +241,13 @@ impl GroupOut {
             max_age: _,
             reader,
             evicted: _,
-            seen: _,
-            scout,
-            ahead: _,
-            measure: _,
-            is_inside: _,
-            has_frames: _,
+            slice: _,
+            next: _,
             at: _,
             left: _,
             lost: _,
         } = self;
         engine.close_reader(reader);
-        if let Some(scout) = scout {
-            engine.close_reader(scout);
-        }
         frames
     }
 }

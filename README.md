@@ -382,7 +382,7 @@ boundary::price(weight);
 - **A parameter keeps its name**, since Python and TypeScript show it. One without a plain name is refused: a pattern, `_`, `__` or `r#type`.
 - **A name that another language reserves gets changed by rust2**, never by `mir2rs`. TypeScript has `isWhole` for `is_whole`. C and Python put `_` behind a reserved word.
 - **Doc comments go along**, on functions, types, fields and variants. Code in them is marked as text, since it is Rattle's and Rust would run it as a test. A line on what Rattle proved follows.
-- **`interface.txt` says which functions end**, with a line `total` for each that `#[total]` or its crate's `#![total]` has Rattle prove. One that only ends under a condition (`total_if`), or that is `#[partial]`, has no such line. The Rust doesn't use it yet: it's for bindings that may wait for a call.
+- **`interface.txt` says which functions end**, with a line `total` for each that `#[total]` or its crate's `#![total]` has Rattle prove. One that only ends under a condition (`total_if`), or that is `#[partial]`, has no such line. The function's doc comment in Rust says it too.
 
 ### Owned types
 

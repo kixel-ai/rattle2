@@ -1,0 +1,16 @@
+//! The streams that we send on with QUIC: their bytes until the peer has them, and who may write.
+//!
+//! It follows `send.rs` and the sending half of `state.rs` of `kuic::connection::streams`. The credit, the order and the line of
+//! writers are those of `qmux_half` and `qmux_order`. What QUIC adds is that the transport loses frames, so that bytes go out
+//! again, and that a session which ends its streams together lets the peer have what was written before.
+#![never_panics]
+#![total]
+
+mod frames;
+pub mod observe;
+pub mod outbound;
+pub mod sending;
+
+pub use observe::Report;
+pub use outbound::Outbound;
+pub use sending::{Reset, Sending, Stop};

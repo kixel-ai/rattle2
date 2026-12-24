@@ -8,6 +8,7 @@ exports = [
   "flate::impl-Encoder::reset",
   "flate::impl-Encoder::frame",
   "flate::impl-Encoder::held",
+  "flate::impl-Segments::next",
   "flate::impl-Decoder::new",
   "flate::impl-Decoder::reset",
   "flate::impl-Decoder::frame",

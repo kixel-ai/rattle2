@@ -1,0 +1,49 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use None, length, true, ⊤, ◌+◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
+from Rattle.moq_dial.crate.given use dials-impl-Dials-D-list-given, dials-impl-Dials-D-stop-given, dials-impl-Dials-D-unlisted-given
+from Rattle.moq_dial.specs.Dials use Cleared, Filled, Same, is_in, listed, wanted, wish
+from Rattle.moq_dial.specs.Names use at, size, value_in
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden,
+    collections-hash_map-map-HashMap-kept_invariants-Hidden, collections-hash_map-map-HashMap-read-Hidden
+from Rattle.std.specs.Collections.BTree use Ascends
+
+mod _ {𝓁} ⦃the-hash-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
+    ⦃the-hash-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
+  abbrev pub dials-impl-Dials-D-stop : (g : _) → dials-impl-Dials-D-stop-given {𝓁, _} g
+  dials-impl-Dials-D-stop _ = record {
+    loop-i = λ now. size now.peers + now.i ≤ now.i-end;
+    found = λ _. ⊤;
+    found-measure = λ now. size now.found;
+  }
+
+  mod _ ⦃the-tree-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+      ⦃the-tree-kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
+    -- Whoever isn't found yet is still ahead.
+    abbrev pub dials-impl-Dials-D-unlisted : (g : _) → dials-impl-Dials-D-unlisted-given {𝓁, _} g
+    dials-impl-Dials-D-unlisted _ = record {
+      peers = λ now.
+          ((peer : _) → is_in now.gone peer ≡ true → listed now.desired.now peer ≡ None)
+          × ((peer : _) → listed now.desired.now peer ≡ None → wanted (wish (at now.self.now.peers peer)) now.source ≢ None
+            → (is_in now.gone peer ≡ true)
+              ⊎ (value_in now.self.now.peers.seeds now.peers-iterator peer ≡ at now.self.now.peers peer));
+    }
+
+    abbrev pub dials-impl-Dials-D-list : (g : _) → dials-impl-Dials-D-list-given {𝓁, _} g
+    dials-impl-Dials-D-list _ = record {
+      gone = λ now.
+          Same now.args.self.old now.self.old
+          × ((peer : _) → is_in now.gone peer ≡ true → listed now.desired peer ≡ None)
+          × ((peer : _) → Cleared now.source (listed now.desired peer) (is_in now.gone peer)
+              (at now.args.self.old.peers peer) (at now.self.old.peers peer));
+      gone-measure = λ now. length now.gone;
+      left = λ now.
+          Same now.args.self.old now.self.old × Ascends (list_cmp nat_cmp) now.left
+          × ((peer : _) → Filled now.source now.args.self.old.own peer (listed now.left peer) (listed now.args.desired peer)
+              (at now.args.self.old.peers peer) (at now.self.old.peers peer));
+      left-measure = λ now. length now.left;
+    }

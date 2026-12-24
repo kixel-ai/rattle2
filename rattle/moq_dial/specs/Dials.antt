@@ -1,0 +1,126 @@
+-- What the set of dials says of each peer.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ◌&&◌, ◌||◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from Rattle.core.specs.Traits.Cmp use is_eq, list_cmp, nat_cmp
+from Rattle.moq_dial.specs.Names use is_some
+from Rattle.moq_dial.specs.Targets use first, in_turn, leads, put, same_bytes, want
+from Rattle.moq_dial.types use
+    dials-Dials as Dials, dials-Entry as Entry, target-Source as Source, target-Target as Target,
+    target-Wants as Wants
+from Rattle.moq_dial.types use Api, Handle, Static
+pub from Rattle.moq_dial.types use Found
+use Rattle.std.specs.Collections.BTree as btree
+
+-- ---- Who wants a peer, and whose target its dial follows
+
+pub record Wish : Type 0 where
+  pub wants : Wants
+  pub active : Source
+
+abbrev pub nobody : Wants
+nobody = record { fixed = None; api = None; handle = None; found = None }
+
+abbrev pub following : Option Source → Wants → Option Wish
+following None _ = None
+following (Some active) wants = Some (record { wants = wants; active = active })
+
+-- The peer is here while a source wants it. The dial follows the same one as before, or else the most durable that is left.
+abbrev pub turned : Option Wish → Source → Option Target → Option Wish
+turned None _ None = None
+turned None source (Some to) = Some (record { wants = put nobody source (Some to); active = source })
+turned (Some it) source to =
+    let wants : Wants = put it.wants source to in
+    following (in_turn (want wants it.active) it.active (first wants)) wants
+
+abbrev pub wanted : Option Wish → Source → Option Target
+wanted None _ = None
+wanted (Some it) source = want it.wants source
+
+abbrev pub is_found_source : Source → Bool
+is_found_source Static = false
+is_found_source Api = false
+is_found_source Handle = false
+is_found_source Found = true
+
+-- ---- Peers
+
+abbrev pub is_own : Option (List ℕ) → List ℕ → Bool
+is_own None _ = false
+is_own (Some own) peer = same_bytes own peer
+
+-- What a source wants of a peer, but never of this relay itself.
+abbrev pub unless_own : Option (List ℕ) → List ℕ → Option Target → Option Target
+unless_own own peer to = cond (is_own own peer) None to
+
+abbrev pub listed : List (List ℕ × Target) → List ℕ → Option Target
+listed desired peer = btree.lookup (list_cmp nat_cmp peer) desired
+
+abbrev pub is_in : List (List ℕ) → List ℕ → Bool
+is_in [] _ = false
+is_in (first ∷ rest) peer = same_bytes first peer || is_in rest peer
+
+mod _ {D : Type 0} where
+  abbrev pub wish : Option (Entry D) → Option Wish
+  wish None = None
+  wish (Some it) = Some (record { wants = it.wants; active = it.active })
+
+  abbrev pub is_found : Option (Entry D) → Bool
+  is_found it = is_some (wanted (wish it) Found)
+
+  abbrev pub target : Entry D → Option Target
+  target it = want it.wants it.active
+
+  -- The dial has the target of the source that it follows.
+  abbrev pub IsAimed : (aims : D → List ℕ → Target → Type 0) → List ℕ → Entry D → Type 0
+  IsAimed aims peer it = (to : Target) × (target it ≡ Some to) × aims it.dial peer to
+
+  -- What happens to the dial of one peer. It stays while its target does, and goes on wherever it can be led. One that
+  -- starts hasn't given up.
+  abbrev pub Moves : (old new : Option (Entry D)) → Type 0
+  Moves _ None = Unit
+  Moves None (Some it) = it.has_ended ≡ false
+  Moves (Some old) (Some it) =
+      (was to : Target) → target old ≡ Some was → target it ≡ Some to
+      → (was ≡ to → it.dial ≡ old.dial)
+        × (was ≡ to ⊎ (leads was to old.has_ended ≡ true) → (it.number ≡ old.number) × (it.has_ended ≡ old.has_ended))
+        × (leads was to old.has_ended ≡ false → it.has_ended ≡ false)
+
+  -- A source wants something else of a peer.
+  abbrev pub Turned : Source → Option Target → (old new : Option (Entry D)) → Type 0
+  Turned source to old new = (wish new ≡ turned (wish old) source to) × Moves old new
+
+  -- The dial of this number gave up.
+  abbrev pub marked : ℕ → Option (Entry D) → Option (Entry D)
+  marked _ None = None
+  marked number (Some it) =
+      Some (record {
+        wants = it.wants;
+        active = it.active;
+        number = it.number;
+        has_ended = it.has_ended || eqb it.number number;
+        dial = it.dial;
+      })
+
+  abbrev pub if_same : (peer other : List ℕ) → (change : Option (Entry D) → Option (Entry D)) → Option (Entry D)
+      → Option (Entry D)
+  if_same peer other change it = cond (same_bytes peer other) (change it) it
+
+  -- ---- `list` on its way
+
+  -- First it takes those out that the source no longer wants. Such a peer is still ahead, or it is done.
+  abbrev pub Cleared : Source → (desired : Option Target) → (is_ahead : Bool) → (old now : Option (Entry D)) → Type 0
+  Cleared source desired is_ahead old now =
+      ((now ≡ old) × (desired ≡ None → wanted (wish old) source ≢ None → is_ahead ≡ true))
+      ⊎ ((desired ≡ None) × Turned source None old now)
+
+  -- Then it takes the others in order. `left` is what the rest of the list has of the peer.
+  abbrev pub Filled : Source → Option (List ℕ) → (peer : List ℕ) → (left desired : Option Target)
+      → (old now : Option (Entry D)) → Type 0
+  Filled source own peer left desired old now =
+      ((left ≡ None) × Turned source (unless_own own peer desired) old now)
+      ⊎ ((left ≢ None) × (left ≡ desired) × (now ≡ old))
+
+-- What no step changes.
+abbrev pub Same : {D : Type 0} (old new : Dials D) → Type 0
+Same old new =
+    (new.own ≡ old.own) × (new.most_found ≡ old.most_found) × (new.is_frozen ≡ old.is_frozen)

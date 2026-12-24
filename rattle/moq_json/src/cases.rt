@@ -1,0 +1,200 @@
+//! Runs a script of steps on an encoder and a decoder, and makes a number of all that they answer, for Rattle's interpreter
+//! and the translation to agree on.
+//!
+//! A script starts with a byte for the limit of a group, in 16 bytes, and one for that of the reader, in 32 bytes. An odd one
+//! has deltas. Then each step has a byte for what it does, 2 for the length of its block, and the block.
+
+use moq_json_doc::{Elements, Members, Value};
+
+use crate::decoder::Decoder;
+use crate::encoder::{Encoder, Kind, Offer};
+use crate::{read, Error};
+
+/// How deep to look into a value.
+const DEPTH: u32 = 5;
+
+#[derive(Clone, Copy, Drop)]
+struct Hash {
+    value: u64,
+}
+
+impl Hash {
+    fn number(&mut self, it: u64) {
+        self.value = self.value.wrapping_mul(0x100_0000_01b3).wrapping_add(it ^ (it >> 32));
+    }
+
+    fn bytes(&mut self, it: &[u8]) {
+        self.number(it.len() as u64);
+        for byte in it {
+            self.number(*byte as u64);
+        }
+    }
+
+    fn error(&mut self, error: Error) {
+        self.number(match error {
+            Error::Refused(moq_json_doc::Refusal::Malformed) => 11,
+            Error::Refused(moq_json_doc::Refusal::DuplicateKey) => 12,
+            Error::Refused(moq_json_doc::Refusal::TooDeep) => 13,
+            Error::TooLarge => 14,
+            Error::MissingSnapshot => 15,
+        });
+    }
+
+    fn result(&mut self, result: Result<(), Error>) {
+        match result {
+            Ok(()) => self.number(10),
+            Err(error) => self.error(error),
+        }
+    }
+
+    fn value(&mut self, value: Option<Value<'_>>, depth: u32) {
+        let Some(value) = value else {
+            self.number(20);
+            return;
+        };
+        match value {
+            Value::Null => self.number(21),
+            Value::Boolean(it) => self.number(if it { 22 } else { 23 }),
+            Value::Unsigned(it) => {
+                self.number(24);
+                self.number(it);
+            }
+            Value::Negative(it) => {
+                self.number(25);
+                self.number(it);
+            }
+            Value::Float(it) => {
+                self.number(26);
+                self.number(it);
+            }
+            Value::String(it) => {
+                self.number(27);
+                self.bytes(it.as_bytes());
+            }
+            Value::Array(it) => self.elements(it, depth),
+            Value::Object(it) => self.members(it, depth),
+        }
+    }
+
+    fn elements(&mut self, elements: Elements<'_>, depth: u32) {
+        self.number(28);
+        if depth == 0 {
+            return;
+        }
+        let mut rest = elements;
+        'each: loop {
+            let Some(value) = rest.next() else {
+                break;
+            };
+            self.value(Some(value), depth - 1);
+        }
+    }
+
+    fn members(&mut self, members: Members<'_>, depth: u32) {
+        self.number(29);
+        if depth == 0 {
+            return;
+        }
+        let mut rest = members;
+        'each: loop {
+            let Some((key, value)) = rest.next() else {
+                break;
+            };
+            self.bytes(key.as_bytes());
+            self.value(Some(value), depth - 1);
+        }
+    }
+}
+
+/// One step, and the script after it.
+#[derive(Clone, Copy, Drop)]
+struct Step<'a> {
+    what: u8,
+    block: &'a [u8],
+    rest: &'a [u8],
+}
+
+fn step(script: &[u8]) -> Option<Step<'_>>
+    ensures { (it : _) → result ≡ Some it → length it.rest.now < length script.now }
+{
+    if script.len() < 3 {
+        return None;
+    }
+    let length = script[1] as usize + 256 * script[2] as usize;
+    let rest = &script[3..];
+    let length = if length < rest.len() { length } else { rest.len() };
+    let (block, rest) = rest.split_at(length);
+    Some(Step { what: script[0], block, rest })
+}
+
+pub fn run(script: &[u8]) -> u64 {
+    let mut hash = Hash { value: 1 };
+    if script.len() < 2 {
+        return 0;
+    }
+    let mut encoder = Encoder::new(16 * script[0] as u64, script[1] % 2 == 1);
+    let mut decoder = Decoder::new(32 * script[1] as usize);
+    let mut staged: Option<Kind> = None;
+    let mut rest = &script[2..];
+    'steps: loop {
+        let Some(it) = step(rest) else {
+            break;
+        };
+        rest = it.rest;
+        match it.what {
+            0 => match encoder.update(it.block) {
+                Ok(kind) => {
+                    hash.number(match kind {
+                        None => 1,
+                        Some(Kind::Snapshot) => 2,
+                        Some(Kind::Delta) => 3,
+                    });
+                    staged = kind;
+                }
+                Err(error) => {
+                    hash.error(error);
+                    staged = None;
+                }
+            },
+            1 => {
+                let some = encoder.restate();
+                hash.number(if some { 4 } else { 5 });
+                staged = if some { Some(Kind::Snapshot) } else { None };
+            }
+            2 => match encoder.offer(it.block.len() as u64) {
+                Offer::Send => hash.number(6),
+                Offer::Instead => {
+                    hash.number(7);
+                    staged = Some(Kind::Snapshot);
+                }
+                Offer::TooLarge => {
+                    hash.number(8);
+                    staged = None;
+                }
+                Offer::Nothing => hash.number(9),
+            },
+            3 => {
+                hash.value(encoder.frame(), DEPTH);
+                match staged {
+                    Some(Kind::Snapshot) => hash.result(decoder.snapshot(encoder.block())),
+                    Some(Kind::Delta) => hash.result(decoder.delta(encoder.block())),
+                    None => {}
+                }
+                hash.number(if encoder.commit() { 16 } else { 17 });
+            }
+            4 => encoder.reset(),
+            8 => decoder.reset(),
+            5 => hash.result(decoder.snapshot(it.block)),
+            6 => hash.result(decoder.delta(it.block)),
+            7 => {
+                hash.value(decoder.value(), DEPTH);
+                hash.value(encoder.value(), DEPTH);
+            }
+            _ => match read(it.block) {
+                Ok(value) => hash.value(Some(value), DEPTH),
+                Err(error) => hash.error(Error::Refused(error)),
+            },
+        }
+    }
+    hash.value
+}

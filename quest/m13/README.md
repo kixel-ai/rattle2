@@ -10,7 +10,7 @@ Non-goals: exporting a crate that is written in Rust, Dart/C# (deferred until re
 
 - **Port, don't redesign.** rust2's generators and runtimes for these languages work and are tested. Only what feeds them changes: Rattle's `interface.txt` in place of `rust2-extract`, 11,703 lines on nightly `rustc`.
 - **The path stays** `.rt` → MIR → `mir2rs` → `rustc`, with the glue around the safe functions that `mir2rs` writes. Rattle's proof ends at the MIR. The glue, the runtimes and each language's compiler are only tested.
-- **What a proof gives a binding:** `#[total]` proves that a function ends. That it is short, waits on nothing and calls nothing of the host isn't in that, so [the collector](/quest/m13/rattle-ir-and-ffi-core.md) checks it on the MIR.
+- **What a proof gives a binding:** `#[total]` proves that a function ends. That it is short, waits on nothing and calls nothing of the host isn't in that, so [`snek-ffi`](/README.md#leaf-calls) checks it on the MIR.
 - **Hosts:** nothing here needs Rattle. It works from the MIR and [the recorded calls](/README.md#what-is-tested) of each crate. `just ci` passes on ARM64 Linux and [on a Mac](/README.md#on-a-mac), so run it on `azure-arm`, `mini`, `fedora` or `desktop`, and leave `azure-x64` to proofs.
 
 ### Where rust2's parts go
@@ -19,7 +19,8 @@ Paths are those of rust2's [`4c9ccf9e`](https://github.com/kixel-ai/rust2/tree/4
 
 | In rust2 | What becomes of it |
 |---|---|
-| `ffi/ir`, `ffi/cli`, `ffi/c`, `ffi/cpp`, `ffi/std` | Ported by [the core](/quest/m13/rattle-ir-and-ffi-core.md) |
+| `ffi/ir`, `ffi/cli`, `ffi/c`, `ffi/std` | Ported to [`snek-ffi`](/snek-ffi) and [`snek-std`](/snek-std) |
+| `ffi/cpp` | Ported by [C++ and one library of several crates](/quest/m13/rattle-ir-and-ffi-core.md) |
 | `ffi/py`, `ffi/kt` | Ported by [Python and Kotlin](/quest/m13/ffi-python-and-kotlin.md) |
 | `ffi/swift`, `ffi/go`, `ffi/runtime/go` | Ported by [Swift and Go](/quest/m13/ffi-swift-and-go.md). Dart and C# (deleted from rust2 on 2026-12-11) are dropped unless requested |
 | `ffi/node`, and React Native, deleted that day too | Ported by [Node and React Native](/quest/m13/ffi-node-and-react-native.md) |

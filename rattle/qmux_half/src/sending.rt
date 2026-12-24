@@ -1,5 +1,6 @@
 //! What a stream that we send on is up to, besides its bytes.
 
+use crate::outbox::Writes;
 use crate::outgoing::Outgoing;
 use kuic_base::varint::VarInt;
 use qmux_order::Slot;
@@ -61,8 +62,8 @@ pub struct Sending {
     pub released: bool,
 }
 
-impl Sending {
-    pub fn new() -> Sending {
+impl Writes for Sending {
+    fn new() -> Sending {
         Sending {
             phase: Phase::Open,
             stopped: None,
@@ -74,11 +75,26 @@ impl Sending {
         }
     }
 
-    /// Whether more can be written.
-    pub fn is_open(&self) -> bool {
+    fn loses() -> bool {
+        false
+    }
+
+    fn is_open(&self) -> bool {
         matches!(self.phase, Phase::Open)
     }
 
+    fn sent_all(&mut self) -> bool {
+        match self.phase {
+            Phase::Finished { acked, .. } => {
+                self.phase = Phase::Finished { pending: false, acked };
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Sending {
     pub fn is_stopped(&self) -> bool {
         self.stopped.is_some()
     }
@@ -109,17 +125,6 @@ impl Sending {
     /// Whether it has a frame to send.
     pub fn is_pending(&self, out: &Outgoing) -> bool {
         out.has_unsent() || matches!(self.phase, Phase::Finished { pending: true, .. })
-    }
-
-    /// A frame up to its end goes out. Says whether that is the end of the stream too.
-    pub fn sent_all(&mut self) -> bool {
-        match self.phase {
-            Phase::Finished { acked, .. } => {
-                self.phase = Phase::Finished { pending: false, acked };
-                true
-            }
-            _ => false,
-        }
     }
 
     pub fn end(&self, out: &Outgoing) -> Option<End> {

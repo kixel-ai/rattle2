@@ -1,0 +1,11 @@
+-- What a stream's reader has yet to take.
+from Rattle.qmux_half.types use receiving-Receiving
+from RattleGenerated.Prelude use List, drop, ℕ, ◌≡◌
+
+-- The bytes that wait for it, seen or not.
+abbrev pub unread : receiving-Receiving → List ℕ
+unread it = drop it.start it.bytes
+
+-- They stay, and so does how many it saw and took.
+abbrev pub SameBytes : (old new : receiving-Receiving) → Type 0
+SameBytes old new = (new.taken ≡ old.taken) × (new.seen ≡ old.seen) × (unread new ≡ unread old)

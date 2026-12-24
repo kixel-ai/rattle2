@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use mux_carry::{CarryError, Source};
+use mux_carry::{CarryError, Said, Source};
 use mux_init::boxes::{self, Track};
 use mux_init::entry::{self, Audio, AudioCodec, Av1, Colour, InitError, Turn, Video, VideoCodec, Vp9};
 use mux_init::records::{FlacError, OpusError};
@@ -24,6 +24,8 @@ pub struct Rendition {
     pub colour: Option<(Option<u8>, Option<u8>, Option<u8>, Option<bool>)>,
     /// 0 if the catalog doesn't say, or else how many quarters it turns the picture, where 4 is upright.
     pub turns: u8,
+    /// How wide the picture is shown, for how high.
+    pub aspect: (Option<u32>, Option<u32>),
     pub sample_rate: u32,
     pub channels: u32,
     pub has_layout: bool,
@@ -84,6 +86,10 @@ fn turn(it: &Rendition) -> Option<Turn> {
     }
 }
 
+fn aspect(it: &Rendition) -> Option<(u32, u32)> {
+    Some((it.aspect.0?, it.aspect.1?))
+}
+
 fn language(it: &Rendition) -> Option<&[u8]> {
     match &it.language {
         Some(language) => Some(language.as_slice()),
@@ -133,6 +139,7 @@ fn video(it: &Rendition) -> Video<'_> {
         record: record(it),
         is_catalogs: it.is_catalogs,
         turn: turn(it),
+        aspect: aspect(it),
     }
 }
 
@@ -205,13 +212,18 @@ fn declared(id: u32, it: &Rendition) -> Result<(Track, Option<Vec<u8>>), u8> {
         CarryError::NoTracks => 71,
         CarryError::MultipleTracks => 72,
         CarryError::Scale => 44,
+        CarryError::TooLarge => 21,
         CarryError::Unsupported => 70,
     };
     let source = source.map_err(number)?;
     let brands = source.brands.clone();
-    // The catalog has the turn of a video, and the language of audio.
-    let (language, turn) = if it.is_video() { (None, turn(it)) } else { (language(it), None) };
-    Ok((source.track(id, scale, language, turn).map_err(number)?, Some(brands)))
+    // The catalog has the turn and the shape of a video, and the language of audio.
+    let said = if it.is_video() {
+        Said { language: None, turn: turn(it), aspect: aspect(it) }
+    } else {
+        Said { language: language(it), turn: None, aspect: None }
+    };
+    Ok((source.track(id, scale, said).map_err(number)?, brands))
 }
 
 /// The init segment of a file with these tracks, the videos first. If there are more than one, nobody says which error it is.

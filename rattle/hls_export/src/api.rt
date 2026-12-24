@@ -159,7 +159,7 @@ impl Export {
 
     /// The playlist, under names that `parity/hls` gives the real one too.
     pub fn playlist(&self, query: Option<&[u8]>, out: &mut Vec<u8>) {
-        let names = Names { tag: token(b"r8-01234567"), generation: None, init: token(b"0123abcd") };
+        let names = Names::new(token(b"r8-01234567"), None, token(b"0123abcd"));
         if let Some(text) = self.rendition.media_playlist(&names, self.clock, query) {
             put_all(&text, out);
         }

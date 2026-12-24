@@ -430,6 +430,17 @@ mux-record:
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record jitter >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_jitter/moq.txt
 
+# Compare rattle/hls_export with moq-hls, on this many random scripts of each kind, or of those named. It gets moq from GitHub.
+hls-export count="1000000" *kinds:
+    parity/hls/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/hls/Cargo.toml -- {{ count }} {{ kinds }}
+
+# Record what moq-hls answers, which `just ci` compares with rattle/hls_export. Then run `just mir hls_export`.
+hls-export-record:
+    parity/hls/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/hls/Cargo.toml -- record >.tmp/hls/moq.txt
+    mv .tmp/hls/moq.txt rattle/hls_export/moq.txt
+
 # Compare rattle/moq_webrtc with moq-webrtc, on this many random scripts of each kind, or of only one. It gets moq from GitHub.
 webrtc count="1000000" *kind:
     parity/webrtc/fetch.sh

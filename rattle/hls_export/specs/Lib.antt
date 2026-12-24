@@ -7,7 +7,9 @@ pub from Rattle.hls_grid.specs use Count, all_counted
 from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
 from Rattle.hls_grid.types use grid-Grid as Grid
 from Rattle.hls_mpd.types use mpd-Span as Span
-from Rattle.hls_playlist.specs use Query, Reads, SaysFirst, segment_url
+from Rattle.hls_mpd.specs use Text, read
+pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
+from Rattle.hls_playlist.specs use Query, SaysFirst, segment_url
 from Rattle.hls_window.specs use Fits, get_elem?, is_gap, length, sequence, starts_at
 from Rattle.hls_window.types use listing-Listing as Listing, listing-Row as Row, window-Window as Window
 from RattleGenerated.Prelude use List, None, Option, Some, [], false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌
@@ -57,3 +59,9 @@ abbrev pub AreSpans : List Row → List Span → Type 0
 AreSpans _ [] = ⊤
 AreSpans rows (span ∷ spans) =
     ((index : ℕ) × (row : Row) × (get_elem? rows index ≡ Some row) × (starts_at span.start row ≡ true)) × AreSpans rows spans
+
+-- ---- The manifest
+
+-- It is read from the first byte to the last, and ends outside of any tag, name or reference.
+abbrev pub IsManifest : List ℕ → Type 0
+IsManifest text = read (Some Text) text ≡ Some Text

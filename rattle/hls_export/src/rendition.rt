@@ -12,11 +12,20 @@ use crate::clock::Clock;
 #[derive(Clone, Drop)]
 pub struct Names {
     /// The track, and the rules that number it.
-    pub tag: Token,
+    tag: Token,
     /// The run of the publisher.
-    pub generation: Option<Token>,
+    generation: Option<Token>,
     /// The init segment.
-    pub init: Token,
+    init: Token,
+}
+
+impl Names {
+    /// The track and the rules that number it, the run of the publisher, and the init segment.
+    pub fn new(tag: Token, generation: Option<Token>, init: Token) -> Names
+        ensures { (result.tag ≡ tag) × (result.generation ≡ generation) × (result.init ≡ init) }
+    {
+        Names { tag, generation, init }
+    }
 }
 
 /// One rendition. Each time is one of its track.

@@ -1,0 +1,53 @@
+//! What Rust calls beside a `Rendition`, as `mir2rs` exports only functions of this crate.
+
+use hls_escape::Token;
+use hls_grid::Timestamp;
+use hls_mpd::{self as mpd, Manifest};
+use hls_playlist::{Audio, Kind, Video, master};
+
+use crate::rendition::Rendition;
+
+/// Part of a URL that needs no escaping. `None` for text with anything but ASCII letters, digits, `-` and `_`.
+pub fn token(text: &[u8]) -> Option<Token> {
+    Token::new(text)
+}
+
+/// A time of a track, of which a second has `scale` units. `None` for one that moq has no timestamp for.
+pub fn timestamp(value: u64, scale: u64) -> Option<Timestamp> {
+    Timestamp::new(value, scale)
+}
+
+/// The groups to fetch for the URL of a segment, by where each starts in the track's own units. `None` for a segment that isn't
+/// listed, and none for a gap.
+pub fn groups(rendition: &Rendition, segment: u64) -> Option<&[u64]> {
+    let row = rendition.segment(segment)?;
+    Some(row.groups.starts())
+}
+
+/// The same for a segment as the DASH manifest names it: by its start in milliseconds.
+pub fn groups_at(rendition: &Rendition, millis: u64) -> Option<&[u64]> {
+    let row = rendition.segment_at(millis)?;
+    Some(row.groups.starts())
+}
+
+/// The multivariant playlist. Its URLs are each video's, once for each group of audio, or without video each audio's.
+pub fn multivariant(video: Vec<Video>, audio: Vec<Audio>) -> Vec<u8>
+    ensures {
+        (groups : ℕ) × (1 ≤ groups) × (video ≢ [] → specs.Reads (specs.video_urls groups video) result)
+        × (video ≡ [] → specs.Reads (specs.audio_urls audio) result)
+    }
+{
+    master::render(&video, &audio)
+}
+
+/// The DASH manifest, in which each name stays in its attribute.
+pub fn manifest(manifest: Manifest, query: Option<&[u8]>) -> Vec<u8>
+    ensures { specs.IsManifest result }
+{
+    mpd::render(&manifest, query)
+}
+
+/// Where the media playlist of a rendition is, from the multivariant one. A publisher's names are each one segment of the path.
+pub fn rendition_uri(identity: &[u8], kind: Kind, name: &[u8], query: Option<&[u8]>) -> Vec<u8> {
+    master::rendition_uri(identity, kind, name, query)
+}

@@ -2,9 +2,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Storing ⦃this_target : ThisTarget⦄ where
 
-from Rattle.jitter_store.crate.needs use queue-impl-Queue-T-keep-returns-clause-order-goal, queue-impl-Queue-T-push-returns-clause-order-goal, queue-impl-Queue-T-shed-frames-init-goal, queue-impl-Queue-T-shed-frames-preserved-goal, queue-impl-Queue-T-shift-frames-preserved-goal, queue-impl-Queue-T-take-returns-clause-order-goal
+from Rattle.jitter_store.crate.needs use queue-impl-Queue-T-keep-returns-clause-order-goal, queue-impl-Queue-T-push-returns-clause-order-goal, queue-impl-Queue-T-shed-frames-init-goal, queue-impl-Queue-T-shed-frames-preserved-goal, queue-impl-Queue-T-shift-frames-preserved-goal, queue-impl-Queue-T-take-returns-clause-order-goal, queue-impl-Queue-T-put_back-returns-clause-order-goal
 from Rattle.jitter_store.specs use Within, arrived, entries, entry, weigh
-from Rattle.jitter_store.specs.Lemmas.Within use entries_append, entries_set, within_front, within_nil, within_refl, within_step
+from Rattle.jitter_store.specs.Lemmas.Within use entries_append, entries_set, within_back, within_front, within_nil, within_refl, within_step
 from Prim.Native.Nat use ◌+◌
 from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
 from native.List use get_elem?, set
@@ -73,4 +73,13 @@ queue-impl-Queue-T-shift-frames-preserved generics known =
               = grind only (known.get_mut.ensures.value, way.in-Some.is) in
           ap entries lent.1 ∙ entries_set known.frames.self-frames known.frames.at it.old it.new lent.0 (ap entry way.end-it) ∙ known.frames.invariant
       | inr way ↦ grind
+    ]
+
+pub queue-impl-Queue-T-put_back-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → queue-impl-Queue-T-put_back-returns-clause-order-goal {𝓁}
+queue-impl-Queue-T-put_back-returns-clause-order generics known =
+    let all = entry known.args.frame ∷ entries known.args.self.old.frames in
+    let end = ap (λ q. entries q.frames) known.end-self in
+    elim known.match-checked_add.branch [
+      | inl way ↦ subst (λ l. Within l all) (sym (end ∙ ap entries (way.self-frames-is ∙ way.push_front.ensures.value))) (within_refl all)
+      | inr way ↦ subst (λ l. Within l all) (sym (end ∙ ap entries way.self-frames-is)) (within_back [ entry known.args.frame ] (entries known.args.self.old.frames))
     ]

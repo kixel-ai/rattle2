@@ -39,39 +39,39 @@ mod _ {A : Type 0} where
       ])
   best_next all skips key (some best) next none is passed before chosen =
       subst (Best all skips (key + 1)) (sym chosen) (before.0, before.1, omega (before.2), before.3, before.4,
-        λ k other below free at. elim (at_last key k below) [
+        (λ k other below free at. elim (at_last key k below) [
           | inl under ↦ before.5 k other under free at
           | inr same ↦ elim is [
             | inl front ↦ absurd (grind_qf only (front, at, same))
             | inr skipped ↦ absurd (free (subst (λ j. get_elem? skips j ≡ some true) (sym same) skipped))
           ]
-        ])
+        ]), before.6)
   best_next all skips key none next (some it) (inr skipped) passed before chosen = absurd (grind_qf only (passed skipped))
   best_next all skips key (some best) next (some it) (inr skipped) passed before chosen = absurd (grind_qf only (passed skipped))
   best_next all skips key none next (some it) (inl front) passed before chosen =
       subst (Best all skips (key + 1)) (sym chosen) (it, sym front, omega, refl, refl,
-        λ k other below free at. elim (at_last key k below) [
+        (λ k other below free at. elim (at_last key k below) [
           | inl under ↦ absurd (grind_qf only (before k under free, at))
           | inr same ↦ here front k other same at
-        ])
+        ]), λ at. absurd (grind_qf only (passed at)))
     where
       here : some it ≡ front_at all key → (k : ℕ) (other : Frame A) → k ≡ key → front_at all k ≡ some other → GoesBefore key it k other
       here front k other same at = let one : it ≡ other = grind_qf only (front, same, at) in
           subst (GoesBefore key it k) one (inr (refl, inr (refl, omega (same))))
   best_next all skips key (some best) next (some it) (inl front) passed before (inl (kept, later)) =
       subst (Best all skips (key + 1)) (sym kept) (before.0, before.1, omega (before.2), before.3, before.4,
-        λ k other below free at. elim (at_last key k below) [
+        (λ k other below free at. elim (at_last key k below) [
           | inl under ↦ before.5 k other under free at
           | inr same ↦
               let one : it ≡ other = grind_qf only (front, same, at) in
               let under : best.0 ≤ k = omega (before.2, same) in
               subst (GoesBefore best.0 before.0 k) one (grind_qf only (later, before.3, before.4, under))
-        ])
+        ]), before.6)
   best_next all skips key (some best) next (some it) (inl front) passed before (inr (took, sooner)) =
       subst (Best all skips (key + 1)) (sym took) (it, sym front, omega, refl, refl,
-        λ k other below free at. elim (at_last key k below) [
+        (λ k other below free at. elim (at_last key k below) [
           | inl under ↦ sooner_then key best.0 k it before.0 other (grind_qf only (sooner, before.3, before.4)) (before.5 k other under free at)
           | inr same ↦
               let one : it ≡ other = grind_qf only (front, same, at) in
               subst (GoesBefore key it k) one (inr (refl, inr (refl, omega (same))))
-        ])
+        ]), λ at. absurd (grind_qf only (passed at)))

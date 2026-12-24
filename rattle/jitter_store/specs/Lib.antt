@@ -101,6 +101,15 @@ mod _ {A : Type 0} where
       (length new ≡ length old) × ((k : ℕ) → Within (lane new k) (lane old k ++ only k it))
         × ((w : A → ℕ) → queued w new + spent w gone ≡ queued w old + spent w was + w it.item)
 
+  -- A frame of the track `it`, as what track `k` has of it.
+  abbrev pub lone : (k key : ℕ) → Frame A → List (ℤ × ℕ × A)
+  lone k key it = cond (eqb key k) [ entry it ] []
+
+  -- A frame that had left goes back to where it was.
+  abbrev pub Returns : (old : Shelf A) → List A → (new : Shelf A) → List A → ℕ → Frame A → Type 0
+  Returns old was new gone key it =
+      ((k : ℕ) → Within (line new k) (lone k key it ++ line old k)) × ((w : A → ℕ) → stock w new + spent w gone ≡ stock w old + spent w was + w it.item)
+
   abbrev pub front_at : List (Queue A) → ℕ → Option (Frame A)
   front_at [] _ = none
   front_at (it ∷ _) zero = front it.frames
@@ -141,3 +150,4 @@ mod _ {A : Type 0} where
   Best all skips upto (some best) =
       (one : Frame A) × (front_at all best.0 ≡ some one) × (best.0 < upto) × (one.generation ≡ best.1) × (one.decode ≡ best.2)
         × ((k : ℕ) (other : Frame A) → k < upto → Open skips k → front_at all k ≡ some other → GoesBefore best.0 one k other)
+        × Open skips best.0

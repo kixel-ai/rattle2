@@ -3,8 +3,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
-from Rattle.jitter_store.crate.given use queue-impl-Queue-T-clear-given, queue-impl-Queue-T-shed-given, queue-impl-Queue-T-shift-given, shelf-impl-Shelf-T-load-given, shelf-impl-Shelf-T-new-given, shelf-impl-Shelf-T-next-given, shelf-impl-Shelf-T-waits-given
-from Rattle.jitter_store.specs use Best, Within, cost, entries, held_frames, lane, line, queued, spent, waits, weigh
+from Rattle.jitter_store.crate.given use queue-impl-Queue-T-clear-given, queue-impl-Queue-T-shed-given, queue-impl-Queue-T-shift-given, shelf-impl-Hold-T-finish-given, shelf-impl-Shelf-T-finish-given, shelf-impl-Shelf-T-load-given, shelf-impl-Shelf-T-new-given, shelf-impl-Shelf-T-next-given, shelf-impl-Shelf-T-shift-given, shelf-impl-Shelf-T-waits-given
+from Rattle.jitter_store.specs use Best, Within, cost, entries, held_frames, lane, line, queued, spent, waiting, waits, weigh
 from native.List use length
 from RattleGenerated.Prelude use usize_bits
 from std.List use [], ◌++◌
@@ -68,3 +68,31 @@ shelf-impl-Shelf-T-next T = record {
 
 abbrev pub shelf-impl-Shelf-T-next-queues-bound {𝓀} : {A : Type 𝓀} → A → ℕ
 shelf-impl-Shelf-T-next-queues-bound _ = 2 ^ 64
+
+abbrev pub shelf-impl-Hold-T-finish {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → shelf-impl-Hold-T-finish-given {𝓁, _} T
+shelf-impl-Hold-T-finish T = record {
+  frames = λ now. (w : _ → ℕ) → spent w now.gone.old + waiting w now.frames ≡ spent w now.args.gone.old + waiting w now.args.self.frames;
+  frames-measure = λ now. length now.frames;
+}
+
+abbrev pub shelf-impl-Hold-T-finish-frames-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+shelf-impl-Hold-T-finish-frames-bound _ = 2 ^ 64
+
+abbrev pub shelf-impl-Shelf-T-finish {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → shelf-impl-Shelf-T-finish-given {𝓁, _} T
+shelf-impl-Shelf-T-finish T = record {
+  queues = λ now. (w : _ → ℕ) → spent w now.gone.old + queued w now.queues ≡ spent w now.args.gone.old + queued w now.args.self.queues;
+  queues-measure = λ now. length now.queues;
+}
+
+abbrev pub shelf-impl-Shelf-T-finish-queues-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+shelf-impl-Shelf-T-finish-queues-bound _ = 2 ^ 64
+
+abbrev pub shelf-impl-Shelf-T-shift {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → shelf-impl-Shelf-T-shift-given {𝓁, _} T
+shelf-impl-Shelf-T-shift T = record {
+  queues = λ now. ((k : ℕ) → lane now.self.old.queues k ≡ lane now.args.self.old.queues k)
+    × ((w : _ → ℕ) → queued w now.self.old.queues ≡ queued w now.args.self.old.queues);
+  queues-measure = λ now. length now.self.queues - now.at;
+}
+
+abbrev pub shelf-impl-Shelf-T-shift-queues-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+shelf-impl-Shelf-T-shift-queues-bound _ = 2 ^ 64

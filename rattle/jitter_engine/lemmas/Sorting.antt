@@ -1,13 +1,14 @@
 -- How what the queues do adds up to what the buffer does.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, min
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌, min
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.jitter_engine.specs use Ends, GoesBefore, Open, Releases, Sorts, Waits
+from Rattle.jitter_engine.specs use Covers, Ends, GoesBefore, Open, Releases, Sorts, Waits
 from Rattle.jitter_engine.types use engine-Engine as Engine
 from Rattle.jitter_store.specs use Keeps, Leaves, Places, Takes, Within, arrived, cost, entry, front_at, held_frames, lane, line, only, queued, spent, stock, waiting, waits
 from Rattle.jitter_store.specs.Lemmas.Shelves use same_or_not, takes_held
 from Rattle.jitter_store.specs.Lemmas.Within use cost_append, spent_append, within_append, within_cost, within_front, within_refl, within_trans
 from Rattle.jitter_store.types use queue-Arrival as Arrival, queue-Frame as Frame, queue-Queue as Queue, shelf-Shelf as Shelf
-from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ◌≢◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, length, true, ◌≢◌
+from native.List use get_elem?, set
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
@@ -101,6 +102,11 @@ mod _ {A : Type 0} where
       let two = cost_append (line old it.track) (only it.track it) in
       let three : cost (only it.track it) ≡ it.stamp.cost = grind auto in omega
 
+  pub front_there : (all : List (Queue A)) (k : ℕ) (it : Frame A) → front_at all k ≡ some it → k < length all
+  front_there [] _ _ at = absurd (grind_qf only (at))
+  front_there (_ ∷ _) zero _ _ = omega
+  front_there (_ ∷ all) (suc k) it at = let more = front_there all k it at in omega
+
   -- A frame that is dropped at once.
   pub takes_dropped : (old new : Shelf A) (was gone : List A) (it : Arrival A) → new ≡ old → gone ≡ was ++ [ it.item ] → Takes old was new gone it
   takes_dropped old new was gone it same more =
@@ -108,23 +114,48 @@ mod _ {A : Type 0} where
         ((λ k. within_front (line old k) (only k it)), (λ w. let p = spent_append w was [ it.item ] in omega))
 
   -- The first of the next frame and the end of an acquisition is the time to ask again.
-  pub waits_some : (it : Engine A) (now : ℕ) (was wake : Option ℕ) (at first : ℕ) (next : Frame A) (skips : List Bool)
-      → Ends it now was → front_at it.shelf.queues first ≡ some next → (it.pilot.hold ≡ none → (k : ℕ) → Open skips k)
+  pub waits_some : (it : Engine A) (now : ℕ) (was wake : Option ℕ) (at first : ℕ) (next : Frame A) (passed skips : List Bool)
+      → Ends it now was → front_at it.shelf.queues first ≡ some next → (it.pilot.hold ≡ none → (k : ℕ) → Open passed k → Open skips k)
       → ((k : ℕ) (other : Frame A) → Open skips k → front_at it.shelf.queues k ≡ some other → GoesBefore first next k other)
       → now < next.deadline → wake ≡ some at → at ≡ min next.deadline (elim was [ some end ↦ end | none ↦ next.deadline ])
-      → Waits it now wake
-  waits_some it now none wake at first next skips ends front free best ahead is least =
+      → Waits it passed now wake
+  waits_some it now none wake at first next passed skips ends front free best ahead is least =
       (((λ t same. let one : t ≡ at = grind_qf only (is, same) in omega),
         (λ held some_held. absurd (grind_qf only ((ends.1 held some_held).1)))),
-       (λ none_held key one there. (first, next, front, best key one (free none_held key) there, ahead, at, is, omega)))
-  waits_some it now (some end) wake at first next skips ends front free best ahead is least =
+       (λ none_held key one may there. (first, next, front, best key one (free none_held key may) there, ahead, at, is, omega)))
+  waits_some it now (some end) wake at first next passed skips ends front free best ahead is least =
       let later = ends.0 end refl in
       (((λ t same. let one : t ≡ at = grind_qf only (is, same) in omega),
         (λ held some_held. let was = ends.1 held some_held in let one : end ≡ was.0 = grind_qf only (was.1) in
            (at, is, omega (one, was.2, least)))),
-       (λ none_held key one there. (first, next, front, best key one (free none_held key) there, ahead, at, is, omega)))
+       (λ none_held key one may there. (first, next, front, best key one (free none_held key may) there, ahead, at, is, omega)))
 
-  pub waits_none : (it : Engine A) (now : ℕ) (wake : Option ℕ) (skips : List Bool)
-      → Ends it now wake → (it.pilot.hold ≡ none → (k : ℕ) → Open skips k) → ((k : ℕ) → Open skips k → front_at it.shelf.queues k ≡ none)
-      → Waits it now wake
-  waits_none it now wake skips ends free empty = (ends, λ none_held key one there. absurd (grind_qf only (empty key (free none_held key), there)))
+  pub waits_none : (it : Engine A) (now : ℕ) (wake : Option ℕ) (passed skips : List Bool)
+      → Ends it now wake → (it.pilot.hold ≡ none → (k : ℕ) → Open passed k → Open skips k) → ((k : ℕ) → Open skips k → front_at it.shelf.queues k ≡ none)
+      → Waits it passed now wake
+  waits_none it now wake passed skips ends free empty = (ends, λ none_held key one may there. absurd (grind_qf only (empty key (free none_held key may), there)))
+
+-- To name a track more, at the end or where one was, uncovers none.
+pub covers_push : (passed skips : List Bool) (more : Bool) → Covers passed skips → Covers passed (skips ++ [ more ])
+covers_push passed skips more (long, now) =
+    (grind (auto, long), (λ k at. at_front skips [ more ] k (now k at)))
+  where
+    at_front : (a b : List Bool) (k : ℕ) → get_elem? a k ≡ some true → get_elem? (a ++ b) k ≡ some true
+    at_front [] _ _ at = absurd (grind_qf only (at))
+    at_front (_ ∷ _) _ zero at = at
+    at_front (_ ∷ a) b (suc k) at = at_front a b k at
+
+pub covers_set : (passed skips : List Bool) (i : ℕ) → Covers passed skips → Covers passed (set skips i true)
+covers_set passed skips i (long, now) =
+    (omega (long, same_length skips i), (λ k at. kept skips i k (now k at)))
+  where
+    same_length : (a : List Bool) (i : ℕ) → length (set a i true) ≡ length a
+    same_length [] _ = refl
+    same_length (_ ∷ _) zero = refl
+    same_length (_ ∷ a) (suc i) = ap suc (same_length a i)
+    kept : (a : List Bool) (i k : ℕ) → get_elem? a k ≡ some true → get_elem? (set a i true) k ≡ some true
+    kept [] _ _ at = at
+    kept (_ ∷ _) zero zero _ = refl
+    kept (_ ∷ _) zero (suc _) at = at
+    kept (_ ∷ _) (suc _) zero at = at
+    kept (_ ∷ a) (suc i) (suc k) at = kept a i k at

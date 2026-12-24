@@ -4,7 +4,7 @@
 //! that goes out as [`Ready`], and one that is dropped in `gone`.
 
 use jitter_clock::fit::{later, real, Real};
-use jitter_clock::pilot::{Fate, JitterError, Opened, Pilot, Push, Stamp};
+use jitter_clock::pilot::{Admit, Fate, JitterError, Opened, Pilot, Push, Stamp};
 use jitter_steer::acquire::{acquired_by, hold_frame, land, landed, place};
 use jitter_steer::steer::{choosing, steer};
 use jitter_store::queue::{Arrival, Frame};
@@ -123,6 +123,7 @@ impl<T> Engine<T> {
     fn acquired(&mut self, now: u64, gone: &mut Vec<T>)
         ensures keeps { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
         ensures held { self.new.shelf.held ≡ None }
+        ensures size { length self.new.shelf.queues ≡ length self.old.shelf.queues }
     {
         let Some(Hold { about, mut frames }) = self.shelf.held.take() else { return };
         let loads = self.shelf.loads();
@@ -253,20 +254,30 @@ impl<T> Engine<T> {
         }
     }
 
-    /// Which tracks the hold keeps back.
-    fn skips(&self) -> Vec<bool>
-        ensures { self.now.pilot.hold ≡ None → (k : ℕ) → specs.Open result k }
+    /// Which tracks to pass over: those that the caller names, and those that the hold keeps back.
+    fn skips(&self, passed: &Vec<bool>) -> Vec<bool>
+        ensures more { (k : ℕ) → specs.Open result k → specs.Open passed.now k }
+        ensures same { self.now.pilot.hold ≡ None → (k : ℕ) → specs.Open passed.now k → specs.Open result k }
     {
-        let mut skips = Vec::new();
-        let Some(span) = self.pilot.hold else { return skips };
+        let Some(span) = self.pilot.hold else { return passed.clone() };
         if self.shelf.spans(span) {
-            return skips;
+            return passed.clone();
         }
-        'keys: for key in 0..self.shelf.tracks() {
-            skips.push(match self.shelf.first(key) {
+        let mut skips = passed.clone();
+        let mut key = 0;
+        'keys: while key < self.shelf.tracks() {
+            let held = match self.shelf.first(key) {
                 Some(it) => self.pilot.held_back(key, it.generation, it.decode),
                 None => false,
-            });
+            };
+            if key >= skips.len() {
+                skips.push(held);
+            } else if held {
+                if let Some(it) = skips.get_mut(key) {
+                    *it = true;
+                }
+            }
+            key += 1;
         }
         skips
     }
@@ -275,6 +286,7 @@ impl<T> Engine<T> {
     fn turn(&mut self, now: u64, gone: &mut Vec<T>) -> Option<u64>
         ensures keeps { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
         ensures ends { specs.Ends self.new now result }
+        ensures size { length self.new.shelf.queues ≡ length self.old.shelf.queues }
     {
         let Some(about) = self.shelf.about() else { return None };
         let end = acquired_by(&self.pilot, about);
@@ -285,24 +297,26 @@ impl<T> Engine<T> {
         Some(end)
     }
 
-    /// The next frame that is due, in order: by generation, then by decode time, then by track.
-    pub fn poll(&mut self, now: u64, gone: &mut Vec<T>) -> Polled<T>
+    /// The next frame that is due, in order: by generation, then by decode time, then by track. It passes over the tracks that
+    /// `passed` names.
+    pub fn poll(&mut self, now: u64, passed: &Vec<bool>, gone: &mut Vec<T>) -> Polled<T>
         ensures ready {
             (it : _) → result ≡ types.engine-Polled.Ready it
             → specs.Releases self.old.shelf gone.old self.new.shelf gone.new it.track it.frame
               × ((self.new.pilot.delay ≡ 0) ⊎ (it.frame.deadline ≤ now))
-              × (self.new.pilot.hold ≡ None → specs.IsNext it.track it.frame self.new.shelf.queues)
+              × (self.new.pilot.hold ≡ None → specs.IsNext passed.now it.track it.frame self.new.shelf.queues)
+              × specs.Open passed.now it.track × (it.track < length self.old.shelf.queues)
         }
         ensures waits {
             (wake : _) → result ≡ types.engine-Polled.Pending wake
-            → specs.Keeps self.old.shelf gone.old self.new.shelf gone.new × specs.Waits self.new now wake
+            → specs.Keeps self.old.shelf gone.old self.new.shelf gone.new × specs.Waits self.new passed.now now wake
         }
         ensures failed {
             (error : _) → result ≡ types.engine-Polled.Failed error → specs.Keeps self.old.shelf gone.old self.new.shelf gone.new
         }
     {
         let mut wake = self.turn(now, gone);
-        if let Some(key) = self.shelf.next(&self.skips()) {
+        if let Some(key) = self.shelf.next(&self.skips(passed)) {
             let Some(it) = self.shelf.first(key) else { unreachable!() };
             let deadline = it.deadline;
             if self.pilot.delay == 0 || deadline <= now {
@@ -328,7 +342,7 @@ impl<T> Engine<T> {
         }
         let Some(queue) = self.shelf.queues.get(key) else { return (false, None) };
         let (Some(first), Some(last)) = (queue.first(), queue.last()) else { return (false, None) };
-        if self.skips().get(key).copied().unwrap_or(false) {
+        if self.skips(&Vec::new()).get(key).copied().unwrap_or(false) {
             return (false, None);
         }
         if self.pilot.delay == 0 || first.deadline <= now {
@@ -375,6 +389,26 @@ impl<T> Engine<T> {
         }
     }
 
+    /// Drops all that is here, as what its publisher sends no longer counts. A lag that shows now is no failure.
+    pub fn cut(&mut self, now: u64, gone: &mut Vec<T>)
+        ensures { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
+    {
+        self.acquired(now, gone);
+        self.pilot.failed = None;
+        'keys: for key in 0..self.shelf.tracks() {
+            let count = match self.shelf.queues.get(key) {
+                Some(it) => it.len() as u64,
+                None => 0,
+            };
+            self.shelf.clear(key, gone);
+            self.pilot.lose(key, count, false);
+            // The next frames may need one of these.
+            if count > 0 {
+                self.pilot.set_admit(key, Admit::Waiting);
+            }
+        }
+    }
+
     /// Forgets a track that pushes no more, and drops what it has queued.
     pub fn forget(&mut self, key: usize, gone: &mut Vec<T>)
         ensures { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
@@ -390,7 +424,7 @@ impl<T> Engine<T> {
 
     /// When the frame that goes next is due.
     pub fn front_deadline(&self) -> Option<u64> {
-        let key = self.shelf.next(&self.skips())?;
+        let key = self.shelf.next(&self.skips(&Vec::new()))?;
         Some(self.shelf.first(key)?.deadline)
     }
 

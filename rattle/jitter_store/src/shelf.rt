@@ -11,6 +11,18 @@ pub struct Hold<T> {
     pub frames: VecDeque<Arrival<T>>,
 }
 
+impl<T> Hold<T> {
+    fn finish(self, gone: &mut Vec<T>)
+        ensures { (w : T → ℕ) → specs.spent w gone.new ≡ specs.spent w gone.old + specs.waiting w self.frames }
+    {
+        let Hold { about: _, mut frames } = self;
+        'frames: while let Some(Arrival { item, .. }) = frames.pop_front() {
+            gone.push(item);
+        }
+        frames.destroy_empty();
+    }
+}
+
 #[derive(Drop)]
 pub struct Shelf<T> {
     pub queues: Vec<Queue<T>>,
@@ -155,6 +167,7 @@ impl<T> Shelf<T> {
                 | Some it ↦ (one : _) × (specs.front_at self.now.queues it ≡ Some one)
                     × ((k : ℕ) (other : _) → specs.Open skips.now k → specs.front_at self.now.queues k ≡ Some other
                         → specs.GoesBefore it one k other)
+                    × specs.Open skips.now it
             ]
         }
     {
@@ -210,6 +223,82 @@ impl<T> Shelf<T> {
             Some(it) => Some(it.shed(before, gone)),
             None => None,
         }
+    }
+
+    /// Puts back a track's first frame, which had gone out.
+    pub fn put_back(&mut self, key: usize, frame: Frame<T>, gone: &mut Vec<T>)
+        ensures returns { specs.Returns self.old gone.old self.new gone.new key frame }
+        ensures held { self.new.held ≡ self.old.held }
+    {
+        match self.queues.get_mut(key) {
+            Some(it) => it.put_back(frame, gone),
+            None => {
+                let Frame { item, .. } = frame;
+                gone.push(item);
+            }
+        }
+    }
+
+    /// Drops the frames that wait for a clock.
+    pub fn unhold(&mut self, gone: &mut Vec<T>)
+        ensures { specs.Keeps self.old gone.old self.new gone.new }
+        ensures held { self.new.held ≡ None }
+        ensures queues { self.new.queues ≡ self.old.queues }
+    {
+        if let Some(it) = self.held.take() {
+            it.finish(gone);
+        }
+    }
+
+    /// Drops all of it.
+    pub fn finish(self, gone: &mut Vec<T>)
+        ensures { (w : T → ℕ) → specs.spent w gone.new ≡ specs.spent w gone.old + specs.stock w self }
+    {
+        let Shelf { mut queues, held } = self;
+        'queues: while let Some(it) = queues.pop() {
+            it.finish(gone);
+        }
+        queues.destroy_empty();
+        if let Some(it) = held {
+            it.finish(gone);
+        }
+    }
+
+    /// Moves each deadline later, and each generation up, as a clock's move does.
+    pub fn shift(&mut self, by: u64, generations: u64)
+        ensures line { (k : ℕ) → specs.line self.new k ≡ specs.line self.old k }
+        ensures stock { (w : T → ℕ) → specs.stock w self.new ≡ specs.stock w self.old }
+    {
+        let mut at = 0;
+        'queues: while at < self.queues.len() {
+            if let Some(it) = self.queues.get_mut(at) {
+                it.shift(by, generations);
+            }
+            at += 1;
+        }
+        if let Some(it) = &mut self.held {
+            it.about.generation = it.about.generation.saturating_add(generations);
+        }
+    }
+
+    /// The earliest deadline queued.
+    pub fn soonest(&self) -> Option<u64> {
+        let mut least: Option<u64> = None;
+        'queues: for it in self.queues.iter() {
+            if let Some(at) = it.soonest() {
+                least = Some(at.min(least.unwrap_or(at)));
+            }
+        }
+        least
+    }
+
+    pub fn is_empty(&self) -> bool {
+        'queues: for it in self.queues.iter() {
+            if it.len() > 0 {
+                return false;
+            }
+        }
+        self.held.is_none()
     }
 }
 

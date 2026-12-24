@@ -1,0 +1,353 @@
+-- What the two publishers' buffers do with previews, and at the switch.
+from RattleGenerated.Prelude use ThisTarget
+mod Handling ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.jitter_engine.specs.Lemmas.Sorting use keeps_refl, keeps_trans
+from Rattle.jitter_store.specs.Lemmas.Within use spent_append, within_append, within_back, within_front, within_nil, within_refl, within_trans
+from Rattle.moq_jitter.crate.needs use
+    buffer-impl-Handoff-T-finish-held-preserved-goal, buffer-split-held-init-goal, buffer-split-held-preserved-goal, buffer-split-returns-clause-order-goal, buffer-impl-Replacement-T-queue-held-init-goal, buffer-impl-Replacement-T-queue-held-preserved-goal, buffer-impl-Replacement-T-queue-destroy_empty-requires-goal, buffer-impl-Replacement-T-hold-returns-clause-order-goal, buffer-impl-Replacement-T-hold-returns-clause-all-goal, buffer-impl-Buffer-T-clear-keys-init-goal, buffer-impl-Buffer-T-clear-keys-preserved-goal, buffer-impl-Replacement-T-queue-returns-clause-order-goal, buffer-impl-Replacement-T-queue-returns-clause-all-goal, buffer-impl-Replacement-T-passed-keys-preserved-goal, buffer-impl-Buffer-T-push-returns-then-not-is_among-goal, buffer-impl-Buffer-T-push-returns-then-is_among-goal, buffer-impl-Buffer-T-poll_pending-returns-in_default-clause-order-goal, buffer-impl-Buffer-T-poll_pending-returns-clause-order-goal, buffer-impl-Buffer-T-poll_pending-returns-clause-all-goal, buffer-impl-Buffer-T-hold_pending-returns-clause-all-goal, buffer-impl-Buffer-T-take_pending-returns-clause-order-goal, buffer-impl-Buffer-T-resume_pending-returns-in_err-key-clause-order-goal, buffer-impl-Buffer-T-resume_pending-returns-clause-order-goal, buffer-impl-Buffer-T-commit-returns-clause-order-goal, buffer-impl-Buffer-T-commit-returns-clause-all-goal, buffer-impl-Buffer-T-cancel-returns-clause-order-goal, buffer-impl-Buffer-T-adopted-returns-clause-order-goal
+from Rattle.moq_jitter.specs use Accepts, Keeps, Passes, Splits, Within, apart, course, issued, leaving, left, line, lone, maybe, next, only, pending, previews, spent, stock, total, weight
+from Rattle.moq_jitter.specs.Lemmas.Handing use hold_step, issued_append, last_out, none_left, over, passes_push, queue_step, release_step, split_more, split_one, split_other
+from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use length, ◌≢◌
+from RattleLanguage.Target use address_space
+from native.List use get_elem?, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub buffer-impl-Handoff-T-finish-held-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Handoff-T-finish-held-preserved-goal {𝓁}
+buffer-impl-Handoff-T-finish-held-preserved generics known =
+    λ w. let popped : known.held.held ≡ known.in-Some.field-0 ∷ known.borrow-pop_front.new = grind in
+      let one = ap (issued w) popped in
+      let two = ap (spent w) known.push.ensures.value ∙ spent_append w known.held.gone [ known.in-Some.field-0.frame.item ] in
+      let three = known.held.invariant w in omega
+
+pub buffer-split-held-init {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-split-held-init-goal {𝓁}
+buffer-split-held-init generics known =
+    let empty = known.new-rest.ensures.value in
+    let all = known.args.held in
+    ((λ k. subst (λ l. Within (previews k l ++ previews k all) (previews k all)) (sym empty) (within_refl (previews k all))),
+     ap (previews known.args.key) empty, (λ w. let none_yet = ap (issued w) empty in omega))
+
+pub buffer-split-held-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-split-held-preserved-goal {𝓁}
+buffer-split-held-preserved generics known =
+    let key = known.args.key in
+    let all = known.args.held in
+    let was = known.args.gone.old in
+    let it = known.in-Some.field-0 in
+    let rest = known.held.rest in
+    let gone = known.held.gone in
+    let held = known.borrow-pop_front.new in
+    let popped : known.held.held ≡ it ∷ held = grind in
+    let now = subst (λ l. Splits key all was known.held.one rest l gone) popped known.held.invariant in
+    let Next = λ (s : Option _ × List _ × List _). Splits key all was s.0 s.1 held s.2 in
+    elim known.if-track-key.branch [
+      | inl way ↦ subst Next (λ i. (sym way.one-is i, sym (way.rest-is ∙ way.push_back.ensures.value) i, sym way.gone-is i))
+          (split_other key all was known.held.one rest held gone it way.if-track-key.is now)
+      | inr way ↦ elim way.if-is_some.branch [
+        | inl more ↦ subst Next (λ i. (sym (way.one-is ∙ more.one-is) i, sym way.rest-is i, sym (way.gone-is ∙ more.gone-is ∙ more.push.ensures.value) i))
+            (split_more key all was known.held.one rest held gone it now)
+        | inr one ↦
+            let none_yet : known.held.one ≡ none = grind in
+            subst Next (λ i. (sym (way.one-is ∙ one.one-is ∙ one.replace.ensures.unnamed-2) i, sym way.rest-is i, sym (way.gone-is ∙ one.gone-is) i))
+              (split_one key all was rest held gone it way.if-track-key.is (subst (λ o. Splits key all was o rest (it ∷ held) gone) none_yet now))
+      ]
+    ]
+
+pub buffer-split-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-split-returns-clause-order-goal {𝓁}
+buffer-split-returns-clause-order generics known =
+    λ k. let empty : known.held.held ≡ [] = grind in
+      let now = known.held.invariant.0 k in
+      let bare : previews k known.held.rest ++ previews k known.held.held ≡ previews k known.held.rest
+        = ap (λ l. previews k known.held.rest ++ previews k l) empty ∙ append-nil (previews k known.held.rest) in
+      subst (λ l. Within (maybe k known.held.one ++ l) (previews k known.args.held)) bare now
+
+pub buffer-impl-Replacement-T-queue-held-init {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Replacement-T-queue-held-init-goal {𝓁}
+buffer-impl-Replacement-T-queue-held-init generics known =
+    ((λ k. within_refl (next known.args.self k)), (λ w. refl))
+
+pub buffer-impl-Replacement-T-queue-held-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Replacement-T-queue-held-preserved-goal {𝓁}
+buffer-impl-Replacement-T-queue-held-preserved generics known =
+    let all = known.held.held in
+    let it = known.in-Some.field-0 in
+    let rest = known.borrow-pop_back.new in
+    let popped : all ≡ rest ++ [ it ] = grind (auto, last_out all it) in
+    let old = known.held.engine-shelf in
+    let new = known.borrow-put_back-in-Some.new in
+    let back = known.put_back.ensures.returns in
+    ((λ k. queue_step (next known.args.self k) k rest it old new (subst (λ l. Within (previews k l ++ line old k) (next known.args.self k)) popped (known.held.invariant.0 k)) (back.0 k)),
+     (λ w. let one = known.held.invariant.1 w in let two = back.1 w in let three = ap (issued w) popped ∙ issued_append w rest [ it ] in omega))
+
+pub buffer-impl-Replacement-T-queue-destroy_empty-requires {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Replacement-T-queue-destroy_empty-requires-goal {𝓁}
+buffer-impl-Replacement-T-queue-destroy_empty-requires generics known =
+    let all = known.held.held in
+    let empty : all ≡ [] = none_left all (grind) in
+    ap length known.pop_back.ensures.rest ∙ ap (λ l. length (take (length l - 1) l)) empty
+
+pub buffer-impl-Replacement-T-hold-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Replacement-T-hold-returns-clause-order-goal {𝓁}
+buffer-impl-Replacement-T-hold-returns-clause-order generics known =
+    λ k. let ready = known.args.ready in
+      let old = known.args.self.old in
+      let rest = known.split-one.result.1 in
+      let held : known.args.self.new.held ≡ ready ∷ rest = grind in
+      let split = known.split-one.ensures.order k in
+      let was : known.replace-held.result ≡ old.held = known.replace-held.ensures.value in
+      let same : next known.args.self.new k ≡ (lone k ready.track ready.frame ++ previews k rest) ++ line old.engine.shelf k
+        = ap (λ (r : _). previews k r.held ++ line r.engine.shelf k) known.end-self ∙ ap (λ l. previews k l ++ line old.engine.shelf k) (ap (λ (r : _). r.held) (sym known.end-self) ∙ held) in
+      subst (λ l. Within l (lone k ready.track ready.frame ++ next old k)) (sym same)
+        (hold_step (lone k ready.track ready.frame) (maybe k known.split-one.result.0) (previews k rest) (previews k old.held) (line old.engine.shelf k)
+          (subst (λ l. Within (maybe k known.split-one.result.0 ++ previews k rest) (previews k l)) was split))
+
+pub buffer-impl-Replacement-T-hold-returns-clause-all {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Replacement-T-hold-returns-clause-all-goal {𝓁}
+buffer-impl-Replacement-T-hold-returns-clause-all generics known =
+    λ w. let ready = known.args.ready in
+      let old = known.args.self.old in
+      let rest = known.split-one.result.1 in
+      let held : known.args.self.new.held ≡ ready ∷ rest = grind in
+      let split = known.split-one.ensures.all w in
+      let was = ap (issued w) known.replace-held.ensures.value in
+      let now = ap (issued w) held in
+      let engine = ap (λ (r : _). stock w r.engine.shelf) known.end-self in
+      let out : spent w known.args.gone.new ≡ spent w known.borrow-split.new + weight w known.split-one.result.0 = elim known.after-match-one.branch [
+        | inl way ↦ ap (spent w) way.push.ensures.value ∙ spent_append w known.borrow-split.new [ way.in-Some.field-0.frame.item ]
+            ∙ ap (λ n. spent w known.borrow-split.new + n) (omega ∙ ap (weight w) (sym way.in-Some.is))
+        | inr way ↦ ap (spent w) way.end-gone ∙ omega (ap (weight w) way.in-None.is)
+      ] in
+      omega
+
+pub buffer-impl-Buffer-T-clear-keys-init {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-clear-keys-init-goal {𝓁}
+buffer-impl-Buffer-T-clear-keys-init generics known =
+    keeps_refl known.args.self.old.active.shelf known.args.gone.old
+
+pub buffer-impl-Buffer-T-clear-keys-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-clear-keys-preserved-goal {𝓁}
+buffer-impl-Buffer-T-clear-keys-preserved generics known =
+    let old = known.args.self.old.active.shelf in
+    let was = known.args.gone.old in
+    elim known.if-is_among-these.branch [
+      | inl way ↦ subst (λ (s : _ × _). Keeps old was s.0 s.1) (λ i. (sym way.self-active-shelf-is i, sym way.gone-is i))
+          (keeps_trans old known.keys.self-active-shelf way.borrow-clear-then-is_among-these.new was known.keys.gone way.borrow-clear.new known.keys.invariant way.clear.ensures.value)
+      | inr way ↦ subst (λ (s : _ × _). Keeps old was s.0 s.1) (λ i. (sym way.self-active-shelf-is i, sym way.gone-is i)) known.keys.invariant
+    ]
+
+pub buffer-impl-Replacement-T-queue-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Replacement-T-queue-returns-clause-order-goal {𝓁}
+buffer-impl-Replacement-T-queue-returns-clause-order generics known =
+    λ k. let empty : known.held.held ≡ [] = none_left known.held.held (grind) in
+      subst (λ l. Within (previews k l ++ line known.held.engine-shelf k) (next known.args.self k)) empty (known.held.invariant.0 k)
+
+pub buffer-impl-Replacement-T-queue-returns-clause-all {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Replacement-T-queue-returns-clause-all-goal {𝓁}
+buffer-impl-Replacement-T-queue-returns-clause-all generics known =
+    λ w. let empty : known.held.held ≡ [] = none_left known.held.held (grind) in
+      let one = ap (issued w) empty in let two = known.held.invariant.1 w in let three = ap (spent w) known.end-gone in omega
+
+pub buffer-impl-Replacement-T-passed-keys-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Replacement-T-passed-keys-preserved-goal {𝓁}
+buffer-impl-Replacement-T-passed-keys-preserved generics known =
+    let held = known.args.self.now.held in
+    let key = known.keys.key in
+    let more = passes_push held key known.keys.passed known.has.result known.has.ensures.value known.keys.invariant in
+    let small : (key + 1) % address_space known.target ≡ key + 1 = grind in
+    subst (λ n. Passes held n known.borrow-push.new) (sym small) (subst (λ l. Passes held (key + 1) l) (sym known.push.ensures.value) more)
+
+pub buffer-impl-Buffer-T-push-returns-then-not-is_among {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-push-returns-then-not-is_among-goal {𝓁}
+buffer-impl-Buffer-T-push-returns-then-not-is_among generics known =
+    let self = known.args.self in
+    let gone = known.args.gone in
+    let same : self.new ≡ self.old = grind in
+    let more = known.push.ensures.value in
+    subst (λ (s : _ × _). Accepts self.old gone.old s.0 s.1 known.args.arrival) (λ i. (sym same i, sym more i))
+      (inl (refl, λ k. within_front (line self.old.active.shelf k) (only k known.args.arrival)),
+       λ w. let one = spent_append w gone.old [ known.args.arrival.item ] in omega)
+
+pub buffer-impl-Buffer-T-push-returns-then-is_among {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-push-returns-then-is_among-goal {𝓁}
+buffer-impl-Buffer-T-push-returns-then-is_among generics known =
+    let self = known.args.self in
+    let gone = known.args.gone in
+    let it = known.args.arrival in
+    let was = known.in-Pending.field-0 in
+    let now = known.borrow-it.new in
+    let takes = known.push-pushed.ensures.takes in
+    let step : (k : ℕ) → Within (next now k) (next was k ++ only k it) = λ k.
+      subst (λ r. Within (next r k) (next was k ++ only k it)) (sym known.end-it)
+        (subst (λ l. Within (previews k was.held ++ line known.borrow-push-then-is_among-2.new.shelf k) l) (sym (append_assoc (previews k was.held) (line was.engine.shelf k) (only k it)))
+          (within_append (previews k was.held) (previews k was.held) _ _ (within_refl (previews k was.held)) (takes.0 k))) in
+    let mid : (w : _ → ℕ) → pending w now + spent w known.borrow-push-then-is_among.new ≡ pending w was + spent w gone.old + w it.item = λ w.
+      let one = takes.1 w in let two = ap (pending w) known.end-it in omega in
+    let is_new = known.end-value in
+    let is_old = known.in-Pending.is in
+    elim known.after-match-pushed.branch [
+      | inl way ↦
+          (inr (way.reject.ensures.same, λ k. subst (λ l. Within l (course self.old.handoff k ++ only k it)) (sym (way.reject.ensures.none k)) (within_nil (course self.old.handoff k ++ only k it))),
+           λ w. let one = way.reject.ensures.all w in let two = mid w in let three = ap (apart w) is_new in let four = ap (apart w) is_old in omega)
+      | inr way ↦
+          let same = way.end-self in
+          (inr (ap (λ (s : _). s.active) same, λ k. subst (λ h. Within (course h k) (course self.old.handoff k ++ only k it)) (sym (ap (λ (s : _). s.handoff) same))
+             (over self.old.handoff known.borrow-handoff.new was now is_old is_new (λ a b. Within a (b ++ only k it)) k (step k))),
+           λ w. let one = ap (total w) same in let two = mid w in let three = ap (apart w) is_new in let four = ap (apart w) is_old in let five = ap (spent w) way.end-gone in omega)
+    ]
+
+pub buffer-impl-Buffer-T-poll_pending-returns-in_default-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-poll_pending-returns-in_default-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-poll_pending-returns-in_default-clause-order generics known =
+    let self = known.args.self in
+    let gone = known.args.gone in
+    λ k. let was = known.in-Pending.field-0 in
+      let now = known.borrow-it-in-Pending.new in
+      let shelf = known.borrow-poll-2.new.shelf in
+      let result = known.poll-polled.result in
+      let handed = ap (λ (s : _). s.handoff) known.end-self in
+      let step : Within (leaving k result ++ (previews k was.held ++ line shelf k)) (next was k) = elim known.in_default-2.is [
+        | inl way ↦
+            let it = way.field-0 in
+            let out = known.poll-polled.ensures.ready it way.is in
+            subst (λ r. Within (leaving k r ++ (previews k was.held ++ line shelf k)) (next was k)) (sym way.is)
+              (release_step was.held k it.track it.frame (line shelf k) (line was.engine.shelf k) (known.passed-passed.ensures.value.1 it.track out.4 out.3) (out.0.0 k))
+        | inr way ↦
+            let kept = (known.poll-polled.ensures.waits way.field-0 way.is).0 in
+            subst (λ r. Within (leaving k r ++ (previews k was.held ++ line shelf k)) (next was k)) (sym way.is)
+              (within_append (previews k was.held) (previews k was.held) _ _ (within_refl (previews k was.held)) (kept.0 k))
+      ] in
+      subst (λ h. Within (leaving k result ++ course h k) (course self.old.handoff k)) (sym handed)
+        (over self.old.handoff known.borrow-it.new was now known.in-Pending.is known.end-value (λ a b. Within (leaving k result ++ a) b) k
+          (subst (λ r. Within (leaving k result ++ next r k) (next was k)) (sym known.end-it) step))
+
+pub buffer-impl-Buffer-T-poll_pending-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-poll_pending-returns-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-poll_pending-returns-clause-order generics known =
+    let self = known.args.self in
+    let gone = known.args.gone in
+    λ k. subst (λ l. Within l (course self.old.handoff k)) (sym (known.reject.ensures.none k)) (within_nil (course self.old.handoff k))
+
+pub buffer-impl-Buffer-T-poll_pending-returns-clause-all {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-poll_pending-returns-clause-all-goal {𝓁}
+buffer-impl-Buffer-T-poll_pending-returns-clause-all generics known =
+    let self = known.args.self in
+    let gone = known.args.gone in
+    λ w. let was = known.in-Pending.field-0 in
+      let shelf = known.borrow-poll-2.new.shelf in
+      let polled = known.poll-polled.result in
+      let one = known.reject.ensures.all w in
+      let two = ap (apart w) known.end-value ∙ ap (pending w) known.end-it in
+      let three = ap (apart w) known.in-Pending.is in
+      let four : stock w shelf + spent w known.after-match-polled.gone ≡ stock w was.engine.shelf + spent w gone.old = elim known.after-match-polled.branch [
+        | inl way ↦
+            let out = (known.poll-polled.ensures.ready way.in-Ready.field-0 way.in-Ready.is).0.1 w in
+            let more = ap (spent w) (way.gone-is ∙ way.push.ensures.value) ∙ spent_append w known.borrow-poll.new [ way.in-Ready.field-0.frame.item ] in omega
+        | inr way ↦
+            let same = ap (spent w) way.gone-is in
+            let kept : stock w shelf + spent w known.borrow-poll.new ≡ stock w was.engine.shelf + spent w gone.old = elim way.in_default-polled.is [
+              | inl it ↦ (known.poll-polled.ensures.waits it.field-0 it.is).0.1 w
+              | inr it ↦ (known.poll-polled.ensures.failed it.field-0 it.is).1 w
+            ] in omega
+      ] in omega
+
+pub buffer-impl-Buffer-T-hold_pending-returns-clause-all {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-hold_pending-returns-clause-all-goal {𝓁}
+buffer-impl-Buffer-T-hold_pending-returns-clause-all generics known =
+    let self = known.args.self in
+    let gone = known.args.gone in
+    λ w. let same = ap (total w) known.end-self in
+      elim known.match-handoff.branch [
+        | inl way ↦ let one = way.hold.ensures.all w in let two = ap (apart w) way.end-value in let three = ap (apart w) way.in-Pending.is in omega
+        | inr way ↦ let one = ap (apart w) way.end-value in let two = ap (spent w) way.push.ensures.value ∙ spent_append w gone.old [ known.args.ready.frame.item ] in omega
+      ]
+
+pub buffer-impl-Buffer-T-take_pending-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-take_pending-returns-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-take_pending-returns-clause-order generics known =
+    let self = known.args.self in
+    λ k. let handed = ap (λ (s : _). s.handoff) known.end-self in
+      subst (λ h. Within (previews k known.match-handoff.value ++ course h k) (course self.old.handoff k)) (sym handed) (elim known.match-handoff.branch [
+        | inl way ↦
+            let was = way.in-Pending.field-0 in
+            let given : known.match-handoff.value ≡ was.held = way.value-is ∙ way.replace.ensures.value in
+            let bare : way.borrow-it.new.held ≡ [] = grind in
+            let same : way.borrow-it.new.engine ≡ was.engine = ap (λ (r : _). r.engine) way.end-it in
+            let empty : next way.borrow-it.new k ≡ line was.engine.shelf k = (λ i. previews k (bare i) ++ line (same i).shelf k) in
+            over self.old.handoff known.borrow-handoff.new was way.borrow-it.new way.in-Pending.is way.end-value (λ a b. Within (previews k known.match-handoff.value ++ a) b) k
+              (subst (λ (l : _ × _). Within (previews k l.0 ++ l.1) (next was k)) (λ i. (sym given i, sym empty i)) (within_refl (next was k)))
+        | inr way ↦
+            let given : known.match-handoff.value ≡ [] = grind in
+            subst (λ (s : _ × _). Within (previews k s.0 ++ course s.1 k) (course self.old.handoff k)) (λ i. (sym given i, sym way.end-value i)) (within_refl (course self.old.handoff k))
+      ])
+
+pub buffer-impl-Buffer-T-resume_pending-returns-in_err-key-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-resume_pending-returns-in_err-key-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-resume_pending-returns-in_err-key-clause-order generics known =
+    let self = known.args.self in
+    λ k. let same : self.new.handoff ≡ self.old.handoff = grind in
+      subst (λ h. Within (course h k) (course self.old.handoff k)) (sym same) (within_refl (course self.old.handoff k))
+
+pub buffer-impl-Buffer-T-resume_pending-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-resume_pending-returns-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-resume_pending-returns-clause-order generics known =
+    let self = known.args.self in
+    λ k. let was = known.in-Pending.field-0 in
+      let now = known.borrow-it-in-Pending.new in
+      let one = known.split-one.result.0 in
+      let rest = known.split-one.result.1 in
+      let handed = ap (λ (s : _). s.handoff) known.end-self in
+      let held : now.held ≡ rest = grind in
+      let same : next now k ≡ previews k rest ++ line was.engine.shelf k
+        = (λ i. previews k (held i) ++ line (known.end-it i).engine.shelf k) in
+      let split = subst (λ l. Within (maybe k one ++ previews k rest) (previews k l)) known.replace-held.ensures.value (known.split-one.ensures.order k) in
+      subst (λ h. Within (maybe k one ++ course h k) (course self.old.handoff k)) (sym handed)
+        (over self.old.handoff known.borrow-it.new was now known.in-Pending.is known.end-value (λ a b. Within (maybe k one ++ a) b) k
+          (subst (λ l. Within (maybe k one ++ l) (next was k)) (sym same)
+            (subst (λ l. Within l (next was k)) (append_assoc (maybe k one) (previews k rest) (line was.engine.shelf k))
+              (within_append (maybe k one ++ previews k rest) (previews k was.held) _ _ split (within_refl (line was.engine.shelf k))))))
+
+pub buffer-impl-Buffer-T-commit-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-commit-returns-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-commit-returns-clause-order generics known =
+    λ was is k. let ready = known.args.ready in
+      elim known.match-replace.branch [
+        | inl way ↦
+            let one = way.in-Pending.field-0 in
+            let same : one ≡ was = grind_qf only (way.in-Pending.is, known.replace.ensures.value, is) in
+            let end = ap (λ (s : _). line s.active.shelf k) known.end-self ∙ ap (λ (s : _). line s.active.shelf k) way.self-is ∙ way.switch-old.ensures.order k in
+            subst (λ l. Within l (lone k ready.track ready.frame ++ next was k)) (sym end)
+              (within_trans _ (next way.borrow-hold-in-Pending.new k) _ (way.queue-engine.ensures.order k)
+                (subst (λ r. Within (next way.borrow-hold-in-Pending.new k) (lone k ready.track ready.frame ++ next r k)) same (way.hold.ensures.order k)))
+        | inr way ↦ absurd (grind_qf only (way.in_default.is, known.replace.ensures.value, is))
+      ]
+
+pub buffer-impl-Buffer-T-commit-returns-clause-all {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-commit-returns-clause-all-goal {𝓁}
+buffer-impl-Buffer-T-commit-returns-clause-all generics known =
+    let self = known.args.self in
+    let gone = known.args.gone in
+    λ w. let ready = known.args.ready in
+      let end = ap (total w) known.end-self in
+      let last = known.finish.ensures.value w in
+      let gave = ap (apart w) known.replace-2.ensures.value in
+      let next_is = ap (apart w) known.replace-2.ensures.unnamed-2 in
+      let took = ap (apart w) known.replace.ensures.value in
+      let idle = ap (apart w) known.replace.ensures.unnamed-2 in
+      elim known.match-replace.branch [
+        | inl way ↦
+            let one = ap (apart w) way.in-Pending.is in
+            let two = way.hold.ensures.all w in
+            let three = way.queue-engine.ensures.all w in
+            let four = way.switch-old.ensures.all w in
+            let five = ap (total w) way.self-is in
+            let six = ap (spent w) way.gone-is in
+            let seven = ap (apart w) way.next-is in
+            let eight = ap (apart w) way.switch-old.ensures.same in omega
+        | inr way ↦
+            let five = ap (total w) way.self-is in
+            let six = ap (spent w) (way.gone-is ∙ way.push.ensures.value) ∙ spent_append w gone.old [ ready.frame.item ] in
+            let seven = ap (apart w) way.next-is in omega
+      ]
+
+pub buffer-impl-Buffer-T-cancel-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-cancel-returns-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-cancel-returns-clause-order generics known =
+    λ k. let self = known.args.self in
+      let end = ap (λ (s : _). line s.active.shelf k) known.end-self in
+      subst (λ l. Within l (line self.old.active.shelf k)) (sym end) (elim known.match-replace.branch [
+        | inl way ↦ subst (λ s. Within (line s k) (line self.old.active.shelf k)) (sym way.self-active-shelf-is)
+            (within_trans _ (line way.borrow-unhold-in-Committed.new k) _ (way.clear.ensures.keeps.0 k) (way.unhold.ensures.value.0 k))
+        | inr way ↦ subst (λ s. Within (line s k) (line self.old.active.shelf k)) (sym way.self-active-shelf-is) (within_refl (line self.old.active.shelf k))
+      ])
+
+pub buffer-impl-Buffer-T-adopted-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → buffer-impl-Buffer-T-adopted-returns-clause-order-goal {𝓁}
+buffer-impl-Buffer-T-adopted-returns-clause-order generics known =
+    λ k. let self = known.args.self in
+      let end = ap (λ (s : _). line s.active.shelf k) known.end-self in
+      subst (λ l. Within l (line self.old.active.shelf k)) (sym end) (elim known.match-replace.branch [
+        | inl way ↦ subst (λ (s : _). Within (line s.shelf k) (line self.old.active.shelf k)) (sym way.self-active-is) (way.clear.ensures.keeps.0 k)
+        | inr way ↦ subst (λ (s : _). Within (line s.shelf k) (line self.old.active.shelf k)) (sym way.self-active-is) (within_refl (line self.old.active.shelf k))
+      ])

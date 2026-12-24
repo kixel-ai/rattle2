@@ -1,0 +1,588 @@
+//! One publisher, and at most one that is to replace it: `Buffer` of moq-mux's `jitter`.
+//!
+//! The replacement finds its clock while the active publisher plays on. Its first frames go out as previews, which the caller may
+//! give back until the switch. Then the active publisher's tail is dropped.
+
+use jitter_clock::fit::{later, span};
+use jitter_clock::pilot::{Clock, JitterError, Pilot, Push, Track};
+use jitter_engine::engine::{Engine, Polled, Ready};
+use jitter_steer::steer::choosing;
+use jitter_store::queue::Arrival;
+use std::collections::VecDeque;
+
+/// A replacement whose clock is still sought, or that waits for its cue.
+#[derive(Drop)]
+pub struct Replacement<T> {
+    pub keys: Vec<usize>,
+    pub engine: Engine<T>,
+    /// What went out as a preview and came back, at most one frame of each track.
+    pub held: VecDeque<Ready<T>>,
+}
+
+#[derive(Drop)]
+pub enum Handoff<T> {
+    Idle,
+    Pending(Replacement<T>),
+    /// The replacement's own clock refused a frame.
+    Rejected,
+    /// The replacement plays. The old clock stays for what went out on it.
+    Committed { keys: Vec<usize>, old: Pilot },
+}
+
+#[derive(Drop)]
+pub struct Buffer<T> {
+    pub active: Engine<T>,
+    pub handoff: Handoff<T>,
+}
+
+impl<T> Handoff<T> {
+    /// Drops all that a replacement holds.
+    fn finish(self, gone: &mut Vec<T>)
+        ensures { (w : T → ℕ) → specs.spent w gone.new ≡ specs.spent w gone.old + specs.apart w self }
+    {
+        match self {
+            Handoff::Pending(Replacement { keys: _, engine, mut held }) => {
+                let Engine { pilot: _, shelf } = engine;
+                shelf.finish(gone);
+                'held: while let Some(Ready { frame, .. }) = held.pop_front() {
+                    gone.push(frame.item);
+                }
+                held.destroy_empty();
+            }
+            Handoff::Idle | Handoff::Rejected | Handoff::Committed { .. } => {}
+        }
+    }
+}
+
+/// Takes a track's preview out, if there is one.
+fn split<T>(held: VecDeque<Ready<T>>, key: usize, gone: &mut Vec<T>) -> (Option<Ready<T>>, VecDeque<Ready<T>>)
+    ensures order { (k : ℕ) → specs.Within (specs.maybe k result.0 ++ specs.previews k result.1) (specs.previews k held) }
+    ensures none { specs.previews key result.1 ≡ [] }
+    ensures all {
+        (w : T → ℕ) → specs.weight w result.0 + specs.issued w result.1 + specs.spent w gone.new ≡ specs.issued w held + specs.spent w gone.old
+    }
+{
+    let mut held = held;
+    let mut one: Option<Ready<T>> = None;
+    let mut rest = VecDeque::new();
+    'held: while let Some(it) = held.pop_front() {
+        if it.track != key {
+            rest.push_back(it);
+        } else if one.is_some() {
+            let Ready { frame, .. } = it;
+            gone.push(frame.item);
+        } else {
+            match one.replace(it) {
+                Some(_taken) => unreachable!(),
+                None => {}
+            }
+        }
+    }
+    held.destroy_empty();
+    (one, rest)
+}
+
+fn is_among(keys: &Vec<usize>, key: usize) -> bool {
+    'keys: for it in keys.iter() {
+        if *it == key {
+            return true;
+        }
+    }
+    false
+}
+
+/// Moves a clock later and its generation up.
+fn moved(clock: Option<Clock>, by: u64, generations: u64) -> Option<Clock> {
+    match clock {
+        Some(it) => Some(Clock {
+            anchor: it.anchor.saturating_add(by),
+            generation: it.generation.saturating_add(generations),
+            ..it
+        }),
+        None => None,
+    }
+}
+
+/// Goes on from the old clock: nothing is due before what went out, and the generations are in turn. Returns how much later all is
+/// due.
+fn follow(pilot: &mut Pilot, old: &Pilot, first: Option<u64>) -> (u64, u64) {
+    let by = match (old.released, first) {
+        (Some(old), Some(new)) => old.saturating_sub(new),
+        _ => 0,
+    };
+    let generations = match old.clock {
+        Some(it) => it.generation.saturating_add(1),
+        None => 0,
+    };
+    pilot.clock = moved(pilot.clock, by, generations);
+    pilot.previous = moved(pilot.previous, by, generations);
+    let mut key = 0usize;
+    'lanes: for lane in pilot.lanes.iter_mut() {
+        lane.track = match (lane.track, old.lanes.get(key)) {
+            (Some(it), _) => Some(Track { generation: it.generation.saturating_add(generations), ..it }),
+            (None, Some(it)) => it.track,
+            (None, None) => None,
+        };
+        key = key.saturating_add(1);
+    }
+    let more = span(by);
+    pilot.margin = match pilot.margin {
+        Some((least, closing)) => Some((least + more, closing + more)),
+        None => None,
+    };
+    pilot.spare = match pilot.spare {
+        Some((second, it)) => Some((second, it + more)),
+        None => None,
+    };
+    let horizon = match pilot.horizon {
+        Some(it) => Some(it.saturating_add(by)),
+        None => None,
+    };
+    pilot.horizon = later(horizon, old.released);
+    (by, generations)
+}
+
+/// Gives the tracks that aren't among `keys` back to the old clock.
+fn give_back(old: &mut Pilot, new: &Pilot, keys: &Vec<usize>) {
+    let mut key = 0usize;
+    'lanes: for lane in old.lanes.iter_mut() {
+        lane.track = match new.lanes.get(key) {
+            Some(it) if !is_among(keys, key) => it.track,
+            _ => None,
+        };
+        key = key.saturating_add(1);
+    }
+}
+
+impl<T> Replacement<T> {
+    /// The tracks that have a preview out.
+    fn passed(&self) -> Vec<bool>
+        ensures { specs.Passes self.now.held (length self.now.engine.shelf.queues) result }
+    {
+        let mut passed = Vec::new();
+        'keys: for key in 0..self.engine.tracks() {
+            passed.push(self.has(key));
+        }
+        passed
+    }
+
+    /// Whether a track has a preview here.
+    fn has(&self, key: usize) -> bool
+        ensures { result ≡ false → specs.previews key self.now.held ≡ [] }
+    {
+        'held: for it in self.held.iter() {
+            if it.track == key {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The track of the preview that goes first: of the latest generation, and then by decode time and track.
+    fn first(&self) -> Option<usize> {
+        let mut best: Option<(u64, i128, usize)> = None;
+        'held: for it in self.held.iter() {
+            let (generation, decode, track) = (it.frame.generation, it.frame.decode, it.track);
+            let sooner = match best {
+                Some((most, least, key)) => {
+                    generation > most || (generation == most && (decode < least || (decode == least && track < key)))
+                }
+                None => true,
+            };
+            if sooner {
+                best = Some((generation, decode, track));
+            }
+        }
+        match best {
+            Some((_, _, it)) => Some(it),
+            None => None,
+        }
+    }
+
+    /// Takes back a preview.
+    fn hold(&mut self, ready: Ready<T>, gone: &mut Vec<T>)
+        ensures order { (k : ℕ) → specs.Within (specs.next self.new k) (specs.lone k ready.track ready.frame ++ specs.next self.old k) }
+        ensures all { (w : T → ℕ) → specs.pending w self.new + specs.spent w gone.new ≡ specs.pending w self.old + specs.spent w gone.old + w ready.frame.item }
+        ensures engine { self.new.engine ≡ self.old.engine }
+    {
+        let held = core::mem::replace(&mut self.held, VecDeque::new());
+        let (one, mut rest) = split(held, ready.track, gone);
+        if let Some(Ready { frame, .. }) = one {
+            gone.push(frame.item);
+        }
+        rest.push_front(ready);
+        let empty = core::mem::replace(&mut self.held, rest);
+        empty.destroy_empty();
+    }
+
+    /// Puts all previews back into their queues.
+    fn queue(self, gone: &mut Vec<T>) -> (Engine<T>, Vec<usize>)
+        ensures order { (k : ℕ) → specs.Within (specs.line result.0.shelf k) (specs.next self k) }
+        ensures all { (w : T → ℕ) → specs.stock w result.0.shelf + specs.spent w gone.new ≡ specs.pending w self + specs.spent w gone.old }
+    {
+        let Replacement { keys, mut engine, mut held } = self;
+        'held: while let Some(Ready { track, frame, .. }) = held.pop_back() {
+            engine.shelf.put_back(track, frame, gone);
+        }
+        held.destroy_empty();
+        (engine, keys)
+    }
+}
+
+impl<T> Buffer<T> {
+    pub fn new(delay: u64, tracks: usize, max_bytes: usize, replay: bool) -> Buffer<T>
+        ensures empty { (k : ℕ) → (specs.line result.active.shelf k ≡ []) × (specs.course result.handoff k ≡ []) }
+        ensures none { (w : T → ℕ) → specs.total w result ≡ 0 }
+    {
+        Buffer { active: Engine::new(delay, tracks, max_bytes, replay), handoff: Handoff::Idle }
+    }
+
+    /// Starts to replace the active publisher by one with these tracks, and first waits to hear from those in `expect`. A replacement
+    /// that was under way is dropped.
+    pub fn start(&mut self, keys: Vec<usize>, expect: &Vec<usize>, gone: &mut Vec<T>)
+        ensures same { self.new.active ≡ self.old.active }
+        ensures all { (w : T → ℕ) → specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old }
+    {
+        let pilot = &self.active.pilot;
+        let mut engine = Engine::new(pilot.delay, self.active.tracks(), pilot.max_bytes, pilot.replay);
+        engine.expect(expect);
+        let next = Handoff::Pending(Replacement { keys, engine, held: VecDeque::new() });
+        core::mem::replace(&mut self.handoff, next).finish(gone);
+    }
+
+    /// The engine that a track's frames go to.
+    pub fn reading(&self, key: usize) -> &Engine<T> {
+        match &self.handoff {
+            Handoff::Pending(it) if is_among(&it.keys, key) => &it.engine,
+            _ => &self.active,
+        }
+    }
+
+    /// Takes a frame for its publisher. An error for a replacement ends it, and leaves the active publisher as it is.
+    pub fn push(&mut self, arrival: Arrival<T>, now: u64, gone: &mut Vec<T>) -> Result<Push, JitterError>
+        ensures { specs.Accepts self.old gone.old self.new gone.new arrival }
+    {
+        let key = arrival.track;
+        match &mut self.handoff {
+            Handoff::Committed { keys, .. } if !is_among(keys, key) => {
+                let Arrival { item, .. } = arrival;
+                gone.push(item);
+                return Err(JitterError::Retired);
+            }
+            Handoff::Pending(it) if is_among(&it.keys, key) => {
+                let pushed = it.engine.push(arrival, now, true, gone);
+                if let Err(_) = pushed {
+                    self.reject(gone);
+                }
+                return pushed;
+            }
+            _ => {}
+        }
+        self.active.push(arrival, now, false, gone)
+    }
+
+    fn reject(&mut self, gone: &mut Vec<T>)
+        ensures same { self.new.active ≡ self.old.active }
+        ensures none { (k : ℕ) → specs.course self.new.handoff k ≡ [] }
+        ensures all { (w : T → ℕ) → specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old }
+    {
+        core::mem::replace(&mut self.handoff, Handoff::Rejected).finish(gone);
+    }
+
+    /// The active publisher's next frame, or a replacement's once it plays.
+    pub fn poll(&mut self, now: u64, gone: &mut Vec<T>) -> Polled<T>
+        ensures same { self.new.handoff ≡ self.old.handoff }
+        ensures order { (k : ℕ) → specs.Within (specs.leaving k result ++ specs.line self.new.active.shelf k) (specs.line self.old.active.shelf k) }
+        ensures all { (w : T → ℕ) → specs.left w result + specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old }
+        ensures due { (it : _) → result ≡ specs.goes it → (self.new.active.pilot.delay ≡ 0) ⊎ (it.frame.deadline ≤ now) }
+        ensures waits { (wake : _) → result ≡ specs.pends wake → specs.Waits self.new.active [] now wake }
+    {
+        self.active.poll(now, &Vec::new(), gone)
+    }
+
+    /// The replacement's next frame, as a preview. It passes over tracks whose preview came back.
+    pub fn poll_pending(&mut self, now: u64, gone: &mut Vec<T>) -> Polled<T>
+        ensures same { self.new.active ≡ self.old.active }
+        ensures order { (k : ℕ) → specs.Within (specs.leaving k result ++ specs.course self.new.handoff k) (specs.course self.old.handoff k) }
+        ensures all { (w : T → ℕ) → specs.left w result + specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old }
+        ensures due { (it : _) → result ≡ specs.goes it → specs.NoDelay self.new.handoff ⊎ (it.frame.deadline ≤ now) }
+    {
+        let Handoff::Pending(it) = &mut self.handoff else { return Polled::Pending(None) };
+        let passed = it.passed();
+        let polled = it.engine.poll(now, &passed, gone);
+        let error = match (it.engine.pilot.failed.take(), &polled) {
+            (Some(error), _) => error,
+            (None, Polled::Failed(error)) => *error,
+            (None, _) => return polled,
+        };
+        if let Polled::Ready(Ready { frame, .. }) = polled {
+            gone.push(frame.item);
+        }
+        self.reject(gone);
+        Polled::Failed(error)
+    }
+
+    /// Takes back a preview, and keeps its track from going on.
+    pub fn hold_pending(&mut self, ready: Ready<T>, gone: &mut Vec<T>)
+        ensures same { self.new.active ≡ self.old.active }
+        ensures order { (k : ℕ) → specs.Within (specs.course self.new.handoff k) (specs.lone k ready.track ready.frame ++ specs.course self.old.handoff k) }
+        ensures all { (w : T → ℕ) → specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old + w ready.frame.item }
+    {
+        match &mut self.handoff {
+            Handoff::Pending(it) => it.hold(ready, gone),
+            _ => {
+                let Ready { frame, .. } = ready;
+                gone.push(frame.item);
+            }
+        }
+    }
+
+    /// Gives all previews that came back.
+    pub fn take_pending(&mut self) -> VecDeque<Ready<T>>
+        ensures same { self.new.active ≡ self.old.active }
+        ensures order { (k : ℕ) → specs.Within (specs.previews k result ++ specs.course self.new.handoff k) (specs.course self.old.handoff k) }
+        ensures all { (w : T → ℕ) → specs.issued w result + specs.total w self.new ≡ specs.total w self.old }
+    {
+        match &mut self.handoff {
+            Handoff::Pending(it) => core::mem::replace(&mut it.held, VecDeque::new()),
+            _ => VecDeque::new(),
+        }
+    }
+
+    /// Gives the preview that goes first of those that came back.
+    pub fn resume_pending(&mut self, gone: &mut Vec<T>) -> Option<Ready<T>>
+        ensures same { self.new.active ≡ self.old.active }
+        ensures order { (k : ℕ) → specs.Within (specs.maybe k result ++ specs.course self.new.handoff k) (specs.course self.old.handoff k) }
+        ensures all { (w : T → ℕ) → specs.weight w result + specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old }
+    {
+        let Handoff::Pending(it) = &mut self.handoff else { return None };
+        let key = it.first()?;
+        let held = core::mem::replace(&mut it.held, VecDeque::new());
+        let (one, rest) = split(held, key, gone);
+        let empty = core::mem::replace(&mut it.held, rest);
+        empty.destroy_empty();
+        one
+    }
+
+    /// Goes on with the replacement, whose first frame this is. What the active publisher has queued is dropped.
+    pub fn commit(&mut self, ready: Ready<T>, now: u64, gone: &mut Vec<T>)
+        ensures order {
+            (it : _) → self.old.handoff ≡ specs.replaces it
+            → (k : ℕ) → specs.Within (specs.line self.new.active.shelf k) (specs.lone k ready.track ready.frame ++ specs.next it k)
+        }
+        ensures all { (w : T → ℕ) → specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old + w ready.frame.item }
+    {
+        let next = match core::mem::replace(&mut self.handoff, Handoff::Idle) {
+            Handoff::Pending(mut it) => {
+                it.hold(ready, gone);
+                let (engine, keys) = it.queue(gone);
+                let old = self.switch(engine, now, gone);
+                Handoff::Committed { keys, old }
+            }
+            it => {
+                let Ready { frame, .. } = ready;
+                gone.push(frame.item);
+                it
+            }
+        };
+        core::mem::replace(&mut self.handoff, next).finish(gone);
+    }
+
+    /// Plays from another engine, and returns the clock of the one before.
+    fn switch(&mut self, engine: Engine<T>, now: u64, gone: &mut Vec<T>) -> Pilot
+        ensures same { self.new.handoff ≡ self.old.handoff }
+        ensures order { (k : ℕ) → specs.line self.new.active.shelf k ≡ specs.line engine.shelf k }
+        ensures all {
+            (w : T → ℕ) → specs.stock w self.new.active.shelf + specs.spent w gone.new
+            ≡ specs.stock w engine.shelf + specs.stock w self.old.active.shelf + specs.spent w gone.old
+        }
+    {
+        self.active.cut(now, gone);
+        let mut engine = engine;
+        let first = engine.shelf.soonest();
+        let (by, generations) = follow(&mut engine.pilot, &self.active.pilot, first);
+        engine.shelf.shift(by, generations);
+        let Engine { pilot, shelf } = core::mem::replace(&mut self.active, engine);
+        shelf.finish(gone);
+        pilot
+    }
+
+    /// Goes back to the publisher from before, or drops the replacement.
+    pub fn cancel(&mut self, gone: &mut Vec<T>)
+        ensures order { (k : ℕ) → specs.Within (specs.line self.new.active.shelf k) (specs.line self.old.active.shelf k) }
+        ensures all { (w : T → ℕ) → specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old }
+    {
+        match core::mem::replace(&mut self.handoff, Handoff::Idle) {
+            Handoff::Committed { keys, mut old } => {
+                give_back(&mut old, &self.active.pilot, &keys);
+                self.active.shelf.unhold(gone);
+                self.clear(&keys, true, gone);
+                self.active.pilot = old;
+            }
+            it => it.finish(gone),
+        }
+    }
+
+    /// The switch is out, so the publisher from before is forgotten.
+    pub fn adopted(&mut self, gone: &mut Vec<T>)
+        ensures order { (k : ℕ) → specs.Within (specs.line self.new.active.shelf k) (specs.line self.old.active.shelf k) }
+        ensures all { (w : T → ℕ) → specs.total w self.new + specs.spent w gone.new ≡ specs.total w self.old + specs.spent w gone.old }
+    {
+        match core::mem::replace(&mut self.handoff, Handoff::Idle) {
+            Handoff::Committed { keys, old: _ } => {
+                self.clear(&keys, false, gone);
+                let mut key = 0usize;
+                'lanes: for lane in self.active.pilot.lanes.iter_mut() {
+                    if !is_among(&keys, key) {
+                        lane.track = None;
+                    }
+                    key = key.saturating_add(1);
+                }
+            }
+            it => it.finish(gone),
+        }
+    }
+
+    /// Drops what the active engine has queued of these tracks, or of all others.
+    fn clear(&mut self, keys: &Vec<usize>, these: bool, gone: &mut Vec<T>)
+        ensures same { self.new.handoff ≡ self.old.handoff }
+        ensures keeps { specs.Keeps self.old.active.shelf gone.old self.new.active.shelf gone.new }
+    {
+        'keys: for key in 0..self.active.tracks() {
+            if is_among(keys, key) == these {
+                self.active.shelf.clear(key, gone);
+            }
+        }
+    }
+
+    /// Adds a track, after all others.
+    pub fn add(&mut self) {
+        self.active.add();
+        match &mut self.handoff {
+            Handoff::Pending(it) => it.engine.add(),
+            Handoff::Committed { old, .. } => old.add(),
+            _ => {}
+        }
+    }
+
+    /// The tracks of the replacement, and those that it waits to hear from.
+    pub fn expect_pending(&mut self, tracks: Vec<usize>, expect: &Vec<usize>) {
+        match &mut self.handoff {
+            Handoff::Pending(it) => {
+                it.keys = tracks;
+                it.engine.expect(expect);
+            }
+            Handoff::Committed { keys, .. } => {
+                *keys = tracks;
+                self.active.expect(expect);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn await_pending_held(&mut self, keys: &Vec<usize>, span: u64) {
+        if let Handoff::Pending(it) = &mut self.handoff {
+            it.engine.await_held(keys, span);
+        }
+    }
+
+    /// Drops every frame of the active engine that is due before `before`, now and later.
+    pub fn shed(&mut self, before: u64, gone: &mut Vec<T>)
+        ensures { specs.Keeps self.old.active.shelf gone.old self.new.active.shelf gone.new }
+        ensures same { (k : ℕ) → specs.course self.new.handoff k ≡ specs.course self.old.handoff k }
+    {
+        if let Handoff::Committed { old, .. } = &mut self.handoff {
+            old.shed = later(old.shed, Some(before));
+        }
+        self.active.shed(before, gone);
+    }
+
+    /// Counts a frame that the caller dropped after it was released.
+    pub fn discard(&mut self, key: usize, first: bool) {
+        let engine = match &mut self.handoff {
+            Handoff::Pending(it) if is_among(&it.keys, key) => &mut it.engine,
+            Handoff::Committed { keys, old } if !is_among(keys, key) => {
+                if first {
+                    old.trimmed = old.trimmed.saturating_add(1);
+                    self.active.pilot.set_started(key, false);
+                } else {
+                    old.dropped = old.dropped.saturating_add(1);
+                }
+                return;
+            }
+            _ => &mut self.active,
+        };
+        engine.discard(key, first);
+    }
+
+    /// Counts a frame that the caller dropped before it was pushed.
+    pub fn lose(&mut self, key: usize, ahead: bool) {
+        let engine = match &mut self.handoff {
+            Handoff::Pending(it) if is_among(&it.keys, key) => &mut it.engine,
+            _ => &mut self.active,
+        };
+        engine.lose(key, ahead);
+    }
+
+    /// Forgets a track that pushes no more, and drops what it has queued.
+    pub fn forget(&mut self, key: usize, gone: &mut Vec<T>) {
+        match &mut self.handoff {
+            Handoff::Pending(it) if is_among(&it.keys, key) => {
+                it.engine.forget(key, gone);
+                return;
+            }
+            Handoff::Committed { keys, old } if !is_among(keys, key) => old.forget(key),
+            _ => {}
+        }
+        self.active.forget(key, gone);
+    }
+
+    /// Whether a track has a preview that came back.
+    fn has_preview(&self, key: usize) -> bool {
+        match &self.handoff {
+            Handoff::Pending(it) => it.has(key),
+            _ => false,
+        }
+    }
+
+    /// Whether to stop reading a track, and when to ask again if no frame goes out before.
+    pub fn full(&self, key: usize, now: u64) -> (bool, Option<u64>) {
+        if self.has_preview(key) { (true, None) } else { self.reading(key).full(key, now) }
+    }
+
+    pub fn holds(&self, key: usize) -> bool {
+        self.has_preview(key) || self.reading(key).holds(key)
+    }
+
+    /// When a frame would go out that decodes then, if no clock is being sought and the track is on the latest.
+    pub fn placement(&self, key: usize, restart: u64, decode: i128) -> Option<u64> {
+        let engine = self.reading(key);
+        let clock = engine.pilot.clock?;
+        if choosing(engine.shelf.about()) {
+            return None;
+        }
+        if let Some(track) = engine.pilot.track(key) {
+            if track.restart != restart || track.generation != clock.generation {
+                return None;
+            }
+        }
+        clock.at(engine.pilot.delay, decode)
+    }
+
+    pub fn at(&self, generation: u64, decode: i128) -> Option<u64> {
+        if let Handoff::Committed { old, .. } = &self.handoff {
+            if let Some(it) = old.at(generation, decode) {
+                return Some(it);
+            }
+        }
+        self.active.pilot.at(generation, decode)
+    }
+
+    /// The clock that the frames go out by, or did until the switch is out.
+    pub fn reporting(&self) -> &Pilot {
+        match &self.handoff {
+            Handoff::Committed { old, .. } => old,
+            _ => &self.active.pilot,
+        }
+    }
+}

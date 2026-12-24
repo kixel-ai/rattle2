@@ -1,0 +1,12 @@
+//! The jitter buffer of moq-mux, for Rust to call.
+//!
+//! Everything here is total: no frame makes it panic, overflow, read out of bounds or run forever.
+
+#![total]
+#![never_panics]
+
+pub mod buffer;
+
+fn main() -> u8 {
+    0
+}

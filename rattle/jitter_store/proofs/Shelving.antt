@@ -2,18 +2,18 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Shelving ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.jitter_store.crate.needs use
-    shelf-impl-Shelf-T-new-tracks-preserved-goal, shelf-impl-Shelf-T-add-returns-goal, shelf-impl-Shelf-T-load-frames-init-goal, shelf-impl-Shelf-T-load-returns-goal, shelf-impl-Shelf-T-hold-returns-goal, shelf-impl-Shelf-T-place-returns-clause-queues-goal, shelf-impl-Shelf-T-next-queues-preserved-goal, shelf-impl-Shelf-T-next-returns-goal, shelf-impl-Shelf-T-first-returns-goal, shelf-impl-Shelf-T-pop-returns-goal, shelf-impl-Shelf-T-pop-returns-in_err-get_mut-goal, shelf-impl-Shelf-T-clear-returns-goal, shelf-impl-Shelf-T-shed-returns-goal
-from Rattle.jitter_store.specs use Best, GoesBefore, Keeps, Leaves, Open, Places, Within, cost, entries, spent, weigh, front_at, held_frames, lane, queued, seen, waits
+    shelf-impl-Shelf-T-new-tracks-preserved-goal, shelf-impl-Shelf-T-add-returns-goal, shelf-impl-Shelf-T-load-frames-init-goal, shelf-impl-Shelf-T-load-returns-goal, shelf-impl-Shelf-T-hold-returns-goal, shelf-impl-Shelf-T-place-returns-clause-queues-goal, shelf-impl-Shelf-T-next-queues-preserved-goal, shelf-impl-Shelf-T-next-returns-goal, shelf-impl-Shelf-T-first-returns-goal, shelf-impl-Shelf-T-pop-returns-goal, shelf-impl-Shelf-T-pop-returns-in_err-get_mut-goal, shelf-impl-Shelf-T-clear-returns-goal, shelf-impl-Shelf-T-shed-returns-goal, shelf-impl-Shelf-T-put_back-returns-clause-returns-goal, shelf-impl-Shelf-T-unhold-returns-goal, shelf-impl-Shelf-T-finish-queues-preserved-goal, shelf-impl-Shelf-T-shift-queues-preserved-goal
+from Rattle.jitter_store.specs use Best, GoesBefore, Keeps, Leaves, Open, Places, Within, cost, entries, spent, weigh, front_at, held_frames, lane, queued, seen, waiting, waits
 from Rattle.jitter_store.specs.Lemmas.Choosing use Next, best_next
-from Rattle.jitter_store.specs.Lemmas.Shelves use front_past, keeps_less, keeps_more, keeps_same, lane_at, lane_more, lane_short, leaves, places, places_none, queued_more, takes_held
+from Rattle.jitter_store.specs.Lemmas.Shelves use front_past, keeps_less, keeps_more, keeps_same, keeps_unheld, lane_at, lane_even, lane_more, lane_short, leaves, places, places_none, queued_even, queued_last, queued_more, returns_none, returns_set, takes_held
 from Rattle.jitter_store.specs.Lemmas.Within use cost_append, within_nil
 from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
 from RattleGenerated.Prelude use length, true
-from native.List use get_elem?, set
+from native.List use get_elem?, set, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
@@ -103,16 +103,16 @@ shelf-impl-Shelf-T-next-returns generics known =
           let best = way.in-Some-best.field-0 in
           let now = subst (Best all skips key) way.in-Some-best.is known.queues.invariant.1 in
           subst (λ r. elim r [ | none ↦ (k : ℕ) → Open skips k → front_at all k ≡ none
-              | some it ↦ (one : _) × (front_at all it ≡ some one) × ((k : ℕ) (other : _) → Open skips k → front_at all k ≡ some other → GoesBefore it one k other) ])
+              | some it ↦ (one : _) × (front_at all it ≡ some one) × ((k : ℕ) (other : _) → Open skips k → front_at all k ≡ some other → GoesBefore it one k other) × Open skips it ])
             (sym way.value-is)
-            (now.0, now.1, λ k other free at. let cases : (k < key) ⊎ (length all ≤ k) = omega past in elim cases [
+            (now.0, now.1, (λ k other free at. let cases : (k < key) ⊎ (length all ≤ k) = omega past in elim cases [
               | inl under ↦ now.5 k other under free at
               | inr over ↦ absurd (grind_qf only (front_past all k over, at))
-            ])
+            ]), now.6)
       | inr way ↦
           let now = subst (Best all skips key) way.in-None-best.is known.queues.invariant.1 in
           subst (λ r. elim r [ | none ↦ (k : ℕ) → Open skips k → front_at all k ≡ none
-              | some it ↦ (one : _) × (front_at all it ≡ some one) × ((k : ℕ) (other : _) → Open skips k → front_at all k ≡ some other → GoesBefore it one k other) ])
+              | some it ↦ (one : _) × (front_at all it ≡ some one) × ((k : ℕ) (other : _) → Open skips k → front_at all k ≡ some other → GoesBefore it one k other) × Open skips it ])
             (sym way.value-is)
             (λ k free. let cases : (k < key) ⊎ (length all ≤ k) = omega past in elim cases [
               | inl under ↦ now k under free
@@ -175,4 +175,59 @@ shelf-impl-Shelf-T-shed-returns generics known =
           keeps_less old new key it.old it.new gone.old gone.new lent.0 lent.1 (ap (λ (s : _). s.held) known.end-self)
             (way.shed.ensures.order) way.shed.ensures.all
       | inr way ↦ keeps_same old new gone.old gone.new (grind) (ap (λ (s : _). s.held) known.end-self) (grind)
+    ]
+
+pub shelf-impl-Shelf-T-put_back-returns-clause-returns {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → shelf-impl-Shelf-T-put_back-returns-clause-returns-goal {𝓁}
+shelf-impl-Shelf-T-put_back-returns-clause-returns generics known =
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let gone = known.args.gone in
+    let key = known.args.key in
+    let held = ap (λ (s : _). s.held) known.end-self in
+    elim known.match-get_mut.branch [
+      | inl way ↦
+          let it = way.in-Some.field-0 in
+          let lent : (get_elem? old.queues key ≡ some it.old) × (new.queues ≡ set old.queues key it.new) = grind in
+          returns_set old new key it.old it.new gone.old gone.new known.args.frame lent.0 lent.1 held way.put_back.ensures.order way.put_back.ensures.all
+      | inr way ↦ returns_none old new key gone.old gone.new known.args.frame (grind) held way.push.ensures.value
+    ]
+
+pub shelf-impl-Shelf-T-unhold-returns {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → shelf-impl-Shelf-T-unhold-returns-goal {𝓁}
+shelf-impl-Shelf-T-unhold-returns generics known =
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let gone = known.args.gone in
+    let spent_all : (w : _ → ℕ) → spent w gone.new ≡ spent w gone.old + waiting w (held_frames old.held) = λ w. elim known.after-match-take.branch [
+      | inl way ↦ let same : held_frames old.held ≡ way.in-Some.field-0.frames = grind in
+          way.finish.ensures.value w ∙ ap (λ l. spent w gone.old + waiting w l) (sym same)
+      | inr way ↦ let none_held : held_frames old.held ≡ [] = grind in
+          let one = ap (spent w) way.end-gone in let two = ap (waiting w) none_held in omega
+    ] in
+    keeps_unheld old new gone.old gone.new (ap (λ (s : _). s.queues) known.end-self) (grind) spent_all
+
+pub shelf-impl-Shelf-T-finish-queues-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → shelf-impl-Shelf-T-finish-queues-preserved-goal {𝓁}
+shelf-impl-Shelf-T-finish-queues-preserved generics known =
+    λ w. let all = known.queues.queues in
+      let it = known.in-Some.field-0 in
+      let last : (get_elem? all (length all - 1) ≡ some it) × (known.borrow-pop.new ≡ take (length all - 1) all) = grind_qf only (known.pop.ensures, known.in-Some.is) in
+      let some_left : length all - 1 + 1 ≡ length all = omega (at_bound all (length all - 1) last.0) in
+      let one = queued_last w all (length all - 1) it last.0 some_left in
+      let two = ap (queued w) last.1 in
+      let three = known.finish.ensures.value w in
+      let four = known.queues.invariant w in omega
+
+pub shelf-impl-Shelf-T-shift-queues-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → shelf-impl-Shelf-T-shift-queues-preserved-goal {𝓁}
+shelf-impl-Shelf-T-shift-queues-preserved generics known =
+    let all = known.queues.self-queues in
+    let next = known.borrow-deref_mut.new in
+    let now = known.queues.invariant in
+    elim known.after-match-get_mut.branch [
+      | inl way ↦
+          let it = way.in-Some.field-0 in
+          let lent : (get_elem? all known.queues.at ≡ some it.old) × (next ≡ set all known.queues.at it.new) = grind in
+          ((λ k. ap (λ l. lane l k) lent.1 ∙ lane_even all known.queues.at k it.old it.new lent.0 way.shift.ensures.value ∙ now.0 k),
+           (λ w. ap (queued w) lent.1 ∙ queued_even w all known.queues.at it.old it.new lent.0 way.shift.ensures.value ∙ now.1 w))
+      | inr way ↦
+          let same : next ≡ all = grind in
+          ((λ k. ap (λ l. lane l k) same ∙ now.0 k), (λ w. ap (queued w) same ∙ now.1 w))
     ]

@@ -1,0 +1,253 @@
+-- What the encoder stages is the writer's edit.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Encoder ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.specs.Document use end
+from Rattle.moq_json_doc.specs.Reading use Is
+from Rattle.moq_json_doc.specs.Lemmas.Documents use unique
+from RattleGenerated.Prelude use max
+from Rattle.moq_json_window.crate.needs use
+    encoder-impl-Encoder-commit-invariant_of-self-goal, encoder-impl-Encoder-commit-returns-clause-sent-goal,
+    encoder-impl-Encoder-new-invariant_of-result-goal, encoder-impl-Encoder-push-invariant_of-self-goal,
+    encoder-leave-returns-clause-leaves-goal, encoder-leave-skip-rest-requires-clause-enough-goal
+from Rattle.moq_json_window.specs.Frames use entries_of
+from Rattle.moq_json_window.specs.Lemmas.Kept use commits, how_many, tidied
+from Rattle.moq_json_window.specs.Staging use Encoding, Keeps, Later, no_entries_yet
+from Rattle.moq_json_window.specs.Window use Writer, most_index
+from native.List use drop, drop-drop, drop_left, length, length-append, length-drop, lengths
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, ◌++◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Leaving entries
+
+pub encoder-leave-skip-rest-requires-clause-enough {𝓁} : encoder-leave-skip-rest-requires-clause-enough-goal {𝓁}
+encoder-leave-skip-rest-requires-clause-enough known m is =
+    let (m', is', enough) = known.requires.valid in
+    let same : m ≡ m' = unique 7 m m' is.1 is'.1 (sym is.0 ∙ known.index.ensures.value ∙ is'.0) in
+    subst (λ m. known.args.count ≤ length (entries_of m)) (sym same) enough
+
+pub encoder-leave-returns-clause-leaves {𝓁} : encoder-leave-returns-clause-leaves-goal {𝓁}
+encoder-leave-returns-clause-leaves known m is =
+    let all = known.index.ensures.value in
+    let (bytes, valid, low) = is in
+    let left = known.skip-rest.ensures.value m (all ∙ bytes, valid, omega low) in
+    let rest = known.skip-rest.result.now in
+    let cut : drop known.args.now.gone known.args.kept.now ≡ left.front ++ rest = bytes ∙ left.splits in
+    let long : length known.args.kept.now - known.args.now.gone ≡ length left.front + length rest =
+      sym (length-drop known.args.now.gone known.args.kept.now) ∙ ap length cut ∙ length-append left.front rest in
+    let at : known.args.now.gone + length left.front ≡ known.len.result - known.len-2.result =
+      omega (long, known.len.ensures.value, known.len-2.ensures.value, known.requires.gone) in
+    let rest_is : drop (known.len.result - known.len-2.result) known.args.kept.now ≡ rest =
+      ap (λ n. drop n known.args.kept.now) (sym at)
+      ∙ sym (drop-drop (length left.front) known.args.now.gone known.args.kept.now)
+      ∙ ap (drop (length left.front)) cut ∙ drop_left left.front rest in
+    (left.left, subst (Is 7 125 left.left) (sym rest_is) (left.is.0, left.is.1, omega (left.low, low)), left.entries)
+
+-- ---- The invariant
+
+pub encoder-impl-Encoder-new-invariant_of-result {𝓁} : encoder-impl-Encoder-new-invariant_of-result-goal {𝓁}
+encoder-impl-Encoder-new-invariant_of-result known = record { valid = record {
+  had = (no_entries_yet, record {
+    entries = end;
+    are = (rw known.new.ensures.value refl, tt, omega);
+    say = refl;
+    gone = omega;
+    offset = refl;
+    ordered = (omega, omega);
+    last_is = refl;
+  });
+  small = omega;
+  later = λ some. absurd (some refl);
+  adds = λ some. absurd (some refl);
+  started = λ op. absurd (grind only op);
+  short = λ _ _. omega;
+  stays_short = λ some. absurd (some refl);
+  room = rw known.new.ensures.value omega;
+  waste = omega;
+  few = omega;
+  fits = omega;
+  most_small = elim known.if-max_group_bytes-lt33554432.branch [
+    | inl way ↦ omega (way.most-is, way.if-max_group_bytes-lt33554432.is)
+    | inr way ↦ omega (way.most-is)
+    ];
+  offered = λ _ missed. absurd (grind only missed);
+}; }
+
+pub encoder-impl-Encoder-push-invariant_of-self {𝓁} : encoder-impl-Encoder-push-invariant_of-self-goal {𝓁}
+encoder-impl-Encoder-push-invariant_of-self known =
+    let self = known.if-is_some.self in
+    let valid = known.ranges-if-is_some.self-invariant.valid in
+    let (writer, keeps) = valid.had in
+    let (is_entry, _) = known.open_within.ensures.sound _ known.in-Ok.is in
+    let entry : known.borrow-extend_from_copies.new ≡ known.args.entry.now =
+      known.extend_from_copies.ensures.value ∙ ap (λ out. out ++ known.args.entry.now) known.clear.ensures.empties in
+    let next = known.after-match-max_records.self-next in
+    let stays : Later self.kept self.now self.now self.end true = record {
+      forward = (omega, omega);
+      ordered = keeps.ordered;
+      gone = (omega, keeps.gone);
+      same = λ _. refl;
+      leaves = λ m is. (m, is, ap (λ n. drop n (entries_of m)) {x = 0} omega);
+    } in
+    let moved : Later self.kept self.now next self.end true
+        × ((limit : ℕ) → self.max_records ≡ some limit → self.end + 1 - next.start ≤ max limit 1) =
+      elim known.after-match-max_records.branch [
+      | inl way ↦
+          let same : (limit : ℕ) → self.max_records ≡ some limit → limit ≡ way.in-Some.field-0 =
+            λ limit is. grind only (is, way.in-Some.is) in
+          elim way.after-if-count-gt0.branch [
+          | inl less ↦
+              let place = less.leave-next.ensures.place in
+              let kept : less.deref.result.now ≡ self.kept = grind only (less.deref.ensures.value) in
+              let is : next ≡ less.leave-next.result = way.self-next-is ∙ less.self-next-is in
+              (rw is (record {
+                forward = (omega (place.0), omega (place.1));
+                ordered = (omega (place.0, place.1, keeps.ordered), omega (place.0, less.if-count-gt0.is, way.count.is));
+                gone = (place.2, subst (λ kept. less.leave-next.result.gone ≤ length kept) kept place.3);
+                same = λ _. place.1;
+                leaves = λ m is.
+                  let (left, are, say) = less.leave-next.ensures.leaves m
+                    (subst (λ kept. Is 7 125 m (drop self.now.gone kept)) (sym kept) is) in
+                  (left, subst (λ kept. Is 7 125 left (drop less.leave-next.result.gone kept)) kept are,
+                    say ∙ ap (λ n. drop n (entries_of m)) {x = 1} (omega (place.0)));
+              }), λ limit is_limit. rw is (omega (valid.short limit is_limit, place.0, less.if-count-gt0.is, way.count.is)))
+          | inr all ↦
+              let is : next ≡ self.now = way.self-next-is ∙ all.self-next-is in
+              (rw is stays, λ limit is_limit. rw is (elim all.not-then-count-gt0.branch [
+                | inl empty ↦ grind only (empty.if-count-gt0.is, way.count.is)
+                | inr few ↦ grind only (few.if-count-most.is, way.count.is, same limit is_limit)
+                ]))
+          ]
+      | inr way ↦
+          (rw way.self-next-is stays, λ limit is_limit. absurd (grind only (is_limit, way.in-None.is)))
+      ] in
+    record { valid = record {
+      had = valid.had;
+      small = valid.small;
+      later = λ _. moved.0;
+      adds = λ _ _. (rw entry is_entry, known.if-end-ge9007199254740991.is,
+        rw entry (omega (known.if-len-kept.is, known.kept.is, known.len.ensures.value, known.len-2.ensures.value, valid.room)));
+      started = λ op. elim known.after-if-ops.branch [
+        | inl way ↦ (way.if-group_frames-gt0.is, way.if-group_frames-lt1024.is)
+        | inr way ↦ absurd (grind only (op, way.kind-is))
+        ];
+      short = valid.short;
+      stays_short = λ _ _. moved.1;
+      room = valid.room;
+      waste = valid.waste;
+      few = valid.few;
+      fits = valid.fits;
+      most_small = valid.most_small;
+      offered = λ _ missed. absurd (grind only missed);
+    }; }
+
+-- ---- A commit
+
+pub encoder-impl-Encoder-commit-invariant_of-self {𝓁} : encoder-impl-Encoder-commit-invariant_of-self-goal {𝓁}
+encoder-impl-Encoder-commit-invariant_of-self known =
+    let old = known.args.self.old in
+    let valid = known.ranges.self-invariant.valid in
+    let (writer, keeps) = valid.had in
+    let some_staged : old.staged ≢ none = λ missed. absurd (grind only (missed, known.in-Some.is)) in
+    let later = valid.later some_staged in
+    let adds = valid.adds some_staged in
+    let (_, after, _, _, kept) = commits known.in-Some.field-0 old.kept old.entry old.now old.next old.end old.pushes writer keeps later
+      (λ is. let (entry, less, _) = adds is in (entry, less)) valid.small in
+    let edited : (known.if-pushes.self-kept ≡ old.kept ++ cond old.pushes old.entry [])
+        × (known.if-pushes.self-end ≡ old.end + cond old.pushes 1 0)
+        × (known.if-pushes.self-end ≤ most_index)
+        × (length known.if-pushes.self-kept - old.next.gone ≤ 0x40000000)
+        × ((limit : ℕ) → old.max_records ≡ some limit → known.if-pushes.self-end - old.next.start ≤ max limit 1) =
+      elim known.if-pushes.branch [
+      | inl way ↦
+          let (_, less, room) = adds way.if-pushes.is in
+          let entry : way.deref.result.now ≡ old.entry = grind only (way.deref.ensures.value) in
+          let kept_is : known.if-pushes.self-kept ≡ old.kept ++ old.entry =
+            way.self-kept-is ∙ way.extend_from_copies.ensures.value ∙ ap (◌++◌ old.kept) entry in
+          (kept_is ∙ rw way.if-pushes.is refl, way.self-end-is ∙ rw way.if-pushes.is refl, omega (way.self-end-is, less),
+            omega (ap length kept_is, length-append old.kept old.entry, room, later.gone),
+            λ limit is. omega (valid.stays_short some_staged way.if-pushes.is limit is, way.self-end-is))
+      | inr way ↦
+          (way.self-kept-is ∙ sym (append-nil old.kept) ∙ rw way.if-pushes.is refl, way.self-end-is ∙ rw way.if-pushes.is omega,
+            omega (way.self-end-is, valid.small), omega (ap length way.self-kept-is, valid.room, later.gone),
+            λ limit is. omega (valid.short limit is, way.self-end-is, later.forward))
+      ] in
+    let kept' : Keeps known.if-pushes.self-kept old.next known.if-pushes.self-end after = rw (edited.0, edited.1) kept in
+    let gone = known.if-gone-len.self-now-gone in
+    let tidy : (((known.if-gone-len.self-kept ≡ drop old.next.gone known.if-pushes.self-kept) × (gone ≡ 0))
+          ⊎ ((known.if-gone-len.self-kept ≡ known.if-pushes.self-kept) × (gone ≡ old.next.gone)))
+        × (length known.if-gone-len.self-kept - gone ≡ length known.if-pushes.self-kept - old.next.gone)
+        × (gone ≤ length known.if-gone-len.self-kept - gone) =
+      elim known.if-gone-len.branch [
+      | inl way ↦
+          let all : way.deref-then-gone-len.result.now ≡ known.if-pushes.self-kept = grind only (way.deref-then-gone-len.ensures.value) in
+          let is : known.if-gone-len.self-kept ≡ drop old.next.gone known.if-pushes.self-kept =
+            way.self-kept-is ∙ way.swap.ensures.value ∙ way.extend_from_copies-then-gone-len.ensures.value
+            ∙ ap (λ out. out ++ way.index.result.now) way.clear.ensures.empties
+            ∙ way.index.ensures.value ∙ ap (drop old.next.gone) all in
+          (inl (is, way.self-now-gone-is),
+            omega (ap length is, length-drop old.next.gone known.if-pushes.self-kept, way.self-now-gone-is), omega (way.self-now-gone-is))
+      | inr way ↦
+          (inr (way.self-kept-is, way.self-now-gone-is), omega (ap length way.self-kept-is, way.self-now-gone-is),
+            omega (ap length way.self-kept-is, way.self-now-gone-is, way.if-gone-len.is, known.len.ensures.value))
+      ] in
+    let offered = valid.offered _ known.in-Some-text.is in
+    record { valid = record {
+      had = (after, tidied known.if-pushes.self-kept known.if-gone-len.self-kept old.next gone known.if-pushes.self-end after kept' tidy.0);
+      small = edited.2;
+      later = λ some. absurd (some refl);
+      adds = λ some. absurd (some refl);
+      started = λ op. absurd (grind only op);
+      short = edited.4;
+      stays_short = λ some. absurd (some refl);
+      room = omega (tidy.1, edited.3);
+      waste = tidy.2;
+      few = elim known.match-kind.branch [
+        | inl way ↦ omega (way.self-group_frames-is)
+        | inr way ↦ omega (way.self-group_frames-is, valid.started (known.in-Some.is ∙ ap some way.in-Op.is))
+        ];
+      fits = elim known.match-kind.branch [
+        | inl way ↦ omega (way.self-group_bytes-is, offered.0 (known.in-Some.is ∙ ap some way.in-Restate.is))
+        | inr way ↦ omega (way.self-group_bytes-is, offered.1 (known.in-Some.is ∙ ap some way.in-Op.is))
+        ];
+      most_small = valid.most_small;
+      offered = λ _ missed. absurd (grind only missed);
+    }; }
+
+pub encoder-impl-Encoder-commit-returns-clause-sent {𝓁} : encoder-impl-Encoder-commit-returns-clause-sent-goal {𝓁}
+encoder-impl-Encoder-commit-returns-clause-sent known _ writer keeps =
+    let old = known.args.self.old in
+    let valid = known.ranges.self-invariant.valid in
+    let some_staged : old.staged ≢ none = λ missed. absurd (grind only (missed, known.in-Some.is)) in
+    let (frame, after, stages, sends, kept) = commits known.in-Some.field-0 old.kept old.entry old.now old.next old.end old.pushes writer keeps
+      (valid.later some_staged) (λ is. let (entry, less, _) = valid.adds some_staged is in (entry, less)) valid.small in
+    let edited : (known.if-pushes.self-kept ≡ old.kept ++ cond old.pushes old.entry [])
+        × (known.if-pushes.self-end ≡ old.end + cond old.pushes 1 0) =
+      elim known.if-pushes.branch [
+      | inl way ↦
+          let entry : way.deref.result.now ≡ old.entry = grind only (way.deref.ensures.value) in
+          (way.self-kept-is ∙ way.extend_from_copies.ensures.value ∙ ap (◌++◌ old.kept) entry ∙ rw way.if-pushes.is refl,
+            way.self-end-is ∙ rw way.if-pushes.is refl)
+      | inr way ↦
+          (way.self-kept-is ∙ sym (append-nil old.kept) ∙ rw way.if-pushes.is refl, way.self-end-is ∙ rw way.if-pushes.is omega)
+      ] in
+    let kept' : Keeps known.if-pushes.self-kept old.next known.if-pushes.self-end after = rw (edited.0, edited.1) kept in
+    let gone = known.if-gone-len.self-now-gone in
+    let tidy : ((known.if-gone-len.self-kept ≡ drop old.next.gone known.if-pushes.self-kept) × (gone ≡ 0))
+          ⊎ ((known.if-gone-len.self-kept ≡ known.if-pushes.self-kept) × (gone ≡ old.next.gone)) =
+      elim known.if-gone-len.branch [
+      | inl way ↦
+          let all : way.deref-then-gone-len.result.now ≡ known.if-pushes.self-kept = grind only (way.deref-then-gone-len.ensures.value) in
+          inl (way.self-kept-is ∙ way.swap.ensures.value ∙ way.extend_from_copies-then-gone-len.ensures.value
+            ∙ ap (λ out. out ++ way.index.result.now) way.clear.ensures.empties
+            ∙ way.index.ensures.value ∙ ap (drop old.next.gone) all, way.self-now-gone-is)
+      | inr way ↦ inr (way.self-kept-is, way.self-now-gone-is)
+      ] in
+    (known.in-Some.field-0, known.in-Some.is, frame, after, stages, sends,
+      rw known.end-self (tidied known.if-pushes.self-kept known.if-gone-len.self-kept old.next gone known.if-pushes.self-end after kept' tidy))

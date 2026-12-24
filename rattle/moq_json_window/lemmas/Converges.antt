@@ -27,7 +27,7 @@ same_length (_ ∷ _) [] bad = absurd bad
 same_length (none ∷ places) (_ ∷ entries) rest = grind (same_length places entries rest)
 same_length (some _ ∷ places) (_ ∷ entries) (_, rest) = grind (same_length places entries rest)
 
-both : (places others : List (Option (List ℕ))) (entries more : List (List ℕ))
+pub both : (places others : List (Option (List ℕ))) (entries more : List (List ℕ))
     → Matches places entries → Matches others more → Matches (places ++ others) (entries ++ more)
 both [] others [] more _ rest = rest
 both [] _ (_ ∷ _) _ bad _ = absurd bad
@@ -230,7 +230,7 @@ Full [] = Unit {0}
 Full (none ∷ _) = ⊥
 Full (some _ ∷ places) = Full places
 
-full_entries : (places : List (Option (List ℕ))) (entries : List (List ℕ))
+pub full_entries : (places : List (Option (List ℕ))) (entries : List (List ℕ))
     → Matches places entries → Full places → places ≡ map some entries
 full_entries [] [] _ _ = refl
 full_entries [] (_ ∷ _) bad _ = absurd bad

@@ -1,0 +1,68 @@
+//! A stream: each frame is one entry, which stands alone. Its writer only needs [`moq_json_doc::open`].
+
+use moq_json_doc::{open, view, Value};
+
+use crate::{Error, MAX_INDEX};
+
+/// Numbers the entries of a group.
+#[derive(Drop)]
+pub struct Decoder {
+    /// The index of the next frame.
+    next: u64,
+    max_block: usize,
+}
+
+/// An entry, and which frame of its group it was, from 0 on.
+#[derive(Clone, Copy, Drop)]
+pub struct Entry<'a> {
+    pub index: u64,
+    pub value: Value<'a>,
+}
+
+impl Decoder {
+    /// For one group, whose frames have blocks of at most `max_block`.
+    pub fn new(max_block: usize) -> Decoder
+        ensures { (result.next ≡ 0) × (result.max_block ≡ max_block) }
+    {
+        Decoder { next: 0, max_block }
+    }
+
+    /// Takes the next frame. One that is refused has an index, too, so a gap shows that it was there.
+    pub fn read<'a>(&mut self, block: &'a [u8]) -> Result<Entry<'a>, Error>
+        ensures limit { self.new.max_block ≡ self.old.max_block }
+        ensures read {
+            (it : _) → result ≡ Ok it → (it.index ≡ self.old.next) × (self.new.next ≡ self.old.next + 1)
+              × specs.IsDocument block.now × (block.now ≡ specs.spelled [] it.value)
+              × ((log : List (List ℕ)) (places : List (Option (List ℕ))) → specs.Collects log places
+                → length places ≡ self.old.next → specs.Collects (log ++ [ block.now ]) (places ++ [ Some block.now ]))
+        }
+        ensures refused { (error : _) → result ≡ Err error → self.old.next < specs.most_index → self.new.next ≡ self.old.next + 1 }
+        ensures takes {
+            specs.IsDocument block.now → length block.now ≤ self.old.max_block → self.old.next < specs.most_index
+              → (it : _) × (result ≡ Ok it)
+        }
+    {
+        if self.next >= MAX_INDEX {
+            return Err(Error::TooFar);
+        }
+        let index = self.next;
+        self.next = index + 1;
+        if block.len() > self.max_block {
+            return Err(Error::TooLarge);
+        }
+        match open(block) {
+            Ok(_) => Ok(Entry { index, value: view(block) }),
+            Err(error) => Err(Error::Refused(error)),
+        }
+    }
+
+    /// Counts a frame that isn't JSON.
+    pub fn miss(&mut self)
+        ensures { self.old.next < specs.most_index → self.new.next ≡ self.old.next + 1 }
+        ensures { self.new.max_block ≡ self.old.max_block }
+    {
+        if self.next < MAX_INDEX {
+            self.next += 1;
+        }
+    }
+}

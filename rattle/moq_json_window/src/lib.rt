@@ -7,7 +7,9 @@
 #![never_panics]
 
 pub mod decoder;
+pub mod encoder;
 mod frame;
+pub mod stream;
 
 pub use moq_json_doc::{Elements, Members, Refusal, Value};
 

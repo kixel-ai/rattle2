@@ -3,13 +3,17 @@
 pub mod Frames
 pub mod Window
 pub mod Parsed
+pub mod Stream
+pub mod Staging
 pub mod States
 pub mod Lemmas
 pub from Frames use *
 pub from Window use *
 pub from Parsed use *
 pub from States use *
+pub from Staging use *
+pub from Stream use *
 pub from Rattle.moq_json_doc.specs.Document use Members, flat, one
-pub from Rattle.moq_json_doc.specs.Reading use Holds, Is, IsDocument, IsFirst
+pub from Rattle.moq_json_doc.specs.Reading use Holds, Is, IsDocument, IsFirst, IsWithin
 pub from Rattle.moq_json_doc.specs.Values use Contents, spelled
-pub from Rattle.moq_json_window.types use Adds, Drops
+pub from Rattle.moq_json_window.types use Adds, Drops, Instead, Restate, Send

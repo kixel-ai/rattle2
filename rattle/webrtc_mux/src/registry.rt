@@ -247,6 +247,11 @@ impl Registry {
     pub fn route<I: Integrity>(&mut self, src: Addr, datagram: Datagram<'_>, integrity: &I) -> Routed
         ensures to { specs.RoutesTo (I-Integrity.signs integrity.now) src datagram self.old result }
         ensures moves { specs.Moves src datagram self.old self.new result }
+        // Whatever a stranger sends, a live session keeps its addresses. Its own peer can sign for more than it may have.
+        ensures stays {
+            (addr : _) (id : ℕ) → (specs.who self.old.held addr).holder ≡ Some id → specs.lives self.old.sessions id ≡ true
+            → ((specs.who self.new.held addr).holder ≡ Some id) ⊎ ((result.signed ≡ true) × (result.first ≡ Some id))
+        }
         ensures same { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
         ensures sessions { specs.SameButLists self.old.sessions self.new.sessions }
     {

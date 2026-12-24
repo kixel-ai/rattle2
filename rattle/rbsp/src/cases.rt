@@ -1,4 +1,4 @@
-//! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/kernels` compile this same file as
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/rbsp` compile this same file as
 //! Rust, against the translation, so it has to mean the same in both languages.
 
 use crate::start_code::find;

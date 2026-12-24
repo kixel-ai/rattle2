@@ -160,7 +160,11 @@ impl Subscriber {
             self.has_moved = false;
             self.widen();
         }
-        let Some(key) = self.pick(engine) else { return self.sleep(engine, waker) };
+        let Some(key) = self.pick(engine) else {
+            // It may have found some that are too late.
+            self.settle(engine);
+            return self.sleep(engine, waker);
+        };
         let (budget, end) = (self.budget(key), self.end());
         self.had.insert(&(key..=key));
         self.join(engine, key);
@@ -256,14 +260,18 @@ impl Subscriber {
         best
     }
 
-    /// How long a group is waited for, by the range that waits longest. moq-net's `Budget::at`.
+    /// How long a group is waited for, by the range that waits longest of those that have it. If none has it any more, that is
+    /// the longest of all, so that a group under way isn't cut off by an `update`. moq-net's `Budget::at`.
     pub fn budget(&self, key: u64) -> Moment {
-        let mut budget = 0;
+        let (mut widest, mut own) = (0, None);
         'spans: for span in self.spans.iter() {
+            let budget = budget_of(span.range);
+            widest = budget.max(widest);
             if span.may_have(key) {
-                budget = budget_of(span.range).max(budget);
+                own = Some(budget.max(own.unwrap_or(0)));
             }
         }
+        let budget = own.unwrap_or(widest);
         Moment { wall: budget, media: budget }
     }
 

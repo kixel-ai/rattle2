@@ -7,6 +7,7 @@ use track_engine::engine::Engine;
 use track_engine::read::Step;
 use track_ledger::table::Id;
 use track_parts::group::Frame;
+use track_parts::owed::Moment;
 use track_subscriber::subscriber::{Next, Subscriber};
 
 /// Who gets the groups.
@@ -159,4 +160,55 @@ fn land(engine: &mut Engine, track: Id, taker: &mut Taker, key: u64) -> u64 {
         engine.abort(group);
     }
     given
+}
+
+/// What a subscription does that finds only groups that are too late: `count` of them, with a gap below each, in which one may
+/// still come. It waits for `patience`. Then its range moves away from them.
+#[total]
+pub fn late_groups(count: u64, patience: u64) -> Late {
+    let mut engine = Engine::new(Config::new(1 << 30).with_expiry(u64::MAX).with_grace(u64::MAX));
+    let all = match engine.open_track(None, 0, false) {
+        Some(track) => pass(&mut engine, track, count.min(1 << 32), patience),
+        None => None,
+    };
+    engine.close();
+    all.unwrap_or(Late { given: 0, billed: 0, patience: 0 })
+}
+
+/// How many groups it was given, what it is billed for the rest, and how long it waits for one of them that it left.
+#[derive(Clone, Copy)]
+pub struct Late {
+    pub given: u64,
+    pub billed: u64,
+    pub patience: u64,
+}
+
+#[total]
+fn pass(engine: &mut Engine, track: Id, count: u64, patience: u64) -> Option<Late> {
+    engine.expect(track, 0);
+    // The publisher itself waits for none.
+    engine.set_age(track, Moment { wall: u64::MAX, media: 0 });
+    let end = count.saturating_mul(2);
+    // One more, which no range has, makes the others late.
+    'groups: for index in 0..count.saturating_add(1) {
+        let key = index.saturating_mul(2).saturating_add(1);
+        if let Some(group) = engine.begin(track, key) {
+            engine.write_frame(group, Frame { bytes: b"x", left: 0, time: Some(key) });
+            engine.finish(group);
+        }
+    }
+    let start = Start::Live { min: None, max: Some(patience) };
+    let range = Range { start, end: Some(end), priority: 0, order: Order::Descending };
+    let mut it = Subscriber::open(engine, track, vec![range])?;
+    let before = engine.ledger().used();
+    let mut given: u64 = 0;
+    if let Next::Group { key: _, reader } = it.poll(engine, 0) {
+        engine.close_reader(reader);
+        given = 1;
+    }
+    let billed = engine.ledger().used().saturating_sub(before);
+    it.update(engine, vec![Range { start: Start::Live { min: Some(0), max: Some(patience) }, end: None, priority: 0, order: Order::Descending }]);
+    let patience = it.budget(1).wall;
+    it.close(engine);
+    Some(Late { given, billed, patience })
 }

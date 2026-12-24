@@ -78,6 +78,7 @@ exports = [
   "moq_track::below::datagram_trace",
   "moq_track::given::folded_groups",
   "moq_track::given::given_groups",
+  "moq_track::given::late_groups",
   "moq_track::heads::heads_trace",
   "moq_track::drift::late_trace",
   "moq_track::moves::moves_trace",

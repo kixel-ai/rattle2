@@ -744,6 +744,25 @@ public_type moq_track::given::Folded {
     sync
     implements "Clone"
 }
+public_fn moq_track::given::late_groups {
+    doc What a subscription does that finds only groups that are too late: `count` of them, with a gap below each, in which one may
+    doc still come. It waits for `patience`. Then its range moves away from them.
+    total
+    parameter count "u64"
+    parameter patience "u64"
+    result "Late" "moq_track::given::Late"
+}
+public_type moq_track::given::Late {
+    doc How many groups it was given, what it is billed for the rest, and how long it waits for one of them that it left.
+    derive "Clone"
+    derive "Copy"
+    field "given" "u64" public
+    field "billed" "u64" public
+    field "patience" "u64" public
+    send
+    sync
+    implements "Clone"
+}
 public_fn moq_track::heads::heads_trace {
     doc Does what the bytes say, two for each step, and gives what that changed.
     total
@@ -809,6 +828,7 @@ public_impl moq_track "Show < Here >" for "Step"
 public_impl moq_track "Show < Here >" for "Ended"
 public_impl moq_track "Show < Here >" for "Taken"
 public_impl moq_track "Show < Here >" for "Folded"
+public_impl moq_track "Show < Here >" for "Late"
 public_impl moq_track "Show < Here >" for "Moment"
 public_impl moq_track "Show < Here >" for "Came"
 public_impl moq_track "Show < Here >" for "Newest"

@@ -30,7 +30,7 @@ theorem taken {σ : Type} (host : Host σ) (fuel : Nat) (mem : Mem) (world : Wor
   rw [Wasm.f1.eq_succ, Wasm.f1.n0.eq]
   simp -implicitDefEqProofs only [Wasm.f1.n1.eq, Wasm.f1.n2.eq, Wasm.f1.n3.eq, Wasm.f1.n4.eq, Wasm.f1.n5.eq,
     Wasm.f1.n6.eq, Wasm.f1.n7.eq, Wasm.f1.n8.eq, Wasm.f1.n9.eq, Wasm.f1.n10.eq, Wasm.f1.n11.eq, Wasm.f1.n12.eq, Wasm.f1.n13.eq,
-    Wasm.f1.n14.eq, Wasm.f1.n15.eq, Wasm.f1.n23.eq, Wasm.f1.n26.eq, Wasm.f1.n28.eq]
+    Wasm.f1.n14.eq, Wasm.f1.n15.eq]
   numbers
   simp -implicitDefEqProofs only [odd]
   have signed := sign (mem.read8 a)

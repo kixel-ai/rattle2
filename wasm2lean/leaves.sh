@@ -36,7 +36,7 @@ describe() {
 		exports=(moq_wire::leaf::group moq_wire::leaf::datagram)
 		theorems=(group_reads datagram_reads only fresh)
 		sha256=(3ffd20f2c216b467841ed9b03c984a6ffab60e5ee4716b2a7d4a6f6e699455c6
-			24fdaae78a144985e1cc0e0a2032c39cf2cc1005cb4e758a0f4ac057545baf50)
+			58bbbc360cbc4785c5e13d28beb5bad3aca62d1a1d3e212eaf30b2b5072176d2)
 		;;
 	packet)
 		namespace=Packet lift=(0 1 2 16) program=kuic_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
@@ -50,7 +50,7 @@ describe() {
 		exports=(varint::value varint::rest)
 		theorems=(value_correct rest_correct only fresh)
 		sha256=(0145f812687432c87cb9292e57b08ef06d9927266540b795bd987da7a1775595
-			ed75be85430ec0b5b34528460fcdd41d29d269663842f65b933613ffb85fa9b3)
+			f57a3a9f209dcdddaad0f78b7e74960f18f673665db38e4c23c20c691b97ad0f)
 		;;
 	*)
 		echo "error: no leaf is named $1" >&2

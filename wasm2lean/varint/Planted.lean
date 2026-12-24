@@ -18,7 +18,7 @@ theorem wrong : ¬ Returns "value" Spec.value := by
   obtain ⟨result, after, ran, same, _⟩ := correct host 0 cut ⟨(), []⟩ 16#32 16#32 2#32 allowed
   have want : Spec.value (input cut 16 2) = 0 := by decide
   have exported : Wasm.module.exports.find? (fun it => it.kind == 0 && it.name == "value".toList.map Char.toNat)
-      = some ⟨"value".toList.map Char.toNat, 0, 3⟩ := by decide
+      = some ⟨"value".toList.map Char.toNat, 0, 2⟩ := by decide
   have run : call host 2 Wasm.bytes "value" [.i32 16#32, .i32 2#32] ⟨cut, [.i32 16#32], ⟨(), []⟩⟩
       = some (Wasm.f2 host 2 cut ⟨(), []⟩ 16#32 16#32 2#32) := by
     exact call_eq Wasm.decode_eq exported

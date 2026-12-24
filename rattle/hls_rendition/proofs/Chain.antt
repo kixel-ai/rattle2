@@ -1,0 +1,317 @@
+-- What each track of a playlist hands to every later one.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.hls_escape.types use text-Token as Token
+from Rattle.hls_rendition.specs use
+    Continues, Each, Goes, GoesAfter, Hands, IsAfter, Leaves, Pairs, Passes, Sound, Waits, get_elem?, left, length, limit,
+    raised, Moves, drop, IsLive, Stops
+from Rattle.hls_rendition.types use
+    All, Through, share-Share as Share, track-Claim as Claim, track-Source as Source, track-Track as Track, tracks-Tracks as Tracks, tracks-Waiting as Waiting
+from Rattle.hls_window.types use listing-Before as Before, Live, Ended, Failed, window-Phase as Phase, window-Window as Window
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+from native.List use drop-length
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Lists
+
+pub each-map : {A : Type 0} {Is Are : A → Type 0} (list : List A) → ((it : A) → Is it → Are it) → Each Is list → Each Are list
+each-map [] _ _ = _
+each-map (it ∷ rest) to (is, more) = (to it is, each-map rest to more)
+
+pub each-append : {A : Type 0} {Is : A → Type 0} (front back : List A) → Each Is front → Each Is back → Each Is (front ++ back)
+each-append [] back _ more = more
+each-append (it ∷ front) back (is, rest) more = (is, each-append front back rest more)
+
+pub each-front : {A : Type 0} {Is : A → Type 0} (front back : List A) → Each Is (front ++ back) → Each Is front
+each-front [] back _ = _
+each-front (it ∷ front) back (is, rest) = (is, each-front front back rest)
+
+pub each-back : {A : Type 0} {Is : A → Type 0} (front back : List A) → Each Is (front ++ back) → Each Is back
+each-back [] back all = all
+each-back (it ∷ front) back (_, rest) = each-back front back rest
+
+pub pairs-front : {A : Type 0} {Are : A → A → Type 0} (front back : List A) → Pairs Are (front ++ back) → Pairs Are front
+pairs-front [] back _ = _
+pairs-front (it ∷ front) back (each, rest) = (each-front front back each, pairs-front front back rest)
+
+pub pairs-back : {A : Type 0} {Are : A → A → Type 0} (front back : List A) → Pairs Are (front ++ back) → Pairs Are back
+pairs-back [] back all = all
+pairs-back (it ∷ front) back (_, rest) = pairs-back front back rest
+
+-- What each has to do with the last.
+pub pairs-with : {A : Type 0} {Are : A → A → Type 0} (front : List A) (last : A) → Pairs Are (front ++ [ last ])
+    → Each (λ one. Are one last) front
+pairs-with [] last _ = _
+pairs-with (it ∷ front) last (each, rest) = ((each-back front [ last ] each).0, pairs-with front last rest)
+
+pub pairs-more : {A : Type 0} {Are : A → A → Type 0} (front : List A) (last : A) → Pairs Are front → Each (λ one. Are one last) front
+    → Pairs Are (front ++ [ last ])
+pairs-more [] last _ _ = (_, _)
+pairs-more (it ∷ front) last (each, rest) (is, more) = (each-append front [ last ] each (is, _), pairs-more front last rest more)
+
+pub last-of : {A : Type 0} (list : List A) (at : ℕ) {last : A} → get_elem? list at ≡ Some last → suc at ≡ length list
+    → (front : List A) × (list ≡ front ++ [ last ])
+last-of [] at is _ = absurd (cc (is))
+last-of (it ∷ []) zero {last} is _ = ([], ap (λ found. [ elim found [ None ↦ it | Some it ↦ it ] ]) is)
+last-of (it ∷ []) (suc at) is _ = absurd (cc (is))
+last-of (it ∷ (next ∷ rest)) zero is end = absurd (omega (end))
+last-of (it ∷ (next ∷ rest)) (suc at) is end =
+    let (front, same) = last-of (next ∷ rest) at is (omega (end)) in
+    (it ∷ front, ap (λ rest. it ∷ rest) same)
+
+-- ---- One track after another
+
+pub limit-is : {one other : Share} → limit one ≡ limit other → other ≢ All → one ≢ All
+limit-is {other = Through last _} same _ all = absurd (cc (sym same ∙ ap limit all))
+limit-is {other = All} _ some _ = some refl
+
+pub limit-all : {share : Share} → limit share ≡ None → share ≡ All
+limit-all {share = All} _ = refl
+limit-all {share = Through last _} is = absurd (cc (is))
+
+pub limit-some : {share : Share} → share ≢ All
+    → limit share ≡ Some (elim (limit share) [ None ↦ None | Some last ↦ last ])
+limit-some {share = All} some = absurd (some refl)
+limit-some {share = Through last _} _ = refl
+
+-- What comes before `mid` also comes before what follows that one.
+pub hands-on : (one mid : Track) (before : Before) (turn : ℕ) (source : Source) → Passes one mid
+    → mid.lister.from.1.start ≤ mid.lister.next → mid.lister.from.1.discontinuity ≤ mid.lister.listing.before.discontinuity
+    → mid.lister.next ≤ before.start → mid.lister.listing.before.discontinuity ≤ before.discontinuity
+    → before.is_broken ≡ true → mid.turn < turn → Hands one before turn source
+hands-on one mid before turn source it low rises start count broken later = record {
+  sound = it.sound;
+  over = it.over;
+  low = it.low;
+  start = omega (it.start, low, start);
+  count = omega (it.count, rises, count);
+  is_broken = broken;
+  later = omega (it.later, later);
+  after = λ next. absurd (omega (next, it.later, later));
+}
+
+-- What follows a track that listed something.
+pub goes-on : (before : List Track) (now : Track) (next : Waiting) (claim result : Claim) → Pairs Passes (before ++ [ now ])
+    → Sound now.grid now.lister → now.lister.share ≢ All → now.turn < 18446744073709551615
+    → (now.is_listing ≡ true → now.lister.from.1.start ≤ now.lister.next) → now.is_listing ≡ true
+    → Leaves now next.source claim.before → claim.turn ≡ raised now.turn
+    → result ≡ record claim { before = record claim.before { start = result.before.start; is_broken = next.is_broken } }
+    → claim.before.start ≤ result.before.start → next.is_broken ≡ true → Continues before now next.source result
+goes-on before now next claim result chain sound over turn low listing (is_same, leaves, same) later is le broken =
+    let start : now.lister.next ≤ result.before.start = omega (ap (λ it. it.start) leaves, le) in
+    let count : now.lister.listing.before.discontinuity ≤ result.before.discontinuity
+          = omega (ap (λ it. it.before.discontinuity) is, ap (λ it. it.discontinuity) leaves) in
+    let turns : result.turn ≡ now.turn + 1 = grind (ap (λ it. it.turn) is, later, turn) in
+    let breaks : result.before.is_broken ≡ true = ap (λ it. it.before.is_broken) is ∙ broken in
+    let less : now.turn < result.turn = omega turns in
+    (
+      each-map before (λ one passes. hands-on one now result.before result.turn next.source passes (low listing) sound.lists.count start
+          count breaks less) (pairs-with before now chain),
+      λ _. record {
+        sound = sound;
+        over = over;
+        low = low listing;
+        start = start;
+        count = count;
+        is_broken = breaks;
+        later = less;
+        after = λ _ track. limit-some over ∙ ap Some (sym (ap (λ it. it.before.after) is ∙ ap (λ it. it.after) leaves
+            ∙ ap (λ is_same. cond is_same (elim (limit now.lister.share) [ None ↦ None | Some last ↦ last ]) None) (same track)));
+      }
+    )
+
+-- What follows a track that listed nothing: the same as after the one before it.
+pub goes-after : (before : List Track) (now : Track) (next : Waiting) (claim follows result : Claim) (last : RefValue Track)
+    → Pairs Passes (before ++ [ now ]) → Sound now.grid now.lister → now.turn < 18446744073709551615 → now.lister.window.rows ≡ []
+    → get_elem? before (length before - 1) ≡ Some last.now → 0 < length before
+    → Leaves now next.source claim.before → GoesAfter claim follows next.source (Some last)
+    → result ≡ record follows { before = record follows.before { start = result.before.start; is_broken = next.is_broken } }
+    → follows.before.start ≤ result.before.start → next.is_broken ≡ true → Continues before now next.source result
+goes-after before now next claim follows result last chain sound turn none is_last some (_, leaves, _) (_, more, counts, later, after) is le broken =
+    let (front, same) = last-of before (length before - 1) is_last (omega some) in
+    let chain' : Pairs Passes ((front ++ [ last.now ]) ++ [ now ]) = subst (λ before. Pairs Passes (before ++ [ now ])) same chain in
+    let to_now = pairs-with (front ++ [ last.now ]) now chain' in
+    let passes : Passes last.now now = (each-back front [ last.now ] to_now).0 in
+    let to_last = pairs-with front last.now (pairs-front (front ++ [ last.now ]) [ now ] chain') in
+    let start : last.now.lister.next ≤ result.before.start = omega (more, le) in
+    let count : last.now.lister.listing.before.discontinuity ≤ result.before.discontinuity
+          = omega (passes.count, sound.lists.count, counts, ap (λ it. it.before.discontinuity) is, ap (λ it. it.discontinuity) leaves) in
+    let turns : result.turn ≡ last.now.turn + 1 = grind (ap (λ it. it.turn) is, later, passes.later, turn) in
+    let breaks : result.before.is_broken ≡ true = ap (λ it. it.before.is_broken) is ∙ broken in
+    let less : last.now.turn < result.turn = omega turns in
+    (
+      subst (Each (λ one. Hands one result.before result.turn next.source)) (sym same)
+          (each-append front [ last.now ]
+            (each-map front (λ one it. hands-on one last.now result.before result.turn next.source it passes.low passes.sound.lists.count start
+                count breaks less) to_last)
+            (record {
+              sound = passes.sound;
+              over = passes.over;
+              low = passes.low;
+              start = start;
+              count = count;
+              is_broken = breaks;
+              later = less;
+              after = λ _ track. limit-some passes.over ∙ ap Some (sym (ap (λ it. it.before.after) is ∙ after track));
+            }, _)),
+      λ any. absurd (any none)
+    )
+
+pub goes-silent : (before : List Track) (now : Track) (next : Waiting) (claim follows result : Claim) (last : Option (RefValue Track))
+    → Pairs Passes (before ++ [ now ]) → Sound now.grid now.lister → now.turn < 18446744073709551615 → now.lister.window.rows ≡ []
+    → Gets (0 < length before) (λ it. get_elem? before (length before - 1) ≡ Some it.now) last
+    → Leaves now next.source claim.before → GoesAfter claim follows next.source last
+    → result ≡ record follows { before = record follows.before { start = result.before.start; is_broken = next.is_broken } }
+    → follows.before.start ≤ result.before.start → (before ≢ [] → next.is_broken ≡ true) → Continues before now next.source result
+goes-silent [] now next claim follows result None _ _ _ none _ _ _ _ _ _ = (_, λ any. absurd (any none))
+goes-silent (_ ∷ _) now next claim follows result None _ _ _ _ never _ _ _ _ _ = absurd (never omega)
+goes-silent before now next claim follows result (Some last) chain sound turn none (some, is_last) leaves after is le broken =
+    goes-after before now next claim follows result last chain sound turn none is_last some leaves after is le
+        (broken (λ empty. absurd (omega (some, ap length empty))))
+
+-- ---- What a call does to the track that is read
+
+-- It is the same track.
+abbrev pub IsSame : (old new : Track) → Type 0
+IsSame old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.lister.from ≡ old.lister.from)
+
+pub pairs-same : (before : List Track) (old new : Track) → IsSame old new → Pairs Passes (before ++ [ old ]) → Pairs Passes (before ++ [ new ])
+pairs-same before old new (source, turn, from) chain =
+    pairs-more before new (pairs-front before [ old ] chain) (each-map before (λ one is.
+        subst (λ source. Hands one new.lister.from.1 new.turn source) (sym source)
+          (subst (λ turn. Hands one new.lister.from.1 turn old.source) (sym turn)
+            (subst (λ from. Hands one from.1 old.turn old.source) (sym from) is))) (pairs-with before old chain))
+
+pub waits-goes : (before : List Track) (old new : Track) (is_stale : Bool) (it : Waiting) → Goes old new → Waits before old is_stale it
+    → Waits before new is_stale it
+waits-goes before old new is_stale it (_, turn, _, _, share, listing, _, _) (over, less, broken) =
+    (limit-is share over, omega (turn, less), λ fresh some. broken fresh (elim some [ inl any ↦ inl any | inr on ↦ inr (sym listing ∙ on) ]))
+
+-- What is always true of a playlist's tracks.
+abbrev pub AreTracks : Tracks → Type 0
+AreTracks it = Pairs Passes (it.before ++ [ it.now ]) × ((next : Waiting) → it.next ≡ Some next → Waits it.before it.now it.is_stale next)
+    × (it.next ≡ None → it.is_dropped ≡ false → it.now.lister.share ≡ All) × (it.is_stale ≡ true → (it.before ≡ []) × (it.next ≢ None))
+
+pub tracks-goes : (it : Tracks) (now : Track) → Goes it.now now → AreTracks it → AreTracks (record it { now = now })
+tracks-goes it now goes (chain, waits, whole, stale) = (
+    pairs-same it.before it.now now (goes.0, goes.1, goes.3) chain,
+    λ next is. waits-goes it.before it.now now it.is_stale next goes (waits next is),
+    λ none on. limit-all (goes.4 ∙ ap limit (whole none on)),
+    stale
+  )
+
+pub tracks-init : (it : Tracks) (init : Option Token) → AreTracks it → AreTracks (record it { now = record it.now { init = init } })
+tracks-init it init (chain, waits, whole, stale) =
+    (pairs-same it.before it.now (record it.now { init = init }) (refl, refl, refl) chain, waits, whole, stale)
+
+-- The one that waits is another, after the same tracks.
+pub tracks-next : (it : Tracks) (old new : Waiting) → it.next ≡ Some old → new.is_broken ≡ old.is_broken → AreTracks it
+    → AreTracks (record it { next = Some new })
+tracks-next it old new is broken (chain, waits, whole, stale) = (
+    chain,
+    λ next same.
+        let (over, less, breaks) = waits old is in
+        (over, less, λ fresh some. ap (λ it. it.is_broken) (sym (some-is same)) ∙ broken ∙ breaks fresh some),
+    λ none. absurd (cc (none)),
+    λ on. ((stale on).0, λ none. absurd (cc (none)))
+  )
+  where
+    some-is : {one other : Waiting} → Some one ≡ Some other → one ≡ other
+    some-is {one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+-- Another replaces the track that is read, or none.
+pub tracks-stops : (it : Tracks) (now : Track) (next : Waiting) → Stops it.now now → it.next ≡ None → it.now.turn < 18446744073709551615
+    → IsAfter it.before now next → AreTracks it → AreTracks (record it { now = now; next = Some next })
+tracks-stops it now next (source, turn, _, from, over, _, _) none less after (chain, _, _, stale) = (
+    pairs-same it.before it.now now (source, turn, from) chain,
+    λ other is. (over, omega (turn, less), λ _ some. ap (λ it. it.is_broken) (sym (some-is is)) ∙ after some),
+    λ gone. absurd (cc (gone)),
+    λ on. absurd ((stale on).1 none)
+  )
+  where
+    some-is : {one other : Waiting} → Some one ≡ Some other → one ≡ other
+    some-is {one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+pub tracks-drops : (it : Tracks) (now : Track) → (now ≡ it.now) ⊎ (Stops it.now now × (it.next ≡ None)) → AreTracks it
+    → AreTracks (record it { now = now; is_dropped = true })
+tracks-drops it now (inl same) (chain, waits, _, stale) = (
+    subst (λ now. Pairs Passes (it.before ++ [ now ])) (sym same) chain,
+    λ next is. subst (λ now. Waits it.before now it.is_stale next) (sym same) (waits next is),
+    λ _ on. absurd (cc (on)),
+    stale
+  )
+tracks-drops it now (inr ((source, turn, _, from, _, _, _), none)) (chain, _, _, stale) = (
+    pairs-same it.before it.now now (source, turn, from) chain,
+    λ next is. absurd (cc (is, none)),
+    λ _ on. absurd (cc (on)),
+    stale
+  )
+
+-- The oldest tracks are gone.
+pub tracks-front : (it : Tracks) (gone before : List Track) → it.before ≡ gone ++ before → AreTracks it
+    → AreTracks (record it { before = before })
+tracks-front it gone before is (chain, waits, whole, stale) = (
+    pairs-back gone (before ++ [ it.now ]) (subst (Pairs Passes) (ap (λ before. before ++ [ it.now ]) is ∙ append_assoc gone before [ it.now ]) chain),
+    λ next at.
+        let (over, less, broken) = waits next at in
+        (over, less, λ fresh some. broken fresh (elim some [
+          | inl any ↦ inl (λ none. any (last-none gone before (sym is ∙ none)))
+          | inr on ↦ inr on
+        ])),
+    whole,
+    λ on. (last-none gone before (sym is ∙ (stale on).0), (stale on).1)
+  )
+  where
+    last-none : (one other : List Track) → one ++ other ≡ [] → other ≡ []
+    last-none [] other none = none
+    last-none (_ ∷ one) other none = absurd (cc (none))
+
+-- The track that was read is one of those before, unless it has no row or those that it has don't count.
+abbrev pub IsPassed : (old : Tracks) (before : List Track) → Type 0
+IsPassed old before = ((old.is_stale ≡ false) × (before ≡ old.before ++ [ old.now ]) × (old.now.lister.window.rows ≢ []))
+    ⊎ ((before ≡ old.before) × ((old.is_stale ≡ true) ⊎ (old.now.lister.window.rows ≡ [])))
+
+pub tracks-start : (old : Tracks) (next : Waiting) (claim : Claim) (now : Track) (before : List Track) (is_anew : Bool) → AreTracks old
+    → old.next ≡ Some next → (is_anew ≡ true → old.is_stale ≡ true)
+    → (is_anew ≡ false → IsAfter old.before old.now next → Continues old.before old.now next.source claim)
+    → now.lister.from.1 ≡ claim.before → now.turn ≡ claim.turn → now.source ≡ next.source → now.lister.share ≡ All → IsPassed old before
+    → AreTracks (record old { before = before; now = now; next = None; is_stale = false })
+tracks-start old next claim now before is_anew (chain, waits, _, stale) is only continues from turn source all passed =
+    (go is_anew refl old.is_stale refl passed, λ next some. absurd (cc (some)), λ _ _. all, λ on. absurd (cc (on)))
+  where
+    to_now : (one : Track) → Hands one claim.before claim.turn next.source → Passes one now
+    to_now one it = subst (λ from. Hands one from now.turn now.source) (sym from)
+        (subst (λ turn. Hands one claim.before turn now.source) (sym turn)
+          (subst (Hands one claim.before claim.turn) (sym source) it))
+    go : (anew : Bool) → is_anew ≡ anew → (on : Bool) → old.is_stale ≡ on → IsPassed old before → Pairs Passes (before ++ [ now ])
+    go _ _ true on (inl (off, _, _)) = absurd (cc (on, off))
+    go _ _ true on (inr (same, _)) = subst (λ before. Pairs Passes (before ++ [ now ])) (sym (same ∙ (stale on).0)) (_, _)
+    go true anew false off _ = absurd (cc (only anew, off))
+    go false anew false off (inl (_, same, some)) =
+        let (each, last) = continues anew ((waits next is).2 off) in
+        subst (λ before. Pairs Passes (before ++ [ now ])) (sym same) (pairs-more (old.before ++ [ old.now ]) now chain
+            (each-append old.before [ old.now ] (each-map old.before to_now each) (to_now old.now (last some), _)))
+    go false anew false off (inr (same, _)) =
+        let (each, _) = continues anew ((waits next is).2 off) in
+        subst (λ before. Pairs Passes (before ++ [ now ])) (sym same) (pairs-more old.before now (pairs-front old.before [ old.now ] chain)
+            (each-map old.before to_now each))
+
+-- ---- What a call does to the rows
+
+pub moves-same : {A : Type 0} {old new : List A} → new ≡ old → Moves old new
+moves-same {old = old} same = (0, [], same ∙ sym (append-nil old))
+
+pub moves-none : {A : Type 0} {old new : List A} → new ≡ [] → Moves old new
+moves-none {old = old} none = (length old, [], none ∙ sym (ap (drop (length old)) (append-nil old) ∙ drop-length old))
+
+pub moves-restart : {old new : Window} → (IsLive old → new.rows ≡ []) → ((IsLive old → ⊥) → new ≡ old) → Moves old.rows new.rows
+moves-restart {old} {new} gone stays = go old.phase refl
+  where
+    over : (IsLive old → ⊥) → Moves old.rows new.rows
+    over closed = moves-same (ap (λ it. it.rows) (stays closed))
+    go : (is : Phase) → old.phase ≡ is → Moves old.rows new.rows
+    go Live live = moves-none (gone live)
+    go Ended is = over (λ live. absurd (cc (is, live)))
+    go Failed is = over (λ live. absurd (cc (is, live)))

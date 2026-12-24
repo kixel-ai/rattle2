@@ -6,12 +6,14 @@ from Rattle.hls_grid.types use Media, Reset, grid-Grid as Grid, grid-Slot as Slo
 from Rattle.hls_rendition.crate.proofs.Groups use ends-within, rises-free, rises-within
 from Rattle.hls_rendition.crate.proofs.Slots use
     IsOf, StartsAnew, anew-starts, counted-paid, counts_on, runs-anew, runs-later, runs-row, runs-skip, row-count, skip-count, slot-within
-from Rattle.hls_rendition.specs use Anew, Gathered, Gathers, IsLast, IsListing, Lists, Pushed, Rises, Runs, Shares, Takes, groups_of
+from Rattle.hls_rendition.specs use
+    Anew, Gathered, Gathers, IsLast, IsListing, Lists, Pushed, Rises, Runs, Shares, Takes, groups_of, Moves
 from Rattle.hls_rendition.types use All, Nothing, Part, Whole, lister-Lister as Lister, share-Share as Share, share-Taken as Taken
 from Rattle.hls_window.specs use Adds, Follows, Lists as Listed, Pushes, drop, is_before, length, slot_groups
 from Rattle.hls_window.specs.Lemmas.Numbered use follows-none
 from Rattle.hls_window.types use Live, listing-Listing as Listing, listing-Row as Row, window-Window as Window
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from native.List use drop-drop, length-append, length-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
@@ -24,22 +26,23 @@ IsTaken share slot it = IsOf slot it × Shares share (slot_groups it) × (it ≢
 
 pub gathered-skip : (old now : Lister) {slots rest : List Slot} {rows : List Row} (slot : Slot)
     → Gathered old now slots (slot ∷ rest) rows → now.listing.is_started ≡ false → Gathered old now slots rest rows
-gathered-skip old now slot (same, phase, few, more, runs) off =
-    (same, phase, few, more, λ grid seen it. runs-skip slot (runs grid seen it) off)
+gathered-skip old now slot (same, phase, few, kept, more, runs) off =
+    (same, phase, few, kept, more, λ grid seen it. runs-skip slot (runs grid seen it) off)
 
 pub gathered-before : (old now : Lister) {slots rest : List Slot} {rows : List Row} (slot : Slot)
     → Gathered old now slots (slot ∷ rest) rows → is_before now.listing.before.start slot ≡ true → Gathered old now slots rest rows
-gathered-before old now slot (same, phase, few, more, runs) early =
-    (same, phase, few, more, λ grid seen it. runs-skip slot (runs grid seen it) (runs-later slot (runs grid seen it) early))
+gathered-before old now slot (same, phase, few, kept, more, runs) early =
+    (same, phase, few, kept, more, λ grid seen it. runs-skip slot (runs grid seen it) (runs-later slot (runs grid seen it) early))
 
 pub gathered-anew : (old now : Lister) {slots rest : List Slot} {rows : List Row} (slot : Slot) (listing : Listing) (window : Window)
     → Gathered old now slots (slot ∷ rest) rows → now.listing.before.discontinuity ≤ 18446744073709551615
     → StartsAnew now.listing listing → window.rows ≡ [] → window.phase ≡ now.window.phase
     → Gathered old (record now { listing = listing; window = window }) slots rest []
-gathered-anew old now {slots} {rest} slot listing window (same, phase, few, more, runs) fits anew none alike = (
+gathered-anew old now {slots} {rest} slot listing window (same, phase, few, _, more, runs) fits anew none alike = (
       ap (λ it. record it { listing = listing; window = window }) same,
       alike ∙ phase,
       omega (ap length none),
+      inr none,
       omega (more, anew.4),
       λ grid seen it. subst (λ rows. Runs grid seen now.from.1 now.share listing now.next window.phase rows rest)
           (sym (ap (λ rows. rows ++ []) none))
@@ -56,10 +59,11 @@ pub gathered-row : (old now : Lister) {slots rest : List Slot} {rows : List Row}
     → Gathered old now slots (slot ∷ rest) rows → old.window.phase ≡ Live → now.listing.before.discontinuity ≤ 18446744073709551615
     → is_before now.listing.before.start slot ≡ false → IsTaken now.share slot it → Adds it now.listing listing row
     → Gathered old (record now { listing = listing; next = row.segment + 1 }) slots rest (rows ++ [ row ])
-gathered-row old now {slots} {rest} {rows} slot it listing row (same, phase, few, more, runs) live fits early (of, own, _) adds = (
+gathered-row old now {slots} {rest} {rows} slot it listing row (same, phase, few, kept, more, runs) live fits early (of, own, _) adds = (
       ap (λ it. record it { listing = listing; next = row.segment + 1 }) same,
       phase,
       few,
+      kept,
       omega (more, raises now.listing.before.is_broken now.listing.before.discontinuity fits, adds.count,
           ap (λ before. before.discontinuity) adds.rest),
       λ grid seen start. subst (λ rows. Runs grid seen now.from.1 now.share listing (row.segment + 1) now.window.phase rows rest)
@@ -169,3 +173,13 @@ pushed-row old done now new row (inr (live, _, count, few, rows)) _ moves = elim
           ∙ drop-drop more count (old ++ (done ++ [ row ]))
           ∙ ap (λ count. drop count (old ++ (done ++ [ row ]))) {x = count + more} {y = count + more} refl)
 ]
+
+-- What a call did to the rows.
+pub moved : (old mid rows : List Row) {new : List Row} → (mid ≡ old) ⊎ (mid ≡ []) → (count : ℕ) → new ≡ drop count (mid ++ rows)
+    → Moves old new
+moved old mid rows (inl same) count is = (count, rows, is ∙ ap (λ mid. drop count (mid ++ rows)) same)
+moved old mid rows {new} (inr none) count is = (length old, new, sym (drop-all old new))
+  where
+    drop-all : (old new : List Row) → drop (length old) (old ++ new) ≡ new
+    drop-all [] new = refl
+    drop-all (_ ∷ old) new = drop-all old new

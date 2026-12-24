@@ -159,7 +159,7 @@ impl Track {
 
     /// That is at least this.
     pub fn raise_target(&mut self, target: u64)
-        ensures { specs.Goes self.old self.new }
+        ensures { specs.Rests self.old self.new }
     {
         self.lister.raise_target(target);
     }
@@ -197,7 +197,7 @@ impl Track {
 
     /// How long the track serves a group after it is replaced, in nanoseconds.
     pub fn set_max_age(&mut self, max_age: Option<u128>)
-        ensures { specs.Goes self.old self.new }
+        ensures { specs.Rests self.old self.new }
     {
         self.lister.set_expiry(match max_age {
             Some(max_age) => Some(Expiry::new(max_age, self.grid.length())),
@@ -294,14 +294,14 @@ impl Track {
 
     /// It failed before it was complete. Its rows stay, but nothing is added.
     pub fn fail(&mut self)
-        ensures { specs.Goes self.old self.new }
+        ensures { specs.Rests self.old self.new }
     {
         self.lister.fail();
     }
 
     /// It lists no more, whatever comes.
     pub fn end(&mut self)
-        ensures { specs.Goes self.old self.new }
+        ensures { specs.Rests self.old self.new }
     {
         self.lister.end();
     }
@@ -309,7 +309,7 @@ impl Track {
     /// Another run of the publisher starts, whose groups follow a discontinuity. Rows and init segment were of the one before. A
     /// track that is complete keeps its rows.
     pub fn restart(&mut self)
-        ensures { specs.Goes self.old self.new }
+        ensures { specs.Goes (record self.old { init = None }) self.new }
     {
         self.lister.restart();
         self.init = None;
@@ -320,7 +320,7 @@ impl Track {
     /// Gives whether it had something in the playlist, or a segment that was to get there.
     pub fn retire(&mut self, successor: Option<&Source>) -> bool
         requires { self.old.lister.share ≡ types.All }
-        ensures { specs.Stops self.old self.new }
+        ensures { specs.Stops self.old self.new × (self.new.is_listing ≡ true → result ≡ true) }
     {
         let is_over = self.is_over();
         let theirs = self.handover(successor);

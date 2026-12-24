@@ -152,10 +152,15 @@ abbrev pub IsLast : Lister → List Row → Type 0
 IsLast it rows = (it.share ≢ All) × (it.from.1.start ≤ it.next) × Lists it.from.1 it.listing.before it.share it.next rows
     × (count : Count) × (count.owed ≡ 0) × Follows count rows
 
+-- Rows are added at the end and leave at the front, and none changes.
+abbrev pub Moves : {A : Type 0} (old new : List A) → Type 0
+Moves {A} old new = (count : ℕ) × (more : List A) × (new ≡ drop count (old ++ more))
+
 -- What a call never changes, a count that never goes down, and a next track that starts no earlier than this one did.
 abbrev pub Stays : (old new : Lister) → Type 0
 Stays old new = (new.from ≡ old.from) × (limit new.share ≡ limit old.share)
     × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity) × (new.from.1.start ≤ new.next)
+    × Moves old.window.rows new.window.rows
 
 -- A new track: its rows go on from `before`.
 abbrev pub Begins : Before → Lister → Type 0
@@ -196,11 +201,16 @@ left it is_same = record it.listing.before {
 
 -- ---- What a call does to a track
 
--- It stays the same track, with the same last group once it is replaced, and its count never goes down.
+-- It stays the same track, with the same last group once it is replaced. Its count never goes down, and no row changes.
 abbrev pub Goes : (old new : Track) → Type 0
-Goes old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.lister.from ≡ old.lister.from)
+Goes old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.init ≡ old.init) × (new.lister.from ≡ old.lister.from)
     × (limit new.lister.share ≡ limit old.lister.share) × (new.is_listing ≡ old.is_listing)
     × (old.lister.listing.before.discontinuity ≤ new.lister.listing.before.discontinuity)
+    × Moves old.lister.window.rows new.lister.window.rows
+
+-- The same, with the same rows.
+abbrev pub Rests : (old new : Track) → Type 0
+Rests old new = Goes old new × (new.lister.window.rows ≡ old.lister.window.rows)
 
 -- Another one replaces it. That leaves its rows as they are.
 abbrev pub Stops : (old new : Track) → Type 0
@@ -211,11 +221,15 @@ Stops old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.i
 abbrev pub Leaves : Track → Source → Before → Type 0
 Leaves it source result = (is_same : Bool) × (result ≡ left it.lister is_same) × (source.track ≡ it.source.track → is_same ≡ true)
 
+-- They stay unless the timeline starts anew.
+abbrev pub Keeps : (old new : Lister) → Type 0
+Keeps old new = (new.window.rows ≡ old.window.rows) ⊎ (new.window.rows ≡ [])
+
 -- `rows` are to be added, which `old` made of `slots` but for `rest`.
 abbrev pub Gathered : (old new : Lister) → (slots rest : List Slot) → (rows : List Row) → Type 0
 Gathered old new slots rest rows =
     (new ≡ record old { listing = new.listing; window = new.window; next = new.next })
-    × (new.window.phase ≡ old.window.phase) × (length new.window.rows ≤ 256)
+    × (new.window.phase ≡ old.window.phase) × (length new.window.rows ≤ 256) × Keeps old new
     × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity)
     × ((grid : Grid) (seen : Option ℕ) → IsListing grid seen old old.window.rows slots
         → IsListing grid seen new (new.window.rows ++ rows) rest)
@@ -225,7 +239,7 @@ abbrev pub Gathers : (old new : Lister) → (slots : List Slot) → (rows : List
 Gathers old new slots rows false = Gathered old new slots [] rows
 Gathers old new slots rows true =
     (new ≡ record old { listing = new.listing; window = new.window; next = new.next })
-    × (new.window.phase ≡ old.window.phase) × (length new.window.rows ≤ 256)
+    × (new.window.phase ≡ old.window.phase) × (length new.window.rows ≤ 256) × Keeps old new
     × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity) × IsLast new (new.window.rows ++ rows)
 
 -- The newest group once `group` came, if one did.

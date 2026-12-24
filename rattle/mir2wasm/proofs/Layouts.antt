@@ -2,7 +2,8 @@
 
 from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.mir2wasm.crate.proofs.Operators use bind-some, only_if-some, the_some
-from Rattle.mir2wasm.specs.Means use Names, Reading, SameFields, SameVariants, Shaped, context_of
+from Rattle.mir2wasm.specs.Lower use element_of, size_of, tag_of, variants_of as types_variants
+from Rattle.mir2wasm.specs.Means use Names, Reading, SameFields, SameVariants, Shaped, context_of, tag_numbers, tag_range, untagged_of
 from Rattle.mir2wasm.types use types-Field as FieldAt, types-Type as TypeAt
 from RattleDenotation.Context use concrete, type_layout
 from RattleLanguage.Bytes use Bytes, from_offset, range, read_number
@@ -301,6 +302,38 @@ mod _ (reading : Reading) where
           at_shape = at_shape;
           like = like;
         }
+
+  -- The same in the table's own words.
+  pub record Aggregate (table : List TypeAt) (ty : ℕ) (own : Concrete) (layout : Layout) : Type 0 where
+    pub shape : Shape
+    pub like : Like reading.declarations.target own shape layout
+    pub laid : All_laid (types_variants table ty) shape.variants
+    pub tag : shape.tag ≡ tag_range (tag_of table ty)
+    pub tags : shape.tags ≡ tag_numbers (tag_of table ty) (length (types_variants table ty)) 0
+    pub untagged : shape.untagged ≡ untagged_of (tag_of table ty)
+    pub size : layout.size ≡ size_of table ty
+
+  pub aggregate_of : (table : List TypeAt) (names : Names reading table) (ty : ℕ) (own : Concrete) (layout : Layout) → element_of table ty ≡ none
+      → 0 < length (types_variants table ty) → concrete (context_of reading) (reading.name ty) ≡ some own → layout_of reading.declarations own ≡ some layout
+      → Aggregate table ty own layout
+  aggregate_of table names ty own layout no_element some_variant at_own at_layout = by_entry (get_elem? table ty) refl no_element some_variant
+    where
+      by_entry : (found : Option TypeAt) → get_elem? table ty ≡ found → elim found [ some it ↦ it.element | none ↦ none ] ≡ none
+          → 0 < length (elim found [ some it ↦ it.variants | none ↦ [] ]) → Aggregate table ty own layout
+      by_entry none is no_element some_variant = absurd (omega some_variant)
+      by_entry (some it) is no_element some_variant =
+          let entry = struct_of table names ty it is no_element some_variant in
+          let same_own : entry.own ≡ own = the_some (sym entry.at_own ∙ at_own) in
+          let same : entry.layout ≡ layout = the_some (sym entry.at_layout ∙ ap (layout_of reading.declarations) same_own ∙ at_layout) in
+          record {
+            shape = entry.shape;
+            like = subst (λ (it : Concrete × Layout). Like reading.declarations.target it.0 entry.shape it.1) (λ i. (same_own i, same i)) entry.like;
+            laid = rw is entry.laid;
+            tag = rw is entry.shaped.tag;
+            tags = rw is entry.shaped.tags;
+            untagged = rw is entry.shaped.untagged;
+            size = ap (λ (layout : Layout). layout.size) (sym same) ∙ entry.size ∙ rw is refl;
+          }
 
   -- One field of a variant.
   field_at : (fields : List FieldAt) (placed : List Placed) (types : List Concrete) (index : ℕ) (field : FieldAt) (at_place : Placed) (own : Concrete)

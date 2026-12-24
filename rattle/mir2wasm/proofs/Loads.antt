@@ -1,0 +1,816 @@
+-- A load puts the value that Rattle decodes into a variable.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Bytes use Scales, loaded, loads_scalar, number_is
+from Rattle.mir2wasm.crate.proofs.Expressions use chain
+from Rattle.mir2wasm.crate.proofs.Fields use fit-past
+from Rattle.mir2wasm.crate.proofs.Layouts use Aggregate, All_laid, Laid, aggregate_of
+from Rattle.mir2wasm.crate.proofs.Memory use Agrees
+from Rattle.mir2wasm.crate.proofs.Numbers use at, the
+from Rattle.mir2wasm.crate.proofs.Operators use One, bind-some, only_if-some, the_some
+from Rattle.mir2wasm.crate.proofs.Parts use each, is_none
+from Rattle.mir2wasm.crate.proofs.Slices use Same, cut, cut-cut, cut-length, cut-same, cut-set, get-cut, get-set, get-small, same-less, same-trans, set-same, set-there
+from Rattle.mir2wasm.crate.proofs.Values use apart, both, constant_int, not_true, one_holds
+from Rattle.mir2wasm.specs.Lower use
+    constant, count_of, element_of, first_scalar, is_float, leaves_of, load_code, load_fields, load_opcode, load_tag, load_variants, scalar_of, size_of, tag_load, tag_of, variants_of
+from Rattle.mir2wasm.specs.Means use
+    HoldFields, Holds, Is, Names, Reading, all_fields, are_apart, bytes_of, context_of, covers_parts, fields_fit, is_apart_from, is_enum, is_tag_size, lays, lays_scalar, lays_tag, lays_variants, tag_number, tag_numbers, tag_range, untagged_of, word
+from Rattle.mir2wasm.types use layout-Guests as Guests, layout-Tag as Tag, types-Field as FieldAt, types-Key as Key, types-Scalar as Scalar, types-Type as TypeAt
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, goes, i32, i64, steps, truth
+from Rattle.wasm.types use LocalGet, LocalSet, Numeric, code-Instr as Instr, types-Signature as Signature
+from RattleDenotation.Context use Context, concrete, type_layout
+from RattleLanguage.Bytes use Bytes, Range, from_offset, read_number
+from RattleLanguage.Layout use Layout, layout_of, shape_of
+from RattleLanguage.Layout.Scalars use pointer_layout, unit_layout
+from RattleLanguage.Layout.Shapes use Field as Placed, Shape, decode_fields, index_of_tag, is_number, read_variant
+from RattleLanguage.Options use all, bind, is_some, only_if, ◌>>=◌
+from RattleLanguage.Syntax use u32, u64
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Target use Target, bits32, bits64, little_endian
+from RattleLanguage.Types use Concrete, scalar
+from RattleLanguage.Value use Value, Values, aggregate, from_bits, next_value, no_values, unit
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use drop, get_elem?, length, length-set, set, take
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, get_or, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Code that puts something into the variables from `first` on and before `past`, and leaves the others.
+abbrev pub Puts : (locals : List wasm.Value) (code : List Instr) (first past : ℕ) → World → (Good : List wasm.Value → Type 0) → Type 0
+Puts locals code first past world Good =
+    (new : List wasm.Value) × (length new ≡ length locals) × Same locals new 0 first × Same locals new past (length locals) × Good new
+    × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value)
+      → steps calls signatures code (at locals stack world) ≡ goes (at new stack world))
+
+puts-none : (locals : List wasm.Value) (first past : ℕ) (world : World) (Good : List wasm.Value → Type 0) → Good locals → Puts locals [] first past world Good
+puts-none locals first past world Good good = (locals, refl, λ i _ _. refl, λ i _ _. refl, good, λ calls signatures stack. refl)
+
+-- One after the other, where the second leaves what the first put.
+puts-both : (locals : List wasm.Value) (one other : List Instr) (first middle next past : ℕ) (world : World) (P Q Good : List wasm.Value → Type 0)
+    → first ≤ next → middle ≤ next → next ≤ past → Puts locals one first middle world P
+    → ((new : List wasm.Value) → length new ≡ length locals → Same locals new middle (length locals) → P new → Puts new other next past world Q)
+    → ((new last : List wasm.Value) → Same new last 0 next → P new → Q last → Good last)
+    → Puts locals (one ++ other) first past world Good
+puts-both locals one other first middle next past world P Q Good before after inside (new , size , low , high , p , does) then ends =
+    let (last, last_size, last_low, last_high, q, last_does) = then new size high p in
+    (last, last_size ∙ size, same-trans locals new last 0 first low (same-less new last 0 next 0 first omega before last_low),
+      same-trans locals new last past (length locals) (same-less locals new middle (length locals) past (length locals) omega omega high)
+        (subst (Same new last past) size last_high),
+      ends new last last_low p q,
+      λ calls signatures stack. chain calls signatures one other _ _ _ (does calls signatures stack) (last_does calls signatures stack))
+
+-- ---- One scalar
+
+load_table : (it : Scalar) → is_float it ≡ false → wasm.load_of (load_opcode it) ≡ some (bytes_of it, loaded it)
+load_table Scalar.Bool _ = refl
+load_table Scalar.U8 _ = refl
+load_table Scalar.I8 _ = refl
+load_table Scalar.U16 _ = refl
+load_table Scalar.I16 _ = refl
+load_table Scalar.U32 _ = refl
+load_table Scalar.I32 _ = refl
+load_table Scalar.U64 _ = refl
+load_table Scalar.I64 _ = refl
+load_table Scalar.Address _ = refl
+load_table Scalar.F32 float = absurd (false≢true (sym float))
+load_table Scalar.F64 float = absurd (false≢true (sym float))
+
+-- Any load puts the number in memory on the stack, in its own way.
+load_step : (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World) (address opcode start offset size : ℕ)
+    (value : ℕ → wasm.Value) (rest : List Instr) → get_elem? locals address ≡ some (i32 start) → wasm.load_of opcode ≡ some (size, value)
+    → start + offset + size ≤ world.size
+    → steps calls signatures (LocalGet address ∷ Instr.Load opcode offset ∷ rest) (at locals stack world)
+      ≡ steps calls signatures rest (at locals (value (wasm.read size world.memory (start + offset)) ∷ stack) world)
+load_step calls signatures locals stack world address opcode start offset size value rest here is inside =
+    rw (here, is, (leb-eq-true_iff (start + offset + size) world.size).1 inside) refl
+
+set_step : (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World) (first : ℕ) (x : wasm.Value) → first < length locals
+    → steps calls signatures [ LocalSet first ] (at locals (x ∷ stack) world) ≡ goes (at (set locals first x) stack world)
+set_step calls signatures locals stack world first x small = refl
+
+puts-wider : (locals : List wasm.Value) (code : List Instr) (first past from to : ℕ) (world : World) (P Q : List wasm.Value → Type 0) → from ≤ first → past ≤ to
+    → ((new : List wasm.Value) → length new ≡ length locals → Same locals new past (length locals) → P new → Q new) → Puts locals code first past world P → Puts locals code from to world Q
+puts-wider locals code first past from to world P Q before after f (new , size , low , high , p , does) =
+    (new, size, same-less locals new 0 first 0 from omega before low, same-less locals new past (length locals) to (length locals) after omega high, f new size high p, does)
+
+-- ---- The tag
+
+-- A tag has one of four sizes.
+pub by_tag_size : (P : ℕ → Type 0) (size : ℕ) → is_tag_size size ≡ true → P 1 → P 2 → P 4 → P 8 → P size
+by_tag_size P size is one two four eight = by_one (eqb size 1) refl is
+  where
+    here : (n : ℕ) → eqb size n ≡ true → P n → P size
+    here n same p = subst P (sym ((eqb-eq-true_iff size n).0 same)) p
+
+    by_eight : (same : Bool) → eqb size 8 ≡ same → same ≡ true → P size
+    by_eight true same is = here 8 same eight
+    by_eight false same is = absurd (false≢true is)
+
+    by_four : (same : Bool) → eqb size 4 ≡ same → same || eqb size 8 ≡ true → P size
+    by_four true same is = here 4 same four
+    by_four false same is = by_eight (eqb size 8) refl is
+
+    by_two : (same : Bool) → eqb size 2 ≡ same → same || (eqb size 4 || eqb size 8) ≡ true → P size
+    by_two true same is = here 2 same two
+    by_two false same is = by_four (eqb size 4) refl is
+
+    by_one : (same : Bool) → eqb size 1 ≡ same → same || (eqb size 2 || (eqb size 4 || eqb size 8)) ≡ true → P size
+    by_one true same is = here 1 same one
+    by_one false same is = by_two (eqb size 2) refl is
+
+abbrev tag_value : (size : ℕ) → ℕ → wasm.Value
+tag_value size n = cond (ltb 4 size) (i64 n) (i32 n)
+
+tag_table : (size : ℕ) → is_tag_size size ≡ true → wasm.load_of (tag_load size) ≡ some (size, tag_value size)
+tag_table size is = by_tag_size (λ size. wasm.load_of (tag_load size) ≡ some (size, tag_value size)) size is refl refl refl refl
+
+direct_index : (tag : Tag) (n count first variant : ℕ) → tag.guests ≡ none → index_of_tag n first (tag_numbers (some tag) count first) none ≡ some variant
+    → (variant ≡ n) × (variant < first + count)
+direct_index tag n zero first variant direct is = absurd (apart is)
+direct_index tag n (suc count) first variant direct is = by_same (λ is. direct_index tag n count (suc first) variant direct is) (eqb first n) refl
+    (subst (λ number. cond (is_number n number) (some first) (index_of_tag n (first + 1) (tag_numbers (some tag) count (suc first)) none) ≡ some variant)
+      own_number is)
+  where
+    own_number : tag_number (some tag) first ≡ some first
+    own_number = rw direct refl
+
+    by_same : (index_of_tag n (suc first) (tag_numbers (some tag) count (suc first)) none ≡ some variant → (variant ≡ n) × (variant < suc first + count))
+        → (same : Bool) → eqb first n ≡ same → cond same (some first) (index_of_tag n (first + 1) (tag_numbers (some tag) count (suc first)) none) ≡ some variant
+        → (variant ≡ n) × (variant < first + suc count)
+    by_same rest true same is = (sym (the_some is) ∙ (eqb-eq-true_iff first n).0 same, omega (the_some is))
+    by_same rest false _ is =
+        let (same, small) = rest
+          (ap (λ next. index_of_tag n next (tag_numbers (some tag) count (suc first)) none) omega ∙ is) in
+        (same, omega small)
+
+-- With a niche, one number stands for the guest, and all others for the host.
+guest_index : (tag : Tag) (it : Guests) (n variant : ℕ) → tag.guests ≡ some it → it.count ≡ 1 → it.lowest ≤ 1 → it.host ≡ 1 - it.lowest
+    → it.first < 256 ^ tag.size → index_of_tag n 0 (tag_numbers (some tag) 2 0) (some it.host) ≡ some variant
+    → variant ≡ cond (eqb it.first n) it.lowest (1 - it.lowest)
+guest_index tag it n variant has one lowest host small is = by_lowest it.lowest refl lowest
+  where
+    number_is : (i : ℕ) → tag_number (some tag) i ≡ cond (leb it.lowest i && ltb i (it.lowest + it.count) && not (eqb i it.host))
+        (some ((it.first + (i - it.lowest)) % 256 ^ tag.size)) none
+    number_is i = rw has refl
+
+    whole : (i : ℕ) → i ≡ 0 → some ((it.first + i) % 256 ^ tag.size) ≡ some it.first
+    whole i none_more = ap some (ap (λ i. (it.first + i) % 256 ^ tag.size) none_more ∙ ap (◌% 256 ^ tag.size) omega ∙ mod-eq_of_lt small)
+
+    -- The first variant's number, the second's, and which of the two is meant.
+    picks : (zeroth first : Option ℕ) (host : ℕ) → tag_number (some tag) 0 ≡ zeroth → tag_number (some tag) 1 ≡ first → it.host ≡ host
+        → cond (is_number n zeroth) (some 0) (cond (is_number n first) (some 1) (some host)) ≡ some variant
+    picks zeroth first host at_zero at_first at_host = λ i. subst (λ (goal : Option ℕ × Option ℕ × ℕ).
+        cond (is_number n goal.0) (some 0) (cond (is_number n goal.1) (some 1) (some goal.2)) ≡ some variant)
+      (λ i. (at_zero i, at_first i, at_host i)) is i
+
+    by_lowest : (at : ℕ) → it.lowest ≡ at → at ≤ 1 → variant ≡ cond (eqb it.first n) it.lowest (1 - it.lowest)
+    by_lowest zero here _ =
+        let at_host : it.host ≡ 1 = rw here at host in
+        let at_zero : tag_number (some tag) 0 ≡ some it.first = number_is 0 ∙ rw (here, one, at_host) (whole 0 refl) in
+        let at_first : tag_number (some tag) 1 ≡ none = number_is 1 ∙ rw (here, one) refl in
+        rw here (by_same (eqb it.first n) (picks (some it.first) none 1 at_zero at_first at_host))
+      where
+        by_same : (same : Bool) → cond same (some 0) (some 1) ≡ some variant → variant ≡ cond same 0 1
+        by_same true is = sym (the_some is)
+        by_same false is = sym (the_some is)
+    by_lowest (suc zero) here _ =
+        let at_host : it.host ≡ 0 = rw here at host in
+        let at_zero : tag_number (some tag) 0 ≡ none = number_is 0 ∙ rw here refl in
+        let at_first : tag_number (some tag) 1 ≡ some it.first = number_is 1 ∙ rw (here, one, at_host) (whole 0 refl) in
+        rw here (by_same (eqb it.first n) (picks none (some it.first) 0 at_zero at_first at_host))
+      where
+        by_same : (same : Bool) → cond same (some 1) (some 0) ≡ some variant → variant ≡ cond same 1 0
+        by_same true is = sym (the_some is)
+        by_same false is = sym (the_some is)
+    by_lowest (suc (suc _)) here small = absurd (omega small)
+
+-- What a tag's code leaves on the stack is the variant, if its bytes stand for one.
+mod _ (target : Target) (little : target.endianness ≡ little_endian) (wide : target.pointer_size ≡ bits64) (world : World) where
+  abbrev pub Reads_tag : (locals : List wasm.Value) (code : List Instr) (tag : Tag) (count at_tag : ℕ) → Type 0
+  Reads_tag locals code tag count at_tag =
+      (x : wasm.Value)
+      × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) → steps calls signatures code (at locals stack world) ≡ goes (at locals (x ∷ stack) world))
+      × ((bytes : Bytes) (variant : ℕ) → Agrees world.memory at_tag tag.size bytes
+        → bind (read_number target.endianness tag.size bytes) (λ n. index_of_tag n 0 (tag_numbers (some tag) count 0) (untagged_of (some tag))) ≡ some variant
+        → x ≡ i32 variant)
+
+  pub tag_right : (table : List TypeAt) (tag : Tag) (variants : List (List FieldAt)) (size address start offset : ℕ) (locals : List wasm.Value)
+      → lays_tag table (some tag) variants size ≡ true → length variants < 2 ^ 32 → get_elem? locals address ≡ some (i32 start)
+      → start + (offset + tag.offset) + tag.size ≤ world.size → ((address : ℕ) → world.memory address < 256)
+      → Reads_tag locals (load_tag address tag offset) tag (length variants) (start + (offset + tag.offset))
+  tag_right table tag variants size address start offset locals covered few here inside small =
+      by_guests tag.guests refl (both _ _ covered).1
+    where
+      sized : is_tag_size tag.size ≡ true
+      sized = (both _ _ (both _ _ (both _ _ covered).0).0).1
+
+      n : ℕ
+      n = wasm.read tag.size world.memory (start + (offset + tag.offset))
+
+      by_guests : (found : Option Guests) → tag.guests ≡ found
+          → elim found [
+            | none ↦ leb (length variants) (256 ^ tag.size) && all (is_apart_from table tag.offset tag.size) variants
+            | some it ↦
+                eqb (length variants) 2 && eqb it.count 1 && leb it.lowest 1 && eqb it.host (1 - it.lowest) && ltb it.first (256 ^ tag.size)
+                && is_apart_from table tag.offset tag.size (get_or (get_elem? variants it.lowest) [])
+          ] ≡ true
+          → Reads_tag locals (load_tag address tag offset) tag (length variants) (start + (offset + tag.offset))
+      by_guests none direct covered =
+          (i32 (cond (ltb 4 tag.size) (n % 2 ^ 32) n), λ calls signatures stack.
+              ap (λ code. steps calls signatures code (at locals stack world)) code_is
+              ∙ load_step calls signatures locals stack world address (tag_load tag.size) start (offset + tag.offset) tag.size (tag_value tag.size) (cond (ltb 4 tag.size) [ Numeric 0xa7 ] []) here
+                (tag_table tag.size sized) inside
+              ∙ ends calls signatures stack (ltb 4 tag.size),
+            λ bytes variant agrees is.
+              let (m, is_read, is_variant) = bind-some (read_number target.endianness tag.size bytes) _ variant is in
+              let same : n ≡ m = number_is target little wide tag.size (start + (offset + tag.offset)) world.memory bytes m agrees is_read in
+              let (is_m, below) = direct_index tag m (length variants) 0 variant direct
+                (subst (λ otherwise. index_of_tag m 0 (tag_numbers (some tag) (length variants) 0) otherwise ≡ some variant) (rw direct refl) is_variant) in
+              ap i32 (narrow (ltb 4 tag.size) variant (same ∙ sym is_m) (omega (below, few))))
+        where
+          code_is : load_tag address tag offset
+              ≡ LocalGet address ∷ Instr.Load (tag_load tag.size) (offset + tag.offset) ∷ cond (ltb 4 tag.size) [ Numeric 0xa7 ] []
+          code_is = rw direct refl
+
+          ends : (calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (is_wide : Bool)
+              → steps calls signatures (cond is_wide [ Numeric 0xa7 ] []) (at locals (cond is_wide (i64 n) (i32 n) ∷ stack) world)
+                ≡ goes (at locals (i32 (cond is_wide (n % 2 ^ 32) n) ∷ stack) world)
+          ends calls signatures stack true = refl
+          ends calls signatures stack false = refl
+
+          narrow : (is_wide : Bool) (variant : ℕ) → n ≡ variant → variant < 2 ^ 32 → cond is_wide (n % 2 ^ 32) n ≡ variant
+          narrow true variant same below = ap (◌% 2 ^ 32) same ∙ mod-eq_of_lt below
+          narrow false variant same below = same
+      by_guests (some it) has covered =
+          let (covered, _) = both _ (is_apart_from table tag.offset tag.size (get_or (get_elem? variants it.lowest) [])) covered in
+          let (covered, first_fits) = both _ (ltb it.first (256 ^ tag.size)) covered in
+          let (covered, host_is) = both _ (eqb it.host (1 - it.lowest)) covered in
+          let (covered, low) = both _ (leb it.lowest 1) covered in
+          let (two, one) = both (eqb (length variants) 2) (eqb it.count 1) covered in
+          let first_fits = (ltb-eq-true_iff it.first (256 ^ tag.size)).0 first_fits in
+          (truth (cond (eqb it.lowest 1) (eqb n it.first) (not (eqb n it.first))), λ calls signatures stack.
+              ap (λ code. steps calls signatures code (at locals stack world)) code_is
+              ∙ load_step calls signatures locals stack world address (tag_load tag.size) start (offset + tag.offset) tag.size (tag_value tag.size) compares_with here
+                (tag_table tag.size sized) inside
+              ∙ ends calls signatures stack (ltb 4 tag.size) (eqb it.lowest 1) (bounds tag.size sized first_fits),
+            λ bytes variant agrees is.
+              let (m, is_read, is_variant) = bind-some (read_number target.endianness tag.size bytes) _ variant is in
+              let same : n ≡ m = number_is target little wide tag.size (start + (offset + tag.offset)) world.memory bytes m agrees is_read in
+              let is_m = guest_index tag it m variant has ((eqb-eq-true_iff it.count 1).0 one) ((leb-eq-true_iff it.lowest 1).0 low)
+                ((eqb-eq-true_iff it.host (1 - it.lowest)).0 host_is) first_fits
+                (subst (λ (goal : ℕ × Option ℕ). index_of_tag m 0 (tag_numbers (some tag) goal.0 0) goal.1 ≡ some variant)
+                  (λ i. ((eqb-eq-true_iff (length variants) 2).0 two i, otherwise_is i)) is_variant) in
+              by_lowest m variant (sym same) ((leb-eq-true_iff it.lowest 1).0 low) is_m)
+        where
+          compares_with : List Instr
+          compares_with =
+              cond (ltb 4 tag.size) [ constant Scalar.U64 it.first, Numeric (cond (eqb it.lowest 1) 0x51 0x52) ]
+                [ constant Scalar.U32 it.first, Numeric (cond (eqb it.lowest 1) 0x46 0x47) ]
+
+          code_is : load_tag address tag offset ≡ LocalGet address ∷ Instr.Load (tag_load tag.size) (offset + tag.offset) ∷ compares_with
+          code_is = rw has refl
+
+          otherwise_is : untagged_of (some tag) ≡ some it.host
+          otherwise_is = rw has refl
+
+          bounds : (size : ℕ) → is_tag_size size ≡ true → it.first < 256 ^ size → (ltb 4 size ≡ false → it.first < 2 ^ 32) × (it.first < 2 ^ 64)
+          bounds size sized small =
+              by_tag_size (λ size. it.first < 256 ^ size → (ltb 4 size ≡ false → it.first < 2 ^ 32) × (it.first < 2 ^ 64)) size sized
+                (λ small. ((λ _. omega small), omega small)) (λ small. ((λ _. omega small), omega small)) (λ small. ((λ _. omega small), omega small))
+                (λ small. ((λ is. absurd (false≢true (sym is))), omega small)) small
+
+          ends : (calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (is_wide is_one : Bool)
+              → (is_wide ≡ false → it.first < 2 ^ 32) × (it.first < 2 ^ 64)
+              → steps calls signatures
+                  (cond is_wide [ constant Scalar.U64 it.first, Numeric (cond is_one 0x51 0x52) ] [ constant Scalar.U32 it.first, Numeric (cond is_one 0x46 0x47) ])
+                  (at locals (cond is_wide (i64 n) (i32 n) ∷ stack) world)
+                ≡ goes (at locals (truth (cond is_one (eqb n it.first) (not (eqb n it.first))) ∷ stack) world)
+          ends calls signatures stack true is_one (_ , small) =
+              chain calls signatures [ constant Scalar.U64 it.first ] [ Numeric (cond is_one 0x51 0x52) ] _ _ _
+                (constant_int calls signatures locals (i64 n ∷ stack) world u64 Scalar.U64 it.first refl ((ltb-eq-true_iff it.first (2 ^ 64)).1 small)
+                  ∙ ap (λ x. goes (at locals (x ∷ i64 n ∷ stack) world)) (own_word small))
+                (compares is_one)
+            where
+              own_word : it.first < 2 ^ 64 → word u64 (from_bits u64 it.first) ≡ i64 it.first
+              own_word small = ap i64 grind_qf
+
+              compares : (is_one : Bool) → steps calls signatures [ Numeric (cond is_one 0x51 0x52) ] (at locals (i64 it.first ∷ i64 n ∷ stack) world)
+                  ≡ goes (at locals (truth (cond is_one (eqb n it.first) (not (eqb n it.first))) ∷ stack) world)
+              compares true = refl
+              compares false = refl
+          ends calls signatures stack false is_one (small , _) =
+              chain calls signatures [ constant Scalar.U32 it.first ] [ Numeric (cond is_one 0x46 0x47) ] _ _ _
+                (constant_int calls signatures locals (i32 n ∷ stack) world u32 Scalar.U32 it.first refl ((ltb-eq-true_iff it.first (2 ^ 32)).1 (small refl))
+                  ∙ ap (λ x. goes (at locals (x ∷ i32 n ∷ stack) world)) (own_word (small refl)))
+                (compares is_one)
+            where
+              own_word : it.first < 2 ^ 32 → word u32 (from_bits u32 it.first) ≡ i32 it.first
+              own_word small = ap i32 grind_qf
+
+              compares : (is_one : Bool) → steps calls signatures [ Numeric (cond is_one 0x46 0x47) ] (at locals (i32 it.first ∷ i32 n ∷ stack) world)
+                  ≡ goes (at locals (truth (cond is_one (eqb n it.first) (not (eqb n it.first))) ∷ stack) world)
+              compares true = refl
+              compares false = refl
+
+          by_lowest : (m variant : ℕ) → m ≡ n → it.lowest ≤ 1 → variant ≡ cond (eqb it.first m) it.lowest (1 - it.lowest)
+              → truth (cond (eqb it.lowest 1) (eqb n it.first) (not (eqb n it.first))) ≡ i32 variant
+          by_lowest m variant same low is = ap i32 grind_qf
+
+-- ---- Values
+
+joined-fields : (load : (ty first offset : ℕ) → List Instr) (a b : List FieldAt) (first offset : ℕ)
+    → load_fields load (a ++ b) first offset ≡ load_fields load a first offset ++ load_fields load b first offset
+joined-fields load [] b first offset = refl
+joined-fields load (field ∷ a) b first offset =
+    ap (load field.ty (first + field.leaf) (offset + field.offset) ++◌) (joined-fields load a b first offset)
+    ∙ sym (append_assoc (load field.ty (first + field.leaf) (offset + field.offset)) (load_fields load a first offset) (load_fields load b first offset))
+
+-- An enum's code loads the fields of all its variants.
+joined-variants : (load : (ty first offset : ℕ) → List Instr) (variants : List (List FieldAt)) (first offset : ℕ)
+    → load_variants load variants first offset ≡ load_fields load (all_fields variants) first offset
+joined-variants load [] first offset = refl
+joined-variants load (fields ∷ variants) first offset =
+    ap (load_fields load fields first offset ++◌) (joined-variants load variants first offset)
+    ∙ sym (joined-fields load fields (all_fields variants) first offset)
+
+mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (world : World)
+    (small : (address : ℕ) → world.memory address < 256) where
+  abbrev target : Target
+  target = reading.declarations.target
+
+  -- The variables from `first` on hold what Rattle decodes from the bytes at an address.
+  abbrev pub Found : (ty : ℕ) → Layout → (at_byte first : ℕ) → List wasm.Value → Type 0
+  Found ty layout at_byte first new =
+      (bytes : Bytes) (v : Value) → Agrees world.memory at_byte layout.size bytes → layout.decode bytes ≡ some v
+      → Holds table ty v (cut first (count_of table ty) new)
+
+  abbrev pub All_found : List FieldAt → List Placed → (at_byte first : ℕ) → List wasm.Value → Type 0
+  All_found [] [] _ _ _ = Unit {0}
+  All_found (field ∷ fields) (placed ∷ others) at_byte first new =
+      Found field.ty placed.layout (at_byte + field.offset) (first + field.leaf) new × All_found fields others at_byte first new
+  All_found _ _ _ _ _ = ⊥
+
+  found-same : (ty : ℕ) (layout : Layout) (at_byte first : ℕ) (a b : List wasm.Value) → Same a b first (first + count_of table ty)
+      → Found ty layout at_byte first a → Found ty layout at_byte first b
+  found-same ty layout at_byte first a b same found bytes v agrees is =
+      subst (Holds table ty v) (cut-same a b first (count_of table ty) same) (found bytes v agrees is)
+
+  -- What the code of one type has to do, at any address and for any variables that come before the address.
+  abbrev Loads : (depth : ℕ) → Type 0
+  Loads depth =
+      (ty : ℕ) (own : Concrete) (layout : Layout) (locals : List wasm.Value) (address first offset start : ℕ) → lays table depth ty ≡ true
+      → concrete (context_of reading) (reading.name ty) ≡ some own → layout_of reading.declarations own ≡ some layout
+      → get_elem? locals address ≡ some (i32 start) → first + count_of table ty ≤ address
+      → (0 < layout.size → start + offset + layout.size ≤ world.size)
+      → Puts locals (load_code table address depth ty first offset) first (first + count_of table ty) world (Found ty layout (start + offset) first)
+
+  -- The layouts of fields.
+  field_layout : (field : FieldAt) (placed : Placed) → type_layout (context_of reading) (reading.name field.ty) ≡ some placed.layout
+      → (own : Concrete) × (concrete (context_of reading) (reading.name field.ty) ≡ some own) × (layout_of reading.declarations own ≡ some placed.layout)
+  field_layout field placed is = bind-some (concrete (context_of reading) (reading.name field.ty)) (layout_of reading.declarations) placed.layout is
+
+  pub placed_size : (ty : ℕ) (layout : Layout) → is_some (get_elem? table ty) ≡ true → type_layout (context_of reading) (reading.name ty) ≡ some layout
+      → layout.size ≡ size_of table ty
+  placed_size ty layout known is = by_entry (get_elem? table ty) refl known
+    where
+      by_entry : (found : Option TypeAt) → get_elem? table ty ≡ found → is_some found ≡ true → layout.size ≡ elim found [ some it ↦ it.layout.size | none ↦ 0 ]
+      by_entry none _ known = absurd (false≢true known)
+      by_entry (some it) at_type _ =
+          let (other, at_layout, size, _) = names.layouts ty it at_type in
+          ap (λ (layout : Layout). layout.size) (the_some (sym is ∙ at_layout)) ∙ size
+
+  pub lays-known : (depth ty : ℕ) → lays table depth ty ≡ true → is_some (get_elem? table ty) ≡ true
+  lays-known zero ty covered = absurd (false≢true covered)
+  lays-known (suc depth) ty covered = (both _ _ (both (is_some (get_elem? table ty) && not (is_some (element_of table ty))) _ covered).0).0
+
+  fields_right : (depth : ℕ) → Loads depth → (fields : List FieldAt) (placed : List Placed) → Laid reading fields placed
+      → (locals : List wasm.Value) (address first offset start low past size : ℕ) → fields_fit table low past fields ≡ true
+      → all (λ (field : FieldAt). lays table depth field.ty) fields ≡ true
+      → all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) size) fields ≡ true
+      → get_elem? locals address ≡ some (i32 start) → first + past ≤ address → (0 < size → start + offset + size ≤ world.size)
+      → Puts locals (load_fields (load_code table address depth) fields first offset) (first + low) (first + past) world
+        (All_found fields placed (start + offset) first)
+  fields_right depth one [] [] laid locals address first offset start low past size fit all_lay inside here before bound =
+      puts-none locals (first + low) (first + past) world _ tt
+  fields_right depth one [] (_ ∷ _) laid locals address first offset start low past size fit all_lay inside here before bound = absurd laid
+  fields_right depth one (_ ∷ _) [] laid locals address first offset start low past size fit all_lay inside here before bound = absurd laid
+  fields_right depth one (field ∷ fields) (placed ∷ others) (is_layout , same_offset , laid) locals address first offset start low past size fit all_lay inside here before bound =
+      let (after_low, fit) = both (leb low field.leaf) _ fit in
+      let after_low = (leb-eq-true_iff low field.leaf).0 after_low in
+      let ends = fit-past table fields (field.leaf + count_of table field.ty) past fit in
+      let (here_lays, all_lay) = both (lays table depth field.ty) _ all_lay in
+      let (is_inside, inside) = both (leb (field.offset + size_of table field.ty) size) _ inside in
+      let is_inside = (leb-eq-true_iff (field.offset + size_of table field.ty) size).0 is_inside in
+      let (own, at_own, at_layout) = field_layout field placed is_layout in
+      let size_is = placed_size field.ty placed.layout (lays-known depth field.ty here_lays) is_layout in
+      puts-both locals (load_code table address depth field.ty (first + field.leaf) (offset + field.offset))
+        (load_fields (load_code table address depth) fields first offset)
+        (first + low) (first + (field.leaf + count_of table field.ty)) (first + (field.leaf + count_of table field.ty)) (first + past) world
+        (Found field.ty placed.layout (start + offset + field.offset) (first + field.leaf)) (All_found fields others (start + offset) first)
+        (All_found (field ∷ fields) (placed ∷ others) (start + offset) first)
+        omega omega omega
+        (puts-wider locals (load_code table address depth field.ty (first + field.leaf) (offset + field.offset)) (first + field.leaf) (first + field.leaf + count_of table field.ty) (first + low) (first + (field.leaf + count_of table field.ty)) world
+          (Found field.ty placed.layout (start + (offset + field.offset)) (first + field.leaf)) (Found field.ty placed.layout (start + offset + field.offset) (first + field.leaf))
+          omega omega
+          (λ new _ _ found. subst (λ at_byte. Found field.ty placed.layout at_byte (first + field.leaf) new) omega found)
+          (one field.ty own placed.layout locals address (first + field.leaf) (offset + field.offset) start here_lays at_own at_layout here omega
+            (λ some_size. omega (some_size, bound, is_inside, size_is))))
+        (λ new same_length high _.
+          fields_right depth one fields others laid new address first offset start (field.leaf + count_of table field.ty) past size fit all_lay inside
+            (sym (high address omega (get-small locals address (i32 start) here)) ∙ here) before bound)
+        (λ new last low_same found all_found.
+          (found-same field.ty placed.layout (start + offset + field.offset) (first + field.leaf) new last
+            (same-less new last 0 (first + (field.leaf + count_of table field.ty)) (first + field.leaf) (first + field.leaf + count_of table field.ty) omega omega low_same) found,
+            all_found))
+
+  -- What was found of all variants' fields was found of one's.
+  found-left : (a b : List FieldAt) (pa pb : List Placed) (at_byte first : ℕ) (new : List wasm.Value) → Laid reading a pa
+      → All_found (a ++ b) (pa ++ pb) at_byte first new → All_found a pa at_byte first new × All_found b pb at_byte first new
+  found-left [] b [] pb at_byte first new laid found = (tt, found)
+  found-left [] b (_ ∷ _) pb at_byte first new laid found = absurd laid
+  found-left (_ ∷ _) b [] pb at_byte first new laid found = absurd laid
+  found-left (_ ∷ a) b (_ ∷ pa) pb at_byte first new (_ , _ , laid) (one , found) =
+      let (left, right) = found-left a b pa pb at_byte first new laid found in ((one, left), right)
+
+  found-variant : (variants : List (List FieldAt)) (placed : List (List Placed)) (variant : ℕ) (these : List Placed) (at_byte first : ℕ)
+      (new : List wasm.Value) → All_laid reading variants placed → get_elem? placed variant ≡ some these
+      → All_found (all_fields variants) (all_fields placed) at_byte first new
+      → (fields : List FieldAt) × (get_elem? variants variant ≡ some fields) × All_found fields these at_byte first new
+  found-variant [] [] variant these at_byte first new laid is found = absurd (apart is)
+  found-variant [] (_ ∷ _) variant these at_byte first new laid is found = absurd laid
+  found-variant (_ ∷ _) [] variant these at_byte first new laid is found = absurd laid
+  found-variant (fields ∷ variants) (own ∷ placed) zero these at_byte first new (laid , _) is found =
+      (fields, refl, subst (λ own. All_found fields own at_byte first new) (the_some is)
+        (found-left fields (all_fields variants) own (all_fields placed) at_byte first new laid found).0)
+  found-variant (fields ∷ variants) (own ∷ placed) (suc variant) these at_byte first new (laid , others) is found =
+      found-variant variants placed variant these at_byte first new others is
+        (found-left fields (all_fields variants) own (all_fields placed) at_byte first new laid found).1
+
+  laid-append : (a b : List FieldAt) (pa pb : List Placed) → Laid reading a pa → Laid reading b pb → Laid reading (a ++ b) (pa ++ pb)
+  laid-append [] b [] pb laid rest = rest
+  laid-append [] b (_ ∷ _) pb laid rest = absurd laid
+  laid-append (_ ∷ _) b [] pb laid rest = absurd laid
+  laid-append (_ ∷ a) b (_ ∷ pa) pb (is_layout , same , laid) rest = (is_layout, same, laid-append a b pa pb laid rest)
+
+  all-laid : (variants : List (List FieldAt)) (placed : List (List Placed)) → All_laid reading variants placed
+      → Laid reading (all_fields variants) (all_fields placed)
+  all-laid [] [] laid = tt
+  all-laid [] (_ ∷ _) laid = absurd laid
+  all-laid (_ ∷ _) [] laid = absurd laid
+  all-laid (fields ∷ variants) (own ∷ placed) (laid , others) =
+      laid-append fields (all_fields variants) own (all_fields placed) laid (all-laid variants placed others)
+
+  pub agrees-part : (memory : ℕ → ℕ) (at_byte size offset part : ℕ) (bytes : Bytes) → offset + part ≤ size → Agrees memory at_byte size bytes
+      → Agrees memory (at_byte + offset) part (from_offset offset bytes)
+  agrees-part memory at_byte size offset part bytes inside agrees i n p below is =
+      ap memory omega ∙ agrees (offset + i) n p omega is
+
+  -- What was found of a struct's fields makes its value.
+  hold_found : (fields : List FieldAt) (placed : List Placed) (values : Values) (at_byte first low count size : ℕ) (bytes : Bytes) (new : List wasm.Value)
+      → Laid reading fields placed → All_found fields placed at_byte first new → Agrees world.memory at_byte size bytes
+      → all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) size) fields ≡ true
+      → all (λ (field : FieldAt). is_some (get_elem? table field.ty)) fields ≡ true
+      → fields_fit table low count fields ≡ true → decode_fields placed bytes ≡ some values
+      → HoldFields table fields values (cut first count new)
+  hold_found [] [] vs at_byte first low count size bytes new laid found agrees inside known fit is =
+      subst (λ values. HoldFields table [] values (cut first count new)) (the_some is) tt
+  hold_found [] (_ ∷ _) vs at_byte first low count size bytes new laid found agrees inside known fit is = absurd laid
+  hold_found (_ ∷ _) [] vs at_byte first low count size bytes new laid found agrees inside known fit is = absurd laid
+  hold_found (field ∷ fields) (placed ∷ others) vs at_byte first low count size bytes new (is_layout , same_offset , laid) (here , found) agrees inside known fit is =
+      let (value, at_value, is) = bind-some (placed.layout.decode (from_offset placed.offset bytes)) _ vs is in
+      let (rest, at_rest, is) = bind-some (decode_fields others bytes) _ vs is in
+      let (is_inside, inside) = both (leb (field.offset + size_of table field.ty) size) _ inside in
+      let (is_known, known) = both (is_some (get_elem? table field.ty)) _ known in
+      let (_, fit) = both (leb low field.leaf) _ fit in
+      let is_inside = (leb-eq-true_iff (field.offset + size_of table field.ty) size).0 is_inside in
+      let size_is = placed_size field.ty placed.layout is_known is_layout in
+      let ends = fit-past table fields (field.leaf + count_of table field.ty) count fit in
+      let holds = here (from_offset field.offset bytes) value
+        (agrees-part world.memory at_byte size field.offset placed.layout.size bytes (omega (is_inside, size_is)) agrees)
+        (ap (λ offset. placed.layout.decode (from_offset offset bytes)) same_offset ∙ at_value) in
+      subst (λ values. HoldFields table (field ∷ fields) values (cut first count new)) (the_some is)
+        (subst (Holds table field.ty value) (sym (cut-cut new first count field.leaf (count_of table field.ty) ends)) holds,
+          hold_found fields others rest at_byte first (field.leaf + count_of table field.ty) count size bytes new laid found agrees inside known fit at_rest)
+
+  -- How Rattle lays out what our table calls this scalar.
+  pub scales_of : (it : Scalar) (own : Concrete) (layout : Layout) → is_float it ≡ false → Is it (some own) → layout_of reading.declarations own ≡ some layout
+      → Scales target it layout × (layout.size ≡ bytes_of it)
+  scales_of Scalar.F32 own layout float is at_layout = absurd (false≢true (sym float))
+  scales_of Scalar.F64 own layout float is at_layout = absurd (false≢true (sym float))
+  scales_of Scalar.Address own layout _ (inl is) at_layout = by_lowest 0 (the_some is) refl
+    where
+      by_lowest : (lowest : ℕ) → own ≡ scalar mir.raw_pointer → layout_of reading.declarations (scalar mir.raw_pointer) ≡ some (pointer_layout target lowest)
+          → Scales target Scalar.Address layout × (layout.size ≡ 8)
+      by_lowest lowest same is =
+          let same_layout : layout ≡ pointer_layout target lowest = the_some (sym at_layout ∙ ap (layout_of reading.declarations) same ∙ is) in
+          ((lowest, same_layout), ap (λ (it : Layout). it.size) same_layout ∙ ap (λ size. elim size [ bits32 ↦ 4 | bits64 ↦ 8 ]) names.wide)
+  scales_of Scalar.Address own layout _ (inr is) at_layout = by_lowest 1 (the_some is) refl
+    where
+      by_lowest : (lowest : ℕ) → own ≡ scalar mir.non_null → layout_of reading.declarations (scalar mir.non_null) ≡ some (pointer_layout target lowest)
+          → Scales target Scalar.Address layout × (layout.size ≡ 8)
+      by_lowest lowest same is =
+          let same_layout : layout ≡ pointer_layout target lowest = the_some (sym at_layout ∙ ap (layout_of reading.declarations) same ∙ is) in
+          ((lowest, same_layout), ap (λ (it : Layout). it.size) same_layout ∙ ap (λ size. elim size [ bits32 ↦ 4 | bits64 ↦ 8 ]) names.wide)
+  scales_of Scalar.Bool own layout _ is at_layout =
+      let found = ap (layout_of reading.declarations) (sym (the_some is)) ∙ at_layout in (found, ap (λ (it : Layout). it.size) (sym (the_some found)))
+  scales_of Scalar.U8 own layout _ is at_layout =
+      let found = ap (layout_of reading.declarations) (sym (the_some is)) ∙ at_layout in (found, ap (λ (it : Layout). it.size) (sym (the_some found)))
+  scales_of Scalar.U16 own layout _ is at_layout =
+      let found = ap (layout_of reading.declarations) (sym (the_some is)) ∙ at_layout in (found, ap (λ (it : Layout). it.size) (sym (the_some found)))
+  scales_of Scalar.U32 own layout _ is at_layout =
+      let found = ap (layout_of reading.declarations) (sym (the_some is)) ∙ at_layout in (found, ap (λ (it : Layout). it.size) (sym (the_some found)))
+  scales_of Scalar.U64 own layout _ is at_layout =
+      let found = ap (layout_of reading.declarations) (sym (the_some is)) ∙ at_layout in (found, ap (λ (it : Layout). it.size) (sym (the_some found)))
+  scales_of Scalar.I8 own layout _ is at_layout =
+      let found = ap (layout_of reading.declarations) (sym (the_some is)) ∙ at_layout in (found, ap (λ (it : Layout). it.size) (sym (the_some found)))
+  scales_of Scalar.I16 own layout _ is at_layout =
+      let found = ap (layout_of reading.declarations) (sym (the_some is)) ∙ at_layout in (found, ap (λ (it : Layout). it.size) (sym (the_some found)))
+  scales_of Scalar.I32 own layout _ is at_layout =
+      let found = ap (layout_of reading.declarations) (sym (the_some is)) ∙ at_layout in (found, ap (λ (it : Layout). it.size) (sym (the_some found)))
+  scales_of Scalar.I64 own layout _ is at_layout =
+      let found = ap (layout_of reading.declarations) (sym (the_some is)) ∙ at_layout in (found, ap (λ (it : Layout). it.size) (sym (the_some found)))
+
+  -- What the table says of a scalar's one variable.
+  pub first_leaf : (ty : ℕ) (it : Scalar) → scalar_of table ty ≡ some it → (rest : List Scalar) × (leaves_of table ty ≡ it ∷ rest)
+  first_leaf ty it is = by_entry (get_elem? table ty) is
+    where
+      by_leaves : (key : Key) (leaves : List Scalar) → first_scalar key leaves ≡ some it → (rest : List Scalar) × (leaves ≡ it ∷ rest)
+      by_leaves Key.Scalar (first ∷ rest) is = (rest, ap (◌∷ rest) (the_some is))
+      by_leaves Key.Scalar [] is = absurd (apart is)
+      by_leaves (Key.Named _ _) _ is = absurd (apart is)
+      by_leaves (Key.Array _ _) _ is = absurd (apart is)
+
+      by_entry : (found : Option TypeAt) → elim found [ some it ↦ first_scalar it.key it.leaves | none ↦ none ] ≡ some it
+          → (rest : List Scalar) × (elim found [ some it ↦ it.leaves | none ↦ [] ] ≡ it ∷ rest)
+      by_entry none is = absurd (apart is)
+      by_entry (some entry) is = by_leaves entry.key entry.leaves is
+
+  pub no_items : {A : Type 0} (list : List A) → eqb (length list) 0 ≡ true → list ≡ []
+  no_items [] is = refl
+  no_items (_ ∷ _) is = absurd (grind only is)
+
+  scalar_right : (depth ty : ℕ) (it : Scalar) (own : Concrete) (layout : Layout) (locals : List wasm.Value) (address first offset start : ℕ)
+      → element_of table ty ≡ none → scalar_of table ty ≡ some it → lays_scalar table ty it ≡ true
+      → concrete (context_of reading) (reading.name ty) ≡ some own → layout_of reading.declarations own ≡ some layout
+      → get_elem? locals address ≡ some (i32 start) → first + count_of table ty ≤ address
+      → (0 < layout.size → start + offset + layout.size ≤ world.size)
+      → Puts locals (load_code table address (suc depth) ty first offset) first (first + count_of table ty) world (Found ty layout (start + offset) first)
+  scalar_right depth ty it own layout locals address first offset start no_element is covered at_own at_layout here before bound =
+      let (covered, no_variants) = both (not (is_float it) && eqb (count_of table ty) 1) (eqb (length (variants_of table ty)) 0) covered in
+      let (no_float, one) = both (not (is_float it)) (eqb (count_of table ty) 1) covered in
+      let no_float = not_true (is_float it) no_float in
+      let one = (eqb-eq-true_iff (count_of table ty) 1).0 one in
+      let (scales, size) = scales_of it own layout no_float (subst (Is it) at_own (names.scalars ty it is)) at_layout in
+      let (rest, leaves) = first_leaf ty it is in
+      let x = loaded it (wasm.read (bytes_of it) world.memory (start + offset)) in
+      let room : first < length locals = omega (before, one, get-small locals address (i32 start) here) in
+      let code_is : load_code table address (suc depth) ty first offset ≡ [ LocalGet address, Instr.Load (load_opcode it) offset, LocalSet first ] =
+        rw (no_element, no_items (variants_of table ty) no_variants, leaves) refl in
+      (set locals first x, length-set locals first x, set-same locals first 0 first x room (inl omega),
+        set-same locals first (first + count_of table ty) (length locals) x room (inr (omega one)),
+        (λ bytes v agrees decoded.
+          subst (Holds table ty v) (sym (cut-set locals first x room) ∙ ap (λ count. cut first count (set locals first x)) (sym one))
+            (one_holds table ty it v x is
+              (loads_scalar target names.little names.wide it layout (start + offset) world.memory bytes v no_float scales
+                (subst (λ size. Agrees world.memory (start + offset) size bytes) size agrees) small decoded))),
+        λ calls signatures stack.
+          ap (λ code. steps calls signatures code (at locals stack world)) code_is
+          ∙ load_step calls signatures locals stack world address (load_opcode it) start offset (bytes_of it) (loaded it) [ LocalSet first ] here (load_table it no_float)
+            (some_bytes it (subst (λ size. 0 < size → start + offset + size ≤ world.size) size bound))
+          ∙ set_step calls signatures locals stack world first x room)
+    where
+      some_bytes : (it : Scalar) → (0 < bytes_of it → start + offset + bytes_of it ≤ world.size) → start + offset + bytes_of it ≤ world.size
+      some_bytes Scalar.Bool bound = bound omega
+      some_bytes _ bound = bound omega
+
+  nothing_right : (depth : ℕ) (own : Concrete) (layout : Layout) (locals : List wasm.Value) (address first offset start : ℕ)
+      → element_of table 0 ≡ none → count_of table 0 ≡ 0 → variants_of table 0 ≡ []
+      → concrete (context_of reading) (reading.name 0) ≡ some own → layout_of reading.declarations own ≡ some layout
+      → Puts locals (load_code table address (suc depth) 0 first offset) first (first + count_of table 0) world (Found 0 layout (start + offset) first)
+  nothing_right depth own layout locals address first offset start no_element empty no_variants at_own at_layout =
+      let code_is : load_code table address (suc depth) 0 first offset ≡ [] =
+        rw (no_element, no_variants, no_items (leaves_of table 0) ((eqb-eq-true_iff (count_of table 0) 0).1 empty)) refl in
+      let is_unit : scalar mir.unit ≡ own = the_some (ap (concrete (context_of reading)) (sym names.nothing) ∙ at_own) in
+      let same : unit_layout ≡ layout = the_some (ap (layout_of reading.declarations) is_unit ∙ at_layout) in
+      subst (λ code. Puts locals code first (first + count_of table 0) world (Found 0 layout (start + offset) first)) (sym code_is)
+        (puts-none locals first (first + count_of table 0) world _ (λ bytes v _ is.
+          subst (λ v. Holds table 0 v (cut first (count_of table 0) locals)) (the_some (ap (λ (it : Layout). it.decode bytes) same ∙ is))
+            (empty, ap (λ count. cut first count locals) empty)))
+
+  mod _ (depth ty : ℕ) (own : Concrete) (layout : Layout) (it : Aggregate reading table ty own layout) (locals : List wasm.Value)
+      (address first offset start : ℕ) (no_element : element_of table ty ≡ none) (no_scalar : scalar_of table ty ≡ none)
+      (covered : lays_variants table ty ≡ true) (all_lay : all (λ (field : FieldAt). lays table depth field.ty) (all_fields (variants_of table ty)) ≡ true)
+      (here : get_elem? locals address ≡ some (i32 start)) (before : first + count_of table ty ≤ address)
+      (bound : 0 < layout.size → start + offset + layout.size ≤ world.size) where
+    abbrev variants : List (List FieldAt)
+    variants = variants_of table ty
+
+    abbrev low : ℕ
+    low = cond (is_enum table ty) 1 0
+
+    -- The rule's parts, from the last one on.
+    parts : (0 < length variants) × (covers_parts table ty ≡ true) × (lays_tag table (tag_of table ty) variants (size_of table ty) ≡ true)
+        × (fields_fit table low (count_of table ty) (all_fields variants) ≡ true)
+        × (all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields variants) ≡ true)
+    parts =
+        let (covered, inside) = both _ (all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields variants)) covered in
+        let (covered, _) = both _ (all (are_apart table) variants) covered in
+        let (covered, fit) = both _ (fields_fit table low (count_of table ty) (all_fields variants)) covered in
+        let (covered, tag) = both _ (lays_tag table (tag_of table ty) variants (size_of table ty)) covered in
+        let (covered, _) = both _ (not (eqb ty 0)) covered in
+        let (some_variant, parts) = both (ltb 0 (length variants)) (covers_parts table ty) covered in
+        ((ltb-eq-true_iff 0 (length variants)).0 some_variant, parts, tag, fit, inside)
+
+    -- An enum's first variable is the variant that its bytes stand for.
+    abbrev Told : List wasm.Value → Type 0
+    Told new =
+        is_enum table ty ≡ true → (bytes : Bytes) (variant : ℕ) → Agrees world.memory (start + offset) layout.size bytes
+        → read_variant it.shape target (from_offset it.shape.tag.start bytes) ≡ some variant → get_elem? new first ≡ some (i32 variant)
+
+    all_fit : (ltb (length variants) (2 ^ 32) ≡ true) × (all (fields_fit table low (count_of table ty)) variants ≡ true)
+    all_fit = both (ltb (length variants) (2 ^ 32)) _ (rw no_element at parts.1)
+
+    all_known : (fields : List FieldAt) → all (λ (field : FieldAt). lays table depth field.ty) fields ≡ true
+        → all (λ (field : FieldAt). is_some (get_elem? table field.ty)) fields ≡ true
+    all_known [] each = refl
+    all_known (field ∷ fields) each =
+        let (one, each) = both (lays table depth field.ty) _ each in rw (lays-known depth field.ty one, all_known fields each) refl
+
+    -- What holds for all fields holds for one variant's.
+    of_variant : (test : FieldAt → Bool) (variants : List (List FieldAt)) (variant : ℕ) (fields : List FieldAt) → all test (all_fields variants) ≡ true
+        → get_elem? variants variant ≡ some fields → all test fields ≡ true
+    of_variant test [] variant fields each is = absurd (apart is)
+    of_variant test (own ∷ variants) zero fields each is = subst (λ own. all test own ≡ true) (the_some is) (left own each)
+      where
+        left : (own : List FieldAt) → all test (own ++ all_fields variants) ≡ true → all test own ≡ true
+        left [] each = refl
+        left (field ∷ own) each = let (one, each) = both (test field) _ each in rw (one, left own each) refl
+    of_variant test (own ∷ variants) (suc variant) fields each is = of_variant test variants variant fields (right own each) is
+      where
+        right : (own : List FieldAt) → all test (own ++ all_fields variants) ≡ true → all test (all_fields variants) ≡ true
+        right [] each = each
+        right (field ∷ own) each = right own (both (test field) _ each).1
+
+    laid-variant : (variants : List (List FieldAt)) (placed : List (List Placed)) (variant : ℕ) (fields : List FieldAt) (these : List Placed)
+        → All_laid reading variants placed → get_elem? variants variant ≡ some fields → get_elem? placed variant ≡ some these → Laid reading fields these
+    laid-variant [] placed variant fields these laid is _ = absurd (apart is)
+    laid-variant (_ ∷ _) [] variant fields these laid is _ = absurd laid
+    laid-variant (_ ∷ _) (_ ∷ _) zero fields these (laid , _) is these_are =
+        subst (λ (it : List FieldAt × List Placed). Laid reading it.0 it.1) (λ i. (the_some is i, the_some these_are i)) laid
+    laid-variant (_ ∷ variants) (_ ∷ placed) (suc variant) fields these (_ , laid) is these_are =
+        laid-variant variants placed variant fields these laid is these_are
+
+    -- With its tag and all fields in place, the value is.
+    together : (new : List wasm.Value) → length new ≡ length locals → Told new → All_found (all_fields variants) (all_fields it.shape.variants) (start + offset) first new
+        → Found ty layout (start + offset) first new
+    together new same_length told found bytes v agrees is =
+        let is = it.like.decodes bytes v is in
+        let (variant, at_variant, is) = bind-some (read_variant it.shape target (from_offset it.shape.tag.start bytes)) _ v is in
+        let (these, at_these, is) = bind-some (get_elem? it.shape.variants variant) _ v is in
+        let (values, at_values, is) = bind-some (decode_fields these bytes) _ v is in
+        let (fields, at_fields, found) = found-variant variants it.shape.variants variant these (start + offset) first new it.laid at_these found in
+        let room : first + count_of table ty ≤ length new = omega (before, same_length, get-small locals address (i32 start) here) in
+        let hold = hold_found fields these values (start + offset) first low (count_of table ty) (size_of table ty) bytes new
+          (laid-variant variants it.shape.variants variant fields these it.laid at_fields at_these) found
+          (subst (λ size. Agrees world.memory (start + offset) size bytes) it.size agrees) (of_variant _ variants variant fields parts.4 at_fields)
+          (of_variant _ variants variant fields (all_known (all_fields variants) all_lay) at_fields)
+          (each (fields_fit table low (count_of table ty)) variants variant fields all_fit.1 at_fields) at_values in
+        subst (λ v. Holds table ty v (cut first (count_of table ty) new)) (the_some is)
+          (no_scalar, cut-length new first (count_of table ty) room, rw no_element (fields, at_fields, (λ is_enum.
+            get-cut new first (count_of table ty) 0 (some_count is_enum) ∙ ap (get_elem? new) (no_more first) ∙ told is_enum bytes variant agrees at_variant), hold))
+      where
+        no_more : (n : ℕ) → n + 0 ≡ n
+        no_more n = omega
+
+        some_count : is_enum table ty ≡ true → 0 < count_of table ty
+        some_count is_enum =
+            let ends = fit-past table (all_fields variants) low (count_of table ty) parts.3 in omega (ends, ap (λ (b : Bool). the ℕ (cond b 1 0)) is_enum)
+
+    abbrev tag_code : Option Tag → List Instr
+    tag_code tag = elim tag [ some tag ↦ load_tag address tag offset ++ [ LocalSet first ] | none ↦ [] ]
+
+    abbrev fields_code : List Instr
+    fields_code = load_fields (load_code table address depth) (all_fields variants) first offset
+
+    code_is : load_code table address (suc depth) ty first offset ≡ tag_code (tag_of table ty) ++ fields_code
+    code_is = by_variants (variants_of table ty) refl parts.0
+      where
+        by_variants : (these : List (List FieldAt)) → variants_of table ty ≡ these → 0 < length these
+            → load_code table address (suc depth) ty first offset ≡ tag_code (tag_of table ty) ++ fields_code
+        by_variants [] _ some_variant = absurd (omega some_variant)
+        by_variants (fields ∷ rest) is _ =
+            rw (no_element, is) (ap (tag_code (tag_of table ty) ++◌) (joined-variants (load_code table address depth) (fields ∷ rest) first offset))
+
+    mod _ (one : Loads depth) where
+      fields_there : (these : List wasm.Value) → get_elem? these address ≡ some (i32 start)
+          → Puts these fields_code (first + low) (first + count_of table ty) world (All_found (all_fields variants) (all_fields it.shape.variants) (start + offset) first)
+      fields_there these here =
+          fields_right depth one (all_fields variants) (all_fields it.shape.variants) (all-laid variants it.shape.variants it.laid) these address first offset start low
+            (count_of table ty) (size_of table ty) parts.3 all_lay parts.4 here before (subst (λ size. 0 < size → start + offset + size ≤ world.size) it.size bound)
+
+      by_tag : (tag : Option Tag) → tag_of table ty ≡ tag → lays_tag table tag variants (size_of table ty) ≡ true
+          → Puts locals (tag_code tag ++ fields_code) first (first + count_of table ty) world (Found ty layout (start + offset) first)
+      by_tag none at_tag only =
+          puts-wider locals fields_code (first + low) (first + count_of table ty) first (first + count_of table ty) world _ (Found ty layout (start + offset) first)
+            omega omega (λ new same_length _ found. together new same_length (λ is_enum. absurd (not_enum is_enum)) found) (fields_there locals here)
+        where
+          not_enum : is_enum table ty ≡ true → ⊥
+          not_enum is = omega ((eqb-eq-true_iff (length variants) 1).0 only, (ltb-eq-true_iff 1 (length variants)).0 is)
+      by_tag (some tag) at_tag tag_lays =
+          let (tag_known, _) = both _ (elim tag.guests [
+              | none ↦ leb (length variants) (256 ^ tag.size) && all (is_apart_from table tag.offset tag.size) variants
+              | some it ↦
+                  eqb (length variants) 2 && eqb it.count 1 && leb it.lowest 1 && eqb it.host (1 - it.lowest) && ltb it.first (256 ^ tag.size)
+                  && is_apart_from table tag.offset tag.size (get_or (get_elem? variants it.lowest) [])
+            ]) tag_lays in
+          let (tag_known, inside) = both (ltb 1 (length variants) && is_tag_size tag.size) (leb (tag.offset + tag.size) (size_of table ty)) tag_known in
+          let (is_enum_here, is_size) = both (ltb 1 (length variants)) (is_tag_size tag.size) tag_known in
+          let inside = (leb-eq-true_iff (tag.offset + tag.size) (size_of table ty)).0 inside in
+          let some_size : 0 < tag.size = by_tag_size (λ size. 0 < size) tag.size is_size omega omega omega omega in
+          let low_is : low ≡ 1 = ap (λ (b : Bool). cond b 1 0) is_enum_here in
+          let ends = fit-past table (all_fields variants) low (count_of table ty) parts.3 in
+          let room : first < length locals = omega (before, get-small locals address (i32 start) here, ends, low_is) in
+          let (x, reads, tells) = tag_right target names.little names.wide world table tag variants (size_of table ty) address start offset locals tag_lays
+            ((ltb-eq-true_iff (length variants) (2 ^ 32)).0 all_fit.0) here (omega (bound (omega (inside, some_size, it.size)), inside, it.size)) small in
+          let told : Told (set locals first x) = λ _ bytes variant agrees is.
+            set-there locals first x room
+            ∙ ap some (tells (from_offset tag.offset bytes) variant
+              (subst (λ at_byte. Agrees world.memory at_byte tag.size (from_offset tag.offset bytes)) omega
+                (agrees-part world.memory (start + offset) (size_of table ty) tag.offset tag.size bytes inside
+                  (subst (λ size. Agrees world.memory (start + offset) size bytes) it.size agrees)))
+              (subst (λ (goal : Range × List (Option ℕ) × Option ℕ).
+                  bind (read_number target.endianness goal.0.size (from_offset goal.0.start bytes)) (λ n. index_of_tag n 0 goal.1 goal.2) ≡ some variant)
+                (λ i. ((it.tag ∙ ap tag_range at_tag) i, (it.tags ∙ ap (λ tag. tag_numbers tag (length variants) 0) at_tag) i, (it.untagged ∙ ap untagged_of at_tag) i))
+                is)) in
+          settle (puts-both locals (load_tag address tag offset ++ [ LocalSet first ]) fields_code first (first + 1) (first + low) (first + count_of table ty) world
+            Told (All_found (all_fields variants) (all_fields it.shape.variants) (start + offset) first)
+            (λ new. (length new ≡ length locals) → Found ty layout (start + offset) first new)
+            omega (omega low_is) (omega ends)
+            (set locals first x, length-set locals first x, set-same locals first 0 first x room (inl omega), set-same locals first (first + 1) (length locals) x room (inr omega),
+              told, λ calls signatures stack.
+                chain calls signatures (load_tag address tag offset) [ LocalSet first ] _ _ _ (reads calls signatures stack)
+                  (set_step calls signatures locals stack world first x room))
+            (λ new same_length high _.
+              fields_there new (sym (high address (omega (before, ends, low_is)) (get-small locals address (i32 start) here)) ∙ here))
+            (λ new last same told found same_length. together last same_length
+              (λ is_enum bytes variant agrees is. sym (same first omega (omega low_is)) ∙ told is_enum bytes variant agrees is) found))
+        where
+          settle : Puts locals (tag_code (some tag) ++ fields_code) first (first + count_of table ty) world (λ new. (length new ≡ length locals) → Found ty layout (start + offset) first new)
+              → Puts locals (tag_code (some tag) ++ fields_code) first (first + count_of table ty) world (Found ty layout (start + offset) first)
+          settle (new , size , low , high , found , does) = (new, size, low, high, found size, does)
+
+      aggregate_right : Puts locals (load_code table address (suc depth) ty first offset) first (first + count_of table ty) world (Found ty layout (start + offset) first)
+      aggregate_right =
+          subst (λ code. Puts locals code first (first + count_of table ty) world (Found ty layout (start + offset) first)) (sym code_is)
+            (by_tag (tag_of table ty) refl parts.2)
+
+  pub loads_right : (depth : ℕ) → Loads depth
+  loads_right zero ty own layout locals address first offset start covered at_own at_layout here before bound = absurd (false≢true covered)
+  loads_right (suc depth) ty own layout locals address first offset start covered at_own at_layout here before bound =
+      let (known, covered) = both (is_some (get_elem? table ty) && not (is_some (element_of table ty))) _ covered in
+      let no_element = is_none (element_of table ty) (not_true _ (both (is_some (get_elem? table ty)) _ known).1) in
+      by_scalar (loads_right depth) no_element (scalar_of table ty) refl covered
+    where
+      by_scalar : Loads depth → element_of table ty ≡ none → (found : Option Scalar) → scalar_of table ty ≡ found
+          → elim found [
+            | some it ↦ lays_scalar table ty it
+            | none ↦
+                cond (eqb ty 0) (eqb (count_of table ty) 0 && eqb (length (variants_of table ty)) 0)
+                  (lays_variants table ty && all (λ (field : FieldAt). lays table depth field.ty) (all_fields (variants_of table ty)))
+          ] ≡ true
+          → Puts locals (load_code table address (suc depth) ty first offset) first (first + count_of table ty) world (Found ty layout (start + offset) first)
+      by_scalar one no_element (some it) is covered =
+          scalar_right depth ty it own layout locals address first offset start no_element is covered at_own at_layout here before bound
+      by_scalar one no_element none is covered = by_zero (eqb ty 0) refl covered
+        where
+          by_zero : (is_zero : Bool) → eqb ty 0 ≡ is_zero
+              → cond is_zero (eqb (count_of table ty) 0 && eqb (length (variants_of table ty)) 0)
+                (lays_variants table ty && all (λ (field : FieldAt). lays table depth field.ty) (all_fields (variants_of table ty))) ≡ true
+              → Puts locals (load_code table address (suc depth) ty first offset) first (first + count_of table ty) world (Found ty layout (start + offset) first)
+          by_zero true zero_is covered =
+              let zero_is = (eqb-eq-true_iff ty 0).0 zero_is in
+              let (empty, no_variants) = both (eqb (count_of table ty) 0) (eqb (length (variants_of table ty)) 0) covered in
+              subst (λ ty. element_of table ty ≡ none → count_of table ty ≡ 0 → variants_of table ty ≡ [] → concrete (context_of reading) (reading.name ty) ≡ some own
+                  → Puts locals (load_code table address (suc depth) ty first offset) first (first + count_of table ty) world (Found ty layout (start + offset) first))
+                (sym zero_is)
+                (λ no_element empty no_variants at_own. nothing_right depth own layout locals address first offset start no_element empty no_variants at_own at_layout)
+                no_element ((eqb-eq-true_iff (count_of table ty) 0).0 empty) (no_items (variants_of table ty) no_variants) at_own
+          by_zero false _ covered =
+              let (here_lays, all_lay) = both (lays_variants table ty) _ covered in
+              let it = aggregate_of reading table names ty own layout no_element (some_variants here_lays) at_own at_layout in
+              aggregate_right depth ty own layout it locals address first offset start no_element is here_lays all_lay here before bound one
+            where
+              some_variants : lays_variants table ty ≡ true → 0 < length (variants_of table ty)
+              some_variants covered = (ltb-eq-true_iff 0 (length (variants_of table ty))).0 (first_of covered)
+                where
+                  first_of : lays_variants table ty ≡ true → ltb 0 (length (variants_of table ty)) ≡ true
+                  first_of covered =
+                      let (covered, _) = both _ (all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields (variants_of table ty))) covered in
+                      let (covered, _) = both _ (all (are_apart table) (variants_of table ty)) covered in
+                      let (covered, _) = both _ (fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty) (all_fields (variants_of table ty))) covered in
+                      let (covered, _) = both _ (lays_tag table (tag_of table ty) (variants_of table ty) (size_of table ty)) covered in
+                      let (covered, _) = both _ (not (eqb ty 0)) covered in (both _ (covers_parts table ty) covered).0

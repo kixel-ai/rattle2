@@ -2,8 +2,14 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.wasm.specs.Run as wasm
-from native.List use drop, get_elem?, length, length-append, length-drop, length-take_of_le, take
+from native.Bool use eqb
+from native.List use
+    drop, drop-drop, drop-take, drop_left, get_elem?, length, length-append, length-drop, length-take_of_le, set, take, take-append-drop, take-length,
+    take-take, take_left, take_of_length-le
+from native.Nat use min-eq_left
+from std.Bool use cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -122,3 +128,87 @@ mod _ (leaf : ℕ) (held own : List wasm.Value) (inside : leaf + length held ≤
       ap (λ n. take (length held) (drop n (put leaf held own))) (sym before_is)
       ∙ ap (take (length held)) (native.List.drop_left (take leaf own) (held ++ drop (leaf + length held) own))
       ∙ native.List.take_left held (drop (leaf + length held) own)
+
+-- ---- One variable, and some of them
+
+abbrev pub cut : (first count : ℕ) (list : List wasm.Value) → List wasm.Value
+cut first count list = take count (drop first list)
+
+pub get-set : (list : List wasm.Value) (i other : ℕ) (x : wasm.Value) → i < length list
+    → get_elem? (set list i x) other ≡ cond (eqb other i) (some x) (get_elem? list other)
+get-set [] i other x small = absurd (omega small)
+get-set (_ ∷ list) zero zero x small = refl
+get-set (_ ∷ list) zero (suc other) x small = grind_qf
+get-set (_ ∷ list) (suc i) zero x small = grind_qf
+get-set (_ ∷ list) (suc i) (suc other) x small = grind_qf only (get-set list i other x omega)
+
+pub set-there : (list : List wasm.Value) (i : ℕ) (x : wasm.Value) → i < length list → get_elem? (set list i x) i ≡ some x
+set-there list i x small = get-set list i i x small ∙ ap (λ same. cond same (some x) (get_elem? list i)) (the_same i)
+  where
+    the_same : (i : ℕ) → eqb i i ≡ true
+    the_same i = grind_qf
+
+pub set-same : (list : List wasm.Value) (i first past : ℕ) (x : wasm.Value) → i < length list → (past ≤ i) ⊎ (i < first)
+    → Same list (set list i x) first past
+set-same list i first past x small away other above below =
+    let differs : eqb other i ≡ false = elim away [ inl after ↦ grind_qf (after, below) | inr before ↦ grind_qf (before, above) ] in
+    sym (get-set list i other x small ∙ ap (λ same. cond same (some x) (get_elem? list other)) differs)
+
+pub cut-set : (list : List wasm.Value) (i : ℕ) (x : wasm.Value) → i < length list → cut i 1 (set list i x) ≡ [ x ]
+cut-set [] i x small = absurd (omega small)
+cut-set (_ ∷ list) zero x small = refl
+cut-set (_ ∷ list) (suc i) x small = cut-set list i x omega
+
+pub cut-cut : (list : List wasm.Value) (first count leaf size : ℕ) → leaf + size ≤ count → cut leaf size (cut first count list) ≡ cut (first + leaf) size list
+cut-cut list first count leaf size inside =
+    ap (take size) (drop-take leaf count (drop first list) ∙ ap (take (count - leaf)) (drop-drop leaf first list))
+    ∙ take-take size (count - leaf) (drop (first + leaf) list) ∙ ap (λ n. take n (drop (first + leaf) list)) (min-eq_left (omega inside))
+
+pub cut-length : (list : List wasm.Value) (first count : ℕ) → first + count ≤ length list → length (cut first count list) ≡ count
+cut-length list first count inside = length-take_of_le count (drop first list) (omega (length-drop first list, inside))
+
+pub get-cut : (list : List wasm.Value) (first count i : ℕ) → i < count → get_elem? (cut first count list) i ≡ get_elem? list (first + i)
+get-cut list first count i small = get-take count (drop first list) i small ∙ get-drop first list i
+
+pub get-small : (list : List wasm.Value) (i : ℕ) (x : wasm.Value) → get_elem? list i ≡ some x → i < length list
+get-small [] zero x is = absurd (none_there is)
+  where
+    none_there : ◌≡◌ {A = Option wasm.Value} none (some x) → ⊥
+    none_there is = cc
+get-small [] (suc _) x is = absurd (none_there is)
+  where
+    none_there : ◌≡◌ {A = Option wasm.Value} none (some x) → ⊥
+    none_there is = cc
+get-small (_ ∷ list) zero x is = omega
+get-small (_ ∷ list) (suc i) x is = omega (get-small list i x is)
+
+-- What is the same outside of some variables is a list with others there.
+pub around : (before own after other : List wasm.Value) → length other ≡ length (before ++ (own ++ after))
+    → Same (before ++ (own ++ after)) other 0 (length before) → Same (before ++ (own ++ after)) other (length before + length own) (length (before ++ (own ++ after)))
+    → other ≡ before ++ (cut (length before) (length own) other ++ after)
+around before own after other size low high =
+    sym (take-append-drop (length before) other)
+    ∙ (λ i. first i ++ (sym (take-append-drop (length own) (drop (length before) other)) ∙ ap (cut (length before) (length own) other ++◌) rest) i)
+  where
+    all : ℕ
+    all = length (before ++ (own ++ after))
+
+    sizes : all ≡ length before + (length own + length after)
+    sizes = omega (length-append before (own ++ after), length-append own after)
+
+    first : take (length before) other ≡ before
+    first =
+        sym (cut-same (before ++ (own ++ after)) other 0 (length before) (λ i above below. low i above omega)) ∙ take_left before (own ++ after)
+
+    whole : (list : List wasm.Value) (n : ℕ) → length list ≤ n → take n list ≡ list
+    whole list n small = take_of_length-le list small
+
+    rest : drop (length own) (drop (length before) other) ≡ after
+    rest =
+        drop-drop (length own) (length before) other
+        ∙ sym (whole (drop (length before + length own) other) (length after) (omega (length-drop (length before + length own) other, size, sizes)))
+        ∙ sym (cut-same (before ++ (own ++ after)) other (length before + length own) (length after)
+          (subst (Same (before ++ (own ++ after)) other (length before + length own)) (omega sizes) high))
+        ∙ ap (take (length after)) (sym (drop-drop (length own) (length before) (before ++ (own ++ after)))
+          ∙ ap (drop (length own)) (drop_left before (own ++ after)) ∙ drop_left own after)
+        ∙ take-length after

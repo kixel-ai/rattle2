@@ -3,7 +3,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.mir2wasm.specs.Lower use
-    count_of, element_of, element_type, field_of, fields_of, holds, is_float, larger, module_of, scalar_of, scope_of, size_of, slot_of, table_of, type_of,
+    count_of, element_of, element_type, field_of, fields_of, holds, is_float, larger, module_of, scalar_of, scope_of, size_of, slot_of, table_of, tag_of, type_of,
     variants_of
 from Rattle.mir2wasm.specs.Runs use Within
 from Rattle.mir2wasm.types use
@@ -40,7 +40,7 @@ from native.List use drop, get_elem?, length, take
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use Option, get_or, none, some
 from std.Path use ◌≡◌
 
 -- ---- Syntax
@@ -514,6 +514,60 @@ covers_steps scope (Element index ∷ rest) ty _ =
 
 abbrev pub covers_place : Scope → Place → Bool
 covers_place scope place = covers_scalar scope place.pointer is_address && covers_steps scope place.steps place.ty false
+
+-- Whether no byte is in both.
+abbrev pub is_apart : (first size other other_size : ℕ) → Bool
+is_apart first size other other_size = leb (first + size) other || leb (other + other_size) first
+
+abbrev pub is_apart_from : List TypeAt → (first size : ℕ) → List FieldAt → Bool
+is_apart_from table first size fields = all (λ field. is_apart first size field.offset (size_of table field.ty)) fields
+
+abbrev pub are_apart : List TypeAt → List FieldAt → Bool
+are_apart _ [] = true
+are_apart table (field ∷ rest) = is_apart_from table field.offset (size_of table field.ty) rest && are_apart table rest
+
+abbrev pub all_fields : {A : Type 0} → List (List A) → List A
+all_fields [] = []
+all_fields (fields ∷ rest) = fields ++ all_fields rest
+
+abbrev pub is_tag_size : (size : ℕ) → Bool
+is_tag_size size = eqb size 1 || (eqb size 2 || (eqb size 4 || eqb size 8))
+
+-- A tag lies apart from the fields of each variant that writes it. Of an enum with a niche, only two variants are covered.
+abbrev pub lays_tag : List TypeAt → Option Tag → List (List FieldAt) → (size : ℕ) → Bool
+lays_tag _ none variants _ = eqb (length variants) 1
+lays_tag table (some tag) variants size =
+    ltb 1 (length variants) && is_tag_size tag.size && leb (tag.offset + tag.size) size
+    && elim tag.guests [
+      | none ↦ leb (length variants) (256 ^ tag.size) && all (is_apart_from table tag.offset tag.size) variants
+      | some it ↦
+          eqb (length variants) 2 && eqb it.count 1 && leb it.lowest 1 && eqb it.host (1 - it.lowest) && ltb it.first (256 ^ tag.size)
+          && is_apart_from table tag.offset tag.size (get_or (get_elem? variants it.lowest) [])
+    ]
+
+-- Whether the parts of a struct or an enum have their own variables and their own bytes.
+abbrev pub lays_variants : List TypeAt → (ty : ℕ) → Bool
+lays_variants table ty =
+    ltb 0 (length (variants_of table ty)) && covers_parts table ty && not (eqb ty 0)
+    && lays_tag table (tag_of table ty) (variants_of table ty) (size_of table ty)
+    && fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty) (all_fields (variants_of table ty))
+    && all (are_apart table) (variants_of table ty)
+    && all (λ field. leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields (variants_of table ty))
+
+abbrev pub lays_scalar : List TypeAt → (ty : ℕ) → Scalar → Bool
+lays_scalar table ty it = not (is_float it) && eqb (count_of table ty) 1 && eqb (length (variants_of table ty)) 0
+
+-- The same down to its scalars. Arrays are left out.
+abbrev pub lays : List TypeAt → (depth ty : ℕ) → Bool
+lays _ zero _ = false
+lays table (suc depth) ty =
+    is_some (get_elem? table ty) && not (is_some (element_of table ty))
+    && elim (scalar_of table ty) [
+      | some it ↦ lays_scalar table ty it
+      | none ↦
+          cond (eqb ty 0) (eqb (count_of table ty) 0 && eqb (length (variants_of table ty)) 0)
+            (lays_variants table ty && all (λ field. lays table depth field.ty) (all_fields (variants_of table ty)))
+    ]
 
 -- A value for a variable of this type.
 abbrev pub covers_value : Scope → (target : ℕ) → Rvalue → Bool

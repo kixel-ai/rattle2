@@ -112,7 +112,7 @@ is_word mir.i64 Scalar.I64 bits _ small = ap i64 grind_qf
 is_word _ _ _ is _ = absurd (grind only is)
 
 mod _ (target : Target) (little : target.endianness ≡ little_endian) (wide : target.pointer_size ≡ bits64) where
-  number_is : (size at : ℕ) (memory : ℕ → ℕ) (bytes : Bytes) (n : ℕ) → Agrees memory at size bytes
+  pub number_is : (size at : ℕ) (memory : ℕ → ℕ) (bytes : Bytes) (n : ℕ) → Agrees memory at size bytes
       → read_number target.endianness size bytes ≡ some n → wasm.read size memory at ≡ n
   number_is size at memory bytes n agrees is = read_is size at memory bytes n agrees (rw little at is)
 

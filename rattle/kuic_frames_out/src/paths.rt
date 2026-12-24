@@ -23,18 +23,15 @@ fn write_token(ty: u64, token: u64, out: &mut Vec<u8>)
     out.extend_from_slice(&token.to_be_bytes());
 }
 
-/// Writes PATH_CHALLENGE, with every packet as long as the address isn't validated. Says whether it did.
+/// Writes PATH_CHALLENGE. It goes with every packet that asks for an ACK until the answer comes, as any of them may be lost, but gets a
+/// packet of its own only while it's `pending`. Says whether it did.
 pub fn write_challenge(challenge: &mut Option<Challenge>, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>) -> bool
     ensures { specs.Stays end out.old out.new }
-    ensures once { elim challenge.old [ Some it ↦ it.pending ≡ false → out.new ≡ out.old | None ↦ out.new ≡ out.old ] }
 {
     if end.saturating_sub(out.len()) <= TOKEN_SIZE {
         return false;
     }
     let Some(challenge) = challenge else { return false };
-    if !challenge.pending {
-        return false;
-    }
     challenge.pending = false;
     write_token(kind::PATH_CHALLENGE, challenge.token, out);
     stats.path_challenge = stats.path_challenge.saturating_add(1);

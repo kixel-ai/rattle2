@@ -31,7 +31,10 @@ pacing/time is up: 130 D2[s]
 rate/a second later: 1200 D3[s] | 1200 D4[s] | 1200 D5[s] | 1200 D6[s] | 1200 D7[s] | 1200 D8[s] | 1200 D9[s] | 1200 D10[s] | 1200 D11[s] | 1200 D12[s]
 rate/a second later: 1200 D13[s] | 1200 D14[s] | 1200 D15[s] | 1200 D16[s] | 1200 D17[s] | 1200 D18[s] | 1200 D19[s] | 1200 D20[s] | 1200 D21[s] | 1200 D22[s]
 rate/a second later: 1200 D23[s] | 1200 D24[s] | 1200 D25[s] | 1200 D26[s] | 1200 D27[s] | 1200 D28[s] | 1200 D29[ss] | 1200 D31[s] | 1200 D32[s] | 1200 D33[s]
-challenge/padded, as far as 3 times go: 1200 D0[qs] | 1200 D1[s]
+challenge/padded, as far as 3 times go: 1200 D0[qs] | 1200 D1[qs]
+challenge/in the rest too: 1200 D2[qs] | 1200 D3[qs] | 1200 D4[qs] | 1200 D5[qs] | 1200 D6[qs] | 1200 D7[qs] | 1200 D8[qs.]
+challenge/not alone again: -
+challenge/answered: 130 D9[s]
 challenge/short: 300 D0[q.]
 answer/elsewhere: 1200 D0[v.]
 answer/its limit has no room for one: 1200 D1[s] | 1200 D2[s] | 1200 D3[s] | 1200 D4[s] | 350 D5[s]
@@ -60,12 +63,12 @@ faults/none is left:  NoSeal
 faults/a long token: 1200 I0[c.]
 faults/a token that leaves no room:  Cramped
 chance/calls: 800
-chance/datagrams: 418
-chance/packets: 420
+chance/datagrams: 413
+chance/packets: 415
 chance/coalesced: 2
 chance/with loss probes: 71
 chance/keep-alive probes: 29
-chance/to another address: 32
+chance/to another address: 31
 chance/with padded ACKs beyond the window: 7
 chance/MTU probes: 7
 chance/closed: 60

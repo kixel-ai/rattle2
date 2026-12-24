@@ -303,6 +303,10 @@ impl End {
             if got.outcome.fault.is_some() {
                 return true;
             }
+            // The peer answers.
+            if got.has('q') && got.outcome.transmit.is_some_and(|it| it.remote == self.path.data.remote) {
+                self.path.data.challenge = None;
+            }
             if got.sizes.is_empty() {
                 let left = |space: SpaceId| match (self.ring.has(space), self.packets.get(space)) {
                     (true, Some(it)) => !it.pending.is_empty(&self.streams),
@@ -360,6 +364,7 @@ impl End {
         let before = (self.in_flight(), self.path.data.total_sent, self.path.keep_alive_probe);
         let probes: u32 = [SpaceId::Initial, SpaceId::Handshake, SpaceId::Data].iter().map(|&it| self.path.spaces.get(it).map_or(0, |it| it.loss_probes)).sum();
         let mtu = self.path.data.current_mtu() as usize;
+        let is_challenged = self.path.data.challenge.is_some();
         let outcome = self.transmit(reason);
 
         let mut got = Got { outcome, packets: Vec::new(), sizes: Vec::new() };
@@ -392,6 +397,11 @@ impl End {
             let is_short = self.path.data.challenge.is_some_and(|it| it.short);
             let elsewhere = outcome.transmit.is_some_and(|it| it.remote != self.path.data.remote);
             check(!starts('q') || size >= 1200 || is_short || elsewhere, "a PATH_CHALLENGE isn't padded");
+            // Any of them may be lost, so each packet that asks for an ACK has it. One that shares its datagram may have no room.
+            let mut own = got.packets.iter().filter(|it| it.datagram == index);
+            let is_alone = own.clone().count() == 1 && size >= 1200;
+            let asks = own.any(|it| it.space == SpaceId::Data && it.frames.contains(|it| !['a', '.', 'x'].contains(&it)));
+            check(!is_challenged || elsewhere || !is_alone || !asks || starts('q'), "a packet goes without the PATH_CHALLENGE");
         }
         check(got.sizes.len() <= self.datagrams.max(1), "too many datagrams");
         if let Some(previous) = self.path.previous() {

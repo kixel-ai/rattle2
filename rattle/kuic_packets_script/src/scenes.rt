@@ -194,6 +194,7 @@ fn pacing(log: &mut Log) {
     check(got.has('a') && !got.has('s'), "only the ACK may go");
     end.path.data.challenge = Some(Challenge::new(77));
     log.add("pacing/a PATH_CHALLENGE goes", &end.send());
+    end.path.data.challenge = None;
     end.pass(millis(5));
     write(&mut end, 100);
     log.add("pacing/time is up", &end.send());
@@ -217,6 +218,13 @@ fn challenges(log: &mut Log) {
     write(&mut end, 10_000);
     let got = end.send();
     log.add("challenge/padded, as far as 3 times go", &got);
+    // Each may be lost, so all have it until the answer comes.
+    end.path.data.total_recvd = 100_000;
+    log.add("challenge/in the rest too", &end.send());
+    log.want("challenge/not alone again", &end.send(), "-");
+    end.path.data.challenge = None;
+    write(&mut end, 100);
+    log.add("challenge/answered", &end.send());
     end.finish();
 
     let mut end = server();

@@ -113,6 +113,7 @@ moq_model: 1925 functions, 1213 of the library, 1 only for 64 bits
 moq_msf: 1139 functions, 1039 of the library, 0 only for 64 bits
 moq_mux_core: 1031 functions, 811 of the library, 0 only for 64 bits
 moq_mux_fmp4: 1111 functions, 858 of the library, 0 only for 64 bits
+moq_origin: 1103 functions, 907 of the library, 0 only for 64 bits
 moq_priority: 944 functions, 869 of the library, 2 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
   core::sync::atomic::plain::impl-Atomic-u64::load

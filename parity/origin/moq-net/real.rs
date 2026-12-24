@@ -27,7 +27,10 @@ fn error(number: u8) -> Error {
 }
 
 fn info(number: u8) -> track::Info {
-    track::Info { priority: i8::try_from(number).expect("a small one"), ..track::Info::default() }
+    track::Info {
+        priority: i8::try_from(number).expect("a small one"),
+        ..track::Info::default()
+    }
 }
 
 struct Bytes<'a>(std::slice::Iter<'a, u8>);
@@ -78,10 +81,14 @@ impl Runner {
             self.text.push_str("over ");
             return;
         }
-        let excluded = (0..16).filter(|it| self.front.excluded.contains(it)).map(|it| 1 << it).sum();
+        let excluded = (0..16)
+            .filter(|it| self.front.excluded.contains(it))
+            .map(|it| 1 << it)
+            .sum();
         let sees = (self.front.news, excluded);
         if sees != self.seen {
-            self.text.push_str(&format!("news {} excluded {} ", sees.0, sees.1));
+            self.text
+                .push_str(&format!("news {} excluded {} ", sees.0, sees.1));
             self.seen = sees;
         }
     }
@@ -114,29 +121,54 @@ impl Runner {
                     superseded: is & 2 != 0,
                 }
             }
-            1 => Event::Alternates { routes: (0..bytes.byte() % 8).map(|_| bytes.candidate()).collect() },
+            1 => Event::Alternates {
+                routes: (0..bytes.byte() % 8).map(|_| bytes.candidate()).collect(),
+            },
             2 => {
                 let route = bytes.byte().into();
                 if is_over || self.front.asking() != Some(route) {
                     return None;
                 }
                 let source = self.source();
-                return Some((Event::Resolved { route, result: Ok(source) }, Some(route)));
+                return Some((
+                    Event::Resolved {
+                        route,
+                        result: Ok(source),
+                    },
+                    Some(route),
+                ));
             }
             3 => {
                 let route = bytes.byte().into();
-                let refusal = Refusal { err: error(bytes.byte()), standing: bytes.bit() };
-                return Some((Event::Resolved { route, result: Err(refusal) }, Some(route)));
+                let refusal = Refusal {
+                    err: error(bytes.byte()),
+                    standing: bytes.bit(),
+                };
+                return Some((
+                    Event::Resolved {
+                        route,
+                        result: Err(refusal),
+                    },
+                    Some(route),
+                ));
             }
             4 => {
                 let route = bytes.byte().into();
                 if is_over || !self.front.asking_alternate(route) {
                     return None;
                 }
-                Event::AlternateResolved { route, result: Ok(self.source()) }
+                Event::AlternateResolved {
+                    route,
+                    result: Ok(self.source()),
+                }
             }
-            5 => Event::AlternateResolved { route: bytes.byte().into(), result: Err(Error::Closed) },
-            6 => Event::SourceClosed { source: bytes.byte().into() },
+            5 => Event::AlternateResolved {
+                route: bytes.byte().into(),
+                result: Err(Error::Closed),
+            },
+            6 => Event::SourceClosed {
+                source: bytes.byte().into(),
+            },
             7 => {
                 let meta = bytes.bit();
                 let old = bytes.byte().checked_sub(1);
@@ -144,27 +176,51 @@ impl Runner {
                     return None;
                 }
                 // moq goes by the name, so this has another track by the old one's number.
-                let old = old.and_then(|it| self.track(it)).filter(|it| self.front.tracks.contains_key(it));
+                let old = old
+                    .and_then(|it| self.track(it))
+                    .filter(|it| self.front.tracks.contains_key(it));
                 let track = match old {
                     Some(old) => {
                         if old.meta != meta || self.is_read(&old) {
                             panic!("moq never replaces such a track");
                         }
-                        let index = self.tracks.iter().position(|it| *it == old).expect("a track");
-                        self.tracks[index] = track::Key { name: format!("replaced {index}").into(), meta };
+                        let index = self
+                            .tracks
+                            .iter()
+                            .position(|it| *it == old)
+                            .expect("a track");
+                        self.tracks[index] = track::Key {
+                            name: format!("replaced {index}").into(),
+                            meta,
+                        };
                         old
                     }
-                    None => track::Key { name: format!("{:03}", self.tracks.len()).into(), meta },
+                    None => track::Key {
+                        name: format!("{:03}", self.tracks.len()).into(),
+                        meta,
+                    },
                 };
                 self.tracks.push(track.clone());
-                Event::TrackAssigned { track, now: self.now }
+                Event::TrackAssigned {
+                    track,
+                    now: self.now,
+                }
             }
             8 => {
                 let (track, source) = (bytes.byte(), bytes.byte().into());
                 let closing = bytes.bit();
                 let said = bytes.byte();
-                let result = if said < 4 { Ok(info(said)) } else { Err(error(said).into()) };
-                Event::TrackInfo { track: self.track(track)?, source, closing, result }
+                let result = if said < 4 {
+                    Ok(info(said))
+                } else {
+                    Err(error(said).into())
+                };
+                Event::TrackInfo {
+                    track: self.track(track)?,
+                    source,
+                    closing,
+                    result,
+                }
             }
             9 => {
                 let (track, source) = (bytes.byte(), bytes.byte().into());
@@ -179,8 +235,13 @@ impl Runner {
                     delivered: is & 2 != 0,
                 }
             }
-            10 => Event::Wanted { track: self.track(bytes.byte())? },
-            11 => Event::Unwanted { track: self.track(bytes.byte())?, now: self.now },
+            10 => Event::Wanted {
+                track: self.track(bytes.byte())?,
+            },
+            11 => Event::Unwanted {
+                track: self.track(bytes.byte())?,
+                now: self.now,
+            },
             12 => {
                 let track = self.track(bytes.byte())?;
                 // moq's driver never says so of a track that somebody reads, and the port ignores it.
@@ -200,7 +261,9 @@ impl Runner {
                 }
             }
             14 => {
-                self.now = self.now.saturating_add(Duration::from_nanos(u64::from(bytes.byte()) * QUARTER));
+                self.now = self
+                    .now
+                    .saturating_add(Duration::from_nanos(u64::from(bytes.byte()) * QUARTER));
                 if self.front.armed.is_none_or(|at| at > self.now) {
                     return None;
                 }
@@ -223,7 +286,12 @@ impl Runner {
         let before = Before::of(&self.front);
         let actions = self.front.step(event);
         let answered = answered.filter(|_| !before.is_ended);
-        self.write(super::lockstep::did(&self.front, &before, answered, &actions));
+        self.write(super::lockstep::did(
+            &self.front,
+            &before,
+            answered,
+            &actions,
+        ));
     }
 
     /// The same text as `scripts.rt` writes, which has what concerns no track first, then the tracks, and their standbys last.
@@ -241,15 +309,21 @@ impl Runner {
                 "arm" if line == "None" => (0, 5, "disarm ".into()),
                 "arm" => (0, 5, format!("arm {} ", &line[5..line.len() - 1])),
                 "retire" => (0, 6, "retire ".into()),
-                "detach" => {
-                    (1, number(of), format!("{} {of} ", if line == "true" { "drain" } else { "detach" }))
-                }
+                "detach" => (
+                    1,
+                    number(of),
+                    format!("{} {of} ", if line == "true" { "drain" } else { "detach" }),
+                ),
                 "abandon" => (2, number(of), format!("abandon {of} ")),
                 "alternate" => (3, number(of), format!("alternate {of} ")),
                 "track" | "standby" => {
                     let found = self.tracks.iter().position(|it| format!("{it:?}") == of);
                     let index = found.expect("a track") as u64;
-                    (if what == "track" { 4 } else { 5 }, index, told(index, &line))
+                    (
+                        if what == "track" { 4 } else { 5 },
+                        index,
+                        told(index, &line),
+                    )
                 }
                 _ => panic!("{what}"),
             };
@@ -270,7 +344,12 @@ impl Runner {
 }
 
 fn said(debug: &str) -> String {
-    let inner = |name: &str| debug.strip_prefix(name)?.strip_suffix(')').map(|it| it.trim_matches('"').to_string());
+    let inner = |name: &str| {
+        debug
+            .strip_prefix(name)?
+            .strip_suffix(')')
+            .map(|it| it.trim_matches('"').to_string())
+    };
     if let Some(number) = inner("Transport(").or(inner("Remote(")) {
         return format!("said {number} ");
     }
@@ -290,13 +369,18 @@ fn told(index: u64, line: &str) -> String {
         "abort" => format!("abort {index} {}", said(of)),
         "release" if of == "None" => format!("release {index} nothing "),
         "release" => {
-            let text = of.strip_prefix("Some(").and_then(|it| it.strip_suffix(')')).expect("some");
+            let text = of
+                .strip_prefix("Some(")
+                .and_then(|it| it.strip_suffix(')'))
+                .expect("some");
             let text = text.trim_matches('"').replace("\\\"", "\"");
             format!("release {index} {}", said(&text))
         }
         "watch" => {
             let words: Vec<_> = of.split(' ').collect();
-            let [route, source, patience] = words[..] else { panic!("{of}") };
+            let [route, source, patience] = words[..] else {
+                panic!("{of}")
+            };
             let from = match source.strip_prefix("Some(") {
                 Some(source) => format!("from {}", source.trim_end_matches(')')),
                 None => "waiting".into(),
@@ -333,7 +417,12 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
     let options = [below(4).min(1) as u8, below(12) as u8, 0, 0];
     let mut script = options.to_vec();
     let mut runner = Runner::new(options);
-    let mut table: Vec<Route> = (1..=1 + below(3) as u8).map(|number| Route { number, is: [2, 6, 4][below(3) as usize] }).collect();
+    let mut table: Vec<Route> = (1..=1 + below(3) as u8)
+        .map(|number| Route {
+            number,
+            is: [2, 6, 4][below(3) as usize],
+        })
+        .collect();
     let mut next_route = table.len() as u8 + 1;
     let mut is_due = true;
     // What was asked and spliced, by track and source, also once that no longer counts.
@@ -372,16 +461,29 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
                 1 => step[1] = 1,
                 _ => {}
             }
-        } else if is_due && below(8) > 0 && (table.iter().any(|it| !runner.front.excluded.contains(&it.number.into())) || below(6) == 0) {
+        } else if is_due
+            && below(8) > 0
+            && (table
+                .iter()
+                .any(|it| !runner.front.excluded.contains(&it.number.into()))
+                || below(6) == 0)
+        {
             let front = &runner.front;
             let gone: Vec<u8> = (front.excluded.iter())
                 .filter(|it| !table.iter().any(|route| u64::from(route.number) == **it))
                 .map(|it| *it as u8)
                 .take(7)
                 .collect();
-            let open: Vec<_> = (table.iter()).filter(|it| !front.excluded.contains(&it.number.into())).collect();
+            let open: Vec<_> = (table.iter())
+                .filter(|it| !front.excluded.contains(&it.number.into()))
+                .collect();
             let is = u8::from(below(12) == 0) + 2 * u8::from(below(6) == 0);
-            step.extend([0, open.first().map_or(0, |it| it.number), open.first().map_or(0, |it| it.is), is]);
+            step.extend([
+                0,
+                open.first().map_or(0, |it| it.number),
+                open.first().map_or(0, |it| it.is),
+                is,
+            ]);
             step.push(gone.len() as u8);
             step.extend(gone);
             if options[0] == 1 && open.len() > 1 {
@@ -397,7 +499,13 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
                     // Mostly the kinds that move: carried, or a claim.
                     let is = [2, 2, 6, 6, 4, 0, 3, 1][pick(below, 8)];
                     let at = pick(below, table.len() + 1);
-                    table.insert(at, Route { number: next_route, is });
+                    table.insert(
+                        at,
+                        Route {
+                            number: next_route,
+                            is,
+                        },
+                    );
                     table.truncate(7);
                     next_route += 1;
                     is_due = true;
@@ -424,8 +532,15 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
                     }
                 }
                 7 | 8 => {
-                    let asking = |it: (&u64, &Alternate)| (*it.1 == Alternate::Asking).then_some(*it.0 as u8);
-                    let routes: Vec<u8> = runner.front.held_alternates.iter().filter_map(asking).collect();
+                    let asking = |it: (&u64, &Alternate)| {
+                        (*it.1 == Alternate::Asking).then_some(*it.0 as u8)
+                    };
+                    let routes: Vec<u8> = runner
+                        .front
+                        .held_alternates
+                        .iter()
+                        .filter_map(asking)
+                        .collect();
                     if !routes.is_empty() {
                         let route = routes[pick(below, routes.len())];
                         step.extend([if below(6) == 0 { 5 } else { 4 }, route]);
@@ -433,7 +548,11 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
                 }
                 9 => {
                     let front = &runner.front;
-                    let sources: Vec<u64> = front.serving().into_iter().chain(front.alternate_sources()).collect();
+                    let sources: Vec<u64> = front
+                        .serving()
+                        .into_iter()
+                        .chain(front.alternate_sources())
+                        .collect();
                     if !sources.is_empty() {
                         step.extend([6, sources[pick(below, sources.len())] as u8]);
                         is_due = true;
@@ -441,9 +560,14 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
                 }
                 10 | 11 if runner.tracks.len() < 6 => {
                     // The first one that nobody reads, sometimes.
-                    let old = runner.tracks.iter().position(|it| runner.front.tracks.contains_key(it) && !runner.is_read(it));
+                    let old = runner
+                        .tracks
+                        .iter()
+                        .position(|it| runner.front.tracks.contains_key(it) && !runner.is_read(it));
                     match old.filter(|_| below(4) == 0) {
-                        Some(old) => step.extend([7, runner.tracks[old].meta.into(), old as u8 + 1]),
+                        Some(old) => {
+                            step.extend([7, runner.tracks[old].meta.into(), old as u8 + 1])
+                        }
                         None => step.extend([7, u8::from(below(6) == 0), 0]),
                     }
                 }
@@ -468,7 +592,11 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
                     step.extend([11, pick(below, runner.tracks.len()) as u8]);
                 }
                 21 | 22 if !runner.tracks.is_empty() => {
-                    step.extend([13, pick(below, runner.tracks.len()) as u8, below(5).saturating_sub(2) as u8]);
+                    step.extend([
+                        13,
+                        pick(below, runner.tracks.len()) as u8,
+                        below(5).saturating_sub(2) as u8,
+                    ]);
                 }
                 23 => match below(6) {
                     0 => step.extend([15, any(below) % 3]),

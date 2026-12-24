@@ -27,17 +27,31 @@ impl Random {
 
 /// `moq_origin`'s hash of an answer.
 fn hash(text: &str) -> u64 {
-    text.bytes().fold(1, |hash: u64, it| hash.wrapping_mul(31).wrapping_add(it.into()))
+    text.bytes().fold(1, |hash: u64, it| {
+        hash.wrapping_mul(31).wrapping_add(it.into())
+    })
 }
 
 /// moq's own tests of its front and of what runs on it, each with the port beside.
 fn tests() {
     let mut command = Command::new("cargo");
     command.current_dir(".tmp/origin/moq");
-    command.args(["test", "--lib", "--package", "moq-net", "--features", "async", "--", "model::"]);
+    command.args([
+        "test",
+        "--lib",
+        "--package",
+        "moq-net",
+        "--features",
+        "async",
+        "--",
+        "model::",
+    ]);
     let ran = command.stderr(Stdio::inherit()).output().expect("cargo");
     let text = String::from_utf8_lossy(&ran.stdout);
-    let passed = text.split(" passed").next().and_then(|it| it.rsplit(' ').next());
+    let passed = text
+        .split(" passed")
+        .next()
+        .and_then(|it| it.rsplit(' ').next());
     let passed: Option<u64> = passed.and_then(|it| it.parse().ok());
     let is_good = ran.status.success() && passed.is_some_and(|it| it > 0);
     assert!(is_good, "{text}\nmoq-net fails, or has no such test");
@@ -61,17 +75,31 @@ fn main() {
             continue;
         }
         let answer = std::panic::catch_unwind(|| real(&script, true));
-        let Ok(answer) = answer else { panic!("{hexadecimal}") };
-        for word in answer.split_whitespace().filter(|it| it.parse::<u64>().is_err()) {
+        let Ok(answer) = answer else {
+            panic!("{hexadecimal}")
+        };
+        for word in answer
+            .split_whitespace()
+            .filter(|it| it.parse::<u64>().is_err())
+        {
             *words.entry(word.to_string()).or_default() += 1;
         }
         let ours = port::front(&script);
         let ours = std::str::from_utf8(ours.bytes()).expect("text");
         if answer != ours {
-            let same = answer.lines().zip(ours.lines()).take_while(|(one, two)| one == two).count();
+            let same = answer
+                .lines()
+                .zip(ours.lines())
+                .take_while(|(one, two)| one == two)
+                .count();
             let step = |text: &str| text.lines().nth(same).unwrap_or("nothing").to_string();
             let before: Vec<_> = answer.lines().take(same).collect();
-            panic!("{hexadecimal}\n{}\nmoq:  {}\nours: {}", before.join("\n"), step(&answer), step(ours));
+            panic!(
+                "{hexadecimal}\n{}\nmoq:  {}\nours: {}",
+                before.join("\n"),
+                step(&answer),
+                step(ours)
+            );
         }
     }
     if !is_record {

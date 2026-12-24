@@ -53,7 +53,11 @@ impl Before {
             is_ended: front.ended,
             is_resolved: front.resolved,
             asking: front.asking(),
-            alternates: front.held_alternates.iter().map(|(route, it)| (*route, *it)).collect(),
+            alternates: front
+                .held_alternates
+                .iter()
+                .map(|(route, it)| (*route, *it))
+                .collect(),
             serving: front.serving(),
         }
     }
@@ -98,8 +102,16 @@ pub fn did(front: &Front, before: &Before, answered: Option<u64>, actions: &[Act
             Action::Abort { track, refusal } => {
                 add(&key(track), format!("abort {}", text(refusal.error())));
             }
-            Action::Watch { track, route, source, patience } => {
-                add(&standby(track), format!("watch {route} {source:?} {patience}"));
+            Action::Watch {
+                track,
+                route,
+                source,
+                patience,
+            } => {
+                add(
+                    &standby(track),
+                    format!("watch {route} {source:?} {patience}"),
+                );
             }
             Action::Unwatch { track } => add(&standby(track), "unwatch".into()),
         }
@@ -188,7 +200,12 @@ impl Front {
                 alternates: u32::MAX,
             }))
         });
-        let gone: Vec<u64> = port.excluded.iter().filter(|it| !self.excluded.contains(it)).copied().collect();
+        let gone: Vec<u64> = port
+            .excluded
+            .iter()
+            .filter(|it| !self.excluded.contains(it))
+            .copied()
+            .collect();
         let before = Before::of(self);
         let actions = self.step_alone(event.clone());
         let (answered, dropped) = port.step(event.clone(), &gone);
@@ -197,7 +214,9 @@ impl Front {
         let mut theirs = did(self, &before, answered, &actions);
         // The port never takes a source that nobody waits for.
         if let Some(source) = dropped {
-            let at = theirs.iter().position(|it| it.0 == format!("detach {source}"));
+            let at = theirs
+                .iter()
+                .position(|it| it.0 == format!("detach {source}"));
             theirs.remove(at.expect("moq takes a source that the port doesn't"));
         }
         port.compare(self, theirs);
@@ -237,7 +256,10 @@ impl Port {
             crate::Retry::Reroute => Kind::Unroutable,
             crate::Retry::Never => Kind::Final,
         };
-        Why::Said { number: number as u64, kind }
+        Why::Said {
+            number: number as u64,
+            kind,
+        }
     }
 
     fn info(&mut self, info: &track::Info) -> u64 {
@@ -250,7 +272,10 @@ impl Port {
     }
 
     fn source(&self, source: u64) -> u64 {
-        self.sources.get(&source).copied().unwrap_or(u64::MAX - source)
+        self.sources
+            .get(&source)
+            .copied()
+            .unwrap_or(u64::MAX - source)
     }
 
     /// Tells the port of an event. Returns the route that has answered, and the source that the port doesn't take.
@@ -264,17 +289,28 @@ impl Port {
         };
         let track = event.track().and_then(|it| self.tracks.get(it)).copied();
         match event {
-            Event::Selected { best, serving_closing, superseded } => {
-                self.machine.selected(gone, best.map(candidate), serving_closing, superseded);
+            Event::Selected {
+                best,
+                serving_closing,
+                superseded,
+            } => {
+                self.machine
+                    .selected(gone, best.map(candidate), serving_closing, superseded);
             }
-            Event::Resolved { route, result: Ok(source) } => match self.machine.attached(route) {
+            Event::Resolved {
+                route,
+                result: Ok(source),
+            } => match self.machine.attached(route) {
                 Some(ours) => {
                     self.sources.insert(source, ours);
                     return (Some(route), None);
                 }
                 None => return (None, (!self.machine.is_over()).then_some(source)),
             },
-            Event::Resolved { route, result: Err(refusal) } => {
+            Event::Resolved {
+                route,
+                result: Err(refusal),
+            } => {
                 let why = self.why(&refusal.err);
                 self.machine.refused(route, why, refusal.standing);
                 return (Some(route), None);
@@ -286,24 +322,44 @@ impl Port {
                     self.tracks.insert(name, ours);
                 }
             }
-            Event::TrackInfo { track: _, source, closing, result } => {
+            Event::TrackInfo {
+                track: _,
+                source,
+                closing,
+                result,
+            } => {
                 let answer = match result {
                     Ok(info) => Ok(self.info(&info)),
                     Err(refusal) => Err(self.why(refusal.error())),
                 };
                 if let Some(track) = track {
-                    self.machine.track_info(track, self.source(source), closing, answer);
+                    self.machine
+                        .track_info(track, self.source(source), closing, answer);
                 }
             }
-            Event::TrackEnded { track: _, source, closing, result, delivered } => {
+            Event::TrackEnded {
+                track: _,
+                source,
+                closing,
+                result,
+                delivered,
+            } => {
                 let failure = result.err().map(|err| self.why(&err));
                 if let Some(track) = track {
-                    self.machine.track_ended(track, self.source(source), closing, failure, delivered);
+                    self.machine.track_ended(
+                        track,
+                        self.source(source),
+                        closing,
+                        failure,
+                        delivered,
+                    );
                 }
             }
             Event::Wanted { .. } => track.into_iter().for_each(|it| self.machine.wanted(it)),
             Event::Unwanted { track: _, now } => {
-                track.into_iter().for_each(|it| self.machine.unwanted(it, moment(now)));
+                track
+                    .into_iter()
+                    .for_each(|it| self.machine.unwanted(it, moment(now)));
             }
             Event::Deadline { now } => {
                 self.armed = None;
@@ -325,15 +381,20 @@ impl Port {
             Event::Retired => self.machine.retired(),
             Event::Closed => self.machine.close(),
             Event::Alternates { routes } => {
-                self.machine.alternates(routes.into_iter().map(candidate).collect());
+                self.machine
+                    .alternates(routes.into_iter().map(candidate).collect());
             }
-            Event::AlternateResolved { route, result: Ok(source) } => {
-                match self.machine.alternate_attached(route) {
-                    Some(ours) => _ = self.sources.insert(source, ours),
-                    None => return (None, (!self.machine.is_over()).then_some(source)),
-                }
-            }
-            Event::AlternateResolved { route, result: Err(_) } => self.machine.alternate_refused(route),
+            Event::AlternateResolved {
+                route,
+                result: Ok(source),
+            } => match self.machine.alternate_attached(route) {
+                Some(ours) => _ = self.sources.insert(source, ours),
+                None => return (None, (!self.machine.is_over()).then_some(source)),
+            },
+            Event::AlternateResolved {
+                route,
+                result: Err(_),
+            } => self.machine.alternate_refused(route),
             Event::Lagged { .. } => track.into_iter().for_each(|it| self.machine.lagged(it)),
             Event::Quiet { .. } => track.into_iter().for_each(|it| self.machine.quiet(it)),
             Event::Sweep { .. } => track.into_iter().for_each(|it| self.machine.sweep(it)),
@@ -343,7 +404,9 @@ impl Port {
 
     fn said(&self, why: Why) -> String {
         match why {
-            Why::Said { number, .. } => self.texts[usize::try_from(number).expect("an index")].clone(),
+            Why::Said { number, .. } => {
+                self.texts[usize::try_from(number).expect("an index")].clone()
+            }
             Why::Unroutable => text(&Error::Stream(crate::StreamError::Unroutable)),
             Why::Differs => text(&Error::Stream(crate::StreamError::NotSupported)),
             Why::Retired => text(&Error::Stream(crate::StreamError::Cancel)),
@@ -366,11 +429,17 @@ impl Port {
             let (group, line) = match order {
                 Order::Reselect => (Some("reselect".into()), String::new()),
                 Order::Request(route) => (Some("request".into()), route.to_string()),
-                Order::RequestAlternate(route) => (Some(format!("alternate {route}")), String::new()),
-                Order::Abandon(route) => (Some(format!("abandon {route}")), String::new()),
-                Order::Detach { source, is_draining } => {
-                    (Some(format!("detach {}", self.theirs(source))), is_draining.to_string())
+                Order::RequestAlternate(route) => {
+                    (Some(format!("alternate {route}")), String::new())
                 }
+                Order::Abandon(route) => (Some(format!("abandon {route}")), String::new()),
+                Order::Detach {
+                    source,
+                    is_draining,
+                } => (
+                    Some(format!("detach {}", self.theirs(source))),
+                    is_draining.to_string(),
+                ),
                 Order::Resolve => (Some("resolve".into()), String::new()),
                 Order::Reject => (Some("reject".into()), String::new()),
                 Order::Arm(at) => {
@@ -379,20 +448,35 @@ impl Port {
                 }
                 Order::Retire => (Some("retire".into()), String::new()),
                 Order::End(why) => (Some("end".into()), self.said(why)),
-                Order::Query { track, source } => (on(track), format!("query {}", self.theirs(source))),
-                Order::Splice { track, source } => (on(track), format!("splice {}", self.theirs(source))),
+                Order::Query { track, source } => {
+                    (on(track), format!("query {}", self.theirs(source)))
+                }
+                Order::Splice { track, source } => {
+                    (on(track), format!("splice {}", self.theirs(source)))
+                }
                 Order::Park(track) => (on(track), "park".into()),
                 Order::Forget(track) => (on(track), "forget".into()),
-                Order::Reroute { track, source } => (on(track), format!("reroute {}", self.theirs(source))),
+                Order::Reroute { track, source } => {
+                    (on(track), format!("reroute {}", self.theirs(source)))
+                }
                 Order::Conclude(track) => (on(track), "conclude".into()),
                 Order::Finish(track) => (on(track), "finish".into()),
                 Order::Abort { track, why } => (on(track), format!("abort {}", self.said(why))),
-                Order::Release { track, why } => {
-                    (on(track), format!("release {:?}", why.map(|it| self.said(it))))
-                }
-                Order::Watch { track, route, source, patience } => {
+                Order::Release { track, why } => (
+                    on(track),
+                    format!("release {:?}", why.map(|it| self.said(it))),
+                ),
+                Order::Watch {
+                    track,
+                    route,
+                    source,
+                    patience,
+                } => {
                     let source = source.map(|it| self.theirs(it));
-                    (name(track).map(standby), format!("watch {route} {source:?} {patience}"))
+                    (
+                        name(track).map(standby),
+                        format!("watch {route} {source:?} {patience}"),
+                    )
                 }
                 Order::Unwatch(track) => (name(track).map(standby), "unwatch".into()),
             };
@@ -417,7 +501,11 @@ impl Port {
     fn compare(&mut self, front: &Front, theirs: Vec<Line>) {
         let ours = grouped(self.did());
         let theirs = grouped(theirs);
-        assert!(ours == theirs, "{}\nmoq:  {theirs:?}\nours: {ours:?}", self.told());
+        assert!(
+            ours == theirs,
+            "{}\nmoq:  {theirs:?}\nours: {ours:?}",
+            self.told()
+        );
         assert_eq!(self.machine.is_over(), front.ended, "{}", self.told());
         if front.ended {
             return;
@@ -426,12 +514,20 @@ impl Port {
         for route in &front.excluded {
             assert!(self.machine.is_excluded(*route), "{}", self.told());
         }
-        assert!(front.tracks.keys().eq(self.tracks.keys()), "{}", self.told());
+        assert!(
+            front.tracks.keys().eq(self.tracks.keys()),
+            "{}",
+            self.told()
+        );
         for (name, track) in &front.tracks {
             let view = self.machine.view(self.tracks[name]).expect("a track");
             let ours = self.view(view);
             let theirs = view_of(track);
-            assert!(ours == theirs, "{}\n{name:?}\nmoq:  {theirs}\nours: {ours}", self.told());
+            assert!(
+                ours == theirs,
+                "{}\n{name:?}\nmoq:  {theirs}\nours: {ours}",
+                self.told()
+            );
             let turns = self.machine.candidates(self.tracks[name]);
             assert_eq!(turns, front.standby_candidates(name), "{}", self.told());
         }
@@ -455,8 +551,18 @@ impl Port {
                 source(it.draining),
                 source(it.stranded),
             );
-            let _ = write!(text, " detour {:?} demoted {:?}", it.detour, sorted(it.demoted));
-            let _ = write!(text, " shunned {:?} needs {:?}", sorted(it.shunned), sorted(it.needs));
+            let _ = write!(
+                text,
+                " detour {:?} demoted {:?}",
+                it.detour,
+                sorted(it.demoted)
+            );
+            let _ = write!(
+                text,
+                " shunned {:?} needs {:?}",
+                sorted(it.shunned),
+                sorted(it.needs)
+            );
         }
         text
     }

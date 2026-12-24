@@ -251,3 +251,17 @@ fn no_file_has_a_commit_that_isnt_pinned() {
     let commit = manifest.root().pin("moq.kongest").unwrap();
     assert!(kongest.contains(&format!("rev = \"{commit}\"")));
 }
+
+/// What a crate below can use decides how it is proved, also if the program had both already.
+#[test]
+fn a_new_use_below_a_program_makes_its_mir_stale() {
+    let (_folder, repo) = program();
+    let write = |file: &str, text: &str| fs::write(repo.root.join(file), text).unwrap();
+    write(
+        "rattle/p/snek.toml",
+        "deps = [\"other\", \"a\"]\n[rs]\nexports = [\"p::f\"]",
+    );
+    let before = sources_of_p(&repo);
+    write("rattle/a/snek.toml", "deps = [\"other\"]");
+    assert_ne!(sources_of_p(&repo), before);
+}

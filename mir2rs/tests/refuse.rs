@@ -191,7 +191,7 @@ fn export_all(
     std::fs::create_dir(folder.path().join("mir")).expect("a folder");
     write("snek.toml", &format!("[rs]\nexports = [\"c::f\"]\n{extra}"));
     write("mir/interface.txt", interface);
-    mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed)
+    mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed, None)
 }
 
 const IDENTITY: &str = "fn c::f(_0: u32) -> u32 { return _0 }";

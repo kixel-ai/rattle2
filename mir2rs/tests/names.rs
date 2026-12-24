@@ -9,7 +9,7 @@ fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
     std::fs::create_dir(folder.path().join("mir")).expect("a folder");
     write("snek.toml", &format!("[rs]\nexports = [\"c::f\"]\n{extra}"));
     write("mir/interface.txt", interface);
-    let files = mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed)?;
+    let files = mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed, None)?;
     let api = files.into_iter().find(|(name, _)| *name == "api.rs");
     Ok(api.expect("the safe functions").1)
 }

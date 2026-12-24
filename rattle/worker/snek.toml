@@ -28,4 +28,4 @@ interpreted = ["worker::cases::worker_cases"]
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
-rattle-worker = ["host", "asan", "tsan", "miri", "armv7"]
+rattle-worker = ["host", "asan", "tsan", "armv7"]

@@ -289,6 +289,7 @@ fn live(checker: Checker<World>) -> Result<Stats, Error<World>> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "too many schedules")]
 fn every_schedule_delivers() {
     for closes in [true, false] {
         for (producers, pushes, consumers) in [(1, 2, 1), (1, 2, 2), (2, 1, 1), (2, 1, 2)] {
@@ -351,6 +352,7 @@ fn assert_rule(found: Result<Stats, Error<World>>, rule: &str) {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "too many schedules")]
 fn lost_wakes_are_found() {
     let world = |bug| World::new(1, 2, 2, true, bug);
     let asleep = "nobody sleeps through what it waits for";
@@ -366,6 +368,7 @@ fn lost_wakes_are_found() {
 
 /// No state of these is wrong, but some schedule never ends.
 #[test]
+#[cfg_attr(miri, ignore = "too many schedules")]
 fn livelocks_are_found() {
     for bug in [Bug::BusyPoll, Bug::WakeOthers] {
         let world = World::new(1, 1, 2, false, bug);

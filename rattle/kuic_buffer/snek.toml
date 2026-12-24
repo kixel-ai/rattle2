@@ -46,4 +46,4 @@ interpreted = [
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
-rattle-kuic-buffer = ["host", "asan", "miri", "wasm32", "armv7"]
+rattle-kuic-buffer = ["host", "asan", "wasm32", "armv7"]

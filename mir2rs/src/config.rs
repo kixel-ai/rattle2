@@ -52,7 +52,7 @@ pub fn build() -> ExitCode {
             Some("s" | "z") => Goal::Size,
             _ => Goal::Speed,
         };
-        write(&folder, Path::new(&variable("OUT_DIR")?), goal)
+        write(&folder, Path::new(&variable("OUT_DIR")?), goal, None)
     };
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -165,10 +165,10 @@ fn check_interface(folder: &Path) -> Result<()> {
 }
 
 /// Writes the files of [`generate`] for the crate in this folder, whose MIR [`mir`] has.
-pub fn write(folder: &Path, out: &Path, goal: Goal) -> Result<()> {
+pub fn write(folder: &Path, out: &Path, goal: Goal, exports: Option<&[String]>) -> Result<()> {
     let files = check_interface(folder)
         .and_then(|()| mir(folder))
-        .and_then(|it| generate(folder, &it, goal));
+        .and_then(|it| generate(folder, &it, goal, exports));
     for (name, text) in files.map_err(|error| format!("{}: {error}", folder.display()))? {
         let path = out.join(name);
         std::fs::write(&path, text)
@@ -181,14 +181,21 @@ fn parse_config(config: &Path) -> Result<Manifest> {
     toml::from_str(&read(config)?).map_err(|error| format!("{}: {error}", config.display()))
 }
 
-/// The names and the text of the files that the Rust of this folder's crate has, if this is its MIR.
-pub fn generate(folder: &Path, mir: &str, goal: Goal) -> Result<[(&'static str, String); 5]> {
+/// The names and the text of the files that the Rust of this folder's crate has, if this is its MIR. Safe Rust can call these
+/// exports, or those of its `snek.toml`.
+pub fn generate(
+    folder: &Path,
+    mir: &str,
+    goal: Goal,
+    exports: Option<&[String]>,
+) -> Result<[(&'static str, String); 5]> {
     let own = parse_config(&folder.join("snek.toml"))?
         .rs
         .ok_or("its snek.toml has no [rs]")?;
     let interface_text = read(&folder.join(INTERFACE))?;
 
-    let first = own.exports.first().ok_or("the config has no exports")?;
+    let exports = exports.unwrap_or(&own.exports);
+    let first = exports.first().ok_or("the config has no exports")?;
     let (name, _) = first
         .split_once("::")
         .ok_or("an export has to be a path that starts at its crate")?;
@@ -199,7 +206,7 @@ pub fn generate(folder: &Path, mir: &str, goal: Goal) -> Result<[(&'static str, 
         &Request {
             interface: &interface,
             stand_ins: &own.stand_ins,
-            exports: &own.exports,
+            exports,
             entries: &[],
             goal,
         },

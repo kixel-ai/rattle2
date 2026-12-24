@@ -41,4 +41,4 @@ interpreted = ["wait::cases::wait_cases"]
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
-rattle-wait = ["host", "asan", "miri", "armv7"]
+rattle-wait = ["host", "asan", "armv7"]

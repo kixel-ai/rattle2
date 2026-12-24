@@ -21,7 +21,7 @@ pub enum Task {
     Emit(Emit),
     /// List the packages whose tests run on a target, for `cargo test -p`
     Packages {
-        /// host, asan, tsan, miri, wasm32, armv7 or simd
+        /// host, asan, tsan, wasm32, armv7 or simd
         #[arg(value_parser = runner)]
         target: Runner,
         /// Also those by hand around a package that is tested there, which have to build
@@ -37,6 +37,9 @@ pub struct Emit {
     /// Write it there instead of .tmp/generated/CRATE
     #[arg(long, value_name = "FOLDER", requires = "program")]
     out: Option<PathBuf>,
+    /// Make only these functions callable from safe Rust, instead of its [rs]'s exports. Give it again for more
+    #[arg(long, value_name = "PATH", requires = "program")]
+    export: Vec<String>,
     /// Write what its build for size makes instead
     #[arg(long, requires = "program")]
     size: bool,
@@ -56,7 +59,8 @@ pub fn run(task: Task) -> Result<()> {
             Some(program) => {
                 let (manifest, repo) = open()?;
                 let goal = if it.size { Goal::Size } else { Goal::Speed };
-                emit(&repo, &manifest, &program, it.out, goal)
+                let exports = Some(&it.export[..]).filter(|it| !it.is_empty());
+                emit(&repo, &manifest, &program, it.out, goal, exports)
             }
             None => {
                 let mut mir = String::new();
@@ -91,11 +95,12 @@ fn emit(
     program: &str,
     out: Option<PathBuf>,
     goal: Goal,
+    exports: Option<&[String]>,
 ) -> Result<()> {
     let folder = repo.root.join("rattle").join(manifest.folder(program)?);
     let out = out.unwrap_or_else(|| repo.root.join(".tmp/generated").join(program));
     fs::create_dir_all(&out)?;
-    mir2rs::write(&folder, &out, goal).map_err(|it| anyhow!(it))?;
+    mir2rs::write(&folder, &out, goal, exports).map_err(|it| anyhow!(it))?;
     println!("wrote {}", shown(&out, &repo.root));
     Ok(())
 }

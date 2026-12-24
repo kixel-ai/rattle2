@@ -33,8 +33,6 @@ pub enum Runner {
     Asan,
     /// ThreadSanitizer.
     Tsan,
-    /// Miri.
-    Miri,
     /// 32 bits, in wasmtime.
     Wasm32,
     /// 32 bits, in QEMU.

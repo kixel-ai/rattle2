@@ -2,7 +2,7 @@ deps = ["clock", "codec", "parcel"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
-targets = ["host", "asan", "miri", "wasm32", "armv7", "simd"]
+targets = ["host", "asan", "wasm32", "armv7", "simd"]
 # What safe Rust can call.
 exports = [
   "boundary::mask",

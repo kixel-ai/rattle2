@@ -1,8 +1,12 @@
 # `just ci` runs the gate tier. A test's `paths` are the files it reads, so `quest test` skips a test no change reaches
 # and reuses its pass for the same files. A test without `paths` reads every file.
 # Cargo loads the manifest of every member of the workspace, whichever it builds, so each test that runs it has them all there.
+#
+# Our hosts share these passes, by repository, OS, architecture, dev shell and files. So a test whose result depends on
+# anything else sets `cache = false`.
 
 [repo]
+task_cache = "public"
 # mkFlake builds the dev shell's toolchain from it.
 shell = ["rust-toolchain.toml"]
 
@@ -35,6 +39,7 @@ paths = [
   "**/Cargo.toml",
   "**/*rustfmt.toml",
   "Cargo.*",
+  "rattle/**/*.rt",
   "rust-toolchain.toml",
 ]
 run = """
@@ -60,6 +65,8 @@ paths = [
   "snek.toml",
   "snek/**",
 ]
+# No host takes another's word for a proof. What passed here is in this host's own cache, so an unchanged tree takes seconds.
+cache = false
 run = """
 if [ "$(uname -sm)" = "Linux x86_64" ]; then
   rattle/toolchain.sh
@@ -78,6 +85,7 @@ paths = [
   "**/*clippy.toml",
   "**/Cargo.toml",
   "Cargo.*",
+  "migrate/src/**",
   "native/src/udp.c",
   "parity/*.txt",
   "rattle/**/cases.rt",
@@ -89,6 +97,7 @@ paths = [
   "rattle/native_*/src/foreign.rt",
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rust-toolchain.toml",
+  "snek/src/**",
   "snek/tests/**",
 ]
 after = ["mir"]
@@ -132,6 +141,8 @@ paths = [
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rust-toolchain.toml",
 ]
+# It tries what the kernel does with UDP, and the code that rind chooses for the CPU, and each host has its own.
+cache = false
 run = """
 cargo test -p rattle-native
 cargo test --release -p rattle-native

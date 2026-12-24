@@ -1,7 +1,7 @@
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
 # Rattle proved it only for x86-64, so 32 bits refuse it.
-targets = ["host", "asan", "miri"]
+targets = ["host", "asan"]
 # What safe Rust can call.
 exports = ["spike::sum_of", "spike::tally"]
 

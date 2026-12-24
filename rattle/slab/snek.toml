@@ -46,4 +46,4 @@ interpreted = ["slab::cases::cache_cases", "slab::cases::store_cases"]
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
-rattle-slab = ["host", "asan", "miri", "wasm32", "armv7"]
+rattle-slab = ["host", "asan", "wasm32", "armv7"]

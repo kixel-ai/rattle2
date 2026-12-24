@@ -1,4 +1,13 @@
-deps = ["kio", "kixel_net", "kixel_relay", "kixel_route", "moq_coding", "moq_lite", "moq_track", "worker"]
+deps = [
+  "kio",
+  "kixel_net",
+  "kixel_relay",
+  "kixel_route",
+  "moq_coding",
+  "moq_lite",
+  "moq_track",
+  "worker",
+]
 
 [rs]
 # What safe Rust can call.

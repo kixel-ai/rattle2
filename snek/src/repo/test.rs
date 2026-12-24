@@ -205,7 +205,7 @@ fn the_sources_are_all_that_the_mir_comes_from() {
         ),
         (
             "rattle/p/snek.toml",
-            "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]\ntargets = [\"host\", \"miri\"]",
+            "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]\ntargets = [\"host\", \"asan\"]",
             true,
         ),
         ("rattle/other/src/lib.rt", "fn g() {}", true),

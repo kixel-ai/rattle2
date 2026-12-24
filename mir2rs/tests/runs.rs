@@ -194,7 +194,7 @@ fn a_small_crate_always_inlines_nothing() {
     let folder = Path::new("../rattle/slab");
     let mir = mir2rs::mir(folder).expect("its MIR");
     let of = |goal| {
-        let files = mir2rs::generate(folder, &mir, goal).expect("a translation");
+        let files = mir2rs::generate(folder, &mir, goal, None).expect("a translation");
         let [(_, mir)] = files
             .iter()
             .filter(|it| it.0 == "mir.rs")

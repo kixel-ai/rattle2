@@ -15,6 +15,7 @@ exports = [
   "kuic_wire::script::writes_cases",
   "kuic_wire::script::packets_cases",
   "kuic_wire::script::parameters_cases",
+  "kuic_wire::leaf::leaf_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -23,4 +24,5 @@ interpreted = [
   "kuic_wire::script::writes_cases",
   "kuic_wire::script::packets_cases",
   "kuic_wire::script::parameters_cases",
+  "kuic_wire::leaf::leaf_cases",
 ]

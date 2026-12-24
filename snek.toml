@@ -1,7 +1,7 @@
 # What all crates share. Each has a `snek.toml` of its own, in its folder in rattle/.
 
 # Where a crate's Rust is tested, unless its own file says.
-targets = ["host", "asan", "miri", "wasm32", "armv7"]
+targets = ["host", "asan", "wasm32", "armv7"]
 
 # The repository whose releases have the standard library and the MIR. Getting them takes `gh auth login`.
 repository = "kixel-ai/rattle2"

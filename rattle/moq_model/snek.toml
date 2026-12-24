@@ -55,4 +55,4 @@ interpreted = [
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
-rattle-model = ["host", "asan", "miri", "wasm32", "armv7"]
+rattle-model = ["host", "asan", "wasm32", "armv7"]

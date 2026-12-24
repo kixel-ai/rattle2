@@ -1,0 +1,8 @@
+-- The names that the crate's clauses use.
+
+pub mod Route
+pub mod Rank
+pub mod Pick
+pub from Route use *
+pub from Rank use *
+pub from Pick use *

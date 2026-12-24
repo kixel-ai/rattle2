@@ -1,0 +1,13 @@
+-- Which route is the best.
+
+from Prim.Native.Nat use ℕ
+from Rattle.origin_route.specs.Route use admits, authorizes, stands
+from Rattle.origin_route.types use route-Horizon as Horizon, route-Route as Route
+from Rattle.std.specs.Collections.BTree use BTreeMap, has
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from std.Bool use Bool, not, ◌&&◌
+from std.List use List
+
+abbrev pub is_open : (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → Route → Bool
+is_open text reader excluded it =
+    stands it && (authorizes it text && (admits reader it && not (has (nat_cmp it.id) excluded)))

@@ -316,6 +316,232 @@ public_type moq_origin::export::View {
     implements "Eq"
     drop "moq_origin::export::View::impl-Drop::drop"
 }
+public_type moq_origin::routes::Told {
+    doc What an announcement says, as [`Says`]. Its node is a relay and whether that is the relay's marked name.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    field "identity" "String" public
+    field "is_minted" "bool" public
+    doc A session made up the identity.
+    field "epoch" "u64" public
+    field "hops" "Vec<u64>" public
+    field "cost" "u64" public
+    field "auth" "Option<u64>" public
+    field "via" "u64" public
+    field "peer" "Option<u64>" public
+    field "node" "Option<(u64, bool)>" public
+    field "is_primary" "bool" public
+    field "lowest" "Option<i8>" public
+    field "above" "usize" public
+    field "showing" "u64" public
+    field "is_draining" "bool" public
+    field "is_available" "bool" public
+    field "is_marked" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "moq_origin::routes::Told::impl-Drop::drop"
+}
+public_type moq_origin::routes::Limits {
+    doc What the session may serve, as [`Grant`].
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    field "closed" "Vec<String>" public
+    field "veiled" "Vec<String>" public
+    field "exact" "Option<Vec<String>>" public
+    field "is_alone" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "moq_origin::routes::Limits::impl-Drop::drop"
+}
+public_type moq_origin::routes::Origin {
+    doc Where a route comes from, and who answers for it.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "below" "usize" public
+    field "server" "Server" public
+    field "link" "Link" public
+    field "priority" "i8" public
+    field "is_local" "bool" public
+    field "is_shown" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "moq_origin::routes::Origin::impl-Drop::drop"
+}
+public_type moq_origin::routes::Sight {
+    doc Which routes a reader sees, as [`Horizon`].
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "exclude" "Option<u64>" public
+    field "is_local" "bool" public
+    field "is_upstream" "bool" public
+    field "max_hops" "Option<usize>" public
+    field "is_own" "bool" public
+    field "node" "Option<(u64, bool)>" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "moq_origin::routes::Sight::impl-Drop::drop"
+}
+public_type moq_origin::routes::State {
+    doc What changes in a route but by what its session says.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "id" "u64" public
+    field "since" "u64" public
+    field "is_shown" "bool" public
+    field "is_stale" "bool" public
+    field "is_retired" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_origin::routes::State::impl-Drop::drop"
+}
+public_type moq_origin::routes::Routes {
+    doc The table by itself. A text that is no path or no identity gives nothing.
+    derive "Drop"
+    field "table" "Table" private
+    send
+    sync
+    drop "moq_origin::routes::Routes::impl-Drop::drop"
+}
+public_fn "moq_origin::routes::impl-Routes::new" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    result "Routes" "moq_origin::routes::Routes"
+}
+public_fn "moq_origin::routes::impl-Routes::len" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    result "usize"
+}
+public_fn "moq_origin::routes::impl-Routes::announce" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter prefix "&str"
+    parameter told "Told" "moq_origin::routes::Told"
+    parameter limits "Limits" "moq_origin::routes::Limits"
+    parameter origin "Origin" "moq_origin::routes::Origin"
+    result "Option<u64>"
+}
+public_fn "moq_origin::routes::impl-Routes::update" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    parameter told "Told" "moq_origin::routes::Told"
+    result "bool"
+}
+public_fn "moq_origin::routes::impl-Routes::withdraw" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    result "bool"
+}
+public_fn "moq_origin::routes::impl-Routes::retract" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    parameter end "End" "origin_table::table::End"
+    result "bool"
+}
+public_fn "moq_origin::routes::impl-Routes::demote" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter path "&str"
+    parameter silent "(&str, bool)"
+    parameter live "(&str, bool)"
+    result "Option<bool>"
+}
+public_fn "moq_origin::routes::impl-Routes::at" {
+    doc The routes that are filed at this prefix.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter prefix "&str"
+    result "Option<Vec<State>>" "alloc::vec::Vec" "moq_origin::routes::State"
+}
+public_fn "moq_origin::routes::impl-Routes::covers" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter path "&str"
+    parameter id "u64"
+    result "Option<bool>"
+}
+public_fn "moq_origin::routes::impl-Routes::hides_from" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter path "&str"
+    parameter peer "u64"
+    result "Option<bool>"
+}
+public_fn "moq_origin::routes::impl-Routes::is_absent" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter path "&str"
+    parameter view "Sight" "moq_origin::routes::Sight"
+    parameter of "Option<(&str, bool)>"
+    result "Option<bool>"
+}
+public_fn "moq_origin::routes::impl-Routes::best" {
+    doc The route that a request for this path goes to.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter path "&str"
+    parameter view "Sight" "moq_origin::routes::Sight"
+    parameter excluded "&[u64]"
+    result "Option<Option<u64>>"
+}
+public_fn "moq_origin::routes::impl-Routes::best_of" {
+    doc The same for one that names a stream.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter path "&str"
+    parameter view "Sight" "moq_origin::routes::Sight"
+    parameter excluded "&[u64]"
+    parameter of "(&str, bool)"
+    result "Option<Option<u64>>"
+}
+public_fn "moq_origin::routes::impl-Routes::others" {
+    doc All that could serve it by that stream's routes, the best first.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter path "&str"
+    parameter view "Sight" "moq_origin::routes::Sight"
+    parameter excluded "&[u64]"
+    parameter of "(&str, bool)"
+    result "Option<Vec<u64>>" "alloc::vec::Vec"
+}
 public_fn moq_origin::front {
     doc What a front does, by the script that `scripts.rt` describes.
     total
@@ -343,7 +569,15 @@ public_fn moq_origin::front_cases {
 }
 public_impl moq_origin "crate::fmt::Debug" for "Order < >"
 public_impl moq_origin "crate::fmt::Debug" for "View < >"
+public_impl moq_origin "crate::fmt::Debug" for "Told < >"
+public_impl moq_origin "crate::fmt::Debug" for "Limits < >"
+public_impl moq_origin "crate::fmt::Debug" for "Origin < >"
+public_impl moq_origin "crate::fmt::Debug" for "Sight < >"
+public_impl moq_origin "crate::fmt::Debug" for "State < >"
 crate kio
+crate paths
+crate kixel_net
+crate kixel_route
 crate front_track
 public_type front_track::command::Candidate {
     doc A route that the table selected. The front knows it by the table's number.
@@ -452,4 +686,80 @@ public_type moq_front::config::Config {
     implements "Debug"
     implements "PartialEq"
     implements "Eq"
+}
+crate origin_route
+public_type origin_route::route::Link {
+    doc The link that a route came on.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Local" unit
+    doc None, or one of a client: the route entered here.
+    variant "Peer" unit
+    doc A relay of the same cluster.
+    variant "Upstream" unit
+    doc A relay of someone else.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_route::route::Link::impl-Drop::drop"
+}
+public_type origin_route::route::Server {
+    doc Who answers for the paths that a route claims.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Nobody" unit
+    doc Nobody. The route is only told of.
+    variant "Broadcast" unit
+    doc A broadcast that is published here. It has the route's own path, and nothing below.
+    variant "Session" unit
+    doc The session that the route came on.
+    variant "Handler" unit
+    doc A handler of the application, which starts a job for each path that is asked for.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_route::route::Server::impl-Drop::drop"
+}
+crate origin_table
+public_type origin_table::table::End {
+    doc End a route goes.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Lost" unit
+    doc Its session closed, and its publisher may still be there.
+    variant "Ended" unit
+    doc Its publisher ended it.
+    variant "Withdrawn" unit
+    doc The session's peer took it back, so routes that lead through that peer are gone too.
+    variant "Retired" named
+    doc The claim that it follows is gone, so other copies of it are going too. It has ended, or its publisher can't be reached.
+    field "has_ended" "bool" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_table::table::End::impl-Drop::drop"
 }

@@ -1,0 +1,242 @@
+//! The table of routes, for Rust, which names each path and stream by its text.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use kixel_net::identity::wire::decoded;
+use kixel_net::{Identity, NodeId, Path};
+use kixel_route::NodeName;
+use origin_route::route::{Grant, Horizon, Link, Nodes, Route, Says, Server};
+use origin_table::table::{New, Table, End};
+
+/// What an announcement says, as [`Says`]. Its node is a relay and whether that is the relay's marked name.
+#[derive(Debug, Clone, Drop)]
+pub struct Told {
+    pub identity: String,
+    /// A session made up the identity.
+    pub is_minted: bool,
+    pub epoch: u64,
+    pub hops: Vec<u64>,
+    pub cost: u64,
+    pub auth: Option<u64>,
+    pub via: u64,
+    pub peer: Option<u64>,
+    pub node: Option<(u64, bool)>,
+    pub is_primary: bool,
+    pub lowest: Option<i8>,
+    pub above: usize,
+    pub showing: u64,
+    pub is_draining: bool,
+    pub is_available: bool,
+    pub is_marked: bool,
+}
+
+/// What the session may serve, as [`Grant`].
+#[derive(Debug, Clone, Drop)]
+pub struct Limits {
+    pub closed: Vec<String>,
+    pub veiled: Vec<String>,
+    pub exact: Option<Vec<String>>,
+    pub is_alone: bool,
+}
+
+/// Where a route comes from, and who answers for it.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Origin {
+    pub below: usize,
+    pub server: Server,
+    pub link: Link,
+    pub priority: i8,
+    pub is_local: bool,
+    pub is_shown: bool,
+}
+
+/// Which routes a reader sees, as [`Horizon`].
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Sight {
+    pub exclude: Option<u64>,
+    pub is_local: bool,
+    pub is_upstream: bool,
+    pub max_hops: Option<usize>,
+    pub is_own: bool,
+    pub node: Option<(u64, bool)>,
+}
+
+/// What changes in a route but by what its session says.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct State {
+    pub id: u64,
+    pub since: u64,
+    pub is_shown: bool,
+    pub is_stale: bool,
+    pub is_retired: bool,
+}
+
+fn paths(texts: &[String]) -> Option<Vec<Path>> {
+    let mut paths = Vec::new();
+    'texts: for text in texts {
+        paths.push(Path::new(text).ok()?);
+    }
+    Some(paths)
+}
+
+fn node(of: Option<(u64, bool)>) -> Option<Option<NodeName>> {
+    match of {
+        Some((relay, marked)) => Some(Some(NodeName { relay: NodeId::new(relay)?, marked })),
+        None => Some(None),
+    }
+}
+
+fn identity(text: &str, is_minted: bool) -> Option<Identity> {
+    decoded(text, is_minted).ok()
+}
+
+pub(crate) fn says(told: Told) -> Option<Says> {
+    Some(Says {
+        identity: identity(&told.identity, told.is_minted)?,
+        epoch: told.epoch,
+        hops: told.hops,
+        cost: told.cost,
+        auth: told.auth,
+        via: told.via,
+        peer: told.peer,
+        node: node(told.node)?,
+        is_primary: told.is_primary,
+        lowest: told.lowest,
+        above: told.above,
+        showing: told.showing,
+        is_draining: told.is_draining,
+        is_available: told.is_available,
+        is_marked: told.is_marked,
+    })
+}
+
+pub(crate) fn grant(limits: Limits) -> Option<Grant> {
+    let exact = match &limits.exact {
+        Some(texts) => {
+            let mut exact = BTreeSet::new();
+            'texts: for path in paths(texts)? {
+                exact.insert(path);
+            }
+            Some(exact)
+        }
+        None => None,
+    };
+    Some(Grant { closed: paths(&limits.closed)?, veiled: paths(&limits.veiled)?, exact, is_alone: limits.is_alone })
+}
+
+pub(crate) fn horizon(view: Sight) -> Option<Horizon> {
+    let nodes = match node(view.node)? {
+        Some(node) => Nodes::One(node),
+        None => if view.is_own { Nodes::Own } else { Nodes::Any },
+    };
+    Some(Horizon { exclude: view.exclude, is_local: view.is_local, is_upstream: view.is_upstream, max_hops: view.max_hops, nodes })
+}
+
+fn set(ids: &[u64]) -> BTreeSet<u64> {
+    let mut set = BTreeSet::new();
+    'ids: for id in ids {
+        set.insert(*id);
+    }
+    set
+}
+
+fn number(route: Option<&Route>) -> Option<u64> {
+    Some(route?.id)
+}
+
+/// The table by itself. A text that is no path or no identity gives nothing.
+#[derive(Drop)]
+pub struct Routes {
+    table: Table,
+}
+
+impl Routes {
+    pub fn new() -> Routes {
+        Routes { table: Table::new() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.table.len()
+    }
+
+    pub fn announce(&mut self, prefix: &str, told: Told, limits: Limits, origin: Origin) -> Option<u64> {
+        let Origin { below, server, link, priority, is_local, is_shown } = origin;
+        let new = New {
+            prefix: Path::new(prefix).ok()?,
+            below,
+            says: says(told)?,
+            grant: Arc::new(grant(limits)?),
+            server,
+            link,
+            priority,
+            is_local,
+            is_shown,
+        };
+        Some(self.table.announce(new))
+    }
+
+    pub fn update(&mut self, id: u64, told: Told) -> bool {
+        match says(told) {
+            Some(says) => self.table.update(id, says),
+            None => false,
+        }
+    }
+
+    pub fn withdraw(&mut self, id: u64) -> bool {
+        self.table.withdraw(id)
+    }
+
+    pub fn retract(&mut self, id: u64, end: End) -> bool {
+        self.table.retract(id, end).is_some()
+    }
+
+    pub fn demote(&mut self, path: &str, silent: (&str, bool), live: (&str, bool)) -> Option<bool> {
+        Some(self.table.demote(&Path::new(path).ok()?, identity(silent.0, silent.1)?, identity(live.0, live.1)?))
+    }
+
+    /// The routes that are filed at this prefix.
+    pub fn at(&self, prefix: &str) -> Option<Vec<State>> {
+        let mut found = Vec::new();
+        'routes: for route in self.table.at(&Path::new(prefix).ok()?) {
+            let Route { id, since, is_shown, is_stale, is_retired, .. } = *route;
+            found.push(State { id, since, is_shown, is_stale, is_retired });
+        }
+        Some(found)
+    }
+
+    pub fn covers(&self, path: &str, id: u64) -> Option<bool> {
+        Some(self.table.covers(&Path::new(path).ok()?, id))
+    }
+
+    pub fn hides_from(&self, path: &str, peer: u64) -> Option<bool> {
+        Some(self.table.hides_from(&Path::new(path).ok()?, peer))
+    }
+
+    pub fn is_absent(&self, path: &str, view: Sight, of: Option<(&str, bool)>) -> Option<bool> {
+        let of = match of {
+            Some((text, is_minted)) => Some(identity(text, is_minted)?),
+            None => None,
+        };
+        Some(self.table.is_absent(&Path::new(path).ok()?, &horizon(view)?, of.as_ref()))
+    }
+
+    /// The route that a request for this path goes to.
+    pub fn best(&self, path: &str, view: Sight, excluded: &[u64]) -> Option<Option<u64>> {
+        Some(number(self.table.best(&Path::new(path).ok()?, &horizon(view)?, &set(excluded))))
+    }
+
+    /// The same for one that names a stream.
+    pub fn best_of(&self, path: &str, view: Sight, excluded: &[u64], of: (&str, bool)) -> Option<Option<u64>> {
+        Some(number(self.table.best_of(&Path::new(path).ok()?, &horizon(view)?, &set(excluded), &identity(of.0, of.1)?)))
+    }
+
+    /// All that could serve it by that stream's routes, the best first.
+    pub fn others(&self, path: &str, view: Sight, excluded: &[u64], of: (&str, bool)) -> Option<Vec<u64>> {
+        let mut found = Vec::new();
+        'routes: for route in self.table.others(&Path::new(path).ok()?, &horizon(view)?, &set(excluded), &identity(of.0, of.1)?, None) {
+            found.push(route.id);
+        }
+        Some(found)
+    }
+}

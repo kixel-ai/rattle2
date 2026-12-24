@@ -1,0 +1,279 @@
+//! A route, whom it may serve, and who may see it.
+
+ghost { use Rattle.kixel_net.specs as net };
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use kixel_net::{Identity, Path};
+use kixel_route::NodeName;
+
+/// The link that a route came on.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// None, or one of a client: the route entered here.
+    Local,
+    /// A relay of the same cluster.
+    Peer,
+    /// A relay of someone else.
+    Upstream,
+}
+
+/// Who answers for the paths that a route claims.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Server {
+    /// Nobody. The route is only told of.
+    Nobody,
+    /// A broadcast that is published here. It has the route's own path, and nothing below.
+    Broadcast,
+    /// The session that the route came on.
+    Session,
+    /// A handler of the application, which starts a job for each path that is asked for.
+    Handler,
+}
+
+/// What the session that announced a route may serve.
+#[derive(Clone, Drop)]
+pub struct Grant {
+    /// Nothing at these paths or below them.
+    pub closed: Vec<Path>,
+    /// Nothing below these that has a hidden segment there.
+    pub veiled: Vec<Path>,
+    /// If given, only these paths.
+    pub exact: Option<BTreeSet<Path>>,
+    /// With exact paths, each route serves only the path that it is filed at.
+    pub is_alone: bool,
+}
+
+/// What an announcement says of a route. Each later one says all of it again.
+#[derive(Clone, Drop, Debug)]
+pub struct Says {
+    /// The stream that it serves. Routes of one identity serve the same.
+    pub identity: Identity,
+    /// The run of its publisher. A later one replaces those before.
+    pub epoch: u64,
+    /// The relays that it crossed, the publisher's first. One that is 0 is unknown.
+    pub hops: Vec<u64>,
+    pub cost: u64,
+    /// The number of the credential that asks for it carry.
+    pub auth: Option<u64>,
+    /// The relay that announced it, or 0.
+    pub via: u64,
+    /// The number of the session's node.
+    pub peer: Option<u64>,
+    /// The forwarding node whose claim it follows, by moq-lite-07.
+    pub node: Option<NodeName>,
+    /// It is the closest way to its broadcast.
+    pub is_primary: bool,
+    /// The lowest priority of a link on its way.
+    pub lowest: Option<i8>,
+    /// How many segments the claim is above the route's own prefix.
+    pub above: usize,
+    /// How often its claim was shown again after it had left.
+    pub showing: u64,
+    pub is_draining: bool,
+    /// A usable path leads to its publisher.
+    pub is_available: bool,
+    /// It crossed a marked link.
+    pub is_marked: bool,
+}
+
+/// One route of the table.
+#[derive(Clone, Drop)]
+pub struct Route {
+    /// No two routes have the same.
+    pub id: u64,
+    /// Since when it ranks as it does, by the counter of the ids.
+    pub since: u64,
+    pub prefix: Path,
+    pub says: Says,
+    pub grant: Arc<Grant>,
+    pub server: Server,
+    pub link: Link,
+    /// The priority of that link.
+    pub priority: i8,
+    /// A broadcast that is published here.
+    pub is_local: bool,
+    /// It was announced, and not withdrawn since.
+    pub is_shown: bool,
+    /// A relay on its way has withdrawn the prefix.
+    pub is_stale: bool,
+    /// The claim that it follows has ended, and its own end is on its way.
+    pub is_retired: bool,
+}
+
+/// Which nodes' routes a reader sees.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Nodes {
+    Any,
+    /// Those that this node serves itself.
+    Own,
+    One(NodeName),
+}
+
+/// Which routes a reader sees.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Horizon {
+    /// None that this relay announced, or that crossed it. One that is 0 hides nothing.
+    pub exclude: Option<u64>,
+    /// Only those that entered here.
+    pub is_local: bool,
+    /// None that crossed a marked link, since the reader is behind one too.
+    pub is_upstream: bool,
+    /// Only those with fewer hops than this.
+    pub max_hops: Option<usize>,
+    pub nodes: Nodes,
+}
+
+/// How many segments a path has.
+pub fn depth(path: &Path) -> usize
+    ensures { result ≡ specs.depth path.now.text }
+{
+    let bytes = path.as_str().as_bytes();
+    if bytes.is_empty() {
+        return 0;
+    }
+    let mut count = 1;
+    let mut is_escaping = false;
+    'bytes: for &byte in bytes {
+        if byte == b'/' && !is_escaping {
+            count += 1;
+        }
+        is_escaping = byte == b'\\' && !is_escaping;
+    }
+    count
+}
+
+/// Whether the list has this one.
+pub fn has(list: &[u64], it: u64) -> bool
+    ensures { result ≡ specs.any_is it list.now }
+{
+    'list: for one in list {
+        if *one == it {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether these are the same.
+pub fn is_same(one: &Path, other: &Path) -> bool
+    ensures { result ≡ specs.is_text one.now.text other.now.text }
+{
+    one.as_str() == other.as_str()
+}
+
+/// Whether the path is below `head`, with a hidden segment there.
+fn hides(head: &Path, path: &Path) -> bool
+    ensures { result ≡ specs.hides head.now.text path.now.text }
+{
+    if !path.has_prefix(head) {
+        return false;
+    }
+    let mut is_first = head.is_empty();
+    let mut is_escaping = false;
+    let bytes = path.as_str().as_bytes();
+    let from = if head.len() < bytes.len() { head.len() } else { bytes.len() };
+    'bytes: for &byte in &bytes[from..] {
+        if is_first && byte == b'.' {
+            return true;
+        }
+        is_first = byte == b'/' && !is_escaping;
+        is_escaping = byte == b'\\' && !is_escaping;
+    }
+    false
+}
+
+impl Grant {
+    /// The session may serve this path.
+    fn permits(&self, path: &Path) -> bool
+        ensures { result ≡ specs.permits self.now path.now.text }
+    {
+        'closed: for head in &self.closed {
+            if path.has_prefix(head) {
+                return false;
+            }
+        }
+        'veiled: for head in &self.veiled {
+            if hides(head, path) {
+                return false;
+            }
+        }
+        match &self.exact {
+            Some(exact) => exact.contains(path),
+            None => true,
+        }
+    }
+}
+
+impl Route {
+    /// How many segments the claim has that it follows. Of two that cover a path, the longer one wins.
+    pub fn tier(&self) -> usize
+        ensures { result ≡ specs.tier self.now }
+    {
+        depth(&self.prefix).saturating_sub(self.says.above)
+    }
+
+    /// Readers see it, and it may serve them.
+    pub fn stands(&self) -> bool
+        ensures { result ≡ specs.stands self.now }
+    {
+        self.is_shown && !self.is_stale && !self.is_retired
+    }
+
+    /// Who announced it may serve this path, which it covers.
+    pub fn authorizes(&self, path: &Path) -> bool
+        ensures { result ≡ specs.authorizes self.now path.now.text }
+    {
+        self.grant.permits(path) && (!self.is_single() || is_same(path, &self.prefix))
+    }
+
+    /// It serves only its own path.
+    pub fn is_single(&self) -> bool
+        ensures { result ≡ specs.is_single self.now }
+    {
+        self.grant.exact.is_some() && (self.grant.is_alone || self.says.above > 0)
+    }
+
+    /// Somebody answers for this path, which it covers.
+    pub fn serves(&self, path: &Path) -> bool
+        ensures { result ≡ specs.serves self.now path.now.text }
+    {
+        match self.server {
+            Server::Nobody => false,
+            Server::Broadcast => is_same(path, &self.prefix),
+            Server::Session | Server::Handler => true,
+        }
+    }
+
+    /// Asking it only for headers costs its publisher no more than that.
+    pub fn is_probeable(&self) -> bool {
+        self.is_local || !self.says.identity.is_minted()
+    }
+}
+
+impl Horizon {
+    /// Whether this reader sees the route.
+    pub fn admits(&self, route: &Route) -> bool
+        ensures { result ≡ specs.admits self.now route.now }
+    {
+        if (self.is_local && route.link != Link::Local) || (self.is_upstream && (route.link == Link::Upstream || route.says.is_marked)) {
+            return false;
+        }
+        if let Some(peer) = self.exclude {
+            if peer != 0 && (route.says.via == peer || has(&route.says.hops, peer)) {
+                return false;
+            }
+        }
+        if let Some(max) = self.max_hops {
+            if route.says.hops.len() >= max {
+                return false;
+            }
+        }
+        match self.nodes {
+            Nodes::Any => true,
+            Nodes::Own => route.says.node.is_none(),
+            Nodes::One(node) => route.says.node == Some(node),
+        }
+    }
+}

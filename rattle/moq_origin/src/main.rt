@@ -6,6 +6,7 @@
 #![total]
 
 pub mod export;
+pub mod routes;
 mod scripts;
 mod text;
 

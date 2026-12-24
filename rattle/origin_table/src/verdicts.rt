@@ -1,0 +1,99 @@
+//! What judges found: at which paths a stream is silent, and which one goes on in its place.
+
+use std::collections::BTreeMap;
+
+use kixel_net::{Identity, Path};
+use origin_route::pick::{Verdict, against};
+use origin_route::route::{Route, depth};
+
+/// The verdicts by path. At each, no two are against the same stream, and following them from one to the next ends.
+#[derive(Drop)]
+pub struct Verdicts {
+    by_path: BTreeMap<Path, Vec<Verdict>>,
+}
+
+impl Verdicts {
+    pub fn new() -> Verdicts {
+        Verdicts { by_path: BTreeMap::new() }
+    }
+
+    /// How many paths have one.
+    pub fn len(&self) -> usize {
+        self.by_path.len()
+    }
+
+    pub fn at(&self, path: &Path) -> &[Verdict] {
+        match self.by_path.get(path) {
+            Some(verdicts) => verdicts,
+            None => &[],
+        }
+    }
+
+    /// Whether a verdict at this path names the stream.
+    pub fn names(&self, path: &Path, identity: &Identity) -> bool {
+        'verdicts: for verdict in self.at(path) {
+            if verdict.silent == *identity || verdict.live == *identity {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn put(&mut self, path: &Path, verdicts: Vec<Verdict>) {
+        if verdicts.is_empty() {
+            self.by_path.remove(path);
+        } else {
+            self.by_path.insert(path.clone(), verdicts);
+        }
+    }
+
+    /// The first stream is silent, and the second one goes on.
+    pub fn add(&mut self, path: &Path, silent: Identity, live: Identity, epoch: u64) {
+        let mut left = Vec::new();
+        'verdicts: for verdict in self.at(path) {
+            if verdict.silent != live && verdict.silent != silent {
+                left.push(verdict.clone());
+            }
+        }
+        left.push(Verdict { silent, live, epoch });
+        self.put(path, left);
+    }
+
+    /// The stream has left the path. What gave way to it gives way to what it gave way to itself.
+    pub fn forget(&mut self, path: &Path, identity: &Identity) {
+        let verdicts = self.at(path);
+        let onward = match against(verdicts, identity) {
+            Some(verdict) => Some(verdict.live.clone()),
+            None => None,
+        };
+        let mut left = Vec::new();
+        'verdicts: for verdict in verdicts {
+            if verdict.silent == *identity {
+                continue;
+            }
+            if verdict.live != *identity {
+                left.push(verdict.clone());
+            } else if let Some(onward) = &onward {
+                if *onward != verdict.silent {
+                    left.push(Verdict { live: onward.clone(), ..verdict.clone() });
+                }
+            }
+        }
+        self.put(path, left);
+    }
+
+    /// A route that was announced at its own path. A later run of a silent stream's publisher is heard again.
+    pub fn reheard(&mut self, route: &Route) {
+        let verdicts = self.at(&route.prefix);
+        if verdicts.is_empty() || route.tier() != depth(&route.prefix) {
+            return;
+        }
+        let mut left = Vec::new();
+        'verdicts: for verdict in verdicts {
+            if verdict.silent != route.says.identity || verdict.epoch >= route.says.epoch {
+                left.push(verdict.clone());
+            }
+        }
+        self.put(&route.prefix, left);
+    }
+}

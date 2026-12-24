@@ -1,0 +1,41 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kixel_net.specs.Path use within
+from Rattle.origin_route.crate.given use
+    rank-fnv-given, route-depth-given, route-has-given, route-hides-given, route-impl-Grant-permits-given
+from Rattle.origin_route.specs.Rank use fnv
+from Rattle.origin_route.specs.Route use any_above, any_hides, any_is, cuts, is_dotted, is_exact
+from RattleGenerated.Prelude use eqb, false, length, true, ⊤, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌, ◌++◌, ◌&&◌, not
+from native.List use drop
+
+abbrev pub rank-fnv {𝓁} : rank-fnv-given {𝓁, _}
+rank-fnv = record {
+  path = λ now. fnv now.hash (now.path-iterator ++ now.identity.now) ≡ fnv now.args.seed (now.args.path.now ++ now.args.identity.now);
+  identity = λ now. fnv now.hash now.identity-iterator ≡ fnv now.args.seed (now.args.path.now ++ now.args.identity.now);
+}
+
+abbrev pub route-has {𝓁} : route-has-given {𝓁, _}
+route-has = record { list = λ now. any_is now.it now.list-iterator ≡ any_is now.args.it now.args.list.now }
+
+abbrev pub route-depth {𝓁} : route-depth-given {𝓁, _}
+route-depth = record {
+  bytes = λ now.
+    (now.count + cuts now.is_escaping now.bytes-iterator ≡ 1 + cuts false now.args.path.now.text)
+    × (now.count + length now.bytes-iterator ≤ 1 + length now.args.path.now.text);
+}
+
+abbrev pub route-hides {𝓁} : route-hides-given {𝓁, _}
+route-hides = record {
+  bytes = λ now. is_dotted now.is_first now.is_escaping now.bytes-iterator ≡ is_dotted (eqb (length now.head.now.text) 0) false (drop (length now.head.now.text) now.path.now.text);
+}
+
+abbrev pub route-impl-Grant-permits {𝓁} : route-impl-Grant-permits-given {𝓁, _}
+route-impl-Grant-permits = record {
+  closed = λ now. any_above now.closed-iterator now.path.now.text ≡ any_above now.self.now.closed now.path.now.text;
+  veiled = λ now.
+    (any_above now.self.now.closed now.path.now.text ≡ false)
+    × (any_hides now.veiled-iterator now.path.now.text ≡ any_hides now.self.now.veiled now.path.now.text);
+}

@@ -28,7 +28,7 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
 ## Related
 
 - [Stop quiet tracks from starving a worker's slab store](/quest/m9/worker-quiet-tracks.md) - prevents slab starvation under hostile publishers
-- [Investigate OOM-abort freedom and Rattle allocators](/quest/m15/oom-freedom-and-allocators.md) - informs `Allows.antt` + fallible allocator patterns
+- [What to do about memory](/rattle/GUIDE.md) - says who bounds what a peer grows, and how to rule out an abort
 - [Investigate Landlock, vectored IO, Signals, Logged FS and DNS](/quest/m15/linux-syscalls-and-sandboxing.md) - informs Landlock, `timerfd`, and `Signals` wiring
 
 ## Hosts

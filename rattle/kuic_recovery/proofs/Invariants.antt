@@ -1,0 +1,9 @@
+-- That the map of paths means the same for any type of value.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_recovery.crate.given use kuic_paths-map-PathMap-is_parametric-goal
+from native.List use length-map
+
+pub kuic_paths-map-PathMap-is_parametric {𝓁} : kuic_paths-map-PathMap-is_parametric-goal {𝓁}
+kuic_paths-map-PathMap-is_parametric = grind length-map

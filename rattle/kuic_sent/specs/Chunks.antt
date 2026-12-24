@@ -1,0 +1,41 @@
+-- What chunks hold.
+mod Chunks {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_sent.specs.Entries use Each
+from Rattle.kuic_sent.specs.Slots use listed
+from Rattle.kuic_sent.types {𝓁} use chunk-Chunk, store-Store, packet-SentPacket
+from RattleGenerated.Prelude use List, Some, [], length, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
+from native.List use get_elem?
+
+-- What a store has a value of.
+abbrev pub Value : Type 0
+Value = packet-SentPacket
+
+abbrev pub held : chunk-Chunk → List (ℕ × Value)
+held chunk = listed chunk.offset chunk.slots
+
+abbrev pub flat : List chunk-Chunk → List (ℕ × Value)
+flat [] = []
+flat (chunk ∷ rest) = held chunk ++ flat rest
+
+-- Every value of a store.
+abbrev pub all : store-Store → List (ℕ × Value)
+all store = store.sparse ++ flat store.chunks.list
+
+abbrev pub All : (chunk-Chunk → Type 0) → List chunk-Chunk → Type 0
+All _ [] = Unit {0}
+All P (chunk ∷ rest) = P chunk × All P rest
+
+-- No two chunks are for the same number.
+abbrev pub Ordered : List chunk-Chunk → Type 0
+Ordered [] = Unit {0}
+Ordered (chunk ∷ rest) =
+    (length chunk.slots ≤ 64) × (0 < length (held chunk)) × All (λ it. chunk.offset + 64 ≤ it.offset) rest × Ordered rest
+
+-- No other chunk is for the number.
+abbrev pub IsPlace : List chunk-Chunk → (number at : ℕ) → Type 0
+IsPlace chunks number at =
+    (at < length chunks)
+    × ((i : ℕ) (it : chunk-Chunk) → get_elem? chunks i ≡ Some it → i < at → it.offset + 64 ≤ number)
+    × ((i : ℕ) (it : chunk-Chunk) → get_elem? chunks i ≡ Some it → at < i → number < it.offset)

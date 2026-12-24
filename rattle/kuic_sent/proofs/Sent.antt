@@ -1,0 +1,183 @@
+-- The packets of a space, and how many count.
+from RattleGenerated.Prelude use ThisTarget
+mod Sent ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_sent.crate.needs as needs
+from RattleOwnership.References use MutValue
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_sent.specs.Chunks use Value, all
+from Rattle.kuic_sent.specs.Entries use Lent, Each, EndsBefore, Next, Rising, find, without
+from Rattle.kuic_sent.specs.Lemmas.Listed use each_join, each_map, each_without, holds_at, none_kept, rising_push
+from Rattle.kuic_sent.specs.Lemmas.Sums use counts_few, few, fit_found, fit_push, fit_without, forgets_ends, forgets_none, same_refl, same_replaced, same_then, sum_out, sum_push
+from Rattle.kuic_sent.specs.Sent use Fit, Forgets, Inserts, IsWeight, Same, counts, sum
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, false, inl, inr, length, refl, true, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+-- ---- remove
+
+pub sent-impl-SentPackets-remove-invariant_of-self {𝓁} : needs.sent-impl-SentPackets-remove-invariant_of-self-goal {𝓁}
+sent-impl-SentPackets-remove-invariant_of-self known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let kept = known.remove-packet.ensures.rest ∙ none_kept known.args.number (all self.store) (sym known.remove-packet.ensures.value ∙ known.in_err-packet.is) in
+    record {
+      counted = invariant.counted ∙ ap (λ l. sum counts l) (sym kept);
+      small = subst (λ l. EndsBefore l (2 ^ 62)) (sym kept) invariant.small;
+      fit = subst (λ l. Fit l) (sym kept) invariant.fit;
+      few = invariant.few;
+    }
+
+pub sent-impl-SentPackets-remove-overflow_sub-in_flight {𝓁} : needs.sent-impl-SentPackets-remove-overflow_sub-in_flight-goal {𝓁}
+sent-impl-SentPackets-remove-overflow_sub-in_flight known =
+    let self = known.args.self.old in
+    let packet = known.in_ok-packet.field-0 in
+    let out = sum_out counts (all self.store) known.args.number packet known.ranges.self-store-invariant.rising (sym known.remove-packet.ensures.value ∙ known.in_ok-packet.is) in
+    grind only (out, known.ranges.self-invariant.counted, known.if-size-ne0.is)
+
+pub sent-impl-SentPackets-remove-invariant_of-self-2 {𝓁} : needs.sent-impl-SentPackets-remove-invariant_of-self-2-goal {𝓁}
+sent-impl-SentPackets-remove-invariant_of-self-2 known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let packet = known.in_ok-packet.field-0 in
+    let invariant = known.ranges.self-invariant in
+    let out = sum_out counts (all self.store) number packet known.ranges.self-store-invariant.rising (sym known.remove-packet.ensures.value ∙ known.in_ok-packet.is) in
+    let rest = known.remove-packet.ensures.rest in
+    let counted : known.if-size-ne0.self-in_flight ≡ sum counts (without number (all self.store)) = elim known.if-size-ne0.branch [
+        inl more ↦ grind only (more.self-in_flight-is, out, invariant.counted, more.if-size-ne0.is)
+        | inr none ↦ grind only (none.self-in_flight-is, out, invariant.counted, none.if-size-ne0.is)
+      ] in
+    record {
+      counted = counted ∙ ap (λ l. sum counts l) (sym rest);
+      small = subst (λ l. EndsBefore l (2 ^ 62)) (sym rest) (each_without {P = λ n. n < 2 ^ 62} number (all self.store) invariant.small);
+      fit = subst (λ l. Fit l) (sym rest) (fit_without (all self.store) number invariant.fit);
+      few = invariant.few;
+    }
+
+-- ---- insert
+
+pub sent-impl-SentPackets-insert-overflow_add-in_flight {𝓁} : needs.sent-impl-SentPackets-insert-overflow_add-in_flight-goal {𝓁}
+sent-impl-SentPackets-insert-overflow_add-in_flight known =
+    let ready = known.if-ack_eliciting.self in
+    let ranges = known.ranges-if-ack_eliciting in
+    let most = few (all ready.store) (2 ^ 62) ranges.self-store-invariant.rising ranges.self-invariant.small in
+    omega (ranges.self-invariant.counted, counts_few (all ready.store), most)
+
+pub sent-impl-SentPackets-insert-insert-requires-clause-last {𝓁} : needs.sent-impl-SentPackets-insert-insert-requires-clause-last-goal {𝓁}
+sent-impl-SentPackets-insert-insert-requires-clause-last known =
+    let forgets : Forgets (all known.args.self.old.store) (all known.if-ack_eliciting.self.store) known.if-ack_eliciting.forgotten = elim known.if-ack_eliciting.branch [
+        inl asks ↦ rw (asks.self-is, asks.forgotten-is) refl
+        | inr noted ↦ rw (noted.self-is, noted.forgotten-is) noted.note_ack_only-forgotten.ensures.value
+      ] in
+    forgets_ends (all known.args.self.old.store) (all known.if-ack_eliciting.self.store) known.if-ack_eliciting.forgotten known.args.number forgets known.requires.last
+
+pub sent-impl-SentPackets-insert-invariant_of-self {𝓁} : needs.sent-impl-SentPackets-insert-invariant_of-self-goal {𝓁}
+sent-impl-SentPackets-insert-invariant_of-self known =
+    let ready = all known.if-ack_eliciting.self.store in
+    let invariant = known.ranges-if-ack_eliciting.self-invariant in
+    let number = known.args.number in
+    let packet = known.args.packet in
+    let more = known.insert.ensures.value in
+    let counted : known.if-size-ne0.self-in_flight ≡ sum counts ready + counts packet = elim known.if-size-ne0.branch [
+        inl one ↦ grind only (one.self-in_flight-is, invariant.counted, one.if-size-ne0.is)
+        | inr none ↦ grind only (none.self-in_flight-is, invariant.counted, none.if-size-ne0.is)
+      ] in
+    record {
+      counted = counted ∙ sym (sum_push counts ready number packet) ∙ ap (λ l. sum counts l) (sym more);
+      small = subst (λ l. EndsBefore l (2 ^ 62)) (sym more) (each_join {P = λ n. n < 2 ^ 62} ready [ (number, packet) ] invariant.small (known.requires.small, _));
+      fit = subst (λ l. Fit l) (sym more) (fit_push ready number packet invariant.fit known.ranges.packet-size);
+      few = invariant.few;
+    }
+
+pub sent-impl-SentPackets-insert-returns {𝓁} : needs.sent-impl-SentPackets-insert-returns-goal {𝓁}
+sent-impl-SentPackets-insert-returns known =
+    let ready = all known.if-ack_eliciting.self.store in
+    let forgets : Forgets (all known.args.self.old.store) ready known.if-ack_eliciting.forgotten = elim known.if-ack_eliciting.branch [
+        inl asks ↦ rw (asks.self-is, asks.forgotten-is) refl
+        | inr noted ↦ rw (noted.self-is, noted.forgotten-is) noted.note_ack_only-forgotten.ensures.value
+      ] in
+    (ready, forgets, rw known.end-self known.insert.ensures.value)
+
+pub sent-impl-SentPackets-forget_oldest-returns {𝓁} : needs.sent-impl-SentPackets-forget_oldest-returns-goal {𝓁}
+sent-impl-SentPackets-forget_oldest-returns known =
+    rw known.end-self (forgets_none known.in_ok-oldest.field-0 (all known.args.self.old.store) (all known.borrow-remove.new.store) known.remove.result known.remove.ensures.value known.remove.ensures.rest)
+
+-- ---- pop
+
+pub sent-impl-SentPackets-pop-returns-in_err-number {𝓁} : needs.sent-impl-SentPackets-pop-returns-in_err-number-goal {𝓁}
+sent-impl-SentPackets-pop-returns-in_err-number known =
+    let packets = all known.args.self.old.store in
+    let past : Next packets known.args.low None = subst (λ it. Next packets known.args.low it) known.in_err-number.is known.next-number.ensures.value in
+    rw known.end-self (refl, each_map packets (λ n under from. omega (under, from)) past)
+
+pub sent-impl-SentPackets-pop-returns-then-number-high {𝓁} : needs.sent-impl-SentPackets-pop-returns-then-number-high-goal {𝓁}
+sent-impl-SentPackets-pop-returns-then-number-high known =
+    let packets = all known.args.self.old.store in
+    let next : Next packets known.args.low (Some known.in_ok-number.field-0) = subst (λ it. Next packets known.args.low it) known.in_ok-number.is known.next-number.ensures.value in
+    rw known.end-self (refl, each_map packets (λ n over from. omega (over from, known.if-number-high.is)) next.2)
+
+-- ---- Changes that congestion control doesn't see
+
+counts_size {𝓁} : IsWeight (counts {𝓁})
+counts_size a b generation size asks = ap (λ n. cond (eqb n 0) 0 1) size
+
+none_same {𝓁} : (number : ℕ) (old new : List (ℕ × Value {𝓁})) (it : Option (MutValue (Value {𝓁}))) → Lent number old new it → it ≡ None → Same old new
+none_same number old new None lent is = rw lent.1 (same_refl old)
+none_same number old new (Some it) lent is = absurd (grind only (is))
+
+lent_same {𝓁} : (number : ℕ) (old new : List (ℕ × Value {𝓁})) (it : Option (MutValue (Value {𝓁}))) → Lent number old new it
+    → ((lent : MutValue (Value {𝓁})) → it ≡ Some lent → (lent.new.generation ≡ lent.old.generation) × (lent.new.size ≡ lent.old.size) × (lent.new.ack_eliciting ≡ lent.old.ack_eliciting))
+    → Same old new
+lent_same number old new None lent keeps = rw lent.1 (same_refl old)
+lent_same number old new (Some it) lent keeps =
+    let kept = keeps it refl in rw lent.1 (same_replaced old number it.old it.new lent.0 kept.0 kept.1 kept.2)
+
+pub sent-impl-SentPackets-take_retransmits-returns {𝓁} : needs.sent-impl-SentPackets-take_retransmits-returns-goal {𝓁}
+sent-impl-SentPackets-take_retransmits-returns known =
+    rw known.end-self (elim known.match-get_mut.branch [
+      inl some ↦ lent_same known.args.number (all known.args.self.old.store) (all known.borrow-get_mut.new) known.get_mut.result known.get_mut.ensures.value
+          (λ lent is. let one : some.in-Some.field-0 ≡ lent = grind only (is, some.in-Some.is) in rw (← one, some.end-packet) (refl, refl, refl))
+      | inr none ↦ none_same known.args.number (all known.args.self.old.store) (all known.borrow-get_mut.new) known.get_mut.result known.get_mut.ensures.value none.in-None.is
+    ])
+
+pub sent-impl-SentPackets-take_retransmits-invariant_of-self {𝓁} : needs.sent-impl-SentPackets-take_retransmits-invariant_of-self-goal {𝓁}
+sent-impl-SentPackets-take_retransmits-invariant_of-self known =
+    let old = all known.args.self.old.store in
+    let invariant = known.ranges.self-invariant in
+    let same_ : Same old (all known.borrow-get_mut.new) = elim known.match-get_mut.branch [
+      inl some ↦ lent_same known.args.number old (all known.borrow-get_mut.new) known.get_mut.result known.get_mut.ensures.value
+          (λ lent is. let one : some.in-Some.field-0 ≡ lent = grind only (is, some.in-Some.is) in rw (← one, some.end-packet) (refl, refl, refl))
+      | inr none ↦ none_same known.args.number old (all known.borrow-get_mut.new) known.get_mut.result known.get_mut.ensures.value none.in-None.is
+    ] in
+    record {
+      counted = invariant.counted ∙ sym (same_.0 counts counts_size);
+      small = same_.1 (2 ^ 62) invariant.small;
+      fit = same_.2 invariant.fit;
+      few = invariant.few;
+    }
+
+pub sent-impl-SentPackets-forget_controller-overflow_add-low {𝓁} : needs.sent-impl-SentPackets-forget_controller-overflow_add-low-goal {𝓁}
+sent-impl-SentPackets-forget_controller-overflow_add-low known =
+    let packets = all known.packets.self-store in
+    let next : Next packets known.packets.low (Some known.in-Some.field-0) = subst (λ it. Next packets known.packets.low it) known.in-Some.is known.next.ensures.value in
+    let under = holds_at {P = λ n. n < 2 ^ 62} known.in-Some.field-0 packets (known.packets.invariant.1.1 (2 ^ 62) known.ranges.self-invariant.small) next.1 in
+    omega under
+
+pub sent-impl-SentPackets-forget_controller-packets-smaller {𝓁} : needs.sent-impl-SentPackets-forget_controller-packets-smaller-goal {𝓁}
+sent-impl-SentPackets-forget_controller-packets-smaller known =
+    let packets = all known.packets.self-store in
+    let next : Next packets known.packets.low (Some known.in-Some.field-0) = subst (λ it. Next packets known.packets.low it) known.in-Some.is known.next.ensures.value in
+    let under = holds_at {P = λ n. n < 2 ^ 62} known.in-Some.field-0 packets (known.packets.invariant.1.1 (2 ^ 62) known.ranges.self-invariant.small) next.1 in
+    omega (under, next.0, known.low.is)
+
+pub sent-impl-SentPackets-forget_controller-packets-preserved {𝓁} : needs.sent-impl-SentPackets-forget_controller-packets-preserved-goal {𝓁}
+sent-impl-SentPackets-forget_controller-packets-preserved known =
+    let packets = all known.packets.self-store in
+    let next : Next packets known.packets.low (Some known.in-Some.field-0) = subst (λ it. Next packets known.packets.low it) known.in-Some.is known.next.ensures.value in
+    let under = holds_at {P = λ n. n < 2 ^ 62} known.in-Some.field-0 packets (known.packets.invariant.1.1 (2 ^ 62) known.ranges.self-invariant.small) next.1 in
+    let new = all known.borrow-get_mut.new in
+    let same_ : Same packets new = elim known.after-match-get_mut.branch [
+      inl some ↦ lent_same known.in-Some.field-0 packets new known.get_mut.result known.get_mut.ensures.value
+          (λ lent is. let one : some.in-Some-get_mut.field-0 ≡ lent = grind only (is, some.in-Some-get_mut.is) in rw (← one, some.end-packet) (refl, refl, refl))
+      | inr none ↦ none_same known.in-Some.field-0 packets new known.get_mut.result known.get_mut.ensures.value none.in-None-get_mut.is
+    ] in
+    (omega (under, known.low.is), same_then (all known.args.self.old.store) packets new known.packets.invariant.1 same_)

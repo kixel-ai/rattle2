@@ -1,0 +1,56 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ◌^◌, ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs.Flight use sent
+from Rattle.kuic_sent.specs.Sent use Same
+from Rattle.kuic_sent.crate.given use flight-impl-Outstanding-discard-given, chunks-impl-Chunks-is_sparse-given, chunks-impl-Chunks-clear-given, chunks-impl-Chunks-place-given, sent-impl-SentPackets-forget_controller-given, store-impl-Store-compact-given
+from Rattle.kuic_sent.specs.Chunks use all, all, flat
+from Rattle.kuic_sent.specs.Entries use Rising
+from Rattle.kuic_sent.types use chunk-Chunk
+from RattleGenerated.Prelude use Some, length, ℕ, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use get_elem?
+
+-- The chunk at `low` starts at or before the number, and that at `high` after it.
+abbrev pub chunks-impl-Chunks-place {𝓁} : chunks-impl-Chunks-place-given {𝓁, _}
+chunks-impl-Chunks-place = record {
+  search = λ now.
+      let all = now.args.self.now.list in
+      (now.low < now.high) × (now.high < length all)
+      × ((it : chunk-Chunk) → get_elem? all now.low ≡ Some it → it.offset ≤ now.args.number)
+      × ((it : chunk-Chunk) → get_elem? all now.high ≡ Some it → now.args.number < it.offset);
+  search-measure = λ now. now.high - now.low;
+}
+
+abbrev pub chunks-impl-Chunks-is_sparse {𝓁} : chunks-impl-Chunks-is_sparse-given {𝓁, _}
+chunks-impl-Chunks-is_sparse = record {
+  count = λ now. now.at ≤ length now.args.self.now.list;
+  count-measure = λ now. length now.args.self.list - now.at;
+}
+
+-- A value goes at a time.
+abbrev pub chunks-impl-Chunks-clear {𝓁} : chunks-impl-Chunks-clear-given {𝓁, _}
+chunks-impl-Chunks-clear = record { values = λ _. Unit {0}; values-measure = λ now. length (flat now.self.list); }
+
+-- The values move one by one, and stay in order.
+abbrev pub store-impl-Store-compact {𝓁} : store-impl-Store-compact-given {𝓁, _}
+store-impl-Store-compact = record {
+  values = λ now.
+      let all = now.self.old.sparse ++ flat now.self.old.chunks.list in
+      Rising all × (all ≡ now.args.self.old.sparse ++ flat now.args.self.old.chunks.list);
+  values-measure = λ now. length (flat now.self.chunks.list);
+}
+
+abbrev pub sent-impl-SentPackets-forget_controller {𝓁} : sent-impl-SentPackets-forget_controller-given {𝓁, _}
+sent-impl-SentPackets-forget_controller = record {
+  packets = λ now. (now.low ≤ 2 ^ 62) × Same (all now.args.self.old.store) (all now.self.old.store);
+  packets-measure = λ now. 2 ^ 62 - now.low;
+}
+
+-- Only this space gives up packets.
+abbrev pub flight-impl-Outstanding-discard {𝓁} : flight-impl-Outstanding-discard-given {𝓁, _}
+flight-impl-Outstanding-discard = record {
+  packets = λ now. (other : SpaceId) → (other ≢ now.args.space) → sent now.self.old other ≡ sent now.args.self.old other;
+  packets-measure = λ now. length (sent now.self now.space);
+}

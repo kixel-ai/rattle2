@@ -1,0 +1,53 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_ack",
+  "kuic_frame",
+  "kuic_packet",
+  "kuic_settings",
+  "kongest",
+  "kuic_numbers",
+  "kuic_resend",
+  "kuic_sent",
+  "kuic_timing",
+  "kuic_probe",
+  "kuic_spaces",
+  "kuic_paths",
+]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "kuic_recovery::script::number_cases",
+  "kuic_recovery::script::sent_cases",
+  "kuic_recovery::script::lost_cases",
+  "kuic_recovery::script::queue_cases",
+  "kuic_recovery::script::key_cases",
+  "kuic_recovery::script::clock_cases",
+  "kuic_recovery::script::frequency_cases",
+  "kuic_recovery::script::mtu_cases",
+  "kuic_recovery::script::path_cases",
+  "kuic_recovery::script::bandwidth_cases",
+  "kuic_recovery::script::map_cases",
+  "kuic_recovery::own::own_cases",
+  "kuic_recovery::flow::sending",
+  "kuic_recovery::flow::receiving",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "kuic_recovery::script::number_cases",
+  "kuic_recovery::script::sent_cases",
+  "kuic_recovery::script::lost_cases",
+  "kuic_recovery::script::queue_cases",
+  "kuic_recovery::script::key_cases",
+  "kuic_recovery::script::clock_cases",
+  "kuic_recovery::script::frequency_cases",
+  "kuic_recovery::script::mtu_cases",
+  "kuic_recovery::script::path_cases",
+  "kuic_recovery::script::bandwidth_cases",
+  "kuic_recovery::script::map_cases",
+  "kuic_recovery::own::own_cases",
+]

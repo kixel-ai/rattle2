@@ -1,0 +1,359 @@
+//! How often each end acknowledges (draft-ietf-quic-ack-frequency).
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use kuic_base::varint::VarInt;
+use kuic_fields::PathId;
+use kuic_frame::AckFrequency;
+use kuic_settings::transport;
+
+/// The most packets to ask for in each ACK, as QUICHE and mvfst have it. More save little, and make bursts of what we send.
+const MAX_THRESHOLD: u64 = 10;
+
+/// No `max_ack_delay` reaches 2^14 ms (RFC 9000, section 18.2).
+const MAX_ACK_DELAY_LIMIT: Duration = Duration::from_millis(1 << 14);
+
+/// The least delay that we ask for by ourselves.
+const MIN_AUTOMATIC_ACK_DELAY: Duration = Duration::from_millis(25);
+
+/// What an ACK_FREQUENCY frame asks for.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct Request {
+    pub ack_eliciting_threshold: u64,
+    pub max_ack_delay: Duration,
+    pub reordering_threshold: u64,
+}
+
+/// What the peer's transport parameters say of its delays.
+#[derive(Copy, Clone, Debug)]
+pub struct Limits {
+    /// Zero if it didn't say.
+    pub min_ack_delay: Duration,
+    pub max_ack_delay: Duration,
+}
+
+/// The path that a request is for.
+#[derive(Copy, Clone, Debug)]
+pub struct Flow {
+    pub rtt: Duration,
+    pub reordering: u32,
+    /// The congestion window, in bytes.
+    pub window: u64,
+    pub mtu: u16,
+    /// The congestion controller still looks for the bandwidth, and wants an ACK for every other packet.
+    pub needs_dense_acks: bool,
+}
+
+/// The packet of a frame that wasn't acknowledged yet.
+#[derive(Copy, Clone, Debug)]
+struct Sent {
+    path: PathId,
+    packet: u64,
+    sequence: u64,
+    max_ack_delay: Duration,
+}
+
+/// What a frame that was lost asked for. The peer may have it.
+#[derive(Copy, Clone, Debug)]
+struct Lost {
+    sequence: u64,
+    max_ack_delay: Duration,
+}
+
+/// The last request, also after its packet was acknowledged or lost.
+#[derive(Copy, Clone, Debug)]
+struct Latest {
+    sequence: VarInt,
+    request: Request,
+}
+
+/// What each end asked for.
+#[derive(Drop)]
+pub struct AckFrequencyState {
+    /// The frames after the newest that was acknowledged, the oldest first. The congestion window bounds them.
+    in_flight: VecDeque<Sent>,
+    /// The longest delay of those that were lost since, with the newest sequence number.
+    lost: Option<Lost>,
+    latest: Option<Latest>,
+    peer_max_ack_delay: Duration,
+    last_received: Option<u64>,
+    /// How long we may wait until we acknowledge.
+    max_ack_delay: Duration,
+}
+
+/// Why a peer's frame closes the connection.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum BadDelay {
+    /// Less than a millisecond, which is the `min_ack_delay` that we say.
+    Short,
+    /// 2^14 ms or more.
+    Long,
+}
+
+impl BadDelay {
+    /// The reason that the peer is told, with PROTOCOL_VIOLATION.
+    pub fn reason(self) -> &'static str {
+        match self {
+            BadDelay::Short => "Requested Max Ack Delay in ACK_FREQUENCY frame is less than min_ack_delay",
+            BadDelay::Long => "Requested Max Ack Delay in ACK_FREQUENCY frame is 2^14 ms or more",
+        }
+    }
+}
+
+#[inline]
+fn longer(a: Duration, b: Duration) -> Duration
+    ensures { (specs.nanos result ≡ max (specs.nanos a) (specs.nanos b)) × ((result ≡ a) ⊎ (result ≡ b)) }
+{
+    if a < b { b } else { a }
+}
+
+#[inline]
+fn shorter(a: Duration, b: Duration) -> Duration
+    ensures { specs.nanos result ≡ min (specs.nanos a) (specs.nanos b) }
+{
+    if b < a { b } else { a }
+}
+
+impl AckFrequencyState {
+    /// `peer_max_ack_delay` is RFC 9000's default until the peer says something else, and `max_ack_delay` is what we say.
+    pub fn new(peer_max_ack_delay: Duration, max_ack_delay: Duration) -> AckFrequencyState
+        ensures { (result.in_flight ≡ []) × (result.peer_max_ack_delay ≡ peer_max_ack_delay) × (result.max_ack_delay ≡ max_ack_delay) }
+    {
+        AckFrequencyState { in_flight: VecDeque::new(), lost: None, latest: None, peer_max_ack_delay, last_received: None, max_ack_delay }
+    }
+
+    /// How long we may wait until we acknowledge.
+    pub fn max_ack_delay(&self) -> Duration
+        ensures { result ≡ self.now.max_ack_delay }
+    {
+        self.max_ack_delay
+    }
+
+    /// The peer said its own delay.
+    pub fn set_peer_max_ack_delay(&mut self, delay: Duration)
+        ensures { (self.new.peer_max_ack_delay ≡ delay) × (self.new.in_flight ≡ self.old.in_flight) }
+    {
+        self.peer_max_ack_delay = delay;
+    }
+
+    /// The last request, which a new congestion controller has to know of.
+    pub fn latest(&self) -> Option<Request> {
+        match &self.latest {
+            Some(latest) => Some(latest.request),
+            None => None,
+        }
+    }
+
+    /// The delay to ask for with these settings.
+    pub fn candidate_max_ack_delay(&self, rtt: Duration, config: &transport::AckFrequency, peer: &Limits) -> Duration
+        ensures { specs.nanos peer.now.min_ack_delay ≤ specs.nanos result }
+    {
+        // Without one in the settings it's what the peer said first, and not what we last asked for, which would only get shorter.
+        let candidate = match config.max_ack_delay {
+            Some(delay) => shorter(delay, MAX_ACK_DELAY_LIMIT.saturating_sub(Duration::from_micros(1))),
+            None => peer.max_ack_delay,
+        };
+        longer(shorter(candidate, longer(rtt, MIN_AUTOMATIC_ACK_DELAY)), peer.min_ack_delay)
+    }
+
+    /// The longest that the peer may wait, for the probe timeout: whatever it may have been asked for counts.
+    pub fn max_ack_delay_for_pto(&self) -> Duration
+        ensures { (specs.nanos self.now.peer_max_ack_delay ≤ specs.nanos result) × specs.Covers self.now.in_flight (specs.nanos result) }
+        ensures lost { elim self.now.lost [ Some it ↦ specs.nanos it.max_ack_delay ≤ specs.nanos result | None ↦ ⊤ ] }
+    {
+        let mut longest = self.peer_max_ack_delay;
+        if let Some(lost) = &self.lost {
+            longest = longer(longest, lost.max_ack_delay);
+        }
+        let mut at = 0;
+        'frames: while at < self.in_flight.len() {
+            longest = longer(longest, self.in_flight[at].max_ack_delay);
+            at += 1;
+        }
+        longest
+    }
+
+    /// What to ask of the peer now, or `None` to leave it at RFC 9000's defaults.
+    ///
+    /// Without settings, it's about four ACKs for each congestion window. A small window keeps the defaults until the first request,
+    /// and then asks for every other packet, as quicly would acknowledge each packet at 1. The reordering threshold is the path's, so
+    /// that we hear of a gap when we would find the loss.
+    pub fn request(&self, flow: &Flow, config: Option<&transport::AckFrequency>, peer: &Limits) -> Option<Request>
+        requires { 0 < flow.now.mtu }
+        ensures { elim result [ Some it ↦ specs.nanos peer.now.min_ack_delay ≤ specs.nanos it.max_ack_delay | None ↦ ⊤ ] }
+    {
+        let reordering = flow.reordering as u64;
+        if let Some(config) = config {
+            let threshold = config.reordering_threshold.into_inner();
+            return Some(Request {
+                ack_eliciting_threshold: config.ack_eliciting_threshold.into_inner(),
+                max_ack_delay: self.candidate_max_ack_delay(flow.rtt, config, peer),
+                // 0 says that the peer should ignore reordering.
+                reordering_threshold: if threshold == 0 { 0 } else { threshold.max(reordering) },
+            });
+        }
+        if self.latest.is_none() && flow.needs_dense_acks {
+            return None;
+        }
+        let packets = flow.window / (4 * flow.mtu as u64);
+        if packets < 2 && self.latest.is_none() {
+            return None;
+        }
+        Some(Request {
+            ack_eliciting_threshold: packets.max(2).min(MAX_THRESHOLD),
+            max_ack_delay: adaptive_max_ack_delay(flow.rtt, peer),
+            reordering_threshold: reordering,
+        })
+    }
+
+    /// Whether to send a new [`request`](Self::request). `pending` says that one was lost.
+    ///
+    /// Small changes aren't sent, as there would be a frame every round trip: the threshold has to change by 2, or the delay by more
+    /// than a quarter.
+    pub fn should_send(&self, pending: bool, flow: &Flow, config: Option<&transport::AckFrequency>, peer: &Limits) -> bool
+        requires { 0 < flow.now.mtu }
+    {
+        // Before the first request, a change of the path can take back what was pending.
+        if pending && self.latest.is_some() {
+            return true;
+        }
+        let Some(to) = self.request(flow, config, peer) else { return false };
+        let Some(latest) = &self.latest else { return true };
+        let from = latest.request;
+        let (old, new) = (from.max_ack_delay.as_nanos(), to.max_ack_delay.as_nanos());
+        to.reordering_threshold != from.reordering_threshold
+            || from.ack_eliciting_threshold.abs_diff(to.ack_eliciting_threshold) >= 2
+            || new.abs_diff(old).saturating_mul(4) > old
+    }
+
+    /// Notes the request that a packet has, and returns its sequence number. `None` if there are no more of those.
+    pub fn sent(&mut self, path: PathId, packet: u64, request: Request) -> Option<VarInt>
+        ensures {
+            elim result [
+              | Some it ↦ specs.Above self.old.latest it × (elim self.new.latest [ Some latest ↦ latest.sequence ≡ it | None ↦ ⊥ ])
+              | None ↦ self.new ≡ self.old
+            ]
+        }
+    {
+        let sequence = match &self.latest {
+            Some(latest) => VarInt::from_u64(latest.sequence.into_inner() + 1).ok()?,
+            None => VarInt::from_u32(0),
+        };
+        self.latest = Some(Latest { sequence, request });
+        self.in_flight.push_back(Sent { path, packet, sequence: sequence.into_inner(), max_ack_delay: request.max_ack_delay });
+        Some(sequence)
+    }
+
+    /// Where the frame of a packet is, if it had one.
+    #[inline]
+    fn find(&self, path: PathId, packet: u64) -> Option<usize>
+        ensures { elim result [ Some at ↦ at < length self.now.in_flight | None ↦ ⊤ ] }
+    {
+        let mut at = 0;
+        'frames: while at < self.in_flight.len() {
+            let sent = &self.in_flight[at];
+            if sent.packet == packet && sent.path == path {
+                return Some(at);
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// The peer acknowledged a 1-RTT packet, which may have had a frame. It ignores all older ones from then on.
+    #[inline]
+    pub fn on_acked(&mut self, path: PathId, packet: u64) {
+        // It's gone if a newer one was acknowledged first.
+        let Some(at) = self.find(path, packet) else { return };
+        self.acked(at);
+    }
+
+    fn acked(&mut self, at: usize) {
+        let mut left = at;
+        'frames: while let Some(sent) = self.in_flight.pop_front() {
+            if left == 0 {
+                self.peer_max_ack_delay = sent.max_ack_delay;
+                let older = match &self.lost {
+                    Some(lost) => lost.sequence < sent.sequence,
+                    None => false,
+                };
+                if older {
+                    self.lost = None;
+                }
+                return;
+            }
+            left -= 1;
+        }
+    }
+
+    /// A 1-RTT packet was lost, which may have had a frame.
+    pub fn on_lost(&mut self, path: PathId, packet: u64) {
+        let Some(at) = self.find(path, packet) else { return };
+        self.lose(at);
+    }
+
+    /// The frame is lost, and still counts, as the peer may have it.
+    fn lose(&mut self, at: usize)
+        requires { at < length self.old.in_flight }
+        ensures { length self.new.in_flight + 1 ≡ length self.old.in_flight }
+    {
+        let sent = self.in_flight[at];
+        let _ = self.in_flight.remove(at);
+        self.lost = Some(match &self.lost {
+            Some(lost) => Lost { sequence: lost.sequence.max(sent.sequence), max_ack_delay: longer(lost.max_ack_delay, sent.max_ack_delay) },
+            None => Lost { sequence: sent.sequence, max_ack_delay: sent.max_ack_delay },
+        });
+    }
+
+    /// A path is gone. Its frames count as lost, as the peer may have them.
+    pub fn forget_path(&mut self, path: PathId) {
+        let mut at = 0;
+        'frames: while at < self.in_flight.len() {
+            if self.in_flight[at].path == path {
+                self.lose(at);
+            } else {
+                at += 1;
+            }
+        }
+    }
+
+    /// The peer asks how often we acknowledge. Returns whether that is news: a frame older than another is ignored.
+    ///
+    /// The caller gives its thresholds to the `PendingAcks` of each path.
+    pub fn received(&mut self, frame: &AckFrequency) -> Result<bool, BadDelay>
+        ensures {
+            elim result [
+              | Ok true ↦ (1000000 ≤ specs.nanos self.new.max_ack_delay) × (specs.nanos self.new.max_ack_delay < 2 ^ 14 * 1000000)
+              | Ok false ↦ self.new ≡ self.old
+              | Err _ ↦ self.new.max_ack_delay ≡ self.old.max_ack_delay
+            ]
+        }
+    {
+        let sequence = frame.sequence.into_inner();
+        if let Some(last) = self.last_received {
+            if sequence <= last {
+                return Ok(false);
+            }
+        }
+        self.last_received = Some(sequence);
+        let max_ack_delay = Duration::from_micros(frame.request_max_ack_delay.into_inner());
+        if max_ack_delay < Duration::from_nanos(crate::TIMER_GRANULARITY) {
+            return Err(BadDelay::Short);
+        }
+        if max_ack_delay >= MAX_ACK_DELAY_LIMIT {
+            return Err(BadDelay::Long);
+        }
+        self.max_ack_delay = max_ack_delay;
+        Ok(true)
+    }
+}
+
+/// The delay to ask for by ourselves: a quarter of the RTT, so that a sparse flow hears back a few times in each round trip. It's at
+/// least 25 ms, which is one ACK for two packets of audio, and at most what the peer said first, unless its least is above that.
+fn adaptive_max_ack_delay(rtt: Duration, peer: &Limits) -> Duration
+    ensures { specs.nanos peer.now.min_ack_delay ≤ specs.nanos result }
+{
+    let Some(quarter) = rtt.checked_div(4) else { unreachable!() };
+    longer(peer.min_ack_delay, shorter(peer.max_ack_delay, longer(MIN_AUTOMATIC_ACK_DELAY, quarter)))
+}

@@ -1,0 +1,224 @@
+//! Which keys open a packet, and what that says of the peer's.
+
+use kio::clock::Instant;
+use kuic_fields::PathId;
+use kuic_packet::crypto::{HeaderKey, PacketKey};
+use kuic_packet::{Packet, PartialDecode, SpaceId};
+
+use crate::numbers::NumberSpace;
+use crate::spaces::PacketSpaces;
+
+/// What opens packets. The contract is trusted, as no proof here covers a crypto provider.
+pub trait OpenKey: PacketKey {
+    /// Decrypts all after the header, and returns how many bytes that is without the tag. `None` if the tag is wrong, and then the
+    /// payload may have any bytes.
+    fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize>
+        requires { header_len ≤ length packet.old }
+        ensures { (length packet.new ≡ length packet.old) × (elim result [ Some it ↦ header_len + it ≤ length packet.old | None ↦ ⊤ ]) };
+
+    /// Whether a packet ends with this token, in a time that doesn't depend on the bytes.
+    fn ends_with(packet: &[u8], token: &[u8; 16]) -> bool;
+}
+
+/// The keys of both directions.
+#[derive(Drop)]
+pub struct KeyPair<K> {
+    pub local: K,
+    pub remote: K,
+}
+
+#[derive(Drop)]
+pub struct Keys<H, P> {
+    pub header: KeyPair<H>,
+    pub packet: KeyPair<P>,
+}
+
+/// The packet of the peer that ended a key phase.
+#[derive(Copy, Clone, Debug)]
+pub struct EndPacket {
+    pub path: PathId,
+    pub number: u64,
+    pub at: Instant,
+}
+
+/// The keys of the phase before, for packets that the peer sent before its update.
+#[derive(Drop)]
+pub struct PrevKeys<P> {
+    pub keys: KeyPair<P>,
+    /// None until the peer uses newer keys, and then the update was ours.
+    pub end: Option<EndPacket>,
+    /// The peer's update wasn't acknowledged yet.
+    pub update_unacked: bool,
+}
+
+/// Which keys may open a 1-RTT packet that isn't of the phase of now.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum OtherPhase {
+    Prev,
+    /// It starts the peer's next update.
+    Next,
+    /// It came on a path that had nothing in this phase, so its number doesn't say which (RFC 10069, section 2.5).
+    PrevThenNext,
+}
+
+/// `end` is of the keys before, if they are kept. `phase_start` is where the path began this phase, if another path ended the one
+/// before.
+#[inline]
+pub fn other_phase(end: Option<Option<EndPacket>>, path: PathId, number: u64, phase_start: Option<u64>) -> OtherPhase
+    ensures { result ≡ specs.other_phase end path number phase_start }
+{
+    // Without keys from before, no update of ours waits for an answer.
+    let Some(end) = end else { return OtherPhase::Next };
+    // The peer didn't answer our update, so it can't have made another.
+    let Some(end) = end else { return OtherPhase::Prev };
+    // Numbers order the packets of one path only.
+    if end.path.0 == path.0 {
+        return if number < end.number { OtherPhase::Prev } else { OtherPhase::Next };
+    }
+    match phase_start {
+        Some(start) => if number >= start { OtherPhase::Next } else { OtherPhase::Prev },
+        None => OtherPhase::PrevThenNext,
+    }
+}
+
+/// A packet whose header is shown.
+#[derive(Copy, Clone)]
+pub struct Unprotected {
+    /// None if it doesn't decode, which a stateless reset may not.
+    pub packet: Option<Packet>,
+    pub stateless_reset: bool,
+}
+
+/// Shows the header of a packet in place. `None` if the packet is dropped: there are no keys for it, or it's malformed.
+#[inline]
+pub fn unprotect_header<H: HeaderKey + Drop, P: OpenKey + Drop>(
+    partial: PartialDecode,
+    packet: &mut [u8],
+    spaces: &PacketSpaces<H, P>,
+    reset_token: Option<&[u8; 16]>,
+) -> Option<Unprotected>
+    requires { length packet.old ≡ partial.len }
+    ensures { length packet.new ≡ length packet.old }
+    ensures inside { elim result [ Some it ↦ elim it.packet [ Some read ↦ read.header_len ≤ length packet.new | None ↦ ⊤ ] | None ↦ ⊤ ] }
+{
+    let key = match partial.header().space() {
+        Some(space) => Some(&spaces.keys(space)?.header.remote),
+        None => None,
+    };
+    // A reset has at least 5 bytes before the token.
+    let stateless_reset = match reset_token {
+        Some(token) => packet.len() >= 16 + 5 && P::ends_with(packet, token),
+        None => false,
+    };
+    match partial.finish(packet, key) {
+        Ok(packet) => Some(Unprotected { packet: Some(packet), stateless_reset }),
+        Err(_) => if stateless_reset { Some(Unprotected { packet: None, stateless_reset }) } else { None },
+    }
+}
+
+/// A packet that was opened.
+#[derive(Copy, Clone, Debug)]
+pub struct Opened {
+    pub number: u64,
+    /// The bytes after the header, without the tag.
+    pub payload_len: usize,
+    /// It's a 1-RTT packet of the key phase of now.
+    pub is_current: bool,
+    /// The peer uses the keys of our update.
+    pub update_acked: bool,
+    /// The peer made an update.
+    pub is_update: bool,
+}
+
+/// Why a packet isn't read.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Refused {
+    /// It's dropped: it may not be of the peer.
+    Dropped,
+    /// It has no encryption.
+    Unprotected,
+    /// The connection closes with PROTOCOL_VIOLATION, for reserved bits.
+    ReservedBits,
+    /// The connection closes with KEY_UPDATE_ERROR.
+    KeyUpdate,
+}
+
+/// The 1-RTT keys around those of now.
+#[derive(Drop)]
+pub struct Phases<'a, P> {
+    pub key_phase: bool,
+    pub prev: Option<&'a PrevKeys<P>>,
+    pub next: Option<&'a KeyPair<P>>,
+    /// Where the path began the phase of now, if another path ended the one before.
+    pub phase_start: Option<u64>,
+}
+
+/// Opens a packet that arrived on `path`, in place.
+pub fn open<H: HeaderKey + Drop, P: OpenKey + Drop>(
+    read: &Packet,
+    packet: &mut [u8],
+    path: PathId,
+    spaces: &PacketSpaces<H, P>,
+    numbers: Option<&NumberSpace>,
+    phases: &Phases<'_, P>,
+) -> Result<Opened, Refused>
+    requires { read.now.header_len ≤ length packet.old }
+    ensures { length packet.new ≡ length packet.old }
+    ensures inside { (it : _) → result ≡ Ok it → read.now.header_len + it.payload_len ≤ length packet.new }
+{
+    let Some(number) = read.header.number() else { return Err(Refused::Unprotected) };
+    // A path without the spaces of the handshake has no numbers for its packets.
+    let Some(numbers) = numbers else { return Err(Refused::Dropped) };
+    let space = read.header.space();
+    let number = number.expand(numbers.rx_packet.saturating_add(1));
+    let key_phase = read.header.key_phase();
+    let is_current = key_phase == phases.key_phase || space != SpaceId::Data;
+    let (is_update, payload_len) = if is_current {
+        let Some(keys) = spaces.keys(space) else { return Err(Refused::Dropped) };
+        (false, keys.packet.remote.decrypt(path, number, packet, read.header_len).ok_or(Refused::Dropped)?)
+    } else {
+        open_other(packet, read.header_len, path, number, phases).ok_or(Refused::Dropped)?
+    };
+    if packet.is_empty() || !read.reserved_bits_valid(packet[0]) {
+        return Err(Refused::ReservedBits);
+    }
+    let mut update_acked = false;
+    let mut update_unacked = false;
+    if let Some(prev) = phases.prev {
+        update_acked = prev.end.is_none() && key_phase == phases.key_phase;
+        update_unacked = prev.update_unacked;
+    }
+    // A path that the peer just opened may start with an update.
+    if is_update && (update_unacked || (numbers.dedup.any() && number <= numbers.rx_packet)) {
+        return Err(Refused::KeyUpdate);
+    }
+    Ok(Opened { number, payload_len, is_current: is_current && space == SpaceId::Data, update_acked, is_update })
+}
+
+/// Opens a packet with other keys than those of now. Returns whether they were the next, and how many bytes there are.
+#[inline(never)]
+fn open_other<P: OpenKey>(packet: &mut [u8], header_len: usize, path: PathId, number: u64, phases: &Phases<'_, P>) -> Option<(bool, usize)>
+    requires { header_len ≤ length packet.old }
+    ensures { length packet.new ≡ length packet.old }
+    ensures inside { elim result [ Some it ↦ header_len + it.1 ≤ length packet.new | None ↦ ⊤ ] }
+{
+    let end = match phases.prev {
+        Some(prev) => Some(prev.end),
+        None => None,
+    };
+    let phase = other_phase(end, path, number, phases.phase_start);
+    if phase == OtherPhase::Next {
+        return Some((true, phases.next?.remote.decrypt(path, number, packet, header_len)?));
+    }
+    let prev = &phases.prev?.keys.remote;
+    if phase == OtherPhase::Prev {
+        return Some((false, prev.decrypt(path, number, packet, header_len)?));
+    }
+    // A wrong key leaves any bytes, so the other one gets a copy.
+    let sealed = packet.to_vec();
+    if let Some(len) = prev.decrypt(path, number, packet, header_len) {
+        return Some((false, len));
+    }
+    packet.copy_from_slice(&sealed);
+    Some((true, phases.next?.remote.decrypt(path, number, packet, header_len)?))
+}

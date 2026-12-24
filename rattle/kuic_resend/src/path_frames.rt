@@ -1,0 +1,67 @@
+//! Frames about the paths of a connection that has several (RFC 10069).
+
+use kuic_base::varint::VarInt;
+use kuic_fields::PathId;
+
+/// Those to send, each at most once, or those that a packet carried.
+///
+/// They're apart from [`Retransmits`](crate::Retransmits), as a connection with one path has none.
+#[derive(Clone, Drop)]
+pub struct PathFrames {
+    /// Each path to send PATH_ABANDON for, with its error code.
+    pub abandon: Vec<(PathId, VarInt)>,
+    /// Whether to send MAX_PATH_ID.
+    pub max_path_id: bool,
+    /// Whether to send PATHS_BLOCKED.
+    pub paths_blocked: bool,
+    /// Each path to send PATH_CIDS_BLOCKED for.
+    pub cids_blocked: Vec<PathId>,
+    /// Each path to send its status for, with the frame's sequence number.
+    pub status: Vec<(PathId, u64)>,
+}
+
+impl PathFrames {
+    pub fn new() -> PathFrames {
+        PathFrames { abandon: Vec::new(), max_path_id: false, paths_blocked: false, cids_blocked: Vec::new(), status: Vec::new() }
+    }
+
+    /// Queues a path's PATH_ABANDON, once.
+    pub fn abandon(&mut self, path: PathId, code: VarInt) {
+        if !self.abandon.iter().any(|it| it.0.0 == path.0) {
+            self.abandon.push((path, code));
+        }
+    }
+
+    /// Queues a path's PATH_CIDS_BLOCKED, once.
+    pub fn cids_blocked(&mut self, path: PathId) {
+        if !self.cids_blocked.iter().any(|it| it.0 == path.0) {
+            self.cids_blocked.push(path);
+        }
+    }
+
+    /// Drops a path's PATH_CIDS_BLOCKED, as it has a connection ID now.
+    pub fn cids_unblocked(&mut self, path: PathId) {
+        self.cids_blocked.retain(|it| it.0 != path.0);
+    }
+
+    /// Queues a path's status in place of an older one.
+    pub fn status(&mut self, path: PathId, sequence: u64) {
+        match self.status.iter().position(|it| it.0.0 == path.0) {
+            Some(at) => {
+                let queued = &mut self.status[at];
+                queued.1 = queued.1.max(sequence);
+            }
+            None => self.status.push((path, sequence)),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.abandon.is_empty() && !self.max_path_id && !self.paths_blocked && self.cids_blocked.is_empty() && self.status.is_empty()
+    }
+
+    /// Drops what is only for a path that is gone, but not its PATH_ABANDON.
+    pub fn forget_path(&mut self, path: PathId) {
+        self.cids_blocked.retain(|it| it.0 != path.0);
+        self.status.retain(|it| it.0.0 != path.0);
+    }
+}

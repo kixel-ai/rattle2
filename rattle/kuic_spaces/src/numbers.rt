@@ -1,0 +1,239 @@
+//! What a path sent and received in one packet number space. The packets that it sent themselves are in the path's
+//! [`Outstanding`].
+
+use kio::clock::Instant;
+use kuic_ack::EcnCounts;
+use kuic_base::array_range_set::ArrayRangeSet;
+use kuic_frame::{Ack, StreamMeta};
+use kuic_numbers::{Dedup, PacketNumberFilter, PendingAcks, SentNumbers};
+use kuic_packet::SpaceId;
+use kuic_resend::{Retransmits, Streams};
+use kuic_sent::{Outstanding, SentPackets};
+
+use crate::lost::LostPackets;
+use crate::marks::{Marks, no_marks};
+
+#[derive(Drop)]
+pub struct NumberSpace {
+    /// The numbers that were received.
+    pub dedup: Dedup,
+    /// The highest of them.
+    pub rx_packet: u64,
+    /// Those to acknowledge.
+    pub acks: PendingAcks,
+    /// The numbers of what is sent.
+    pub sent: SentNumbers,
+    /// The highest number that the peer acknowledged, and when that was sent.
+    pub largest_acked: Option<u64>,
+    pub largest_acked_sent: Instant,
+    pub lost: LostPackets,
+    /// The marks of the packets that were received.
+    pub ecn_counters: EcnCounts,
+    /// What the peer says of ours.
+    pub marks: Marks,
+    /// The first number that was sent under the congestion controller of now.
+    pub controller_since: u64,
+    /// When something that the peer has to acknowledge was last sent.
+    pub time_of_last_ack_eliciting: Option<Instant>,
+    /// When the oldest packet before an acknowledged one counts as lost.
+    pub loss_time: Option<Instant>,
+    /// How many probes are owed.
+    pub loss_probes: u32,
+    pub ping_pending: bool,
+    pub immediate_ack_pending: bool,
+}
+
+/// The peer acknowledged a number that was never sent.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct Skipped;
+
+/// What a probe is for.
+#[derive(Copy, Clone, Debug)]
+pub struct Probe {
+    /// Ask for an ACK at once, which only 1-RTT packets can if the peer knows ACK_FREQUENCY.
+    pub immediate_ack: bool,
+    /// A DATAGRAM that fits is ready to go, which the peer has to acknowledge.
+    pub has_datagram: bool,
+    /// The path carries data.
+    pub data: bool,
+}
+
+/// What there is to send.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct SendableFrames {
+    pub acks: bool,
+    pub other: bool,
+}
+
+impl SendableFrames {
+    pub const NONE: SendableFrames = SendableFrames { acks: false, other: false };
+
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ (not self.now.acks && not self.now.other) }
+    {
+        !self.acks && !self.other
+    }
+}
+
+impl NumberSpace {
+    pub fn new(now: Instant) -> NumberSpace {
+        NumberSpace {
+            dedup: Dedup::new(),
+            rx_packet: 0,
+            acks: PendingAcks::new(),
+            sent: SentNumbers::new(),
+            largest_acked: None,
+            largest_acked_sent: now,
+            lost: LostPackets::new(),
+            ecn_counters: no_marks(),
+            marks: Marks::new(),
+            controller_since: 0,
+            time_of_last_ack_eliciting: None,
+            loss_time: None,
+            loss_probes: 0,
+            ping_pending: false,
+            immediate_ack_pending: false,
+        }
+    }
+
+    /// Drops what only sending and receiving needs, as the keys are gone. What later checks read stays, such as whether the peer
+    /// acknowledged anything, and which numbers were seen or sent.
+    pub fn discard(&mut self)
+        ensures { (self.new.loss_probes ≡ 0) × (self.new.loss_time ≡ None) × (self.new.dedup ≡ self.old.dedup) × (self.new.sent ≡ self.old.sent) }
+    {
+        self.time_of_last_ack_eliciting = None;
+        self.loss_time = None;
+        // One that is still owed would look like a probe in flight.
+        self.loss_probes = 0;
+        self.acks = PendingAcks::new();
+        self.lost = LostPackets::new();
+    }
+
+    /// Owes what goes into a probe, as an ACK that was expected didn't come. What it sends again goes to `pending`, if its path
+    /// carries data.
+    ///
+    /// No packet is lost until an ACK says so, and nothing may follow the last ones. So a probe asks for an ACK, and ignores the
+    /// congestion window, which lost packets may fill. New data makes the best probe, and then data that is in flight. A client that has
+    /// neither still has to say something, as the server may not send more before that.
+    pub fn maybe_queue_probe<S: Streams>(&mut self, tracked: &mut Outstanding, space: SpaceId, pending: &mut Retransmits, probe: Probe, streams: &mut S)
+        ensures { (self.new.dedup ≡ self.old.dedup) × (self.new.sent ≡ self.old.sent) × (self.new.loss_probes ≡ self.old.loss_probes) }
+    {
+        if self.loss_probes == 0 {
+            return;
+        }
+        if probe.immediate_ack {
+            self.immediate_ack_pending = true;
+        }
+        if probe.data {
+            if !pending.is_empty(streams) || probe.has_datagram {
+                return;
+            }
+            // Both, as streams that are too large for one probe would keep a lost MAX_DATA out of the next.
+            let control = requeue_oldest(tracked, space, pending, self.loss_probes, streams);
+            if retransmit_oldest(tracked, space, streams) || control {
+                return;
+            }
+        }
+        if !self.immediate_ack_pending {
+            self.ping_pending = true;
+        }
+    }
+
+    /// Adds to `newly` the packets that an ACK is the first to acknowledge. An error says that it acknowledges a number that was skipped.
+    #[inline(never)]
+    pub fn newly_acked(&self, tracked: &SentPackets, filter: &PacketNumberFilter, space: SpaceId, ack: &Ack<'_>, newly: &mut ArrayRangeSet) -> Result<(), Skipped> {
+        let mut ranges = Vec::new();
+        let mut left = ack.iter();
+        'ranges: while let Some((start, end)) = left.next() {
+            if space == SpaceId::Data && filter.is_skipped(start, end) {
+                return Err(Skipped);
+            }
+            ranges.push((start, end));
+        }
+        // From the lowest up, so that each packet goes to the end of the set.
+        'packets: while let Some((start, end)) = ranges.pop() {
+            add_tracked(tracked, start, end, newly);
+        }
+        Ok(())
+    }
+}
+
+/// Adds the packets with numbers from `start` to `end`.
+fn add_tracked(tracked: &SentPackets, start: u64, end: u64, newly: &mut ArrayRangeSet) {
+    let mut low = start;
+    'packets: while let Some(number) = tracked.next(low) {
+        if number > end {
+            return;
+        }
+        newly.insert_one(number);
+        let Some(next) = number.checked_add(1) else { return };
+        low = next;
+    }
+}
+
+/// Takes the frames that aren't of streams from the oldest packets that have any, up to this many, and queues them. The packets keep
+/// none, or they would be sent again even after the peer has the copy.
+fn requeue_oldest<S: Streams>(tracked: &mut Outstanding, space: SpaceId, pending: &mut Retransmits, most: u32, streams: &S) -> bool {
+    let mut taken = 0;
+    let mut low = 0;
+    'packets: while taken < most {
+        let Some(number) = next_tracked(tracked, space, low) else { break };
+        if pending.requeue(tracked.take_retransmits(space, number), streams) {
+            taken += 1;
+        }
+        let Some(next) = number.checked_add(1) else { break };
+        low = next;
+    }
+    taken > 0
+}
+
+#[inline]
+fn next_tracked(tracked: &Outstanding, space: SpaceId, low: u64) -> Option<u64>
+    ensures { elim result [ Some it ↦ low ≤ it | None ↦ ⊤ ] }
+{
+    tracked.packets(space)?.next(low)
+}
+
+/// Queues the stream data of the oldest packet that has any which the peer lacks. The packet keeps it, so that an ACK of either copy
+/// counts, and a later loss sends only what no ACK covered.
+fn retransmit_oldest<S: Streams>(tracked: &Outstanding, space: SpaceId, streams: &mut S) -> bool {
+    let Some(packets) = tracked.packets(space) else { return false };
+    let mut low = 0;
+    'packets: while let Some(number) = packets.next(low) {
+        let Some(packet) = packets.get(number) else { break };
+        if retransmit_all(&packet.stream_frames, streams) {
+            return true;
+        }
+        let Some(next) = number.checked_add(1) else { break };
+        low = next;
+    }
+    false
+}
+
+/// Queues all of these again. Returns whether the peer lacked any.
+fn retransmit_all<S: Streams>(frames: &[StreamMeta], streams: &mut S) -> bool {
+    let mut any = false;
+    let mut left = frames;
+    'frames: while let [frame, rest @ ..] = left {
+        any |= streams.retransmit(*frame);
+        left = rest;
+    }
+    any
+}
+
+/// Queues what is in flight from this number on to go out again, on whichever path carries data next. Streams stay on their packets.
+pub fn resend_in_flight<S: Streams>(tracked: &mut Outstanding, space: SpaceId, from: u64, pending: &mut Retransmits, streams: &mut S) {
+    let mut low = from;
+    'packets: while let Some(number) = next_tracked(tracked, space, low) {
+        let _ = pending.requeue(tracked.take_retransmits(space, number), streams);
+        if let Some(packets) = tracked.packets(space) {
+            if let Some(packet) = packets.get(number) {
+                if !packet.bandwidth_probe {
+                    let _ = retransmit_all(&packet.stream_frames, streams);
+                }
+            }
+        }
+        let Some(next) = number.checked_add(1) else { break };
+        low = next;
+    }
+}

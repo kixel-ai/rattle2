@@ -1,0 +1,18 @@
+-- What the peer may have been asked for.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.kuic_timing.types use ack_frequency-Latest, ack_frequency-Sent
+from RattleGenerated.Prelude use List, None, Option, Some, length, ◌≡◌
+from native.List use get_elem?
+
+-- None asks for more than this.
+abbrev pub CoversTo : (count : ℕ) → List ack_frequency-Sent → (longest : ℕ) → Type 0
+CoversTo count all longest = (index : ℕ) (it : ack_frequency-Sent) → index < count → get_elem? all index ≡ Some it → nanos it.max_ack_delay ≤ longest
+
+abbrev pub Covers : List ack_frequency-Sent → (longest : ℕ) → Type 0
+Covers all longest = CoversTo (length all) all longest
+
+-- Sequence numbers only grow.
+abbrev pub Above : Option ack_frequency-Latest → (sequence : ℕ) → Type 0
+Above (Some latest) sequence = latest.sequence < sequence
+Above None sequence = Unit {0}

@@ -31,7 +31,7 @@ pub enum AddressDiscovery {
 }
 
 /// How to find the largest packet that a path carries.
-#[derive(Clone, Debug, Drop)]
+#[derive(Copy, Clone, Debug)]
 pub struct MtuDiscovery {
     /// The time between two searches.
     pub interval: Duration,

@@ -1,0 +1,18 @@
+-- What is to be acknowledged always fits.
+from RattleGenerated.Prelude use ThisTarget
+mod Acks ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_numbers.crate.needs as needs
+from Rattle.kuic_numbers.specs.Lemmas.Covered use ends, no_longer
+from RattleGenerated.Prelude use ◌≤◌
+
+pub acks-impl-PendingAcks-subtract_below-invariant_of-self {𝓁} : needs.acks-impl-PendingAcks-subtract_below-invariant_of-self-goal {𝓁}
+acks-impl-PendingAcks-subtract_below-invariant_of-self known =
+    let old = known.ranges.self-invariant in
+    let is = known.remove.ensures.value.0 in
+    let shorter = no_longer known.args.max known.args.self.old.ranges known.borrow-remove.new old.apart known.remove.ensures.apart (λ key. grind only (is key)) in
+    record { few = omega (shorter, old.few); apart = known.remove.ensures.apart; small = λ key has. old.small key (grind only (is key, has)) }
+
+pub acks-impl-PendingAcks-ranges-returns-clause-small {𝓁} : needs.acks-impl-PendingAcks-ranges-returns-clause-small-goal {𝓁}
+acks-impl-PendingAcks-ranges-returns-clause-small known =
+    ends known.args.self.now.ranges known.ranges.self-invariant.apart known.ranges.self-invariant.small

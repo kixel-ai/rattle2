@@ -272,7 +272,7 @@ class Workspace:
             if self.is_generated(crate):
                 found |= self.recorded(crate)
                 # These are between what it writes and what a build has.
-                found |= {"generated/build.rs", "generated/lib.rs", "mir2rs/Cargo.toml", "mir2rs/src/config.rs"}
+                found |= {"generated/build.rs", "generated/lib.rs", "mir2rs/Cargo.toml", "mir2rs/src/config.rs", "rattle-ir/src/proof.rs"}
         return sorted(found - {f"{TESTS}/planted.txt"})
 
     def recorded(self, crate):

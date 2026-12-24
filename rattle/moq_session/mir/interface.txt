@@ -7,11 +7,10 @@ public_fn moq_session::announcing::announce_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
-public_impl moq_session::cases "Drop" for "Script<'a>"
+public_impl moq_session::cases "End<Event>" for "Endpoint"
 public_fn moq_session::cases::pair_cases {
-    doc One end publishes a track, and the other subscribes to it, over lanes of 40 bytes. The script says what each end does, and
-    doc which bytes arrive when, and how many streams there may be. In the end the subscription is over, both ends have no stream left, and each byte that
-    doc was read is right.
+    doc One end publishes a track, and the other subscribes to it, as [`script::pair`] says. The script also says how many streams there
+    doc may be.
     total
     parameter bytes "&[u8]"
     result "u64"
@@ -22,65 +21,6 @@ public_fn moq_session::cases::peer_cases {
     total
     parameter bytes "&[u8]"
     result "u64"
-}
-public_type moq_session::edge::Stream {
-    doc A stream of the session, until `next` said how both of its halves ended.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    field "0" "Id" private
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
-}
-public_fn "moq_session::edge::impl-Stream::serial" {
-    doc What tells it from any other that this endpoint has or had.
-    on "Stream" "moq_session::edge::Stream"
-    total
-    receiver "self" "moq_session::edge::Stream"
-    result "u64"
-}
-public_type moq_session::edge::Track {
-    doc A track in the engine, until it is closed.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    field "0" "Id" private
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
-}
-public_type moq_session::edge::Group {
-    doc A group in the engine, until it is evicted.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    field "0" "Id" private
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
-}
-public_type moq_session::edge::Reader {
-    doc A reader of one track, until it is closed.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    field "0" "Id" private
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
 }
 public_type moq_session::edge::Token {
     doc One of our tokens, until it is withdrawn.
@@ -101,6 +41,45 @@ public_fn "moq_session::edge::impl-Token::serial" {
     total
     receiver "self" "moq_session::edge::Token"
     result "u64"
+}
+public_type moq_session::edge::Identity {
+    doc What tells one run of a broadcast from the others of its path. Two are equal if both `as_str` and `is_minted` are.
+    doc
+    doc A session mints one for a broadcast that came to it without any, from a peer of an older protocol. Only
+    doc [`Endpoint::identity`] gives such a one, and whoever asks for that broadcast or announces it to others has to pass it on as
+    doc it is.
+    derive "Drop"
+    field "0" "Name" private
+    send
+    sync
+    drop "moq_session::edge::Identity::impl-Drop::drop"
+}
+public_fn "moq_session::edge::impl-Identity::named" {
+    doc The one that a publisher chose. `None` if it is empty, or longer than 256 bytes.
+    on "Identity" "moq_session::edge::Identity"
+    total
+    parameter text "&str"
+    result "Option<Identity>" "moq_session::edge::Identity"
+}
+public_fn "moq_session::edge::impl-Identity::as_str" {
+    on "Identity" "moq_session::edge::Identity"
+    total
+    receiver "&self" "moq_session::edge::Identity"
+    result "&str"
+}
+public_fn "moq_session::edge::impl-Identity::is_minted" {
+    doc Whether a session made it up, and no publisher. One of the same text that isn't minted is another.
+    on "Identity" "moq_session::edge::Identity"
+    total
+    receiver "&self" "moq_session::edge::Identity"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Identity::copy" {
+    doc Another handle of the same one. It counts a reference, and copies no text.
+    on "Identity" "moq_session::edge::Identity"
+    total
+    receiver "&self" "moq_session::edge::Identity"
+    result "Identity" "moq_session::edge::Identity"
 }
 public_type moq_session::edge::Rights {
     doc What a peer may do with the paths of this side. It starts with nothing.
@@ -257,6 +236,9 @@ public_type moq_session::edge::Event {
     variant "Target" tuple
     doc It wants another bitrate; see `target`.
     field "0" "Stream" private
+    variant "Listed" tuple
+    doc It said more of the tracks of a broadcast; see `listed`.
+    field "0" "Stream" private
     variant "Close" tuple
     doc Close the connection with this code. All of its subscriptions are over.
     field "0" "u32" private
@@ -291,36 +273,6 @@ public_type moq_session::edge::Start {
     implements "PartialEq"
     implements "Eq"
 }
-public_type moq_session::edge::Step {
-    doc What a reader finds next.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "Wait" unit
-    doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
-    variant "Chunk" named
-    doc Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
-    field "len" "u32" private
-    field "left" "u64" private
-    variant "Group" tuple
-    field "0" "u64" private
-    variant "Finished" tuple
-    doc The group ends, and that was all of it.
-    field "0" "u64" private
-    variant "Cut" tuple
-    doc The group ends, but its publisher may have had more of it.
-    field "0" "u64" private
-    variant "Lost" unit
-    doc The group's front, the group, or some groups are gone.
-    variant "End" unit
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
-}
 public_type moq_session::edge::Origin {
     doc How an endpoint takes part in announcements.
     derive "Clone"
@@ -335,8 +287,13 @@ public_type moq_session::edge::Origin {
     field "cost" "Option<u64>" public
     doc What it costs to go through the link to the peer, at least 1. Without it, the peer says, or else it is 1.
     field "claims" "usize" public
-    doc How many announcements the peer may have at once, and the bytes that their paths may take.
+    doc How many announcements the peer may have at once, and the bytes that their paths may take. As many of ours may lie above
+    doc prefixes that it asks for, each counted once for each of these.
     field "bytes" "usize" public
+    field "tracks" "usize" public
+    doc How many tracks the peer may list for one broadcast, and the bytes that their names may take. A listing that has more
+    doc is given up.
+    field "names" "usize" public
     send
     sync
     implements "Clone"
@@ -350,16 +307,80 @@ public_fn "moq_session::edge::impl-Origin::new" {
     parameter id "u64"
     result "Origin" "moq_session::edge::Origin"
 }
-public_type moq_session::edge::Limits {
-    doc How many streams an endpoint has.
+public_type moq_session::edge::Info {
+    doc What a track says of itself. Times are in milliseconds.
     derive "Clone"
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
-    field "streams" "u32" public
-    doc All of them, at least 12 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
-    field "groups" "u32" public
-    doc The groups of one of the peer's subscriptions, at least 1 and at most 32.
+    field "priority" "i8" public
+    doc Which of a publisher's tracks goes first, if their subscribers don't say. Higher goes first.
+    field "max_age" "Option<u64>" public
+    doc How long the publisher keeps a group at most once there is a newer one.
+    field "timescale" "Option<u64>" public
+    doc Units per second of its frames' times, if they have any.
+    field "is_compressed" "bool" public
+    field "refresh_ratio" "Option<u32>" public
+    doc When a reader may ask for a new group: past this ratio of the bytes after the first frame to those of it, and this long
+    doc after the newest one came.
+    field "refresh_interval" "Option<u64>" public
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_fn "moq_session::edge::impl-Info::new" {
+    doc A track without times, that isn't compressed.
+    on "Info" "moq_session::edge::Info"
+    total
+    result "Info" "moq_session::edge::Info"
+}
+public_type moq_session::edge::Kind {
+    doc What a track has.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Track" unit
+    doc Groups of frames.
+    variant "Datagrams" unit
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_session::edge::Listed {
+    doc What the peer says of the tracks that a broadcast has. `listed_name` says of which.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Track" tuple
+    doc A track of groups.
+    field "0" "Info" private
+    variant "Datagrams" named
+    doc One of datagrams, with its priority and the units per second of their times, if they have any.
+    field "priority" "i8" private
+    field "timescale" "Option<u64>" private
+    variant "Removed" tuple
+    doc It is there no more, and its publisher may have had more of it.
+    field "0" "Kind" private
+    variant "Finished" tuple
+    doc It is there no more, as it finished.
+    field "0" "Kind" private
+    variant "Synced" unit
+    doc That is all for now. What follows are changes.
+    variant "Incomplete" unit
+    doc The peer can't tell for now, so there may be others, and some may be gone. This goes on until the next `Synced`.
+    variant "Ended" unit
+    doc The broadcast ended.
+    variant "Refused" tuple
+    doc The peer refused to list it, or stopped, or listed too much, with this code.
+    field "0" "u32" private
     send
     sync
     implements "Clone"
@@ -398,7 +419,7 @@ public_fn "moq_session::edge::impl-Endpoint::with_limits" {
     parameter capacity "u64"
     parameter slab "u32"
     parameter slabs "u32"
-    parameter limits "Limits" "moq_session::edge::Limits"
+    parameter limits "Limits" "session_edge::Limits"
     result "Endpoint" "moq_session::edge::Endpoint"
 }
 public_fn "moq_session::edge::impl-Endpoint::with_config" {
@@ -426,14 +447,14 @@ public_fn "moq_session::edge::impl-Endpoint::accept" {
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
     parameter is_bidi "bool"
-    result "Option<Stream>" "moq_session::edge::Stream"
+    result "Option<Stream>" "session_edge::Stream"
 }
 public_fn "moq_session::edge::impl-Endpoint::recv" {
     doc Bytes came on a stream. Gives how many it took. `next` says when to offer the rest again.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter bytes "&[u8]"
     result "usize"
 }
@@ -442,14 +463,14 @@ public_fn "moq_session::edge::impl-Endpoint::fin" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
 }
 public_fn "moq_session::edge::impl-Endpoint::reset" {
     doc The peer reset its half.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter code "u32"
 }
 public_fn "moq_session::edge::impl-Endpoint::stopped" {
@@ -457,7 +478,7 @@ public_fn "moq_session::edge::impl-Endpoint::stopped" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter code "u32"
 }
 public_fn "moq_session::edge::impl-Endpoint::bytes" {
@@ -465,7 +486,7 @@ public_fn "moq_session::edge::impl-Endpoint::bytes" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     result "&[u8]"
 }
 public_fn "moq_session::edge::impl-Endpoint::wrote" {
@@ -473,7 +494,7 @@ public_fn "moq_session::edge::impl-Endpoint::wrote" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter count "usize"
 }
 public_fn "moq_session::edge::impl-Endpoint::advance" {
@@ -512,42 +533,121 @@ public_fn "moq_session::edge::impl-Endpoint::is_quiet" {
     result "bool"
 }
 public_fn "moq_session::edge::impl-Endpoint::publish" {
-    doc Offers a track to the peer. False if the name isn't one, or there are too many.
+    doc Offers a track of a broadcast to the peer. False if the path isn't one, the broadcast has a track of that name or 256
+    doc already, or what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
+    doc
+    doc A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path that
+    doc is announced, even if that has no track yet, so publish the tracks of a new run before announcing it. If none is
+    doc announced, it gets the newest.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter broadcast "&str"
+    parameter path "&str"
+    parameter identity "&Identity" "moq_session::edge::Identity"
     parameter name "&str"
-    parameter track "Track" "moq_session::edge::Track"
+    parameter info "Info" "moq_session::edge::Info"
+    parameter track "Track" "session_edge::Track"
     result "bool"
 }
-public_fn "moq_session::edge::impl-Endpoint::unpublish" {
-    doc Offers it no more. The peer's subscriptions go on.
+public_fn "moq_session::edge::impl-Endpoint::publish_datagrams" {
+    doc Lists a track of datagrams, with its priority and the units per second of their times if they have any. Nobody can get
+    doc its datagrams from this side yet. False as for `publish`.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter track "Track" "moq_session::edge::Track"
+    parameter path "&str"
+    parameter identity "&Identity" "moq_session::edge::Identity"
+    parameter name "&str"
+    parameter priority "i8"
+    parameter timescale "Option<u64>"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::unpublish_datagrams" {
+    doc Lists it no more, as it finished or for another reason. False if it wasn't listed.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter path "&str"
+    parameter identity "&Identity" "moq_session::edge::Identity"
+    parameter name "&str"
+    parameter is_finished "bool"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::set_complete" {
+    doc Says whether the tracks that are offered are all that a broadcast has, as they are until this says otherwise. One that
+    doc takes its tracks from elsewhere may not know. False if there is no such broadcast.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter path "&str"
+    parameter identity "&Identity" "moq_session::edge::Identity"
+    parameter is_complete "bool"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::list" {
+    doc Asks the peer which tracks a broadcast has, and goes on hearing of changes. Without an identity, the peer chooses one of
+    doc that path. `None` if it isn't one, or there are too many streams.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter path "&str"
+    parameter identity "Option<&Identity>" "moq_session::edge::Identity"
+    result "Option<Stream>" "session_edge::Stream"
+}
+public_fn "moq_session::edge::impl-Endpoint::unlist" {
+    doc Asks no more. Nothing more is heard of it.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter stream "Stream" "session_edge::Stream"
+}
+public_fn "moq_session::edge::impl-Endpoint::listed" {
+    doc The next that the peer said of the tracks of a broadcast. After [`Event::Listed`], call it until there is none. The peer
+    doc is held back meanwhile, so nothing is lost, and the stream stays until this gave its end or `unlist` was called.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter stream "Stream" "session_edge::Stream"
+    result "Option<Listed>" "moq_session::edge::Listed"
+}
+public_fn "moq_session::edge::impl-Endpoint::listed_name" {
+    doc The name of the track that `listed` just told of.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter stream "Stream" "session_edge::Stream"
+    result "&str"
+}
+public_fn "moq_session::edge::impl-Endpoint::unpublish" {
+    doc Offers it no more. The peer's subscriptions go on. A peer that lists the broadcast hears that the track finished if
+    doc `finish_track` was called, and else that it is gone.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter track "Track" "session_edge::Track"
 }
 public_fn "moq_session::edge::impl-Endpoint::subscribe" {
     doc Subscribes to a track from `start` to before `end`, and puts its groups in `track`, which takes no more once that is
-    doc over. `None` if it can't be asked for.
+    doc over. Without an identity, the peer chooses one of that path. Once that ended, no other takes its place. `None` if it
+    doc can't be asked for.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter broadcast "&str"
+    parameter path "&str"
+    parameter identity "Option<&Identity>" "moq_session::edge::Identity"
     parameter name "&str"
     parameter start "Start" "moq_session::edge::Start"
     parameter end "Option<u64>"
     parameter priority "i8"
-    parameter track "Track" "moq_session::edge::Track"
-    result "Option<Stream>" "moq_session::edge::Stream"
+    parameter track "Track" "session_edge::Track"
+    result "Option<Stream>" "session_edge::Stream"
 }
 public_fn "moq_session::edge::impl-Endpoint::update" {
     doc Changes a subscription's priority and end. False if it is over, or has no room to say so.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter priority "i8"
     parameter end "Option<u64>"
     result "bool"
@@ -557,26 +657,26 @@ public_fn "moq_session::edge::impl-Endpoint::unsubscribe" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
 }
 public_fn "moq_session::edge::impl-Endpoint::announce" {
     doc Announces a broadcast to a peer that wants its path. `epoch` says which run of its publisher this is, and grows with each.
-    doc Another path or identity is another broadcast. False if either isn't one.
+    doc Another path or identity is another broadcast. False if the path isn't one.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
     parameter path "&str"
-    parameter identity "&str"
+    parameter identity "&Identity" "moq_session::edge::Identity"
     parameter epoch "u64"
     result "bool"
 }
 public_fn "moq_session::edge::impl-Endpoint::unannounce" {
-    doc Announces it no more: it ended.
+    doc Announces it no more: it ended. Its tracks have to be taken back too, or a peer that knows of it can still have them.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
     parameter path "&str"
-    parameter identity "&str"
+    parameter identity "&Identity" "moq_session::edge::Identity"
     result "bool"
 }
 public_fn "moq_session::edge::impl-Endpoint::want" {
@@ -612,11 +712,11 @@ public_fn "moq_session::edge::impl-Endpoint::path" {
     result "&str"
 }
 public_fn "moq_session::edge::impl-Endpoint::identity" {
-    doc Its identity.
+    doc Its identity. It counts a reference, and copies no text. `None` if `announced` gave nothing yet.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&self" "moq_session::edge::Endpoint"
-    result "&str"
+    result "Option<Identity>" "moq_session::edge::Identity"
 }
 public_fn "moq_session::edge::impl-Endpoint::is_synced" {
     doc Whether `announced` gave all that the peer had at a path and below it when it was asked. Ask once `next` is idle and
@@ -660,7 +760,7 @@ public_fn "moq_session::edge::impl-Endpoint::token" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     result "Option<&[u8]>"
 }
 public_fn "moq_session::edge::impl-Endpoint::grant" {
@@ -668,7 +768,7 @@ public_fn "moq_session::edge::impl-Endpoint::grant" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter rights "Rights" "moq_session::edge::Rights"
     parameter end "Option<u64>"
     result "bool"
@@ -679,7 +779,7 @@ public_fn "moq_session::edge::impl-Endpoint::refuse" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter code "u32"
     parameter reason "&str"
     result "bool"
@@ -792,15 +892,15 @@ public_fn "moq_session::edge::impl-Endpoint::open_track" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    result "Option<Track>" "moq_session::edge::Track"
+    result "Option<Track>" "session_edge::Track"
 }
 public_fn "moq_session::edge::impl-Endpoint::begin" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter track "Track" "moq_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
     parameter key "u64"
-    result "Option<Group>" "moq_session::edge::Group"
+    result "Option<Group>" "session_edge::Group"
 }
 public_fn "moq_session::edge::impl-Endpoint::write" {
     doc Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
@@ -808,7 +908,7 @@ public_fn "moq_session::edge::impl-Endpoint::write" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter group "Group" "moq_session::edge::Group"
+    parameter group "Group" "session_edge::Group"
     parameter bytes "&[u8]"
     parameter left "u64"
     result "Option<usize>"
@@ -817,57 +917,58 @@ public_fn "moq_session::edge::impl-Endpoint::finish" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter group "Group" "moq_session::edge::Group"
+    parameter group "Group" "session_edge::Group"
     result "bool"
 }
 public_fn "moq_session::edge::impl-Endpoint::abort" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter group "Group" "moq_session::edge::Group"
+    parameter group "Group" "session_edge::Group"
 }
 public_fn "moq_session::edge::impl-Endpoint::finish_track" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter track "Track" "moq_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
 }
 public_fn "moq_session::edge::impl-Endpoint::close_track" {
+    doc Drops a track with its groups, and offers it no more.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter track "Track" "moq_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
 }
 public_fn "moq_session::edge::impl-Endpoint::open_reader" {
     doc Reads a track's groups from `start` on, or from its newest.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter track "Track" "moq_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
     parameter start "Option<u64>"
-    result "Option<Reader>" "moq_session::edge::Reader"
+    result "Option<Reader>" "session_edge::Reader"
 }
 public_fn "moq_session::edge::impl-Endpoint::close_reader" {
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter reader "Reader" "moq_session::edge::Reader"
+    parameter reader "Reader" "session_edge::Reader"
 }
 public_fn "moq_session::edge::impl-Endpoint::poll" {
     doc What the reader gets next. After `Wait`, `waker` comes out of `pop_woken` when it has to be called again.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter reader "Reader" "moq_session::edge::Reader"
+    parameter reader "Reader" "session_edge::Reader"
     parameter waker "u32"
-    result "Step" "moq_session::edge::Step"
+    result "Step" "session_edge::Step"
 }
 public_fn "moq_session::edge::impl-Endpoint::chunk" {
     doc The bytes of the chunk that `poll` gave last.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&self" "moq_session::edge::Endpoint"
-    parameter reader "Reader" "moq_session::edge::Reader"
+    parameter reader "Reader" "session_edge::Reader"
     result "Option<&[u8]>"
 }
 public_fn "moq_session::edge::impl-Endpoint::pop_woken" {
@@ -879,6 +980,14 @@ public_fn "moq_session::edge::impl-Endpoint::pop_woken" {
 public_fn moq_session::life::life_cases {
     doc The first end serves a track, and the second wants it with whatever tokens the script says. In the end one of them leaves,
     doc and the connection is closed for that reason and in time. Less than [`WRONG`] says which of these isn't so.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_session::naming::list_cases {
+    doc One end offers tracks of 4 broadcasts, takes them back, announces, and loses count of them, as the script says, and gives
+    doc the other rights or takes them. The other lists them over lanes of 40 bytes, and reads that late. It may keep only a few. In the end each
+    doc listing has just what its broadcast has, or ended for a reason that there was, and so has a new listing of each.
     total
     parameter bytes "&[u8]"
     result "u64"
@@ -973,19 +1082,13 @@ public_type moq_session::session::Options {
     sync
 }
 public_type moq_session::session::Session {
-    field "tag" "u32" private
-    doc What its wakers start with.
-    field "streams" "Table<Stream>" private
-    field "used" "Used" private invariant
-    field "share" "u32" private invariant
-    doc How many there may be of each kind.
+    field "streams" "Streams<Role, News>" private
     field "groups" "usize" private
     doc How many groups of a subscription are open at once.
-    field "starved" "Turns" private
-    doc The peer's subscriptions with a group that found no stream. The first gets the next one that is free.
-    field "first" "Option<Id>" private
-    field "last" "Option<Id>" private
-    field "offers" "Vec<Offer>" private invariant
+    field "shelves" "Shelves" private
+    doc The tracks that the peer can subscribe to.
+    field "me" "Option<NodeName>" private
+    doc The name of this side's node, if its SETUP says it.
     field "subscriptions" "BTreeMap<u64, Id>" private
     doc Our subscriptions by their Subscribe IDs.
     field "subscribe" "u64" private
@@ -1024,10 +1127,7 @@ public_type moq_session::session::Session {
     doc The epoch of the rights that announcements go by. None if what the peer lets us do has changed since.
     field "stall" "Option<Instant>" private
     doc When the peer has to have read some of our Announce Stream.
-    ghost "bounded"
-    ghost "few"
     ghost "agreed"
-    ghost "fair"
     ghost "heeded"
     send
     sync
@@ -1096,23 +1196,6 @@ public_fn "moq_session::session::impl-Session::is_quiet" {
     receiver "&self" "moq_session::session::Session"
     result "bool"
 }
-public_fn "moq_session::session::impl-Session::publish" {
-    doc Offers a track. False if there are too many, or the name isn't one.
-    on "Session" "moq_session::session::Session"
-    total
-    receiver "&mut self" "moq_session::session::Session"
-    parameter broadcast "&str"
-    parameter name "&str"
-    parameter track "Id" "track_ledger::table::Id"
-    result "bool"
-}
-public_fn "moq_session::session::impl-Session::unpublish" {
-    doc Offers it no more. Who has it keeps it.
-    on "Session" "moq_session::session::Session"
-    total
-    receiver "&mut self" "moq_session::session::Session"
-    parameter track "Id" "track_ledger::table::Id"
-}
 public_fn "moq_session::session::impl-Session::open" {
     doc Subscribes to a range of whole groups of a track, which go to `track` of the engine. `None` if there are too many
     doc streams, or if the range or the names can't be sent.
@@ -1120,7 +1203,8 @@ public_fn "moq_session::session::impl-Session::open" {
     total
     receiver "&mut self" "moq_session::session::Session"
     parameter engine "&mut Engine" "track_engine::engine::Engine"
-    parameter broadcast "&str"
+    parameter broadcast "Path" "kixel_net::path::Path"
+    parameter identity "Option<Identity>" "kixel_net::identity::Identity"
     parameter name "&str"
     parameter range "Range" "moq_lite::ranges::Range"
     parameter track "Id" "track_ledger::table::Id"
@@ -1172,6 +1256,14 @@ public_fn "moq_session::session::impl-Session::close" {
     receiver "self" "moq_session::session::Session"
     parameter engine "&mut Engine" "track_engine::engine::Engine"
 }
+public_impl moq_session::stream "streams::Role" for "Role"
+public_fn "session_edge::impl-Stream::serial" {
+    doc What tells it from any other that this endpoint has or had.
+    on "Stream" "session_edge::Stream"
+    total
+    receiver "self" "session_edge::Stream"
+    result "u64"
+}
 crate kio
 public_type kio::clock::Instant {
     doc A point on the monotonic clock, in nanoseconds from the clock's origin.
@@ -1193,6 +1285,60 @@ public_type kio::clock::Instant {
 }
 crate paths
 crate kixel_net
+public_type kixel_net::identity::Identity {
+    doc Names one continuous stream at a path.
+    doc
+    doc Within an identity, group keys never restart and never name two different groups, so a reader continues across every
+    doc route that shares it. Two identities are equal only when both their text and whether they were
+    doc [minted](Identity::is_minted) match, so a named identity never matches a minted one.
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    derive "Hash"
+    field "text" "Arc<str>" private invariant
+    field "minted" "bool" private
+    ghost "fits"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_net::identity::Identity::impl-Drop::drop"
+}
+public_type kixel_net::path::Path {
+    doc A broadcast path that provides safe prefix matching operations.
+    doc
+    doc This type wraps a string but provides path-aware operations that respect delimiter boundaries, preventing issues
+    doc like "foo" matching "foobar". A path has one spelling: [`Path::new`] refuses a leading, trailing, or doubled `/`
+    doc rather than collapsing it. The empty path has no segments, and prefixes every other path.
+    doc
+    doc Cloning is cheap: all copies share one allocation. kixel-net's also stores a short path inline and shares the
+    doc allocation with suffixes, which changes no answer.
+    doc
+    doc Its text never ends in a `\` that escapes what comes after, so whatever `/` follows it separates. That is all that is
+    doc proven of every `Path`, since [`Path::floor`] and [`Path::ceiling`] break the other rules: a map seeks only by its own
+    doc type of key.
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    derive "Hash"
+    field "text" "Arc<str>" private invariant
+    ghost "whole"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_net::path::Path::impl-Drop::drop"
+}
 crate moq_coding
 public_type moq_coding::Order {
     doc In which order groups are delivered.
@@ -1219,6 +1365,7 @@ public_type moq_coding::Order {
     drop "moq_coding::Order::impl-Drop::drop"
 }
 crate moq_ietf
+crate moq_framing
 crate moq_lite
 public_type moq_lite::ranges::Position {
     doc A frame of a track: its group, and its index within that group.
@@ -1395,6 +1542,108 @@ public_type track_engine::engine::Engine {
     sync
 }
 crate session_parts
+crate lite_parts
+crate session_edge
+public_type session_edge::Stream {
+    doc A stream of the session, until `next` said how both of its halves ended.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Track {
+    doc A track in the engine, until it is closed.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Group {
+    doc A group in the engine, until it is evicted.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Reader {
+    doc A reader of one track, until it is closed.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Step {
+    doc What a reader finds next.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    variant "Chunk" named
+    doc Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
+    field "len" "u32" private
+    field "left" "u64" private
+    variant "Group" tuple
+    field "0" "u64" private
+    variant "Finished" tuple
+    doc The group ends, and that was all of it.
+    field "0" "u64" private
+    variant "Cut" tuple
+    doc The group ends, but its publisher may have had more of it.
+    field "0" "u64" private
+    variant "Lost" unit
+    doc The group's front, the group, or some groups are gone.
+    variant "End" unit
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Limits {
+    doc How many streams an endpoint has.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "streams" "u32" public
+    doc All of them, at least 12 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
+    field "groups" "u32" public
+    doc The groups of one of the peer's subscriptions, at least 1 and at most 32.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+crate session_checks
+crate session_streams
 crate session_tracks
 public_type session_tracks::subscribe::Outcome {
     doc Why a subscription is over.
@@ -1495,7 +1744,7 @@ crate moq_net
 crate session_answer
 crate session_asks
 public_type session_asks::held::Limits {
-    doc How much of what the peer announces is kept. A peer that announces more is cut off.
+    doc How much is kept of what the peer announces and asks for. A peer that goes past it is cut off.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -1503,7 +1752,8 @@ public_type session_asks::held::Limits {
     derive "PartialEq"
     derive "Eq"
     field "claims" "usize" public
-    doc Routes and claims together, and also the places that the claims are filed at.
+    doc Routes and claims together, and also the places that the claims are filed at. Each claim told to the peer that is above
+    doc prefixes it asks for counts once for each, apart from these.
     field "bytes" "usize" public
     doc The bytes of the paths of all claims.
     send
@@ -1565,3 +1815,4 @@ public_type session_routes::routes::Link {
     implements "Eq"
     drop "session_routes::routes::Link::impl-Drop::drop"
 }
+crate session_lists

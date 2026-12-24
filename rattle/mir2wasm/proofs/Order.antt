@@ -1,0 +1,95 @@
+-- `src/types.rt` places the fields of a struct or a variant by Rattle's rule.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Order ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+use Rattle.mir2wasm.crate.needs as needs
+from Rattle.mir2wasm.crate.proofs.Rules use Placed, all-right, append-nil, at-extent, map-append, next-in-order, none-right, nothing, one-right
+from Rattle.mir2wasm.specs.Layouts use extent, extents_of
+from Rattle.mir2wasm.types use layout-Run as Run
+from RattleGenerated.Prelude use None, Some
+from native.List use get_elem?, length, set
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub types-impl-Types-place-fields-preserved {𝓁} : needs.types-impl-Types-place-fields-preserved-goal {𝓁}
+types-impl-Types-place-fields-preserved it =
+    let table = it.args.self.now.types in
+    let entry = it.in_ok-field.field-0.now in
+    let ty = it.in-Some.field-0.now in
+    let rest = it.borrow-next.new in
+    let next : it.fields.fields-iterator ≡ ty ∷ rest = grind in
+    let at_type : get_elem? table ty ≡ some entry = grind in
+    let (offset_is, end_is, align_is) = it.place.ensures.value _ it.in_ok-place.is in
+    let (offsets, ends, aligns) = rw next at it.fields.invariant in
+    let (offsets_step, ends_step, aligns_step) = next-in-order table it.fields.run it.borrow-place.new it.fields.offsets ty rest entry it.in_ok-place.field-0 at_type
+      (offset_is, end_is, align_is) in
+    (rw it.push.ensures.value (offsets_step ∙ offsets), ends_step ∙ ends, aligns_step ∙ aligns)
+
+pub types-impl-Types-place-returns {𝓁} : needs.types-impl-Types-place-returns-goal {𝓁}
+types-impl-Types-place-returns it (run , offsets) result_is =
+    let ended : it.fields.fields-iterator ≡ [] = grind in
+    let no_order : it.args.order.now ≡ [] = grind in
+    let (offsets_are, ends, aligns) = rw ended at it.fields.invariant in
+    let run_is : it.fields.run ≡ run = cc in
+    let offsets_same : it.fields.offsets ≡ offsets = cc in
+    rw no_order
+      (sym offsets_same ∙ sym (append-nil it.fields.offsets) ∙ offsets_are,
+        ap (λ (run : Run). run.end) (sym run_is) ∙ no_more it.fields.run.end ∙ ends,
+        ap (λ (run : Run). run.align) (sym run_is) ∙ no_more it.fields.run.align ∙ aligns)
+  where
+    no_more : (n : ℕ) → n ≡ max n 0
+    no_more n = omega
+
+pub types-impl-Types-place_by-none-preserved {𝓁} : needs.types-impl-Types-place_by-none-preserved-goal {𝓁}
+types-impl-Types-place_by-none-preserved it =
+    let next : it.none.none-iterator ≡ it.in-Some.field-0.now ∷ it.borrow-next.new = grind in
+    rw it.push.ensures.value (append_assoc it.none.found [ None ] (nothing it.borrow-next.new) ∙ rw next at it.none.invariant)
+
+pub types-impl-Types-place_by-order-init {𝓁} : needs.types-impl-Types-place_by-order-init-goal {𝓁}
+types-impl-Types-place_by-order-init it =
+    let ended : it.none.none-iterator ≡ [] = grind in
+    let (begins, thin) = it.new-run.ensures.value in
+    let found_is : it.none.found ≡ nothing it.args.fields.now = sym (append-nil it.none.found) ∙ rw ended at it.none.invariant in
+    let all_left : it.into_iter-2.result ≡ it.args.order.now = grind in
+    rw (found_is, all_left) (none-right it.args.self.now.types it.args.fields.now it.args.order.now it.args.start it.new-run.result begins thin)
+
+pub types-impl-Types-place_by-order-preserved {𝓁} : needs.types-impl-Types-place_by-order-preserved-goal {𝓁}
+types-impl-Types-place_by-order-preserved it =
+    let table = it.args.self.now.types in
+    let index = it.in-Some-next.field-0.now in
+    let entry = it.in_ok-field.field-0.now in
+    let ty = it.in_ok-ok_or.field-0.now in
+    let rest = it.borrow-next-2.new in
+    let next : it.order.order-iterator ≡ index ∷ rest = grind in
+    let at_field : get_elem? it.args.fields.now index ≡ some ty = grind in
+    let at_type : get_elem? table ty ≡ some entry = grind in
+    let unknown : get_elem? it.order.found index ≡ some None = grind in
+    let written : it.borrow-deref_mut.new ≡ set it.order.found index (Some it.in_ok-offset.field-0) = grind in
+    let (offset_is, end_is, align_is) = it.place-offset.ensures.value _ it.in_ok-offset.is in
+    rw written
+      (one-right (extents_of table it.args.fields.now) it.args.order.now it.args.start index rest it.order.run it.borrow-place.new it.order.found it.in_ok-offset.field-0
+        (extent entry.layout.size entry.layout.align) (at-extent table it.args.fields.now index ty entry at_field at_type) unknown offset_is end_is align_is
+        (rw next at it.order.invariant))
+
+pub types-impl-Types-place_by-offsets-preserved {𝓁} : needs.types-impl-Types-place_by-offsets-preserved-goal {𝓁}
+types-impl-Types-place_by-offsets-preserved it =
+    let offset = it.in_ok-ok_or-2.field-0 in
+    let next : it.offsets.offsets-iterator ≡ Some offset ∷ it.borrow-next-3.new = grind in
+    rw it.push-2.ensures.value
+      (ap (◌++ it.borrow-next-3.new) (map-append Some it.offsets.offsets [ offset ])
+        ∙ append_assoc (map Some it.offsets.offsets) [ Some offset ] it.borrow-next-3.new ∙ rw next at it.offsets.invariant)
+
+pub types-impl-Types-place_by-returns {𝓁} : needs.types-impl-Types-place_by-returns-goal {𝓁}
+types-impl-Types-place_by-returns it (run , offsets) result_is =
+    let ended : it.order.order-iterator ≡ [] = grind in
+    let all_read : it.offsets.offsets-iterator ≡ [] = grind in
+    let extents = extents_of it.args.self.now.types it.args.fields.now in
+    let found_is : it.order.found ≡ map Some it.offsets.offsets = sym (rw all_read at it.offsets.invariant) ∙ append-nil (map Some it.offsets.offsets) in
+    let run_is : it.order.run ≡ run = cc in
+    let offsets_same : it.offsets.offsets ≡ offsets = cc in
+    let placed : Placed extents it.args.order.now it.args.start [] run (map Some offsets) =
+      rw (sym run_is, sym offsets_same, sym found_is) (rw ended at it.order.invariant) in
+    all-right extents it.args.order.now it.args.start run offsets it.requires placed

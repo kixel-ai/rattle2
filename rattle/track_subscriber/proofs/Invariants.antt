@@ -1,0 +1,63 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_engine.specs use groups_of, is_here
+from Rattle.track_subscriber.crate.given use
+    subscriber-impl-Subscriber-candidate-given, subscriber-impl-Subscriber-first-given, subscriber-impl-Subscriber-free-given,
+    subscriber-impl-Subscriber-is_over-given, subscriber-impl-Subscriber-missing-given, subscriber-impl-Subscriber-settle-given,
+    unread-next_in-given
+from Rattle.track_subscriber.specs use Folds, GoesFirst, IsLeft, IsNext, wants
+from RattleGenerated.Prelude use None, Some, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+-- All that is left is in what is still searched.
+abbrev pub unread-next_in {𝓁} : unread-next_in-given {𝓁, _}
+unread-next_in = record {
+  search = λ now. (now.first ≤ now.low) × (now.high ≤ now.last)
+      × ((key : ℕ) → now.first ≤ key → key ≤ now.last
+          → IsLeft now.gone.had.now now.gone.late.now (groups_of now.engine.now now.track) key
+          → (now.low ≤ key) × (key ≤ now.high));
+  search-measure = λ now. now.high + 1 - now.low;
+}
+
+abbrev pub subscriber-impl-Subscriber-first {𝓁} : subscriber-impl-Subscriber-first-given {𝓁, _}
+subscriber-impl-Subscriber-first = record {
+  late = λ now. (key : ℕ) → IsNext now.self.old (groups_of now.engine.now now.self.old.track) key → (now.low ≤ key) × (key ≤ now.high);
+  late-measure = λ now. now.high + 1 - now.low;
+}
+
+-- The best one goes before each that a range has that was looked at.
+abbrev pub subscriber-impl-Subscriber-candidate {𝓁} : subscriber-impl-Subscriber-candidate-given {𝓁, _}
+subscriber-impl-Subscriber-candidate = record {
+  spans = λ now.
+      let groups = groups_of now.engine.now now.self.now.track in
+      elim now.best [ Some key ↦ (now.low ≤ key) × (key ≤ now.high) × IsNext now.self.now groups key | None ↦ ⊤ ]
+      × ((key : ℕ) → now.low ≤ key → key ≤ now.high → IsNext now.self.now groups key
+          → GoesFirst now.order now.best key ⊎ (wants now.spans-iterator key ≡ true))
+      × ((key : ℕ) → wants now.spans-iterator key ≡ true → wants now.self.now.spans key ≡ true);
+}
+
+abbrev pub subscriber-impl-Subscriber-missing {𝓁} : subscriber-impl-Subscriber-missing-given {𝓁, _}
+subscriber-impl-Subscriber-missing = record {
+  spans = λ now. elim now.best [ Some key ↦ now.from ≤ key | None ↦ ⊤ ];
+  gone = λ now. (now.from ≤ now.first) × elim now.best [ Some key ↦ now.from ≤ key | None ↦ ⊤ ];
+  gone-measure = λ now. 2 ^ 64 - now.first;
+}
+
+abbrev pub subscriber-impl-Subscriber-is_over {𝓁} : subscriber-impl-Subscriber-is_over-given {𝓁, _}
+subscriber-impl-Subscriber-is_over = record {
+  placed = λ _. 0 ≤ 0;
+  missing = λ now. now.self.old ≡ record now.args.self.old { scout = now.self.old.scout; settled = now.self.old.settled };
+  missing-measure = λ now. 2 ^ 64 - now.self.settled;
+}
+
+abbrev pub subscriber-impl-Subscriber-settle {𝓁} : subscriber-impl-Subscriber-settle-given {𝓁, _}
+subscriber-impl-Subscriber-settle = record {
+  folds = λ now. Folds now.args.self.old now.self.old;
+  folds-measure = λ now. 2 ^ 64 - now.self.floor;
+}
+
+abbrev pub subscriber-impl-Subscriber-free {𝓁} : subscriber-impl-Subscriber-free-given {𝓁, _}
+subscriber-impl-Subscriber-free = record {
+  folds = λ now. Folds now.args.self.old now.self.old;
+  folds-measure = λ now. 2 ^ 64 - now.self.floor;
+}

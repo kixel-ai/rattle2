@@ -5,9 +5,8 @@ mod Varints ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 use Rattle.core.specs.Numbers.Simd as Simd
 from Rattle.kuic_base.specs use ReadsVarint
-from Rattle.wire_simd.crate.needs use
-    scalar-next-returns-goal, scalar-read_until-read-preserved-goal, vectors-read_varints-read-preserved-goal
-from Rattle.wire_simd.crate.proofs.Slices use Replaced, replaced, replaced-one
+from Rattle.wire_simd.crate.needs use scalar-next-returns-goal, scalar-read_until-read-preserved-goal
+from Rattle.wire_simd.crate.proofs.Slices use Replaced, replaced-one
 from Rattle.wire_simd.specs use HasRead, ReadsNext, ReadsVarints
 from native.Bool use ltb
 from RattleIntegers.Integer use modulo, pos
@@ -74,30 +73,6 @@ scalar-read_until-read-preserved known =
     (subst (λ n. HasRead known.args.bytes.now (set known.read.values known.read.count known.in-Some.field-0.0) n known.in-Some.field-0.1)
         (sym known.count.is) done,
       (replaced-one known.read.values known.read.count known.in-Some.field-0.0 (omega (below, long, known.requires.room))).0 ∙ long, omega (from, known.count.is), omega (below, known.count.is))
-
-pub vectors-read_varints-read-preserved {𝓁} : vectors-read_varints-read-preserved-goal {𝓁}
-vectors-read_varints-read-preserved known =
-    let bytes = known.args.bytes.now in
-    let values = known.read.values in
-    let count = known.read.read.count in
-    let used = known.read.read.used in
-    let (so_far, long, room) = known.read.invariant in
-    let block = known.copy_chunk_at.result in
-    let lanes = known.from_array-block.ensures.value in
-    let small : Simd.all (zip_with ltb block (replicate 8 64)) ≡ true =
-      sym (known.all.ensures.value ∙ ap Simd.all (known.simd_lt.ensures.value ∙ ap₂ (zip_with ltb) lanes known.splat.ensures.value))
-      ∙ known.if-all.is in
-    let found = shorts block 8 known.copy_chunk_at.range-length small in
-    let written : known.chunk_at_mut.result.new ≡ block =
-      known.end-value ∙ known.to_array-chunk_at_mut.ensures.value ∙ known.cast.ensures.value ∙ ap (map _) lanes ∙ found.1 in
-    let fits : known.stop.result ≤ length values = omega (known.stop.is, known.if-room-ge8.is, room) in
-    let piece = replaced values known.borrow-chunk_at_mut.new block count known.stop.result
-      (omega (known.copy_chunk_at.range-length, known.stop.is)) fits
-      (known.chunk_at_mut.ensures.after (ap length written ∙ known.copy_chunk_at.range-length)
-        ∙ ap₂ (λ it n. take count values ++ it ++ drop n values) written (sym known.stop.is)) in
-    (reads-more bytes values known.borrow-chunk_at_mut.new block block used (used + 8) count known.stop.result so_far piece fits found.0
-        (take-add used 8 bytes ∙ ap (λ it. take used bytes ++ it) (sym known.copy_chunk_at.ensures.value)) (omega (known.if-len-ge8.is, known.len.ensures.value)),
-      piece.0 ∙ long, room ∙ sym piece.0)
 
 pub scalar-next-returns {𝓁} : scalar-next-returns-goal {𝓁}
 scalar-next-returns known =

@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Totals
+
+use Rattle.session_lists.crate.needs as needs
+from Rattle.session_lists.crate.proofs.Totals use added, removed
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- ---- The names that a peer listed
+
+pub hearing-impl-Names-insert-invariant_of-self {𝓁} : needs.hearing-impl-Names-insert-invariant_of-self-goal {𝓁}
+hearing-impl-Names-insert-invariant_of-self known =
+    grind (added known.insert.ensures.value.1 (grind (known.contains_key.ensures.value, known.if-contains_key.is, known.from.ensures.value)))
+
+pub hearing-impl-Names-insert-returns {𝓁} : needs.hearing-impl-Names-insert-returns-goal {𝓁}
+hearing-impl-Names-insert-returns known =
+    grind (added known.insert.ensures.value.1 (grind (known.contains_key.ensures.value, known.if-contains_key.is, known.from.ensures.value)))
+
+pub hearing-impl-Names-remove-overflow_sub-bytes {𝓁} : needs.hearing-impl-Names-remove-overflow_sub-bytes-goal {𝓁}
+hearing-impl-Names-remove-overflow_sub-bytes known = grind (removed known.remove_entry.ensures.removes.1)
+
+pub hearing-impl-Names-remove-invariant_of-self {𝓁} : needs.hearing-impl-Names-remove-invariant_of-self-goal {𝓁}
+hearing-impl-Names-remove-invariant_of-self known = grind (removed known.remove_entry.ensures.removes.1)
+
+pub hearing-impl-Names-remove-returns {𝓁} : needs.hearing-impl-Names-remove-returns-goal {𝓁}
+hearing-impl-Names-remove-returns known = grind (removed known.remove_entry.ensures.removes.1)

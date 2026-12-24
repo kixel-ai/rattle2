@@ -71,7 +71,8 @@ fn rules(target: Target) -> Rules {
         | Target::AndroidArm64
         | Target::WindowsArm64
         | Target::MacArm64
-        | Target::IosArm64 => Rules::Arm,
+        | Target::IosArm64
+        | Target::IosSimulatorArm64 => Rules::Arm,
     }
 }
 

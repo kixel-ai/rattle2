@@ -55,6 +55,12 @@ impl Spaces {
               | None ↦ specs.SameDates self.old self.new
             ]
         }
+        ensures numbers {
+            elim result [
+              | Some it ↦ it.new.sent.next ≡ it.old.sent.next → specs.SameNumbers self.old self.new
+              | None ↦ specs.SameNumbers self.old self.new
+            ]
+        }
     {
         match space {
             SpaceId::Data => Some(&mut self.data),

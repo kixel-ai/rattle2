@@ -4,11 +4,11 @@ use std::collections::VecDeque;
 use std::mem;
 
 use hls_escape::Token;
-use hls_grid::Timestamp;
+use hls_grid::{Timestamp, segment_length};
 use hls_window::{Cursor, Lost, Next, Phase};
 
 use crate::listed::{Listed, Playlist, end, left, show};
-use crate::track::{Claim, Size, Source, Track};
+use crate::track::{Claim, Open, Size, Source, Track};
 
 /// A track that waits until the one it replaces has listed its last segment.
 #[derive(Drop)]
@@ -20,6 +20,14 @@ struct Waiting {
     start: u64,
     /// Whether anything came before it.
     is_broken: bool,
+}
+
+/// Tells whether a playlist still goes on from what it had: not after the newest track is another, the publisher restarted or the
+/// timeline went back.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Epoch {
+    changes: u64,
+    resets: u64,
 }
 
 /// The tracks of one rendition. Each time is one of the track that is read.
@@ -40,8 +48,12 @@ pub struct Tracks {
     is_stale: bool,
     /// Whether the catalog dropped the rendition. Then none that waits is ever read.
     is_dropped: bool,
+    /// Whether groups may be missing after the newest, which is still to be seen.
+    is_doubtful: bool,
     /// How it ended for good, whatever its tracks still send.
     over: Option<Phase>,
+    /// How often another track came, or the publisher restarted while one waited.
+    changes: u64,
     ghost chain: { specs.Pairs specs.Passes (before ++ [ now ]) },
     ghost waits: { (it : _) → next ≡ Some it → specs.Waits before now is_stale it },
     ghost whole: { next ≡ None → is_dropped ≡ false → now.lister.share ≡ types.All },
@@ -96,7 +108,9 @@ impl Tracks {
             next: None,
             is_stale: false,
             is_dropped: false,
+            is_doubtful: false,
             over: None,
+            changes: 0,
         }
     }
 
@@ -181,6 +195,7 @@ impl Tracks {
         if self.over.is_some() || self.is_dropped {
             return;
         }
+        self.changes = self.changes.wrapping_add(1);
         if let Some(next) = &mut self.next {
             // Nothing of it was read, so it leaves nothing.
             next.source = source;
@@ -246,6 +261,7 @@ impl Tracks {
             self.before.push_back(old);
         }
         self.is_stale = false;
+        self.is_doubtful = false;
     }
 
     /// Lets go of tracks of which the playlist has no row.
@@ -292,6 +308,7 @@ impl Tracks {
     /// What the playlist lists.
     pub fn playlist(&self) -> Playlist<'_>
         ensures { specs.IsPlaylist self.now result }
+        ensures few { specs.length result.rows ≤ 256 }
     {
         let (held, inherited) = self.held();
         let mut at = left(&held, inherited, self.depth);
@@ -321,8 +338,36 @@ impl Tracks {
         None
     }
 
+    /// The row of segment `segment` that was open under `tag`, until another track took over and cut it short. Its own URL has
+    /// another tag.
+    pub fn find_cut(&self, tag: &[u8], segment: u64) -> Option<Listed<'_>>
+        ensures { specs.FindsCut tag.now segment (specs.entries self.now) result }
+    {
+        'cut: for listed in self.held().0 {
+            if listed.row.segment == segment && listed.row.cut.is_some() && listed.source().tag.bytes() == tag {
+                return Some(listed);
+            }
+        }
+        None
+    }
+
+    /// The segment that isn't complete, if it has this number and tag, by its source and the groups so far. The track that is read has
+    /// one until its end, also once another replaced it and no playlist lists that segment anymore.
+    pub fn find_open(&self, tag: &[u8], segment: u64) -> Option<(&Source, &[u64])>
+        ensures { specs.FindsOpen tag.now segment self.now result }
+    {
+        if self.over.is_some() || self.is_doubtful || self.is_stale {
+            return None;
+        }
+        let open = self.now.open()?;
+        let source = self.now.source();
+        if open.segment == segment && source.tag.bytes() == tag { Some((source, open.groups)) } else { None }
+    }
+
     /// The init segment of the newest track.
-    pub fn init(&self) -> &Option<Token> {
+    pub fn init(&self) -> &Option<Token>
+        ensures { result.now ≡ specs.init_of self.now }
+    {
         match &self.next {
             Some(next) => &next.init,
             None => self.now.init(),
@@ -330,7 +375,9 @@ impl Tracks {
     }
 
     /// Whether more rows arrive.
-    pub fn phase(&self) -> Phase {
+    pub fn phase(&self) -> Phase
+        ensures { result ≡ specs.phase_of self.now }
+    {
         if let Some(over) = self.over {
             return over;
         }
@@ -349,6 +396,35 @@ impl Tracks {
             Some(_) => None,
             None => Some(&self.now),
         }
+    }
+
+    /// The segment of the newest track that isn't complete, if a playlist may list its parts.
+    pub fn open(&self) -> Option<Open<'_>>
+        ensures { (it : _) → result ≡ Some it → (track : _) × (specs.newest_track self.now ≡ Some track) × specs.HasOpen track (Some it) }
+    {
+        if self.over.is_some() || self.is_doubtful {
+            return None;
+        }
+        self.newest()?.open()
+    }
+
+    /// How long the newest track's segments are, in nanoseconds.
+    pub fn length(&self) -> u64 {
+        match &self.next {
+            Some(next) => segment_length(next.source.interval),
+            None => self.now.length(),
+        }
+    }
+
+    /// Tells whether a playlist went on from another. See `Epoch`.
+    pub fn epoch(&self) -> Epoch
+        ensures { result ≡ specs.epoch_of self.now }
+    {
+        let resets = match &self.next {
+            Some(_) => 0,
+            None => self.now.window().resets(),
+        };
+        Epoch { changes: self.changes, resets }
     }
 
     /// A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
@@ -388,11 +464,22 @@ impl Tracks {
         self.go_on();
     }
 
+    /// Whether groups may be missing after the newest, until `break_continuity` says that they are. Until then no playlist lists the
+    /// segment that isn't complete.
+    pub fn doubt(&mut self, is_doubtful: bool)
+        ensures { specs.KeepRows self.old self.new }
+        ensures count { specs.counted self.old ≤ specs.counted self.new }
+    {
+        self.is_doubtful = is_doubtful;
+        self.now.hear();
+    }
+
     /// Groups are missing after the newest.
     pub fn break_continuity(&mut self)
         ensures { specs.KeepRows self.old self.new }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
     {
+        self.is_doubtful = false;
         self.now.break_continuity();
         self.go_on();
     }
@@ -444,6 +531,9 @@ impl Tracks {
         if let Some(next) = &mut self.next {
             next.init = None;
             self.is_stale = true;
+            if !self.is_dropped {
+                self.changes = self.changes.wrapping_add(1);
+            }
         }
     }
 

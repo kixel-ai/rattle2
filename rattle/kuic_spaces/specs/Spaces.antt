@@ -1,4 +1,5 @@
 -- Which spaces a path has.
+from Prim.Native.Nat use ℕ
 from Rattle.kio.types use clock-Instant
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_spaces.types use numbers-NumberSpace, spaces-Spaces
@@ -33,3 +34,11 @@ last_asked it space = elim (numbers_at it space) [ Some numbers ↦ numbers.time
 -- That is as before in each space.
 unfoldable pub SameDates : (old new : spaces-Spaces) → Type 0
 SameDates old new = (space : SpaceId) → last_asked new space ≡ last_asked old space
+
+-- The number that a space sends next, or 0 if the path doesn't have it.
+abbrev pub next_of : spaces-Spaces → SpaceId → ℕ
+next_of it space = elim (numbers_at it space) [ Some numbers ↦ numbers.sent.next | None ↦ 0 ]
+
+-- No space took a number.
+unfoldable pub SameNumbers : (old new : spaces-Spaces) → Type 0
+SameNumbers old new = (space : SpaceId) → next_of new space ≡ next_of old space

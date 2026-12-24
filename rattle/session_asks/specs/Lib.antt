@@ -2,8 +2,8 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.session_asks.types use held-Held, routed-Part, routed-Routed
-from Rattle.session_parts.specs use Room
-from Rattle.session_parts.types use announce-Says, announce-Stepped
+from Rattle.lite_parts.specs use Room
+from Rattle.lite_parts.types use announce-Says, announce-Stepped
 from RattleGenerated.Prelude use None, Some, false, length, true, ⊤
 from std.Bool use ◌||◌
 from std.List use List, [], ◌∷◌

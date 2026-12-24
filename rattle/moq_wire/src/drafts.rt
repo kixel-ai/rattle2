@@ -14,7 +14,7 @@ use moq_ietf::{
     self as wire, Fill, Filter, FetchSubgroup, GroupHeader, GroupOrder, Location, Message, Parameters, RequestId, RequestOk,
     Token, Version, message,
 };
-use moq_lite::handshake;
+use moq_framing::handshake;
 
 use crate::messages::{ReadError, hop_ids, hops, millis, path, read_error, timescale};
 

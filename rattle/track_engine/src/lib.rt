@@ -6,6 +6,7 @@ mod asks;
 mod audit;
 pub mod config;
 pub mod engine;
+pub mod find;
 mod late;
 mod moves;
 mod pace;

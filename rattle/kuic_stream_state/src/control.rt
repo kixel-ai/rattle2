@@ -24,7 +24,7 @@ fn stream(id: u64) -> StreamId {
 
 /// Whether a packet of `len` bytes has room for a frame of up to `size`.
 fn fits(len: usize, size: usize, end: usize) -> bool
-    ensures { result ≡ true → len < end }
+    ensures { result ≡ true → len + size < end }
 {
     len.saturating_add(size) < end
 }
@@ -61,13 +61,17 @@ impl StreamsState {
     }
 
     /// Fills a packet with STREAM and DATAGRAM frames. [`kuic_send::Outbound::write_frames`] says more.
-    pub fn write_frames(&mut self, out: &mut Vec<u8>, start: usize, end: usize, fair: bool, written: &mut Vec<StreamMeta>) -> u64 {
+    pub fn write_frames(&mut self, out: &mut Vec<u8>, start: usize, end: usize, fair: bool, written: &mut Vec<StreamMeta>) -> u64
+        ensures { specs.Stays end out.old out.new }
+    {
         self.outbound.write_frames(out, start, end, fair, written, &mut self.waits)
     }
 
     /// Writes the other frames of streams that are due, as long as the packet stays below `end` bytes, and notes them in `sent`.
     #[inline]
-    pub fn write_control_frames(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+    pub fn write_control_frames(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize)
+        ensures { specs.Stays end out.old out.new }
+    {
         // Most packets have none.
         if self.has_control(pending) {
             self.write_some_control(out, pending, sent, end);
@@ -75,7 +79,9 @@ impl StreamsState {
     }
 
     #[inline(never)]
-    fn write_some_control(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+    fn write_some_control(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize)
+        ensures { specs.Stays end out.old out.new }
+    {
         self.write_resets(out, pending, sent, end);
         self.write_stops(out, pending, sent, end);
         if pending.max_data && fits(out.len(), LIMIT_SIZE, end) {
@@ -102,7 +108,9 @@ impl StreamsState {
         }
     }
 
-    fn write_resets(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+    fn write_resets(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize)
+        ensures { specs.Stays end out.old out.new }
+    {
         'resets: while fits(out.len(), RESET_SIZE, end) {
             let Some((id, _)) = pending.reset_stream.pop_first() else { return };
             let Some(slot) = self.outbound.book.get(id) else { continue };
@@ -120,7 +128,9 @@ impl StreamsState {
         }
     }
 
-    fn write_stops(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+    fn write_stops(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize)
+        ensures { specs.Stays end out.old out.new }
+    {
         'stops: while fits(out.len(), STOP_SIZE, end) {
             // The peer hears it even if we know where the stream ends, as it may still send much of it again.
             let Some(frame) = pending.stop_sending.pop() else { return };
@@ -129,7 +139,9 @@ impl StreamsState {
         }
     }
 
-    fn write_stream_limits(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+    fn write_stream_limits(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize)
+        ensures { specs.Stays end out.old out.new }
+    {
         'limits: while fits(out.len(), STREAM_LIMIT_SIZE, end) {
             let Some(id) = pending.max_stream_data.pop_first() else { return };
             let Some(limit) = self.inbound.send_raise(id) else { continue };
@@ -139,7 +151,8 @@ impl StreamsState {
     }
 
     fn write_max_streams(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize, dir: Dir, ty: u64)
-        requires ty { ty < 2 ^ 62 }
+        requires ty { ty < 2 ^ 6 }
+        ensures { specs.Stays end out.old out.new }
     {
         let at = index(dir);
         if pending.max_stream_id[at] && fits(out.len(), LIMIT_SIZE, end) {
@@ -150,7 +163,8 @@ impl StreamsState {
     }
 
     fn write_streams_blocked(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize, dir: Dir, ty: u64)
-        requires ty { ty < 2 ^ 62 }
+        requires ty { ty < 2 ^ 6 }
+        ensures { specs.Stays end out.old out.new }
     {
         let at = index(dir);
         if self.ids.way_mut(dir).take_blocked() {
@@ -163,7 +177,9 @@ impl StreamsState {
         }
     }
 
-    fn write_stream_blocked(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+    fn write_stream_blocked(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize)
+        ensures { specs.Stays end out.old out.new }
+    {
         'blocked: while fits(out.len(), STREAM_LIMIT_SIZE, end) {
             let Some(id) = pending.stream_data_blocked.pop_first() else { return };
             let Some(limit) = self.outbound.stream_blocked_limit(id) else { continue };

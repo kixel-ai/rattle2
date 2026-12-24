@@ -1,0 +1,292 @@
+//! Datagrams that go alone.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_base::coding::write_var;
+use kuic_frame::kind;
+use kuic_frames_out::paths::{TOKEN_SIZE, write_challenge, write_response};
+use kuic_frames_out::Carried;
+use kuic_keys::{Keyring, NextKeys, OpenKey};
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_paths::{Path, Response};
+use kuic_resend::ThinRetransmits;
+use kuic_timing::Timer;
+
+use crate::gate::Allowance;
+use crate::open::{Held, Place, begin};
+use crate::room::least;
+use crate::sender::{Ask, Fault, Sender};
+
+/// The size of a datagram that each path has to carry (RFC 9000, section 14).
+pub const SMALLEST_MTU: u16 = 1200;
+
+/// The most that a keep-alive probe takes: the header, two frames, what hides the header, and the tag.
+const KEEP_ALIVE_SIZE: u64 = 1 + 20 + 4 + 6 + 16;
+
+/// Asks the address that the path has left whether the peer is still there. The answer is how many bytes go there.
+///
+/// It has the ID that was in use there, so that nobody can link the two addresses. The packet isn't tracked: if it's lost, so be it.
+pub fn challenge_previous<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    ask: &Ask<'_>,
+    sender: &mut Sender<'_, N, R, T>,
+    out: &mut Vec<u8>,
+) -> Option<Result<usize, Fault>>
+    requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+    requires empty { length out.old ≡ 0 }
+    ensures { specs.Steps ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new None) }
+    ensures sized { elim result [ Some done ↦ elim done [ Ok it ↦ (length out.new ≡ it) × (0 < it) × (it ≤ 1200) | Err _ ↦ length out.new ≡ 0 ] | None ↦ length out.new ≡ 0 ] }
+    ensures pays {
+        elim result [
+            Some done ↦ elim done [ Ok it ↦ elim path.old.prev [ Some old ↦ elim path.new.prev [ Some new ↦ specs.Pays old.«data» new.«data» it | None ↦ ⊥ ] | None ↦ ⊥ ] | Err _ ↦ ⊤ ]
+            | None ↦ path.new ≡ path.old
+        ]
+    }
+    ensures flying { path.new.tracked ≡ path.old.tracked }
+{
+    let previous = path.previous()?;
+    if !previous.data.challenge.is_some_and(|it| it.pending) {
+        return None;
+    }
+    let budget = usize::try_from(previous.data.anti_amplification_budget().unwrap_or(u64::MAX)).unwrap_or(usize::MAX);
+    let capacity = budget.min(SMALLEST_MTU as usize);
+    let sizes = ring.sizes(SpaceId::Data)?;
+    if capacity < least(SpaceId::Data) + sizes.tag {
+        return None;
+    }
+    let place = Place { space: SpaceId::Data, dst_cid: previous.cid, capacity };
+    let mut packet = match begin(path, ring, ask, sender, place, out) {
+        Ok(packet) => packet,
+        Err(fault) => return Some(Err(fault)),
+    };
+    if let Some(data) = path.previous_data() {
+        write_challenge(&mut data.challenge, sender.sources.stats, packet.end(), out);
+        data.total_sent = data.total_sent.saturating_add(capacity as u64);
+    }
+    packet.pad_to(0, capacity);
+    let held = Held { packet, carried: None };
+    held.send(path, ring, ask, sender, &mut Allowance::new(), true, out);
+    Some(Ok(capacity))
+}
+
+/// Writes PING, and asks for the ACK at once if the peer knows how.
+fn write_probe<N, R, T>(sender: &mut Sender<'_, N, R, T>, end: usize, out: &mut Vec<u8>)
+    ensures { specs.Stays end out.old out.new }
+{
+    let stats = &mut *sender.sources.stats;
+    if out.len() < end {
+        write_var(out, kind::PING);
+        stats.ping = stats.ping.saturating_add(1);
+    }
+    if sender.sources.limits.is_some() && out.len() < end {
+        write_var(out, kind::IMMEDIATE_ACK);
+        stats.immediate_ack = stats.immediate_ack.saturating_add(1);
+    }
+}
+
+/// What a packet has that is only a probe.
+pub fn nothing_to_resend() -> Carried {
+    Carried {
+        asks: true,
+        retransmits: ThinRetransmits::new(),
+        largest_acked: None,
+        stream_frames: Vec::new(),
+        bandwidth_probe: false,
+        requires_padding: false,
+        path_challenge: false,
+    }
+}
+
+/// Sends the keep-alive probe that the path owes, whatever the window says: it's how the peer shows that it's there.
+///
+/// Its loss counts, but only the latest of them are tracked, as a peer that acknowledges nothing would else have us keep them all.
+pub fn keep_alive<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    ask: &Ask<'_>,
+    sender: &mut Sender<'_, N, R, T>,
+    allowance: &mut Allowance,
+    capacity: usize,
+    out: &mut Vec<u8>,
+) -> Option<Result<(), Fault>>
+    requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+    requires small { (capacity ≤ 65535) × (length out.old ≡ 0) × (allowance.old.left ≡ 0) × (allowance.old.beyond.keep_alive ≡ 0) }
+    ensures { specs.Steps ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new None) }
+    ensures sized { elim result [ Some done ↦ elim done [ Ok _ ↦ (0 < length out.new) × (length out.new ≤ capacity) | Err _ ↦ length out.new ≡ 0 ] | None ↦ length out.new ≡ 0 ] }
+    ensures covered {
+        (start : ℕ) → specs.Covered start path.old.tracked.current.bytes allowance.old → specs.Covered start path.new.tracked.current.bytes allowance.new
+    }
+    ensures owed { allowance.new.beyond.keep_alive ≢ 0 → path.old.keep_alive_probe ≡ true }
+    ensures none { result ≡ None → (path.new ≡ path.old) × (allowance.new ≡ allowance.old) }
+{
+    if !path.keep_alive_probe || !ring.has(SpaceId::Data) || path.data.anti_amplification_blocked(sender.sources.config.min_mtu as u64) {
+        return None;
+    }
+    let now = ask.context.now;
+    if let Some(rate) = sender.rate.as_deref_mut() && let Some(at) = rate.delay(now, KEEP_ALIVE_SIZE) {
+        sender.timers.set(Timer::KeepAliveProbe, at);
+        return None;
+    }
+    sender.timers.stop(Timer::KeepAliveProbe);
+    let place = Place { space: SpaceId::Data, dst_cid: ask.envelope.dst_cid, capacity };
+    let mut packet = match begin(path, ring, ask, sender, place, out) {
+        Ok(packet) => packet,
+        Err(fault) => return Some(Err(fault)),
+    };
+    write_probe(sender, packet.end(), out);
+    packet.set_asks(true);
+    allowance.by_keep_alive(path, (packet.reach(out.len()) - packet.start()) as u64);
+    path.track_probe(packet.number());
+    let held = Held { packet, carried: Some(nothing_to_resend()) };
+    held.send(path, ring, ask, sender, allowance, false, out);
+    Some(Ok(()))
+}
+
+/// What holds a datagram back.
+#[derive(Copy, Clone)]
+pub enum Block {
+    Window,
+    /// The pacer, until then.
+    Pacer(Instant),
+    /// The send rate.
+    Rate,
+}
+
+/// Asks for room for a datagram that goes alone. It's held back as data is.
+fn hold<C: Controller, N, R, T>(path: &mut Path<C>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, allowance: &mut Allowance, bytes: u64) -> Option<Block>
+    ensures { result ≡ None → bytes ≤ allowance.new.left }
+    ensures idles { specs.Idles path.old path.new }
+    ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes allowance.old allowance.new }
+    ensures rest { path.new ≡ record path.old { «data» = record path.old.«data» { congestion = path.new.«data».congestion } } }
+{
+    let now = ask.context.now;
+    if !allowance.by_window(path, bytes) {
+        return Some(Block::Window);
+    }
+    if let Some(at) = path.data.congestion.pace(now, bytes) {
+        sender.timers.set(Timer::Pacing, at);
+        return Some(Block::Pacer(at));
+    }
+    if let Some(rate) = sender.rate.as_deref_mut() && let Some(at) = rate.delay(now, bytes) {
+        sender.timers.set(Timer::Pacing, at);
+        return Some(Block::Rate);
+    }
+    None
+}
+
+/// What came of the answer to another address.
+pub enum Answer {
+    None,
+    Held(Block),
+    Sent(Response),
+    Failed(Fault),
+}
+
+/// Answers a PATH_CHALLENGE that came from another address than the path's.
+///
+/// It goes ahead of what the path has to send, so that a full link doesn't keep the address from being validated. It's padded to show that
+/// the address carries datagrams of the full size, as far as that may get them (RFC 9000, section 8.2.2). One that may get too few for
+/// any packet gets none.
+pub fn answer<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    ask: &Ask<'_>,
+    sender: &mut Sender<'_, N, R, T>,
+    allowance: &mut Allowance,
+    out: &mut Vec<u8>,
+) -> Answer
+    requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+    requires empty { length out.old ≡ 0 }
+    ensures { specs.Steps ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new None) }
+    ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes allowance.old allowance.new }
+    ensures sized {
+        elim result [
+            types.single-Answer.Sent it ↦
+              (0 < length out.new) × (length out.new ≤ 1200) × (length out.new ≤ path.old.«data».mtud.current) × (it.is_validated ≡ false → length out.new ≤ 3 * it.heard)
+            | types.single-Answer.None ↦ (length out.new ≡ 0) × (path.new.«data».mtud ≡ path.old.«data».mtud)
+            | types.single-Answer.Held _ ↦ (length out.new ≡ 0) × (path.new.«data».mtud ≡ path.old.«data».mtud)
+            | types.single-Answer.Failed _ ↦ length out.new ≡ 0
+        ]
+    }
+{
+    let (remote, local) = (path.data.remote, ask.envelope.local);
+    let Some(sizes) = ring.sizes(SpaceId::Data) else { return Answer::None };
+    if !path.responses.has_off_path(remote, local) {
+        return Answer::None;
+    }
+    let mtu = path.data.current_mtu().min(SMALLEST_MTU);
+    if let Some(block) = hold(path, ask, sender, allowance, mtu as u64) {
+        return Answer::Held(block);
+    }
+    let validated = match path.previous() {
+        Some(it) if it.data.validated => Some((it.data.remote, it.local)),
+        _ => None,
+    };
+    let Some(response) = path.responses.pop_off_path(remote, local, validated) else { return Answer::None };
+    let capacity = response.pad.min(mtu) as usize;
+    if capacity < least(SpaceId::Data) + sizes.tag {
+        return Answer::None;
+    }
+    let place = Place { space: SpaceId::Data, dst_cid: ask.envelope.dst_cid, capacity };
+    let mut packet = match begin(path, ring, ask, sender, place, out) {
+        Ok(packet) => packet,
+        Err(fault) => return Answer::Failed(fault),
+    };
+    if packet.end().saturating_sub(out.len()) >= TOKEN_SIZE {
+        write_response(response.token, sender.sources.stats, out);
+    }
+    packet.set_asks(true);
+    packet.pad_to(0, capacity);
+    let held = Held { packet, carried: Some(nothing_to_resend()) };
+    held.send(path, ring, ask, sender, allowance, true, out);
+    Answer::Sent(response)
+}
+
+/// Sends a datagram that is longer than the path is known to carry, to find out whether it does.
+pub fn probe_mtu<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    ask: &Ask<'_>,
+    sender: &mut Sender<'_, N, R, T>,
+    allowance: &mut Allowance,
+    out: &mut Vec<u8>,
+) -> Option<Result<(), Fault>>
+    requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+    requires empty { length out.old ≡ 0 }
+    ensures { specs.Steps ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new None) }
+    ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes allowance.old allowance.new }
+    ensures sized {
+        elim result [
+            Some done ↦ elim done [ Ok _ ↦ (0 < length out.new) × (length out.new ≤ path.old.«data».mtud.peer_max) | Err _ ↦ length out.new ≡ 0 ]
+            | None ↦ length out.new ≡ 0
+        ]
+    }
+{
+    let size = path.data.mtud.poll_transmit(ask.context.now)?;
+    if hold(path, ask, sender, allowance, size as u64).is_some() {
+        return None;
+    }
+    let place = Place { space: SpaceId::Data, dst_cid: ask.envelope.dst_cid, capacity: size as usize };
+    let mut packet = match begin(path, ring, ask, sender, place, out) {
+        Ok(packet) => packet,
+        Err(fault) => return Some(Err(fault)),
+    };
+    write_probe(sender, packet.end(), out);
+    packet.set_asks(true);
+    packet.pad_to(0, size as usize);
+    let number = packet.number();
+    let held = Held { packet, carried: Some(nothing_to_resend()) };
+    held.send(path, ring, ask, sender, allowance, false, out);
+    note_probe(path, number);
+    Some(Ok(()))
+}
+
+fn note_probe<C>(path: &mut Path<C>, number: u64)
+    ensures { specs.Idles path.old path.new }
+    ensures bytes { path.new.tracked ≡ path.old.tracked }
+{
+    path.data.mtud.on_probe_sent(number);
+    path.counters.sent_plpmtud_probes = path.counters.sent_plpmtud_probes.saturating_add(1);
+}

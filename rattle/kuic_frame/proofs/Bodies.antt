@@ -59,6 +59,12 @@ close-impl-ConnectionClose-a-write-returns known =
       grind (length-take, known.cut.ensures.value) in
     ( known.cut.result, known.cut.ensures.value, grind_qf, grind_qf (known.put.ensures, known.from-code.ensures, ty, text) )
 
+pub close-impl-ApplicationClose-a-write-returns {𝓁} : needs.close-impl-ApplicationClose-a-write-returns-goal {𝓁}
+close-impl-ApplicationClose-a-write-returns known =
+    let text : known.index-reason.result.now ≡ take known.cut.result known.args.self.now.reason.now = grind known.index-reason.ensures in
+    ( known.cut.result, known.cut.ensures.value, grind (known.cut.ensures, known.saturating_sub.ensures, known.header.is, known.size.ensures, known.size-2.ensures),
+      grind_qf only (known.put.ensures.value, text) )
+
 pub close-impl-ConnectionClose-a-write-returns-clause-within {𝓁} : needs.close-impl-ConnectionClose-a-write-returns-clause-within-goal {𝓁}
 close-impl-ConnectionClose-a-write-returns-clause-within known room =
     let text : known.index-reason.result.now ≡ take known.cut.result known.args.self.now.reason.now = grind known.index-reason.ensures in

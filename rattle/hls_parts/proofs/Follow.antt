@@ -1,0 +1,240 @@
+-- The cuts, as `follow` goes through the rows.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.hls_parts.crate.proofs.Cuts use each-both, each-in, each-push, is-in, length-more
+from Rattle.hls_parts.specs use
+    Among, AreCuts, AreOf, Before, Each, Entry, Fits, Goes, IsCut, IsIn, IsNew, IsOf, IsOfOpen, Kept, Later, Name, Next, Wants, all_shown, drop, last_of, shown_last,
+    first_of, get_elem?, length, name_of, shown_as, tag_of
+from Rattle.hls_parts.specs.Lemmas.Names use among-map, each-map, each-self, later-same
+from Rattle.hls_parts.types use cut-Cut as Cut, index-Index as Index
+from Rattle.hls_rendition.specs use IsNewest, IsPlaylist, Pairs, Precedes, entries
+from Rattle.hls_rendition.types use listed-Listed as Listed, listed-Playlist as Playlist, track-Track as Track, tracks-Tracks as Tracks
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.Decide use dec_lt
+from std.Path use ap, subst, sym, ◌∙◌
+
+each-drop : {A : Type 0} {P : A → Type 0} (all : List A) (count : ℕ) → Each P all → Each P (drop count all)
+each-drop all zero are = are
+each-drop [] (suc count) _ = _
+each-drop (_ ∷ rest) (suc count) (_, are) = each-drop rest count are
+
+pairs-drop : {A : Type 0} {Are : A → A → Type 0} (all : List A) (count : ℕ) → Pairs Are all → Pairs Are (drop count all)
+pairs-drop all zero are = are
+pairs-drop [] (suc count) _ = _
+pairs-drop (_ ∷ rest) (suc count) (_, are) = pairs-drop rest count are
+
+pub some-is : {A : Type 0} {one other : A} → Some one ≡ Some other → one ≡ other
+some-is {one = one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+each-at : {A : Type 0} {P : A → Type 0} (all : List A) (at : ℕ) {it : A} → Each P all → get_elem? all at ≡ Some it → P it
+each-at [] at _ is = absurd (cc (is))
+each-at {P = P} (one ∷ rest) zero (here, _) is = subst P (some-is is) here
+each-at (one ∷ rest) (suc at) (_, are) is = each-at rest at are is
+
+-- One and those from any later place on.
+pairs-later : {A : Type 0} {Are : A → A → Type 0} (all : List A) (at count : ℕ) {it : A} → Pairs Are all → at < count
+    → get_elem? all at ≡ Some it → Each (Are it) (drop count all)
+pairs-later [] at zero _ low _ = absurd (omega low)
+pairs-later [] at (suc count) _ _ _ = _
+pairs-later (one ∷ rest) at zero _ low _ = absurd (omega low)
+pairs-later {Are = Are} (one ∷ rest) zero (suc count) (order, _) _ is =
+    each-drop rest count (subst (λ it. Each (Are it) rest) (some-is is) order)
+pairs-later (one ∷ rest) (suc at) (suc count) (_, more) low is = pairs-later rest at count more (omega low) is
+
+pair-at : {A : Type 0} {Are : A → A → Type 0} (all : List A) (at later : ℕ) {one other : A} → Pairs Are all → at < later
+    → get_elem? all at ≡ Some one → get_elem? all later ≡ Some other → Are one other
+pair-at [] at later _ _ is _ = absurd (cc (is))
+pair-at (it ∷ rest) at zero _ low _ _ = absurd (omega low)
+pair-at {Are = Are} (it ∷ rest) zero (suc later) {other = other} (order, _) _ here there =
+    subst (λ it. Are it other) (some-is here) (each-at rest later order there)
+pair-at (it ∷ rest) (suc at) (suc later) (_, more) low here there = pair-at rest at later more (omega low) here there
+
+-- Every cut comes before the row at `at`.
+pub kept-fits : {old it : Index} {rows : List Entry} {at : ℕ} {had : List Cut} {row : Entry} → Pairs Precedes rows
+    → at ≤ 256 → get_elem? rows at ≡ Some row → Kept old rows at it had → Fits row.row.segment it had
+kept-fits {it = it} {rows} {at} pairs few here kept = record {
+  few = omega (few, kept.few);
+  low = each-map it.cuts (λ _ (index, one, before, there, (_, _, name)).
+      omega (ap (λ name. name.1) name, (pair-at rows index at pairs before there here).segment)) kept.rows_of;
+  each = kept.each;
+  order = kept.order;
+  apart = kept.apart;
+}
+
+-- The same for the segment after the last row.
+pub kept-fits-open : {old it : Index} {rows : List Entry} {had : List Cut} {last : Entry} {at segment : ℕ} → Pairs Precedes rows
+    → at ≤ 256 → get_elem? rows (at - 1) ≡ Some last → last.row.segment < segment → Kept old rows at it had
+    → (now : Index) → now.next ≡ it.next → now.cuts ≡ it.cuts → Fits segment now had
+kept-fits-open {it = it} {rows} {at = at} {segment} pairs few here after kept now next cuts = record {
+  few = omega (few, kept.few, ap length cuts);
+  low = rw cuts (each-map it.cuts (λ _ (index, one, before, there, (_, _, name)). low index one before there (ap (λ name. name.1) name)) kept.rows_of);
+  each = rw next kept.each;
+  order = kept.order;
+  apart = rw cuts kept.apart;
+}
+  where
+    low : {found : ℕ} (index : ℕ) (one : Entry) → index < at → get_elem? rows index ≡ Some one → found ≡ one.row.segment → found < segment
+    low index one before there is = elim (dec_lt index (at - 1)) [
+      | yes less ↦ omega (is, after, (pair-at rows index (at - 1) pairs less there here).segment)
+      | no last ↦
+          let same : index ≡ at - 1 = omega (before, last) in
+          omega (is, after, ap (λ it. it.row.segment) (some-is (sym there ∙ ap (get_elem? rows) same ∙ here)))
+    ]
+
+-- `want` keeps what is true of the cuts, whichever segment it is for.
+pub wants-keep : {old it new : Index} {name : Name} {had left : List Cut} {P : Cut → Type 0}
+    → old.next ≤ it.next → Each (IsCut it.next) had → Each (IsIn old.cuts) had
+    → Each (λ cut. (old.next ≤ cut.id) ⊎ Among (λ was. Later was cut) old.cuts) it.cuts → Each P it.cuts
+    → ((cut : Cut) → name_of cut ≡ name → P cut) → Wants name it new had left
+    → Each (λ cut. (old.next ≤ cut.id) ⊎ Among (λ was. Later was cut) old.cuts) new.cuts × Each P new.cuts
+        × (old.next ≤ new.next) × (length new.cuts ≤ length it.cuts + 1)
+wants-keep next each had was ps step (_, _, _, inl (cuts, next')) = rw cuts (was, ps, omega (next, next'), omega)
+wants-keep {old} {it} next each had was ps step (_, _, _, inr (cut, cuts, name, from)) = rw cuts (
+    each-push it.cuts was (elim from [
+      | inl (at, _, here, _) ↦ inr (among-map old.cuts (λ one is. subst (λ it. Later it cut) (sym is) (later-same cut))
+          (each-at _ at had here))
+      | inr ((id, _, _), _) ↦ inl (omega (next, id))
+    ]),
+    each-push it.cuts ps (step cut name),
+    elim from [ inl (_, _, _, next') ↦ omega (next, next') | inr (_, next') ↦ omega (next, next') ],
+    omega (length-more it.cuts cut))
+
+pub kept-next : {old it new : Index} {rows : List Entry} {at first : ℕ} {had left : List Cut} {row : Entry}
+    → get_elem? rows at ≡ Some row → first_of row ≡ Some first → Kept old rows at it had
+    → Wants ((tag_of row).text, row.row.segment, first) it new had left → AreCuts new.next new.cuts → Kept old rows (at + 1) new left
+kept-next {old} {it} {new} {rows} {at} {first} {had} {left} {row} here starts kept wants are =
+    let (was, rows_of, next, few) = wants-keep {old = old} {it = it} {new = new} kept.next kept.each kept.had kept.was
+          (each-map it.cuts (λ _ (index, one, before, there, is). (index, one, omega (before), there, is)) kept.rows_of)
+          (λ cut name. (at, row, omega, here, (first, starts, name))) wants in
+    let (_, count, is, _) = wants in
+    record {
+      next = next;
+      are = are;
+      few = omega (few, kept.few);
+      rows_of = rows_of;
+      was = was;
+      each = rw is (each-drop had count (each-map had (λ _ (low, few, gone). (omega (low, grows wants), few, gone)) kept.each));
+      order = rw is (pairs-drop had count kept.order);
+      apart = apart wants;
+      had = rw is (each-drop had count kept.had);
+    }
+  where
+    grows : Wants ((tag_of row).text, row.row.segment, first) it new had left → it.next ≤ new.next
+    grows (_, _, _, inl (_, next)) = omega (next)
+    grows (_, _, _, inr (_, _, _, inl (_, _, _, next))) = omega (next)
+    grows (_, _, _, inr (_, _, _, inr (_, next))) = omega (next)
+    apart : Wants ((tag_of row).text, row.row.segment, first) it new had left → Each (λ one. Each (λ other. one.id ≢ other.id) left) new.cuts
+    apart (_, count, is, what) =
+        let olds = each-map it.cuts (λ _ all. each-drop had count all) kept.apart in
+        rw is (elim what [
+          | inl (cuts, _) ↦ rw cuts olds
+          | inr (cut, cuts, _, inl (at, low, here, _)) ↦ rw cuts (each-push it.cuts olds
+              (each-map (drop count had) (λ _ before. before.1) (pairs-later had at count kept.order low here)))
+          | inr (cut, cuts, _, inr ((id, _, _), _)) ↦ rw cuts (each-push it.cuts olds
+              (each-map (drop count had) (λ _ (low, _, _) same. omega (low, same, id)) (each-drop had count kept.each)))
+        ])
+
+-- A row without a group has no cut.
+pub kept-skip : {old it : Index} {rows : List Entry} {at : ℕ} {had : List Cut} → Kept old rows at it had → Kept old rows (at + 1) it had
+kept-skip {it = it} kept = record {
+  next = kept.next;
+  are = kept.are;
+  few = omega (kept.few);
+  rows_of = each-map it.cuts (λ _ (index, one, before, there, is). (index, one, omega (before), there, is)) kept.rows_of;
+  was = kept.was;
+  each = kept.each;
+  order = kept.order;
+  apart = kept.apart;
+  had = kept.had;
+}
+
+pub kept-start : {old it : Index} {rows : List Entry} {at : ℕ} {had : List Cut} → it.next ≡ old.next → it.cuts ≡ []
+    → AreCuts old.next old.cuts → (had ≡ []) ⊎ (had ≡ old.cuts) → Kept old rows at it had
+kept-start {old} {it} next none are (inl empty) = rw empty (record {
+  next = omega (next);
+  are = rw none (record { each = _; order = _; few = omega });
+  few = rw none omega;
+  rows_of = rw none _;
+  was = rw none _;
+  each = _;
+  order = _;
+  apart = rw none _;
+  had = _;
+})
+kept-start {old} {it} next none are (inr all) = rw all (record {
+  next = omega (next);
+  are = rw none (record { each = _; order = _; few = omega });
+  few = rw none omega;
+  rows_of = rw none _;
+  was = rw none _;
+  each = each-map old.cuts (λ _ (low, few, gone). (omega (low, next), few, gone)) are.each;
+  order = are.order;
+  apart = rw none _;
+  had = each-self old.cuts;
+})
+
+pub shown-at : (rows : List Listed) (at : ℕ) {it : Listed} → get_elem? rows at ≡ Some it → get_elem? (all_shown rows) at ≡ Some (shown_as it)
+shown-at [] at is = absurd (cc (is))
+shown-at (one ∷ rows) zero is = ap (λ it. Some (shown_as it)) (some-is is)
+shown-at (one ∷ rows) (suc at) is = shown-at rows at is
+
+among-at : {A : Type 0} {P : A → Type 0} (all : List A) (at : ℕ) {it : A} → get_elem? all at ≡ Some it → P it → Among P all
+among-at [] at is _ = absurd (cc (is))
+among-at {P = P} (one ∷ rest) zero is holds = inl (subst P (sym (some-is is)) holds)
+among-at (one ∷ rest) (suc at) is holds = inr (among-at rest at is holds)
+
+among-front : {A : Type 0} {P : A → Type 0} (front back : List A) → Among P front → Among P (front ++ back)
+among-front [] back never = absurd never
+among-front (_ ∷ front) back (inl here) = inl here
+among-front (_ ∷ front) back (inr there) = inr (among-front front back there)
+
+among-back : {A : Type 0} {P : A → Type 0} (front back : List A) → Among P back → Among P (front ++ back)
+among-back [] back here = here
+among-back (_ ∷ front) back there = inr (among-back front back there)
+
+-- Each cut is of a row that the playlist has.
+pub kept-rows : {old it : Index} {at : ℕ} {had : List Cut} (tracks : Tracks) (playlist : Playlist) → IsPlaylist tracks playlist
+    → Kept old (all_shown playlist.rows) at it had → AreOf tracks it.cuts
+kept-rows {it = it} tracks playlist is kept = each-map it.cuts (λ cut (index, row, _, here, of). inl
+    (subst (Among (λ row. IsOf row cut)) (sym is.is) (among-back is.gone (all_shown playlist.rows ++ is.later)
+        (among-front (all_shown playlist.rows) is.later (among-at (all_shown playlist.rows) index here of))))) kept.rows_of
+
+pub newest-is : {track : Option Track} {found : Option (RefValue Track)} {one : Track} {other : RefValue Track} → IsNewest track found
+    → track ≡ Some one → found ≡ Some other → one ≡ other.now
+newest-is {track = None} _ is _ = absurd (cc (is))
+newest-is {track = Some it} {found = None} never _ _ = absurd never
+newest-is {track = Some it} {found = Some ref} same is found = sym (some-is is) ∙ sym same ∙ ap (λ it. it.now) (some-is found)
+
+pub drop-at : {A : Type 0} (list : List A) (at : ℕ) {it : A} → get_elem? list at ≡ Some it → drop at list ≡ it ∷ drop (suc at) list
+drop-at [] at is = absurd (cc (is))
+drop-at (one ∷ list) zero is = ap (λ it. it ∷ list) (some-is is)
+drop-at (_ ∷ list) (suc at) is = drop-at list at is
+
+pub shown-length : (rows : List Listed) → length (all_shown rows) ≡ length rows
+shown-length [] = refl
+shown-length (_ ∷ rows) = ap suc (shown-length rows)
+
+pub drop-all : {A : Type 0} (list : List A) (at : ℕ) → length list ≤ at → drop at list ≡ []
+drop-all [] zero _ = refl
+drop-all [] (suc at) _ = refl
+drop-all (_ ∷ list) zero over = absurd (omega over)
+drop-all (_ ∷ list) (suc at) over = drop-all list at (omega over)
+
+-- ---- What is listed
+
+-- The last row listed, from how `show` finds that.
+pub last-listed : (rows : List Listed) (count : ℕ) {last : Option (RefValue Listed)} → count ≤ length rows
+    → Gets (count - 1 < length rows) (λ it. get_elem? rows (count - 1) ≡ Some it.now) last → 0 < count
+    → shown_last last ≡ last_of count (all_shown rows)
+last-listed rows zero _ _ some = absurd (omega some)
+last-listed rows (suc count) {last = None} le none _ = absurd (none (omega le))
+last-listed rows (suc count) {last = Some it} _ (_, is) _ = sym (shown-at rows count (ap (λ at. get_elem? rows at) {x = count} {y = suc count - 1} omega ∙ is))
+
+pub none-listed : (rows : List Listed) (count : ℕ) → count ≤ 0 → None ≡ last_of count (all_shown rows)
+none-listed rows zero _ = refl
+none-listed rows (suc _) none = absurd (omega none)
+
+pub adds-last : {rows : List Entry} {count : ℕ} {last : Option (RefValue Listed)} {segment : ℕ} → shown_last last ≡ last_of count rows
+    → Next (shown_last last) segment → Next (last_of count rows) segment
+adds-last {segment = segment} is next = subst (λ last. Next last segment) is next

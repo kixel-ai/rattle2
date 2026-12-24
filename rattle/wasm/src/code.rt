@@ -34,6 +34,18 @@ pub enum Instr {
     Numeric(u8),
 }
 
+/// Instructions with their nesting, which a module has as a flat list.
+#[derive(Drop)]
+#[total]
+pub enum Code {
+    /// None of these begins or ends a construct.
+    Plain(Vec<Instr>),
+    Then(Box<Code>, Box<Code>),
+    InBlock(Box<Code>),
+    InLoop(Box<Code>),
+    InIf(Box<Code>, Box<Code>),
+}
+
 pub const END: u8 = 0x0b;
 pub const CONST_I32: u8 = 0x41;
 

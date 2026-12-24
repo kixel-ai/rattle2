@@ -1,6 +1,6 @@
 //! What each kind of stream says, and when it may.
 //!
-//! As in `session_parts::talk`, a method that writes a message requires a state that has it. False from one says that the
+//! As in `lite_parts::talk`, a method that writes a message requires a state that has it. False from one says that the
 //! message didn't fit or can't be written, and then nothing was.
 
 use crate::wire::VERSION;
@@ -12,7 +12,7 @@ use moq_ietf::{
 };
 use moq_coding::StreamError;
 use moq_coding::ietf::to_stream_code;
-use moq_lite::handshake::Setup;
+use moq_framing::handshake::Setup;
 use session_parts::pipe::{Pen, Pipe};
 use session_tracks::group_out::Framing;
 

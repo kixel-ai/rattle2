@@ -10,9 +10,11 @@ const argument = ([type, value]) => {
   return type === "f32" ? new Float32Array(new Uint32Array([value]).buffer)[0] : value;
 };
 
-const result = (value) => {
-  if (value === undefined) return null;
-  return String(typeof value === "bigint" ? BigInt.asUintN(64, value) : value >>> 0);
+// Each as a number without a sign, or a float's bits. JavaScript has several results as an array, and gives no types, so a
+// float that is whole looks like an integer.
+const result = (type, value) => {
+  if (type === "i64") return String(BigInt.asUintN(64, value));
+  return String(type === "f32" ? new Uint32Array(new Float32Array([value]).buffer)[0] : value >>> 0);
 };
 
 const commands = {
@@ -29,7 +31,11 @@ const commands = {
     return null;
   },
   read: (at, count) => Buffer.from(memory.buffer, at, count).toString("hex"),
-  call: (name, ...words) => result(exports[name](...words.map(argument))),
+  call(name, types, ...words) {
+    const found = exports[name](...words.map(argument));
+    const values = types.length === 1 ? [found] : found;
+    return types.map((type, index) => result(type, values[index]));
+  },
 };
 
 for await (const line of createInterface({ input: process.stdin })) {

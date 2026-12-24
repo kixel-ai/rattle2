@@ -1,0 +1,136 @@
+-- The code of a `switch` finds the arm that has the number.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Expressions use chain
+from Rattle.mir2wasm.crate.proofs.Numbers use at, code_at, eq_words
+from Rattle.mir2wasm.crate.proofs.Operators use small_width
+from Rattle.mir2wasm.crate.proofs.Values use both, constant_int
+from Rattle.mir2wasm.specs.Lower use constant, holds, is_any, or_keys, push, scalar_of, table_of, type_of, val_of
+use Rattle.mir2wasm.specs.Lower as specs
+from Rattle.mir2wasm.specs.Means use all_keys, is_key, scalar_for, some_keys, word
+from Rattle.mir2wasm.types use lower-Lower as Scope, mir-Operand as Operand, types-Scalar as Scalar
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, goes, steps, truth
+from Rattle.wasm.types use I64, Numeric, code-Instr as Instr, types-Signature as Signature
+from RattleIntegers.Integer use ℤ, eqb_ℤ
+from RattleLanguage.Options use find, is_some
+from RattleLanguage.Proofs.Value use fits-from_bits
+from RattleLanguage.Syntax use IntTy, i16, i8, u16, u32, u64, u8
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Value use fits, from_bits, to_bits, width
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+key_small : (own : IntTy) (it : Scalar) (key : ℕ) → scalar_for own ≡ some it → is_key it key ≡ true → ltb key (2 ^ width own) ≡ true
+key_small u8 Scalar.U8 key _ is = grind_qf
+key_small u16 Scalar.U16 key _ is = grind_qf
+key_small u32 Scalar.U32 key _ is = grind_qf
+key_small u64 Scalar.U64 key _ is = grind_qf
+key_small i8 Scalar.I8 key _ is = grind_qf
+key_small i16 Scalar.I16 key _ is = grind_qf
+key_small mir.i32 Scalar.I32 key _ is = grind_qf
+key_small mir.i64 Scalar.I64 key _ is = grind_qf
+key_small _ _ key is _ = absurd (grind only is)
+
+equals_at : (own : IntTy) (it : Scalar) → scalar_for own ≡ some it
+    → elim (val_of it) [ I64 ↦ 0x51 | _ ↦ 0x46 ] ≡ code_at own (0x46, 0x51)
+equals_at u8 Scalar.U8 _ = refl
+equals_at u16 Scalar.U16 _ = refl
+equals_at u32 Scalar.U32 _ = refl
+equals_at u64 Scalar.U64 _ = refl
+equals_at i8 Scalar.I8 _ = refl
+equals_at i16 Scalar.I16 _ = refl
+equals_at mir.i32 Scalar.I32 _ = refl
+equals_at mir.i64 Scalar.I64 _ = refl
+equals_at _ _ is = absurd (grind only is)
+
+same_key : (own : IntTy) (n : ℤ) (key : ℕ) → width own ≤ 64 → fits own n ≡ true → ltb key (2 ^ width own) ≡ true
+    → eqb_ℤ n (from_bits own key) ≡ eqb (to_bits own n) key
+same_key mir.u128 n key short small is = absurd (omega short)
+same_key mir.i128 n key short small is = absurd (omega short)
+same_key u8 n key short small is = grind_qf
+same_key u16 n key short small is = grind_qf
+same_key u32 n key short small is = grind_qf
+same_key u64 n key short small is = grind_qf
+same_key i8 n key short small is = grind_qf
+same_key i16 n key short small is = grind_qf
+same_key mir.i32 n key short small is = grind_qf
+same_key mir.i64 n key short small is = grind_qf
+
+mod _ (calls : Calls) (signatures : List Signature) (locals : List wasm.Value) (world : World) (scope : Scope) (source : Operand)
+    (own : IntTy) (n : ℤ) (it : Scalar) (kind : scalar_for own ≡ some it) (small : fits own n ≡ true)
+    (is : scalar_of (table_of scope) (type_of scope source) ≡ some it)
+    (pushes : (stack : List wasm.Value)
+      → steps calls signatures (push scope source) (at locals stack world) ≡ goes (at locals (word own n ∷ stack) world)) where
+  key_right : (key : ℕ) (stack : List wasm.Value) → is_key it key ≡ true
+      → steps calls signatures (specs.is_key scope source key) (at locals stack world)
+        ≡ goes (at locals (truth (eqb (to_bits own n) key) ∷ stack) world)
+  key_right key stack covered =
+      let inside = key_small own it key kind covered in
+      let short = small_width own it kind in
+      let compares : steps calls signatures [ Numeric (elim (val_of it) [ I64 ↦ 0x51 | _ ↦ 0x46 ]) ]
+            (at locals (word own (from_bits own key) ∷ word own n ∷ stack) world)
+            ≡ goes (at locals (truth (eqb (to_bits own n) key) ∷ stack) world) =
+          ap (λ opcode. steps calls signatures [ Numeric opcode ] (at locals (word own (from_bits own key) ∷ word own n ∷ stack) world)) (equals_at own it kind)
+          ∙ eq_words calls signatures locals stack world own n (from_bits own key) short small
+              (fits-from_bits own key ((ltb-eq-true_iff key (2 ^ width own)).0 inside))
+          ∙ ap (λ same. goes (at locals (truth same ∷ stack) world)) (same_key own n key short small inside) in
+      rw is
+        (chain calls signatures (push scope source) _ _ _ _ (pushes stack)
+          (chain calls signatures [ constant it key ] [ Numeric (elim (val_of it) [ I64 ↦ 0x51 | _ ↦ 0x46 ]) ]
+            (at locals (word own n ∷ stack) world) (at locals (word own (from_bits own key) ∷ word own n ∷ stack) world) _
+            (constant_int calls signatures locals (word own n ∷ stack) world own it key kind inside) compares))
+
+  found_in : List ℕ → Bool
+  found_in keys = is_some (find (eqb (to_bits own n)) keys)
+
+  found-cons : (key : ℕ) (rest : List ℕ) → found_in (key ∷ rest) ≡ (eqb (to_bits own n) key || found_in rest)
+  unfolding found_in
+  found-cons key rest = by_test (eqb (to_bits own n) key) (find (eqb (to_bits own n)) rest)
+    where
+      by_test : (is : Bool) (later : Option ℕ) → is_some (cond is (some key) later) ≡ (is || is_some later)
+      by_test true later = refl
+      by_test false later = refl
+
+  assoc : (a b c : Bool) → ((a || b) || c) ≡ (a || (b || c))
+  assoc true b c = refl
+  assoc false b c = refl
+
+  either : (a b : Bool) (stack : List wasm.Value)
+      → steps calls signatures [ Numeric 0x72 ] (at locals (truth b ∷ truth a ∷ stack) world)
+        ≡ goes (at locals (truth (a || b) ∷ stack) world)
+  either true true stack = refl
+  either true false stack = refl
+  either false true stack = refl
+  either false false stack = refl
+
+  or_right : (keys : List ℕ) (before : Bool) (stack : List wasm.Value) → all_keys it keys ≡ true
+      → steps calls signatures (or_keys scope source keys) (at locals (truth before ∷ stack) world)
+        ≡ goes (at locals (truth (before || found_in keys) ∷ stack) world)
+  unfolding found_in
+  or_right [] true stack covered = refl
+  or_right [] false stack covered = refl
+  or_right (key ∷ rest) before stack covered =
+      let (is_one, others) = both (is_key it key) (all_keys it rest) covered in
+      chain calls signatures (specs.is_key scope source key) _ _ _ _ (key_right key (truth before ∷ stack) is_one)
+        (chain calls signatures [ Numeric 0x72 ] (or_keys scope source rest)
+          (at locals (truth (eqb (to_bits own n) key) ∷ truth before ∷ stack) world)
+          (at locals (truth (before || eqb (to_bits own n) key) ∷ stack) world) _ (either before (eqb (to_bits own n) key) stack)
+          (or_right rest (before || eqb (to_bits own n) key) stack others
+            ∙ ap (λ is. goes (at locals (truth is ∷ stack) world))
+              (assoc before (eqb (to_bits own n) key) (found_in rest) ∙ ap (before ||◌) (sym (found-cons key rest)))))
+
+  -- What it leaves for an arm's `if`.
+  pub any_right : (keys : List ℕ) (stack : List wasm.Value) → some_keys it keys ≡ true
+      → steps calls signatures (is_any scope source keys) (at locals stack world)
+        ≡ goes (at locals (truth (is_some (find (eqb (to_bits own n)) keys)) ∷ stack) world)
+  unfolding found_in
+  any_right [] stack covered = absurd (false≢true covered)
+  any_right (key ∷ rest) stack covered =
+      let (is_one, others) = both (is_key it key) (all_keys it rest) covered in
+      chain calls signatures (specs.is_key scope source key) _ _ _ _ (key_right key stack is_one)
+        (or_right rest (eqb (to_bits own n) key) stack others
+          ∙ ap (λ is. goes (at locals (truth is ∷ stack) world)) (sym (found-cons key rest)))

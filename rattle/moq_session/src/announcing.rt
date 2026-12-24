@@ -1,7 +1,9 @@
 //! What Rattle's interpreter and the translation both run of announcements, to compare them.
 
-use crate::cases::{Pair, Script, fold};
-use crate::edge::{Announced, Config, Endpoint, Event, Limits, Origin, Probing, Rights, Start, Stream, Token};
+use crate::edge::{Announced, Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, Rights, Start, Stream, Token};
+use session_checks::pair::Pair;
+use crate::cases::FIRST_GROUP;
+use session_checks::script::{Script, fold};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How long an end shows a broadcast that it lost as one that isn't available, in milliseconds: 32 hops of 25 each.
@@ -81,7 +83,7 @@ impl Given {
 }
 
 /// The two ends never announce the same, so that each shows only what the other does.
-fn identity(end: usize, number: usize) -> &'static str {
+fn name(end: usize, number: usize) -> &'static str {
     match (end % 2, number % 2) {
         (0, 0) => "one",
         (0, _) => "two",
@@ -211,7 +213,8 @@ impl Side {
         'news: while left > 0 {
             left -= 1;
             let Some(news) = end.announced() else { return true };
-            let key = (String::from(end.path()), String::from(end.identity()));
+            let Some(identity) = end.identity() else { return false };
+            let key = (String::from(end.path()), String::from(identity.as_str()));
             match news {
                 Announced::Live { epoch, above, available: _ } => {
                     self.shown.insert(key, (epoch, above));
@@ -271,7 +274,7 @@ fn wanted(teller: &Side, reader: &Side, show: &Vec<&'static str>, limit: &Vec<&'
     }
     let reads = widest(&reads);
     'live: for ((number, id), epoch) in teller.live.iter() {
-        let (at, identity) = (path(*number), identity(from, *id));
+        let (at, identity) = (path(*number), name(from, *id));
         'told: for read in reads.iter() {
             if is_in(at, read) {
                 offer(&mut told, at, identity, *epoch, 0);
@@ -300,7 +303,7 @@ fn wanted(teller: &Side, reader: &Side, show: &Vec<&'static str>, limit: &Vec<&'
 }
 
 /// The ends decide on the tokens that came, and hear what became of theirs. Gives whether the second may have the track then.
-fn attend(pair: &mut Pair, sides: &mut [Side; 2], now: u64) -> bool {
+fn attend(pair: &mut Pair<Endpoint, Event>, sides: &mut [Side; 2], now: u64) -> bool {
     'heard: for _ in 0..1000 {
         let Some((at, event)) = pair.heard.pop() else { break };
         let Some(end) = pair.end(at) else { break };
@@ -313,13 +316,13 @@ fn attend(pair: &mut Pair, sides: &mut [Side; 2], now: u64) -> bool {
     }
     let Some(publisher) = pair.ends.get(0) else { return false };
     let may = sides[0].allowed(publisher, false, now).iter().any(|region| is_in("a/b", region));
-    pair.is_barred = !may;
+    pair.barred = if may { None } else { Some(FIRST_GROUP) };
     may
 }
 
 /// Whether each end shows just what the other announces of what it wants and what the rights let through, and says that it is
 /// synced. Folds that into the hash.
-fn agree(pair: &mut Pair, sides: &mut [Side; 2], now: u64, is_routing: bool) -> bool {
+fn agree(pair: &mut Pair<Endpoint, Event>, sides: &mut [Side; 2], now: u64, is_routing: bool) -> bool {
     let mut allowed = Vec::new();
     'allowed: for (side, end) in sides.iter().zip(pair.ends.iter()) {
         allowed.push((side.allowed(end, false, now), side.allowed(end, true, now)));
@@ -356,7 +359,7 @@ fn agree(pair: &mut Pair, sides: &mut [Side; 2], now: u64, is_routing: bool) -> 
 }
 
 /// All arrives, and what follows from that. Gives whether the second may have had the track at all times.
-fn rest(pair: &mut Pair, sides: &mut [Side; 2], now: u64) -> bool {
+fn rest(pair: &mut Pair<Endpoint, Event>, sides: &mut [Side; 2], now: u64) -> bool {
     let mut may = true;
     'rounds: for _ in 0..4 {
         pair.settle(24);
@@ -397,7 +400,10 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
     }
     let Some(publisher) = pair.end(0) else { return 0 };
     let Some(source) = publisher.open_track() else { return 0 };
-    publisher.publish("a/b", "video", source);
+    // Whichever of its broadcasts there is the newest, it has the track.
+    let (Some(first), Some(second)) = (Identity::named(name(0, 0)), Identity::named(name(0, 1))) else { return 0 };
+    publisher.publish("a/b", &first, "video", Info::new(), source);
+    publisher.publish("a/b", &second, "video", Info::new(), source);
     'groups: for key in 0..(how / 4 % 8) as u64 {
         if let Some(group) = publisher.begin(source, key) {
             publisher.finish(group);
@@ -406,7 +412,7 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
     publisher.finish_track(source);
     let Some(subscriber) = pair.end(1) else { return 0 };
     let Some(sink) = subscriber.open_track() else { return 0 };
-    if subscriber.subscribe("a/b", "video", Start::Oldest, None, 3, sink).is_none() {
+    if subscriber.subscribe("a/b", None, "video", Start::Oldest, None, 3, sink).is_none() {
         return 0;
     }
     let mut now: u64 = 0;
@@ -424,14 +430,16 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
             0 | 1 => {
                 let (number, id) = (more % 8, more / 8 % 2);
                 epoch = epoch.saturating_add(1);
-                if !end.announce(path(number), identity(at, id), epoch) {
+                let Some(identity) = Identity::named(name(at, id)) else { return 0 };
+                if !end.announce(path(number), &identity, epoch) {
                     return 0;
                 }
                 side.live.insert((number, id), epoch);
             }
             2 => {
                 let (number, id) = (more % 8, more / 8 % 2);
-                end.unannounce(path(number), identity(at, id));
+                let Some(identity) = Identity::named(name(at, id)) else { return 0 };
+                end.unannounce(path(number), &identity);
                 side.live.remove(&(number, id));
             }
             3 | 4 => {

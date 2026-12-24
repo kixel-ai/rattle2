@@ -57,7 +57,7 @@ pub type Rank = (bool, Reverse<i8>, Metric);
 pub struct Offer {
     /// Every node it crossed, the forwarding node it leads to first and the sender last.
     pub path: Vec<Hop>,
-    /// A node on its path sent GOAWAY: it ranks below every route that avoids one.
+    /// It crosses a draining session: it ranks below every route that avoids one.
     pub draining: bool,
     /// The lowest link priority on its path.
     pub priority: i8,
@@ -190,6 +190,12 @@ impl Port {
         }
     }
 
+    /// Whether what the neighbour gives entered here from a client: over its own session, or filed by the origin for a
+    /// session that exchanges no claims or an in-process producer.
+    pub fn is_client(&self) -> bool {
+        self.local && self.routing().is_none()
+    }
+
     /// Whether the other end never forwards.
     pub fn is_endpoint(&self) -> bool {
         match &self.role {
@@ -206,7 +212,7 @@ pub struct Here<'a> {
     pub closed: &'a BTreeMap<(Id, Id), u64>,
     /// Closed sessions a live heard route still names.
     pub dead: &'a BTreeMap<Hop, NodeName>,
-    /// Nodes named as draining.
+    /// Nodes whose every route ranks as draining. The router names none, since a GOAWAY demotes only its own session.
     pub draining: &'a BTreeSet<NodeName>,
 }
 

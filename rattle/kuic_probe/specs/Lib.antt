@@ -3,4 +3,5 @@ pub mod Bandwidth
 pub mod Mtu
 pub from Bandwidth use *
 pub from Mtu use *
+pub from Rattle.kuic_frame.specs.Rooms use Stays
 pub from Rattle.core.specs.Numbers.Int.Duration use nanos

@@ -12,7 +12,7 @@ use track_engine::engine::{Engine, Taken};
 use track_ledger::table::Id;
 
 use crate::wire::VERSION;
-use moq_lite::handshake::SETUP;
+use moq_framing::handshake::SETUP;
 
 /// A stream that only has padding, which nobody reads.
 const PADDING: u64 = 0x132B3E28;

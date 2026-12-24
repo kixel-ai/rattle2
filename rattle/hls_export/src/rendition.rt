@@ -3,11 +3,32 @@
 use hls_escape::Token;
 use hls_grid::Timestamp;
 use hls_mpd::Span;
-use hls_playlist::{Segment, Snapshot, media};
-use hls_rendition::{Listed, Size, Source, Tracks};
+use hls_parts::{Answer, Index, Request, Shown};
+use hls_playlist::{Part, Segment, Snapshot, media};
+use hls_rendition::{Epoch, Listed, Size, Source, Tracks};
 use hls_window::{Cursor, Lost, Next, Phase, Window};
 
 use crate::clock::Clock;
+
+/// What a request for a playlist with parts says.
+#[derive(Clone, Copy, Drop)]
+pub struct LowLatency {
+    /// The longest `part_target_so_far` of all renditions in the broadcast, so that they hold back alike.
+    pub hold_back: u128,
+    /// Whether the player takes an update without the oldest segments (`_HLS_skip`).
+    pub is_delta: bool,
+}
+
+/// Which parts of a segment a URL has.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Served {
+    /// All of them.
+    Whole,
+    /// Those so far, as it isn't complete.
+    SoFar,
+    /// All but the last. Another track took over and cut that one short, so the segment has another URL, whose parts are all there.
+    ButLast,
+}
 
 /// One rendition. Each time is one of its track.
 ///
@@ -15,6 +36,7 @@ use crate::clock::Clock;
 #[derive(Drop)]
 pub struct Rendition {
     tracks: Tracks,
+    parts: Index,
 }
 
 impl Rendition {
@@ -22,13 +44,16 @@ impl Rendition {
     pub fn new(source: Source, depth: u128, discontinuity: u64) -> Rendition
         ensures { specs.counted result.tracks ≡ discontinuity }
     {
-        Rendition { tracks: Tracks::new(source, depth, discontinuity) }
+        let tracks = Tracks::new(source, depth, discontinuity);
+        let parts = Index::new(tracks.length());
+        Rendition { tracks, parts }
     }
 
     /// How long the newest track serves a group after it is replaced, in nanoseconds.
     pub fn set_max_age(&mut self, max_age: Option<u128>)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.set_max_age(max_age);
     }
@@ -38,12 +63,15 @@ impl Rendition {
     pub fn set_init(&mut self, id: u64, init: Option<Token>)
         ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old.tracks)) (specs.map specs.uninit (specs.entries self.new.tracks)) }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.set_init(id, init);
     }
 
     /// Names the run of the publisher that is under way.
-    pub fn label(&mut self, generation: Option<Token>) {
+    pub fn label(&mut self, generation: Option<Token>)
+        ensures parts { self.new.parts ≡ self.old.parts }
+    {
         self.tracks.label(generation);
     }
 
@@ -64,6 +92,7 @@ impl Rendition {
     pub fn raise_target_duration(&mut self, target: u64)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.raise_target(target);
     }
@@ -75,6 +104,7 @@ impl Rendition {
     pub fn replace(&mut self, source: Source)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.replace(source);
     }
@@ -88,6 +118,7 @@ impl Rendition {
     pub fn retire(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.retire();
     }
@@ -99,6 +130,7 @@ impl Rendition {
             (self.old.tracks.over ≡ None → specs.counted self.new.tracks ≡ specs.raised (specs.counted self.old.tracks))
             × (specs.counted self.old.tracks ≤ specs.counted self.new.tracks)
         }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.restart(generation);
     }
@@ -107,6 +139,7 @@ impl Rendition {
     pub fn cut(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.cut();
     }
@@ -116,6 +149,7 @@ impl Rendition {
     pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<Size>)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.group(start, pts, media, reach, size);
     }
@@ -124,6 +158,7 @@ impl Rendition {
     pub fn reach(&mut self, at: Timestamp)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.reach(at);
     }
@@ -132,6 +167,7 @@ impl Rendition {
     pub fn end(&mut self, at: Timestamp)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.end(at);
     }
@@ -140,14 +176,26 @@ impl Rendition {
     pub fn stop(&mut self, start: Option<u64>, at: Timestamp)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.stop(start, at);
+    }
+
+    /// Whether groups may be missing after the newest, until `break_continuity` says that they are. Until then no playlist lists the
+    /// parts of the segment that isn't complete, as it may end without groups that came after those.
+    pub fn doubt(&mut self, is_doubtful: bool)
+        ensures { specs.KeepRows self.old.tracks self.new.tracks }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
+    {
+        self.tracks.doubt(is_doubtful);
     }
 
     /// Groups are missing after the newest.
     pub fn break_continuity(&mut self)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.break_continuity();
     }
@@ -156,6 +204,7 @@ impl Rendition {
     pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.finish(reach, end);
     }
@@ -164,6 +213,7 @@ impl Rendition {
     pub fn fail(&mut self)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.fail();
     }
@@ -172,6 +222,7 @@ impl Rendition {
     pub fn fail_all(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
+        ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.fail_all();
     }
@@ -183,10 +234,30 @@ impl Rendition {
         self.tracks.find(tag, segment)
     }
 
-    /// The media playlist. `None` until there is a segment whose init segment is known, and for a track that failed. A `query` is
-    /// added to each URL.
-    pub fn media_playlist(&self, clock: Option<Clock>, query: Option<&[u8]>) -> Option<Vec<u8>>
-        ensures { specs.ReadsTracks self.now.tracks query result }
+    /// What the playlist lists of its `rows`, and after them.
+    fn shown(&self, rows: &Vec<Listed<'_>>, low_latency: Option<LowLatency>, is_finished: bool) -> Shown
+        ensures { specs.Shows self.now.tracks self.now.parts.cuts (specs.all_shown rows.now) result.count result.open }
+        ensures whole { low_latency ≡ None → specs.OnlyGaps (specs.drop result.count (specs.all_shown rows.now)) }
+    {
+        if is_finished || low_latency.is_none() {
+            return Shown { count: rows.len(), open: None };
+        }
+        let mut shown = self.parts.show(&self.tracks, rows);
+        if self.parts.target().is_none() {
+            shown.open = None;
+        }
+        if shown.open.is_none() {
+            // Players load the last row even if the next one covers all of it, so it waits for that one.
+            'covered: while shown.count > 0 && rows[shown.count - 1].is_covered() {
+                shown.count -= 1;
+            }
+        }
+        shown
+    }
+
+    /// What the media playlist says. `None` until there is a segment, for a track that failed, and while an init segment is missing.
+    fn snapshot(&self, clock: Option<Clock>, low_latency: Option<LowLatency>) -> Option<Snapshot>
+        ensures { (it : _) → result ≡ Some it → specs.Lists self.now low_latency it }
     {
         let is_finished = match self.tracks.phase() {
             Phase::Live => false,
@@ -194,18 +265,25 @@ impl Rendition {
             Phase::Failed => return None,
         };
         let playlist = self.tracks.playlist();
-        if playlist.rows.is_empty() && !is_finished {
+        let rows = playlist.rows;
+        let part_target = if low_latency.is_some() { self.parts.target() } else { None };
+        let Shown { count, mut open } = self.shown(&rows, low_latency, is_finished);
+        // Players that load no parts need a segment, and a playlist without any names the newest track's init segment.
+        if count == 0 && (!is_finished || self.tracks.init().is_none()) {
             return None;
         }
         let mut segments = Vec::new();
         let mut last = None;
-        let mut has_own = playlist.rows.is_empty();
-        'listed: for it in playlist.rows {
+        let mut at = 0;
+        'listed: while at < count {
+            let it = &rows[at];
             let map = if it.is_inherited {
                 let Some(init) = it.init() else { return None };
                 Some(init.clone())
             } else {
-                has_own = true;
+                if self.tracks.init().is_none() {
+                    return None;
+                }
                 None
             };
             let row = it.row;
@@ -220,27 +298,172 @@ impl Rendition {
                     Some(clock) => clock.date(row.media),
                     None => None,
                 },
-                parts: Vec::new(),
+                parts: if part_target.is_some() { self.parts.parts(&self.tracks, it) } else { Vec::new() },
             });
             last = Some(row.discontinuity);
+            at += 1;
         }
-        let snapshot = Snapshot {
+        if self.tracks.init().is_none() {
+            // Every row is of a track that another replaced. They don't wait for the init segment that only this one needs.
+            open = None;
+        }
+        // A player that has the first segment's discontinuity from before would count it twice, once it left.
+        let is_whole = match rows.first() {
+            Some(first) => first.row.is_broken,
+            None => true,
+        };
+        Some(Snapshot {
             target_duration: self.tracks.target_duration(),
             media_sequence: playlist.sequence,
             discontinuity_sequence: playlist.discontinuity,
             segments,
             is_finished,
             generation: self.tracks.generation().clone(),
-            part_target: None,
-            hold_back: None,
-            open: None,
-            is_delta: false,
+            part_target,
+            hold_back: match low_latency {
+                Some(it) => Some(it.hold_back),
+                None => None,
+            },
+            open,
+            is_delta: match low_latency {
+                Some(it) => it.is_delta && !is_whole,
+                None => false,
+            },
+        })
+    }
+
+    /// The media playlist, with parts if it is for `low_latency`. `None` until there is a segment whose init segment is known, and for
+    /// a track that failed. A `query` is added to each URL.
+    pub fn media_playlist(&self, clock: Option<Clock>, query: Option<&[u8]>, low_latency: Option<LowLatency>) -> Option<Vec<u8>>
+        ensures { specs.ReadsTracks self.now.tracks query low_latency result }
+    {
+        let snapshot = self.snapshot(clock, low_latency)?;
+        let none = Token::empty();
+        let init = match self.tracks.init() {
+            Some(init) => init,
+            // Every row names the one that it needs.
+            None => &none,
         };
-        match self.tracks.init() {
-            Some(init) => Some(media::render(&snapshot, init, query)),
-            None if has_own => None,
-            None => Some(media::render(&snapshot, &Token::empty(), query)),
+        Some(media::render(&snapshot, init, query))
+    }
+
+    /// The bits of an `f64` that the catalog has for the first track's frame rate, which gives `EXT-X-PART-INF`. Without a rate, the
+    /// first part does.
+    pub fn declare_rate(&mut self, rate: u64)
+        ensures { specs.Follows self.old self.new }
+    {
+        self.parts.declare_rate(rate);
+    }
+
+    /// The longest that a part is, in nanoseconds, or an estimate until there is one. See `LowLatency`.
+    pub fn part_target_so_far(&self) -> u128 {
+        self.parts.known_target(&self.tracks)
+    }
+
+    /// Has the playlist's parts follow its segments, after any of them changed. `cutting` then says which are to be cut into parts,
+    /// the open one among them. Until then a playlist lists the parts that it had, and a request for more waits.
+    ///
+    /// `is_caught_up` says whether the newest group of the track has come. Only then is a request too far ahead.
+    pub fn follow_parts(&mut self, is_caught_up: bool)
+        ensures { specs.Follows self.old self.new }
+        ensures all { specs.AreOf self.new.tracks self.new.parts.cuts }
+    {
+        self.parts.follow(&self.tracks, is_caught_up);
+    }
+
+    /// Lets go of all parts, once nobody reads them.
+    pub fn clear_parts(&mut self)
+        ensures { specs.Follows self.old self.new }
+        ensures all { self.new.parts.cuts ≡ [] }
+    {
+        self.parts.clear();
+    }
+
+    /// The segments that wait for their parts, oldest first, by a name that no other ever has. The number of each is beside it.
+    pub fn cutting(&self) -> Vec<(u64, u64)> {
+        self.parts.cutting(&self.tracks)
+    }
+
+    /// The source and the groups of a segment that waits for its parts, and whether these are all.
+    pub fn cut_groups(&self, id: u64) -> Option<(u64, &[u64], bool)>
+        ensures { specs.FetchesCut self.now id result }
+    {
+        let cut = self.parts.named(&self.tracks, id)?;
+        if let Some(it) = self.tracks.find(cut.tag().bytes(), cut.segment()) {
+            // Another one may have its URL now, or it became a gap.
+            let first = it.row.groups.first()?;
+            return if cut.is_of(it.tag(), it.row.segment, first) { Some((it.source().id, it.row.groups.starts(), true)) } else { None };
         }
+        let open = self.tracks.open()?;
+        let source = self.tracks.newest()?.source();
+        let &first = open.groups.first()?;
+        if cut.is_of(&source.tag, open.segment, first) { Some((source.id, open.groups, false)) } else { None }
+    }
+
+    /// The source and the groups of the segment that the URL of a part names, and which of its parts that URL has. Unlike `segment`,
+    /// this finds the one that isn't complete, and one that was cut short by the URL it had before.
+    pub fn part_groups(&self, tag: &[u8], segment: u64) -> Option<(u64, &[u64], Served)>
+        ensures { specs.FetchesPart self.now tag.now segment result }
+    {
+        if let Some(it) = self.tracks.find(tag, segment) {
+            return Some((it.source().id, it.row.groups.starts(), Served::Whole));
+        }
+        if let Some(it) = self.tracks.find_cut(tag, segment) {
+            return Some((it.source().id, it.row.groups.starts(), Served::ButLast));
+        }
+        let (source, groups) = self.tracks.find_open(tag, segment)?;
+        Some((source.id, groups, Served::SoFar))
+    }
+
+    /// The next part of a segment that waits for it: how long it is, in nanoseconds and bytes, and whether a player can start there.
+    pub fn part(&mut self, id: u64, duration: u128, length: u64, is_independent: bool)
+        ensures { specs.Follows self.old self.new }
+        ensures one {
+            let part : specs.Part = record { duration = duration; length = length; is_independent = is_independent } in
+            specs.Changes id (specs.Pushes part self.old.parts.most) self.old.parts.cuts self.new.parts.cuts
+        }
+    {
+        self.parts.part(id, Part { duration, length, is_independent });
+    }
+
+    /// A segment has all its parts.
+    pub fn finish_parts(&mut self, id: u64)
+        ensures { specs.Follows self.old self.new }
+        ensures one { specs.Changes id specs.Finishes self.old.parts.cuts self.new.parts.cuts }
+    {
+        self.parts.finish(id);
+    }
+
+    /// The media of a segment is gone, so it is listed without parts.
+    pub fn lose_parts(&mut self, id: u64)
+        ensures { specs.Follows self.old self.new }
+        ensures one { specs.Changes id specs.Loses self.old.parts.cuts self.new.parts.cuts }
+    {
+        self.parts.lose(id);
+    }
+
+    /// Changes whenever the playlist starts anew. For `reload`, as of when the request came.
+    pub fn epoch(&self) -> Epoch
+        ensures { result ≡ specs.epoch_of self.now.tracks }
+    {
+        self.tracks.epoch()
+    }
+
+    /// Whether a request for a playlist waits. One may ask for a segment (`_HLS_msn`), and for a part of it (`_HLS_part`).
+    pub fn reload(&self, request: Option<Request>) -> Answer
+        ensures { specs.Answers self.now.tracks self.now.parts request result }
+    {
+        self.parts.reload(&self.tracks, request)
+    }
+
+    /// The newest segment and part, for the `EXT-X-RENDITION-REPORT` in the playlists of other renditions.
+    pub fn last_part(&self) -> Option<(u64, u64)> {
+        self.parts.last_part(&self.tracks)
+    }
+
+    /// Whether a playlist that is complete also has all of its parts. Players never load that one again.
+    pub fn has_last_parts(&self) -> bool {
+        self.parts.is_finished(&self.tracks)
     }
 
     /// The segments of the DASH manifest: those of the newest track with media that lasts a millisecond.

@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use mp4_atom::{Any, DecodeMaybe, Encode, FixedPoint, Ftyp, Moov, Mvex, Trak, Trex};
-use rand::RngExt;
+use rand::{RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
 use crate::inputs::bytes;
-use crate::scripts;
+use crate::{loose, scripts};
 
 /// The tracks of moq-mux's own files.
 static FIXTURES: LazyLock<Vec<Moov>> = LazyLock::new(|| {
@@ -70,13 +70,18 @@ fn long(random: &mut Pcg64Mcg) -> u64 {
     }
 }
 
+/// How long something lasts, or `None` if nobody knows.
+fn length(random: &mut Pcg64Mcg) -> Option<u64> {
+    Some(long(random)).filter(|it| *it != u64::MAX && random.random_bool(0.8))
+}
+
 fn change(random: &mut Pcg64Mcg, trak: &mut Trak) {
     let tkhd = &mut trak.tkhd;
     tkhd.track_id = number(random);
     if random.random_bool(0.5) {
         tkhd.creation_time = long(random);
         tkhd.modification_time = long(random);
-        tkhd.duration = long(random);
+        tkhd.duration = length(random);
         tkhd.layer = number(random) as u16;
         tkhd.alternate_group = number(random) as u16;
         tkhd.volume = FixedPoint::new(random.random(), random.random());
@@ -104,7 +109,7 @@ fn change(random: &mut Pcg64Mcg, trak: &mut Trak) {
     if random.random_bool(0.5) {
         mdhd.creation_time = long(random);
         mdhd.modification_time = long(random);
-        mdhd.duration = long(random);
+        mdhd.duration = length(random);
         mdhd.timescale = number(random);
     }
     if random.random_bool(0.5) {
@@ -168,16 +173,47 @@ fn publish(random: &mut Pcg64Mcg) -> Vec<u8> {
     out
 }
 
+/// Those of other packagers.
+static OTHERS: LazyLock<Vec<(String, Vec<u8>)>> = LazyLock::new(loose::files);
+
+/// How long the script for a rendition is, ahead of its init segment. `pass` of `cases.rt` splits there.
+const SCRIPT: usize = 64;
+
 /// A script for a rendition, and mostly its init segment.
 pub fn pass(random: &mut Pcg64Mcg) -> Vec<u8> {
-    let mut data = bytes(random, 64);
+    let mut data = bytes(random, SCRIPT);
     if random.random_bool(0.9) {
-        data.append(&mut publish(random));
+        let mut init = if random.random_bool(0.5) {
+            OTHERS[random.random_range(0..OTHERS.len())].1.clone()
+        } else {
+            publish(random)
+        };
+        if random.random_bool(0.7) {
+            init = loose::loosen(random, &init);
+        }
+        data.append(&mut init);
     }
     if random.random_bool(0.02) {
         data.truncate(random.random_range(0..=data.len()));
     }
     data
+}
+
+/// Each file of another packager as it is, for renditions of all sorts. The port refuses none of them.
+pub fn files(port: fn(&[u8]) -> Vec<u8>, real: fn(&[u8]) -> Vec<u8>) {
+    let mut random = Pcg64Mcg::seed_from_u64(3);
+    let mut taken = 0;
+    for (name, init) in OTHERS.iter() {
+        for _ in 0..200 {
+            let input = [bytes(&mut random, SCRIPT), init.clone()].concat();
+            let answer = port(&input);
+            assert!(!is_refused("pass", &answer), "the port refuses {name}");
+            assert!(answer == real(&input), "{name}");
+            taken += usize::from(answer.windows(4).any(|it| it == b"moov"));
+        }
+    }
+    assert!(taken > 100 * OTHERS.len());
+    println!("pass of {} files of other packagers: {taken} init segments", OTHERS.len());
 }
 
 /// Whether the port says that moq-mux wouldn't publish this segment. Then it matters not what moq-mux makes of it.

@@ -1,41 +1,23 @@
 //! Declares a track by the init segment that its catalog entry carries, as `Export::declaration` and `extract_init` of moq-mux's
 //! `container/fmp4/export.rs` do, and turns its picture as `container/rotation.rs` does.
 //!
-//! moq-mux decodes that segment with mp4-atom, and encodes it again. This copies the boxes that say what a sample is instead. So it
-//! only takes a segment of the form that moq-mux's own importer publishes, and refuses any other.
+//! moq-mux decodes that segment with mp4-atom, and encodes it again: in an order of its own, and without what it doesn't know or
+//! need. This copies the boxes that say what a sample is instead, in that order. It takes only boxes that mp4-atom writes as they
+//! are or drops, and refuses a segment with any other.
 
 #![total]
 #![never_panics]
 
+pub mod dropped;
 pub mod reading;
+pub mod sample;
 pub mod turning;
 
 use mux_init::boxes::{put_box, Defaults, Header, Media, Track};
 use mux_init::entry::Turn;
 use mux_init::language;
-use reading::{count, find, has_only, is_mvhd, mdhd, tkhd, trex, Fields};
-
-const FTYP: u32 = 0x6674_7970;
-const MOOV: u32 = 0x6d6f_6f76;
-const MVHD: u32 = 0x6d76_6864;
-const MVEX: u32 = 0x6d76_6578;
-const MEHD: u32 = 0x6d65_6864;
-const TREX: u32 = 0x7472_6578;
-const TRAK: u32 = 0x7472_616b;
-const TKHD: u32 = 0x746b_6864;
-const EDTS: u32 = 0x6564_7473;
-const META: u32 = 0x6d65_7461;
-const SENC: u32 = 0x7365_6e63;
-const TREF: u32 = 0x7472_6566;
-const UDTA: u32 = 0x7564_7461;
-const MDIA: u32 = 0x6d64_6961;
-const MDHD: u32 = 0x6d64_6864;
-const HDLR: u32 = 0x6864_6c72;
-const MINF: u32 = 0x6d69_6e66;
-const STBL: u32 = 0x7374_626c;
-const STSD: u32 = 0x7374_7364;
-const OPUS: u32 = 0x4f70_7573;
-const DOPS: u32 = 0x644f_7073;
+use reading::*;
+use sample::Entry;
 
 /// Why a segment can't be carried over.
 #[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
@@ -45,35 +27,225 @@ pub enum CarryError {
     MultipleTracks,
     /// The track's box has 32 bits for its scale.
     Scale,
-    /// It isn't of the form that moq-mux publishes, and moq-mux may take it.
+    /// It has a box that moq-mux fails on, or would change.
     Unsupported,
+    /// A box would be too large to say its size.
+    TooLarge,
+}
+
+/// What a catalog says of a track that counts more than its init segment, and the shape of a picture that has none there.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Said<'a> {
+    /// A BCP 47 tag.
+    pub language: Option<&'a [u8]>,
+    pub turn: Option<Turn>,
+    /// How wide the picture is shown, for how high.
+    pub aspect: Option<(u32, u32)>,
+}
+
+/// What a `trak` says.
+#[derive(Drop)]
+struct Own {
+    header: Header,
+    media: Media,
+    hdlr: Vec<u8>,
+    entry: Entry,
+    /// The samples' tables after `stsd`.
+    tables: Vec<u8>,
+    /// `vmhd` or `smhd`, which has nothing of use.
+    kind: Vec<u8>,
+    /// The language again, with a region or a script. It counts more than the one in `mdhd`.
+    elng: Vec<u8>,
+    rest: Vec<u8>,
 }
 
 /// What the init segment of one track says.
 #[derive(Drop)]
 pub struct Source {
-    /// The body of its `ftyp`.
-    pub brands: Vec<u8>,
-    header: Header,
-    media: Media,
-    handler: Vec<u8>,
-    rest: Vec<u8>,
-    /// The samples of an Opus track that only warm its decoder up, of 48,000 a second.
-    pre_skip: u16,
+    /// The body of its `ftyp`, if it has one.
+    pub brands: Option<Vec<u8>>,
+    own: Own,
     defaults: Defaults,
 }
 
-/// How many samples an Opus track skips, or 0 of any other.
-fn pre_skip(minf: &[u8]) -> Option<u16> {
-    let mut fields = Fields { rest: find(find(minf, STBL)?, STSD)? };
-    let (_, count) = (fields.word()?, fields.word()?);
-    if count != 1 {
-        return Some(0);
+/// The only data reference that mp4-atom writes for media in the same file.
+const FILES: &[u8] = b"\0\0\0\0\0\0\0\x01\0\0\0\x0curl \0\0\0\x01";
+
+/// Whether a table of samples is as mp4-atom writes it, with as many entries as it says.
+fn is_table(kind: u32, body: &[u8]) -> bool {
+    let mut fields = Fields { rest: body };
+    let mut size = || -> Option<(u32, u32)> {
+        // Groups of samples are described in as many bytes each since version 1.
+        if fields.word()? != (if kind == SGPD { 0x0100_0000 } else { 0 }) {
+            return None;
+        }
+        let first = fields.word()?;
+        match kind {
+            STTS | CTTS => Some((first, 8)),
+            STSC => Some((first, 12)),
+            STSS | STCO => Some((first, 4)),
+            CO64 => Some((first, 8)),
+            // Either one size for all, or that of each.
+            STSZ => Some((fields.word()?, if first == 0 { 4 } else { 0 })),
+            SBGP => Some((fields.word()?, 8)),
+            SGPD => {
+                let each = fields.word()?;
+                if each == 0 || first == 0x7265_6673 { None } else { Some((fields.word()?, each)) }
+            }
+            _ => None,
+        }
+    };
+    match size() {
+        Some((count, each)) => fields.rest.len() as u64 == count as u64 * each as u64,
+        None => false,
     }
-    let Some(record) = find(fields.rest, OPUS) else { return Some(0) };
-    let mut fields = Fields { rest: find(record.get(28..)?, DOPS)? };
-    let _version_and_channels = fields.half()?;
-    fields.half()
+}
+
+/// The tables after `stsd`, in mp4-atom's order. They are empty unless some samples are in no fragment.
+fn tables(stbl: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    if !has_only(stbl, &[STSD, STTS, STSC, STSZ, CTTS, STSS, STCO, CO64, SBGP, SGPD], &[SBGP, SGPD]) {
+        return None;
+    }
+    let _ = (find(stbl, STTS)?, find(stbl, STSC)?, find(stbl, STSZ)?);
+    'tables: for kind in [STTS, STSC, STSZ, CTTS, STSS, STCO, CO64, SBGP, SGPD] {
+        let mut rest = stbl;
+        'boxes: while let Some(it) = next(&mut rest) {
+            if it.kind != kind {
+                continue 'boxes;
+            }
+            if !is_table(kind, it.body) {
+                return None;
+            }
+            put_box(&mut out, kind, it.body)?;
+        }
+    }
+    Some(out)
+}
+
+/// `vmhd` or `smhd`, of which there is one.
+fn kind_of(minf: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    match (find(minf, VMHD), find(minf, SMHD)) {
+        (Some(it), None) if it.len() == 12 && it.starts_with(&[0, 0, 0, 1]) => put_box(&mut out, VMHD, it)?,
+        (None, Some(it)) => match it {
+            &[0, 0, 0, 0, _, _, 0, 0] => put_box(&mut out, SMHD, it)?,
+            _ => return None,
+        },
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// The boxes of `trak` after `mdia` that moq-mux keeps: which tracks it refers to, and its roles.
+fn extras(trak: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    if let Some(tref) = find(trak, TREF) {
+        let mut rest = tref;
+        let mut body = Vec::new();
+        'kinds: while !rest.is_empty() {
+            let it = next(&mut rest)?;
+            if it.body.len() % 4 != 0 {
+                return None;
+            }
+            put_box(&mut body, it.kind, it.body)?;
+        }
+        put_box(&mut out, TREF, body.as_slice())?;
+    }
+    if let Some(udta) = find(trak, UDTA) {
+        let mut rest = udta;
+        let mut body = Vec::new();
+        'roles: while !rest.is_empty() {
+            let it = next(&mut rest)?;
+            if is_room(it.kind) {
+                continue 'roles;
+            }
+            // A scheme and a value.
+            let (head, texts) = it.body.split_at_checked(4)?;
+            let scheme = text(texts)?;
+            let value = text(texts.get(scheme.len().checked_add(1)?..)?)?;
+            if it.kind != KIND || head != &[0; 4] || texts.len() != scheme.len().checked_add(value.len())?.checked_add(2)? {
+                return None;
+            }
+            put_box(&mut body, KIND, it.body)?;
+        }
+        put_box(&mut out, UDTA, body.as_slice())?;
+    }
+    Some(out)
+}
+
+/// Whether this is fields of zeros but for what kind a track is, and a name.
+fn is_hdlr(it: &[u8]) -> bool {
+    match it {
+        &[0, 0, 0, 0, 0, 0, 0, 0, _, _, _, _, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ref name @ ..] => {
+            text(name).is_some_and(|it| it.len() < name.len() && name.len() - it.len() == 1)
+        }
+        _ => false,
+    }
+}
+
+/// Which boxes `moov` may have. moq-mux drops all but the first two.
+const MOVIE: [u32; 6] = [TRAK, MVEX, MVHD, UDTA, META, IODS];
+
+impl Own {
+    fn read(trak: &[u8]) -> Option<Own>
+        ensures { (it : _) → result ≡ Some it → specs.Has 0x68646c72 it.hdlr trak.now }
+    {
+        let mdia = find(trak, MDIA)?;
+        let (hdlr, minf) = (find(mdia, HDLR)?, find(mdia, MINF)?);
+        let (dinf, stbl) = (find(minf, DINF)?, find(minf, STBL)?);
+        if !find(trak, EDTS).is_none_or(dropped::is_edts)
+            || !has_only(trak, &[TKHD, MDIA, EDTS, TREF, UDTA], &[])
+            || !has_only(mdia, &[MDHD, HDLR, MINF, ELNG], &[])
+            || !has_only(minf, &[DINF, STBL, VMHD, SMHD], &[])
+            || !has_only(dinf, &[DREF], &[])
+            || find(dinf, DREF)? != FILES
+            || !is_hdlr(hdlr)
+        {
+            return None;
+        }
+        let mut elng = Vec::new();
+        if let Some(it) = find(mdia, ELNG) {
+            let (head, name) = it.split_at_checked(4)?;
+            if head != &[0; 4] || text(name)?.len().checked_add(1)? != name.len() {
+                return None;
+            }
+            put_box(&mut elng, ELNG, it)?;
+        }
+        Some(Own {
+            header: tkhd(find(trak, TKHD)?)?,
+            media: mdhd(find(mdia, MDHD)?)?,
+            hdlr: hdlr.to_vec(),
+            entry: Entry::read(find(stbl, STSD)?)?,
+            tables: tables(stbl)?,
+            kind: kind_of(minf)?,
+            elng,
+            rest: extras(trak)?,
+        })
+    }
+
+    /// The boxes of `mdia` after `mdhd`.
+    fn handler(&self, said: Said<'_>) -> Option<Vec<u8>> {
+        let mut entries = Vec::new();
+        entries.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+        put_box(&mut entries, self.entry.kind, self.entry.body(said.aspect)?.as_slice())?;
+        let mut tables = Vec::new();
+        put_box(&mut tables, STSD, entries.as_slice())?;
+        tables.extend_from_slice(self.tables.as_slice());
+        let mut minf = Vec::new();
+        let mut files = Vec::new();
+        put_box(&mut files, DREF, FILES)?;
+        put_box(&mut minf, DINF, files.as_slice())?;
+        put_box(&mut minf, STBL, tables.as_slice())?;
+        minf.extend_from_slice(self.kind.as_slice());
+        let mut out = Vec::new();
+        put_box(&mut out, HDLR, self.hdlr.as_slice())?;
+        put_box(&mut out, MINF, minf.as_slice())?;
+        if said.language.is_none() {
+            out.extend_from_slice(self.elng.as_slice());
+        }
+        Some(out)
+    }
 }
 
 impl Source {
@@ -82,85 +254,86 @@ impl Source {
         ensures { (it : _) → result ≡ Ok it → specs.Carries init.now it }
     {
         let moov = find(init, MOOV).ok_or(CarryError::Unsupported)?;
-        if !has_only(init, &[FTYP, MOOV], None) || !has_only(moov, &[MVHD, MVEX, TRAK], Some(TRAK)) {
+        let brands = find(init, FTYP);
+        let has_brands = brands.is_none_or(|it| it.len() >= 8 && it.len() % 4 == 0);
+        if !has_brands || !has_only(init, &[FTYP, MOOV], &[]) || !has_movie(moov) {
             return Err(CarryError::Unsupported);
         }
-        match count(moov, TRAK) {
-            0 => return Err(CarryError::NoTracks),
-            1 => {}
-            _ => return Err(CarryError::MultipleTracks),
-        }
-        Source::of(init, moov).ok_or(CarryError::Unsupported)
-    }
-
-    fn of(init: &[u8], moov: &[u8]) -> Option<Source>
-        requires { specs.Within (specs.box 0x6d6f6f76 moov.now) init.now }
-        ensures { (it : _) → result ≡ Some it → specs.Carries init.now it }
-    {
-        let brands = find(init, FTYP)?;
-        let mvex = find(moov, MVEX)?;
-        let trak = find(moov, TRAK)?;
-        let mdia = find(trak, MDIA)?;
-        let (hdlr, minf) = (find(mdia, HDLR)?, find(mdia, MINF)?);
-        if !has_only(mvex, &[MEHD, TREX], None)
-            || !has_only(trak, &[TKHD, MDIA, EDTS, META, SENC, TREF, UDTA], None)
-            || !has_only(mdia, &[MDHD, HDLR, MINF], None)
-            || !is_mvhd(find(moov, MVHD)?)
-            || brands.len() < 8
-            || brands.len() % 4 != 0
-        {
-            return None;
-        }
-        let mut handler = Vec::new();
-        put_box(&mut handler, HDLR, hdlr)?;
-        put_box(&mut handler, MINF, minf)?;
-        // In this order.
-        let mut rest = Vec::new();
-        'kinds: for kind in [META, SENC, TREF, UDTA] {
-            if let Some(body) = find(trak, kind) {
-                put_box(&mut rest, kind, body)?;
+        let (defaults, extends) = defaults(moov).ok_or(CarryError::Unsupported)?;
+        let mut found = None;
+        let mut is_one = true;
+        let mut rest = moov;
+        'tracks: while let Some(it) = next(&mut rest) {
+            if it.kind == TRAK {
+                is_one = found.is_none();
+                found = Some(Own::read(it.body).ok_or(CarryError::Unsupported)?);
             }
         }
-        Some(Source {
-            brands: brands.to_vec(),
-            header: tkhd(find(trak, TKHD)?)?,
-            media: mdhd(find(mdia, MDHD)?)?,
-            handler,
-            rest,
-            pre_skip: pre_skip(minf)?,
-            defaults: trex(find(mvex, TREX)?)?,
-        })
+        let own = found.ok_or(CarryError::NoTracks)?;
+        if !is_one {
+            return Err(CarryError::MultipleTracks);
+        }
+        // An `Export` of moq-mux takes the last, and a `Muxer` all.
+        if extends > 1 {
+            return Err(CarryError::Unsupported);
+        }
+        Ok(Source { brands: brands.map(|it| it.to_vec()), own, defaults })
     }
 
     /// Its ticks per second.
     pub fn scale(&self) -> u32 {
-        self.media.scale
+        self.own.media.scale
     }
 
-    /// Declares the track with this number and scale. The catalog's language and turn count more than the source's, if it says any.
-    pub fn track(self, id: u32, scale: u64, language: Option<&[u8]>, turn: Option<Turn>) -> Result<Track, CarryError>
+    /// Declares the track with this number and scale.
+    pub fn track(self, id: u32, scale: u64, said: Said<'_>) -> Result<Track, CarryError>
         ensures {
-            (track : _) → result ≡ Ok track →
-                (track.id ≡ id) × (track.media.scale ≡ scale) × (track.handler ≡ self.handler) × (track.rest ≡ self.rest)
+            (track : _) → result ≡ Ok track → (track.id ≡ id) × (track.media.scale ≡ scale)
         }
     {
         let scale = u32::try_from(scale).map_err(|_| CarryError::Scale)?;
-        let mut header = self.header;
-        if let Some(turn) = turn {
+        let own = self.own;
+        let mut header = own.header;
+        if let Some(turn) = said.turn {
             header.matrix = turning::turned(turn, header);
         }
-        let mut media = Media { scale, ..self.media };
-        if language.is_some() || !language::is_named(media.language) {
-            media.language = language::packed(language);
+        let mut media = Media { scale, ..own.media };
+        if said.language.is_some() || !language::is_named(media.language) {
+            media.language = language::packed(said.language);
         }
         Ok(Track {
             id,
             header,
             media,
-            handler: self.handler,
-            skipped: self.pre_skip as u64 * scale as u64 / 48_000,
-            rest: self.rest,
+            handler: own.handler(said).ok_or(CarryError::TooLarge)?,
+            skipped: own.entry.pre_skip as u64 * scale as u64 / 48_000,
+            rest: own.rest,
             defaults: self.defaults,
         })
     }
+}
+
+/// Whether all that `moov` has besides its track can be read.
+fn has_movie(moov: &[u8]) -> bool {
+    find(moov, MVHD).is_some_and(is_mvhd)
+        && find(moov, UDTA).is_none_or(dropped::is_udta)
+        && find(moov, META).is_none_or(dropped::is_meta)
+        && find(moov, MVEX).is_none_or(dropped::is_mvex)
+        && has_only(moov, &MOVIE, &[TRAK])
+}
+
+/// What fragments leave out, as the last `trex` says, and how many there are. Without one, they say all but which entry of `stsd`
+/// they are of.
+fn defaults(moov: &[u8]) -> Option<(Defaults, usize)> {
+    let mut found = Defaults { entry: 1, duration: 0, size: 0, flags: 0 };
+    let mut count = 0;
+    let mvex = find(moov, MVEX).unwrap_or(&[]);
+    let mut rest = mvex;
+    'boxes: while let Some(it) = next(&mut rest) {
+        if it.kind == TREX {
+            found = trex(it.body)?;
+            count += 1;
+        }
+    }
+    Some((found, count))
 }

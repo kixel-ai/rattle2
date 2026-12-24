@@ -1,0 +1,135 @@
+//! What moq-mux reads and then drops. It fails on a box that mp4-atom can't read, even on one of these, so this says of each whether
+//! mp4-atom surely can.
+
+use crate::reading::{has_only, is_text, next, Fields, Reader, ELST, HDLR, ILST, MEHD, META, TREX};
+
+/// Shaka Packager's name and version. mp4-atom doesn't know it, so that it may have anything.
+const ID32: u32 = 0x4944_3332;
+
+/// Boxes of `udta` that mp4-atom reads there: chapters, copyrights, roles and ratings.
+const READ: [u32; 4] = [0x6368_706c, 0x6370_7274, 0x6b69_6e64, 0x7274_6e67];
+
+/// The title, the date, the encoder, a description and the copyright, which are each a text.
+const TEXTS: [u32; 5] = [0xa96e_616d, 0xa964_6179, 0xa974_6f6f, 0x6465_7363, 0x6370_7274];
+/// A picture.
+const COVR: u32 = 0x636f_7672;
+
+/// Whether an entry of iTunes' metadata is a text.
+fn is_entry(it: &[u8]) -> bool {
+    match it {
+        &[a, b, c, d, b'd', b'a', b't', b'a', 0, 0, 0, 1, _, _, _, _, ref text @ ..] => {
+            u32::from_be_bytes([a, b, c, d]) != 1 && is_text(text)
+        }
+        _ => false,
+    }
+}
+
+fn is_ilst(data: &[u8]) -> bool {
+    let mut rest = data;
+    let mut seen: Vec<u32> = Vec::new();
+    'boxes: while !rest.is_empty() {
+        let Some(it) = next(&mut rest) else { return false };
+        if TEXTS.contains(&it.kind) {
+            if seen.contains(&it.kind) || !is_entry(it.body) {
+                return false;
+            }
+            seen.push(it.kind);
+        } else if it.kind == COVR {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether this is the body of a handler with a name that can be read.
+fn is_handler(it: &[u8]) -> bool {
+    match it.split_at_checked(24) {
+        Some((_, name)) => crate::reading::text(name).is_some(),
+        None => false,
+    }
+}
+
+/// Whether this is `meta` with only a handler and what an encoder says of itself.
+pub fn is_meta(it: &[u8]) -> bool {
+    let Some((_, boxes)) = it.split_at_checked(4) else { return false };
+    let mut rest = boxes;
+    let Some(first) = next(&mut rest) else { return false };
+    // QuickTime has no fields ahead of the boxes, and mp4-atom tells the two apart by where the first kind is.
+    if first.kind != HDLR || !is_handler(first.body) || boxes.starts_with(b"hdlr") {
+        return false;
+    }
+    'boxes: while !rest.is_empty() {
+        let Some(it) = next(&mut rest) else { return false };
+        let is_known = it.kind == ID32 || crate::reading::is_room(it.kind) || it.kind == ILST && is_ilst(it.body);
+        if !is_known {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether this is `udta` with that, and with boxes that mp4-atom doesn't know.
+pub fn is_udta(it: &[u8]) -> bool {
+    let mut rest = it;
+    let mut has_meta = false;
+    'boxes: while !rest.is_empty() {
+        let Some(it) = next(&mut rest) else { return false };
+        if READ.contains(&it.kind) {
+            return false;
+        }
+        if it.kind == META {
+            if has_meta || !is_meta(it.body) {
+                return false;
+            }
+            has_meta = true;
+        }
+    }
+    true
+}
+
+/// Whether these are the entries of an `elst`, and nothing after them.
+fn is_elst(it: &[u8]) -> bool {
+    let mut fields = Reader { rest: it };
+    let mut entries = || -> Option<bool> {
+        let version = fields.byte()?;
+        let _flags = fields.take(3)?;
+        let mut count = Fields { rest: fields.take(4)? }.word()?;
+        let (size, wide) = match version {
+            0 => (12, 4),
+            1 => (20, 8),
+            _ => return None,
+        };
+        'entries: while count > 0 {
+            let entry = fields.take(size)?;
+            let start = entry.get(wide..2 * wide)?;
+            // It starts at a time, or at -1 where nothing is shown.
+            if start[0] >= 128 && !start.iter().all(|it| *it == 255) {
+                return None;
+            }
+            count -= 1;
+        }
+        Some(fields.rest.is_empty())
+    };
+    entries() == Some(true)
+}
+
+/// Whether this is `edts`.
+pub fn is_edts(it: &[u8]) -> bool {
+    match crate::reading::find(it, ELST) {
+        Some(elst) => is_elst(elst) && has_only(it, &[ELST], &[]),
+        None => has_only(it, &[], &[]),
+    }
+}
+
+/// Whether this is `mvex`, whose `trex` are read elsewhere.
+pub fn is_mvex(it: &[u8]) -> bool {
+    let is_mehd = match crate::reading::find(it, MEHD) {
+        Some(mehd) => match mehd.first() {
+            Some(0) => mehd.len() == 8,
+            Some(1) => mehd.len() == 12,
+            _ => false,
+        },
+        None => true,
+    };
+    is_mehd && has_only(it, &[MEHD, TREX], &[TREX])
+}

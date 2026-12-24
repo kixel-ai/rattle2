@@ -1,21 +1,32 @@
 -- Which bytes of an init segment a track keeps.
-from Prim.Native.Nat use ℕ
-from Rattle.moq_mux_core.specs.Written use boxes, item
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Numbers.Bits use big_endian
 pub from Rattle.moq_mux_core.specs.Written use box, word
 pub from Rattle.core.specs.Numbers.Int use Fits
 from Rattle.mux_carry.types use Source
+from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
 from std.Path use ◌≡◌
 
--- These bytes are somewhere in those.
-abbrev pub Within : (part all : List ℕ) → Type 0
-Within part all = (before : List ℕ) × (after : List ℕ) × (all ≡ before ++ (part ++ after))
+abbrev pub long : ℕ → List ℕ
+long = big_endian 8
 
--- Its brands and the boxes that say how to read its samples are the segment's own, byte for byte.
+-- A header of a box: with its size in 32 bits, in 64, or as the 0 of one that goes on to the end.
+abbrev pub IsHeader : (kind : ℕ) → (body header : List ℕ) → Type 0
+IsHeader kind body header =
+    (header ≡ word (8 + length body) ++ word kind)
+    ⊎ ((header ≡ word 1 ++ (word kind ++ long (16 + length body)))
+    ⊎ (header ≡ word 0 ++ word kind))
+
+-- A box of this kind and with this body is somewhere in there.
+abbrev pub Has : (kind : ℕ) → (body all : List ℕ) → Type 0
+Has kind body all =
+    (before : List ℕ) × (header : List ℕ) × (after : List ℕ)
+    × (all ≡ before ++ (header ++ (body ++ after))) × IsHeader kind body header
+
+-- Its brands and what says which kind of track it is are the segment's own, byte for byte.
 pub record Carries (init : List ℕ) (it : Source) : Type 0 where
-  pub brands_are : Within (box 0x66747970 it.brands) init
-  pub hdlr : List ℕ
-  pub minf : List ℕ
-  pub handler_is : it.handler ≡ boxes [ item 0x68646c72 hdlr, item 0x6d696e66 minf ]
-  pub has_hdlr : Within (box 0x68646c72 hdlr) init
-  pub has_minf : Within (box 0x6d696e66 minf) init
+  pub brands_are : (brands : _) → it.brands ≡ some brands → Has 0x66747970 brands init
+  pub hdlr_is : Has 0x68646c72 it.own.hdlr init

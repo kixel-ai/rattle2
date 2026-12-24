@@ -2,6 +2,7 @@
 
 mod inits;
 mod inputs;
+mod loose;
 mod scripts;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -351,6 +352,9 @@ fn main() {
     for target in targets {
         if target.name == "remux" {
             fixtures(target);
+        }
+        if target.name == "pass" {
+            inits::files(target.port, target.real);
         }
         fuzz(target, count);
     }

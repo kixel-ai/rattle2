@@ -18,12 +18,16 @@ pub(crate) struct Deadline {
 
 impl Deadline {
     /// Why the dial of this number failed at its deadline.
-    pub fn why(self, id: u64) -> Why {
+    pub fn why(self, id: u64) -> Why
+        ensures { result ≡ specs.why_of self id }
+    {
         if self.is_slow { Why::Slow(id) } else { Why::Late(id) }
     }
 }
 
-pub(crate) fn earliest(one: Option<Instant>, two: Option<Instant>) -> Option<Instant> {
+pub(crate) fn earliest(one: Option<Instant>, two: Option<Instant>) -> Option<Instant>
+    ensures { result ≡ specs.earliest one two }
+{
     match (one, two) {
         (Some(one), Some(two)) => Some(if two < one { two } else { one }),
         (None, two) => two,
@@ -31,7 +35,9 @@ pub(crate) fn earliest(one: Option<Instant>, two: Option<Instant>) -> Option<Ins
     }
 }
 
-pub(crate) fn is_due(at: Option<Instant>, now: Instant) -> bool {
+pub(crate) fn is_due(at: Option<Instant>, now: Instant) -> bool
+    ensures { result ≡ specs.is_due at now }
+{
     match at {
         Some(at) => at <= now,
         None => false,
@@ -97,7 +103,9 @@ pub(crate) enum Stage {
 }
 
 impl Stage {
-    pub fn is_established(self) -> bool {
+    pub fn is_established(self) -> bool
+        ensures { result ≡ specs.is_established self }
+    {
         !matches!(self, Stage::Pending(_))
     }
 }
@@ -165,7 +173,9 @@ impl Probe {
         }
     }
 
-    pub fn step(&mut self, now: Instant, die: u32) -> Need {
+    pub fn step(&mut self, now: Instant, die: u32) -> Need
+        ensures { specs.Needs now self.old self.new result }
+    {
         let (deadline, answer) = match &self.state {
             Probing::Due(at) => return if *at <= now { Need::Ask } else { Need::Nothing },
             Probing::Dialing { deadline, flight: _ } => (*deadline, None),
@@ -211,8 +221,8 @@ pub(crate) struct Live {
 pub(crate) enum Duty {
     Nothing,
     Establish(Stage),
-    /// Its peer told it to go, at this time.
-    Drained(Instant, Goaway),
+    /// Its peer told it to go.
+    Drained(Goaway),
     Dropped(u64),
     /// The caller wants another session.
     HandOver,
@@ -222,12 +232,16 @@ pub(crate) enum Duty {
 
 impl Live {
     /// When a session whose peer can't answer counts as established.
-    pub fn healthy_at(&self, config: &Config) -> Option<Instant> {
+    pub fn healthy_at(&self, config: &Config) -> Option<Instant>
+        ensures { result ≡ specs.healthy_at config.now self.now }
+    {
         if self.is_silent { Some(after(self.since, config.backoff.healthy)) } else { None }
     }
 
     /// When the peer has to have answered the credential.
-    pub fn deadline(&self) -> Option<Deadline> {
+    pub fn deadline(&self) -> Option<Deadline>
+        ensures { result ≡ specs.answer_by self.now }
+    {
         match self.stage {
             Stage::Pending(deadline) if !self.is_silent => deadline,
             _ => None,
@@ -237,7 +251,7 @@ impl Live {
     /// A young session that is told to go, but nowhere else, came from the process that restarts. Another dial would only reach that
     /// one again, so the policy waits until the peer closes this one.
     pub fn sit_out(&mut self, config: &Config, now: Instant)
-        ensures { self.new ≡ record self.old { stage = self.new.stage; } }
+        ensures { specs.SitsOut config.now now self.old self.new }
     {
         let Some(goaway) = self.peer.goaway else { return };
         let at = match self.stage {
@@ -256,7 +270,9 @@ impl Live {
     }
 
     /// What to do now. `is_wanted` says that the caller wants another session, and that no old one is left.
-    pub fn duty(&self, config: &Config, now: Instant, is_wanted: bool) -> Duty {
+    pub fn duty(&self, config: &Config, now: Instant, is_wanted: bool) -> Duty
+        ensures { specs.Calls config.now now is_wanted self.now result }
+    {
         // The peer's answer counts even if it has closed the session since: that is no refusal.
         if !self.stage.is_established() && (self.is_accepted || is_due(self.healthy_at(config), now)) {
             return Duty::Establish(Stage::Serving);
@@ -264,8 +280,7 @@ impl Live {
         if let Some(goaway) = self.peer.goaway {
             match self.stage {
                 Stage::Pending(_) => return Duty::Establish(Stage::Observed(now)),
-                Stage::Serving => return Duty::Drained(now, goaway),
-                Stage::Observed(at) => return Duty::Drained(at, goaway),
+                Stage::Serving | Stage::Observed(_) => return Duty::Drained(goaway),
                 Stage::Handoff => {}
             }
         }
@@ -292,14 +307,18 @@ pub(crate) enum Cap {
 }
 
 impl Cap {
-    pub fn at(self) -> Instant {
+    pub fn at(self) -> Instant
+        ensures { result ≡ specs.at self }
+    {
         match self {
             Cap::Peer(at) => at,
             Cap::Ours { at, is_running: _ } => at,
         }
     }
 
-    pub fn due(self) -> Option<Instant> {
+    pub fn due(self) -> Option<Instant>
+        ensures { result ≡ specs.due self }
+    {
         match self {
             Cap::Peer(at) => Some(at),
             Cap::Ours { at, is_running } => if is_running { Some(at) } else { None },
@@ -307,7 +326,9 @@ impl Cap {
     }
 
     /// A successor serves from now on.
-    pub fn started(self, now: Instant, handover: u64) -> Cap {
+    pub fn started(self, now: Instant, handover: u64) -> Cap
+        ensures { result ≡ specs.started self now handover }
+    {
         match self {
             Cap::Peer(at) => Cap::Peer(at),
             Cap::Ours { .. } => Cap::Ours { at: after(now, handover), is_running: true },
@@ -315,7 +336,9 @@ impl Cap {
     }
 
     /// The successor closed, so the old session serves until there is another one.
-    pub fn stopped(self) -> Cap {
+    pub fn stopped(self) -> Cap
+        ensures { result ≡ specs.rests self }
+    {
         match self {
             Cap::Peer(at) => Cap::Peer(at),
             Cap::Ours { at, is_running: _ } => Cap::Ours { at, is_running: false },

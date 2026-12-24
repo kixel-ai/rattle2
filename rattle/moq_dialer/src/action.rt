@@ -74,22 +74,30 @@ pub struct Flight {
 }
 
 impl Flight {
-    pub(crate) fn new(id: u64) -> Flight {
+    pub(crate) fn new(id: u64) -> Flight
+        ensures { result.id ≡ id }
+    {
         Flight { id }
     }
 
-    pub fn id(&self) -> u64 {
+    pub fn id(&self) -> u64
+        ensures { result ≡ self.now.id }
+    {
         self.id
     }
 
     /// It has ended.
-    pub fn land(self) -> u64 {
+    pub fn land(self) -> u64
+        ensures { result ≡ self.id }
+    {
         let Flight { id } = self;
         id
     }
 
     /// It was a dial, and this is its session.
-    pub(crate) fn connect(self) -> Session {
+    pub(crate) fn connect(self) -> Session
+        ensures { result.id ≡ self.id }
+    {
         let Flight { id } = self;
         Session { id }
     }
@@ -103,12 +111,16 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn id(&self) -> u64 {
+    pub fn id(&self) -> u64
+        ensures { result ≡ self.now.id }
+    {
         self.id
     }
 
     /// Rust has closed it.
-    pub fn end(self) -> u64 {
+    pub fn end(self) -> u64
+        ensures { result ≡ self.id }
+    {
         let Session { id } = self;
         id
     }

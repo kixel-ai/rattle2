@@ -56,6 +56,7 @@ pub struct Policy {
     ghost indexed: { specs.Indexed (specs.count moved given) phase },
     ghost some: { 0 < length given },
     ghost over: { specs.is_over phase ≡ true → old ≡ None },
+    ghost runs: { specs.Runs old phase },
 }
 
 /// What comes next.
@@ -179,7 +180,7 @@ impl Policy {
             return false;
         }
         let (index, deadline) = (*index, *deadline);
-        let Some(flight) = self.enter(Phase::Start) else { return false };
+        let Some(flight) = self.enter(Phase::Start) else { unreachable!() };
         let live = Live {
             peer: Peer { session: flight.connect(), goaway: None, closed: None, is_idle: false },
             since: now,
@@ -191,7 +192,7 @@ impl Policy {
             probe: None,
         };
         self.walk = None;
-        land(self.enter(Phase::Live(live)));
+        nothing(self.enter(Phase::Live(live)));
         true
     }
 
@@ -221,11 +222,11 @@ impl Policy {
             land(probe.fail(now, die));
             return false;
         }
-        let Some(flight) = probe.fail(now, die) else { return false };
+        let Some(flight) = probe.fail(now, die) else { unreachable!() };
         let index = live.index;
         self.leave(now);
         let deadline = self.connect_by(now);
-        land(self.enter(Phase::Dialing { index, deadline, flight }));
+        nothing(self.enter(Phase::Dialing { index, deadline, flight }));
         true
     }
 
@@ -336,6 +337,7 @@ impl Policy {
 
     pub fn address(&self, index: usize) -> Address
         requires { index < specs.count self.now.moved self.now.given }
+        ensures { specs.At self.now index result }
     {
         match self.moved {
             Some(it) => it,
@@ -394,11 +396,21 @@ impl Policy {
         }
     }
 
+    /// Nothing serves in place of the old session any more, so its time stops, unless its peer gave it.
+    fn stop(&mut self)
+        ensures { self.new ≡ record self.old { old = specs.stopped self.old.old; } }
+    {
+        if let Some(old) = &mut self.old {
+            old.cap = old.cap.stopped();
+        }
+    }
+
     /// Takes the live session, whose probe ends with it.
     fn unseat(&mut self) -> Ended
         requires { specs.is_live self.old.phase ≡ true }
         ensures { (it : _) → self.old.phase ≡ types.Live it → specs.Unseats it self.old self.new result }
     {
+        self.stop();
         match std::mem::replace(&mut self.phase, Phase::Start) {
             Phase::Live(live) => {
                 let Live { peer, since, index, stage, probe, .. } = live;
@@ -414,16 +426,23 @@ impl Policy {
     }
 
     /// Does what is due, and gives the action if that isn't news.
-    fn turn(&mut self, now: Instant, die: u32) -> Option<Action> {
+    fn turn(&mut self, now: Instant, die: u32) -> Option<Action>
+        requires { self.old.news ≡ [] }
+    {
         if let Some(id) = self.heed(now) {
             return Some(Action::Finish(id));
         }
         if self.news.is_empty() {
             self.follow();
         }
-        if !self.news.is_empty() {
-            return None;
-        }
+        if self.news.is_empty() { self.go(now, die) } else { None }
+    }
+
+    /// Goes on with the phase, or says what comes of its deadline.
+    fn go(&mut self, now: Instant, die: u32) -> Option<Action>
+        requires { self.old.news ≡ [] }
+        ensures { specs.Step now self.old self.new result }
+    {
         match &self.phase {
             Phase::Start => self.start(now),
             Phase::Next(index) => self.dial(now, *index),
@@ -453,7 +472,10 @@ impl Policy {
 
     /// What becomes of the old session: it may finish once the live one has all that it had, and it is gone when it closed or its time
     /// is up.
-    fn heed(&mut self, now: Instant) -> Option<u64> {
+    fn heed(&mut self, now: Instant) -> Option<u64>
+        requires { self.old.news ≡ [] }
+        ensures { specs.Heeds now self.old self.new result }
+    {
         let Some(old) = &mut self.old else { return None };
         let mut is_serving = false;
         if let Phase::Live(live) = &self.phase {
@@ -518,7 +540,9 @@ impl Policy {
     }
 
     /// The peer of a session that we left may still send us elsewhere. While nothing is live, that decides where the next dial goes.
-    fn follow(&mut self) {
+    fn follow(&mut self)
+        ensures { specs.Follows self.old self.new }
+    {
         if matches!(self.phase, Phase::Live(_)) {
             return;
         }
@@ -536,7 +560,8 @@ impl Policy {
     }
 
     fn start(&mut self, now: Instant) -> Option<Action>
-        requires { specs.is_live self.old.phase ≡ false }
+        requires { self.old.phase ≡ types.Start }
+        ensures { specs.Starts now self.old self.new result }
     {
         if let Some(why) = self.revoked {
             self.finish(End::Failed(Why::Said(why)));
@@ -545,15 +570,9 @@ impl Policy {
         self.dial(now, 0)
     }
 
-    fn launch(&mut self) -> Option<Flight>
-        ensures { self.new ≡ record self.old { next_id = self.new.next_id; } }
+    fn connect_by(&self, now: Instant) -> Option<Deadline>
+        ensures { result ≡ specs.connect_by self.now.config now }
     {
-        let id = self.next_id;
-        self.next_id = id.checked_add(1)?;
-        Some(Flight::new(id))
-    }
-
-    fn connect_by(&self, now: Instant) -> Option<Deadline> {
         match self.config.connect {
             Some(connect) => Some(Deadline { at: after(now, connect), is_slow: false }),
             None => None,
@@ -562,7 +581,9 @@ impl Policy {
 
     /// Asks for a dial of the address with this index, or first for its credentials. That wait counts for the dial's deadline too.
     fn dial(&mut self, now: Instant, index: usize) -> Option<Action>
-        requires { (specs.is_live self.old.phase ≡ false) × (index < specs.count self.old.moved self.old.given) }
+        requires { (specs.in_flight self.old.phase ≡ None) × (specs.is_live self.old.phase ≡ false) }
+        requires { index < specs.count self.old.moved self.old.given }
+        ensures { specs.Dials now index self.old self.new result }
     {
         self.is_wanted = false;
         // Cutting the last one short would only make a failure of a slow connect.
@@ -575,25 +596,30 @@ impl Policy {
     }
 
     fn ask(&mut self, index: usize, deadline: Option<Deadline>, is_signed: bool) -> Option<Action>
-        requires { (specs.is_live self.old.phase ≡ false) × (index < specs.count self.old.moved self.old.given) }
+        requires { (specs.in_flight self.old.phase ≡ None) × (specs.is_live self.old.phase ≡ false) }
+        requires { index < specs.count self.old.moved self.old.given }
+        ensures { specs.Asks index deadline is_signed self.old self.new result }
     {
         let address = self.address(index).id;
-        let Some(flight) = self.launch() else {
+        let Some(flight) = launch(&mut self.next_id) else {
             self.finish(End::Spent);
             return None;
         };
         let id = flight.id();
         if is_signed {
-            land(self.enter(Phase::Signing { index, deadline, answer: Answer::Asked(flight) }));
+            nothing(self.enter(Phase::Signing { index, deadline, answer: Answer::Asked(flight) }));
             return Some(Action::Sign { id, address, is_probe: false, why: self.failure });
         }
-        land(self.enter(Phase::Dialing { index, deadline, flight }));
+        nothing(self.enter(Phase::Dialing { index, deadline, flight }));
         Some(Action::Dial { id, address })
     }
 
     /// Goes on from the answer to a question for credentials.
-    fn sign(&mut self, now: Instant, die: u32) -> Option<Action> {
-        let Phase::Signing { index, deadline, answer } = &self.phase else { return None };
+    fn sign(&mut self, now: Instant, die: u32) -> Option<Action>
+        requires { (specs.is_signing self.old.phase ≡ true) × (self.old.news ≡ []) }
+        ensures { specs.Step now self.old self.new result }
+    {
+        let Phase::Signing { index, deadline, answer } = &self.phase else { unreachable!() };
         let (index, deadline) = (*index, *deadline);
         if let Some(it) = deadline {
             if it.at <= now {
@@ -621,10 +647,11 @@ impl Policy {
 
     /// The live session.
     fn serve(&mut self, now: Instant, die: u32) -> Option<Action>
-        requires { specs.is_live self.old.phase ≡ true }
+        requires { (specs.is_live self.old.phase ≡ true) × (self.old.news ≡ []) }
+        ensures { specs.Step now self.old self.new result }
     {
         let is_free = self.old.is_none();
-        let Phase::Live(live) = &mut self.phase else { return None };
+        let Phase::Live(live) = &mut self.phase else { unreachable!() };
         live.sit_out(&self.config, now);
         match live.duty(&self.config, now, self.is_wanted && is_free) {
             Duty::Establish(stage) => {
@@ -637,8 +664,8 @@ impl Policy {
                 }
                 Some(Action::Established(id))
             }
-            Duty::Drained(at, goaway) => {
-                self.drained(at, goaway, die);
+            Duty::Drained(goaway) => {
+                self.drained(now, goaway, die);
                 None
             }
             Duty::Dropped(why) => {
@@ -668,19 +695,20 @@ impl Policy {
     }
 
     fn release_ended(&mut self, ended: Ended, fate: Fate)
-        ensures {
-            self.new
-            ≡ record self.old { news = self.old.news ++ [ types.Release ended.peer.session (specs.fate_of ended.peer.closed fate) ]; }
-        }
+        ensures { self.new ≡ specs.released self.old ended fate }
     {
         let Ended { peer, .. } = ended;
         self.release(peer, fate);
     }
 
     /// Looks for the better transport, if it is time.
-    fn probe(&mut self, now: Instant, die: u32) -> Option<Action> {
-        let Phase::Live(live) = &mut self.phase else { return None };
-        let index = live.index;
+    fn probe(&mut self, now: Instant, die: u32) -> Option<Action>
+        requires { (specs.is_serving self.old.phase ≡ true) × (self.old.news ≡ []) × (self.old.old ≡ None) }
+        ensures { specs.Step now self.old self.new result }
+    {
+        let Phase::Live(live) = &self.phase else { unreachable!() };
+        let address = self.address(live.index).id;
+        let Phase::Live(live) = &mut self.phase else { unreachable!() };
         let Some(probe) = &mut live.probe else { return None };
         let (deadline, is_signed) = match probe.step(now, die) {
             Need::Nothing => return None,
@@ -697,34 +725,25 @@ impl Policy {
             }
             Need::Dial(deadline) => (deadline, false),
         };
-        let address = self.address(index).id;
-        let flight = self.launch();
-        let Phase::Live(live) = &mut self.phase else {
-            land(flight);
-            return None;
-        };
-        let Some(flight) = flight else {
+        let Some(flight) = launch(&mut self.next_id) else {
             if let Some(probe) = live.probe.take() {
-                land(probe.end());
+                nothing(probe.end());
             }
             return None;
         };
         let id = flight.id();
-        let Some(probe) = &mut live.probe else {
-            land(Some(flight));
-            return None;
-        };
         if is_signed {
-            land(probe.enter(Probing::Signing { deadline, answer: Answer::Asked(flight) }));
+            nothing(probe.enter(Probing::Signing { deadline, answer: Answer::Asked(flight) }));
             return Some(Action::Sign { id, address, is_probe: true, why: None });
         }
-        land(probe.enter(Probing::Dialing { deadline, flight }));
+        nothing(probe.enter(Probing::Dialing { deadline, flight }));
         Some(Action::Probe { id, address })
     }
 
     /// The dial of the address with this index failed: goes on to the next one, or ends the walk.
     fn missed(&mut self, now: Instant, index: usize, why: Why, verdict: Verdict, die: u32)
         requires { (self.old.phase ≡ types.Start) × (index < specs.count self.old.moved self.old.given) }
+        ensures { specs.Missed now index why verdict self.old self.new }
     {
         self.failure = Some(why);
         match verdict {
@@ -733,7 +752,7 @@ impl Policy {
             Verdict::Unusable => {}
         }
         if index + 1 < self.count() {
-            land(self.enter(Phase::Next(index + 1)));
+            nothing(self.enter(Phase::Next(index + 1)));
             return;
         }
         // An address that can never work doesn't end the policy if another one may.
@@ -746,6 +765,7 @@ impl Policy {
     /// No address gave a session.
     fn walked(&mut self, now: Instant, why: Why, is_hopeless: bool, die: u32)
         requires { self.old.phase ≡ types.Start }
+        ensures { specs.Walked now why is_hopeless self.old self.new }
     {
         self.walk = None;
         if is_hopeless || self.config.is_once || self.is_fast() {
@@ -759,13 +779,16 @@ impl Policy {
     }
 
     /// Whether a failure ends the policy. Before any session was established, it is more likely a mistake than an outage.
-    fn is_fast(&self) -> bool {
+    fn is_fast(&self) -> bool
+        ensures { result ≡ specs.is_fast self.now }
+    {
         !self.config.is_patient && !self.is_established
     }
 
     /// Scores a session that served until now.
     fn settle(&mut self, now: Instant, since: Instant) -> bool
-        ensures { self.new ≡ record self.old { retry = self.new.retry; last = self.new.last; } }
+        ensures says { result ≡ specs.is_healthy self.old.config now since }
+        ensures settles { self.new ≡ specs.settled now since self.old }
     {
         let is_healthy = self.retry.settle(&self.config.backoff, now, elapsed(since, now));
         if is_healthy {
@@ -777,7 +800,8 @@ impl Policy {
     /// Leaves the live session for another one, while it serves. Says whether it was healthy.
     fn leave(&mut self, now: Instant) -> bool
         requires { specs.is_live self.old.phase ≡ true }
-        ensures { (self.new.phase ≡ types.Start) × specs.Keeps self.old self.new }
+        ensures leaves { (it : _) → self.old.phase ≡ types.Live it → specs.Leaves now it self.old self.new }
+        ensures says { (it : _) → self.old.phase ≡ types.Live it → result ≡ specs.is_healthy self.old.config now it.since }
     {
         let ended = self.unseat();
         let Ended { peer, index, since, stage } = ended;
@@ -794,7 +818,7 @@ impl Policy {
 
     /// This is the old session now. The one before it has no more time.
     fn replace(&mut self, old: Old)
-        requires { specs.is_over self.old.phase ≡ false }
+        requires { (specs.is_over self.old.phase ≡ false) × specs.Runs (Some old) self.old.phase }
         ensures { self.new ≡ record self.old { old = Some old; news = self.old.news ++ specs.gives_back self.old.old types.Overdue; } }
     {
         self.retire(Fate::Overdue);
@@ -806,9 +830,13 @@ impl Policy {
 
     /// The live session's peer told it to go.
     fn drained(&mut self, now: Instant, goaway: Goaway, die: u32)
-        requires { specs.is_live self.old.phase ≡ true }
+        requires { (specs.is_serving self.old.phase ≡ true) × (self.old.news ≡ []) }
+        requires { (live : _) × (self.old.phase ≡ types.Live live) × (live.peer.goaway ≡ Some goaway) }
+        ensures { specs.Step now self.old self.new None }
     {
         let ended = self.unseat();
+        // It counts from when the GOAWAY established the session, if it did.
+        let at = if let Stage::Observed(at) = ended.stage { at } else { now };
         let from = self.address(ended.index);
         let to = if self.config.is_direct {
             None
@@ -825,7 +853,7 @@ impl Policy {
             return self.quit(ended, End::Clean);
         }
         // Two peers can send us back and forth forever, each after a healthy session. So a loop doesn't count as healthy.
-        if elapsed(ended.since, now) >= self.config.backoff.settled() {
+        if elapsed(ended.since, at) >= self.config.backoff.settled() {
             self.trail = Trail::new();
         }
         let mut is_loop = false;
@@ -835,31 +863,32 @@ impl Policy {
             }
             self.moved = Some(to);
         }
-        let is_healthy = !is_loop && self.settle(now, ended.since);
+        let is_healthy = !is_loop && self.settle(at, ended.since);
         let span = match goaway.deadline {
             Some(deadline) => deadline.min(self.config.handover),
             None => self.config.handover,
         };
         let Ended { peer, .. } = ended;
-        self.replace(Old { peer, cap: Cap::Peer(after(now, span)), is_closing: false, watch: None });
+        self.replace(Old { peer, cap: Cap::Peer(after(at, span)), is_closing: false, watch: None });
         self.news.push(News::Migrating);
         if is_healthy {
             return;
         }
         // A peer that restarts drains each new session until it is gone. All of them serve, so that is no failure, but it waits too.
         if self.config.is_direct || matches!(goaway.to, Named::Nothing) {
-            return self.back_off(now, None, true, die);
+            return self.back_off(at, None, true, die);
         }
         let why = if is_loop { Why::Loop } else { Why::Redirected };
         self.failure = Some(why);
         self.news.push(News::Retrying(why));
         self.last = Some(why);
-        self.back_off(now, self.config.backoff.window, false, die);
+        self.back_off(at, self.config.backoff.window, false, die);
     }
 
     /// Ends the policy together with its live session.
     fn quit(&mut self, ended: Ended, end: End)
-        requires { specs.is_live self.old.phase ≡ false }
+        requires { self.old.phase ≡ types.Start }
+        ensures { self.new ≡ specs.finished (specs.released self.old ended types.Dropped) end }
     {
         self.release_ended(ended, Fate::Dropped);
         self.finish(end);
@@ -867,7 +896,9 @@ impl Policy {
 
     /// The live session closed.
     fn dropped(&mut self, now: Instant, why: u64, die: u32)
-        requires { specs.is_live self.old.phase ≡ true }
+        requires { (live : _) × (self.old.phase ≡ types.Live live) × (live.peer.closed ≡ Some why) }
+        requires { self.old.news ≡ [] }
+        ensures { specs.Step now self.old self.new None }
     {
         let why = Why::Said(why);
         let ended = self.unseat();
@@ -879,13 +910,7 @@ impl Policy {
         if self.config.is_once || self.is_fast() {
             return self.finish(End::Failed(why));
         }
-        let mut is_back = false;
-        if let Some(old) = &mut self.old {
-            if !old.is_closing {
-                old.cap = old.cap.stopped();
-                is_back = true;
-            }
-        }
+        let is_back = matches!(&self.old, Some(old) if !old.is_closing);
         if is_back {
             self.news.push(News::Migrating);
             self.news.push(News::Retrying(why));
@@ -900,17 +925,19 @@ impl Policy {
 
     /// Waits before the next walk, unless the window has passed.
     fn back_off(&mut self, now: Instant, window: Option<u64>, is_restart: bool, die: u32)
-        requires { specs.is_live self.old.phase ≡ false }
+        requires { self.old.phase ≡ types.Start }
+        ensures { specs.Sits now window is_restart self.old self.new }
     {
         match self.retry.until(window, now, die) {
-            Some(until) => land(self.enter(Phase::Backoff { until, is_restart })),
+            Some(until) => nothing(self.enter(Phase::Backoff { until, is_restart })),
             None => self.finish(End::Exhausted(self.last)),
         }
     }
 
     /// The wait is over.
     fn resume(&mut self, now: Instant, is_restart: bool) -> Option<Action>
-        requires { specs.is_live self.old.phase ≡ false }
+        requires { specs.Waited now self.old.phase is_restart × (self.old.news ≡ []) }
+        ensures { specs.Step now self.old self.new result }
     {
         if is_restart {
             // Only the time counts in which the peer doesn't answer.
@@ -921,15 +948,17 @@ impl Policy {
             return None;
         }
         self.retry.delay = self.config.backoff.grown(self.retry.delay);
-        land(self.enter(Phase::Start));
+        nothing(self.enter(Phase::Start));
         self.start(now)
     }
 
+    /// Ends the policy, with nothing in flight.
     fn finish(&mut self, end: End)
-        requires { specs.is_live self.old.phase ≡ false }
+        requires { (specs.in_flight self.old.phase ≡ None) × (specs.is_live self.old.phase ≡ false) }
+        ensures { self.new ≡ specs.finished self.old end }
     {
         self.retire(Fate::Dropped);
-        self.abandon(Phase::Over(end));
+        nothing(self.enter(Phase::Over(end)));
     }
 
     /// When to call `next` again though nothing happened.
@@ -958,7 +987,18 @@ impl Policy {
     }
 }
 
-fn at(deadline: Option<Deadline>) -> Option<Instant> {
+/// The next number, if one is left.
+fn launch(next_id: &mut u64) -> Option<Flight>
+    ensures { specs.Launches next_id.old next_id.new result }
+{
+    let id = *next_id;
+    *next_id = id.checked_add(1)?;
+    Some(Flight::new(id))
+}
+
+fn at(deadline: Option<Deadline>) -> Option<Instant>
+    ensures { result ≡ specs.time deadline }
+{
     match deadline {
         Some(it) => Some(it.at),
         None => None,

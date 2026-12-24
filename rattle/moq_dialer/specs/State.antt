@@ -1,13 +1,15 @@
--- What the clauses say of a policy's state.
+-- What the clauses say of a policy's state, and what its small steps make of it.
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, false, length, leb, min, true, ℕ, ℤ, ⊤, ◌*◌, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+    Bool, List, None, Option, Some, [], cond, false, length, leb, ltb, min, not, true, ℕ, ℤ, ⊤, ◌*◌, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.kio.types use clock-Instant as Instant
 from Rattle.moq_dialer.types use
-    Abandon, Asked, Closed, Dialing, Due, Live, Migrating, Next, Ours, Over, Peer, Pending, Release, Signing, Start, action-Fate as Fate,
-    action-Flight as Flight, action-News as News, config-Config as Config, policy-Ended as Ended, policy-Phase as Phase,
+    Abandon, Ask, Asked, Backoff, Closed, Dial, Dialing, Dropped, Due, Exhausted, Failed, Late, Live, Migrating, Next, Nothing, Ours, Over, Peer, Pending, Release, Retry, Retrying, Settled, Signed, Signing, Slow, Start, Unusable, action-End as End, action-Fate as Fate,
+    action-Flight as Flight, action-News as News, action-Verdict as Verdict, action-Why as Why, config-Config as Config, policy-Ended as Ended, policy-Phase as Phase,
     policy-Policy as Policy, session-Answer as Answer, session-Cap as Cap, session-Deadline as Deadline, session-Live as LiveSession,
+    session-Need as Need,
     session-Old as Old, session-Peer as Session, session-Probe as Probe, session-Probing as Probing, session-Stage as Stage
-from Rattle.moq_redial.specs.Pacing use ProbeAt, after, first, fresh
+from Rattle.moq_redial.specs.Pacing use ProbeAt, Until, after, first, fresh
+from Rattle.moq_redial.specs.Pacing use is_over as after_window
 from Rattle.moq_redial.types use probing-LONGEST as LONGEST, place-Address as Address, place-Place as Place
 
 -- How many addresses a walk has.
@@ -18,6 +20,19 @@ count (Some _) _ = 1
 abbrev pub is_live : Phase → Bool
 is_live (Live _) = true
 is_live _ = false
+
+abbrev pub is_signing : Phase → Bool
+is_signing (Signing _ _ _) = true
+is_signing _ = false
+
+abbrev pub is_established : Stage → Bool
+is_established (Pending _) = false
+is_established _ = true
+
+-- The live session is established.
+abbrev pub is_serving : Phase → Bool
+is_serving (Live it) = is_established it.stage
+is_serving _ = false
 
 abbrev pub is_over : Phase → Bool
 is_over (Over _) = true
@@ -69,10 +84,76 @@ abbrev pub gives_back : Option Old → Fate → List News
 gives_back None _ = []
 gives_back (Some old) fate = [ Release old.peer.session (fate_of old.peer.closed fate) ]
 
+-- When an old session is closed, if nothing else changes.
+abbrev pub at : Cap → Instant
+at (Peer it) = it
+at (Ours it _) = it
+
+abbrev pub due : Cap → Option Instant
+due (Peer at) = Some at
+due (Ours at is_running) = cond is_running (Some at) None
+
+abbrev pub started : Cap → Instant → ℕ → Cap
+started (Peer at) _ _ = Peer at
+started (Ours _ _) now handover = Ours (after now handover) true
+
+abbrev pub rests : Cap → Cap
+rests (Peer at) = Peer at
+rests (Ours at _) = Ours at false
+
+abbrev pub stopped : Option Old → Option Old
+stopped None = None
+stopped (Some it) = Some (record it { cap = rests it.cap; })
+
+-- The time of a session that we left only runs while another one serves.
+abbrev pub Runs : Option Old → Phase → Type 0
+Runs None _ = ⊤
+Runs (Some it) phase = runs it.cap ≡ true → is_serving phase ≡ true
+  where
+    runs : Cap → Bool
+    runs (Peer _) = false
+    runs (Ours _ is_running) = is_running
+
+abbrev pub is_due : Option Instant → Instant → Bool
+is_due None _ = false
+is_due (Some at) now = leb at.nanos now.nanos
+
+abbrev pub earliest : (one two : Option Instant) → Option Instant
+earliest None two = two
+earliest (Some one) None = Some one
+earliest (Some one) (Some two) = Some (cond (ltb two.nanos one.nanos) two one)
+
+abbrev pub why_of : Deadline → ℕ → Why
+why_of it id = cond it.is_slow (Slow id) (Late id)
+
+abbrev pub time : Option Deadline → Option Instant
+time None = None
+time (Some it) = Some it.at
+
+-- When a session whose peer can't answer the credential counts as established.
+abbrev pub healthy_at : Config → LiveSession → Option Instant
+healthy_at config it = cond it.is_silent (Some (after it.since config.backoff.healthy)) None
+
+-- When the peer has to have answered the credential.
+abbrev pub answer_by : LiveSession → Option Deadline
+answer_by it = by it.stage
+  where
+    by : Stage → Option Deadline
+    by (Pending deadline) = cond it.is_silent None deadline
+    by _ = None
+
+-- When a dial that starts now fails by itself.
+abbrev pub connect_by : Config → Instant → Option Deadline
+connect_by config now = by config.connect
+  where
+    by : Option ℕ → Option Deadline
+    by None = None
+    by (Some connect) = Some (record { at = after now connect; is_slow = false; })
+
 -- The live session is taken out of its seat, and its probe ends with it.
 abbrev pub Unseats : LiveSession → (old new : Policy) → Ended → Type 0
 Unseats it old new ended =
-    (new ≡ record old { phase = Start; news = old.news ++ abandons (in_probe it.probe); })
+    (new ≡ record old { phase = Start; old = stopped old.old; news = old.news ++ abandons (in_probe it.probe); })
     × (ended ≡ record { peer = it.peer; index = it.index; since = it.since; stage = it.stage; })
 
 -- The next probe waits twice as long.
@@ -80,6 +161,71 @@ abbrev pub Later : Instant → (old new : Probe) → Type 0
 Later now old new =
     (at : Instant) × (new.state ≡ Due at) × (new.pace.delay ≡ min (2 * old.pace.delay) LONGEST) × ProbeAt new.pace.delay now at
 
--- The addresses stay.
-abbrev pub Keeps : (old new : Policy) → Type 0
-Keeps old new = (new.moved ≡ old.moved) × (new.given ≡ old.given)
+-- Each dial, probe and question has a number of its own, and there are 2^64 of them.
+abbrev pub Launches : (old new : ℕ) → Option Flight → Type 0
+Launches old new None = (new ≡ old) × (old ≡ 2 ^ 64 - 1)
+Launches old new (Some flight) = (new ≡ old + 1) × (flight.id ≡ old)
+
+-- The session is given back.
+abbrev pub released : Policy → Ended → Fate → Policy
+released it ended fate = record it { news = it.news ++ [ Release ended.peer.session (fate_of ended.peer.closed fate) ]; }
+
+-- The policy is over, and gives back the old session.
+abbrev pub finished : Policy → End → Policy
+finished it end = record it { phase = Over end; old = None; news = it.news ++ gives_back it.old Dropped; }
+
+-- The policy waits before the next walk, or gives up as the window has passed.
+abbrev pub Sits : Instant → Option ℕ → Bool → (old new : Policy) → Type 0
+Sits now window is_restart old new =
+    ((until : Instant) × (new ≡ record old { phase = Backoff until is_restart; }) × Until window old.retry now until)
+    ⊎ ((new ≡ finished old (Exhausted old.last)) × (after_window window old.retry.start now ≡ true))
+
+abbrev pub IsDue : Option Instant → Instant → Type 0
+IsDue None _ = ⊥
+IsDue (Some at) now = at.nanos ≤ now.nanos
+
+-- What a probe needs is so.
+abbrev pub Needs : Instant → (old new : Probe) → Need → Type 0
+Needs now old new Ask = (new ≡ old) × ((at : Instant) × (old.state ≡ Due at) × (at.nanos ≤ now.nanos))
+Needs now old new (Dial deadline) = (new ≡ old) × (old.state ≡ Signing deadline Signed)
+Needs now old new (Abandon flight) = (in_probing old.state ≡ Some flight) × Later now old new
+Needs now old new Nothing = (new ≡ old) ⊎ ((in_probing old.state ≡ None) × Later now old new)
+
+-- A session that served for long enough makes the next delay the first one again.
+abbrev pub is_healthy : Config → (now since : Instant) → Bool
+is_healthy config now since = leb config.backoff.healthy (now.nanos - since.nanos)
+
+abbrev pub settled : (now since : Instant) → Policy → Policy
+settled now since it =
+    record it {
+      retry = cond (is_healthy it.config now since) (fresh it.config.backoff now) it.retry;
+      last = cond (is_healthy it.config now since) None it.last;
+    }
+
+-- Before any session was established, a failure is more likely a mistake than an outage.
+abbrev pub is_fast : Policy → Bool
+is_fast it = not it.config.is_patient && not it.is_established
+
+-- A walk failed.
+abbrev pub Walked : Instant → Why → Bool → (old new : Policy) → Type 0
+Walked now why is_hopeless old new =
+    ((new ≡ finished (record old { walk = None; }) (Failed why))
+     × ((is_hopeless ≡ true) ⊎ (old.config.is_once ≡ true) ⊎ (is_fast old ≡ true)))
+    ⊎ ((old.config.is_once ≡ false) × (is_fast old ≡ false)
+       × Sits now old.config.backoff.window false
+         (record old { walk = None; moved = None; last = Some why; news = old.news ++ [ Retrying why ]; }) new)
+
+-- The dial of one address failed. The next one is due, or the walk failed.
+abbrev pub Missed : Instant → ℕ → Why → Verdict → (old new : Policy) → Type 0
+Missed now index why verdict old new =
+    ((index + 1 < count old.moved old.given) × (verdict ≢ Settled)
+     × (new ≡ record old { failure = Some why; walk = walk; phase = Next (index + 1); }))
+    ⊎ ((last : Why) × (is_hopeless : Bool) × ((last ≡ why) ⊎ ((verdict ≡ Unusable) × (old.walk ≡ Some last))) × (is_hopeless ≡ true → verdict ≡ Unusable)
+       × Walked now last is_hopeless (record old { failure = Some why; walk = walk; }) new)
+  where
+    walk : Option Why
+    walk = cond (is_retry verdict) (Some why) old.walk
+      where
+        is_retry : Verdict → Bool
+        is_retry Retry = true
+        is_retry _ = false

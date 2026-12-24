@@ -275,14 +275,14 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | `lite`: tokens, probes, bandwidth, GOAWAY, and who may open what | 2,497 | [`session_control`](/rattle/session_control) | | [Done](/README.md#sessions) |
 | `lite`: announcements of version 07 in both directions | 3,094 | [`session_answer`](/rattle/session_answer), [`session_asks`](/rattle/session_asks), [`session_routes`](/rattle/session_routes) | | [Done](/README.md#sessions), in 2,526 lines |
 | `lite`: what tracks a broadcast has, in both directions | 198 | [`session_lists`](/rattle/session_lists) | [`moq_session`](/rattle/moq_session) | [Done](/README.md#sessions), in 895 lines |
-| `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | [Those we serve](/quest/m11/moq-lite-session/ranges-served.md) and [those we ask for](/quest/m11/moq-lite-session/ranges-asked.md) |
+| `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | [`track_subscriber`](/rattle/track_subscriber) | [Those we serve](/quest/m11/moq-lite-session/ranges-served.md) and [those we ask for](/quest/m11/moq-lite-session/ranges-asked.md) |
 | `lite`: groups with timestamps and compression | 1,536 | 1 to 2 | the engine, [`flate`](/README.md#deflate) | [Planned](/quest/m11/moq-lite-session/frames.md) |
 | `lite`: fills and what a track says of itself | 2,107, with the FETCH of old versions | 1 | the engine | With [the ranges we ask for](/quest/m11/moq-lite-session/ranges-asked.md) and [the frames](/quest/m11/moq-lite-session/frames.md) |
 | `lite`: datagrams | 793 | 1 | [`track_datagrams`](/rattle/track_datagrams) | [Planned](/quest/m11/moq-lite-session/datagrams.md) |
 | `ietf`: one path as steps | | [`ietf_tracks`](/rattle/ietf_tracks), [`moq_ietf_session`](/rattle/moq_ietf_session) | | [Done](/README.md#one-path-of-moq-transport), in 2,624 lines |
 | `ietf`: setup, requests and their updates | 4,071 | 3 | that path | After [the shared stream table](/quest/m11/moq-lite-session/stream-table.md) |
 | `ietf`: namespaces | 1,696 | 1 to 2 | setup and requests | |
-| `ietf`: SUBSCRIBE and TRACK_STATUS, beyond that path | 4,855 with it | 2 | setup and requests | After [the newest group first](https://github.com/kixel-ai/rattle2/issues/206) |
+| `ietf`: SUBSCRIBE and TRACK_STATUS, beyond that path | 4,855 with it | 2 | setup and requests, [`track_subscriber`](/rattle/track_subscriber) | |
 | `ietf`: PUBLISH and the list of tracks | 1,473 | 1 | namespaces | |
 | `ietf`: groups with timestamps, subgroups that begin late, and datagrams | 1,577 with that path | 1 | that path, [`track_datagrams`](/rattle/track_datagrams) | |
 | `ietf`: fetches that join or stand alone | 3,780 | 3 | SUBSCRIBE | |
@@ -297,7 +297,7 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 - Range filters are refused as `INVALID_FILTER`. An update may change the range, the priority and whether it is paused. It holds for the groups that start after it, and only a pause cuts those under way.
 - Tokens, what a peer may do, and its paths. `session_control` should fit, but wasn't tried.
 - GOAWAY is read and checked, and nothing follows from it.
-- The draft has no message for a group that won't come, so a reader waits for one until the track ends. How old a group may get, and the order of groups, wait for [the newest group first](https://github.com/kixel-ai/rattle2/issues/206).
+- The draft has no message for a group that won't come, so a reader waits for one until the track ends. How old a group may get, and the order of groups, could now come from [`track_subscriber`](/README.md#tracks), which `ietf_tracks` doesn't use yet.
 - Drafts before 23.
 
 **What they share:**

@@ -100,3 +100,9 @@
 {"call":"heads_trace","args":[""],"result":""}
 {"call":"late_trace","args":[""],"result":""}
 {"call":"moves_trace","args":[""],"result":""}
+{"call":"wanted_trace","args":[""],"result":""}
+{"call":"folded_groups","args":["3","112"],"result":{"given":"3","lowest":false,"highest":true}}
+{"call":"given_groups","args":["3","0",false],"result":"0"}
+{"call":"given_groups","args":["3","1",true],"result":"3"}
+{"call":"given_groups","args":["3","2",false],"result":"3"}
+{"call":"late_groups","args":["3","5"],"result":{"given":"0","billed":"336","patience":"5"}}

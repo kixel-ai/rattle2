@@ -1,0 +1,36 @@
+-- `Subscriber::candidate`: that the best of the groups found so far is one that a range has.
+from RattleGenerated.Prelude use ThisTarget
+mod Best ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_subscriber.specs use Groups, IsLeft, IsNext, wants
+from Rattle.track_subscriber.types use spans-Span as Span, subscriber-Subscriber as Subscriber
+from RattleGenerated.Prelude use List, None, Option, Some, inl, inr, max, min, true, ℕ, ⊤, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from std.Path use subst
+
+-- What each search says of the group that it found.
+abbrev pub FoundIn : Subscriber → Groups → (first last : ℕ) → Option ℕ → Type 0
+FoundIn it groups first last found =
+    elim found [ Some key ↦ (first ≤ key) × (key ≤ last) × IsLeft it.had it.late groups key | None ↦ ⊤ ]
+
+abbrev pub BestIn : Subscriber → Groups → (low high : ℕ) → Option ℕ → Type 0
+BestIn it groups low high best = elim best [ Some key ↦ (low ≤ key) × (key ≤ high) × IsNext it groups key | None ↦ ⊤ ]
+
+pub covered : (span : Span) (rest : List Span) (key : ℕ) → wants (span ∷ rest) key ≡ true
+    → ((span.first ≤ key) × (key ≤ span.last)) ⊎ (wants rest key ≡ true)
+covered span rest key has = grind_qf only has
+
+pub better : (it : Subscriber) (groups : Groups) (low high : ℕ) (span : Span) (rest : List Span) (best found result : Option ℕ)
+    → BestIn it groups low high best
+    → FoundIn it groups (max span.first low) (min span.last high) found
+    → ((key : ℕ) → wants (span ∷ rest) key ≡ true → wants it.spans key ≡ true)
+    → high < 2 ^ 64
+    → elim result [ Some key ↦ (best ≡ Some key) ⊎ (found ≡ Some key) | None ↦ ⊤ ]
+    → BestIn it groups low high result
+better _ _ _ _ _ _ _ _ None _ _ _ _ _ = tt
+better it groups low high span rest best found (Some key) was finds all fits which = elim which [
+  | inl is ↦ subst (BestIn it groups low high) is was
+  | inr is ↦
+      let (above, below, left) = subst (FoundIn it groups (max span.first low) (min span.last high)) is finds in
+      let inside : wants (span ∷ rest) key ≡ true = grind_qf only (above, below) in
+      (grind_qf only above, grind_qf only below, (grind_qf only (below, fits), left, all key inside))
+]

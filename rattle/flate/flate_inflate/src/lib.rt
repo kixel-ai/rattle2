@@ -72,8 +72,8 @@ impl Decoder {
             return Ok(Vec::new());
         }
         self.is_lost = true;
-        // The second is more than a `Vec` can hold.
-        if size / RATIO > sent.len() + TAIL.len() || size > usize::MAX / 2 || sent.is_empty() {
+        // The second is more than a `Vec` can hold, on 32 bits too.
+        if size / RATIO > sent.len() + TAIL.len() || size.checked_mul(2).is_none() || sent.is_empty() {
             return Err(Refused::WrongSize);
         }
         let input = whole(sent);

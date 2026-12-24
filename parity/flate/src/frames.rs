@@ -89,7 +89,10 @@ fn stats(seconds: u64, rooms: usize) -> impl Iterator<Item = Value> {
     let mut bucket = Bucket::default();
     for room in 0..rooms {
         let id: u64 = random.random();
-        let usage = bucket.paths.entry(format!("acme/room-{room:02}-{id:016x}/camera")).or_default();
+        let usage = bucket
+            .paths
+            .entry(format!("acme/room-{room:02}-{id:016x}/camera"))
+            .or_default();
         for side in [&mut usage.publisher, &mut usage.subscriber] {
             (side.announces_started, side.broadcasts_started) = (1, 1);
             (side.announced_bytes, side.subscriptions_started) = (40, random.random_range(1..9));
@@ -148,8 +151,22 @@ fn catalog(version: u64) -> Value {
 fn log(records: u64) -> Group {
     let mut encoder = stream::Encoder::<Value>::new(stream::Config::default());
     let mut random = Pcg64Mcg::seed_from_u64(2);
-    let targets = ["relay::session", "relay::cluster", "quic::path", "origin::route"];
-    let words = ["subscribe", "announce", "cancel", "stalled", "resumed", "rerouted", "dropped", "refused"];
+    let targets = [
+        "relay::session",
+        "relay::cluster",
+        "quic::path",
+        "origin::route",
+    ];
+    let words = [
+        "subscribe",
+        "announce",
+        "cancel",
+        "stalled",
+        "resumed",
+        "rerouted",
+        "dropped",
+        "refused",
+    ];
     let group = (0..records).map(|index| {
         let id: u32 = random.random();
         let level = ["INFO", "INFO", "INFO", "WARN", "DEBUG"][random.random_range(0..5)];
@@ -177,7 +194,13 @@ pub fn tracks() -> Vec<(&'static str, Vec<Group>)> {
         ("log", vec![log(256)]),
         ("catalog", snapshots(false, (0..64).map(catalog))),
         // Those of moq-net's own `group_inflate` and `group_compressed_updates` benchmarks.
-        ("inflate", vec![(0..32).map(|it| word(it).into_bytes()).collect()]),
-        ("updates", vec![vec![format!("{{\"status\":\"{}\"}}", "ready".repeat(100)).into_bytes()]; 32]),
+        (
+            "inflate",
+            vec![(0..32).map(|it| word(it).into_bytes()).collect()],
+        ),
+        (
+            "updates",
+            vec![vec![format!("{{\"status\":\"{}\"}}", "ready".repeat(100)).into_bytes()]; 32],
+        ),
     ]
 }

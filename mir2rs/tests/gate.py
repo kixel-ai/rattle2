@@ -185,7 +185,8 @@ class Passes:
         parts += [it.read_bytes() for it in cargo_configs(Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo"), REPO)]
         # A new member changes none of the others, and Cargo's own answers say what it resolved.
         manifest = tomllib.loads((REPO / "Cargo.toml").read_text())
-        del manifest["workspace"]["members"], manifest["workspace"]["dependencies"]
+        for key in ["members", "exclude", "dependencies"]:
+            del manifest["workspace"][key]
         parts.append(json.dumps(manifest, sort_keys=True))
         # Not of this file, which only decides what is tested and what is kept.
         parts.append(Path(run.__file__).read_bytes())

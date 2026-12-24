@@ -21,7 +21,9 @@ pub fn deflated(level: u32, frames: &[Vec<u8>]) -> Vec<Vec<u8>> {
         }
         let (read, wrote) = (codec.total_in(), codec.total_out());
         let mut out = vec![0; frame.len() + frame.len() / 8 + 64];
-        codec.compress(frame, &mut out, FlushCompress::Sync).expect("it compresses");
+        codec
+            .compress(frame, &mut out, FlushCompress::Sync)
+            .expect("it compresses");
         assert_eq!(codec.total_in() - read, frame.len() as u64);
         out.truncate((codec.total_out() - wrote) as usize);
         assert!(out.ends_with(&TAIL));
@@ -47,8 +49,13 @@ impl Theirs {
         let (mut read, mut wrote) = (0, 0);
         loop {
             let before = (self.0.total_in(), self.0.total_out());
-            let status = self.0.decompress(&input[read..], &mut out[wrote..], FlushDecompress::Sync);
-            let did = ((self.0.total_in() - before.0) as usize, (self.0.total_out() - before.1) as usize);
+            let status =
+                self.0
+                    .decompress(&input[read..], &mut out[wrote..], FlushDecompress::Sync);
+            let did = (
+                (self.0.total_in() - before.0) as usize,
+                (self.0.total_out() - before.1) as usize,
+            );
             (read, wrote) = (read + did.0, wrote + did.1);
             match status {
                 Err(_) | Ok(Status::StreamEnd) => return Err(Refused::Malformed),
@@ -58,13 +65,18 @@ impl Theirs {
             }
         }
         out.truncate(wrote);
-        if read == input.len() { Ok(out) } else { Err(Refused::Malformed) }
+        if read == input.len() {
+            Ok(out)
+        } else {
+            Err(Refused::Malformed)
+        }
     }
 
     /// Whether the next bits start a block: then a stored one gives what it says. The padding after its first three bits is
     /// all ones, as a block's end is often a code of ones and a last zero, which the tail and a zero more would make up.
     fn is_between_blocks(&mut self) -> bool {
-        self.feed(b"\xf8\x05\x00\xfa\xffhello", 64).is_ok_and(|it| it == b"hello")
+        self.feed(b"\xf8\x05\x00\xfa\xffhello", 64)
+            .is_ok_and(|it| it == b"hello")
     }
 
     /// For another group.
@@ -74,18 +86,38 @@ impl Theirs {
 
     /// The next frame, as our decoder gives it.
     pub fn frame(&mut self, sent: &[u8], size: usize) -> Result<Vec<u8>, Refused> {
-        let out = if sent.is_empty() { Vec::new() } else { self.feed(&[sent, &TAIL].concat(), size)? };
-        if out.len() == size { Ok(out) } else { Err(Refused::WrongSize) }
+        let out = if sent.is_empty() {
+            Vec::new()
+        } else {
+            self.feed(&[sent, &TAIL].concat(), size)?
+        };
+        if out.len() == size {
+            Ok(out)
+        } else {
+            Err(Refused::WrongSize)
+        }
     }
 }
 
 const WORDS: [&[u8]; 12] = [
-    b"{\"seq\":", b",\"name\":\"", b"\"}", b"video/", b"audio", b"1920", b"true,", b"null", b"0.25", b"\n", b"  ", b"timestamp",
+    b"{\"seq\":",
+    b",\"name\":\"",
+    b"\"}",
+    b"video/",
+    b"audio",
+    b"1920",
+    b"true,",
+    b"null",
+    b"0.25",
+    b"\n",
+    b"  ",
+    b"timestamp",
 ];
 
 /// Bytes that compress a little, a lot, not at all, or only after the frames before them.
 fn frame(random: &mut Pcg64Mcg, before: &[Vec<u8>]) -> Vec<u8> {
-    let most = [0, 1, 8, 100, 1000, 5000, 40_000, 100_000][random.random_range(0..64_usize).trailing_ones() as usize + 1];
+    let most = [0, 1, 8, 100, 1000, 5000, 40_000, 100_000]
+        [random.random_range(0..64_usize).trailing_ones() as usize + 1];
     let len = random.random_range(0..=most);
     let mut frame = Vec::with_capacity(len);
     while frame.len() < len {
@@ -94,7 +126,9 @@ fn frame(random: &mut Pcg64Mcg, before: &[Vec<u8>]) -> Vec<u8> {
             0 => frame.extend((0..run).map(|_| random.random::<u8>())),
             1 => frame.extend((0..run).map(|_| random.random_range(0..4))),
             2 => frame.resize(frame.len() + run, random.random()),
-            3 => (0..run / 5).for_each(|_| frame.extend(WORDS[random.random_range(0..WORDS.len())])),
+            3 => {
+                (0..run / 5).for_each(|_| frame.extend(WORDS[random.random_range(0..WORDS.len())]))
+            }
             4 if !frame.is_empty() => {
                 // Also from far back in the same frame.
                 let from = random.random_range(0..frame.len());
@@ -165,7 +199,14 @@ fn answers(ours: &mut Decoder, theirs: &mut Theirs, group: &[(Vec<u8>, usize)], 
     theirs.reset();
     for (at, (sent, size)) in group.iter().enumerate() {
         seen.frames += 1;
-        let which = || format!("frame {at} of {} bytes, as {size}, starts {:?} and ends {:?}", sent.len(), &sent[..sent.len().min(40)], &sent[sent.len().saturating_sub(40)..]);
+        let which = || {
+            format!(
+                "frame {at} of {} bytes, as {size}, starts {:?} and ends {:?}",
+                sent.len(),
+                &sent[..sent.len().min(40)],
+                &sent[sent.len().saturating_sub(40)..]
+            )
+        };
         match (ours.frame(sent, *size), theirs.frame(sent, *size)) {
             (Ok(ours), Ok(theirs)) => assert!(ours == theirs, "another frame: {}", which()),
             (Err(ours), Err(theirs)) => {
@@ -174,7 +215,11 @@ fn answers(ours: &mut Decoder, theirs: &mut Theirs, group: &[(Vec<u8>, usize)], 
                 return;
             }
             (Err(why), Ok(_)) => {
-                assert!(why == Refused::Malformed && !theirs.is_between_blocks(), "only we refuse {}", which());
+                assert!(
+                    why == Refused::Malformed && !theirs.is_between_blocks(),
+                    "only we refuse {}",
+                    which()
+                );
                 seen.inside += 1;
                 return;
             }
@@ -196,15 +241,30 @@ pub fn both_ways(
     for (frame, sent) in frames.iter().zip(&sent) {
         let n = frame.len();
         // moq's `flate::bound`, which a receiver holds a sender to.
-        assert!(sent.len() <= if n == 0 { 0 } else { n + (n >> 3) + (n >> 8) + (n >> 9) + 13 });
+        assert!(
+            sent.len()
+                <= if n == 0 {
+                    0
+                } else {
+                    n + (n >> 3) + (n >> 8) + (n >> 9) + 13
+                }
+        );
     }
     let other = deflated(level, frames);
     for sent in [&sent, &other] {
         reader.reset();
         theirs.reset();
         for (frame, sent) in frames.iter().zip(sent) {
-            assert!(reader.frame(sent, frame.len()).as_ref() == Ok(frame), "we read {} bytes wrongly, at level {level}", sent.len());
-            assert!(theirs.frame(sent, frame.len()).as_ref() == Ok(frame), "they read {} bytes wrongly, at level {level}", sent.len());
+            assert!(
+                reader.frame(sent, frame.len()).as_ref() == Ok(frame),
+                "we read {} bytes wrongly, at level {level}",
+                sent.len()
+            );
+            assert!(
+                theirs.frame(sent, frame.len()).as_ref() == Ok(frame),
+                "they read {} bytes wrongly, at level {level}",
+                sent.len()
+            );
         }
     }
     [sent, other]
@@ -213,7 +273,12 @@ pub fn both_ways(
 /// Compares on this many random groups.
 pub fn explore(count: u64, seed: u64) -> Seen {
     let mut random = Pcg64Mcg::seed_from_u64(seed);
-    let (mut writer, mut reader, mut theirs, mut seen) = (Encoder::new(), Decoder::new(), Theirs::default(), Seen::default());
+    let (mut writer, mut reader, mut theirs, mut seen) = (
+        Encoder::new(),
+        Decoder::new(),
+        Theirs::default(),
+        Seen::default(),
+    );
     // Far larger than a window, and then a copy of its end.
     let mut large = Vec::new();
     while large.len() < 3 << 20 {
@@ -229,7 +294,11 @@ pub fn explore(count: u64, seed: u64) -> Seen {
         let level = random.random_range(0..10);
         for sent in both_ways(&mut writer, &mut reader, &mut theirs, level, &frames) {
             for _ in 0..4 {
-                let mut group: Vec<_> = sent.iter().cloned().zip(frames.iter().map(Vec::len)).collect();
+                let mut group: Vec<_> = sent
+                    .iter()
+                    .cloned()
+                    .zip(frames.iter().map(Vec::len))
+                    .collect();
                 let at = random.random_range(0..group.len());
                 let (sent, size) = &mut group[at];
                 match random.random_range(0..8) {
@@ -247,7 +316,9 @@ pub fn explore(count: u64, seed: u64) -> Seen {
                             probe.frame(sent, *size).expect("it wasn't changed");
                         }
                         let input = [&group[at].0[..], &TAIL].concat();
-                        group[at].1 = probe.feed(&input, 1 << 20).map_or(group[at].1, |it| it.len());
+                        group[at].1 = probe
+                            .feed(&input, 1 << 20)
+                            .map_or(group[at].1, |it| it.len());
                     }
                 }
                 answers(&mut reader, &mut theirs, &group, &mut seen);
@@ -259,7 +330,9 @@ pub fn explore(count: u64, seed: u64) -> Seen {
         if let Some(it) = noise.first_mut() {
             *it &= !1;
         }
-        let size = Theirs::default().feed(&[&noise[..], &TAIL].concat(), 1 << 20).map_or(3, |it| it.len());
+        let size = Theirs::default()
+            .feed(&[&noise[..], &TAIL].concat(), 1 << 20)
+            .map_or(3, |it| it.len());
         answers(&mut reader, &mut theirs, &[(noise, size)], &mut seen);
     }
     seen

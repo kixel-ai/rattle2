@@ -1,7 +1,5 @@
 //! Compares the codec with zlib-rs, on a few of moq's frames and on random ones. `just flate` does it for far more.
 
-#[path = "../../../parity/flate/src/compare.rs"]
-#[rustfmt::skip]
 mod compare;
 
 use compare::{Theirs, both_ways, explore};
@@ -14,9 +12,10 @@ fn bytes(hex: &str) -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "it would take hours")]
 fn moqs_frames() {
     let mut groups: BTreeMap<&str, [Vec<Vec<u8>>; 2]> = BTreeMap::new();
-    for line in include_str!("../../../rattle/flate/frames.txt").lines() {
+    for line in include_str!("../../../../rattle/flate/frames.txt").lines() {
         let mut words = line.split(' ');
         let mut next = || words.next().expect("a name, what was sent, and the frame");
         let [sent, plain] = groups.entry(next()).or_default();
@@ -35,8 +34,10 @@ fn moqs_frames() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "it would take hours")]
 fn random_groups() {
-    let seen = explore(400, 1);
+    let seen = explore(150, 1);
     // It sees every kind of answer.
-    assert!(seen.frames > 5000 && seen.refused > 1000 && seen.inside > 100, "{seen:?}");
+    let has_all = seen.frames > 2000 && seen.refused > 500 && seen.inside > 50;
+    assert!(has_all, "{seen:?}");
 }

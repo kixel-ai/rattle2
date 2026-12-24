@@ -5,9 +5,8 @@ mod Assembler ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, has_some
 from Rattle.kuic_buffer.crate.needs use
-    assembler-impl-Assembler-advance-forget-requires-goal,
     assembler-impl-Assembler-advance-invariant_of-self-goal,
-    assembler-impl-Assembler-advance-overflow_add-at-goal,
+    assembler-impl-Assembler-advance-leave-requires-goal,
     assembler-impl-Assembler-advance-overflow_add-to-goal,
     assembler-impl-Assembler-advance-returns-goal,
     assembler-impl-Assembler-buffered-returns-clause-bounded-goal,
@@ -15,6 +14,9 @@ from Rattle.kuic_buffer.crate.needs use
     assembler-impl-Assembler-buffered-returns-goal,
     assembler-impl-Assembler-forget-invariant_of-self-goal,
     assembler-impl-Assembler-forget-returns-clause-all-goal,
+    assembler-impl-Assembler-leave-forget-requires-goal,
+    assembler-impl-Assembler-leave-overflow_add-end-goal,
+    assembler-impl-Assembler-leave-returns-goal,
     assembler-impl-Assembler-next-next_paged-requires-goal,
     assembler-impl-Assembler-next-returns-goal,
     assembler-impl-Assembler-next-returns-then-front-read-goal,
@@ -26,7 +28,7 @@ from Rattle.kuic_buffer.crate.needs use
     assembler-impl-Assembler-put-returns-goal
 from Rattle.kuic_buffer.crate.proofs.Bits use is_between, isnt_between, tally_none
 from Rattle.kuic_buffer.crate.proofs.Look use
-    byte_after, byte_before, byte_from, cases, either, if_ge, if_lt, look_skip, neither, or_none, or_or, tiles_ordered, tiles_skip, tiles_total
+    byte_after, byte_before, byte_from, cases, cond_same, either, if_ge, if_lt, look_skip, neither, or_none, or_or, tiles_ordered, tiles_skip, tiles_total
 from Rattle.kuic_buffer.crate.proofs.Paged use Paged, few, fits_in, put_looks, put_paged
 from Rattle.kuic_buffer.crate.proofs.Pages use
     counted_pages, counted_parts, dropped, good_at, goods, held_some, no_pages, was_there
@@ -348,15 +350,47 @@ assembler-impl-Assembler-advance-overflow_add-to known =
 wide : 1024 < 2 ^ usize_bits
 wide = elim usize_bits_cases [ inl e ↦ grind (e) | inr e ↦ grind (e) ]
 
-pub assembler-impl-Assembler-advance-overflow_add-at {𝓁} : assembler-impl-Assembler-advance-overflow_add-at-goal {𝓁}
-assembler-impl-Assembler-advance-overflow_add-at known =
+pub assembler-impl-Assembler-advance-leave-requires {𝓁} : assembler-impl-Assembler-advance-leave-requires-goal {𝓁}
+assembler-impl-Assembler-advance-leave-requires known =
     let same : known.args.self.old.front ≡ known.args.self.old.read = omega only (known.if-front-read.is, front_after known.args.self.old known.ranges.self-invariant.whole) in
-    omega (known.requires.1 same, known.at.is, known.target-width, wide)
+    (same, known.requires.1 same)
 
-pub assembler-impl-Assembler-advance-forget-requires {𝓁} : assembler-impl-Assembler-advance-forget-requires-goal {𝓁}
-assembler-impl-Assembler-advance-forget-requires known =
-    let same : known.args.self.old.front ≡ known.args.self.old.read = omega only (known.if-front-read.is, front_after known.args.self.old known.ranges.self-invariant.whole) in
-    (omega, omega only (known.requires.1 same, known.at.is))
+pub assembler-impl-Assembler-leave-overflow_add-end {𝓁} : assembler-impl-Assembler-leave-overflow_add-end-goal {𝓁}
+assembler-impl-Assembler-leave-overflow_add-end known = omega (known.requires.1, known.at.is, known.target-width, wide)
+
+pub assembler-impl-Assembler-leave-forget-requires {𝓁} : assembler-impl-Assembler-leave-forget-requires-goal {𝓁}
+assembler-impl-Assembler-leave-forget-requires known = 
+    let begins : known.if-end-eq1024.start ≤ known.at.result = elim known.if-end-eq1024.branch [
+      | inl way ↦ omega only (way.start-is)
+      | inr way ↦ omega only (way.start-is)
+    ] in
+    (omega only (begins, known.end.is), omega only (known.requires.1, known.at.is, known.end.is))
+
+-- To forget from the start of the page is to forget from `read`, before which nothing is.
+from_read : (it : assembler-Assembler Spans) (start end o : ℕ) → start ≤ it.read → Within it.front (it.read + it.window) it.pages → it.front ≡ it.read
+    → cond (between start end o) None (paged it.pages o) ≡ cond (between it.read end o) None (paged it.pages o)
+from_read it start end o begins inside same = elim (cases o it.read) [
+    | inl lt ↦
+      let none = before_front it.front (it.read + it.window) it.pages o inside (omega only (lt, same)) in
+      let blank : (b : Bool) → cond b None (paged it.pages o) ≡ None = λ b. ap (cond b None) none ∙ cond_same b None in
+      blank (between start end o) ∙ sym (blank (between it.read end o))
+    | inr ge ↦ ap (λ b. cond b None (paged it.pages o)) (elim (cases o end) [
+        | inl lt ↦ is_between start end o (omega only (begins, ge)) lt ∙ sym (is_between it.read end o ge lt)
+        | inr past ↦ isnt_between start end o (inr past) ∙ sym (isnt_between it.read end o (inr past))
+      ])
+  ]
+
+pub assembler-impl-Assembler-leave-returns {𝓁} : assembler-impl-Assembler-leave-returns-goal {𝓁}
+assembler-impl-Assembler-leave-returns known o =
+    let it = known.args.self.old in
+    let is = known.ranges.self-invariant in
+    let start = known.if-end-eq1024.start in
+    let begins : start ≤ known.at.result = elim known.if-end-eq1024.branch [
+      | inl way ↦ omega only (way.start-is)
+      | inr way ↦ omega only (way.start-is)
+    ] in
+    known.forget.ensures.value o ∙ ap (λ n. cond (between (it.read / 1024 * 1024 + start) n o) None (paged it.pages o)) (omega only (known.at.is, known.end.is))
+      ∙ from_read it (it.read / 1024 * 1024 + start) (it.read + known.args.count) o (omega only (begins, known.at.is)) is.inside known.requires.0
 
 -- What a new state has to say, after bytes from the pieces and after bytes from a page.
 abbrev Sound : assembler-Assembler Spans → Type 0
@@ -397,7 +431,7 @@ in_pieces it count (whole, pages, few_, fits, exact) past =
           (look_skip to it.read it.pieces o (tiles_ordered it.read it.front it.pieces whole) ∙ if_ge o to None (look it.pieces o) ge)))
 
 in_a_page : (it : assembler-Assembler Spans) (count buffered : ℕ) (pages : Pages) (start end : ℕ) → it.front ≡ it.read → it.read + count < 2 ^ 64
-    → start ≡ it.read → end ≡ it.read + count → Sound (record it { buffered = buffered; pages = pages })
+    → start ≤ it.read → end ≡ it.read + count → Sound (record it { buffered = buffered; pages = pages })
     → ((o : ℕ) → paged pages o ≡ cond (between start end o) None (paged it.pages o))
     → Moved it (record it { front = it.read + count; buffered = buffered; pages = pages }) (it.read + count)
 in_a_page it count buffered pages start end same fits begins ends (whole, is, few_, _, exact) holds =
@@ -427,7 +461,7 @@ by_skip it self count to pieces sound is past skips made =
     subst (Moved it self) (sym is) (subst (λ of. Moved it of (it.read + count)) (sym whole) (in_pieces it count sound past))
 
 by_forget : (it middle self : assembler-Assembler Spans) (count to start end : ℕ) → it.front ≡ it.read → it.read + count < 2 ^ 64 → to ≡ it.read + count
-    → start ≡ it.read → end ≡ it.read + count → middle ≡ record it { buffered = middle.buffered; pages = middle.pages } → Sound middle
+    → start ≤ it.read → end ≡ it.read + count → middle ≡ record it { buffered = middle.buffered; pages = middle.pages } → Sound middle
     → ((o : ℕ) → paged middle.pages o ≡ cond (between start end o) None (paged it.pages o)) → self ≡ record middle { front = to } → Moved it self to
 by_forget it middle self count to start end same fits is begins ends kept sound holds made =
     let whole : self ≡ record it { front = it.read + count; buffered = middle.buffered; pages = middle.pages } =
@@ -448,10 +482,9 @@ assembler-impl-Assembler-advance-invariant_of-self known =
           (known.requires.0 way.if-front-read.is) way.skip.ensures.value way.self-is
       | inr way ↦
         let new = way.ranges-returned-self.self-invariant in
-        let at = way.at.is in
-        by_forget it way.borrow-forget.new self count to (it.read / 1024 * 1024 + way.at.result) (it.read / 1024 * 1024 + (way.at.result + count))
-          (omega only (way.if-front-read.is, front_after it is.whole)) (omega only (known.to.is, known.to.range)) known.to.is (omega only at) (omega only at)
-          way.forget.ensures.same (new.whole, (new.sorted, new.used, new.inside), new.bounded, new.fits, new.exact) way.forget.ensures.value way.self-is
+        by_forget it way.borrow-leave.new self count to it.read (it.read + count)
+          (omega only (way.if-front-read.is, front_after it is.whole)) (omega only (known.to.is, known.to.range)) known.to.is omega refl
+          way.leave.ensures.same (new.whole, (new.sorted, new.used, new.inside), new.bounded, new.fits, new.exact) way.leave.ensures.value way.self-is
     ] in
     let sound = moved.0 in
     record {
@@ -476,10 +509,9 @@ assembler-impl-Assembler-advance-returns known =
           (known.requires.0 way.if-front-read.is) way.skip.ensures.value way.self-is
       | inr way ↦
         let new = way.ranges-returned-self.self-invariant in
-        let at = way.at.is in
-        by_forget it way.borrow-forget.new self count to (it.read / 1024 * 1024 + way.at.result) (it.read / 1024 * 1024 + (way.at.result + count))
-          (omega only (way.if-front-read.is, front_after it is.whole)) (omega only (known.to.is, known.to.range)) known.to.is (omega only at) (omega only at)
-          way.forget.ensures.same (new.whole, (new.sorted, new.used, new.inside), new.bounded, new.fits, new.exact) way.forget.ensures.value way.self-is
+        by_forget it way.borrow-leave.new self count to it.read (it.read + count)
+          (omega only (way.if-front-read.is, front_after it is.whole)) (omega only (known.to.is, known.to.range)) known.to.is omega refl
+          way.leave.ensures.same (new.whole, (new.sorted, new.used, new.inside), new.bounded, new.fits, new.exact) way.leave.ensures.value way.self-is
     ] in
     (ap (λ (new : assembler-Assembler Spans). new.read) known.end-self ∙ known.to.is,
       λ o. ap (λ (new : assembler-Assembler Spans). stored new o) known.end-self ∙ moved.1 o

@@ -5,11 +5,12 @@ mod Paged ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Traits.Cmp use nat_cmp
 from Rattle.kuic_buffer.crate.needs use
-    assembler-forget-returns-goal, assembler-put-returns-goal, assembler-put-returns-in-Some-goal
+    assembler-forget-returns-else-remove-goal, assembler-forget-returns-goal, assembler-forget-returns-then-end-eq1024-goal,
+    assembler-put-returns-goal, assembler-put-returns-in-Some-goal
 from Rattle.kuic_buffer.crate.proofs.Bits use is_between, isnt_between
 from Rattle.kuic_buffer.crate.proofs.Look use tiles_total
 from Rattle.kuic_buffer.crate.proofs.Pages use
-    all_gone, change_gone, change_new, change_old, dropped, few_pages, good_at, goods, makes_good, sum_fits,
+    all_gone, change_gone, change_new, change_old, change_out, dropped, few_pages, good_at, goods, held_beyond, makes_good, none_out, sum_fits,
     swapped, was_there
 from Rattle.kuic_buffer.crate.proofs.Stored use before_front, none_in_pieces, shifted
 from Rattle.kuic_buffer.specs.Bytes use Spans, Tiles, byte_at, look, or_else
@@ -173,6 +174,17 @@ drops_none pages index start end rising used none =
     both true = refl
     both false = refl
 
+drops_whole : (old new : Pages) (index : ℕ) (was : page-Page) → Rising old × Rising new → Used old → page_at old index ≡ Some was
+    → new ≡ altered (nat_cmp index) None None old → Dropped old new index 0 1024 was.count
+drops_whole old new index was rising used found is =
+    let good = good_at (nat_cmp index) old was used found in
+    (None, change_out old new index was rising.0 rising.1 used found is,
+      (λ i. sym (ap (λ it. cond (between 0 1024 i) None (held_any it i)) found ∙ (elim (cases i 1024) [
+          | inl lt ↦ ap (λ b. cond b None (held was i)) (is_between 0 1024 i omega lt)
+          | inr ge ↦ ap (λ b. cond b None (held was i)) (isnt_between 0 1024 i (inr ge)) ∙ held_beyond was i (good.1, good.2) ge
+        ]))),
+      omega (ap count_any found))
+
 drops_old : (old new : Pages) (index start end count : ℕ) (was page : page-Page) → Rising old × Rising new → Used old → page_at old index ≡ Some was
     → new ≡ altered (nat_cmp index) None (Some page) old → Counted page → 0 < page.count
     → ((i : ℕ) → held page i ≡ cond (between start end i) None (held was i)) → page.count + count ≡ was.count → Dropped old new index start end count
@@ -189,6 +201,31 @@ drops_all old middle new index start end count was page rising used found first 
       (λ i. sym (ap (λ it. cond (between start end i) None (held_any it i)) found ∙ holds i)),
       omega (sum, ap count_any found))
 
+pub assembler-forget-returns-else-remove {𝓁} : assembler-forget-returns-else-remove-goal {𝓁}
+assembler-forget-returns-else-remove known =
+    let old = known.args.pages.old in
+    let new = known.args.pages.new in
+    let index = known.args.index in
+    let start = known.args.start in
+    let end = known.args.end in
+    let removes = known.remove-page.ensures.removes in
+    let none : page_at old index ≡ None = sym removes.0 ∙ known.in-None.is in
+    let same : new ≡ old = removes.1.1 ∙ none_out (nat_cmp index) old none in
+    subst (λ of. Dropped old of index start end 0) (sym same) (drops_none old index start end known.requires.unnamed-1.0 known.requires.unnamed-1.1 none)
+
+pub assembler-forget-returns-then-end-eq1024 {𝓁} : assembler-forget-returns-then-end-eq1024-goal {𝓁}
+assembler-forget-returns-then-end-eq1024 known =
+    let old = known.args.pages.old in
+    let new = known.args.pages.new in
+    let index = known.args.index in
+    let removes = known.remove-page.ensures.removes in
+    let was = known.in-Some.field-0 in
+    let count : was.count ≡ known.count.result = sym (known.count.ensures.value ∙ ap (λ (p : page-Page). p.count) known.deref-page.ensures.value) in
+    subst (λ n. Dropped old new index n known.args.end known.count.result) (sym known.if-start-eq0.is)
+      (subst (λ n. Dropped old new index 0 n known.count.result) (sym known.if-end-eq1024.is)
+        (subst (Dropped old new index 0 1024) count
+          (drops_whole old new index was (known.requires.unnamed-1.0, removes.1.0.1.ascends) known.requires.unnamed-1.1 (sym removes.0 ∙ known.in-Some.is) removes.1.1)))
+
 pub assembler-forget-returns {𝓁} : assembler-forget-returns-goal {𝓁}
 assembler-forget-returns known =
     let old = known.args.pages.old in
@@ -196,16 +233,16 @@ assembler-forget-returns known =
     let index = known.args.index in
     let start = known.args.start in
     let end = known.args.end in
-    let it = known.in-Some.field-0 in
-    let parts = lent it known.get_mut-page.ensures.value known.in-Some.is in
+    let it = known.in-Some-get_mut.field-0 in
+    let parts = lent it known.get_mut-page.ensures.value known.in-Some-get_mut.is in
     let used = known.requires.unnamed-1.1 in
     let was = known.deref_mut-page.result.old in
     let page = known.deref_mut-page.result.new in
     let found = parts.0 ∙ ap Some (sym known.deref_mut-page.ensures.value) in
     let first = parts.2 ∙ ap (λ (p : page-Page). altered (nat_cmp index) None (Some p) old) (known.end-page ∙ known.deref_mut-page.ensures.unnamed-2) in
     let says = known.forget-gone.ensures in
-    let count : known.count.result ≡ page.count =
-      known.count.ensures.value ∙ ap (λ (p : page-Page). p.count) (known.deref-page.ensures.value ∙ known.deref_mut-page.ensures.unnamed-2) in
+    let count : known.count-2.result ≡ page.count =
+      known.count-2.ensures.value ∙ ap (λ (p : page-Page). p.count) (known.deref-page-2.ensures.value ∙ known.deref_mut-page.ensures.unnamed-2) in
     elim known.if-count-eq0.branch [
       | inl way ↦
         let alters = way.remove.ensures.removes.1 in

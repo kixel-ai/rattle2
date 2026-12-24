@@ -372,6 +372,17 @@ twice query value between_ (first ∷ rest) = by (query first.0) refl (twice que
     by Equal is _ = rw (is, is) refl
     by Greater is more = rw (is, is, more) refl
 
+-- To take out what isn't there changes nothing.
+pub none_out : (query : ℕ → Ordering) (pages : Pages) → lookup query pages ≡ None → altered query None None pages ≡ pages
+none_out _ [] _ = refl
+none_out query (first ∷ rest) none = by (query first.0) refl (none_out query rest)
+  where
+    by : (it : Ordering) → query first.0 ≡ it → (lookup query rest ≡ None → altered query None None rest ≡ rest)
+        → altered query None None (first ∷ rest) ≡ first ∷ rest
+    by Less is _ = rw is refl
+    by Equal is _ = absurd (grind only (is, none))
+    by Greater is more = let left : lookup query rest ≡ None = rw is at none in rw (is, more left) refl
+
 pub change_new : (old new : Pages) (index : ℕ) (page : page-Page) → Rising old → Rising new → Used old → page_at old index ≡ None → Good page
     → new ≡ altered (nat_cmp index) (Some (index, page)) (Some page) old → Change old new index (Some page)
 change_new old new index page one two used none good is =
@@ -388,14 +399,18 @@ change_old old new index was page one two used found good is =
       subst Used (sym is) (used_after (nat_cmp index) None (Some page) old used (λ it same. absurd (grind only same)) good),
       omega (ap in_pages is, sum_changed (nat_cmp index) (Some page) was old found, ap count_any found))
 
-pub change_gone : (old middle new : Pages) (index : ℕ) (was page : page-Page) → Rising old → Rising new → Used old → page_at old index ≡ Some was
-    → middle ≡ altered (nat_cmp index) None (Some page) old → new ≡ altered (nat_cmp index) None None middle → Change old new index None
-change_gone old middle new index was page one two used found first second =
-    let is = second ∙ ap (altered (nat_cmp index) None None) first ∙ twice (nat_cmp index) None page old in
+pub change_out : (old new : Pages) (index : ℕ) (was : page-Page) → Rising old → Rising new → Used old → page_at old index ≡ Some was
+    → new ≡ altered (nat_cmp index) None None old → Change old new index None
+change_out old new index was one two used found is =
     (two,
       (λ sought. ap (λ (it : Pages). page_at it sought) is ∙ takes_out old index one sought),
       subst Used (sym is) (used_after (nat_cmp index) None None old used (λ it same. absurd (grind only same)) tt),
       omega (ap in_pages is, sum_changed (nat_cmp index) None was old found, ap count_any found))
+
+pub change_gone : (old middle new : Pages) (index : ℕ) (was page : page-Page) → Rising old → Rising new → Used old → page_at old index ≡ Some was
+    → middle ≡ altered (nat_cmp index) None (Some page) old → new ≡ altered (nat_cmp index) None None middle → Change old new index None
+change_gone old middle new index was page one two used found first second =
+    change_out old new index was one two used found (second ∙ ap (altered (nat_cmp index) None None) first ∙ twice (nat_cmp index) None page old)
 
 -- They are no more bytes than the offsets that they can be at.
 pub sum_fits : (from_ end : ℕ) (pages : Pages) → Rising pages → Used pages → ((at : ℕ) → paged pages at ≢ None → (from_ ≤ at) × (at < end)) → from_ ≤ end → in_pages pages + from_ ≤ end

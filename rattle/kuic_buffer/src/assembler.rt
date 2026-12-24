@@ -89,6 +89,9 @@ impl Assembler {
         }
         if offset == self.front && self.pages.is_empty() {
             let count = self.append(bytes);
+            if count == bytes.len() {
+                return true;
+            }
             bytes = bytes.split_at(count).1;
             offset += count as u64;
         }
@@ -255,11 +258,28 @@ impl Assembler {
             self.pieces.skip(to);
             self.buffered -= count as u64;
         } else {
-            let at = (self.read % PAGE as u64) as usize;
-            self.forget(self.read / PAGE as u64, at, at + count);
+            self.leave(count);
             self.front = to;
         }
         self.read = to;
+    }
+
+    /// Forgets the next bytes, which are all in one page.
+    #[inline(never)]
+    #[total]
+    fn leave(&mut self, count: usize)
+        requires { self.old.front ≡ self.old.read × self.old.read % 1024 + count ≤ 1024 }
+        ensures {
+            (o : ℕ) → specs.paged self.new.pages o
+                ≡ cond (specs.between self.old.read (self.old.read + count) o) None (specs.paged self.old.pages o)
+        }
+        ensures same { self.new ≡ record self.old { buffered = self.new.buffered; pages = self.new.pages } }
+    {
+        let at = (self.read % PAGE as u64) as usize;
+        let end = at + count;
+        // Nothing is there before `at`, so a page that was read to its end goes at once.
+        let start = if end == PAGE { 0 } else { at };
+        self.forget(self.read / PAGE as u64, start, end);
     }
 
     /// How many bytes were read.
@@ -338,7 +358,6 @@ impl Assembler {
     }
 
     /// Forgets the bytes of a page from `start` up to `end`.
-    #[inline(never)]
     #[total]
     fn forget(&mut self, index: u64, start: usize, end: usize)
         requires { start ≤ end × end ≤ 1024 }
@@ -390,6 +409,10 @@ fn forget(pages: &mut BTreeMap<u64, Box<Page>>, index: u64, start: usize, end: u
     requires within { start ≤ end × end ≤ 1024 }
     ensures { specs.Dropped pages.old pages.new index start end result }
 {
+    if start == 0 && end == PAGE {
+        let Some(page) = pages.remove(&index) else { return 0 };
+        return page.count();
+    }
     let Some(page) = pages.get_mut(&index) else { return 0 };
     let gone = page.forget(start, end);
     if page.count() == 0 {

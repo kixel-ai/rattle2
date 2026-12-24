@@ -30,7 +30,11 @@ fn steps(random: &mut impl Rng, out: &mut Vec<u8>, reach: &[u8], others: &[u8], 
     let far: u8 = random.random();
     let mut is_far = false;
     for _ in 0..random.random_range(0..120) {
-        let step = if random.random_bool(0.05) { random.random() } else { step };
+        let step = if random.random_bool(0.05) {
+            random.random()
+        } else {
+            step
+        };
         is_far = random.random_bool(if is_far { 0.6 } else { 0.02 });
         let late = match random.random_range(0..40) {
             _ if is_far => vec![255, far],
@@ -45,11 +49,18 @@ fn steps(random: &mut impl Rng, out: &mut Vec<u8>, reach: &[u8], others: &[u8], 
         out.extend(if is_crowd { &[0xab, 0xcd][..] } else { &[0] });
         if is_ended || random.random_bool(0.1) {
             // As long as the step to the next group, or not.
-            let end = if random.random_bool(0.9) { step } else { random.random() };
+            let end = if random.random_bool(0.9) {
+                step
+            } else {
+                random.random()
+            };
             out.extend([others[0], end]);
         }
         if random.random_bool(0.1) {
-            out.extend([others[random.random_range(0..others.len())], random.random()]);
+            out.extend([
+                others[random.random_range(0..others.len())],
+                random.random(),
+            ]);
         }
     }
 }
@@ -69,7 +80,13 @@ pub fn export(random: &mut impl Rng) -> Vec<u8> {
         return any(random);
     }
     let mut out = bytes(random, 12);
-    steps(random, &mut out, &[0], &[18, 16, 22, 23, 24, 25, 25, 25, 28, 30, 31], 0.001);
+    steps(
+        random,
+        &mut out,
+        &[0],
+        &[18, 16, 22, 23, 24, 25, 25, 25, 28, 30, 31],
+        0.001,
+    );
     out.extend(bytes(random, 6));
     out
 }

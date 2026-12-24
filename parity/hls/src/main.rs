@@ -32,7 +32,13 @@ const TARGETS: [Target; 5] = [
         real: moq_hls::open::export,
         port: port::export,
         input: inputs::export,
-        marks: &["EXTINF", "GAP", "DISCONTINUITY-SEQUENCE", "ENDLIST", "DATE-TIME"],
+        marks: &[
+            "EXTINF",
+            "GAP",
+            "DISCONTINUITY-SEQUENCE",
+            "ENDLIST",
+            "DATE-TIME",
+        ],
     },
     Target {
         name: "media",
@@ -130,7 +136,9 @@ fn fuzz(target: &Target, count: u64) {
     };
     let mut outcomes: BTreeMap<String, u64> = BTreeMap::new();
     std::thread::scope(|scope| {
-        let parts: Vec<_> = (0..threads).map(|it| scope.spawn(move || part(it))).collect();
+        let parts: Vec<_> = (0..threads)
+            .map(|it| scope.spawn(move || part(it)))
+            .collect();
         for it in parts {
             let Ok(part) = it.join() else {
                 std::process::exit(1);

@@ -36,11 +36,23 @@ pub(crate) fn time(value: u64, scale: u64) -> Option<Timestamp> {
 fn put_slots(slots: Vec<Slot>, out: &mut Vec<u8>) {
     for slot in slots {
         match slot {
-            Slot::Media { segment, groups, pts, media, start, end, content, whole } => {
+            Slot::Media {
+                segment,
+                groups,
+                pts,
+                media,
+                start,
+                end,
+                content,
+                whole,
+            } => {
                 out.push(1);
                 put(segment.into(), out);
                 put(groups.len() as u128, out);
-                groups.prefix(usize::MAX).iter().for_each(|&it| put(it.into(), out));
+                groups
+                    .prefix(usize::MAX)
+                    .iter()
+                    .for_each(|&it| put(it.into(), out));
                 let (at, is_declared) = match content {
                     ContentEnd::Declared(at) => (at, 1),
                     ContentEnd::Inferred(at) => (at, 0),
@@ -70,7 +82,10 @@ pub(crate) struct Grid {
 impl Grid {
     pub(crate) fn new(interval: u64) -> Self {
         let length = grid::segment_length(Duration::from_nanos(interval));
-        Self { length, grid: grid::Grid::new(length, segments::MAX_SEGMENTS) }
+        Self {
+            length,
+            grid: grid::Grid::new(length, segments::MAX_SEGMENTS),
+        }
     }
 
     pub(crate) fn length(&self) -> u64 {
@@ -81,7 +96,13 @@ impl Grid {
         u64::try_from(grid::part_step(self.length).as_nanos()).expect("half a second")
     }
 
-    pub(crate) fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, out: &mut Vec<u8>) {
+    pub(crate) fn group(
+        &mut self,
+        start: u64,
+        pts: Timestamp,
+        media: Timestamp,
+        out: &mut Vec<u8>,
+    ) {
         put_slots(self.grid.group(start, pts, media), out);
     }
 
@@ -105,7 +126,12 @@ impl Grid {
         put_slots(self.grid.break_continuity(), out);
     }
 
-    pub(crate) fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>, out: &mut Vec<u8>) {
+    pub(crate) fn finish(
+        &mut self,
+        reach: Option<Timestamp>,
+        end: Option<Timestamp>,
+        out: &mut Vec<u8>,
+    ) {
         put_slots(self.grid.finish(reach, end), out);
     }
 
@@ -218,9 +244,20 @@ pub(crate) struct Audio {
     pub lang: Option<Vec<u8>>,
 }
 
-pub(crate) fn rendition_uri(identity: &[u8], is_video: bool, name: &[u8], query: Option<&[u8]>) -> Vec<u8> {
+pub(crate) fn rendition_uri(
+    identity: &[u8],
+    is_video: bool,
+    name: &[u8],
+    query: Option<&[u8]>,
+) -> Vec<u8> {
     let kind = if is_video { Kind::Video } else { Kind::Audio };
-    master::rendition_uri(&text(identity), kind, &text(name), query.map(text).as_deref()).into_bytes()
+    master::rendition_uri(
+        &text(identity),
+        kind,
+        &text(name),
+        query.map(text).as_deref(),
+    )
+    .into_bytes()
 }
 
 pub(crate) fn render_master(video: Vec<Video>, audio: Vec<Audio>) -> Vec<u8> {

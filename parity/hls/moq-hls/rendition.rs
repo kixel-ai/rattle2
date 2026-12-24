@@ -19,28 +19,48 @@ pub(crate) struct Export {
     follow: Follow,
     cursor: Option<Reader>,
     /// Closing any of them would end the rendition.
-    _open: (moq_net::origin::Producer, moq_net::broadcast::Producer, super::super::Driver),
+    _open: (
+        moq_net::origin::Producer,
+        moq_net::broadcast::Producer,
+        super::super::Driver,
+    ),
 }
 
 impl Export {
-    pub(crate) fn new(interval: u64, depth: u64, max_age: Option<u64>, clock: Option<(u64, u32)>) -> Self {
+    pub(crate) fn new(
+        interval: u64,
+        depth: u64,
+        max_age: Option<u64>,
+        clock: Option<(u64, u32)>,
+    ) -> Self {
         let (origin, _) = moq_net::origin::Producer::new(moq_net::origin::Config::default());
         let broadcast = moq_net::broadcast::Info::new().produce();
         let source = moq_mux::Source::new(origin.consume(), broadcast.consume());
         let (spawner, driver) = Spawner::new();
         let producer = renditions::Producer::new(Duration::from_nanos(depth), spawner, false);
         let clock = clock.map(|(wall, scale)| {
-            let wall = Timestamp::from_scale(wall, scale.into()).expect("the script gives one that fits");
+            let wall =
+                Timestamp::from_scale(wall, scale.into()).expect("the script gives one that fits");
             Clock::new(wall).expect("the script gives one that JSON keeps")
         });
         let mut config = VideoConfig::new(VideoCodec::VP8);
         config.container = Container::Legacy;
         let interval = Duration::from_nanos(interval);
-        let mut rendition =
-            Rendition::video("video".into(), &config, &source, interval, clock, producer.fanout()).expect("a plain config");
+        let mut rendition = Rendition::video(
+            "video".into(),
+            &config,
+            &source,
+            interval,
+            clock,
+            producer.fanout(),
+        )
+        .expect("a plain config");
         // The names that `api.rt` gives the port too.
         rendition.tag = "r8-01234567".into();
-        rendition.run_mut().init = Some(Arc::new(Init { bytes: Default::default(), hash: "0123abcd".into() }));
+        rendition.run_mut().init = Some(Arc::new(Init {
+            bytes: Default::default(),
+            hash: "0123abcd".into(),
+        }));
         *rendition.max_age.lock().expect("one thread") = max_age.map(Duration::from_nanos);
         let rendition = Arc::new(rendition);
         Self {
@@ -91,14 +111,22 @@ impl Export {
 
     pub(crate) fn playlist(&self, query: Option<&[u8]>, out: &mut Vec<u8>) {
         let query = query.map(|it| std::str::from_utf8(it).expect("the script gives UTF-8"));
-        if let Some(text) = self.rendition.media_playlist(query).expect("it didn't fail") {
+        if let Some(text) = self
+            .rendition
+            .media_playlist(query)
+            .expect("it didn't fail")
+        {
             put_all(text.as_bytes(), out);
         }
         out.push(0);
     }
 
     pub(crate) fn timeline(&self, out: &mut Vec<u8>) {
-        let it = self.rendition.representation().expect("it didn't fail").expect("it has an init segment");
+        let it = self
+            .rendition
+            .representation()
+            .expect("it didn't fail")
+            .expect("it has an init segment");
         for (start, duration) in it.segments {
             put(start.into(), out);
             put(duration.into(), out);
@@ -109,14 +137,23 @@ impl Export {
 
     pub(crate) fn segment(&self, segment: u64, out: &mut Vec<u8>) {
         if let Some(row) = self.rendition.live.row(&self.rendition.tag, segment) {
-            row.groups.prefix(usize::MAX).iter().for_each(|&it| put(it.into(), out));
+            row.groups
+                .prefix(usize::MAX)
+                .iter()
+                .for_each(|&it| put(it.into(), out));
             put_option(row.content.map(|it| it.as_nanos()), out);
         }
         out.push(0);
     }
 
     pub(crate) fn segment_at(&self, millis: u64, out: &mut Vec<u8>) {
-        put_option(self.rendition.live.segment_number_at(&self.rendition.tag, millis).map(Into::into), out);
+        put_option(
+            self.rendition
+                .live
+                .segment_number_at(&self.rendition.tag, millis)
+                .map(Into::into),
+            out,
+        );
     }
 
     pub(crate) fn open(&mut self) {

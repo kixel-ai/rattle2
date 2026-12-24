@@ -476,11 +476,12 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 
 ### On a Mac
 
-`just ci` also passes on an ARM Mac, where it sees every planted mistake too, leaks included. It names what it skips:
+`just ci` also passes on an ARM Mac, where it sees the planted mistakes too, leaks included. It names what it skips:
 
 - **armv7, and NEON on Linux**: QEMU runs Linux programs only on Linux. The debug tests use the Mac's own NEON, and the crates are still built for armv7.
 - **AVX2**, as on any ARM host.
 - **Three contracts of [`native_udp`](rattle/native_udp/src/foreign.rt)**: the [C behind them](native/src/udp.c) needs Linux's `UDP_SEGMENT` and `UDP_GRO`.
+- **AddressSanitizer in [Go](#go)**, which has none there. Go's tests run without it, and four of its planted mistakes only show with it.
 - **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](mir2rs/src/rt.rs).
 
 ### Rattle's own tests
@@ -2009,7 +2010,7 @@ sent, err := moqwire.Write(moqwire.Version_Lite07, moqwire.Copy[moqwire.Message]
 - Go makes each call that Rattle's interpreter recorded of `moq_wire` and `slab`, and gets the same, both in place and as a copy. A function that no test calls fails them.
 - [Others](snek-ffi/go/uses_test.go) use objects and loans after and while another goroutine frees them, take them twice, panic in a view, and leave them to the garbage collector.
 - Each of [12 planted mistakes](snek-ffi/planted.sh) is seen, a second free, a too early finalizer, and a loan that never ends or ends at once among them. None hangs, and Go stops the tests after a minute.
-- They only run on Linux, as Go has no AddressSanitizer on a Mac.
+- On a Mac, where Go has no AddressSanitizer, they run without it. So nothing there finds a leak or a use after free, and 4 of the 12 mistakes are only planted on Linux.
 
 **It costs less than rust2's Go for bytes, and more for a small message or a handle.** The CPU time of the whole process for each call and the `Free` of what it returned, with a payload of 1,200 bytes, by [the same benchmark](snek-ffi/go/bench_test.go) over both:
 

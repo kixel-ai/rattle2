@@ -63,8 +63,8 @@ one() {
 	local mistake=$1 test=$2 message=$3 status=0
 	local features=planted
 	[[ "$test" != moq_wire.* && "$test" != messages.* ]] || features+=,moq_wire
-	if [ "$test $(uname)" = "go Darwin" ]; then
-		echo "not on a Mac: $mistake"
+	if [ "$test $(uname)" = "go Darwin" ] && [[ "$message" = LeakSanitizer || "$message" = heap-use-after-free ]]; then
+		echo "not on a Mac, where Go has no AddressSanitizer: $mistake"
 		return
 	elif [ "$test" = go ]; then
 		GO_MISTAKE=$mistake PROGRAMS=go timeout -k 5 600 snek-ffi/test.sh --features planted >"$out/$mistake" 2>&1 || status=$?

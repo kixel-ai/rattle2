@@ -53,6 +53,10 @@ package {package}
 
 /*
 #include "{prefix}.h"
+// Go gets a constant of 64 bits as a negative number from Apple's compiler.
+static inline bool {prefix}_contract_go(void) {{
+	return {prefix}_contract() == {upper}_CONTRACT && {prefix}_std_abi() == SNEK_STD_ABI;
+}}
 {shims}*/
 import "C"
 
@@ -63,7 +67,7 @@ import (
 )
 
 func init() {{
-	if C.{prefix}_contract() != C.{upper}_CONTRACT || C.{prefix}_std_abi() != C.SNEK_STD_ABI {{
+	if !C.{prefix}_contract_go() {{
 		panic("{package}: the library that this links isn't the one that it was written for")
 	}}
 }}

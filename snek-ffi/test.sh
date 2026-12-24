@@ -3,7 +3,7 @@
 #
 # Calls every C function that `snek ffi` writes for `boundary`, `moq_wire` and `slab` from C, and every C++ one from C++. It makes
 # each call that Rattle's interpreter recorded, in each form that the function has, and compares the answers. All of it, the Rust
-# too, runs with AddressSanitizer, which has to find a planted leak and two planted double frees in each language. `lent` is a
+# too, runs with AddressSanitizer, but for Go on a Mac. It has to find a planted leak and two planted double frees in C and C++. `lent` is a
 # library written by hand. `go` makes the same calls of `moq_wire` and `slab` with the package that `snek ffi --lang go` writes.
 #
 # PROGRAMS has the programs to run, such as `boundary.c` or `handles.cpp`, for planted.sh. With none, it runs all of them, and
@@ -15,21 +15,28 @@ mkdir -p .tmp
 out=$(mktemp -d "$PWD/.tmp/snek-ffi.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
-# Cargo puts a program and a library at one path, whatever their features, and planted.sh builds others at the same time.
+# Builds the library for one of the targets of `just test`, and copies it to a folder of that name. `built` is where. Cargo puts
+# a program and a library at one path, whatever their features, and planted.sh builds others at the same time.
+features=("$@")
 exec 9>.tmp/snek-ffi.lock
-flock 9
-rattle/snek.sh test --target asan -- build --lib --message-format=json-render-diagnostics -p ffi-replay "$@" >"$out/built.json"
-library=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "ffi_replay") | .filenames[] | select(test("\\.(so|dylib)$"))] | last' "$out/built.json")
-cp "$library" "$out/"
-library=$out/$(basename "$library")
-flock -u 9
+build() {
+	flock 9
+	rattle/snek.sh test --target "$1" -- build --lib --message-format=json-render-diagnostics -p ffi-replay "${features[@]}" >"$out/$1.json"
+	built=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "ffi_replay") | .filenames[] | select(test("\\.(so|dylib)$"))] | last' "$out/$1.json")
+	mkdir "$out/$1"
+	cp "$built" "$out/$1/"
+	flock -u 9
+	built=$out/$1/$(basename "$built")
+}
+build asan
+library=$built
 # What writes the replays has the same mistakes as the library, and none of its other features.
 planted=()
 [[ " $* " != *planted* ]] || planted=(--features planted)
 writer=$out/writer
 snek-ffi/example.sh replay "$writer" "${planted[@]}"
 # The library's build script put the headers there.
-headers=$(jq -ers '[.[] | select(.reason == "build-script-executed" and (.package_id | contains("ffi-replay"))) | .out_dir] | last' "$out/built.json")
+headers=$(jq -ers '[.[] | select(.reason == "build-script-executed" and (.package_id | contains("ffi-replay"))) | .out_dir] | last' "$out/asan.json")
 crates=(boundary moq_wire slab)
 mkdir "$out/c" "$out/cpp"
 includes=()
@@ -97,20 +104,20 @@ messages() {
 # Go's own AddressSanitizer uses the C compiler's runtime, which the library shares then. cgocheck2 looks for pointers to Go's
 # memory where C could keep them. Nothing may wait for longer than a minute.
 go() {
-	local it folder
+	local it library=$library sanitize=(-asan)
 	if [ "$(uname)" = Darwin ]; then
-		echo "Go has no AddressSanitizer on a Mac, so nothing tests its package here"
-		return
+		echo "Go has no AddressSanitizer on a Mac, so its tests see no leak and no use after free here"
+		build debug
+		library=$built sanitize=()
 	fi
-	folder=$(dirname "$library")
 	mkdir "$out/go"
 	cp -r snek-ffi/go/. "$out/go"
 	for it in moq_wire slab; do MIR2RS_PLANTED=${GO_MISTAKE:-} "$writer" go "rattle/$it" "$out/go"; done
 	(
 		cd "$out/go"
 		export RATTLE=$OLDPWD/rattle GOEXPERIMENT=cgocheck2 GOTOOLCHAIN=local GOPROXY=off
-		export CGO_LDFLAGS="$library -Wl,-rpath,$folder"
-		nix develop "$OLDPWD#go" --command go test -asan -count=1 -timeout 60s -coverpkg=./go/... -coverprofile=covered .
+		export CGO_LDFLAGS="$library -Wl,-rpath,$(dirname "$library")"
+		nix develop "$OLDPWD#go" --command go test "${sanitize[@]}" -count=1 -timeout 60s -coverpkg=./go/... -coverprofile=covered .
 		nix develop "$OLDPWD#go" --command go tool cover -func=covered >functions
 		# Every function that a caller sees, but for those that only make text. The runtime is the same in each package, so there
 		# one that calls it is enough.

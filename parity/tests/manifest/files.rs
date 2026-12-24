@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The file at the root, and each crate's with its folder.
 #[derive(Clone)]
-struct Files {
-    root: String,
-    crates: Vec<(String, String)>,
+pub struct Files {
+    pub root: String,
+    pub crates: Vec<(String, String)>,
 }
 
 fn ours() -> Files {
@@ -58,10 +58,27 @@ struct Whole {
 
 /// What is wrong, as far as both say it, and what they name.
 #[derive(Debug, Clone, PartialEq)]
-struct Wrong(&'static str, Vec<String>);
+pub struct Wrong {
+    kind: &'static str,
+    names: Vec<String>,
+    /// The line, of what is wrong on one.
+    line: Option<usize>,
+}
 
-fn wrong(why: &'static str, names: &[&str]) -> Wrong {
-    Wrong(why, names.iter().map(|it| (*it).to_owned()).collect())
+fn wrong(kind: &'static str, names: &[&str]) -> Wrong {
+    Wrong {
+        kind,
+        names: names.iter().map(|it| (*it).to_owned()).collect(),
+        line: None,
+    }
+}
+
+/// Those that `serde` or the `toml` crate finds, of which both say the line.
+fn on_line(kind: &'static str, line: usize) -> Wrong {
+    Wrong {
+        line: Some(line),
+        ..wrong(kind, &[])
+    }
 }
 
 fn maybe(answer: &mut Answer) -> Option<String> {
@@ -157,6 +174,12 @@ fn whole(files: &Files, answer: &mut Answer) -> Whole {
     }
 }
 
+/// What each number of `replay.rt` from 2 on says is wrong.
+const NAMES: [&str; 13] = [
+    "unknown", "unknown", "value", "twice", "twice", "name", "word", "commit", "path", "roles",
+    "roles", "oracle", "oracle",
+];
+
 /// What is wrong in one file. Its line has to be there, and to have what is said to be wrong.
 fn fault(files: &Files, answer: &mut Answer) -> Wrong {
     let (file, line) = (answer.count(), answer.count());
@@ -178,20 +201,20 @@ fn fault(files: &Files, answer: &mut Answer) -> Wrong {
         _ => {}
     }
     let is_header = shown.trim_start().starts_with('[');
+    let kind = NAMES[usize::from(why) - 2];
     match why {
         // A header.
         2 | 5 => assert!(is_header, "line {line} of {text}"),
         _ => {}
     }
-    let names = [
-        "unknown", "unknown", "value", "twice", "twice", "name", "word", "commit", "path", "roles",
-        "roles", "oracle", "oracle",
-    ];
-    wrong(names[usize::from(why) - 2], &[])
+    match kind {
+        "unknown" | "value" | "twice" => on_line(kind, line),
+        _ => wrong(kind, &[]),
+    }
 }
 
 /// What serde says of a file, by its message.
-fn unread(why: &toml::de::Error) -> Wrong {
+fn unread(text: &str, why: &toml::de::Error) -> Wrong {
     let message = why.message();
     let starts = |it: &str| message.starts_with(it);
     if starts("missing field `") {
@@ -211,9 +234,10 @@ fn unread(why: &toml::de::Error) -> Wrong {
     {
         "value"
     } else {
-        "toml"
+        return wrong("toml", &[]);
     };
-    wrong(kind, &[])
+    let at = why.span().expect("where it is").start;
+    on_line(kind, text[..at].matches('\n').count() + 1)
 }
 
 fn refused(why: &Error) -> Wrong {
@@ -235,16 +259,19 @@ fn refused(why: &Error) -> Wrong {
     }
 }
 
+/// What `snek` reads of one file.
+pub type Read = Result<Entry, Wrong>;
+
 /// The entries that were read before, since a damaged set has one other file.
-type Known = BTreeMap<String, Result<Entry, Wrong>>;
+pub type Known = BTreeMap<String, Read>;
 
 fn rust(files: &Files, known: &mut Known) -> Result<Whole, Wrong> {
-    let root: Root = toml::from_str(&files.root).map_err(|it| unread(&it))?;
+    let root: Root = toml::from_str(&files.root).map_err(|it| unread(&files.root, &it))?;
     let mut entries = Vec::new();
     for (folder, text) in &files.crates {
         let entry = known
             .entry(text.clone())
-            .or_insert_with(|| toml::from_str(text).map_err(|it| unread(&it)));
+            .or_insert_with(|| toml::from_str(text).map_err(|it| unread(text, &it)));
         entries.push((folder.clone(), entry.clone()?));
     }
     let manifest = Manifest::new(root, entries).map_err(|it| refused(&it))?;
@@ -317,7 +344,7 @@ fn is_by_place(text: &str) -> bool {
 
 /// One change can put two things wrong, such as a key with another name, which is unknown and which the table lacks. Each says the one
 /// that it comes to first.
-const BOTH: [(&str, &str); 8] = [
+const BOTH: [(&str, &str); 9] = [
     ("unknown", "toml"),
     ("unknown", "lacks"),
     ("unknown", "twice"),
@@ -326,10 +353,21 @@ const BOTH: [(&str, &str); 8] = [
     ("path", "lacks"),
     ("no pin", "only theirs"),
     ("oracle", "only theirs"),
+    ("oracle", "no pin"),
 ];
 
-/// Both read the same of them, or refuse them both. With one thing wrong, they say the same of it.
-fn compare(files: &Files, is_one: bool, known: &mut Known, seen: &mut Seen) {
+/// How much may be wrong in files, and so how much of it both have to say alike.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Faults {
+    Any,
+    /// One change was made. Of more than one key that this makes wrong, we say the first and `serde` one by its name.
+    OneChange,
+    /// Nothing else is wrong, so the lines are the same too.
+    One,
+}
+
+/// Both read the same of them, or refuse them both.
+pub fn compare(files: &Files, faults: Faults, known: &mut Known, seen: &mut Seen) {
     let (ours, theirs) = (replay(files), rust(files, known));
     let shown = || {
         let crates = files.crates.iter();
@@ -345,20 +383,28 @@ fn compare(files: &Files, is_one: bool, known: &mut Known, seen: &mut Seen) {
             assert_eq!(ours, theirs, "{}", shown());
             "read"
         }
-        (Err(Wrong("only ours", _)), _) => "only ours",
-        (Err(Wrong("unknown", _)), Ok(_)) if files.crates.iter().any(|it| is_by_place(&it.1)) => {
+        (Err(it), _) if it.kind == "only ours" => "only ours",
+        (Err(it), Ok(_))
+            if it.kind == "unknown" && files.crates.iter().any(|it| is_by_place(&it.1)) =>
+        {
             "by place"
         }
-        (Ok(_), Err(Wrong("only theirs", _))) => "only theirs",
+        (Ok(_), Err(it)) if it.kind == "only theirs" => "only theirs",
         (Err(ours), Err(theirs)) => {
             // More than one crate can use what isn't there, or have a stand-in that is for nothing.
-            let is_any = ["no dep", "no stand-in"].contains(&ours.0) && ours.0 == theirs.0;
-            let is_same = ours == theirs || is_any || BOTH.contains(&(ours.0, theirs.0));
-            assert!(!is_one || is_same, "{ours:?} {theirs:?}: {}", shown());
+            let is_any = ["no dep", "no stand-in"].contains(&ours.kind) || faults != Faults::One;
+            let is_same = ours == theirs
+                || is_any && ours.kind == theirs.kind
+                || BOTH.contains(&(ours.kind, theirs.kind));
+            assert!(
+                faults == Faults::Any || is_same,
+                "{ours:?} {theirs:?}: {}",
+                shown()
+            );
             if is_same {
                 *seen.entry("the same").or_default() += 1;
             }
-            ours.0
+            ours.kind
         }
         (ours, theirs) => panic!("{ours:?} {theirs:?}: {}", shown()),
     };
@@ -368,14 +414,14 @@ fn compare(files: &Files, is_one: bool, known: &mut Known, seen: &mut Seen) {
 #[test]
 fn both_make_the_same_of_our_manifests() {
     let mut seen = Seen::new();
-    compare(&ours(), true, &mut Known::new(), &mut seen);
+    compare(&ours(), Faults::One, &mut Known::new(), &mut seen);
     check(&seen, &[("read", 1)]);
 }
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-fn a_root() -> String {
+pub fn a_root() -> String {
     format!(
         r#"targets = ["host", "wasm32"]
 repository = "kixel-ai/rattle2"
@@ -729,9 +775,14 @@ fn random(seed: u64) {
             .into_iter()
             .map(|(folder, it)| (folder, it.join("\n")));
         files.crates = texts.collect();
+        let how = if faults == 1 {
+            Faults::OneChange
+        } else {
+            Faults::Any
+        };
         // As both get them.
         files.crates.sort();
-        compare(&files, faults == 1, &mut Known::new(), &mut seen);
+        compare(&files, how, &mut Known::new(), &mut seen);
     }
     check(
         &seen,
@@ -876,7 +927,7 @@ fn damaged(seed: u64) {
                 files.crates[one].1 = damage(&mut random, &files.crates[one].1);
             }
         }
-        compare(&files, false, &mut known, &mut seen);
+        compare(&files, Faults::Any, &mut known, &mut seen);
     }
     check(
         &seen,

@@ -8,6 +8,7 @@ extern crate alloc;
 mod simulate;
 
 mod answer;
+mod every;
 mod files;
 mod text;
 

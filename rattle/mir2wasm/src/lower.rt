@@ -8,7 +8,9 @@ use crate::mir::{Arms, Body, Function, Operand, Place, Program, Rvalue, Statemen
 use crate::ops::{Cast, Fix, Lowered, cast, narrow};
 use crate::text::Refusal;
 use crate::types::{Scalar, Types, U32};
-use wasm::{Code, Instr, Module, Signature, Val};
+use wasm::{Code, Export, Instr, Module, Signature, Val};
+
+ghost { from Rattle.wasm.types use LocalGet, LocalSet, Numeric, Then };
 
 /// The stack is at the bottom of memory and grows down, so a frame that is too large meets the end of it and not data.
 const STACK: i32 = 0x10_0000;
@@ -37,7 +39,9 @@ const WRAP: u8 = 0xa7;
 const EXTEND_U: u8 = 0xad;
 
 /// The module, or why there is none and in which function.
-pub fn lower(program: &Program) -> Result<Module, (Refusal, usize)> {
+pub fn lower(program: &Program) -> Result<Module, (Refusal, usize)>
+    ensures { specs.Gives (λ it. it ≡ specs.module_of program.now) result }
+{
     let types = &program.types;
     let mut signatures = Vec::new();
     let mut functions = Vec::new();
@@ -52,61 +56,86 @@ pub fn lower(program: &Program) -> Result<Module, (Refusal, usize)> {
             Err(why) => return Err((why, index)),
         }
     }
-    let mut exports = Vec::new();
-    'exports: for it in &program.exports {
+    Ok(Module { signatures, functions, exports: copied(&program.exports), pages: PAGES, global: STACK })
+}
+
+fn copied(exports: &[Export]) -> Vec<Export>
+    ensures { result ≡ exports.now }
+{
+    let mut all = Vec::new();
+    'exports: for it in exports {
         let mut name = Vec::new();
         name.extend_from_copies(&it.name);
-        exports.push(wasm::Export { name, function: it.function });
+        all.push(Export { name, function: it.function });
     }
-    Ok(Module { signatures, functions, exports, pages: PAGES, global: STACK })
+    all
 }
 
 /// Adds a variable for each scalar in a value.
-fn add_vals(types: &Types, vals: &mut Vec<Val>, ty: usize) -> Result<(), Refusal> {
+fn add_vals(types: &Types, vals: &mut Vec<Val>, ty: usize) -> Result<(), Refusal>
+    ensures { specs.Gives (λ _. vals.new ≡ vals.old ++ specs.vals_of types.now.types ty) result }
+{
     'leaves: for leaf in &types.get(ty)?.leaves {
         vals.push(leaf.val());
     }
     Ok(())
 }
 
-fn signature(types: &Types, it: &Function) -> Result<Signature, Refusal> {
-    let mut params = Vec::new();
-    'params: for index in 0..it.params {
-        add_vals(types, &mut params, *it.locals.get(index).ok_or(Refusal::new("the MIR has too few variables"))?)?;
+/// The same for values of these types, one behind the other.
+fn add_all(types: &Types, vals: &mut Vec<Val>, tys: &[usize]) -> Result<(), Refusal>
+    ensures { specs.Gives (λ _. vals.new ≡ vals.old ++ specs.all_vals types.now.types tys.now) result }
+{
+    'tys: for &ty in tys {
+        add_vals(types, vals, ty)?;
     }
+    Ok(())
+}
+
+fn signature(types: &Types, it: &Function) -> Result<Signature, Refusal>
+    ensures { specs.Gives (λ signature. signature ≡ specs.signature_of types.now.types it.now) result }
+{
+    let mut params = Vec::new();
+    add_all(types, &mut params, it.locals.get(..it.params).ok_or(Refusal::new("the MIR has too few variables"))?)?;
     let mut results = Vec::new();
     add_vals(types, &mut results, it.result)?;
     Ok(Signature { params, results })
 }
 
-fn function(types: &Types, it: &Function) -> Result<wasm::Function, Refusal> {
-    let mut firsts = Vec::new();
-    let mut next: usize = 0;
+fn function(types: &Types, it: &Function) -> Result<wasm::Function, Refusal>
+    ensures { specs.Gives (λ function. function ≡ specs.function_of types it.now) result }
+{
     let mut locals = Vec::new();
-    'locals: for index in 0..it.locals.len() {
-        let ty = it.locals[index];
-        firsts.push(next);
-        next = sum(next, types.get(ty)?.leaves.len())?;
-        if index >= it.params {
-            add_vals(types, &mut locals, ty)?;
-        }
-    }
+    add_all(types, &mut locals, it.locals.get(it.params..).ok_or(Refusal::new("the MIR has too few variables"))?)?;
     // The frame's top, and the address that is in use.
     locals.push(Val::I32);
     locals.push(Val::I32);
-    let most = frame_of(types, &it.body, 0)?;
-    let lower = Lower { types, locals: &it.locals, firsts, top: next, frame: align_up(most, 16)? };
-    let body = lower.body(&it.body, &[], 0)?;
+    let scope = scope(types, it)?;
+    let body = scope.body(&it.body, &[], 0)?;
     let mut end = Vec::new();
     // Every path has returned.
     end.push(Instr::Unreachable);
     let body = then(body, Code::Plain(end));
-    let code = if lower.frame > 0 { then(lower.enter()?, body) } else { body };
+    let code = if scope.frame > 0 { then(scope.enter()?, body) } else { body };
     Ok(wasm::Function { locals, code })
 }
 
+/// Finds a place for each of a function's variables.
+fn scope<'a>(types: &'a Types, it: &Function) -> Result<Lower<'a>, Refusal>
+    ensures { specs.Gives (λ scope. scope ≡ specs.scope_of types it.now) result }
+{
+    let mut locals = Vec::new();
+    let mut top: usize = 0;
+    'locals: for &ty in &it.locals {
+        locals.push(Local { ty, first: top });
+        top = sum(top, types.get(ty)?.leaves.len())?;
+    }
+    Ok(Lower { types, locals, top, frame: align_up(frame_of(types, &it.body, 0)?, 16)? })
+}
+
 /// How much of the frame a body needs, where this much is in use before.
-fn frame_of(types: &Types, body: &Body, used: u64) -> Result<u64, Refusal> {
+fn frame_of(types: &Types, body: &Body, used: u64) -> Result<u64, Refusal>
+    ensures { specs.Gives (λ it. it ≡ specs.frame_of types.now.types body.now used) result }
+{
     match body {
         Body::Skip => Ok(0),
         Body::Seq(first, rest) => {
@@ -116,7 +145,9 @@ fn frame_of(types: &Types, body: &Body, used: u64) -> Result<u64, Refusal> {
     }
 }
 
-fn frame_of_statement(types: &Types, statement: &Statement, used: u64) -> Result<u64, Refusal> {
+fn frame_of_statement(types: &Types, statement: &Statement, used: u64) -> Result<u64, Refusal>
+    ensures { specs.Gives (λ it. it ≡ specs.frame_of_statement types.now.types statement.now used) result }
+{
     match statement {
         Statement::WithStorage(_, ty, body) => {
             let distance = reserve(types, *ty, used)?;
@@ -133,19 +164,25 @@ fn frame_of_statement(types: &Types, statement: &Statement, used: u64) -> Result
     }
 }
 
-fn frame_of_arms(types: &Types, arms: &Arms, used: u64) -> Result<u64, Refusal> {
+fn frame_of_arms(types: &Types, arms: &Arms, used: u64) -> Result<u64, Refusal>
+    ensures { specs.Gives (λ it. it ≡ specs.frame_of_arms types.now.types arms.now used) result }
+{
     match arms {
         Arms::Arm(_, body, rest) => Ok(larger(frame_of(types, body, used)?, frame_of_arms(types, rest, used)?)),
         Arms::Otherwise(body) => frame_of(types, body, used),
     }
 }
 
-fn larger(a: u64, b: u64) -> u64 {
+fn larger(a: u64, b: u64) -> u64
+    ensures { result ≡ specs.larger a b }
+{
     if a < b { b } else { a }
 }
 
 /// Takes room in the frame, and gives how far from its top that begins.
-fn reserve(types: &Types, ty: usize, used: u64) -> Result<u64, Refusal> {
+fn reserve(types: &Types, ty: usize, used: u64) -> Result<u64, Refusal>
+    ensures { specs.Gives (λ it. it ≡ specs.reserve types.now.types ty used) result }
+{
     let layout = types.get(ty)?.layout;
     if layout.align > 16 {
         return Err(Refusal::new("no translation for a type with an alignment over 16"));
@@ -153,18 +190,25 @@ fn reserve(types: &Types, ty: usize, used: u64) -> Result<u64, Refusal> {
     Ok(align_up(add(used, layout.size)?, layout.align)?)
 }
 
-fn then(first: Code, rest: Code) -> Code {
+fn then(first: Code, rest: Code) -> Code
+    ensures { result ≡ Then first rest }
+{
     Code::Then(Box::new(first), Box::new(rest))
+}
+
+/// A variable of the MIR.
+#[derive(Clone, Copy)]
+struct Local {
+    ty: usize,
+    /// The first of the module's locals that hold it.
+    first: usize,
 }
 
 /// What a function's statements need to know.
 #[derive(Drop)]
 struct Lower<'a> {
     types: &'a Types,
-    /// Each variable's type.
-    locals: &'a [usize],
-    /// The first of the module's locals for each variable.
-    firsts: Vec<usize>,
+    locals: Vec<Local>,
     /// The local with the frame's top. The one after it has the address that is in use.
     top: usize,
     /// How large the frame is.
@@ -172,7 +216,9 @@ struct Lower<'a> {
 }
 
 impl<'a> Lower<'a> {
-    fn enter(&self) -> Result<Code, Refusal> {
+    fn enter(&self) -> Result<Code, Refusal>
+        ensures { specs.Gives (λ it. it ≡ specs.enter self.now) result }
+    {
         let mut out = Vec::new();
         out.push(Instr::GlobalGet);
         out.push(Instr::LocalSet(index(self.top)?));
@@ -188,7 +234,9 @@ impl<'a> Lower<'a> {
         Ok(then(check, Code::Plain(out)))
     }
 
-    fn push_frame_address(&self, out: &mut Vec<Instr>, distance: u64) -> Result<(), Refusal> {
+    fn push_frame_address(&self, out: &mut Vec<Instr>, distance: u64) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.frame_address self.now distance)) result }
+    {
         out.push(Instr::LocalGet(index(self.top)?));
         out.push(Instr::ConstI32(add(distance, 0)? as i32));
         out.push(Instr::Numeric(I32_SUB));
@@ -199,7 +247,9 @@ impl<'a> Lower<'a> {
 
     /// `labels` has every construct of the module around it, the innermost first, and whether it is a block or a loop of the
     /// MIR.
-    fn body(&self, body: &Body, labels: &[bool], used: u64) -> Result<Code, Refusal> {
+    fn body(&self, body: &Body, labels: &[bool], used: u64) -> Result<Code, Refusal>
+        ensures { specs.Gives (λ it. it ≡ specs.body_code self.now body.now labels.now used) result }
+    {
         match body {
             Body::Skip => Ok(Code::Plain(Vec::new())),
             Body::Seq(first, rest) => {
@@ -209,7 +259,9 @@ impl<'a> Lower<'a> {
         }
     }
 
-    fn statement(&self, statement: &Statement, labels: &[bool], used: u64) -> Result<Code, Refusal> {
+    fn statement(&self, statement: &Statement, labels: &[bool], used: u64) -> Result<Code, Refusal>
+        ensures { specs.Gives (λ it. it ≡ specs.statement_code self.now statement.now labels.now used) result }
+    {
         let mut out = Vec::new();
         match statement {
             Statement::Assign(local, value) => self.assign(&mut out, *local, value)?,
@@ -261,7 +313,9 @@ impl<'a> Lower<'a> {
     }
 
     /// Each arm is in the `else` of the one before.
-    fn arms(&self, operand: Operand, arms: &Arms, labels: &[bool], used: u64) -> Result<Code, Refusal> {
+    fn arms(&self, operand: Operand, arms: &Arms, labels: &[bool], used: u64) -> Result<Code, Refusal>
+        ensures { specs.Gives (λ it. it ≡ specs.arms_code self.now operand arms.now labels.now used) result }
+    {
         match arms {
             Arms::Arm(keys, body, rest) => {
                 let mut out = Vec::new();
@@ -276,7 +330,9 @@ impl<'a> Lower<'a> {
     }
 
     /// Puts on the stack whether a number is any of these.
-    fn is_any(&self, out: &mut Vec<Instr>, operand: Operand, keys: &[u64]) -> Result<(), Refusal> {
+    fn is_any(&self, out: &mut Vec<Instr>, operand: Operand, keys: &[u64]) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.is_any self.now operand keys.now)) result }
+    {
         let ty = self.type_of(operand)?;
         let scalar = self.types.as_scalar(ty)?;
         let mut is_first = true;
@@ -294,29 +350,37 @@ impl<'a> Lower<'a> {
 
     // ---- Values
 
-    fn type_of(&self, operand: Operand) -> Result<usize, Refusal> {
+    fn type_of(&self, operand: Operand) -> Result<usize, Refusal>
+        ensures { specs.Gives (λ it. it ≡ specs.type_of self.now operand) result }
+    {
         match operand {
-            Operand::Local(local) => Ok(*self.locals.get(local).ok_or(Refusal::new("the MIR has too few variables"))?),
+            Operand::Local(local) => Ok(self.local(local)?.ty),
             Operand::Bits(ty, _) => Ok(ty),
         }
     }
 
-    fn first_of(&self, local: usize) -> Result<usize, Refusal> {
-        Ok(*self.firsts.get(local).ok_or(Refusal::new("the MIR has too few variables"))?)
+    fn local(&self, local: usize) -> Result<Local, Refusal>
+        ensures { specs.Gives (λ it. it ≡ specs.slot_of self.now local) result }
+    {
+        self.locals.get(local).copied().ok_or(Refusal::new("the MIR has too few variables"))
     }
 
-    fn push(&self, out: &mut Vec<Instr>, operand: Operand) -> Result<(), Refusal> {
+    fn push(&self, out: &mut Vec<Instr>, operand: Operand) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.push self.now operand)) result }
+    {
         match operand {
             Operand::Local(local) => {
-                let count = self.types.get(self.type_of(operand)?)?.leaves.len();
-                gets(out, self.first_of(local)?, count)
+                let it = self.local(local)?;
+                gets(out, it.first, self.types.get(it.ty)?.leaves.len())
             }
             Operand::Bits(0, _) => Ok(()),
             Operand::Bits(ty, bits) => constant(out, self.types.as_scalar(ty)?, bits),
         }
     }
 
-    fn push_all(&self, out: &mut Vec<Instr>, operands: &[Operand]) -> Result<(), Refusal> {
+    fn push_all(&self, out: &mut Vec<Instr>, operands: &[Operand]) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.push_all self.now operands.now)) result }
+    {
         'operands: for &operand in operands {
             self.push(out, operand)?;
         }
@@ -324,14 +388,39 @@ impl<'a> Lower<'a> {
     }
 
     /// Takes a variable's whole value off the stack.
-    fn set(&self, out: &mut Vec<Instr>, local: usize) -> Result<(), Refusal> {
-        let ty = self.type_of(Operand::Local(local))?;
-        sets(out, self.first_of(local)?, self.types.get(ty)?.leaves.len())
+    fn set(&self, out: &mut Vec<Instr>, local: usize) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.set_local self.now local)) result }
+    {
+        let it = self.local(local)?;
+        sets(out, it.first, self.types.get(it.ty)?.leaves.len())
     }
 
-    fn assign(&self, out: &mut Vec<Instr>, local: usize, value: &Rvalue) -> Result<(), Refusal> {
+    fn assign(&self, out: &mut Vec<Instr>, local: usize, value: &Rvalue) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.assign self.now local value.now)) result }
+    {
         match value {
-            Rvalue::Use(operand) => self.push(out, *operand)?,
+            Rvalue::Construct(ty, variant, operands) => {
+                self.push_all(out, operands)?;
+                self.construct(out, self.local(local)?.first, *ty, *variant)
+            }
+            Rvalue::Load(place) => {
+                let (ty, offset) = self.address(out, place)?;
+                self.keep_address(out)?;
+                self.load(out, ty, self.local(local)?.first, offset, MOST_DEPTH)
+            }
+            _ => {
+                self.value(out, value)?;
+                self.set(out, local)
+            }
+        }
+    }
+
+    /// Puts a value on the stack, which is neither a variant nor in memory.
+    fn value(&self, out: &mut Vec<Instr>, value: &Rvalue) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.value_code self.now value.now)) result }
+    {
+        match value {
+            Rvalue::Use(operand) => self.push(out, *operand),
             Rvalue::Binary(op, ty, left, right) => {
                 let none = Refusal::new("no translation for an operator");
                 let Lowered { opcode, fix } = op.lower(self.types.as_scalar(*ty)?).ok_or(none)?;
@@ -339,64 +428,55 @@ impl<'a> Lower<'a> {
                 self.push(out, *right)?;
                 out.push(Instr::Numeric(opcode));
                 write_fix(out, fix);
+                Ok(())
             }
             Rvalue::Not(operand) => {
                 self.push(out, *operand)?;
                 out.push(Instr::Numeric(I32_EQZ));
+                Ok(())
             }
             Rvalue::Cast(from, to, operand) => {
                 let none = Refusal::new("no translation for a cast");
+                let cast = cast(self.types.as_scalar(*from)?, self.types.as_scalar(*to)?).ok_or(none)?;
                 self.push(out, *operand)?;
-                match cast(self.types.as_scalar(*from)?, self.types.as_scalar(*to)?).ok_or(none)? {
-                    Cast::Same => {}
-                    Cast::Opcode(opcode) => out.push(Instr::Numeric(opcode)),
+                if let Cast::Opcode(opcode) = cast {
+                    out.push(Instr::Numeric(opcode));
                 }
+                Ok(())
             }
-            Rvalue::Construct(ty, variant, operands) => {
-                self.push_all(out, operands)?;
-                return self.construct(out, self.first_of(local)?, *ty, *variant);
-            }
-            Rvalue::Repeat(ty, operand) => {
-                let Some((_, count)) = self.types.get(*ty)?.element else {
-                    return Err(Refusal::new("the MIR has an element of what isn't an array"));
-                };
-                if !self.types.get(*ty)?.leaves.is_empty() {
-                    'elements: for _ in 0..count {
-                        self.push(out, *operand)?;
-                    }
-                }
-            }
+            Rvalue::Repeat(ty, operand) => self.repeat(out, *ty, *operand),
             Rvalue::Extract(operand, variant, index) => {
                 let Operand::Local(from) = *operand else {
                     return Err(Refusal::new("the MIR has a field of a number"));
                 };
-                let field = self.types.field(self.type_of(*operand)?, *variant, *index)?;
-                gets(out, sum(self.first_of(from)?, field.leaf)?, self.types.get(field.ty)?.leaves.len())?;
+                let it = self.local(from)?;
+                let field = self.types.field(it.ty, *variant, *index)?;
+                gets(out, sum(it.first, field.leaf)?, self.types.get(field.ty)?.leaves.len())
             }
             Rvalue::VariantOf(operand) => {
-                if self.types.get(self.type_of(*operand)?)?.variants.len() > 1 {
-                    let Operand::Local(from) = *operand else {
-                        return Err(Refusal::new("the MIR has a field of a number"));
-                    };
-                    gets(out, self.first_of(from)?, 1)?;
-                } else {
-                    out.push(Instr::ConstI32(0));
+                let Operand::Local(from) = *operand else {
+                    return Err(Refusal::new("the MIR has a field of a number"));
+                };
+                let it = self.local(from)?;
+                if self.types.get(it.ty)?.variants.len() > 1 {
+                    return gets(out, it.first, 1);
                 }
+                out.push(Instr::ConstI32(0));
+                Ok(())
             }
-            Rvalue::SizeOf(ty) => out.push(Instr::ConstI64(add(self.types.get(*ty)?.layout.size, 0)? as i64)),
-            Rvalue::Load(place) => {
-                let (ty, offset) = self.address(out, place)?;
-                self.keep_address(out)?;
-                return self.load(out, ty, self.first_of(local)?, offset, MOST_DEPTH);
+            Rvalue::SizeOf(ty) => {
+                out.push(Instr::ConstI64(add(self.types.get(*ty)?.layout.size, 0)? as i64));
+                Ok(())
             }
             Rvalue::VariantAt(place) => {
                 let (ty, offset) = self.address(out, place)?;
                 self.keep_address(out)?;
-                match self.types.get(ty)?.tag {
-                    Some(tag) => self.load_tag(out, tag, offset)?,
-                    // Nothing in memory tells the only variant apart.
-                    None => out.push(Instr::ConstI32(0)),
+                if let Some(tag) = self.types.get(ty)?.tag {
+                    return self.load_tag(out, tag, offset);
                 }
+                // Nothing in memory tells the only variant apart.
+                out.push(Instr::ConstI32(0));
+                Ok(())
             }
             Rvalue::AddressOf(place) => {
                 let (_, offset) = self.address(out, place)?;
@@ -404,16 +484,38 @@ impl<'a> Lower<'a> {
                     out.push(Instr::ConstI64(add(offset, 0)? as i64));
                     out.push(Instr::Numeric(I64_ADD));
                 }
+                Ok(())
             }
-            Rvalue::Addr(pointer) => self.push(out, *pointer)?,
+            Rvalue::Addr(pointer) => self.push(out, *pointer),
             // The pointer is only whose memory this may use.
-            Rvalue::WithAddr(_, address) => self.push(out, *address)?,
+            Rvalue::WithAddr(_, address) => self.push(out, *address),
+            // These are written where they go.
+            Rvalue::Construct(..) | Rvalue::Load(_) => Err(Refusal::new("the MIR has a value that is not one")),
         }
-        self.set(out, local)
+    }
+
+    /// Puts an array on the stack whose elements are all the same.
+    fn repeat(&self, out: &mut Vec<Instr>, ty: usize, operand: Operand) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.repeat self.now ty operand)) result }
+    {
+        let it = self.types.get(ty)?;
+        let Some((_, count)) = it.element else {
+            return Err(Refusal::new("the MIR has an element of what isn't an array"));
+        };
+        // The array may be long, and its elements nothing.
+        if it.leaves.is_empty() {
+            return Ok(());
+        }
+        'elements: for _ in 0..count {
+            self.push(out, operand)?;
+        }
+        Ok(())
     }
 
     /// Takes a variant's fields off the stack, or an array's elements, for the variables from `first` on.
-    fn construct(&self, out: &mut Vec<Instr>, first: usize, ty: usize, variant: u64) -> Result<(), Refusal> {
+    fn construct(&self, out: &mut Vec<Instr>, first: usize, ty: usize, variant: u64) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.construct self.now.types.now.types first ty variant)) result }
+    {
         let it = self.types.get(ty)?;
         if it.element.is_some() {
             return sets(out, first, it.leaves.len());
@@ -436,7 +538,9 @@ impl<'a> Lower<'a> {
     // ---- Memory
 
     /// Puts the address of a place on the stack, in 64 bits and less the offset that this gives with the place's type.
-    fn address(&self, out: &mut Vec<Instr>, place: &Place) -> Result<(usize, u64), Refusal> {
+    fn address(&self, out: &mut Vec<Instr>, place: &Place) -> Result<(usize, u64), Refusal>
+        ensures { specs.Gives (λ it. (out.new ≡ out.old ++ specs.place_code self.now place.now) × (it.0 ≡ specs.type_at self.now place.now) × (it.1 ≡ specs.offset_at self.now place.now)) result }
+    {
         self.push(out, place.pointer)?;
         let mut ty = place.ty;
         let mut offset: u64 = 0;
@@ -461,7 +565,9 @@ impl<'a> Lower<'a> {
     }
 
     /// Moves the address on by this many values of a type.
-    fn move_on(&self, out: &mut Vec<Instr>, count: Operand, ty: usize) -> Result<(), Refusal> {
+    fn move_on(&self, out: &mut Vec<Instr>, count: Operand, ty: usize) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.move_on self.now count ty)) result }
+    {
         self.push(out, count)?;
         out.push(Instr::ConstI64(add(self.types.get(ty)?.layout.size, 0)? as i64));
         out.push(Instr::Numeric(I64_MUL));
@@ -470,20 +576,26 @@ impl<'a> Lower<'a> {
     }
 
     /// Takes the address off the stack, for the accesses that come next.
-    fn keep_address(&self, out: &mut Vec<Instr>) -> Result<(), Refusal> {
+    fn keep_address(&self, out: &mut Vec<Instr>) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ ([ Numeric 0xa7, LocalSet (specs.address_of self.now) ])) result }
+    {
         out.push(Instr::Numeric(WRAP));
         out.push(Instr::LocalSet(index(sum(self.top, 1)?)?));
         Ok(())
     }
 
-    fn push_address(&self, out: &mut Vec<Instr>) -> Result<(), Refusal> {
+    fn push_address(&self, out: &mut Vec<Instr>) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ ([ LocalGet (specs.address_of self.now) ])) result }
+    {
         out.push(Instr::LocalGet(index(sum(self.top, 1)?)?));
         Ok(())
     }
 
     /// Loads a value of this type into the locals from `first` on. The locals of an enum's other variants get what is there,
     /// and nothing uses it.
-    fn load(&self, out: &mut Vec<Instr>, ty: usize, first: usize, offset: u64, depth: u32) -> Result<(), Refusal> {
+    fn load(&self, out: &mut Vec<Instr>, ty: usize, first: usize, offset: u64, depth: u32) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.load_code self.now.types.now.types (specs.address_of self.now) depth ty first offset)) result }
+    {
         if depth == 0 {
             return Err(Refusal::new("too many types nest in a value"));
         }
@@ -523,7 +635,9 @@ impl<'a> Lower<'a> {
     }
 
     /// Puts the variant's index on the stack.
-    fn load_tag(&self, out: &mut Vec<Instr>, tag: Tag, start: u64) -> Result<(), Refusal> {
+    fn load_tag(&self, out: &mut Vec<Instr>, tag: Tag, start: u64) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.load_tag (specs.address_of self.now) tag start)) result }
+    {
         let offset = add(start, tag.offset)? as u32;
         let is_wide = tag.size > 4;
         self.push_address(out)?;
@@ -558,7 +672,9 @@ impl<'a> Lower<'a> {
     }
 
     /// Stores what an operand has from `leaf` on, which is a value of this type.
-    fn store(&self, operand: Operand, ty: usize, leaf: usize, offset: u64, depth: u32) -> Result<Code, Refusal> {
+    fn store(&self, operand: Operand, ty: usize, leaf: usize, offset: u64, depth: u32) -> Result<Code, Refusal>
+        ensures { specs.Gives (λ it. it ≡ specs.store_code self.now operand depth ty leaf offset) result }
+    {
         if depth == 0 {
             return Err(Refusal::new("too many types nest in a value"));
         }
@@ -604,13 +720,15 @@ impl<'a> Lower<'a> {
             } else if !fields.is_empty() {
                 code = then(code, self.if_variant(operand, leaf, variant, inner)?);
             }
-            variant = variant.saturating_add(1);
+            variant = add(variant, 1)?;
         }
         Ok(code)
     }
 
     /// Runs this only if the operand's variant, which is at this leaf, is this one.
-    fn if_variant(&self, operand: Operand, leaf: usize, variant: u64, code: Code) -> Result<Code, Refusal> {
+    fn if_variant(&self, operand: Operand, leaf: usize, variant: u64, code: Code) -> Result<Code, Refusal>
+        ensures { specs.Gives (λ it. it ≡ specs.if_variant self.now operand leaf variant code) result }
+    {
         let mut out = Vec::new();
         self.push_leaf(&mut out, operand, leaf)?;
         constant(&mut out, Scalar::U32, variant)?;
@@ -618,7 +736,9 @@ impl<'a> Lower<'a> {
         Ok(then(Code::Plain(out), Code::InIf(Box::new(code), Box::new(Code::Plain(Vec::new())))))
     }
 
-    fn store_tag(&self, operand: Operand, leaf: usize, tag: Tag, start: u64) -> Result<Code, Refusal> {
+    fn store_tag(&self, operand: Operand, leaf: usize, tag: Tag, start: u64) -> Result<Code, Refusal>
+        ensures { specs.Gives (λ it. it ≡ specs.store_tag self.now operand leaf tag start) result }
+    {
         let offset = add(start, tag.offset)? as u32;
         let is_wide = tag.size > 4;
         let opcode = match tag.size {
@@ -646,16 +766,20 @@ impl<'a> Lower<'a> {
         self.if_variant(operand, leaf, guests.lowest, Code::Plain(out))
     }
 
-    fn push_leaf(&self, out: &mut Vec<Instr>, operand: Operand, leaf: usize) -> Result<(), Refusal> {
+    fn push_leaf(&self, out: &mut Vec<Instr>, operand: Operand, leaf: usize) -> Result<(), Refusal>
+        ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.push_leaf self.now operand leaf)) result }
+    {
         match operand {
-            Operand::Local(local) => gets(out, sum(self.first_of(local)?, leaf)?, 1),
+            Operand::Local(local) => gets(out, sum(self.local(local)?.first, leaf)?, 1),
             Operand::Bits(ty, bits) => constant(out, self.types.as_scalar(ty)?, bits),
         }
     }
 }
 
 /// The labels inside one more construct.
-fn within(is_mine: bool, labels: &[bool]) -> Vec<bool> {
+fn within(is_mine: bool, labels: &[bool]) -> Vec<bool>
+    ensures { result ≡ is_mine ∷ labels.now }
+{
     let mut inner = Vec::new();
     inner.push(is_mine);
     inner.extend_from_copies(labels);
@@ -663,7 +787,9 @@ fn within(is_mine: bool, labels: &[bool]) -> Vec<bool> {
 }
 
 /// How many constructs a jump goes out of. `exit` counts only blocks and loops.
-fn depth_of(labels: &[bool], blocks: u64) -> Result<u32, Refusal> {
+fn depth_of(labels: &[bool], blocks: u64) -> Result<u32, Refusal>
+    ensures { specs.Gives (λ it. it ≡ specs.depth_of labels.now blocks) result }
+{
     let mut left = blocks;
     let mut depth: u32 = 0;
     'labels: for &is_mine in labels {
@@ -679,7 +805,9 @@ fn depth_of(labels: &[bool], blocks: u64) -> Result<u32, Refusal> {
 }
 
 /// Puts this many locals on the stack.
-fn gets(out: &mut Vec<Instr>, first: usize, count: usize) -> Result<(), Refusal> {
+fn gets(out: &mut Vec<Instr>, first: usize, count: usize) -> Result<(), Refusal>
+    ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.gets first count)) result }
+{
     let mut next = first;
     'leaves: for _ in 0..count {
         out.push(Instr::LocalGet(index(next)?));
@@ -689,7 +817,9 @@ fn gets(out: &mut Vec<Instr>, first: usize, count: usize) -> Result<(), Refusal>
 }
 
 /// Takes this many off, the last one first.
-fn sets(out: &mut Vec<Instr>, first: usize, count: usize) -> Result<(), Refusal> {
+fn sets(out: &mut Vec<Instr>, first: usize, count: usize) -> Result<(), Refusal>
+    ensures { specs.Gives (λ _. out.new ≡ out.old ++ (specs.sets first count)) result }
+{
     let mut left = count;
     'leaves: while left > 0 {
         left -= 1;
@@ -698,7 +828,9 @@ fn sets(out: &mut Vec<Instr>, first: usize, count: usize) -> Result<(), Refusal>
     Ok(())
 }
 
-fn constant(out: &mut Vec<Instr>, scalar: Scalar, bits: u64) -> Result<(), Refusal> {
+fn constant(out: &mut Vec<Instr>, scalar: Scalar, bits: u64) -> Result<(), Refusal>
+    ensures { specs.Gives (λ _. out.new ≡ out.old ++ ([ specs.constant scalar bits ])) result }
+{
     let none = Refusal::new("the MIR has a number that its type doesn't");
     out.push(match scalar.val() {
         Val::I32 => Instr::ConstI32(narrow(scalar, bits).ok_or(none)?),
@@ -710,23 +842,27 @@ fn constant(out: &mut Vec<Instr>, scalar: Scalar, bits: u64) -> Result<(), Refus
 }
 
 /// Brings a wrapped result back into its type.
-fn write_fix(out: &mut Vec<Instr>, fix: Fix) {
+fn write_fix(out: &mut Vec<Instr>, fix: Fix)
+    ensures { out.new ≡ out.old ++ specs.fix_code fix }
+{
     match fix {
         Fix::Nothing => {}
         Fix::Mask(mask) => {
-            out.push(Instr::ConstI32(mask.cast_signed()));
+            out.push(Instr::ConstI32(mask));
             out.push(Instr::Numeric(I32_AND));
         }
         Fix::Extend(shift) => {
-            out.push(Instr::ConstI32(shift.cast_signed()));
+            out.push(Instr::ConstI32(shift));
             out.push(Instr::Numeric(I32_SHL));
-            out.push(Instr::ConstI32(shift.cast_signed()));
+            out.push(Instr::ConstI32(shift));
             out.push(Instr::Numeric(I32_SHR_S));
         }
     }
 }
 
-fn load_opcode(scalar: Scalar) -> u8 {
+fn load_opcode(scalar: Scalar) -> u8
+    ensures { result ≡ specs.load_opcode scalar }
+{
     match scalar {
         Scalar::Bool | Scalar::U8 => 0x2d,
         Scalar::I8 => 0x2c,
@@ -739,7 +875,9 @@ fn load_opcode(scalar: Scalar) -> u8 {
     }
 }
 
-fn store_opcode(scalar: Scalar) -> u8 {
+fn store_opcode(scalar: Scalar) -> u8
+    ensures { result ≡ specs.store_opcode scalar }
+{
     match scalar {
         Scalar::Bool | Scalar::U8 | Scalar::I8 => 0x3a,
         Scalar::U16 | Scalar::I16 => 0x3b,
@@ -751,10 +889,14 @@ fn store_opcode(scalar: Scalar) -> u8 {
 }
 
 /// The number of a local or a function, as the module has it.
-fn index(at: usize) -> Result<u32, Refusal> {
+fn index(at: usize) -> Result<u32, Refusal>
+    ensures { specs.Gives (λ it. it ≡ at) result }
+{
     u32::try_from(at).map_err(|_| Refusal::new("the function has too many variables"))
 }
 
-fn sum(first: usize, more: usize) -> Result<usize, Refusal> {
+fn sum(first: usize, more: usize) -> Result<usize, Refusal>
+    ensures { specs.Gives (λ it. it ≡ first + more) result }
+{
     first.checked_add(more).ok_or(Refusal::new("the function has too many variables"))
 }

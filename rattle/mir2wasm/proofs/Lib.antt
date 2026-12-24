@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Lower
 pub mod Trees
 
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -9,14 +10,3 @@ from RattleGenerated.Prelude use inl, inr
 from RattleIntegers.Integer use pos
 
 pub ruleset default_tactic = (auto)
-
--- `wasm` has proved it, for the module's own signatures and exports.
-pub compile-compile-returns {𝓁} : needs.compile-compile-returns-goal {𝓁}
-compile-compile-returns it = elim it.match-finish.branch [
-  | inl way ↦
-      let (functions, (valid, encodes)) = rw way.in-Ok-finish.is at it.finish.ensures.value in
-      rw way.value-is (record {
-        signatures = _; functions = functions; exports = _; pages = _; global = pos 0x100000
-      }, valid, encodes)
-  | inr way ↦ rw way.value-is tt
-]

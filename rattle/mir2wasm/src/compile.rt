@@ -4,11 +4,9 @@ use crate::lower::lower;
 use crate::parse::Parser;
 use crate::text::{Reader, Refusal, Span};
 
-ghost { from Rattle.wasm.specs.Module use Gives, IsWasm };
-
 /// The module with these functions, each of whose names ends its line, or why there is none.
 pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>>
-    ensures { Gives IsWasm result }
+    ensures { specs.Gives specs.IsCompiled result }
 {
     let mut parser = match Parser::new(mir) {
         Ok(it) => it,

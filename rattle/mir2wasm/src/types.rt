@@ -5,6 +5,8 @@ use crate::program::{Kind, Program};
 use crate::text::{Reader, Refusal, Span};
 use wasm::Val;
 
+ghost { from native.List use get_elem? };
+
 /// The most variables that one value may take. A larger one stays in memory.
 const MOST_LEAVES: usize = 256;
 
@@ -30,7 +32,9 @@ pub enum Scalar {
 }
 
 impl Scalar {
-    pub fn val(self) -> Val {
+    pub fn val(self) -> Val
+        ensures { result ≡ specs.val_of self }
+    {
         match self {
             Scalar::Bool | Scalar::U8 | Scalar::U16 | Scalar::U32 | Scalar::I8 | Scalar::I16 | Scalar::I32 => Val::I32,
             Scalar::U64 | Scalar::I64 | Scalar::Address => Val::I64,
@@ -48,15 +52,29 @@ impl Scalar {
         }
     }
 
-    pub fn is_float(self) -> bool {
+    pub fn is_float(self) -> bool
+        ensures { result ≡ specs.is_float self }
+    {
         match self {
             Scalar::F32 | Scalar::F64 => true,
             _ => false,
         }
     }
 
+    /// Whether it takes 64 bits.
+    pub fn is_wide(self) -> bool
+        ensures { result ≡ specs.is_wide self }
+    {
+        match self {
+            Scalar::U64 | Scalar::I64 | Scalar::F64 | Scalar::Address => true,
+            _ => false,
+        }
+    }
+
     /// Whether it has a value with these bits.
-    pub fn holds(self, bits: u64) -> bool {
+    pub fn holds(self, bits: u64) -> bool
+        ensures { result ≡ specs.holds self bits }
+    {
         match self {
             Scalar::Bool => bits < 2,
             Scalar::U8 | Scalar::I8 => bits < 0x100,
@@ -66,7 +84,9 @@ impl Scalar {
         }
     }
 
-    pub fn is_signed(self) -> bool {
+    pub fn is_signed(self) -> bool
+        ensures { result ≡ specs.is_signed self }
+    {
         match self {
             Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64 => true,
             _ => false,
@@ -194,12 +214,16 @@ impl Types {
         self.types.push(Type { key: Key::Scalar, leaves, variants: Vec::new(), element: None, layout, tag: None });
     }
 
-    pub fn get(&self, id: usize) -> Result<&Type, Refusal> {
+    pub fn get(&self, id: usize) -> Result<&Type, Refusal>
+        ensures { specs.Gives (λ it. get_elem? self.now.types id ≡ Some it.now) result }
+    {
         self.types.get(id).ok_or(Refusal::new("the MIR has a type that isn't defined"))
     }
 
     /// The scalar that a type is.
-    pub fn as_scalar(&self, id: usize) -> Result<Scalar, Refusal> {
+    pub fn as_scalar(&self, id: usize) -> Result<Scalar, Refusal>
+        ensures { specs.Gives (λ it. specs.scalar_of self.now.types id ≡ Some it) result }
+    {
         let it = self.get(id)?;
         match &it.key {
             Key::Scalar => it.leaves.first().copied().ok_or(Refusal::new("the MIR has a unit for a number")),
@@ -207,7 +231,9 @@ impl Types {
         }
     }
 
-    pub fn field(&self, id: usize, variant: u64, index: u64) -> Result<Field, Refusal> {
+    pub fn field(&self, id: usize, variant: u64, index: u64) -> Result<Field, Refusal>
+        ensures { specs.Gives (λ it. specs.field_of self.now.types id variant index ≡ Some it) result }
+    {
         let none = Refusal::new("the MIR has a field that isn't defined");
         let it = self.get(id)?;
         let fields = it.variants.get(usize::try_from(variant).map_err(|_| none)?).ok_or(none)?;

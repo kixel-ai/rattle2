@@ -9,7 +9,7 @@ pub struct TooLarge;
 const MOST_BYTES: u64 = 0x4000_0000;
 
 pub fn add(a: u64, b: u64) -> Result<u64, TooLarge>
-    ensures { (sum : ℕ) → result ≡ Ok sum → sum ≤ 1073741824 }
+    ensures { specs.Gives (λ it. (it ≡ a + b) × (it ≤ 1073741824)) result }
 {
     let sum = a.checked_add(b).ok_or(TooLarge)?;
     if sum <= MOST_BYTES { Ok(sum) } else { Err(TooLarge) }
@@ -21,7 +21,9 @@ pub fn multiply(a: u64, b: u64) -> Result<u64, TooLarge> {
 }
 
 /// The first multiple of `align` from `value` on.
-pub fn align_up(value: u64, align: u64) -> Result<u64, TooLarge> {
+pub fn align_up(value: u64, align: u64) -> Result<u64, TooLarge>
+    ensures { specs.Gives (λ it. it ≡ specs.align_up value align) result }
+{
     if align == 0 {
         return Err(TooLarge);
     }

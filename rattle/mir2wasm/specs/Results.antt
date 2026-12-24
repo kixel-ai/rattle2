@@ -1,0 +1,10 @@
+-- What holds of a result, if there is one.
+
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from std.Path use ◌≡◌
+
+abbrev pub Gives : {A E : Type 0} → (A → Type 0) → Result A E → Type 0
+Gives {A} Is result = (it : A) → result ≡ Ok it → Is it
+
+abbrev pub Finds : {A : Type 0} → (A → Type 0) → Option A → Type 0
+Finds {A} Is result = (it : A) → result ≡ Some it → Is it

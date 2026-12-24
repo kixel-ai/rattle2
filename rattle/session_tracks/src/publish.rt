@@ -52,8 +52,8 @@ pub struct Publication {
     /// What its streams have of the frames, and in which units the track's times are.
     pub kind: Kind,
     scale: Option<Timescale>,
-    /// How many ticks its publisher keeps a group for.
-    pub age: u64,
+    /// How long its publisher keeps a group for.
+    pub age: Moment,
     ranges: LiveRanges,
     /// The one live range.
     range: u64,
@@ -84,6 +84,7 @@ pub struct Publication {
     live: usize,
     most: usize,
     ghost few: { length lost + live ≤ types.publish-LOST_MAX },
+    ghost open: { length spans ≤ types.publish-GROUPS_MAX },
 }
 
 /// The newest group of a track, how many frames it has, and whether it ended.
@@ -117,7 +118,7 @@ impl Publication {
             track,
             kind: Kind::of(info, is_meta),
             scale: info.timescale,
-            age: patience(info.max_age, None).wall,
+            age: patience(info.max_age, info.timescale),
             ranges,
             range,
             placed,
@@ -247,10 +248,16 @@ impl Publication {
             None if self.scale.is_none() => return,
             None => self.sent.first(after, next.max(after)).unwrap_or(next),
         };
-        if end > after {
+        // Each is an open group's, so there is room.
+        if end > after && self.spans.len() < GROUPS_MAX {
             let _ = self.sent.insert(key, end);
             self.spans.push((key, end));
         }
+    }
+
+    /// Whether one of its groups can get too old as soon as there is a frame of a later one.
+    pub fn is_judged(&self) -> bool {
+        self.age.media != u64::MAX || self.patience().media != u64::MAX
     }
 
     /// How long its groups may take.

@@ -320,6 +320,10 @@ impl Group {
     #[total]
     pub fn close_at(&mut self, end: u64) -> bool
         ensures { self.new ≡ record self.old { times = self.new.times } }
+        ensures onward {
+            result ≡ true → (self.old.times.latest ≤ end) × (self.new.times ≡ record self.old.times { end = Some end })
+        }
+        ensures stays { result ≡ false → self.new ≡ self.old }
     {
         if end < self.times.latest {
             return false;
@@ -333,6 +337,7 @@ impl Group {
     #[total]
     pub fn takes(&self, frame: &Frame<'_>) -> bool
         ensures { result ≡ true → (self.now.owed ≡ 0) ⊎ (self.now.owed ≡ length frame.now.bytes.now + frame.now.left) }
+        ensures onward { (time : _) → result ≡ true → frame.now.time ≡ Some time → self.now.times.latest ≤ time }
     {
         if self.owed > 0 && (frame.left > self.owed || self.owed - frame.left != frame.bytes.len() as u64) {
             return false;
@@ -390,6 +395,13 @@ impl Group {
                 | Some it ↦ (it.1.cost ≡ specs.cost_of self.new) × (self.new.end ≡ self.old.end + 1) × (self.new.waiters ≡ [])
                     × (woken.new ≡ woken.old ++ specs.wakers self.old.waiters)
                 | None ↦ (self.new ≡ self.old) × (woken.new ≡ woken.old)
+            ]
+        }
+        ensures onward {
+            (it : _) → result ≡ Some it
+            → elim frame.time [
+                Some time ↦ (self.old.times.latest ≤ time) × (self.new.times.latest ≡ time)
+                | None ↦ self.new.times.latest ≡ self.old.times.latest
             ]
         }
     {

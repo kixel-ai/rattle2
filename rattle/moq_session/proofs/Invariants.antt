@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.moq_session.crate.given use
     announcing-announce_cases-given, announcing-impl-Side-read-given,
     cases-impl-Pair-accept-given, cases-impl-Pair-drive-given, cases-impl-Pair-lane-given, cases-impl-Pair-lane_to-given, cases-impl-Pair-settle-given,
-    cases-impl-Pair-write-given, cases-pair_cases-given, cases-peer_cases-given, cases-read-given,
+    cases-impl-Pair-write-given, cases-pair_cases-given, cases-peer_cases-given, cases-read-given, framing-frame_cases-given,
     session-impl-Session-advance-given,
     control-impl-Session-tell_connection-given,
     control-impl-Session-expire-given,
@@ -259,4 +259,10 @@ naming-list_cases = record {
   steps = λ _. 0 ≤ 0;
   steps-measure = λ now. now.left;
   fresh = λ _. 0 ≤ 0;
+}
+
+abbrev pub framing-frame_cases {𝓁} : framing-frame_cases-given {𝓁, _}
+framing-frame_cases = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
 }

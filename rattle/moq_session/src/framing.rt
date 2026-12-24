@@ -1,0 +1,319 @@
+//! A track of any kind between two endpoints, as in `cases.rt`: with times or without, compressed or not, with payloads or
+//! headers alone.
+
+use crate::cases::{Pair, Script, fold, wanted};
+use crate::edge::{Endpoint, Group, Identity, Info, Limits, Reader, Start, Step};
+use crate::frames::{Head, HeadersReader, Inflated, Inflater};
+
+/// A frame that was written: of which group, how many the group had before, when it is, and how long.
+#[derive(Clone, Copy)]
+struct Written {
+    key: u64,
+    index: u64,
+    time: u64,
+    len: u64,
+}
+
+/// Which reader the subscriber has.
+#[derive(Drop)]
+enum Reads {
+    Payloads(Reader),
+    Headers(HeadersReader),
+}
+
+#[derive(Drop)]
+struct Reading {
+    reads: Reads,
+    inflater: Option<Inflater>,
+    is_timed: bool,
+    key: u64,
+    index: u64,
+    /// What came of a frame that isn't whole.
+    frame: Vec<u8>,
+    count: usize,
+    is_wrong: bool,
+}
+
+/// What a frame has in it, which often repeats.
+fn content(key: u64, index: u64, len: u64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    'fill: for at in 0..len.min(1000) {
+        bytes.push(wanted(key, index.saturating_add(at % 11)));
+    }
+    bytes
+}
+
+impl Reading {
+    /// Whether this frame was written, is when it was written to be, and has what it had if that `came` too.
+    fn check(&mut self, written: &[Written], time: Option<u64>, len: u64, came: Option<&[u8]>) {
+        let (key, index) = (self.key, self.index);
+        self.index = index.saturating_add(1);
+        self.count = self.count.saturating_add(1);
+        'written: for it in written.iter() {
+            if it.key == key && it.index == index {
+                let is_right = match came {
+                    Some(came) => content(key, index, it.len).as_slice() == came,
+                    None => true,
+                };
+                let is_then = if self.is_timed { time == Some(it.time) } else { time.is_none() };
+                self.is_wrong = self.is_wrong || it.len != len || !is_right || !is_then;
+                return;
+            }
+        }
+        self.is_wrong = true;
+    }
+
+    fn enter(&mut self, key: u64) {
+        self.key = key;
+        self.index = 0;
+        self.frame = Vec::new();
+    }
+
+    /// Reads one step. False if there is nothing.
+    fn step(&mut self, end: &mut Endpoint, written: &[Written]) -> bool {
+        let reader = match &mut self.reads {
+            Reads::Headers(reader) => {
+                match end.poll_headers(reader, 7) {
+                    Head::Wait | Head::End => return false,
+                    Head::Group(key) => self.enter(key),
+                    Head::Frame { time, size } => self.check(written, time, size, None),
+                    Head::Finished(_) | Head::Cut(_) | Head::Lost => {}
+                }
+                return true;
+            }
+            Reads::Payloads(reader) => *reader,
+        };
+        match end.poll(reader, 7) {
+            Step::Wait | Step::End => return false,
+            Step::Group(key) => self.enter(key),
+            Step::Finished(_) | Step::Cut(_) | Step::Lost => {}
+            Step::Chunk { len: _, left } => {
+                let time = end.time(reader);
+                match &mut self.inflater {
+                    Some(inflater) => match end.inflate(reader, left, inflater) {
+                        Inflated::More => {}
+                        Inflated::Frame(size) => {
+                            // They are all smaller than one part.
+                            let frame = inflater.next_part().unwrap_or(Vec::new());
+                            self.check(written, time, size, Some(frame.as_slice()));
+                        }
+                        Inflated::Refused(_) | Inflated::Lost => self.is_wrong = true,
+                    },
+                    None => {
+                        self.frame.extend_from_slice(end.chunk(reader).unwrap_or(&[]));
+                        if left == 0 {
+                            let frame = std::mem::replace(&mut self.frame, Vec::new());
+                            self.check(written, time, frame.len() as u64, Some(frame.as_slice()));
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn read(&mut self, end: &mut Endpoint, written: &[Written]) {
+        'steps: for _ in 0..5000 {
+            if !self.step(end, written) {
+                return;
+            }
+        }
+        self.is_wrong = true;
+    }
+}
+
+/// What the publisher does with one group.
+#[derive(Clone, Copy)]
+struct Writing {
+    group: Group,
+    key: u64,
+    index: u64,
+    time: u64,
+}
+
+/// Writes a frame of a kind. False if the group is gone.
+fn put(end: &mut Endpoint, info: &Info, it: &Writing, len: u64) -> bool {
+    let frame = content(it.key, it.index, len);
+    let frame = if info.is_compressed {
+        match end.deflate(it.group, frame.as_slice()) {
+            Some(it) => it,
+            None => return false,
+        }
+    } else {
+        frame
+    };
+    // A piece of it first.
+    let (first, rest) = frame.as_slice().split_at(frame.len() / 3);
+    let left = rest.len() as u64;
+    if info.timescale.is_none() {
+        return (first.is_empty() || end.write(it.group, first, left) == Some(first.len())) && end.write(it.group, rest, 0) == Some(rest.len());
+    }
+    (first.is_empty() || end.write_at(it.group, it.time, first, left) == Some(first.len()))
+        && end.write_at(it.group, it.time, rest, 0) == Some(rest.len())
+}
+
+fn finish(end: &mut Endpoint, info: &Info, it: &Writing, after: u64) -> bool {
+    if info.timescale.is_none() || after % 3 == 0 { end.finish(it.group) } else { end.finish_at(it.group, it.time.saturating_add(after % 3)) }
+}
+
+/// One end writes a track of some kind, and the other reads it, or its headers alone. In the end each frame that came was written
+/// just so, and all came unless they were too old, which only some scripts allow. Both ends have no stream left. Less
+/// than 100 if not, which says where it failed.
+pub fn frame_cases(bytes: &[u8]) -> u64 {
+    let mut script = Script { rest: bytes };
+    let kind = script.byte();
+    let limits = if kind / 8 % 2 == 0 { Limits { streams: 256, groups: 32 } } else { Limits { streams: 8, groups: 2 } };
+    let mut ends = Vec::new();
+    // An encoder alone counts as 210 KiB. The slabs are small, so that sizes come in pieces too.
+    ends.push(Endpoint::with_limits(1 << 22, 16, 2000, limits));
+    ends.push(Endpoint::with_limits(1 << 22, 24, 2000, limits));
+    let mut pair = Pair::new(ends);
+    let may_age = kind / 16 % 4 == 3;
+    let info = Info {
+        priority: 0,
+        max_age: if may_age && kind / 64 % 2 == 0 { Some(30) } else { None },
+        timescale: if kind % 2 == 0 { Some(1000) } else { None },
+        is_compressed: kind / 2 % 2 == 0,
+        refresh_ratio: None,
+        refresh_interval: None,
+    };
+    let Some(publisher) = pair.end(0) else { return 1 };
+    let Some(source) = publisher.open_track() else { return 2 };
+    let Some(identity) = Identity::named("i") else { return 3 };
+    if !publisher.publish("a/b", &identity, "video", info, source) {
+        return 4;
+    }
+    let Some(subscriber) = pair.end(1) else { return 5 };
+    let start = if may_age && kind / 64 % 2 == 1 { Start::Newest(Some(30)) } else { Start::Oldest };
+    let reads = if kind / 4 % 2 == 0 {
+        let Some(sink) = subscriber.open_track() else { return 6 };
+        let Some(reader) = subscriber.open_reader(sink, Some(0)) else { return 7 };
+        if subscriber.subscribe("a/b", "video", start, None, 0, sink).is_none() {
+            return 8;
+        }
+        Reads::Payloads(reader)
+    } else {
+        let Some(sink) = subscriber.open_headers() else { return 9 };
+        let Some(reader) = subscriber.open_headers_reader(sink, Some(0)) else { return 10 };
+        if subscriber.subscribe_headers("a/b", "video", start, None, 0, sink).is_none() {
+            return 11;
+        }
+        Reads::Headers(reader)
+    };
+    let mut reading = Reading {
+        reads,
+        inflater: if info.is_compressed { Some(Inflater::new(2000)) } else { None },
+        is_timed: info.timescale.is_some(),
+        key: 0,
+        index: 0,
+        frame: Vec::new(),
+        count: 0,
+        is_wrong: false,
+    };
+    let mut written: Vec<Written> = Vec::new();
+    let mut writing: Option<Writing> = None;
+    let mut key: u64 = 0;
+    // Two bytes each.
+    let mut left = bytes.len() / 2;
+    'steps: while left > 0 {
+        left -= 1;
+        let op = script.byte();
+        let more = script.byte() as u64;
+        let Some(publisher) = pair.end(0) else { return 12 };
+        match op % 8 {
+            0 | 1 => {
+                let step = if reading.is_timed { more % 50 } else { 0 };
+                let next = match writing {
+                    Some(it) => it.time.max(it.key).saturating_add(3).saturating_add(step),
+                    None => key,
+                };
+                let next = if reading.is_timed { next } else { key };
+                let before = writing.take();
+                // The one before ends first, or only once this one is there.
+                if op / 8 % 2 == 0 {
+                    if let Some(it) = before {
+                        reading.is_wrong = reading.is_wrong || !finish(publisher, &info, &it, more);
+                    }
+                }
+                let Some(group) = publisher.append(source, next) else { return 13 };
+                let mut it = Writing { group, key: next, index: 0, time: next };
+                let len = more / 4;
+                if !put(publisher, &info, &it, len) {
+                    return 14;
+                }
+                written.push(Written { key: next, index: 0, time: next, len });
+                it.index = 1;
+                writing = Some(it);
+                if op / 8 % 2 == 1 {
+                    if let Some(it) = before {
+                        reading.is_wrong = reading.is_wrong || (!finish(publisher, &info, &it, more) && !may_age);
+                    }
+                }
+                key = next.saturating_add(1);
+            }
+            2 | 3 | 4 => {
+                if let Some(it) = writing {
+                    let mut it = it;
+                    if reading.is_timed {
+                        it.time = it.time.saturating_add(op as u64 / 8 % 5);
+                    }
+                    if !put(publisher, &info, &it, more) {
+                        return 15;
+                    }
+                    written.push(Written { key: it.key, index: it.index, time: it.time, len: more });
+                    it.index = it.index.saturating_add(1);
+                    writing = Some(it);
+                }
+            }
+            5 => {
+                pair.drive(op / 8 % 2);
+            }
+            6 => {
+                pair.deliver_any(op / 8, more as usize % 40 + 1);
+            }
+            _ => {
+                if let Some(it) = pair.end(1) {
+                    reading.read(it, written.as_slice());
+                }
+            }
+        }
+        if pair.is_wrong || reading.is_wrong {
+            return 16;
+        }
+    }
+    if let Some(publisher) = pair.end(0) {
+        if let Some(it) = writing {
+            finish(publisher, &info, &it, 1);
+        }
+        publisher.finish_track(source);
+    }
+    pair.settle(16);
+    if let Some(it) = pair.end(1) {
+        reading.read(it, written.as_slice());
+    }
+    let is_quiet = match pair.end(0) {
+        Some(it) => it.is_quiet(),
+        None => false,
+    };
+    let is_quiet = match pair.end(1) {
+        Some(it) => is_quiet && it.is_quiet(),
+        None => false,
+    };
+    let is_short = !may_age && reading.count != written.len();
+    if pair.is_wrong {
+        return 50;
+    }
+    if reading.is_wrong {
+        return 51;
+    }
+    if is_short {
+        return 52;
+    }
+    if !is_quiet {
+        return 53;
+    }
+    if pair.outcome != 1 || pair.closed.is_some() {
+        return 54;
+    }
+    fold(pair.hash, reading.count as u64).max(100)
+}

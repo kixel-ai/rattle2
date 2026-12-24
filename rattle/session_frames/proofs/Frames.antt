@@ -1,0 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Frames {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.flate_inflate.specs use Answers
+from Rattle.moq_coding.specs.Varint use varint
+from Rattle.moq_coding.types use LeadingOnes, Quic, coding-varint-Form as Form
+from Rattle.moq_data.specs.Flate use joined
+from Rattle.flate_inflate.types use Refused
+from Rattle.lemmas.specs.Base use List, Option, [], inl, inr, length, none, refl, some, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use drop, get_elem?
+from RattleGenerated.Prelude use Err, Ok, Result
+use Rattle.session_frames.crate.needs {𝓁} as needs
+
+-- No number takes more than 9 bytes.
+short : (form : Form) (value : ℕ) → length (varint form value) ≤ 9
+unfolding varint
+short Quic value = grind
+short LeadingOnes value = grind
+
+pub pack-sized-returns : needs.pack-sized-returns-goal
+pack-sized-returns known =
+    grind (short known.form.result known.args.size, known.write.ensures, known.new-out.ensures.value)
+
+-- The size of what an answer gives is the one that was asked for.
+answered : (sent : List ℕ) (size limit : ℕ) (before after : Option (List ℕ)) (answer : Result (List (List ℕ)) Refused)
+    → Answers sent size limit before after answer → (out : List (List ℕ)) → answer ≡ Ok out → length (joined out) ≡ size
+unfolding Answers
+answered _ _ _ (some _) _ (Ok _) it _ is = grind (it.0, is)
+answered _ _ _ none _ (Ok _) it _ _ = elim it [ ]
+answered _ _ _ _ _ (Err _) _ _ is = grind (is)
+
+pub inflate-impl-Inflater-frame-returns : needs.inflate-impl-Inflater-frame-returns-goal
+inflate-impl-Inflater-frame-returns known = elim known.match-frame.branch [
+    inl way ↦ grind (answered _ _ _ _ _ _ known.frame.ensures.value _ way.in-Ok-frame.is, way.from-parts.ensures.value, way.self-is, way.value-2-is, known.end-self)
+    | inr way ↦ grind
+  ]
+
+-- The first part, and then the others.
+parted : (parts : List (List ℕ)) → elim (get_elem? parts 0) [
+      some part ↦ joined parts ≡ part ++ joined (drop 1 parts)
+      | none ↦ joined parts ≡ []
+    ]
+unfolding joined
+parted [] = refl
+parted (_ ∷ _) = refl
+
+pub inflate-impl-Inflater-next_part-returns : needs.inflate-impl-Inflater-next_part-returns-goal
+inflate-impl-Inflater-next_part-returns known =
+    grind (parted known.args.self.old.parts, known.pop_front.ensures)

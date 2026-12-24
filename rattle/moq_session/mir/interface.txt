@@ -355,7 +355,7 @@ public_type moq_session::edge::Step {
     doc The group ends, but its publisher may have had more of it.
     field "0" "u64" private
     variant "Lost" unit
-    doc The group's front, the group, or some groups are gone.
+    doc The group's front, the group, or some groups are gone. On a track with times this also comes where no group ever was.
     variant "End" unit
     send
     sync
@@ -1000,7 +1000,8 @@ public_fn "moq_session::edge::impl-Endpoint::open_track" {
 }
 public_fn "moq_session::edge::impl-Endpoint::append" {
     doc Starts the track's next group, and says that no other one starts between its newest one and this. `None` if a group from
-    doc here on was there, or if an earlier group goes on for longer.
+    doc here on was there. If the newest one goes on for longer, this one is dropped at its first frame.
+    doc Without room for it, `None` as well, and it can be asked for again.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -1139,7 +1140,7 @@ public_type moq_session::frames::Head {
     doc The group ends, but its publisher may have had more of it.
     field "0" "u64" private
     variant "Lost" unit
-    doc The group's front, the group, or some groups are gone.
+    doc The group's front, the group, or some groups are gone. On a track with times this also comes where no group ever was.
     variant "End" unit
     send
     sync
@@ -1330,6 +1331,14 @@ public_fn "moq_session::frames::impl-Endpoint::poll_headers" {
     parameter reader "&mut HeadersReader" "moq_session::frames::HeadersReader"
     parameter waker "u32"
     result "Head" "moq_session::frames::Head"
+}
+public_fn moq_session::framing::frame_cases {
+    doc One end writes a track of some kind, and the other reads it, or its headers alone. In the end each frame that came was written
+    doc just so, and all came unless they were too old, which only some scripts allow. Both ends have no stream left. Less
+    doc than 100 if not, which says where it failed.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
 }
 public_fn moq_session::life::life_cases {
     doc The first end serves a track, and the second wants it with whatever tokens the script says. In the end one of them leaves,

@@ -94,7 +94,7 @@ pub(crate) struct Pair {
 }
 
 /// The byte at a place of a group.
-fn wanted(key: u64, at: u64) -> u8 {
+pub(crate) fn wanted(key: u64, at: u64) -> u8 {
     (key.wrapping_mul(31).wrapping_add(at.wrapping_mul(7)) % 251) as u8
 }
 

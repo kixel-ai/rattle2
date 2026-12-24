@@ -34,8 +34,12 @@ impl Coders {
     }
 
     /// Compresses the next frame of a group into what the engine keeps of it, which the caller then has to write there, all of
-    /// it and in this order. `None` if the group is gone, there is no room for its encoder, or the frame is too large.
+    /// it and in this order. `None` if the group is over, there is no room for its encoder, or the frame is too large.
     pub fn deflate(&mut self, engine: &mut Engine, group: Id, frame: &[u8]) -> Option<Vec<u8>> {
+        if !engine.is_open(group) {
+            self.stop(engine, group);
+            return None;
+        }
         let mut encoder = match self.find(group) {
             Some(at) => self.live.swap_remove(at).1,
             None => {

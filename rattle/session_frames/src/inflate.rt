@@ -1,9 +1,12 @@
 //! The reader of a compressed track's payload, which inflates each frame once all of it is there.
 
+ghost { use Rattle.flate_inflate.types as flate };
+
 use crate::pack::{FRAME_MAX, SIZE_MAX, check, size};
 use flate_inflate::{Decoder, Refused};
 use moq_coding::StreamError;
 use moq_data::flate::bound;
+use std::collections::VecDeque;
 use track_ledger::table::Id;
 
 /// What came of a chunk.
@@ -31,13 +34,17 @@ pub struct Inflater {
     /// What came of a frame that isn't whole, and whether its size is known and allowed.
     sent: Vec<u8>,
     is_checked: bool,
-    parts: std::vec::IntoIter<Vec<u8>>,
+    parts: VecDeque<Vec<u8>>,
     is_lost: bool,
+    ghost limited: { limit ≤ types.pack-FRAME_MAX },
+    ghost small: { length sent ≤ specs.bound limit + types.pack-SIZE_MAX },
 }
 
 impl Inflater {
     /// It takes frames of up to `limit` bytes, and of up to [`FRAME_MAX`].
-    pub fn new(limit: u64) -> Inflater {
+    pub fn new(limit: u64) -> Inflater
+        ensures { result.limit ≤ limit }
+    {
         Inflater {
             decoder: Decoder::new(),
             limit: limit.min(FRAME_MAX),
@@ -45,14 +52,16 @@ impl Inflater {
             next: 0,
             sent: Vec::new(),
             is_checked: false,
-            parts: Vec::new().into_iter(),
+            parts: VecDeque::new(),
             is_lost: false,
         }
     }
 
     /// Takes the chunk at `place` of a group, of whose frame `left` bytes follow. Each group is a stream of its own, which has
     /// to come whole.
-    pub fn take(&mut self, group: Id, place: u64, bytes: &[u8], left: u64) -> Inflated {
+    pub fn take(&mut self, group: Id, place: u64, bytes: &[u8], left: u64) -> Inflated
+        ensures { (self.new.limit ≡ self.old.limit) × specs.Gives self.new.limit self.new.parts result }
+    {
         if self.group != Some(group) || place == 0 {
             self.decoder.reset();
             self.group = Some(group);
@@ -73,17 +82,18 @@ impl Inflater {
                 // It came in one piece, so nothing is copied.
                 return self.frame(bytes);
             }
-            if left.saturating_add(bytes.len() as u64) > bound(self.limit).saturating_add(SIZE_MAX as u64) {
-                return self.refuse(StreamError::FrameTooLarge);
-            }
+        }
+        // However large it says that it is, no more of it is kept.
+        let whole = (self.sent.len() as u64).saturating_add(bytes.len() as u64).saturating_add(left);
+        if whole > bound(self.limit).saturating_add(SIZE_MAX as u64) {
+            return self.refuse(StreamError::FrameTooLarge);
         }
         if !self.is_checked {
             // What is before this chunk is only some of the size.
             let mut start = self.sent.clone();
             start.extend_from_slice(bytes.split_at(bytes.len().min(SIZE_MAX)).0);
             if let Some((size, count)) = size(start.as_slice()) {
-                let len = (self.sent.len() as u64).saturating_add(bytes.len() as u64).saturating_add(left).saturating_sub(count as u64);
-                if let Err(error) = check(size, len) {
+                if let Err(error) = check(size, whole.saturating_sub(count as u64)) {
                     return self.refuse(error);
                 }
                 if size > self.limit {
@@ -101,7 +111,9 @@ impl Inflater {
     }
 
     /// Inflates a whole frame. Its size is checked before anything is made for it, and nothing goes on past that.
-    fn frame(&mut self, sent: &[u8]) -> Inflated {
+    fn frame(&mut self, sent: &[u8]) -> Inflated
+        ensures { (self.new.limit ≡ self.old.limit) × specs.Gives self.new.limit self.new.parts result }
+    {
         let Some((size, count)) = size(sent) else { return self.refuse(StreamError::MalformedTrack) };
         let slice = sent.split_at(count).1;
         if let Err(error) = check(size, slice.len() as u64) {
@@ -113,7 +125,7 @@ impl Inflater {
         let Ok(len) = usize::try_from(size) else { return self.lose() };
         match self.decoder.frame(slice, len) {
             Ok(parts) => {
-                self.parts = parts.into_iter();
+                self.parts = VecDeque::from(parts);
                 Inflated::Frame(size)
             }
             Err(Refused::WrongSize) => self.refuse(StreamError::WrongSize),
@@ -121,24 +133,37 @@ impl Inflater {
         }
     }
 
-    fn refuse(&mut self, error: StreamError) -> Inflated {
+    fn refuse(&mut self, error: StreamError) -> Inflated
+        ensures { (self.new.limit ≡ self.old.limit) × (result ≡ types.Refused error) }
+    {
         self.lose();
         Inflated::Refused(error)
     }
 
-    fn lose(&mut self) -> Inflated {
+    fn lose(&mut self) -> Inflated
+        ensures { (self.new.limit ≡ self.old.limit) × (result ≡ types.Lost) }
+    {
         self.is_lost = true;
         self.sent = Vec::new();
         Inflated::Lost
     }
 
     /// The next part of the last frame. Each has 1 MiB but the last. An empty frame has none.
-    pub fn next_part(&mut self) -> Option<Vec<u8>> {
-        self.parts.next()
+    pub fn next_part(&mut self) -> Option<Vec<u8>>
+        ensures {
+            elim result [
+                Some part ↦ specs.joined self.old.parts ≡ part ++ specs.joined self.new.parts
+                | None ↦ specs.joined self.old.parts ≡ []
+            ]
+        }
+    {
+        self.parts.pop_front()
     }
 
-    /// How many bytes it has of the group, beside the parts of a frame.
-    pub fn held(&self) -> usize {
+    /// How many bytes it has of the group, beside the parts of a frame. The limit says how many that can be.
+    pub fn held(&self) -> usize
+        ensures { result ≤ flate.KEPT + specs.bound self.now.limit + types.pack-SIZE_MAX }
+    {
         self.decoder.held().saturating_add(self.sent.len())
     }
 }

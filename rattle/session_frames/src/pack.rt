@@ -15,7 +15,7 @@ pub const SIZE_MAX: usize = varint::MAX_LEN;
 /// Whether a slice of `len` bytes may be of a frame of `size` bytes. No honest slice is longer than `bound` says, so one costs
 /// no more than its frame.
 pub fn check(size: u64, len: u64) -> Result<(), StreamError>
-    ensures { result ≡ Ok tt → size ≤ types.pack-FRAME_MAX }
+    ensures { result ≡ Ok tt → (size ≤ types.pack-FRAME_MAX) × (len ≤ specs.bound size) }
 {
     if size <= FRAME_MAX && len <= bound(size) { Ok(()) } else { Err(StreamError::FrameTooLarge) }
 }
@@ -30,7 +30,9 @@ pub fn size(bytes: &[u8]) -> Option<(u64, usize)>
 }
 
 /// The bytes of a size.
-pub fn sized(size: u64) -> Vec<u8> {
+pub fn sized(size: u64) -> Vec<u8>
+    ensures { length result ≤ types.pack-SIZE_MAX }
+{
     let mut out = Vec::new();
     // Each number has its bytes in this version's form.
     let _ = varint::write(size, VERSION.form(), &mut out);
@@ -41,7 +43,14 @@ pub fn sized(size: u64) -> Vec<u8> {
 /// as if it hadn't been.
 ///
 /// It costs a copy of the slice, to put the size before it.
-pub fn pack(encoder: &mut Encoder, frame: &[u8]) -> Option<Vec<u8>> {
+pub fn pack(encoder: &mut Encoder, frame: &[u8]) -> Option<Vec<u8>>
+    ensures {
+        elim result [
+            Some _ ↦ length frame.now ≤ types.pack-FRAME_MAX
+            | None ↦ (types.pack-FRAME_MAX < length frame.now) × (encoder.new ≡ encoder.old)
+        ]
+    }
+{
     let size = frame.len() as u64;
     if size > FRAME_MAX {
         return None;

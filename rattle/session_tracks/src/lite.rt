@@ -1,6 +1,8 @@
 //! What moq-lite says of a group's frames: each one's length, its time if the track has any, and its inflated size if it is
 //! compressed. A stream of headers alone has no payloads, and each length there is that of the inflated frame.
 
+ghost { use Rattle.session_frames.types as sizes };
+
 use crate::group_out::Framing;
 use crate::wire::VERSION;
 use moq_coding::StreamError;
@@ -32,6 +34,7 @@ pub struct Lite {
     /// What came of a size that isn't whole.
     start: Vec<u8>,
     told: Option<u64>,
+    ghost small: { length start ≤ sizes.pack-SIZE_MAX },
 }
 
 impl Lite {
@@ -75,17 +78,18 @@ impl Lite {
         let whole = (before as u64).saturating_add(bytes.len() as u64).saturating_add(left);
         // How long the frame is once it is inflated, and how much of what the engine has isn't its payload.
         let (len, count) = if self.kind.is_compressed {
+            let more = bytes.split_at(bytes.len().min(SIZE_MAX.saturating_sub(before))).0;
             let read = if before == 0 {
                 size(bytes)
             } else {
-                self.start.extend_from_slice(bytes.split_at(bytes.len().min(SIZE_MAX)).0);
+                self.start.extend_from_slice(more);
                 size(self.start.as_slice())
             };
             match read {
                 Some(it) => it,
                 None => {
                     if before == 0 {
-                        self.start.extend_from_slice(bytes.split_at(bytes.len().min(SIZE_MAX)).0);
+                        self.start.extend_from_slice(more);
                     }
                     self.at = At::Size;
                     // The size is what each frame starts with.

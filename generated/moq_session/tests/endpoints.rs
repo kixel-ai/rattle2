@@ -1,6 +1,9 @@
 //! Two endpoints over lanes that a test can block, or one with a peer that says what the test wants. What each contract
 //! leaves open, and once was wrong.
 
+#[path = "endpoints/frames.rs"]
+mod frames;
+
 use moq_session::{
     Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, Reader, Rights, Start, Step,
     Stream, Track,

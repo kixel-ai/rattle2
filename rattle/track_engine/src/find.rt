@@ -164,6 +164,15 @@ impl Engine {
         self.groups.get(self.tracks.get(track)?.line.get(key)?)?.group.closes()
     }
 
+    /// Whether a group is here and may still get frames.
+    #[total]
+    pub fn is_open(&self, group: Id) -> bool {
+        match self.groups.get(group) {
+            Some(cached) => cached.group.is_open(),
+            None => false,
+        }
+    }
+
     /// The group that a reader is in, and the place there of the chunk that `poll` gave last.
     #[total]
     pub fn place(&self, reader: Id) -> Option<(Id, u64)> {

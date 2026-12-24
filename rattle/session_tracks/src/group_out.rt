@@ -73,6 +73,8 @@ pub struct GroupOut<F> {
     /// How late it may be for its subscriber, and for anyone.
     budget: Moment,
     age: u64,
+    /// Its publisher keeps no group for longer than some media.
+    ages: bool,
     reader: Id,
     /// When a later group came, if this one was evicted since.
     evicted: Option<u64>,
@@ -108,6 +110,7 @@ impl<F: Framing> GroupOut<F> {
             max_age,
             budget: Moment::at(ticks(max_age)),
             age: u64::MAX,
+            ages: false,
             reader,
             evicted: None,
             slice,
@@ -119,9 +122,10 @@ impl<F: Framing> GroupOut<F> {
     }
 
     /// The same for a track whose media has times, or whose publisher keeps no group for longer than `age` ticks.
-    pub fn with_patience(mut self, budget: Moment, age: u64) -> GroupOut<F> {
+    pub fn with_patience(mut self, budget: Moment, age: Moment) -> GroupOut<F> {
         self.budget = budget;
-        self.age = age;
+        self.age = age.wall;
+        self.ages = age.media != u64::MAX;
         self
     }
 
@@ -140,7 +144,7 @@ impl<F: Framing> GroupOut<F> {
     /// Whether its time is up, by either clock.
     fn is_late(&self, engine: &Engine) -> bool {
         self.due(engine) <= engine.now()
-            || (self.budget.media != u64::MAX && !matches!(engine.verdict(self.track, self.key, u64::MAX, self.budget), Verdict::Fresh))
+            || ((self.ages || self.budget.media != u64::MAX) && !matches!(engine.verdict(self.track, self.key, u64::MAX, self.budget), Verdict::Fresh))
     }
 
     /// Resets it. The reset may overtake the GROUP, so the Subscribe Stream names the group too.
@@ -326,6 +330,7 @@ impl<F: Framing> GroupOut<F> {
             max_age: _,
             budget: _,
             age: _,
+            ages: _,
             reader,
             evicted: _,
             slice: _,

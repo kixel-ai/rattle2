@@ -243,7 +243,7 @@ pub enum Step {
     Finished(u64),
     /// The group ends, but its publisher may have had more of it.
     Cut(u64),
-    /// The group's front, the group, or some groups are gone.
+    /// The group's front, the group, or some groups are gone. On a track with times this also comes where no group ever was.
     Lost,
     End,
 }
@@ -1015,16 +1015,17 @@ impl Endpoint {
     }
 
     /// Starts the track's next group, and says that no other one starts between its newest one and this. `None` if a group from
-    /// here on was there, or if an earlier group goes on for longer.
+    /// here on was there. If the newest one goes on for longer, this one is dropped at its first frame.
+    /// Without room for it, `None` as well, and it can be asked for again.
     pub fn append(&mut self, track: Track, key: u64) -> Option<Group> {
         let engine = &mut self.it_mut()?.engine;
         let next = engine.next_key(track.0)?;
         if key < next {
             return None;
         }
-        let group = engine.begin(track.0, key)?;
+        // First, or the track would look after the hole.
         engine.skip(track.0, next, key);
-        Some(Group(group))
+        Some(Group(engine.begin(track.0, key)?))
     }
 
     /// Starts a group at any key. If some before it are missing, a subscriber's stream waits up to a second for them, as they

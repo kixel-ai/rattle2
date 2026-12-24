@@ -1,5 +1,7 @@
 //! One group's stream from a publisher, which goes to the engine as it comes.
 
+ghost { use Rattle.session_frames.types as sizes };
+
 use crate::wire::VERSION;
 use moq_coding::StreamError;
 use moq_coding::coding::{DecodeError, Decoder};
@@ -51,6 +53,7 @@ pub struct GroupIn {
     /// It has a whole frame.
     has_frames: bool,
     is_finished: bool,
+    ghost small: { length owed ≤ sizes.pack-SIZE_MAX },
 }
 
 /// Why a group's stream can't go on.
@@ -342,7 +345,9 @@ impl GroupIn {
 }
 
 /// Whether a slice of `len` bytes may be of a frame of this size. Nothing of a frame goes to the engine before that.
-fn allow(size: u64, len: u64) -> Result<(), Broken> {
+fn allow(size: u64, len: u64) -> Result<(), Broken>
+    ensures { result ≡ Ok tt → (size ≤ sizes.pack-FRAME_MAX) × (len ≤ specs.bound size) }
+{
     match check(size, len) {
         Ok(()) => Ok(()),
         Err(error) => Err(Broken::Group(error)),

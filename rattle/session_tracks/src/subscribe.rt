@@ -147,9 +147,38 @@ impl Subscription {
 
     /// Accounts for groups, so that neither this nor the track's readers wait for them.
     pub fn account(&mut self, engine: &mut Engine, start: u64, end: u64) {
-        // If there are too many gaps, the lowest is given up.
+        if self.cover.runs() >= RUNS_MAX && start < end {
+            let is_apart = !self.cover.contains(end) && self.cover.first(start.saturating_sub(1), end).is_none();
+            if is_apart {
+                self.make_room(engine);
+            }
+        }
+        // If there are still too many gaps, the lowest is given up.
         let _ = self.cover.insert(start, end);
         engine.skip(self.track, start, end);
+    }
+
+    /// Gives up the lowest gap in which no group is open. On a timed track most have no group at all, and only wait for the message
+    /// that says so.
+    fn make_room(&mut self, engine: &Engine) {
+        let Some(first) = self.cover.first(0, u64::MAX) else { return };
+        let mut from = first;
+        'gaps: for _ in 0..RUNS_MAX {
+            let Some((start, end)) = self.cover.missing(from, u64::MAX) else { return };
+            if end == u64::MAX {
+                // Nothing is after it.
+                return;
+            }
+            let is_open = match engine.newest(self.track, end.saturating_sub(1)) {
+                Some(it) => it.key >= start && !it.is_finished,
+                None => false,
+            };
+            if !is_open {
+                let _ = self.cover.insert(start, end);
+                return;
+            }
+            from = end;
+        }
     }
 
     /// The track went on to a group from this one, so what is between them is late, unless it is known not to come.

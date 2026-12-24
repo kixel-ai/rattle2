@@ -35,6 +35,11 @@ struct Slot {
     began: bool,
     /// The source changed since the first reader came, or lost the group.
     moved: bool,
+    /// Only a part of a frame came.
+    partial: bool,
+    /// The source came within a frame, and whether it lost the group since.
+    within: bool,
+    lost: bool,
 }
 
 /// What each step gives, and then each reader.
@@ -55,7 +60,7 @@ pub fn moves_cases(bytes: &[u8]) -> u64 {
 
 #[total]
 fn slot(key: u64) -> Slot {
-    Slot { key, reader: None, waits: false, bytes: 0, hash: 0, asked: false, group: None, gave: false, answered: false, began: false, moved: false }
+    Slot { key, reader: None, waits: false, bytes: 0, hash: 0, asked: false, group: None, gave: false, answered: false, began: false, moved: false, partial: false, within: false, lost: false }
 }
 
 /// moq-net has a copy of the track for each source, so it asks the next one for all of a group that nobody read when the last
@@ -92,9 +97,13 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
                 }
                 it.asked = false;
             },
-            14 => if it.gave {
+            // moq-net counts how often a reader within a frame asks a source apart from what the group's reader does, so it asks
+            // that one up to twice more then. Ours counts them together.
+            14 => if it.gave && !(it.within && it.lost) {
                 if let Some(id) = it.group.take() {
                     engine.retry(id);
+                    it.lost = true;
+                    it.partial = it.partial && it.reader.is_some();
                     it.moved = true;
                     it.began = false;
                     // It was dropped then, and the next reader asks for all of it.
@@ -120,8 +129,8 @@ fn open(engine: &mut Engine, track: Id, it: &mut Slot) {
     if it.reader.is_some() {
         return;
     }
-    if let Some(id) = engine.begin(track, it.key) {
-        if !it.asked && it.group.is_none() {
+    if !it.asked && it.group.is_none() {
+        if let Some(id) = engine.begin(track, it.key) {
             engine.abort(id);
         }
     }
@@ -170,6 +179,7 @@ fn write(engine: &mut Engine, it: &mut Slot, count: u64) {
     }
     engine.write(id, &piece, count == left);
     it.gave = true;
+    it.partial = count < left;
 }
 
 /// What the source is asked for now, and what each reader gets.
@@ -182,6 +192,8 @@ fn look(engine: &mut Engine, slots: &mut [Slot; 4], moved: bool, words: &mut Vec
             it.group = None;
             it.moved = true;
             it.began = it.answered;
+            it.within = it.partial;
+            it.lost = false;
             slots[index] = if it.reader.is_some() { it } else { next(it) };
         }
     }

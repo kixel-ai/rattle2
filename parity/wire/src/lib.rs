@@ -8,8 +8,8 @@ mod words;
 use words::Work;
 
 /// Compares a crate with moq's own on that many random inputs of each kind, or records inputs and what the real crates answer,
-/// for the tests that can't download them. With `again NAME BYTES`, compares that script once more. With `trace NAME`, gives what
-/// the real crates answer to each line of the input.
+/// for the tests that can't download them. With `again NAME BYTES`, compares that script once more, and with `only NAME COUNT`
+/// that many random ones of that kind. With `trace NAME`, gives what the real crates answer to each line of the input.
 pub fn run() {
     let words: Vec<_> = std::env::args().skip(1).collect();
     if let [trace, name] = &words[..]
@@ -17,17 +17,20 @@ pub fn run() {
     {
         return scripts::trace(name);
     }
-    // One script again, as `fuzz` wrote it.
-    if let [again, name, script] = &words[..]
-        && again == "again"
-        && let Some((_, real, port)) = (scripts::SCRIPTS.iter())
+    // One script again, as `fuzz` wrote it, or many of one kind.
+    if let [what, name, more] = &words[..]
+        && (what == "again" || what == "only")
+        && let Some(it) = (scripts::SCRIPTS.iter())
             .chain(&scripts::ROUTES)
             .chain(&scripts::MODEL)
             .chain(&scripts::TRACK)
             .find(|it| it.0 == name)
     {
-        let script = record::unhex(script);
-        assert_eq!(real(&script), port(&script));
+        if what == "only" {
+            return scripts::fuzz(&[*it], more.parse().expect("COUNT"), 160);
+        }
+        let script = record::unhex(more);
+        assert_eq!((it.1)(&script), (it.2)(&script));
         return;
     }
     let (name, work) = words::asked();

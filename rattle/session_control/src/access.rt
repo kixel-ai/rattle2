@@ -1,0 +1,239 @@
+//! What the peer may do here now.
+
+ghost { use Rattle.paths.specs as paths };
+
+use kio::clock::Instant;
+use kixel_net::Prefixes;
+use moq_lite::AuthOk;
+use session_parts::control::Verdicts;
+use session_parts::pipe::Pipe;
+use session_tracks::wire::VERSION;
+use std::time::Duration;
+use track_ledger::table::Id;
+
+/// Paths of this side that the peer may publish to, and those that it may subscribe to.
+///
+/// The peer can always be told of them: [`new`](Rights::new) refuses more than one message holds.
+#[derive(Clone, Default, Drop, PartialEq, Eq)]
+pub struct Rights {
+    publish: Prefixes,
+    subscribe: Prefixes,
+}
+
+impl Rights {
+    /// `None` if a grant of these is too long to be sent.
+    pub fn new(publish: Prefixes, subscribe: Prefixes) -> Option<Rights> {
+        // As it will be sent. No end takes more bytes than this one.
+        let grant = AuthOk { publish: publish.clone(), subscribe: subscribe.clone(), expires: Some(Duration::MAX) };
+        let mut trial = Verdicts::new(Pipe::new());
+        let fits = trial.grant(grant, VERSION);
+        trial.into_pipe().abandon(0);
+        if fits { Some(Rights { publish, subscribe }) } else { None }
+    }
+
+    pub fn publish(&self) -> &Prefixes {
+        &self.publish
+    }
+
+    pub fn subscribe(&self) -> &Prefixes {
+        &self.subscribe
+    }
+
+    /// Everything.
+    pub fn all() -> Rights {
+        Rights { publish: Prefixes::all(), subscribe: Prefixes::all() }
+    }
+}
+
+/// What gave the peer some rights.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The connection itself, such as its URL or its certificate.
+    Connection,
+    /// The token on this stream.
+    Token(Id),
+}
+
+#[derive(Drop)]
+pub struct Held {
+    source: Source,
+    rights: Rights,
+    /// `None` for ever.
+    until: Option<Instant>,
+}
+
+/// The rights that the peer has, each until its time. What is reached goes, so none here is over.
+///
+/// A stream that sends a track asks [`allows`](Access::allows) once, and keeps the [`Permit`]. While that is current,
+/// nothing changed, so it still may.
+#[derive(Drop)]
+pub struct Access {
+    now: Instant,
+    held: Vec<Held>,
+    /// It is higher after each change, up to the last.
+    epoch: u64,
+    ghost live: { specs.AllLive now.nanos held },
+}
+
+/// That the peer may subscribe to a path, until what it may do changes. Only [`Access::allows`] makes one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Permit {
+    epoch: u64,
+}
+
+/// The epoch after which none is told apart.
+const LAST: u64 = u64::MAX;
+
+impl Access {
+    /// The connection itself gives these, for ever.
+    pub fn new(now: Instant, rights: Rights) -> Access
+        ensures { result.now ≡ now }
+    {
+        let mut held = Vec::new();
+        held.push(Held { source: Source::Connection, rights, until: None });
+        Access { now, held, epoch: 0 }
+    }
+
+    /// Whether the peer may subscribe to this path now.
+    pub fn allows(&self, path: &str) -> Option<Permit>
+        ensures {
+            (permit : _) → result ≡ Some permit
+            → (permit.epoch ≡ self.now.epoch) × (permit.epoch < types.access-LAST)
+                × (specs.gives self.now.held (paths.names path.now) ≡ true)
+        }
+    {
+        if self.epoch == LAST {
+            return None;
+        }
+        'held: for it in self.held.iter() {
+            if it.rights.subscribe.matches(path) {
+                return Some(Permit { epoch: self.epoch });
+            }
+        }
+        None
+    }
+
+    /// Whether it still may, as nothing changed since.
+    #[inline]
+    pub fn is_current(&self, permit: Permit) -> bool
+        ensures { result ≡ true → permit.epoch ≡ self.now.epoch }
+    {
+        self.epoch == permit.epoch
+    }
+
+    /// Whether the peer may publish to this path.
+    pub fn takes(&self, path: &str) -> bool {
+        'held: for it in self.held.iter() {
+            if it.rights.publish.matches(path) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The rights of a source, and until when it has them.
+    pub fn of(&self, source: Source) -> Option<(&Rights, Option<Instant>)>
+        ensures none { result ≡ None → specs.Without source self.now.held }
+    {
+        'held: for it in self.held.iter() {
+            if it.source == source {
+                return Some((&it.rights, it.until));
+            }
+        }
+        None
+    }
+
+    /// Gives these rights in place of those that the source had. False if their time is over already, and then it has none.
+    pub fn give(&mut self, source: Source, rights: Rights, until: Option<Instant>) -> bool
+        ensures moves { specs.Moves self.old self.new }
+        ensures same { self.new.now ≡ self.old.now }
+    {
+        self.take(source);
+        if let Some(at) = until {
+            if at <= self.now {
+                return false;
+            }
+        }
+        self.held.push(Held { source, rights, until });
+        self.epoch = self.epoch.saturating_add(1);
+        true
+    }
+
+    /// Takes the rights of a source away.
+    pub fn take(&mut self, source: Source)
+        ensures moves { specs.Moves self.old self.new }
+        ensures same { self.new.now ≡ self.old.now }
+        ensures gone { specs.Without source self.new.held }
+    {
+        let held = std::mem::take(&mut self.held);
+        self.epoch = self.epoch.saturating_add(1);
+        'held: for it in held {
+            if it.source != source {
+                self.held.push(it);
+            }
+        }
+    }
+
+    /// When the first rights end. It is later than now.
+    pub fn due(&self) -> Option<Instant>
+        ensures later { (at : _) → result ≡ Some at → self.now.now.nanos < at.nanos }
+        ensures first { specs.EndsFirst result self.now.held }
+    {
+        let mut due: Option<Instant> = None;
+        'held: for it in self.held.iter() {
+            due = match (due, it.until) {
+                (Some(due), Some(until)) => Some(if until < due { until } else { due }),
+                (None, until) => until,
+                (due, None) => due,
+            };
+        }
+        due
+    }
+
+    /// Whether the time of any is over by then.
+    fn reaches(&self, now: Instant) -> bool
+        ensures { result ≡ false → specs.AllLive now.nanos self.now.held }
+    {
+        let due = self.due();
+        match due {
+            Some(at) => {
+                if at <= now {
+                    return true;
+                }
+                prove! { now.nanos < at.nanos };
+                return false;
+            }
+            None => return false,
+        }
+    }
+
+    /// Moves to `now`, unless that is earlier, and gives the sources whose time is over.
+    pub fn advance(&mut self, now: Instant) -> Vec<Source>
+        ensures moves { specs.Moves self.old self.new }
+        ensures moved { self.new.now.nanos ≡ max self.old.now.nanos now.nanos }
+    {
+        let mut over = Vec::new();
+        if now <= self.now {
+            return over;
+        }
+        if !self.reaches(now) {
+            self.now = now;
+            return over;
+        }
+        let held = std::mem::take(&mut self.held);
+        self.now = now;
+        self.epoch = self.epoch.saturating_add(1);
+        'held: for it in held {
+            let is_over = match it.until {
+                Some(at) => at <= now,
+                None => false,
+            };
+            if is_over {
+                over.push(it.source);
+            } else {
+                self.held.push(it);
+            }
+        }
+        over
+    }
+}

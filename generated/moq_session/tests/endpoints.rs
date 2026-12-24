@@ -1,7 +1,9 @@
 //! Two endpoints over lanes that a test can block, or one with a peer that says what the test wants. What each contract
 //! leaves open, and once was wrong.
 
-use moq_session::{Endpoint, Event, Limits, Reader, Start, Step, Stream, Track};
+use moq_session::{
+    Config, Endpoint, Event, Limits, Probing, Reader, Rights, Start, Step, Stream, Track,
+};
 
 /// The code of a group that took too long.
 const OLD: u32 = 0x34;
@@ -1075,4 +1077,130 @@ fn an_early_group_waits_for_the_one_before() {
     peer.answer(2);
     let all = read(&mut peer.end, peer.reader);
     assert_eq!(all, [Read::Group(0), Read::Cut, Read::Group(1), Read::Cut]);
+}
+
+/// A side without rights for its peer. A client's SETUP has the path.
+fn side(is_client: bool, streams: u32, path: Option<&str>) -> Endpoint {
+    let config = Config {
+        limits: Limits { streams, groups: 1 },
+        is_client,
+        takes_tokens: !is_client,
+        probing: Probing::None,
+    };
+    Endpoint::with_config(1 << 16, 64, 256, config, Rights::none(), path, None)
+}
+
+/// Rights that are too long for one message can't be made, so the peer hears of all that it has.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "it copies many bytes, and the recorded cases are enough"
+)]
+fn a_peer_hears_of_all_its_rights() {
+    let mut pair = Pair::new(side(false, 64, None), side(true, 64, None));
+    let ours = pair.ends[1].present(b"").unwrap();
+    let token = pair.ends[1].present(b"token").unwrap();
+    pair.settle();
+    let presented = pair.events.iter().find_map(|(_, it)| match it {
+        Event::Token(stream) => Some(*stream),
+        _ => None,
+    });
+    let presented = presented.expect("the token came");
+
+    let name = |index: usize| format!("{index:0>500}");
+    let full = || {
+        let mut rights = Rights::none();
+        let count = (0..100).take_while(|it| rights.subscribe(&name(*it)));
+        assert_eq!(count.count(), 16, "of 502 bytes each, in 8192");
+        assert!(!rights.publish(&name(16)), "both are in one message");
+        rights
+    };
+    pair.ends[0].permit(full(), None);
+    assert!(pair.ends[0].grant(presented, full(), Some(60_000)));
+    pair.settle();
+    for it in [ours, token] {
+        let is_it =
+            |event: &Event| matches!(event, Event::Granted(at) if at.serial() == it.serial());
+        assert!(pair.events.iter().any(|(_, event)| is_it(event)));
+    }
+    assert!((0..16).all(|it| pair.ends[1].may_subscribe(&name(it))));
+    assert!(!pair.ends[1].may_subscribe(&name(16)));
+    assert!(
+        !pair
+            .events
+            .iter()
+            .any(|(_, it)| matches!(it, Event::Close(_)))
+    );
+}
+
+/// AUTH, as the peer answers it: it grants all, or it can't decide.
+const GRANT_ALL: [u8; 7] = [0, 5, 1, 0, 1, 0, 0];
+const UNDECIDED: [u8; 4] = [1, 2, 1, 0];
+
+/// What the application hears of its only token, once these came.
+fn verdicts(all: &[&[&[u8]]]) -> Vec<Option<u32>> {
+    let mut end = side(true, 64, None);
+    end.present(b"token").unwrap();
+    let mut heard = Vec::new();
+    let mut asked = None;
+    let mut run = |end: &mut Endpoint, asked: &mut Option<Stream>| {
+        loop {
+            match end.next() {
+                Event::Idle => return,
+                Event::Open {
+                    stream,
+                    is_bidi: true,
+                    ..
+                } => *asked = Some(stream),
+                Event::Granted(_) => heard.push(None),
+                Event::Denied(_, code) => heard.push(Some(code)),
+                Event::Close(code) => panic!("closed with {code}"),
+                _ => {}
+            }
+        }
+    };
+    run(&mut end, &mut asked);
+    for together in all {
+        let bytes = together.concat();
+        assert_eq!(end.recv(asked.unwrap(), &bytes), bytes.len());
+        run(&mut end, &mut asked);
+    }
+    heard
+}
+
+/// Also if the peer will be asked again.
+#[test]
+fn an_application_hears_that_a_grant_is_over() {
+    assert_eq!(verdicts(&[&[&GRANT_ALL], &[&UNDECIDED]]), [None, Some(1)]);
+    assert_eq!(verdicts(&[&[&GRANT_ALL, &UNDECIDED]]), [Some(1)]);
+    // It had nothing to lose.
+    assert_eq!(verdicts(&[&[&UNDECIDED]]), []);
+}
+
+/// It waits until one ends.
+#[test]
+fn a_goaway_needs_no_free_stream() {
+    let mut pair = Pair::new(side(false, 8, None), side(true, 8, None));
+    // Two tokens have the only streams of their kind.
+    let tokens = [b"a", b"b"].map(|it| pair.ends[1].present(it).unwrap());
+    assert!(pair.ends[1].present(b"c").is_none());
+    pair.settle();
+    assert!(pair.ends[1].goaway("", None));
+    pair.settle();
+    let came = |pair: &Pair| {
+        let mut events = pair.events.iter();
+        events.any(|(at, it)| *at == 0 && matches!(it, Event::Goaway(_)))
+    };
+    assert!(!came(&pair));
+    pair.ends[1].withdraw(tokens[0]);
+    pair.settle();
+    assert!(came(&pair));
+}
+
+#[test]
+fn a_path_is_quoted() {
+    let client = side(true, 64, Some("/caf\u{e9} 1?a=%20"));
+    let mut pair = Pair::new(side(false, 64, None), client);
+    pair.settle();
+    assert_eq!(pair.ends[0].peer_path(), Some("/caf%C3%A9%201?a=%20"));
 }

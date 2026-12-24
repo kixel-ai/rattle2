@@ -25,7 +25,6 @@ Not in scope: URLs, DNS, TLS and the dials themselves, tokens and the queue of [
 
 ## Related
 
-- [moq-lite's control streams](/quest/m11/moq-lite-control.md) - reads the GOAWAY that this policy follows
 - [Resume an origin](/quest/m11/moq-origin-resume.md) - keeps tracks going over the handover
 
 ## Hosts

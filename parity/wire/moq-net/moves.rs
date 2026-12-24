@@ -35,6 +35,9 @@ struct Slot {
     frames: u64,
     offset: u64,
     moved: bool,
+    /// The route came within a frame, and whether it lost the group since.
+    within: bool,
+    lost: bool,
 }
 
 fn slot(key: u64) -> Slot {
@@ -246,10 +249,14 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                     asked.reject(Error::Stream(StreamError::NotFound));
                 }
             }
+            // A reader within a frame counts how often it asked a route apart from the group's reader, so then moq-net asks that
+            // route up to twice more. Ours counts them together.
+            14 if it.within && it.lost => {}
             14 => {
                 if it.gave {
                     let lost = Error::Stream(StreamError::Evicted);
                     it.moved |= it.group.is_some();
+                    it.lost |= it.group.is_some();
                     // Nobody has any of it, so the next one who comes asks for all of it.
                     if it.group.is_some() && it.reader.is_none() {
                         (it.frames, it.offset) = (0, 0);
@@ -272,6 +279,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                     it.asked = None;
                     it.group = None;
                     it.moved = true;
+                    (it.within, it.lost) = (it.offset > 0, false);
                     if it.reader.is_none() {
                         *it = slot(it.key + SLOTS as u64);
                     }

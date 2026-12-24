@@ -2,7 +2,7 @@
 //!
 //! A deleted entry is a miss, after which its step runs again. So this can cost time, and never changes what is proven.
 
-use super::{Entry, Lease, PINS, gate, leases, sweep};
+use super::{Entry, Lease, PINS, UNPACKED, gate, leases, sweep};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use snek::Digest;
@@ -31,7 +31,9 @@ pub struct Collected {
     pub entries: usize,
     /// How many objects it deleted.
     pub objects: usize,
-    /// How many bytes those had.
+    /// How many unpacked copies of objects it deleted, whose loss costs least.
+    pub copies: usize,
+    /// How many bytes all of those had.
     pub freed: u64,
     /// How many bytes are left.
     pub left: u64,
@@ -46,6 +48,24 @@ struct Used {
     objects: Vec<Digest>,
 }
 
+/// What the cache has, as far as this needs it.
+#[derive(Debug, Clone, Default)]
+struct Held {
+    entries: Vec<Used>,
+    /// The size of each.
+    objects: BTreeMap<Digest, u64>,
+    /// When each was last used, and its size.
+    copies: BTreeMap<Digest, (SystemTime, u64)>,
+}
+
+/// What goes.
+#[derive(Debug, Default)]
+struct Gone {
+    entries: Vec<Digest>,
+    objects: Vec<Digest>,
+    copies: Vec<Digest>,
+}
+
 /// Deletes what is over the limits at this time and pinned by no live run. With `is_dry` it only says what that would be.
 ///
 /// It fails without deleting anything if it can't tell what a live run pins.
@@ -56,6 +76,7 @@ pub fn collect(root: &Path, limits: Limits, now: SystemTime, is_dry: bool) -> Re
         return Ok(Collected {
             entries: 0,
             objects: 0,
+            copies: 0,
             freed: 0,
             left: 0,
         });
@@ -69,31 +90,40 @@ pub fn collect(root: &Path, limits: Limits, now: SystemTime, is_dry: bool) -> Re
         sweep(&runs, dead);
     }
 
-    let mut entries = Vec::new();
+    let mut held = Held::default();
     for (key, meta) in files(&root.join("steps"), "")? {
         let bytes = fs::read(root.join("steps").join(key.to_string()))?;
         // A damaged one names nothing, as no run will take it.
         let objects = Entry::parse(key, &bytes).map(|it| it.objects().into_iter().collect());
-        entries.push(Used {
+        held.entries.push(Used {
             key,
             at: meta.modified()?,
             size: meta.len(),
             objects: objects.unwrap_or_default(),
         });
     }
-    let objects: BTreeMap<_, _> = files(&root.join("objects"), ".zst")?
-        .into_iter()
-        .map(|(digest, meta)| (digest, meta.len()))
-        .collect();
-    let (entries, objects, collected) = choose(entries, &objects, &pins, limits, now);
+    for (digest, meta) in files(&root.join("objects"), ".zst")? {
+        held.objects.insert(digest, meta.len());
+    }
+    let unpacked = root.join(UNPACKED);
+    // An older snek makes none.
+    if unpacked.exists() {
+        for (digest, meta) in files(&unpacked, "")? {
+            held.copies.insert(digest, (meta.modified()?, meta.len()));
+        }
+    }
+    let (gone, collected) = choose(held, &pins, limits, now);
     if is_dry {
         return Ok(collected);
     }
     // The entries go first, so that if this is killed, none is left that names a deleted object.
-    for key in entries {
+    for key in gone.entries {
         fs::remove_file(root.join("steps").join(key.to_string()))?;
     }
-    for digest in objects {
+    for digest in gone.copies {
+        fs::remove_file(unpacked.join(digest.to_string()))?;
+    }
+    for digest in gone.objects {
         fs::remove_file(root.join("objects").join(format!("{digest}.zst")))?;
     }
     for (flake, meta) in files(&root.join("roots"), "")? {
@@ -158,56 +188,95 @@ fn is_old(at: SystemTime, limits: Limits, now: SystemTime) -> bool {
     now.duration_since(at).is_ok_and(|it| it > limits.age)
 }
 
-/// Which entries and objects go: those that are old, then those that were used longest ago until the rest fits, and each
-/// object that is then named by no entry.
+/// Which files go: entries that are old, and while the rest is too large, first the copies and then the entries that were
+/// used longest ago. An object goes that is then named by no entry, and a copy goes with its object. What is pinned stays.
 fn choose(
-    mut entries: Vec<Used>,
-    objects: &BTreeMap<Digest, u64>,
+    held: Held,
     pins: &BTreeSet<Digest>,
     limits: Limits,
     now: SystemTime,
-) -> (Vec<Digest>, Vec<Digest>, Collected) {
+) -> (Gone, Collected) {
+    let Held {
+        mut entries,
+        objects,
+        mut copies,
+    } = held;
     let mut names = BTreeMap::<Digest, usize>::new();
     for digest in entries.iter().flat_map(|it| &it.objects).chain(pins) {
         let count = names.entry(*digest).or_default();
         *count = count.saturating_add(1);
     }
-    let sizes = entries
-        .iter()
-        .map(|it| it.size)
-        .chain(objects.values().copied());
-    let total = sizes.fold(0, u64::saturating_add);
+    let sizes = entries.iter().map(|it| it.size);
+    let sizes = sizes.chain(objects.values().copied());
+    let total = sizes
+        .chain(copies.values().map(|it| it.1))
+        .fold(0, u64::saturating_add);
     let mut left = total;
-    let (mut old, mut unnamed) = (Vec::new(), Vec::new());
-    for (digest, size) in objects {
+    let mut gone = Gone::default();
+    // An older snek leaves the copy when it deletes an object.
+    let is_kept =
+        |it: &Digest| pins.contains(it) || objects.contains_key(it) && names.contains_key(it);
+    for (digest, (_, size)) in copies.extract_if(.., |digest, _| !is_kept(digest)) {
+        gone.copies.push(digest);
+        left = left.saturating_sub(size);
+    }
+    for (digest, size) in &objects {
         if !names.contains_key(digest) {
-            unnamed.push(*digest);
+            gone.objects.push(*digest);
             left = left.saturating_sub(*size);
         }
     }
+    entries.retain(|it| !pins.contains(&it.key));
     entries.sort_by_key(|it| (it.at, it.key));
-    for entry in entries {
-        if pins.contains(&entry.key) || !(is_old(entry.at, limits, now) || left > limits.size) {
-            continue;
-        }
-        old.push(entry.key);
-        left = left.saturating_sub(entry.size);
+    let young = entries.partition_point(|it| is_old(it.at, limits, now));
+    let young = entries.split_off(young);
+    let mut drop_entry = |entry: Used, copies: &mut BTreeMap<_, (_, u64)>, gone: &mut Gone| {
+        let mut freed = entry.size;
+        gone.entries.push(entry.key);
         for digest in entry.objects {
             let Some(count) = names.get_mut(&digest) else {
                 continue;
             };
             *count = count.saturating_sub(1);
-            if let (0, Some(size)) = (*count, objects.get(&digest)) {
-                unnamed.push(digest);
-                left = left.saturating_sub(*size);
+            if *count > 0 {
+                continue;
             }
+            if let Some(size) = objects.get(&digest) {
+                gone.objects.push(digest);
+                freed = freed.saturating_add(*size);
+            }
+            if let Some((_, size)) = copies.remove(&digest) {
+                gone.copies.push(digest);
+                freed = freed.saturating_add(size);
+            }
+        }
+        freed
+    };
+    for entry in entries {
+        left = left.saturating_sub(drop_entry(entry, &mut copies, &mut gone));
+    }
+    // A run only has to unpack these again.
+    let unpinned = copies.iter().filter(|it| !pins.contains(it.0));
+    let mut unpinned: Vec<_> = unpinned.map(|(digest, it)| (it.0, *digest, it.1)).collect();
+    unpinned.sort_unstable();
+    for (_, digest, size) in unpinned {
+        if left > limits.size {
+            copies.remove(&digest);
+            gone.copies.push(digest);
+            left = left.saturating_sub(size);
+        }
+    }
+    for entry in young {
+        if left > limits.size {
+            left = left.saturating_sub(drop_entry(entry, &mut copies, &mut gone));
         }
     }
     let collected = Collected {
-        entries: old.len(),
-        objects: unnamed.len(),
+        entries: gone.entries.len(),
+        objects: gone.objects.len(),
+        copies: gone.copies.len(),
         freed: total.saturating_sub(left),
         left,
     };
-    (old, unnamed, collected)
+    (gone, collected)
 }

@@ -1,0 +1,203 @@
+//! Probe Streams: we say what the path to the peer holds, or ask what the path from it does.
+
+use kio::clock::Instant;
+use moq_coding::SessionError;
+use moq_lite::Probe;
+use session_parts::control::Probes;
+use session_parts::inbox::Inbox;
+use session_parts::pipe::Pipe;
+use session_parts::read;
+use session_tracks::wire::VERSION;
+
+/// Nothing is known.
+pub const UNKNOWN: Probe = Probe { bitrate: None, rtt: None };
+
+/// In nanoseconds: a report is as good as new for the first, and is repeated after the second. Between them, a smaller and
+/// smaller change is worth another one, from a quarter to none.
+const FRESH: u64 = 100_000_000;
+const OLD: u64 = 10_000_000_000;
+
+/// Whether a value moved by a quarter, or is known now and wasn't, or the other way round.
+fn moved(before: Option<u64>, now: Option<u64>) -> bool {
+    match (before, now) {
+        (None, None) => false,
+        (Some(before), Some(now)) => if before == 0 { now != 0 } else { now.abs_diff(before) as u128 * 4 >= before as u128 },
+        _ => true,
+    }
+}
+
+/// How old a report has to be, in nanoseconds, before this change of the bitrate is worth another.
+fn patience(before: Option<u64>, now: Option<u64>) -> u64
+    ensures { result ≤ types.probe-OLD }
+{
+    if moved(before, now) {
+        return 0;
+    }
+    match (before, now) {
+        (Some(before), Some(now)) => {
+            if before == 0 {
+                return OLD;
+            }
+            let quarters = now.abs_diff(before) as u128 * 4;
+            let sooner = (OLD - FRESH) as u128 * quarters.min(before as u128) / before as u128;
+            OLD - u64::try_from(sooner).unwrap_or(OLD).min(OLD)
+        }
+        _ => OLD,
+    }
+}
+
+/// What to do about an estimate.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Report it.
+    Say,
+    /// Nothing, until it changes or this comes.
+    Wait(Instant),
+    /// Nothing, until it changes.
+    Rest,
+}
+
+/// Whether `estimate` is worth a report, after the last one and when that was.
+pub fn weigh(last: Option<(Probe, Instant)>, estimate: Probe, now: Instant) -> Step
+    ensures later { (at : _) → result ≡ types.Wait at → now.nanos < at.nanos }
+    ensures bounded { (at : _) → result ≡ types.Wait at → specs.WithinOld last at.nanos }
+{
+    let is_unknown = estimate.bitrate.is_none() && estimate.rtt.is_none();
+    let Some((said, at)) = last else {
+        return if is_unknown { Step::Rest } else { Step::Say };
+    };
+    if is_unknown {
+        // Once, so that the peer doesn't keep the old one.
+        return if said.bitrate.is_none() && said.rtt.is_none() { Step::Rest } else { Step::Say };
+    }
+    if moved(said.rtt, estimate.rtt) {
+        return Step::Say;
+    }
+    match at.to_nanos().checked_add(patience(said.bitrate, estimate.bitrate)) {
+        Some(due) => if due <= now.to_nanos() { Step::Say } else { Step::Wait(Instant::from_nanos(due)) },
+        None => Step::Rest,
+    }
+}
+
+/// A Probe Stream of the peer's.
+pub struct Report {
+    probes: Probes,
+    last: Option<(Probe, Instant)>,
+    /// The bitrate that the peer wants us to probe for.
+    target: Option<u64>,
+}
+
+impl Report {
+    pub fn new(pipe: Pipe) -> Report {
+        Report { probes: Probes::answering(pipe), last: None, target: None }
+    }
+
+    pub fn pipe(&self) -> &Pipe {
+        self.probes.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.probes.pipe_mut()
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let Report { probes, last: _, target: _ } = self;
+        probes.into_pipe()
+    }
+
+    pub fn target(&self) -> Option<u64> {
+        self.target
+    }
+
+    /// Reads what the peer wants. False if that isn't whole yet.
+    pub fn hear(&mut self, inbox: &mut Inbox) -> Result<bool, SessionError> {
+        let read: Option<(Probe, usize)> = read::next(inbox, VERSION)?;
+        let Some((msg, count)) = read else { return Ok(false) };
+        inbox.skip(count);
+        self.target = msg.bitrate;
+        Ok(true)
+    }
+
+    /// The peer wants no more.
+    pub fn end(&mut self) {
+        self.target = None;
+        if self.probes.is_named() {
+            self.probes.finish();
+        }
+    }
+
+    /// Reports the estimate if it is worth it. Gives when to look again if nothing changes until then.
+    pub fn work(&mut self, estimate: Probe, now: Instant) -> Option<Instant>
+        ensures { (at : _) → result ≡ Some at → now.nanos < at.nanos }
+    {
+        // The last one first. This is called again once that went.
+        if !self.probes.pipe().is_open() || !self.probes.is_named() || self.probes.pipe().len() > 0 {
+            return None;
+        }
+        match weigh(self.last, estimate, now) {
+            Step::Say => {
+                self.probes.say(&estimate, VERSION);
+                self.last = Some((estimate, now));
+                None
+            }
+            Step::Wait(at) => Some(at),
+            Step::Rest => None,
+        }
+    }
+}
+
+/// Our Probe Stream.
+pub struct Ask {
+    probes: Probes,
+    /// The target that the peer has.
+    said: Option<u64>,
+    estimate: Probe,
+}
+
+impl Ask {
+    /// It says what it is for, and nothing if that can't be.
+    pub fn new(pipe: Pipe) -> Ask
+        requires { pipe.ends ≡ false }
+    {
+        let mut probes = Probes::asking(pipe);
+        probes.name(4, VERSION);
+        Ask { probes, said: None, estimate: UNKNOWN }
+    }
+
+    pub fn pipe(&self) -> &Pipe {
+        self.probes.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.probes.pipe_mut()
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let Ask { probes, said: _, estimate: _ } = self;
+        probes.into_pipe()
+    }
+
+    /// What the peer reported last.
+    pub fn estimate(&self) -> Probe {
+        self.estimate
+    }
+
+    /// Reads a report. False if it isn't whole yet.
+    pub fn hear(&mut self, inbox: &mut Inbox) -> Result<bool, SessionError> {
+        let read: Option<(Probe, usize)> = read::next(inbox, VERSION)?;
+        let Some((msg, count)) = read else { return Ok(false) };
+        inbox.skip(count);
+        self.estimate = msg;
+        Ok(true)
+    }
+
+    /// Tells the peer the target, once it took the last one.
+    pub fn work(&mut self, target: Option<u64>) {
+        if self.said == target || !self.probes.pipe().is_open() || !self.probes.is_named() || self.probes.pipe().len() > 0 {
+            return;
+        }
+        if self.probes.say(&Probe { bitrate: target, rtt: None }, VERSION) {
+            self.said = target;
+        }
+    }
+}

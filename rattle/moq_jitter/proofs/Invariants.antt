@@ -1,0 +1,51 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_jitter.crate.given use buffer-impl-Buffer-T-clear-given, buffer-impl-Handoff-T-finish-given, buffer-impl-Replacement-T-queue-given, buffer-impl-Replacement-T-has-given, buffer-impl-Replacement-T-passed-given, buffer-split-given
+from Rattle.moq_jitter.specs use Keeps, Passes, Splits, Within, issued, line, next, pending, previews, spent, stock
+from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌^◌, ◌≡◌
+from std.List use ◌++◌
+
+abbrev pub buffer-split {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → buffer-split-given {𝓁, _} generics
+buffer-split generics = record {
+    held = λ now. Splits now.args.key now.args.held now.args.gone.old now.one now.rest now.held now.gone.old;
+    held-measure = λ now. length now.held
+  }
+
+abbrev pub buffer-split-held-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+buffer-split-held-bound _ = 2 ^ 64
+
+abbrev pub buffer-impl-Handoff-T-finish {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → buffer-impl-Handoff-T-finish-given {𝓁, _} generics
+buffer-impl-Handoff-T-finish generics = record {
+    held = λ now. (w : _ → ℕ) → spent w now.gone.old + issued w now.held ≡ spent w now.gone-initial.old + issued w now.held-initial;
+    held-measure = λ now. length now.held
+  }
+
+abbrev pub buffer-impl-Handoff-T-finish-held-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+buffer-impl-Handoff-T-finish-held-bound _ = 2 ^ 64
+
+abbrev pub buffer-impl-Replacement-T-queue {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → buffer-impl-Replacement-T-queue-given {𝓁, _} generics
+buffer-impl-Replacement-T-queue generics = record {
+    held = λ now. ((k : ℕ) → Within (previews k now.held ++ line now.engine.shelf k) (next now.args.self k))
+      × ((w : _ → ℕ) → stock w now.engine.shelf + issued w now.held + spent w now.gone.old ≡ pending w now.args.self + spent w now.args.gone.old);
+    held-measure = λ now. length now.held
+  }
+
+abbrev pub buffer-impl-Replacement-T-queue-held-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+buffer-impl-Replacement-T-queue-held-bound _ = 2 ^ 64
+
+abbrev pub buffer-impl-Buffer-T-clear {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → buffer-impl-Buffer-T-clear-given {𝓁, _} generics
+buffer-impl-Buffer-T-clear generics = record {
+    keys = λ now. Keeps now.args.self.old.active.shelf now.args.gone.old now.self.old.active.shelf now.gone.old
+  }
+
+abbrev pub buffer-impl-Replacement-T-has {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → buffer-impl-Replacement-T-has-given {𝓁, _} generics
+buffer-impl-Replacement-T-has generics = record {
+    held = λ now. previews now.args.key now.held-iterator ≡ previews now.args.key now.args.self.now.held
+  }
+
+abbrev pub buffer-impl-Replacement-T-passed {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → buffer-impl-Replacement-T-passed-given {𝓁, _} generics
+buffer-impl-Replacement-T-passed generics = record {
+    keys = λ now. Passes now.args.self.now.held now.key now.passed
+  }

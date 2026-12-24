@@ -1,0 +1,84 @@
+-- What two publishers' buffers hold, and what each step does to it.
+pub mod Lemmas
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.jitter_engine.types use engine-Polled as Polled, engine-Ready as Out, Ready, Pending as Waiting
+pub from Rattle.jitter_engine.specs use Keeps, Releases, Takes, Waits, Within, cost, line, spent, stock
+pub from Rattle.jitter_store.specs use Open, lone, only
+from Rattle.jitter_store.types use queue-Arrival as Arrival, queue-Frame as Frame, shelf-Shelf as Shelf
+from Rattle.moq_jitter.types use buffer-Buffer as Buffer, Pending, buffer-Handoff as Handoff, buffer-Replacement as Replacement
+from RattleGenerated.Prelude use Bool, length, ℤ
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+mod _ {A : Type 0} where
+  abbrev pub goes : Out A → Polled A
+  goes it = Ready it
+
+  abbrev pub pends : Option ℕ → Polled A
+  pends it = Waiting it
+
+  abbrev pub replaces : Replacement A → Handoff A
+  replaces it = Pending it
+
+  -- What a track has in previews that came back.
+  abbrev pub previews : (k : ℕ) → List (Out A) → List (ℤ × ℕ × A)
+  previews _ [] = []
+  previews k (it ∷ rest) = lone k it.track it.frame ++ previews k rest
+
+  -- Of the first `upto` tracks, those that nobody passes over have no preview here.
+  abbrev pub Passes : List (Out A) → (upto : ℕ) → List Bool → Type 0
+  Passes held upto passed = (length passed ≡ upto) × ((k : ℕ) → k < upto → Open passed k → previews k held ≡ [])
+
+  abbrev pub issued : (A → ℕ) → List (Out A) → ℕ
+  issued _ [] = 0
+  issued w (it ∷ rest) = w it.frame.item + issued w rest
+
+  abbrev pub maybe : (k : ℕ) → Option (Out A) → List (ℤ × ℕ × A)
+  maybe _ none = []
+  maybe k (some it) = lone k it.track it.frame
+
+  abbrev pub weight : (A → ℕ) → Option (Out A) → ℕ
+  weight _ none = 0
+  weight w (some it) = w it.frame.item
+
+  -- All that a replacement has of a track, in the order that it leaves.
+  abbrev pub next : Replacement A → ℕ → List (ℤ × ℕ × A)
+  next it k = previews k it.held ++ line it.engine.shelf k
+
+  abbrev pub pending : (A → ℕ) → Replacement A → ℕ
+  pending w it = stock w it.engine.shelf + issued w it.held
+
+  abbrev pub course : Handoff A → ℕ → List (ℤ × ℕ × A)
+  course it k = elim it [ Pending it ↦ next it k | _ ↦ [] ]
+
+  abbrev pub apart : (A → ℕ) → Handoff A → ℕ
+  apart w it = elim it [ Pending it ↦ pending w it | _ ↦ 0 ]
+
+  -- What all items here weigh, whichever publisher's they are.
+  abbrev pub total : (A → ℕ) → Buffer A → ℕ
+  total w it = stock w it.active.shelf + apart w it.handoff
+
+  -- What a poll gives.
+  abbrev pub leaving : (k : ℕ) → Polled A → List (ℤ × ℕ × A)
+  leaving k it = elim it [ Ready it ↦ lone k it.track it.frame | _ ↦ [] ]
+
+  abbrev pub left : (A → ℕ) → Polled A → ℕ
+  left w it = elim it [ Ready it ↦ w it.frame.item | _ ↦ 0 ]
+
+  abbrev pub NoDelay : Handoff A → Type 0
+  NoDelay it = elim it [ Pending it ↦ it.engine.pilot.delay ≡ 0 | _ ↦ ⊥ ]
+
+  -- One frame came, which is the last of its track with one of the publishers. The other keeps what it has.
+  abbrev pub Accepts : (old : Buffer A) → List A → (new : Buffer A) → List A → Arrival A → Type 0
+  Accepts old was new gone it =
+      (((new.handoff ≡ old.handoff) × ((k : ℕ) → Within (line new.active.shelf k) (line old.active.shelf k ++ only k it)))
+          ⊎ ((new.active ≡ old.active) × ((k : ℕ) → Within (course new.handoff k) (course old.handoff k ++ only k it))))
+        × ((w : A → ℕ) → total w new + spent w gone ≡ total w old + spent w was + w it.item)
+
+  -- One track's preview is sought among those that came back.
+  abbrev pub Splits : ℕ → List (Out A) → List A → Option (Out A) → List (Out A) → List (Out A) → List A → Type 0
+  Splits key all was one rest held gone =
+      ((k : ℕ) → Within (maybe k one ++ (previews k rest ++ previews k held)) (previews k all)) × (previews key rest ≡ [])
+        × ((w : A → ℕ) → weight w one + issued w rest + issued w held + spent w gone ≡ issued w all + spent w was)

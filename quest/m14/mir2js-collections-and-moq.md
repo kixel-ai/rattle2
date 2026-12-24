@@ -20,7 +20,7 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 - Compare every export with the interpreter's recorded answers, in Node, Bun and headless Chromium.
 - Compare with `moq/js` at a pinned commit on the recorded inputs and on random ones. [`compare.ts`](/parity/js/compare.ts) does that for auth and media, and [`browser.mjs`](/ffi/browser.mjs) runs a suite in Chromium, on rust2's WebAssembly. Reuse both and extend them, and don't write them again.
-- `qmux` lands after [the exports](/quest/m13/exports-and-total.md) of the others. [It](/README.md#qmux) has whole scripts recorded but no single calls, so do that first with `rattle/on.sh fedora`.
+- [`qmux`](/README.md#qmux) has whole scripts recorded but no single calls, so do that first with `rattle/on.sh fedora`.
 - Run whole scripts through `moq_track` and `moq_route`, and check after each step, so a value that is shared where MIR copies it shows.
 - Plant bugs in the collections and in `dyn`: a node that is split one key late, an iteration out of order, a wrong case, and a key that two values share. Every one is seen.
 

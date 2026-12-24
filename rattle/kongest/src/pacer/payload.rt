@@ -30,14 +30,19 @@ struct Reservation {
 
 const BYTE: u128 = 8_000_000_000; // bit-nanoseconds
 
-fn capacity(bps: u64, burst: Duration) -> u64 {
+fn capacity(bps: u64, burst: Duration) -> u64
+    ensures { result * 8000000000 ≤ bps * specs.nanos burst }
+{
     let bytes = u128::from(bps).saturating_mul(burst.as_nanos()) / BYTE;
     if bytes > u64::MAX as u128 { u64::MAX } else { bytes as u64 }
 }
 
 impl Pacer {
     /// Start with `burst` worth of whole bytes at `bits_per_second`.
-    pub fn new(bits_per_second: u64, burst: Duration, now: Instant) -> Self {
+    pub fn new(bits_per_second: u64, burst: Duration, now: Instant) -> Self
+        ensures { specs.worth result ≤ bits_per_second * specs.nanos burst }
+        ensures starts { (result.bps ≡ bits_per_second) × (result.prev ≡ now) }
+    {
         let burst = capacity(bits_per_second, burst);
         Self {
             bps: bits_per_second,
@@ -50,7 +55,14 @@ impl Pacer {
     }
 
     /// Change the rate and burst, retaining earned credit up to the new burst.
-    pub fn set(&mut self, bits_per_second: u64, burst: Duration, now: Instant) {
+    pub fn set(&mut self, bits_per_second: u64, burst: Duration, now: Instant)
+        // More than it had and earned at the old rate is never there, and neither is more than the new burst.
+        ensures {
+            (specs.worth self.new ≤ specs.worth self.old + self.old.bps * (self.new.prev.nanos - self.old.prev.nanos))
+            × (specs.worth self.new ≤ bits_per_second * specs.nanos burst)
+        }
+        ensures starts { (self.new.bps ≡ bits_per_second) × (self.new.prev.nanos ≡ max self.old.prev.nanos now.nanos) }
+    {
         self.refill(now);
         self.bps = bits_per_second;
         self.burst = capacity(bits_per_second, burst);
@@ -61,6 +73,9 @@ impl Pacer {
 
     fn refill(&mut self, now: Instant)
         ensures { (self.new.burst ≡ self.old.burst) × (self.old.credit ≤ self.new.credit) }
+        ensures paid { specs.IsPaid self.old now.nanos 0 self.new }
+        ensures clock { self.new.prev.nanos ≡ max self.old.prev.nanos now.nanos }
+        ensures grows { (bytes : _) → specs.covers self.old bytes ≡ true → specs.covers self.new bytes ≡ true }
     {
         let elapsed = now.saturating_duration_since(self.prev);
         self.prev = self.prev.max(now);
@@ -76,13 +91,17 @@ impl Pacer {
     /// Whole bytes available now, capped at the configured burst.
     pub fn available(&mut self, now: Instant) -> u64
         ensures { result ≤ self.new.burst }
+        ensures paid { specs.IsPaid self.old now.nanos 0 self.new }
+        ensures there { result * 8000000000 ≤ self.new.credit }
     {
         self.refill(now);
         (self.credit / BYTE) as u64
     }
 
     /// Maximum credit that can accumulate while idle, in bytes.
-    pub fn capacity(&self) -> u64 {
+    pub fn capacity(&self) -> u64
+        ensures { result ≡ self.now.burst }
+    {
         self.burst
     }
 
@@ -90,7 +109,9 @@ impl Pacer {
     ///
     /// One reservation can be suspended. Call [`cancel_wait`](Self::cancel_wait) after
     /// sending or abandoning the priority traffic to resume the original packet.
-    pub fn preempt(&mut self, now: Instant) {
+    pub fn preempt(&mut self, now: Instant)
+        ensures { specs.IsPaid self.old now.nanos 0 self.new }
+    {
         self.refill(now);
         if self.suspended.is_none() {
             self.suspended = self.reserved.take();
@@ -98,7 +119,9 @@ impl Pacer {
     }
 
     /// Discard the current wait and resume any suspended reservation.
-    pub fn cancel_wait(&mut self) {
+    pub fn cancel_wait(&mut self)
+        ensures { specs.IsPaid self.old 0 0 self.new }
+    {
         self.reserved = self.suspended.take();
     }
 
@@ -111,6 +134,9 @@ impl Pacer {
                 → bytes ≤ self.old.burst
                 → self.new.credit + bytes * 8000000000 ≤ self.old.burst * 8000000000
         }
+        // Nor more in all than what it had at first and what it earned since.
+        ensures spends { specs.IsPaid self.old now.nanos (cond result bytes 0) self.new }
+        ensures covered { specs.covers self.old bytes ≡ true → result ≡ true }
     {
         self.refill(now);
         let cost = u128::from(bytes) * BYTE;
@@ -137,7 +163,10 @@ impl Pacer {
     /// A packet larger than the burst starts earning the excess only once queued.
     /// Recheck after rate changes. A different size replaces the reservation.
     /// Call [`cancel_wait`](Self::cancel_wait) if the packet is abandoned.
-    pub fn ready_at(&mut self, bytes: u64, now: Instant) -> Option<Instant> {
+    pub fn ready_at(&mut self, bytes: u64, now: Instant) -> Option<Instant>
+        ensures { specs.IsPaid self.old now.nanos 0 self.new }
+        ensures ready { (result ≡ Some now) ↔ (specs.covers self.new bytes ≡ true) }
+    {
         self.refill(now);
         if self
             .reserved

@@ -266,10 +266,13 @@ class Workspace:
             found |= {
                 it for it in self.files if it.startswith(f"{folder}/") and not it.startswith(unread) and not it.endswith((".sh", ".py"))
             }
+            if crate == "record":
+                # Its source for both languages.
+                found.add("rattle/record/src/calls.rt")
             if self.is_generated(crate):
                 found |= self.recorded(crate)
                 # These are between what it writes and what a build has.
-                found |= {"generated/build.rs", "generated/lib.rs", "mir2rs/Cargo.toml", "mir2rs/src/config.rs"}
+                found |= {"generated/build.rs", "generated/lib.rs", "mir2rs/Cargo.toml", "mir2rs/src/config.rs", "rattle-ir/src/proof.rs"}
         return sorted(found - {f"{TESTS}/planted.txt"})
 
     def recorded(self, crate):
@@ -282,7 +285,7 @@ class Workspace:
             for it in self.files
             if (it.startswith(f"{mir}/") and os.path.basename(it) not in translated)
             or (os.path.dirname(it) == folder and it.endswith((".txt", ".s16le")))
-            or it in (f"{folder}/src/cases.rt", f"{folder}/src/leases.rt")
+            or it in (f"{folder}/src/{file}.rt" for file in ("calls", "cases", "leases"))
         }
 
     def hash(self, file):
@@ -317,7 +320,7 @@ class Translator:
         self.workspace = workspace
         for file in workspace.files:
             # The MIR itself isn't here, but its hash is.
-            if file.startswith(("mir2rs/", "snek/")) or "/mir/" in file or file.endswith("snek.toml"):
+            if file.startswith(("mir2rs/", "rattle-ir/", "snek/")) or "/mir/" in file or file.endswith("snek.toml"):
                 workspace.stamps.setdefault(file, workspace.stamp(file))
         target = folder / f"translator{'-'.join(['', *features])}"
         command = ["cargo", "build", "--release", "-p", "snek", "--target-dir", target]

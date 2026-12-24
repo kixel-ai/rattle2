@@ -23,7 +23,9 @@ public_type moq_archive_objects::ledger::Ledger {
     field "records" "Vec<Record>" private invariant
     field "known" "RangeSet" private invariant
     doc The sequences of the records.
+    alias "RangeSet"
     field "lost" "RangeSet" private
+    alias "RangeSet"
     field "limit" "usize" private
     doc How many runs `skips` may have.
     ghost "known"
@@ -35,6 +37,7 @@ public_type moq_archive_objects::ledger::Ledger {
 }
 public_fn "moq_archive_objects::ledger::impl-Ledger::new" {
     on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
     parameter limit "usize"
     result "Ledger" "moq_archive_objects::ledger::Ledger"
     clause "ensures"
@@ -42,6 +45,7 @@ public_fn "moq_archive_objects::ledger::impl-Ledger::new" {
 public_fn "moq_archive_objects::ledger::impl-Ledger::len" {
     doc How many records it has.
     on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
     receiver "&self" "moq_archive_objects::ledger::Ledger"
     result "usize"
     clause "ensures"
@@ -49,6 +53,7 @@ public_fn "moq_archive_objects::ledger::impl-Ledger::len" {
 public_fn "moq_archive_objects::ledger::impl-Ledger::has" {
     doc Whether the record is here, so that it needn't be read.
     on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
     receiver "&self" "moq_archive_objects::ledger::Ledger"
     parameter sequence "u64"
     result "bool"
@@ -57,6 +62,7 @@ public_fn "moq_archive_objects::ledger::impl-Ledger::has" {
 public_fn "moq_archive_objects::ledger::impl-Ledger::record" {
     doc Takes in a record, and gives the groups in it that were called lost, which are skipped instead.
     on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
     receiver "&mut self" "moq_archive_objects::ledger::Ledger"
     parameter sequence "u64"
     parameter runs "Vec<Run>" "alloc::vec::Vec" "moq_archive::table::Run"
@@ -70,6 +76,7 @@ public_fn "moq_archive_objects::ledger::impl-Ledger::record" {
 public_fn "moq_archive_objects::ledger::impl-Ledger::retain" {
     doc Drops the records that a whole listing lacks, and what only they said. Says whether there were any.
     on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
     receiver "&mut self" "moq_archive_objects::ledger::Ledger"
     parameter listed "&[u64]"
     result "bool"
@@ -80,6 +87,7 @@ public_fn "moq_archive_objects::ledger::impl-Ledger::judge" {
     doc What became of groups `start..end`, which are between the objects of these tables. Those that nothing says were skipped
     doc are lost, until a later record says so.
     on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
     receiver "&mut self" "moq_archive_objects::ledger::Ledger"
     parameter start "u64"
     parameter end "u64"
@@ -92,6 +100,7 @@ public_fn "moq_archive_objects::ledger::impl-Ledger::judge" {
 public_fn "moq_archive_objects::ledger::impl-Ledger::trim" {
     doc Forgets lost groups before this one, which are too old to matter.
     on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
     receiver "&mut self" "moq_archive_objects::ledger::Ledger"
     parameter oldest "u64"
     clause "ensures"
@@ -100,6 +109,7 @@ public_fn "moq_archive_objects::ledger::impl-Ledger::trim" {
 public_fn "moq_archive_objects::ledger::impl-Ledger::is_lost" {
     doc Whether the group was called lost.
     on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
     receiver "&self" "moq_archive_objects::ledger::Ledger"
     parameter group "u64"
     result "bool"
@@ -140,6 +150,7 @@ public_type moq_archive_objects::retain::Retention {
 public_fn "moq_archive_objects::retain::impl-Retention::new" {
     doc Of a track whose next skip record is this one.
     on "Retention" "moq_archive_objects::retain::Retention"
+    total
     parameter keep "u64"
     parameter next_skip "u64"
     result "Retention" "moq_archive_objects::retain::Retention"
@@ -148,6 +159,7 @@ public_fn "moq_archive_objects::retain::impl-Retention::new" {
 public_fn "moq_archive_objects::retain::impl-Retention::closed" {
     doc Newer media, up to group `last`, which takes the place of what was the newest.
     on "Retention" "moq_archive_objects::retain::Retention"
+    total
     receiver "&mut self" "moq_archive_objects::retain::Retention"
     parameter start "Start" "moq_archive::key::Start"
     parameter last "u64"
@@ -159,6 +171,7 @@ public_fn "moq_archive_objects::retain::impl-Retention::closed" {
 public_fn "moq_archive_objects::retain::impl-Retention::ended" {
     doc An object that only ends the newest media's last group. It goes when that does.
     on "Retention" "moq_archive_objects::retain::Retention"
+    total
     receiver "&mut self" "moq_archive_objects::retain::Retention"
     parameter start "Start" "moq_archive::key::Start"
     clause "ensures"
@@ -167,6 +180,7 @@ public_fn "moq_archive_objects::retain::impl-Retention::ended" {
 public_fn "moq_archive_objects::retain::impl-Retention::stored" {
     doc Takes in a skip record that an earlier run stored, and says whether it is after the others.
     on "Retention" "moq_archive_objects::retain::Retention"
+    total
     receiver "&mut self" "moq_archive_objects::retain::Retention"
     parameter sequence "u64"
     parameter high "u64"
@@ -178,6 +192,7 @@ public_fn "moq_archive_objects::retain::impl-Retention::stored" {
 public_fn "moq_archive_objects::retain::impl-Retention::skip" {
     doc Numbers a new skip record, whose last group is `high`, unless there is no number left.
     on "Retention" "moq_archive_objects::retain::Retention"
+    total
     receiver "&mut self" "moq_archive_objects::retain::Retention"
     parameter high "u64"
     parameter now "u64"
@@ -187,6 +202,7 @@ public_fn "moq_archive_objects::retain::impl-Retention::skip" {
 public_fn "moq_archive_objects::retain::impl-Retention::due" {
     doc When `prune` next has something to delete.
     on "Retention" "moq_archive_objects::retain::Retention"
+    total
     receiver "&self" "moq_archive_objects::retain::Retention"
     result "Option<u64>"
     clause "ensures"
@@ -195,6 +211,7 @@ public_fn "moq_archive_objects::retain::impl-Retention::prune" {
     doc Forgets all that is too old, and only that, and says what it was. The last skip record stays, whatever its age, since a
     doc restarted recorder counts on from it.
     on "Retention" "moq_archive_objects::retain::Retention"
+    total
     receiver "&mut self" "moq_archive_objects::retain::Retention"
     parameter now "u64"
     result "Pruned" "moq_archive_objects::retain::Pruned"
@@ -283,6 +300,7 @@ public_type moq_archive_objects::shelf::Shelf {
 public_fn "moq_archive_objects::shelf::impl-Shelf::new" {
     doc Of a track whose objects are of use for this long, or for good.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     parameter age "Option<u64>"
     parameter limit "usize"
     result "Shelf" "moq_archive_objects::shelf::Shelf"
@@ -290,6 +308,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::new" {
 }
 public_fn "moq_archive_objects::shelf::impl-Shelf::len" {
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     result "usize"
     clause "ensures"
@@ -297,24 +316,28 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::len" {
 public_fn "moq_archive_objects::shelf::impl-Shelf::known" {
     doc The newest object that there ever was.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     result "Option<Start>" "moq_archive::key::Start"
     clause "ensures"
 }
 public_fn "moq_archive_objects::shelf::impl-Shelf::oldest" {
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     result "Option<Start>" "moq_archive::key::Start"
     clause "ensures"
 }
 public_fn "moq_archive_objects::shelf::impl-Shelf::newest" {
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     result "Option<Start>" "moq_archive::key::Start"
     clause "ensures"
 }
 public_fn "moq_archive_objects::shelf::impl-Shelf::contains" {
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     parameter start "&Start" "moq_archive::key::Start"
     result "bool"
@@ -323,6 +346,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::contains" {
 public_fn "moq_archive_objects::shelf::impl-Shelf::torn" {
     doc The object's last group, if the rest of that was deleted.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     parameter start "&Start" "moq_archive::key::Start"
     result "Option<u64>"
@@ -331,6 +355,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::torn" {
 public_fn "moq_archive_objects::shelf::impl-Shelf::is_due" {
     doc Whether the whole folder should be listed next, since this may hold as many objects that are gone.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     result "bool"
     clause "ensures"
@@ -338,6 +363,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::is_due" {
 public_fn "moq_archive_objects::shelf::impl-Shelf::at" {
     doc The object that may hold this frame: the last one that starts at or before it.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     parameter group "u64"
     parameter frame "u64"
@@ -349,6 +375,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::add" {
     doc group's objects may have been written again, so those take their time from the listing if it is later. Says how many are
     doc new.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&mut self" "moq_archive_objects::shelf::Shelf"
     parameter found "&[Listed]" "moq_archive_objects::shelf::Listed"
     result "Result<usize, Rejected>" "moq_archive::index::Rejected"
@@ -359,6 +386,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::reconcile" {
     doc Takes in a listing of the whole folder, which began when `through` was the newest known. Objects up to that one that it
     doc lacks are gone. Says whether there are any.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&mut self" "moq_archive_objects::shelf::Shelf"
     parameter through "Option<Start>" "moq_archive::key::Start"
     parameter found "&[Listed]" "moq_archive_objects::shelf::Listed"
@@ -369,6 +397,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::reconcile" {
 public_fn "moq_archive_objects::shelf::impl-Shelf::remove" {
     doc Drops an object that the store has no more, and says whether it was here.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&mut self" "moq_archive_objects::shelf::Shelf"
     parameter start "&Start" "moq_archive::key::Start"
     result "bool"
@@ -378,6 +407,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::remove" {
 public_fn "moq_archive_objects::shelf::impl-Shelf::expire" {
     doc Drops what is too old, and only that, and says what it was. The newest group's objects stay, however old.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&mut self" "moq_archive_objects::shelf::Shelf"
     parameter now "u64"
     result "Vec<Start>" "alloc::vec::Vec" "moq_archive::key::Start"
@@ -387,6 +417,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::expire" {
 public_fn "moq_archive_objects::shelf::impl-Shelf::deadline" {
     doc When a group leaves the track: every object with a part of it must still be of use.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     parameter sequence "u64"
     result "Deadline" "moq_archive_objects::shelf::Deadline"
@@ -396,6 +427,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::holding" {
     doc The objects that hold group `sequence` from this frame on: the last that starts at or before it, and then all that go on
     doc with the group.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     parameter sequence "u64"
     parameter frame "u64"
@@ -407,6 +439,7 @@ public_fn "moq_archive_objects::shelf::impl-Shelf::around" {
     doc The objects that may hold the newest group that starts at or before `limit`, newest first: from the last one that starts
     doc a group by then, or else the oldest. One that goes on with a group, as the next does too, starts none and is left out.
     on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
     receiver "&self" "moq_archive_objects::shelf::Shelf"
     parameter limit "u64"
     result "Vec<Start>" "alloc::vec::Vec" "moq_archive::key::Start"
@@ -443,12 +476,14 @@ public_type moq_archive_objects::track::Track {
 }
 public_fn "moq_archive_objects::track::impl-Track::new" {
     on "Track" "moq_archive_objects::track::Track"
+    total
     parameter limits "Limits" "moq_archive_objects::track::Limits"
     result "Track" "moq_archive_objects::track::Track"
 }
 public_fn "moq_archive_objects::track::impl-Track::len" {
     doc How many objects it has.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     result "usize"
     clause "ensures"
@@ -456,17 +491,20 @@ public_fn "moq_archive_objects::track::impl-Track::len" {
 public_fn "moq_archive_objects::track::impl-Track::known" {
     doc The newest object that there ever was.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     result "Option<Start>" "moq_archive::key::Start"
     clause "ensures"
 }
 public_fn "moq_archive_objects::track::impl-Track::newest" {
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     result "Option<Start>" "moq_archive::key::Start"
 }
 public_fn "moq_archive_objects::track::impl-Track::contains" {
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     parameter start "&Start" "moq_archive::key::Start"
     result "bool"
@@ -475,6 +513,7 @@ public_fn "moq_archive_objects::track::impl-Track::contains" {
 public_fn "moq_archive_objects::track::impl-Track::torn" {
     doc The object's last group, if the rest of that was deleted.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     parameter start "&Start" "moq_archive::key::Start"
     result "Option<u64>"
@@ -483,12 +522,14 @@ public_fn "moq_archive_objects::track::impl-Track::torn" {
 public_fn "moq_archive_objects::track::impl-Track::is_due" {
     doc Whether the whole folder should be listed next, since this may hold as many objects that are gone.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     result "bool"
 }
 public_fn "moq_archive_objects::track::impl-Track::at" {
     doc The object that may hold this frame: the last one that starts at or before it.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     parameter group "u64"
     parameter frame "u64"
@@ -498,6 +539,7 @@ public_fn "moq_archive_objects::track::impl-Track::at" {
 public_fn "moq_archive_objects::track::impl-Track::holding" {
     doc The objects that hold a group from this frame on.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     parameter sequence "u64"
     parameter frame "u64"
@@ -507,6 +549,7 @@ public_fn "moq_archive_objects::track::impl-Track::holding" {
 public_fn "moq_archive_objects::track::impl-Track::around" {
     doc The objects that may hold the newest group that starts at or before `limit`, newest first.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     parameter limit "u64"
     result "Vec<Start>" "alloc::vec::Vec" "moq_archive::key::Start"
@@ -515,6 +558,7 @@ public_fn "moq_archive_objects::track::impl-Track::around" {
 public_fn "moq_archive_objects::track::impl-Track::deadline" {
     doc When a group leaves the track.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     parameter sequence "u64"
     result "Deadline" "moq_archive_objects::shelf::Deadline"
@@ -523,6 +567,7 @@ public_fn "moq_archive_objects::track::impl-Track::deadline" {
 public_fn "moq_archive_objects::track::impl-Track::add" {
     doc Takes in objects of a listing, in the order of their keys, and says how many are new.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&mut self" "moq_archive_objects::track::Track"
     parameter found "&[Listed]" "moq_archive_objects::shelf::Listed"
     result "Result<usize, Rejected>" "moq_archive::index::Rejected"
@@ -531,6 +576,7 @@ public_fn "moq_archive_objects::track::impl-Track::reconcile" {
     doc Takes in a listing of the whole folder, which began when `through` was the newest known, and says whether any object is
     doc gone. If so, the skip records should be listed whole too.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&mut self" "moq_archive_objects::track::Track"
     parameter through "Option<Start>" "moq_archive::key::Start"
     parameter found "&[Listed]" "moq_archive_objects::shelf::Listed"
@@ -539,6 +585,7 @@ public_fn "moq_archive_objects::track::impl-Track::reconcile" {
 public_fn "moq_archive_objects::track::impl-Track::remove" {
     doc Drops an object that the store has no more, and says whether it was here.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&mut self" "moq_archive_objects::track::Track"
     parameter start "&Start" "moq_archive::key::Start"
     result "bool"
@@ -546,6 +593,7 @@ public_fn "moq_archive_objects::track::impl-Track::remove" {
 public_fn "moq_archive_objects::track::impl-Track::expire" {
     doc Drops what is too old, and only that, and says what it was.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&mut self" "moq_archive_objects::track::Track"
     parameter now "u64"
     result "Vec<Start>" "alloc::vec::Vec" "moq_archive::key::Start"
@@ -554,6 +602,7 @@ public_fn "moq_archive_objects::track::impl-Track::expire" {
 public_fn "moq_archive_objects::track::impl-Track::has_record" {
     doc Whether the skip record is here, so that it needn't be read.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     parameter sequence "u64"
     result "bool"
@@ -562,6 +611,7 @@ public_fn "moq_archive_objects::track::impl-Track::has_record" {
 public_fn "moq_archive_objects::track::impl-Track::record" {
     doc Takes in a skip record, and gives the groups in it that were called lost, which are skipped instead.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&mut self" "moq_archive_objects::track::Track"
     parameter sequence "u64"
     parameter runs "Vec<Run>" "alloc::vec::Vec" "moq_archive::table::Run"
@@ -571,6 +621,7 @@ public_fn "moq_archive_objects::track::impl-Track::record" {
 public_fn "moq_archive_objects::track::impl-Track::retain_records" {
     doc Drops the skip records that a whole listing lacks, and what only they said. Says whether there were any.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&mut self" "moq_archive_objects::track::Track"
     parameter listed "&[u64]"
     result "bool"
@@ -579,6 +630,7 @@ public_fn "moq_archive_objects::track::impl-Track::judge" {
     doc What became of groups `start..end`, which are between the objects of these tables. Those that nothing says were skipped
     doc are lost, until a later record says so.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&mut self" "moq_archive_objects::track::Track"
     parameter start "u64"
     parameter end "u64"
@@ -589,6 +641,7 @@ public_fn "moq_archive_objects::track::impl-Track::judge" {
 public_fn "moq_archive_objects::track::impl-Track::is_lost" {
     doc Whether the group was called lost.
     on "Track" "moq_archive_objects::track::Track"
+    total
     receiver "&self" "moq_archive_objects::track::Track"
     parameter group "u64"
     result "bool"
@@ -671,6 +724,7 @@ public_fn "moq_archive_objects::write::impl-Object::encode" {
     doc The bytes before the payloads, which follow in the order of their frames. `timed` says whether the track's frames have
     doc timestamps. `moq_archive::table::decode` reads this object back from them.
     on "Object" "moq_archive_objects::write::Object"
+    total
     receiver "self" "moq_archive_objects::write::Object"
     parameter timed "bool"
     result "Result<Vec<u8>, Invalid>" "alloc::vec::Vec" "moq_archive_objects::write::Invalid"
@@ -678,6 +732,7 @@ public_fn "moq_archive_objects::write::impl-Object::encode" {
 }
 public_fn moq_archive_objects::write::encode_skips {
     doc A record of only skips. `moq_archive::table::decode_skips` reads them back.
+    total
     parameter runs "&[Run]" "moq_archive::table::Run"
     result "Result<Vec<u8>, Invalid>" "alloc::vec::Vec" "moq_archive_objects::write::Invalid"
     clause "ensures"

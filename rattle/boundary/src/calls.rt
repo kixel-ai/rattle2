@@ -1,0 +1,375 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/boundary` compile this same file as Rust.
+
+use crate::aliases::{Route, halvings, logged, longest, opened};
+use crate::crossing::{
+    Acked, Event, Only, Part, Refused, Signal, after, after_mut, cut, decode, encode, extended, halve, part, swapped, turned, unused, weight,
+};
+use crate::owned::{Address, Counter, Journal, Loan, Reader, Shared, Vault, hash, joined, longer, returned};
+use crate::parcels::{bag, last, latest, paid, price, put, slip, slip_number, weighed};
+use crate::values::{
+    Code, Kind, Message, Noisy, Sample, Scale, Shelf, Wide, add_sample, chosen, coded, last_mut, last_shelf, piped, repeat,
+    samples_number, scaled, sent, sentence, shelves, turn, widest, words,
+};
+use crate::{Column, count_if, deposit, first_digit, mask, remaining, reverse};
+use parcel::{Bag, Fault, Slip, Stamp, Weight};
+use record::{Log, Show, call, shown};
+use std::cell::Cell;
+
+struct Here;
+
+shown! { hidden Journal, Reader<'a>, Counter, Vault, Shared, Loan, Address, Acked, Noisy, Code, Bag, Weight }
+shown! { struct Route { port, others, sample } }
+shown! { struct Sample { is_last, at, level } }
+shown! { struct Wide { small, number } }
+shown! { struct Message { name, key, body, samples, kind, route } }
+shown! { struct Shelf { journal, column } }
+shown! { struct Stamp { is_paid, day } }
+shown! { enum Signal { Idle, Level(level), Span { start, len }, At(column), Near[column, is_near], Wide(number) } }
+shown! { enum Refused { Short, Unknown } }
+shown! { enum Only { Pair[small, large] } }
+shown! { enum Event { Closed, Data(bytes), Noted { journal, signal } } }
+shown! { enum Part<'a> { Bytes(bytes), Text(text), Acks { acks } } }
+shown! { enum Kind { Plain, Tagged(tag), Levels { levels, pair } } }
+shown! { enum Fault { Heavy, Unpaid } }
+shown! { enum Slip<'a> { Blank, Written { to, stamp } } }
+
+impl Show<Here> for Column {
+    fn show(&self, log: &mut Log<Here>) {
+        u32::from(*self).show(log);
+    }
+}
+
+/// A float is its bits.
+impl Show<Here> for Scale {
+    fn show(&self, log: &mut Log<Here>) {
+        let Scale(count, by, all) = self;
+        (*count, by.to_bits(), *all).show(log);
+    }
+}
+
+#[partial]
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    numbers(&mut log);
+    owned(&mut log);
+    crossing(&mut log);
+    values(&mut log);
+    callbacks(&mut log);
+    parcels(&mut log);
+    aliases(&mut log);
+    log.into_text()
+}
+
+#[partial]
+fn numbers(log: &mut Log<Here>) {
+    for it in [0, 7] {
+        if let Ok(column) = Column::try_from(it) {
+            call!(log, mask(column));
+        }
+    }
+    call!(log, remaining(5, 3, 10));
+    call!(log, remaining(20, 3, 10));
+    call!(log, deposit(5));
+    call!(log, deposit(18446744073709551615));
+    call!(log, first_digit("né 7"));
+    call!(log, first_digit(""));
+    let mut bytes = [1, 2, 3];
+    call!(log, reverse(&mut bytes); bytes);
+}
+
+#[partial]
+fn owned(log: &mut Log<Here>) {
+    log.gives("journal");
+    let mut journal = call!(log, Journal::new());
+    call!(log, Journal::take(log.object("journal", &mut journal)));
+    call!(log, Journal::push(log.object("journal", &mut journal), 65));
+    call!(log, Journal::push(log.object("journal", &mut journal), 200));
+    call!(log, Journal::bytes(log.object("journal", &journal)));
+    call!(log, Journal::bytes_mut(log.object("journal", &mut journal)));
+    log.gives("other");
+    let mut other = call!(log, Journal::new());
+    log.gives("journal");
+    call!(log, longer(log.object("journal", &journal), log.object("other", &other)));
+    {
+        log.gives("reader");
+        let mut reader = call!(log, Journal::reader(log.object("journal", &journal)));
+        call!(log, Reader::next(log.object("reader", &mut reader)));
+        call!(log, Reader::rest(log.object("reader", &reader)));
+        call!(log, Reader::next(log.object("reader", &mut reader)));
+        call!(log, Reader::next(log.object("reader", &mut reader)));
+        log.drops("reader");
+    }
+    log.gives("taken");
+    if let Some(taken) = call!(log, Journal::take(log.object("journal", &mut journal))) {
+        call!(log, Journal::append(log.object("other", &mut other), log.object("taken", taken)));
+    }
+    log.gives("both");
+    let both = call!(log, joined(log.object("journal", Some(journal)), log.object("other", Some(&other))));
+    call!(log, Journal::finish(log.object("both", both)));
+    log.gives("none");
+    let none = call!(log, joined(None, None));
+    call!(log, Journal::bytes(log.object("none", &none)));
+    call!(log, hash(&[]));
+    call!(log, hash(&[1, 255]));
+
+    log.gives("vault");
+    let vault = call!(log, Vault::new());
+    call!(log, Vault::deposit(log.object("vault", &vault), 5));
+    call!(log, Vault::deposit(log.object("vault", &vault), 6));
+    log.gives("counter");
+    let counter = call!(log, Counter::new());
+    call!(log, Counter::add(log.object("counter", &counter), 4294967295));
+    call!(log, Counter::add(log.object("counter", &counter), 2));
+    log.gives("shared");
+    let shared = call!(log, Shared::new());
+    log.gives("again");
+    let again = call!(log, Shared::again(log.object("shared", &shared)));
+    call!(log, Shared::add(log.object("shared", &shared), 1));
+    call!(log, Shared::add(log.object("again", &again), 2));
+
+    call!(log, returned());
+    log.gives("loan");
+    let loan = call!(log, Loan::new(40, &[1, 2]));
+    call!(log, Loan::notes(log.object("loan", &loan)));
+    log.drops("loan");
+    drop(loan);
+    call!(log, returned());
+    log.gives("address");
+    let address = call!(log, Address::none());
+    call!(log, Address::is_none(log.object("address", &address)));
+}
+
+#[partial]
+fn crossing(log: &mut Log<Here>) {
+    let mut acks = Vec::new();
+    log.gives("first");
+    if let Some(it) = call!(log, Acked::new(18446744073709551615, 1500)) {
+        call!(log, Acked::packet(log.object("first", &it)));
+        call!(log, Acked::size(log.object("first", &it)));
+        acks.push(it);
+    }
+    call!(log, Acked::new(1, 1501));
+    log.gives("second");
+    if let Some(it) = call!(log, Acked::new(3, 7)) {
+        acks.push(it);
+    }
+    call!(log, unused(both(log, &acks)));
+    log.gives("second");
+    call!(log, after(both(log, &acks), 1));
+    call!(log, after(both(log, &acks), 3));
+    // The list is changed, and not the two that it was made of.
+    log.gives("half of the second");
+    call!(log, after_mut(both(log, &mut acks), 1));
+    log.gives("first");
+    log.gives("second");
+    call!(log, part(&[], both(log, &acks)));
+    call!(log, part("é".as_bytes(), &[]));
+    call!(log, part(&[255], &[]));
+    let mut one = Vec::new();
+    for it in acks.iter().take(1) {
+        one.push(*it);
+    }
+    log.gives("half of the first");
+    call!(log, halve(log.object("first", &mut one)); one);
+
+    let mut signals = Vec::new();
+    signals.push(Signal::Idle);
+    signals.push(Signal::Level(7));
+    signals.push(Signal::Span { start: 18446744073709551615, len: 65535 });
+    if let Ok(column) = Column::try_from(6) {
+        signals.push(Signal::At(column));
+        signals.push(Signal::Near(Some(column), true));
+    }
+    signals.push(Signal::Near(None, false));
+    signals.push(Signal::Wide(340282366920938463463374607431768211455));
+    let mut bytes = Vec::new();
+    for it in signals.iter() {
+        call!(log, Signal::size(it));
+        call!(log, encode(*it, &mut bytes); bytes);
+    }
+    for it in [&[][..], &[0], &[1, 2], &[2, 0, 0, 0, 0, 0, 1, 2, 3], &[3, 5], &[4, 9], &[5, 1, 2], &[6]] {
+        call!(log, decode(it));
+    }
+    call!(log, swapped(Only::Pair(1, 4294967295)));
+
+    call!(log, turned(Event::Closed));
+    log.gives("noted");
+    let event = call!(log, turned(Event::Data(extended(Vec::new(), &[1, 2]))));
+    let event = call!(log, turned(log.object("noted", event)));
+    call!(log, weight(event));
+    call!(log, weight(Event::Closed));
+
+    let mut all = call!(log, extended(Vec::new(), &[1, 2, 3]));
+    all = call!(log, extended(all, &[4]));
+    call!(log, cut(&mut all, 5); all);
+    call!(log, cut(&mut all, 1); all);
+}
+
+/// Names the two.
+#[partial]
+fn both<T>(log: &mut Log<Here>, it: T) -> T {
+    let it = log.object("first", it);
+    log.object("second", it)
+}
+
+#[partial]
+fn values(log: &mut Log<Here>) {
+    let sample = call!(log, Sample::new(18446744073709551615, -32768));
+    let mut sample = call!(log, Sample::moved(&sample, 2));
+    call!(log, Sample::raise(&mut sample, -1); sample);
+    let mut samples = Vec::new();
+    call!(log, last_mut(&mut samples));
+    call!(log, add_sample(&mut samples, sample); samples);
+    call!(log, last_mut(&mut samples));
+    call!(log, samples_number(&samples));
+    call!(log, scaled(Scale(255, 1.5f32.into(), [1, 2, 3])));
+
+    let mut wide = Wide { small: 255, number: 3 };
+    call!(log, Wide::grow(&mut wide); wide);
+    call!(log, Wide::low(&wide));
+    let mut all = Vec::new();
+    all.push(wide);
+    all.push(Wide { small: 1, number: 9 });
+    call!(log, widest(all));
+    call!(log, widest(Vec::new()));
+
+    let mut message = call!(log, Message::new("né", [1, 2, 3, 4]));
+    call!(log, Message::push(&mut message, 5); message);
+    call!(log, Message::push(&mut message, 200); message);
+    call!(log, Message::number(&message));
+    call!(log, Message::into_parts(message));
+    let mut kind = Kind::Plain;
+    for _ in [1, 2, 3] {
+        call!(log, turn(&mut kind); kind);
+    }
+
+    let mut text = String::from("a \"é\"\n");
+    call!(log, repeat(&mut text); text);
+    let words = call!(log, words(text.as_str()));
+    call!(log, sentence(words));
+
+    log.gives("journal of the first");
+    log.gives("journal of the last");
+    let all = call!(log, shelves(&[3, 9]));
+    log.gives("journal of the last");
+    let all = log.object("journal of the first", all);
+    if let Some(mut shelf) = call!(log, last_shelf(log.object("journal of the last", all))) {
+        log.gives("journal of the last");
+        call!(log, Shelf::note(log.object("journal of the last", &mut shelf), 7));
+        call!(log, Journal::bytes(log.object("journal of the last", &shelf.journal)));
+    }
+    call!(log, last_shelf(Vec::new()));
+    log.gives("noisy");
+    let noisy = call!(log, Noisy::new(9));
+    call!(log, Noisy::amount(log.object("noisy", &noisy)));
+    if let Ok(code) = Code::try_from([3, 200]) {
+        call!(log, Code::gap(log.made(&[3u8, 200], &code)));
+    }
+    call!(log, coded(&[1, 2, 3], [9, 8, 7, 6], 40));
+}
+
+/// A callback writes down each call that it gets, so what it wrote is only there after the function ran.
+#[partial]
+fn callbacks(log: &mut Log<Here>) {
+    let bytes = [1, 5, 3];
+    let mut calls: Log<Here> = Log::empty();
+    let count = count_if(&bytes, &mut |it: u8| {
+        let is_more = it > 2;
+        calls.item(&(it, is_more));
+        is_more
+    });
+    log.call("count_if");
+    log.argument(&bytes);
+    log.callback(&calls.into_text());
+    log.returned(count);
+    log.end();
+
+    let mut samples = Vec::new();
+    samples.push(Sample::new(1, 2));
+    samples.push(Sample::new(3, -4));
+    log.call("chosen");
+    log.argument(&samples);
+    let mut calls: Log<Here> = Log::empty();
+    let found = chosen(samples, &mut |it: Sample, more: (u8, [u8; 2])| {
+        let result = if it.level < 0 { Some(it.moved(1)) } else { None };
+        calls.item(&(it, more, result));
+        result
+    });
+    log.callback(&calls.into_text());
+    log.returned(found);
+    log.end();
+
+    let mut calls: Log<Here> = Log::empty();
+    let all = piped(&bytes, &mut |piece: Vec<u8>| {
+        let mut twice = extended(Vec::new(), &piece);
+        twice.extend_from_slice(&piece);
+        calls.item(&(&piece, &twice));
+        twice
+    });
+    log.call("piped");
+    log.argument(&bytes);
+    log.callback(&calls.into_text());
+    log.returned(all);
+    log.end();
+
+    for is_taken in [true, false] {
+        let calls = Cell::new(String::new());
+        let message = Message::new("a", [1; 4]);
+        log.call("sent");
+        log.argument(&message);
+        let message = sent(message, &|it: Message, column: Column| {
+            let mut own: Log<Here> = Log::empty();
+            own.bracket('[');
+            own.item(&it);
+            own.item(&column);
+            let result = if is_taken { Ok(it) } else { Err(String::from("refused")) };
+            own.item(&result);
+            own.bracket(']');
+            calls.set(own.into_text());
+            result
+        });
+        log.callback(&calls.take());
+        log.returned(message);
+        log.end();
+    }
+}
+
+#[partial]
+fn parcels(log: &mut Log<Here>) {
+    log.gives("weight");
+    if let Ok(weight) = call!(log, weighed(500)) {
+        call!(log, price(log.object("weight", weight)));
+    }
+    call!(log, weighed(65535));
+    let stamp = call!(log, paid(Stamp { is_paid: false, day: 3 }, 4));
+    call!(log, latest(&[Stamp { is_paid: false, day: 9 }, stamp]));
+    call!(log, latest(&[]));
+    log.gives("bag");
+    let mut things = call!(log, bag());
+    call!(log, last(log.object("bag", &things)));
+    call!(log, put(log.object("bag", &mut things), &[1, 2]));
+    call!(log, last(log.object("bag", &things)));
+    call!(log, slip_number(slip(&[])));
+    for it in [&[][..], &[4, 1, 2]] {
+        let slip = call!(log, slip(it));
+        call!(log, slip_number(slip));
+    }
+}
+
+#[partial]
+fn aliases(log: &mut Log<Here>) {
+    let sample = Sample::new(1, 2);
+    let mut others = Vec::new();
+    others.push((80, false));
+    others.push((443, false));
+    call!(log, opened(Route { port: (1, true), others: Some(others), sample }, 100));
+    call!(log, opened(Route { port: (1, true), others: None, sample }, 100));
+    call!(log, longest(&[1], &[2, 3]));
+    log.gives("log");
+    let mut own = call!(log, Journal::new());
+    let mut ports = Vec::new();
+    ports.push((80, false));
+    call!(log, logged(log.object("log", &mut own), &[1, 2], ports));
+    call!(log, Journal::bytes(log.object("log", &own)));
+    call!(log, halvings(9));
+}

@@ -1,0 +1,143 @@
+//! One session's bucket.
+
+use kio::clock::Instant;
+use kongest::Pacer;
+use std::time::Duration;
+
+/// What a session may send: bits per second, and how many nanoseconds' worth at once.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Cap {
+    pub bps: u64,
+    pub burst: u64,
+}
+
+/// Every session has its own, even if several share a limit.
+#[derive(Drop)]
+pub struct Meter {
+    limited: Option<Limited>,
+}
+
+#[derive(Drop)]
+pub(crate) struct Limited {
+    cap: Cap,
+    pacer: Pacer,
+    ghost agrees: { pacer.bps ≡ cap.bps },
+}
+
+impl Meter {
+    pub fn new(cap: Option<Cap>, now: Instant) -> Meter
+        ensures { (specs.cap_of result ≡ cap) × (specs.worth result ≤ specs.burst cap) }
+        ensures rate { (it : _) → cap ≡ Some it → specs.rate result ≡ it.bps }
+        ensures clock { specs.clock result now.nanos ≡ now.nanos }
+    {
+        let limited = match cap {
+            Some(cap) => Some(Limited { cap, pacer: Pacer::new(cap.bps, Duration::from_nanos(cap.burst), now) }),
+            None => None,
+        };
+        Meter { limited }
+    }
+
+    pub fn cap(&self) -> Option<Cap>
+        ensures { result ≡ specs.cap_of self.now }
+    {
+        match &self.limited {
+            Some(limited) => Some(limited.cap),
+            None => None,
+        }
+    }
+
+    /// Changes the limit. The credit stays, as far as the new burst has room for it.
+    pub fn set(&mut self, cap: Option<Cap>, now: Instant)
+        ensures { specs.cap_of self.new ≡ cap }
+        ensures rate { (it : _) → cap ≡ Some it → specs.rate self.new ≡ it.bps }
+        // Only a session that had no limit gets a whole burst.
+        ensures credit { specs.worth self.new ≤ specs.after_set self.old (specs.clock self.new now.nanos) cap }
+        ensures clock { cap ≢ None → specs.clock self.new now.nanos ≡ max (specs.clock self.old now.nanos) now.nanos }
+    {
+        if let (Some(limited), Some(cap)) = (&mut self.limited, cap) {
+            limited.pacer.set(cap.bps, Duration::from_nanos(cap.burst), now);
+            limited.cap = cap;
+            return;
+        }
+        *self = Meter::new(cap, now);
+    }
+
+    /// Takes the credit for this many bytes. If there is too little, nothing changes and the packet is refused.
+    pub fn charge(&mut self, bytes: u64, now: Instant) -> bool
+        ensures { specs.Spends self.old now.nanos (cond result bytes 0) self.new }
+        ensures covered { specs.covers self.old bytes ≡ true → result ≡ true }
+    {
+        match &mut self.limited {
+            Some(limited) => limited.pacer.take(bytes, now),
+            None => true,
+        }
+    }
+
+    /// When a packet of this size may go: now, later, or not at this rate.
+    pub(crate) fn ready_at(&mut self, bytes: u64, now: Instant) -> Option<Instant>
+        ensures { specs.Spends self.old now.nanos 0 self.new }
+        ensures ready { result ≡ Some now → specs.covers self.new bytes ≡ true }
+    {
+        match &mut self.limited {
+            Some(limited) => limited.pacer.ready_at(bytes, now),
+            None => Some(now),
+        }
+    }
+
+    /// Whether there is credit for `bytes` now, after leaving `head` for the packet that waits.
+    pub(crate) fn has(&mut self, bytes: u64, head: u64, now: Instant) -> bool
+        ensures { specs.Spends self.old now.nanos 0 self.new }
+        ensures has { result ≡ true → (specs.covers self.new bytes ≡ true) × (specs.leaves self.new (bytes + head)) }
+    {
+        match &mut self.limited {
+            Some(limited) => {
+                let available = limited.pacer.available(now);
+                bytes <= available && head <= available - bytes
+            }
+            None => true,
+        }
+    }
+
+    /// Whether the first packet of a group could go now: this many bytes, or as many as the burst holds.
+    pub(crate) fn can_start(&mut self, bytes: u64, now: Instant) -> bool
+        ensures { specs.Spends self.old now.nanos 0 self.new }
+    {
+        match &mut self.limited {
+            Some(limited) => limited.pacer.available(now) >= bytes.min(limited.pacer.capacity()),
+            None => true,
+        }
+    }
+
+    /// Whether nothing may be sent at all.
+    pub(crate) fn is_paused(&self) -> bool
+        ensures { result ≡ specs.is_paused self.now }
+    {
+        match &self.limited {
+            Some(limited) => limited.cap.bps == 0,
+            None => false,
+        }
+    }
+
+    pub(crate) fn preempt(&mut self, now: Instant)
+        ensures { specs.Spends self.old now.nanos 0 self.new }
+    {
+        if let Some(limited) = &mut self.limited {
+            limited.pacer.preempt(now);
+        }
+    }
+
+    pub(crate) fn cancel_wait(&mut self)
+        ensures { specs.Spends self.old 0 0 self.new }
+    {
+        if let Some(limited) = &mut self.limited {
+            limited.pacer.cancel_wait();
+        }
+    }
+}
+
+/// Room for audio, and for an encoder that overshoots around keyframes: 9/10 of the limit.
+pub fn steer(bps: u64) -> u64
+    ensures { result * 10 ≤ bps * 9 }
+{
+    bps / 10 * 9 + bps % 10 * 9 / 10
+}

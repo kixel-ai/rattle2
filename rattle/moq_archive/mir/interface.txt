@@ -59,6 +59,7 @@ public_type moq_archive::cut::Policy {
 }
 public_fn "moq_archive::cut::impl-Policy::new" {
     on "Policy" "moq_archive::cut::Policy"
+    total
     parameter duration "u64"
     parameter flush "u64"
     parameter least "u64"
@@ -93,6 +94,7 @@ public_type moq_archive::cut::Arrival {
 }
 public_fn "moq_archive::cut::impl-Arrival::new" {
     on "Arrival" "moq_archive::cut::Arrival"
+    total
     parameter group "u64"
     parameter index "u64"
     parameter time "u64"
@@ -165,6 +167,7 @@ public_type moq_archive::cut::Cutter {
 }
 public_fn "moq_archive::cut::impl-Cutter::new" {
     on "Cutter" "moq_archive::cut::Cutter"
+    total
     parameter policy "Policy" "moq_archive::cut::Policy"
     result "Cutter" "moq_archive::cut::Cutter"
     clause "ensures"
@@ -172,6 +175,7 @@ public_fn "moq_archive::cut::impl-Cutter::new" {
 public_fn "moq_archive::cut::impl-Cutter::held" {
     doc How many bytes it holds.
     on "Cutter" "moq_archive::cut::Cutter"
+    total
     receiver "&self" "moq_archive::cut::Cutter"
     result "u128"
     clause "ensures"
@@ -180,6 +184,7 @@ public_fn "moq_archive::cut::impl-Cutter::held" {
 public_fn "moq_archive::cut::impl-Cutter::frames" {
     doc How many frames the open object has.
     on "Cutter" "moq_archive::cut::Cutter"
+    total
     receiver "&self" "moq_archive::cut::Cutter"
     result "u64"
     clause "ensures"
@@ -187,6 +192,7 @@ public_fn "moq_archive::cut::impl-Cutter::frames" {
 public_fn "moq_archive::cut::impl-Cutter::push" {
     doc Takes a frame, and says whether the object before it was closed, to be written now.
     on "Cutter" "moq_archive::cut::Cutter"
+    total
     receiver "&mut self" "moq_archive::cut::Cutter"
     parameter frame "Arrival" "moq_archive::cut::Arrival"
     result "Result<bool, Held>" "moq_archive::cut::Held"
@@ -199,6 +205,7 @@ public_fn "moq_archive::cut::impl-Cutter::push" {
 public_fn "moq_archive::cut::impl-Cutter::close" {
     doc Closes the open object, if there is one and none is being written.
     on "Cutter" "moq_archive::cut::Cutter"
+    total
     receiver "&mut self" "moq_archive::cut::Cutter"
     result "bool"
     clause "ensures"
@@ -207,6 +214,7 @@ public_fn "moq_archive::cut::impl-Cutter::close" {
 public_fn "moq_archive::cut::impl-Cutter::is_due" {
     doc Whether the open object has waited for long enough to be closed.
     on "Cutter" "moq_archive::cut::Cutter"
+    total
     receiver "&self" "moq_archive::cut::Cutter"
     parameter now "u64"
     result "bool"
@@ -215,6 +223,7 @@ public_fn "moq_archive::cut::impl-Cutter::is_due" {
 public_fn "moq_archive::cut::impl-Cutter::written" {
     doc The write is over.
     on "Cutter" "moq_archive::cut::Cutter"
+    total
     receiver "&mut self" "moq_archive::cut::Cutter"
     clause "ensures"
 }
@@ -258,12 +267,14 @@ public_type moq_archive::index::Index {
 }
 public_fn "moq_archive::index::impl-Index::new" {
     on "Index" "moq_archive::index::Index"
+    total
     parameter limit "usize"
     result "Index" "moq_archive::index::Index"
     clause "ensures"
 }
 public_fn "moq_archive::index::impl-Index::len" {
     on "Index" "moq_archive::index::Index"
+    total
     receiver "&self" "moq_archive::index::Index"
     result "usize"
     clause "ensures"
@@ -271,18 +282,21 @@ public_fn "moq_archive::index::impl-Index::len" {
 public_fn "moq_archive::index::impl-Index::known" {
     doc The newest object that there ever was.
     on "Index" "moq_archive::index::Index"
+    total
     receiver "&self" "moq_archive::index::Index"
     result "Option<Start>" "moq_archive::key::Start"
     clause "ensures"
 }
 public_fn "moq_archive::index::impl-Index::newest" {
     on "Index" "moq_archive::index::Index"
+    total
     receiver "&self" "moq_archive::index::Index"
     result "Option<Start>" "moq_archive::key::Start"
     clause "ensures"
 }
 public_fn "moq_archive::index::impl-Index::contains" {
     on "Index" "moq_archive::index::Index"
+    total
     receiver "&self" "moq_archive::index::Index"
     parameter start "&Start" "moq_archive::key::Start"
     result "bool"
@@ -291,6 +305,7 @@ public_fn "moq_archive::index::impl-Index::contains" {
 public_fn "moq_archive::index::impl-Index::is_due" {
     doc Whether the whole folder should be listed next, since this may hold as many objects that are gone.
     on "Index" "moq_archive::index::Index"
+    total
     receiver "&self" "moq_archive::index::Index"
     result "bool"
     clause "ensures"
@@ -298,6 +313,7 @@ public_fn "moq_archive::index::impl-Index::is_due" {
 public_fn "moq_archive::index::impl-Index::at" {
     doc The object that may hold this frame: the last one that starts at or before it.
     on "Index" "moq_archive::index::Index"
+    total
     receiver "&self" "moq_archive::index::Index"
     parameter position "&Start" "moq_archive::key::Start"
     result "Option<Start>" "moq_archive::key::Start"
@@ -306,6 +322,7 @@ public_fn "moq_archive::index::impl-Index::at" {
 public_fn "moq_archive::index::impl-Index::add" {
     doc Takes in one object of a listing, and says whether it is a new one.
     on "Index" "moq_archive::index::Index"
+    total
     receiver "&mut self" "moq_archive::index::Index"
     parameter start "Start" "moq_archive::key::Start"
     result "Result<bool, Rejected>" "moq_archive::index::Rejected"
@@ -317,6 +334,7 @@ public_fn "moq_archive::index::impl-Index::reconcile" {
     doc Takes in a listing of the whole folder, which began when `through` was the newest known. Objects up to that one that it
     doc lacks are gone. Says whether there are any.
     on "Index" "moq_archive::index::Index"
+    total
     receiver "&mut self" "moq_archive::index::Index"
     parameter through "Option<Start>" "moq_archive::key::Start"
     parameter found "&[Start]" "moq_archive::key::Start"
@@ -327,6 +345,7 @@ public_fn "moq_archive::index::impl-Index::reconcile" {
 public_fn "moq_archive::index::impl-Index::prune" {
     doc Drops an object whose read failed, if a listing shows that it is gone. Only one that is `exhausted` and lacks it does.
     on "Index" "moq_archive::index::Index"
+    total
     receiver "&mut self" "moq_archive::index::Index"
     parameter failed "&Start" "moq_archive::key::Start"
     parameter listing "&[Start]" "moq_archive::key::Start"
@@ -363,7 +382,9 @@ public_type moq_archive::index::Hole {
     variant "Recorded" named
     doc The source skipped some, and never sent the rest.
     field "skipped" "RangeSet" private
+    alias "RangeSet"
     field "lost" "RangeSet" private
+    alias "RangeSet"
     send
     sync
     drop "moq_archive::index::Hole::impl-Drop::drop"
@@ -372,6 +393,7 @@ public_type moq_archive::index::Skips {
     doc The runs that a track's skip records name.
     derive "Drop"
     field "runs" "RangeSet" private invariant
+    alias "RangeSet"
     field "limit" "usize" private invariant
     field "over" "bool" private
     doc There were more than may be kept, so none are, and nothing is said of any hole.
@@ -382,6 +404,9 @@ public_type moq_archive::index::Skips {
 }
 public_fn moq_archive::index::without {
     doc The groups of the range that the set lacks.
+    total
+    alias "RangeSet"
+    alias "RangeSet"
     parameter set "&RangeSet" "rangemap::set::Set"
     parameter start "u64"
     parameter end "u64"
@@ -390,12 +415,15 @@ public_fn moq_archive::index::without {
 }
 public_fn moq_archive::index::take_runs {
     doc Takes these runs out of the set.
+    total
+    alias "RangeSet"
     parameter set "&mut RangeSet" "rangemap::set::Set"
     parameter runs "&[Run]" "moq_archive::table::Run"
     clause "ensures"
 }
 public_fn "moq_archive::index::impl-Skips::new" {
     on "Skips" "moq_archive::index::Skips"
+    total
     parameter limit "usize"
     result "Skips" "moq_archive::index::Skips"
     clause "ensures"
@@ -403,6 +431,7 @@ public_fn "moq_archive::index::impl-Skips::new" {
 public_fn "moq_archive::index::impl-Skips::len" {
     doc How many runs it keeps.
     on "Skips" "moq_archive::index::Skips"
+    total
     receiver "&self" "moq_archive::index::Skips"
     result "usize"
     clause "ensures"
@@ -410,6 +439,7 @@ public_fn "moq_archive::index::impl-Skips::len" {
 public_fn "moq_archive::index::impl-Skips::record" {
     doc Takes in a skip record, and says whether there was room.
     on "Skips" "moq_archive::index::Skips"
+    total
     receiver "&mut self" "moq_archive::index::Skips"
     parameter runs "&[Run]" "moq_archive::table::Run"
     result "bool"
@@ -420,6 +450,7 @@ public_fn "moq_archive::index::impl-Skips::hole" {
     doc What became of groups `start..end`, which are between the objects below and above. A group is skipped only if an object
     doc beside the hole or a record says so.
     on "Skips" "moq_archive::index::Skips"
+    total
     receiver "&self" "moq_archive::index::Skips"
     parameter start "u64"
     parameter end "u64"
@@ -433,6 +464,7 @@ public_fn "moq_archive::index::impl-Skips::hole" {
 public_fn "moq_archive::index::impl-Skips::judge" {
     doc As `hole`, between the objects of these tables.
     on "Skips" "moq_archive::index::Skips"
+    total
     receiver "&self" "moq_archive::index::Skips"
     parameter start "u64"
     parameter end "u64"
@@ -476,12 +508,14 @@ public_type moq_archive::index::Fate {
 }
 public_fn "moq_archive::index::impl-Verdict::hole" {
     on "Verdict" "moq_archive::index::Verdict"
+    total
     receiver "&self" "moq_archive::index::Verdict"
     result "&Hole" "moq_archive::index::Hole"
     clause "ensures"
 }
 public_fn "moq_archive::index::impl-Verdict::fate" {
     on "Verdict" "moq_archive::index::Verdict"
+    total
     receiver "&self" "moq_archive::index::Verdict"
     parameter group "u64"
     result "Fate" "moq_archive::index::Fate"
@@ -533,6 +567,7 @@ public_type moq_archive::key::Start {
 }
 public_fn "moq_archive::key::impl-Start::new" {
     on "Start" "moq_archive::key::Start"
+    total
     parameter group "u64"
     parameter frame "u64"
     result "Result<Start, Refused>" "moq_archive::key::Start" "moq_archive::key::Refused"
@@ -541,12 +576,14 @@ public_fn "moq_archive::key::impl-Start::new" {
 }
 public_fn "moq_archive::key::impl-Start::group" {
     on "Start" "moq_archive::key::Start"
+    total
     receiver "&self" "moq_archive::key::Start"
     result "u64"
     clause "ensures"
 }
 public_fn "moq_archive::key::impl-Start::frame" {
     on "Start" "moq_archive::key::Start"
+    total
     receiver "&self" "moq_archive::key::Start"
     result "u64"
     clause "ensures"
@@ -554,6 +591,7 @@ public_fn "moq_archive::key::impl-Start::frame" {
 public_fn "moq_archive::key::impl-Start::is_before" {
     doc Whether this starts before the other, as their names sort too.
     on "Start" "moq_archive::key::Start"
+    total
     receiver "&self" "moq_archive::key::Start"
     parameter other "&Start" "moq_archive::key::Start"
     result "bool"
@@ -561,6 +599,7 @@ public_fn "moq_archive::key::impl-Start::is_before" {
 }
 public_fn "moq_archive::key::impl-Start::is" {
     on "Start" "moq_archive::key::Start"
+    total
     receiver "&self" "moq_archive::key::Start"
     parameter other "&Start" "moq_archive::key::Start"
     result "bool"
@@ -609,6 +648,7 @@ public_type moq_archive::key::Key {
 }
 public_fn moq_archive::key::encode_segment {
     doc Percent-encodes a name as one segment.
+    total
     parameter name "&[u8]"
     parameter folded "bool"
     result "Vec<u8>" "alloc::vec::Vec"
@@ -616,6 +656,7 @@ public_fn moq_archive::key::encode_segment {
 }
 public_fn moq_archive::key::decode_segment {
     doc The name that [`encode_segment`] writes as this segment, if it writes any name so.
+    total
     parameter text "&[u8]"
     parameter folded "bool"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
@@ -624,6 +665,7 @@ public_fn moq_archive::key::decode_segment {
 }
 public_fn moq_archive::key::parse_name {
     doc Reads the last segment of a key in a track's folder.
+    total
     parameter text "&[u8]"
     result "Result<Name, Refused>" "moq_archive::key::Name" "moq_archive::key::Refused"
     clause "ensures"
@@ -632,12 +674,14 @@ public_fn moq_archive::key::parse_name {
 public_fn "moq_archive::key::impl-Key::write" {
     doc The key's bytes, below the prefix.
     on "Key" "moq_archive::key::Key"
+    total
     receiver "&self" "moq_archive::key::Key"
     result "Vec<u8>" "alloc::vec::Vec"
     clause "ensures"
 }
 public_fn moq_archive::key::parse {
     doc Reads a key below the prefix.
+    total
     parameter text "&[u8]"
     result "Result<Key, Refused>" "moq_archive::key::Key" "moq_archive::key::Refused"
     clause "ensures"
@@ -645,6 +689,7 @@ public_fn moq_archive::key::parse {
 }
 public_fn moq_archive::key::write_key {
     doc Writes a key, unless its name isn't one that a track may have, or its number is too large.
+    total
     parameter key "Key" "moq_archive::key::Key"
     result "Result<Vec<u8>, Refused>" "alloc::vec::Vec" "moq_archive::key::Refused"
     clause "ensures"
@@ -740,6 +785,7 @@ public_type moq_archive::loader::Loader {
 }
 public_fn "moq_archive::loader::impl-Loader::new" {
     on "Loader" "moq_archive::loader::Loader"
+    total
     parameter turns "u32"
     parameter budget "u64"
     parameter entries "usize"
@@ -749,6 +795,7 @@ public_fn "moq_archive::loader::impl-Loader::new" {
 public_fn "moq_archive::loader::impl-Loader::len" {
     doc How many objects it knows of.
     on "Loader" "moq_archive::loader::Loader"
+    total
     receiver "&self" "moq_archive::loader::Loader"
     result "usize"
     clause "ensures"
@@ -756,6 +803,7 @@ public_fn "moq_archive::loader::impl-Loader::len" {
 public_fn "moq_archive::loader::impl-Loader::loading" {
     doc How many reads run.
     on "Loader" "moq_archive::loader::Loader"
+    total
     receiver "&self" "moq_archive::loader::Loader"
     result "u64"
     clause "ensures"
@@ -763,6 +811,7 @@ public_fn "moq_archive::loader::impl-Loader::loading" {
 public_fn "moq_archive::loader::impl-Loader::used" {
     doc How much is held or being read.
     on "Loader" "moq_archive::loader::Loader"
+    total
     receiver "&self" "moq_archive::loader::Loader"
     result "u64"
     clause "ensures"
@@ -770,6 +819,7 @@ public_fn "moq_archive::loader::impl-Loader::used" {
 public_fn "moq_archive::loader::impl-Loader::ask" {
     doc Asks for an object that the listing says is this large.
     on "Loader" "moq_archive::loader::Loader"
+    total
     receiver "&mut self" "moq_archive::loader::Loader"
     parameter key "Start" "moq_archive::key::Start"
     parameter size "u64"
@@ -783,6 +833,7 @@ public_fn "moq_archive::loader::impl-Loader::ask" {
 public_fn "moq_archive::loader::impl-Loader::evict" {
     doc Forgets the object that has gone unasked for longest, of those that are held.
     on "Loader" "moq_archive::loader::Loader"
+    total
     receiver "&mut self" "moq_archive::loader::Loader"
     result "Option<Start>" "moq_archive::key::Start"
     clause "ensures"
@@ -792,6 +843,7 @@ public_fn "moq_archive::loader::impl-Loader::evict" {
 public_fn "moq_archive::loader::impl-Loader::next" {
     doc Starts the read that is next. The live feed's come first, and need no turn if only one other runs beside them.
     on "Loader" "moq_archive::loader::Loader"
+    total
     receiver "&mut self" "moq_archive::loader::Loader"
     result "Next" "moq_archive::loader::Next"
     clause "ensures"
@@ -801,6 +853,7 @@ public_fn "moq_archive::loader::impl-Loader::next" {
 public_fn "moq_archive::loader::impl-Loader::loaded" {
     doc A read is over, and gave this much. If it gave more than the listing said, or wasn't asked for, it isn't kept.
     on "Loader" "moq_archive::loader::Loader"
+    total
     receiver "&mut self" "moq_archive::loader::Loader"
     parameter key "Start" "moq_archive::key::Start"
     parameter size "u64"
@@ -812,6 +865,7 @@ public_fn "moq_archive::loader::impl-Loader::loaded" {
 public_fn "moq_archive::loader::impl-Loader::forget" {
     doc Nobody waits for the object now, or its read failed or was given up.
     on "Loader" "moq_archive::loader::Loader"
+    total
     receiver "&mut self" "moq_archive::loader::Loader"
     parameter key "Start" "moq_archive::key::Start"
     clause "ensures"
@@ -864,18 +918,21 @@ public_type moq_archive::table::Frame {
 }
 public_fn "moq_archive::table::impl-Frame::timestamp" {
     on "Frame" "moq_archive::table::Frame"
+    total
     receiver "&self" "moq_archive::table::Frame"
     result "Option<u64>"
     clause "ensures"
 }
 public_fn "moq_archive::table::impl-Frame::start" {
     on "Frame" "moq_archive::table::Frame"
+    total
     receiver "&self" "moq_archive::table::Frame"
     result "u64"
     clause "ensures"
 }
 public_fn "moq_archive::table::impl-Frame::len" {
     on "Frame" "moq_archive::table::Frame"
+    total
     receiver "&self" "moq_archive::table::Frame"
     result "u64"
     clause "ensures"
@@ -901,18 +958,21 @@ public_type moq_archive::table::Entry {
 }
 public_fn "moq_archive::table::impl-Entry::sequence" {
     on "Entry" "moq_archive::table::Entry"
+    total
     receiver "&self" "moq_archive::table::Entry"
     result "u64"
     clause "ensures"
 }
 public_fn "moq_archive::table::impl-Entry::end" {
     on "Entry" "moq_archive::table::Entry"
+    total
     receiver "&self" "moq_archive::table::Entry"
     result "Option<u64>"
     clause "ensures"
 }
 public_fn "moq_archive::table::impl-Entry::frames" {
     on "Entry" "moq_archive::table::Entry"
+    total
     receiver "&self" "moq_archive::table::Entry"
     result "usize"
     clause "ensures"
@@ -937,6 +997,7 @@ public_type moq_archive::table::Run {
 }
 public_fn "moq_archive::table::impl-Run::new" {
     on "Run" "moq_archive::table::Run"
+    total
     parameter start "u64"
     parameter end "u64"
     result "Run" "moq_archive::table::Run"
@@ -944,12 +1005,14 @@ public_fn "moq_archive::table::impl-Run::new" {
 }
 public_fn "moq_archive::table::impl-Run::start" {
     on "Run" "moq_archive::table::Run"
+    total
     receiver "&self" "moq_archive::table::Run"
     result "u64"
     clause "ensures"
 }
 public_fn "moq_archive::table::impl-Run::end" {
     on "Run" "moq_archive::table::Run"
+    total
     receiver "&self" "moq_archive::table::Run"
     result "u64"
     clause "ensures"
@@ -975,6 +1038,7 @@ public_type moq_archive::table::Table {
 }
 public_fn "moq_archive::table::impl-Table::frame_start" {
     on "Table" "moq_archive::table::Table"
+    total
     receiver "&self" "moq_archive::table::Table"
     result "u64"
     clause "ensures"
@@ -982,18 +1046,21 @@ public_fn "moq_archive::table::impl-Table::frame_start" {
 public_fn "moq_archive::table::impl-Table::payload" {
     doc Where the payloads start.
     on "Table" "moq_archive::table::Table"
+    total
     receiver "&self" "moq_archive::table::Table"
     result "usize"
     clause "ensures"
 }
 public_fn "moq_archive::table::impl-Table::entry" {
     on "Table" "moq_archive::table::Table"
+    total
     receiver "&self" "moq_archive::table::Table"
     parameter at "usize"
     result "Option<Entry>" "moq_archive::table::Entry"
 }
 public_fn "moq_archive::table::impl-Table::frame" {
     on "Table" "moq_archive::table::Table"
+    total
     receiver "&self" "moq_archive::table::Table"
     parameter at "usize"
     result "Option<Frame>" "moq_archive::table::Frame"
@@ -1001,17 +1068,20 @@ public_fn "moq_archive::table::impl-Table::frame" {
 public_fn "moq_archive::table::impl-Table::is_recorded" {
     doc Whether it is of version 3, so that it says which groups were skipped.
     on "Table" "moq_archive::table::Table"
+    total
     receiver "&self" "moq_archive::table::Table"
     result "bool"
 }
 public_fn "moq_archive::table::impl-Table::skip" {
     on "Table" "moq_archive::table::Table"
+    total
     receiver "&self" "moq_archive::table::Table"
     parameter at "usize"
     result "Option<Run>" "moq_archive::table::Run"
 }
 public_fn moq_archive::table::fit {
     doc Whether the runs are within the object's groups and are none of them.
+    total
     parameter runs "&[Run]" "moq_archive::table::Run"
     parameter entries "&[Entry]" "moq_archive::table::Entry"
     parameter frame_start "u64"
@@ -1021,6 +1091,7 @@ public_fn moq_archive::table::fit {
 }
 public_fn moq_archive::table::decode {
     doc Reads a whole object's table, before any payload. `timed` says whether its frames have timestamps.
+    total
     parameter bytes "&[u8]"
     parameter timed "bool"
     result "Result<Table, Broken>" "moq_archive::table::Table" "moq_archive::table::Broken"
@@ -1042,18 +1113,21 @@ public_type moq_archive::table::SkipRecord {
 }
 public_fn "moq_archive::table::impl-SkipRecord::len" {
     on "SkipRecord" "moq_archive::table::SkipRecord"
+    total
     receiver "&self" "moq_archive::table::SkipRecord"
     result "usize"
     clause "ensures"
 }
 public_fn "moq_archive::table::impl-SkipRecord::get" {
     on "SkipRecord" "moq_archive::table::SkipRecord"
+    total
     receiver "&self" "moq_archive::table::SkipRecord"
     parameter at "usize"
     result "Option<Run>" "moq_archive::table::Run"
 }
 public_fn moq_archive::table::decode_skips {
     doc Reads a record of only skips.
+    total
     parameter bytes "&[u8]"
     result "Result<SkipRecord, Broken>" "moq_archive::table::SkipRecord" "moq_archive::table::Broken"
     clause "ensures"
@@ -1153,6 +1227,7 @@ public_type moq_archive::writes::Prefix {
 }
 public_fn "moq_archive::writes::impl-Prefix::new" {
     on "Prefix" "moq_archive::writes::Prefix"
+    total
     parameter stage "Stage" "moq_archive::writes::Stage"
     parameter reached "u64"
     result "Prefix" "moq_archive::writes::Prefix"
@@ -1160,12 +1235,14 @@ public_fn "moq_archive::writes::impl-Prefix::new" {
 }
 public_fn "moq_archive::writes::impl-Prefix::stage" {
     on "Prefix" "moq_archive::writes::Prefix"
+    total
     receiver "&self" "moq_archive::writes::Prefix"
     result "Stage" "moq_archive::writes::Stage"
     clause "ensures"
 }
 public_fn "moq_archive::writes::impl-Prefix::reached" {
     on "Prefix" "moq_archive::writes::Prefix"
+    total
     receiver "&self" "moq_archive::writes::Prefix"
     result "u64"
     clause "ensures"
@@ -1187,17 +1264,20 @@ public_type moq_archive::writes::Archive {
 }
 public_fn "moq_archive::writes::impl-Archive::new" {
     on "Archive" "moq_archive::writes::Archive"
+    total
     result "Archive" "moq_archive::writes::Archive"
     clause "ensures"
 }
 public_fn "moq_archive::writes::impl-Archive::durable" {
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&self" "moq_archive::writes::Archive"
     result "Prefix" "moq_archive::writes::Prefix"
     clause "ensures"
 }
 public_fn "moq_archive::writes::impl-Archive::listed" {
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&self" "moq_archive::writes::Archive"
     result "Prefix" "moq_archive::writes::Prefix"
     clause "ensures"
@@ -1206,6 +1286,7 @@ public_fn "moq_archive::writes::impl-Archive::listed" {
 public_fn "moq_archive::writes::impl-Archive::end" {
     doc The end that is stored, listed or not. Media never reaches past it.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&self" "moq_archive::writes::Archive"
     result "Option<u64>"
     clause "ensures"
@@ -1214,6 +1295,7 @@ public_fn "moq_archive::writes::impl-Archive::end" {
 public_fn "moq_archive::writes::impl-Archive::reader" {
     doc What a reader concluded. An end is one that is stored for good, after the broadcast's.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&self" "moq_archive::writes::Archive"
     result "Reader" "moq_archive::writes::Reader"
     clause "ensures"
@@ -1221,6 +1303,7 @@ public_fn "moq_archive::writes::impl-Archive::reader" {
 }
 public_fn "moq_archive::writes::impl-Archive::is_running" {
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&self" "moq_archive::writes::Archive"
     result "bool"
     clause "ensures"
@@ -1228,6 +1311,7 @@ public_fn "moq_archive::writes::impl-Archive::is_running" {
 public_fn "moq_archive::writes::impl-Archive::write_info" {
     doc Writes `.info`.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
     clause "ensures"
@@ -1237,6 +1321,7 @@ public_fn "moq_archive::writes::impl-Archive::write_info" {
 public_fn "moq_archive::writes::impl-Archive::write_media" {
     doc Writes an object whose frames reach to before group `reached`.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     parameter reached "u64"
     result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
@@ -1247,6 +1332,7 @@ public_fn "moq_archive::writes::impl-Archive::write_media" {
 public_fn "moq_archive::writes::impl-Archive::write_end" {
     doc Writes the track's end, before group `end`.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     parameter end "u64"
     result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
@@ -1257,6 +1343,7 @@ public_fn "moq_archive::writes::impl-Archive::write_end" {
 public_fn "moq_archive::writes::impl-Archive::write_broadcast_end" {
     doc Writes the broadcast's end.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
     clause "ensures"
@@ -1266,6 +1353,7 @@ public_fn "moq_archive::writes::impl-Archive::write_broadcast_end" {
 public_fn "moq_archive::writes::impl-Archive::list" {
     doc Takes in a listing.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     parameter seen "Prefix" "moq_archive::writes::Prefix"
     result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
@@ -1276,6 +1364,7 @@ public_fn "moq_archive::writes::impl-Archive::list" {
 public_fn "moq_archive::writes::impl-Archive::crash" {
     doc The recorder stops, at any time.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     clause "ensures"
     clause "ensures"
@@ -1284,6 +1373,7 @@ public_fn "moq_archive::writes::impl-Archive::restart" {
     doc A new recorder starts from the last listing. If it is to `finish`, it writes the end of what is listed, unless
     doc one is.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     parameter finish "bool"
     result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
@@ -1294,6 +1384,7 @@ public_fn "moq_archive::writes::impl-Archive::restart" {
 public_fn "moq_archive::writes::impl-Archive::open" {
     doc A reader opens the archive, which needs `.info`.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
     clause "ensures"
@@ -1302,6 +1393,7 @@ public_fn "moq_archive::writes::impl-Archive::open" {
 public_fn "moq_archive::writes::impl-Archive::refresh" {
     doc The reader takes in the last listing, and whether it is told of an end.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     result "Reader" "moq_archive::writes::Reader"
     clause "ensures"
@@ -1310,6 +1402,7 @@ public_fn "moq_archive::writes::impl-Archive::refresh" {
 public_fn "moq_archive::writes::impl-Archive::close" {
     doc A read failed. What the reader was told of an end still holds.
     on "Archive" "moq_archive::writes::Archive"
+    total
     receiver "&mut self" "moq_archive::writes::Archive"
     clause "ensures"
 }

@@ -1,5 +1,5 @@
 //! `rattle/native_relay` with its loop in Rust and its shard as `mir2rs` translates it. It makes the same system calls for the
-//! same things, so that a comparison shows what the compilers do.
+//! same things, but doesn't give its rights up first, so that a comparison shows what the compilers do.
 
 use std::collections::VecDeque;
 use std::fs::File;

@@ -1,6 +1,7 @@
 public_impl kodecs_h265::cases "Hasher" for "Fnv"
 public_fn kodecs_h265::cases::stream_cases {
     doc A hash of all that an Annex B stream says.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
@@ -51,6 +52,7 @@ public_type kodecs_h265::error::ParseError {
     drop "kodecs_h265::error::ParseError::impl-Drop::drop"
 }
 public_fn kodecs_h265::error::ensure {
+    total
     parameter valid "bool"
     parameter field "&'static str"
     result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
@@ -177,6 +179,7 @@ public_type kodecs_h265::nal::Nalu {
 public_fn "kodecs_h265::nal::impl-Nalu-a::new" {
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     parameter nal "&'a [u8]"
     parameter max_bytes "usize"
     result "Result<Nalu<'a>, ParseError>" "kodecs_h265::nal::Nalu" "kodecs_h265::error::ParseError"
@@ -185,18 +188,21 @@ public_fn "kodecs_h265::nal::impl-Nalu-a::kind" {
     doc `nal_unit_type`, which is below 64.
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Nalu"
     result "u8"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::layer" {
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Nalu"
     result "u8"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::temporal_id" {
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Nalu"
     result "u8"
 }
@@ -204,12 +210,14 @@ public_fn "kodecs_h265::nal::impl-Nalu-a::data" {
     doc With its header.
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Nalu"
     result "&'a [u8]"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::payload" {
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Nalu"
     result "&'a [u8]"
 }
@@ -217,12 +225,14 @@ public_fn "kodecs_h265::nal::impl-Nalu-a::is_irap" {
     doc A picture where a decoder can start.
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Nalu"
     result "bool"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::is_idr" {
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Nalu"
     result "bool"
 }
@@ -230,12 +240,14 @@ public_fn "kodecs_h265::nal::impl-Nalu-a::is_slice" {
     doc A slice of a type that isn't reserved.
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Nalu"
     result "bool"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::expect" {
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Nalu"
     parameter kind "u8"
     result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
@@ -255,6 +267,7 @@ public_type kodecs_h265::nal::Units {
 public_fn "kodecs_h265::nal::impl-Units-a::new" {
     on "Units<'a>" "kodecs_h265::nal::Units"
     on_lifetime "'a"
+    total
     parameter stream "&'a [u8]"
     result "Units<'a>" "kodecs_h265::nal::Units"
 }
@@ -262,6 +275,7 @@ public_fn "kodecs_h265::nal::impl-Units-a::left" {
     doc How many bytes are left, of which each unit has 3 or more.
     on "Units<'a>" "kodecs_h265::nal::Units"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_h265::nal::Units"
     result "usize"
     clause "ensures"
@@ -271,6 +285,7 @@ public_fn "kodecs_h265::nal::impl-Units-a::next" {
     doc error.
     on "Units<'a>" "kodecs_h265::nal::Units"
     on_lifetime "'a"
+    total
     receiver "&mut self" "kodecs_h265::nal::Units"
     parameter max_bytes "usize"
     result "Result<Option<Nalu<'a>>, ParseError>" "kodecs_h265::nal::Nalu" "kodecs_h265::error::ParseError"
@@ -278,11 +293,13 @@ public_fn "kodecs_h265::nal::impl-Units-a::next" {
 }
 public_fn kodecs_h265::nal::unescape_all {
     doc The payload of a unit that has to be right to its end.
+    total
     parameter payload "&[u8]"
     result "Result<Vec<u8>, ParseError>" "alloc::vec::Vec" "kodecs_h265::error::ParseError"
 }
 public_fn kodecs_h265::nal::escapes_before {
     doc How many escapes come before byte `offset` of the unescaped payload.
+    total
     parameter payload "&[u8]"
     parameter offset "u32"
     result "u32"
@@ -301,12 +318,14 @@ public_type kodecs_h265::parser::Parser {
 public_fn "kodecs_h265::parser::impl-Parser::new" {
     doc It refuses units of more than `max_bytes`.
     on "Parser" "kodecs_h265::parser::Parser"
+    total
     parameter max_bytes "usize"
     result "Parser" "kodecs_h265::parser::Parser"
 }
 public_fn "kodecs_h265::parser::impl-Parser::vps" {
     doc The VPS stored under `id`.
     on "Parser" "kodecs_h265::parser::Parser"
+    total
     receiver "&self" "kodecs_h265::parser::Parser"
     parameter id "u8"
     result "Option<Vps>" "kodecs_h265::vps::Vps"
@@ -315,6 +334,7 @@ public_fn "kodecs_h265::parser::impl-Parser::vps" {
 public_fn "kodecs_h265::parser::impl-Parser::sps" {
     doc The SPS stored under `id`.
     on "Parser" "kodecs_h265::parser::Parser"
+    total
     receiver "&self" "kodecs_h265::parser::Parser"
     parameter id "u8"
     result "Option<Sps>" "kodecs_h265::sps::Sps"
@@ -323,6 +343,7 @@ public_fn "kodecs_h265::parser::impl-Parser::sps" {
 public_fn "kodecs_h265::parser::impl-Parser::pps" {
     doc The PPS stored under `id`. It may be of an SPS that was replaced since.
     on "Parser" "kodecs_h265::parser::Parser"
+    total
     receiver "&self" "kodecs_h265::parser::Parser"
     parameter id "u8"
     result "Option<Pps>" "kodecs_h265::pps::Pps"
@@ -331,6 +352,7 @@ public_fn "kodecs_h265::parser::impl-Parser::pps" {
 public_fn "kodecs_h265::parser::impl-Parser::parse_vps" {
     doc Stores a VPS and gives its id. A wrong one removes the one that it would replace.
     on "Parser" "kodecs_h265::parser::Parser"
+    total
     receiver "&mut self" "kodecs_h265::parser::Parser"
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
@@ -338,6 +360,7 @@ public_fn "kodecs_h265::parser::impl-Parser::parse_vps" {
 public_fn "kodecs_h265::parser::impl-Parser::parse_sps" {
     doc Stores an SPS and gives its id. A wrong one removes the one that it would replace.
     on "Parser" "kodecs_h265::parser::Parser"
+    total
     receiver "&mut self" "kodecs_h265::parser::Parser"
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
@@ -345,6 +368,7 @@ public_fn "kodecs_h265::parser::impl-Parser::parse_sps" {
 public_fn "kodecs_h265::parser::impl-Parser::parse_pps" {
     doc Stores a PPS and gives its id. A wrong one removes the one that it would replace.
     on "Parser" "kodecs_h265::parser::Parser"
+    total
     receiver "&mut self" "kodecs_h265::parser::Parser"
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
@@ -352,6 +376,7 @@ public_fn "kodecs_h265::parser::impl-Parser::parse_pps" {
 public_fn "kodecs_h265::parser::impl-Parser::parse_slice" {
     doc The header of a slice, whose data may be damaged.
     on "Parser" "kodecs_h265::parser::Parser"
+    total
     receiver "&mut self" "kodecs_h265::parser::Parser"
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<SliceHeader, ParseError>" "kodecs_h265::slice::SliceHeader" "kodecs_h265::error::ParseError"
@@ -916,6 +941,7 @@ public_type kodecs_h265::slice::SliceHeader {
 public_fn "kodecs_h265::slice::impl-SliceHeader::inherit" {
     doc Takes what a dependent segment leaves out from the independent one before it.
     on "SliceHeader" "kodecs_h265::slice::SliceHeader"
+    total
     receiver "&mut self" "kodecs_h265::slice::SliceHeader"
     parameter from "&SliceHeader" "kodecs_h265::slice::SliceHeader"
 }
@@ -1185,6 +1211,7 @@ public_type kodecs_h265::sps::Sps {
 public_fn "kodecs_h265::sps::impl-Sps::parse" {
     doc Reads a whole NAL unit.
     on "Sps" "kodecs_h265::sps::Sps"
+    total
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<Sps, ParseError>" "kodecs_h265::sps::Sps" "kodecs_h265::error::ParseError"
     clause "ensures"
@@ -1192,6 +1219,7 @@ public_fn "kodecs_h265::sps::impl-Sps::parse" {
 public_fn "kodecs_h265::sps::impl-Sps::parse_without_vui" {
     doc Reads a whole NAL unit, but checks no value of its VUI, and gives what is inferred without one.
     on "Sps" "kodecs_h265::sps::Sps"
+    total
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<Sps, ParseError>" "kodecs_h265::sps::Sps" "kodecs_h265::error::ParseError"
     clause "ensures"
@@ -1199,12 +1227,14 @@ public_fn "kodecs_h265::sps::impl-Sps::parse_without_vui" {
 public_fn "kodecs_h265::sps::impl-Sps::visible_rectangle" {
     doc The part of the picture that is shown (7.4.3.2.1).
     on "Sps" "kodecs_h265::sps::Sps"
+    total
     receiver "self" "kodecs_h265::sps::Sps"
     result "Rect" "kodecs_h265::sps::Rect"
 }
 public_fn "kodecs_h265::sps::impl-Sps::max_dpb_size" {
     doc `MaxDpbSize` (A-2): how many pictures a decoder keeps at the level that the stream says, up to 16.
     on "Sps" "kodecs_h265::sps::Sps"
+    total
     receiver "self" "kodecs_h265::sps::Sps"
     result "usize"
     clause "ensures"
@@ -1272,6 +1302,7 @@ public_type kodecs_h265::vps::Vps {
 public_fn "kodecs_h265::vps::impl-Vps::parse" {
     doc Reads a whole NAL unit.
     on "Vps" "kodecs_h265::vps::Vps"
+    total
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<Vps, ParseError>" "kodecs_h265::vps::Vps" "kodecs_h265::error::ParseError"
     clause "ensures"

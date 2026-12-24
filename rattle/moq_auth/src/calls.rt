@@ -1,0 +1,199 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/moq_auth` compile this same file as Rust.
+
+use crate::decide::{
+    Claims, Closed, Code, Fields, Grant, Lease, Permissions, Refused, Scope, cadence_seconds, check_detail, check_prefix, check_rate,
+    check_root, check_signable, check_tier, check_token_id, expiry_seconds, from_seconds, not_before_seconds, parse_link, read_link,
+    read_pattern, refused_root, write_pattern,
+};
+use crate::grant::Link;
+use crate::lease::Due;
+use crate::refusal::Reason;
+use crate::{Answer, claims, grant, lease, text, wire};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Answer, Lease }
+shown! { struct Claims { root, publish, subscribe } }
+shown! { struct Closed { reason, sent, received, detail } }
+shown! { struct Fields { put, get, publish, subscribe } }
+shown! { struct Grant { publish, subscribe, dial, accept, root, mounts, expires, revalidate, tier, label, metadata } }
+shown! { struct Permissions { publish, subscribe } }
+shown! { struct Refused { code, message } }
+shown! { struct Scope { root, publish, subscribe } }
+shown! { enum Due { Revalidate, Expired } }
+shown! { enum Link { Peer, Upstream } }
+shown! { enum Reason { Forbidden, Expired, Malformed, Refused } }
+shown! {
+    enum Code {
+        UselessToken, UselessScope, InvalidRoot, RootMismatch, NoAccess, ScopeExceeded, InvalidPrefix, UselessGrant, UnboundedRevalidate,
+        ShortRevalidate, GrantExpired, InvalidGrant, InvalidLabel, InvalidTier, InvalidMetadata, InvalidDetail, InvalidTokenId,
+        InvalidLink, InvalidRate, Conflict,
+    }
+}
+
+fn list(items: &[&str]) -> Vec<String> {
+    let mut all = Vec::new();
+    for it in items.iter() {
+        all.push(String::from(*it));
+    }
+    all
+}
+
+fn scope(root: &str, publish: &[&str], subscribe: &[&str]) -> Scope {
+    Scope { root: String::from(root), publish: list(publish), subscribe: list(subscribe) }
+}
+
+fn claim(root: &str, publish: &[&str], subscribe: &[&str]) -> Claims {
+    Claims { root: String::from(root), publish: list(publish), subscribe: list(subscribe) }
+}
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    paths(&mut log);
+    grants(&mut log);
+    checks(&mut log);
+    documents(&mut log);
+    leases(&mut log);
+    whole(&mut log);
+    log.into_text()
+}
+
+fn paths(log: &mut Log<Here>) {
+    call!(log, Claims::validate(claim("demo", &["a"], &[])));
+    call!(log, Claims::validate(claim("demo", &[], &[])));
+    call!(log, Claims::validate(claim("demo", &["a/**"], &[])));
+    call!(log, Claims::authorize(claim("demo", &["a"], &["", "b"]), "demo/a/b"));
+    call!(log, Claims::authorize(claim("demo", &["a"], &[]), "demo"));
+    call!(log, Claims::authorize(claim("demo", &["a"], &[]), "other"));
+    call!(log, Claims::authorize(claim("demo", &["a"], &[]), "demo/b"));
+    call!(log, Scope::validate(scope("demo", &["a"], &[])));
+    call!(log, Scope::validate(scope("demo", &[], &[])));
+    call!(log, Scope::validate(scope("a//b", &["a"], &[])));
+    call!(log, Scope::allows(scope("demo", &["a"], &[]), claim("demo/a", &["b"], &[])));
+    call!(log, Scope::allows(scope("demo", &["a"], &[]), claim("demo", &["b"], &[])));
+    call!(log, Scope::authorize(scope("demo", &["a"], &[""]), claim("demo/a", &["b"], &["c"]), "demo/a"));
+    call!(log, Scope::authorize(scope("demo", &["a"], &[]), claim("demo", &["b"], &[]), "demo"));
+}
+
+fn granted() -> Grant {
+    Grant {
+        publish: list(&["a"]),
+        subscribe: list(&[""]),
+        dial: Vec::new(),
+        accept: list(&["b"]),
+        root: Some(String::from("demo")),
+        mounts: Vec::new(),
+        expires: Some(2000000000),
+        revalidate: Some(1000000000),
+        tier: Some(String::from("gold")),
+        label: Some(String::from("a/b")),
+        metadata: Vec::new(),
+    }
+}
+
+fn grants(log: &mut Log<Here>) {
+    call!(log, Grant::validate(granted(), 1));
+    call!(log, Grant::validate(granted(), 2000000000));
+    let mut grant = granted();
+    grant.revalidate = Some(999999999);
+    call!(log, Grant::validate(grant, 1));
+    let mut grant = granted();
+    grant.expires = None;
+    call!(log, Grant::validate(grant, 1));
+    let mut grant = granted();
+    grant.mounts.push((String::from("shared"), String::from("other/shared")));
+    grant.metadata.push((String::from("user"), String::from("né")));
+    call!(log, Grant::validate(grant, 1));
+    let mut grant = granted();
+    grant.mounts.push((String::from("a//b"), String::from("c")));
+    call!(log, Grant::validate(grant, 1));
+}
+
+fn checks(log: &mut Log<Here>) {
+    for it in ["demo/a", "", "a//b", "a/**"] {
+        call!(log, check_prefix(it));
+        call!(log, check_root(it));
+        call!(log, check_signable(it));
+        call!(log, refused_root(it));
+    }
+    for it in ["gold", "gold/eu-1", "", "né"] {
+        call!(log, check_tier(it));
+        call!(log, check_token_id(it));
+        call!(log, check_detail(it));
+    }
+    for it in [0, 1, 9007199254740991, 9007199254740992] {
+        call!(log, check_rate(it));
+    }
+}
+
+fn documents(log: &mut Log<Here>) {
+    for it in ["foo/**", "**", "foo", "a/*/b"] {
+        call!(log, read_pattern(it));
+    }
+    for it in ["foo", "", "foo/**"] {
+        call!(log, write_pattern(it));
+    }
+    call!(log, Fields::read(Fields { put: Some(list(&["a"])), get: None, publish: None, subscribe: None }));
+    call!(log, Fields::read(Fields { put: None, get: None, publish: Some(list(&["a/**"])), subscribe: Some(list(&["**"])) }));
+    call!(log, Fields::read(Fields { put: Some(list(&["a"])), get: None, publish: Some(list(&["a/**"])), subscribe: None }));
+    for it in ["peer", "upstream", "Peer"] {
+        call!(log, parse_link(it));
+    }
+    call!(log, read_link(None, Some(true)));
+    call!(log, read_link(Some(Link::Upstream), None));
+    call!(log, read_link(Some(Link::Upstream), Some(true)));
+    call!(log, read_link(None, None));
+    call!(log, from_seconds(3));
+    call!(log, from_seconds(18446744073709551615));
+    call!(log, expiry_seconds(1999999999));
+    call!(log, not_before_seconds(1000000001));
+    call!(log, cadence_seconds(1500000000));
+}
+
+fn leases(log: &mut Log<Here>) {
+    log.gives("lease");
+    let mut lease = call!(log, Lease::new(Some(100000000000), Some(10000000000), 5, 0));
+    call!(log, Lease::next(log.object("lease", &lease)));
+    call!(log, Lease::expires(log.object("lease", &lease)));
+    call!(log, Lease::due(log.object("lease", &mut lease), 6));
+    call!(log, Lease::due(log.object("lease", &mut lease), 10000000005));
+    call!(log, Lease::failed(log.object("lease", &mut lease), 10000000006, 1000));
+    call!(log, Lease::next(log.object("lease", &lease)));
+    call!(log, Lease::immediate(log.object("lease", &mut lease)));
+    call!(log, Lease::next(log.object("lease", &lease)));
+    call!(log, Lease::epoch(log.object("lease", &lease)));
+    call!(log, Lease::renew(log.object("lease", &mut lease), None, None, 10000000007, 10000000000));
+    call!(log, Lease::epoch(log.object("lease", &lease)));
+    call!(log, Lease::expires(log.object("lease", &lease)));
+    call!(log, Lease::revalidate(log.object("lease", &mut lease)));
+    call!(log, Lease::due(log.object("lease", &mut lease), 10000000008));
+    call!(log, Lease::closed(log.object("lease", &lease)));
+    call!(log, Lease::close(log.object("lease", &mut lease), "goodbye", 7, 18446744073709551615));
+    call!(log, Lease::refuse(log.object("lease", &mut lease), Reason::Forbidden, Some("quota")));
+    call!(log, Lease::closed(log.object("lease", &lease)));
+    log.gives("refused");
+    let mut lease = call!(log, Lease::new(Some(5), None, 0, 0));
+    call!(log, Lease::due(log.object("refused", &mut lease), 5));
+    call!(log, Lease::refuse(log.object("refused", &mut lease), Reason::Forbidden, Some("quota")));
+}
+
+/// The functions that the tests give a whole text.
+fn whole(log: &mut Log<Here>) {
+    let bytes = b"demo\na,\n\ndemo/a\nb,\n\ndemo";
+    log.gives("claims");
+    let answer = call!(log, claims(bytes));
+    call!(log, Answer::bytes(log.object("claims", &answer)));
+    log.gives("text");
+    let answer = call!(log, text(b"gold"));
+    call!(log, Answer::bytes(log.object("text", &answer)));
+    log.gives("grant");
+    let answer = call!(log, grant(bytes));
+    call!(log, Answer::bytes(log.object("grant", &answer)));
+    log.gives("wire");
+    let answer = call!(log, wire(bytes));
+    call!(log, Answer::bytes(log.object("wire", &answer)));
+    log.gives("lease of a text");
+    let answer = call!(log, lease(b"100 10 5 0\nafter 20"));
+    call!(log, Answer::bytes(log.object("lease of a text", &answer)));
+}

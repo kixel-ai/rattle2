@@ -11,13 +11,16 @@ use crate::ops::{self, Scalar};
 use crate::surface::{Callback, Kind, Wrapped};
 use crate::syntax::{Constant, Inline, Term, Ty};
 use crate::types::{Environment, HEAP, Held, Id, Result, Type, Types, pick};
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
 use std::rc::Rc;
 
 /// Whether Rattle's own heap keeps a freed block of this size. It is only a hint, whose contract allows any answer, and
 /// a program with Rust's allocator has none.
 const HAS_KEPT: &str = "heap::alloc::kept::has";
+/// What a thread of Rattle's drops as it ends, such as the value of a `std::thread_local!` that has a drop. A whole program does
+/// that itself.
+const DROPPED_AT_EXIT: &str = "os::thread_local::REGISTERED";
 
 /// A function with its generic arguments.
 pub type Instance = (String, Vec<Id>);
@@ -75,6 +78,8 @@ pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
     /// Every witness that has had a table. A pass that finds more has to be done again.
     pub tables: &'t mut Vec<Id>,
+    /// The functions that `arms::fits` found to use each witness as one of its own trait.
+    pub fits: &'t mut HashSet<Instance>,
     pub interface: &'t Interface,
     /// The Rust module that takes the place of each of these crates.
     pub stand_ins: &'t BTreeMap<String, String>,
@@ -130,11 +135,13 @@ pub struct Output {
 
 pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
     let mut tables = Vec::new();
+    let mut fits = HashSet::new();
     loop {
         let before = tables.len();
         let mut emitter = Emitter {
             types,
             tables: &mut tables,
+            fits: &mut fits,
             interface: request.interface,
             stand_ins: request.stand_ins,
             wrapped: Vec::new(),
@@ -162,6 +169,10 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
         while let Some(item) = emitter.queue.pop_front() {
             let item = emitter.item(item)?;
             emitter.items.push(item);
+        }
+        if !request.exports.is_empty() && emitter.thread_locals.0.contains_key(DROPPED_AT_EXIT) {
+            let why = "no translation for a thread local with a drop, which a thread of Rust's wouldn't run";
+            return Err(why.to_string());
         }
         let check = match request.exports {
             [] => String::new(),

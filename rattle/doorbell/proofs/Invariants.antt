@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.doorbell.crate.given use bell-impl-Doorbell-new-given
+from Rattle.doorbell.specs use at
+
+abbrev pub bell-impl-Doorbell-new {𝓁} : bell-impl-Doorbell-new-given {𝓁}
+bell-impl-Doorbell-new = record { with_level-ghosts = record { level = at 0 } }

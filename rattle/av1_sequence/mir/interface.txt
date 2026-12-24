@@ -1,6 +1,7 @@
 public_impl av1_sequence::cases "Hasher" for "Fnv"
 public_fn av1_sequence::cases::header_cases {
     doc A hash of all that a unit says.
+    total
     parameter unit "&[u8]"
     result "u64"
 }
@@ -117,6 +118,7 @@ public_type av1_sequence::obu::ObuHeader {
 public_fn "av1_sequence::obu::impl-ObuHeader::parse" {
     doc Reads the header at the start of `unit`. The size isn't compared with what follows.
     on "ObuHeader" "av1_sequence::obu::ObuHeader"
+    total
     parameter unit "&[u8]"
     result "Result<ObuHeader, Error>" "av1_sequence::obu::ObuHeader" "av1_sequence::error::Error"
     clause "ensures"
@@ -336,6 +338,7 @@ public_type av1_sequence::sequence::SequenceHeader {
 public_fn "av1_sequence::sequence::impl-SequenceHeader::parse" {
     doc Reads a whole unit: its header, and then the fields. What follows them isn't read.
     on "SequenceHeader" "av1_sequence::sequence::SequenceHeader"
+    total
     parameter unit "&[u8]"
     result "Result<SequenceHeader, Error>" "av1_sequence::sequence::SequenceHeader" "av1_sequence::error::Error"
     clause "ensures"

@@ -1,6 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Trees
+
 from Rattle.core.specs.Lemmas.Auto use auto
 use Rattle.mir2wasm.crate.needs as needs
 from RattleGenerated.Prelude use inl, inr

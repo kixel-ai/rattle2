@@ -1,0 +1,26 @@
+-- How one thread runs what a function means in Rattle's semantics, which is a tree of operations.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Operations use Call, Invocation, Op, abort, reserve
+from RattleLanguage.Syntax use AbortKind
+from RattleLanguage.Value use Value
+from RattleTrees.Node use Node, choose, fault, op, ret, ◌⊕◌
+from RattleTrees.Tree use Tree, root, ◌>>=◌
+from std.Logic use inl, inr
+
+mod _ (callee : Invocation → Tree (Op ⊕ Call) Value) (Aborts : AbortKind → Type 0) where
+  -- Whatever is chosen, the tree from here on ends within this many steps without a fault, and its result has this
+  -- property, which also gets the steps that are left. A call runs its callee's tree in place.
+  abbrev pub WithinNode :
+      {A : Type 0} → ℕ → Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A) → (ℕ → A → Type 0) → Type 0
+  WithinNode n (ret a) Holds = Holds n a
+  WithinNode zero _ _ = ⊥
+  WithinNode (suc n) fault _ = ⊥
+  WithinNode (suc n) (choose _ next) Holds = (choice : _) → WithinNode n (root (next choice)) Holds
+  WithinNode (suc n) (op (inl (abort kind)) _) _ = Aborts kind
+  WithinNode (suc n) (op (inl (reserve _)) next) Holds = WithinNode n (root (next tt)) Holds
+  WithinNode (suc n) (op (inl _) _) _ = ⊥
+  WithinNode (suc n) (op (inr invocation) next) Holds = WithinNode n (root (callee invocation >>= next)) Holds
+
+  abbrev pub Within : {A : Type 0} → ℕ → Tree (Op ⊕ Call) A → (ℕ → A → Type 0) → Type 0
+  Within n t Holds = WithinNode n (root t) Holds

@@ -1,0 +1,67 @@
+-- The laws of `Within`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.mir2wasm.specs.Runs use Within, WithinNode
+from RattleDenotation.Operations use Call, Invocation, Op, abort, on_world, reserve, spawn, system_call
+from RattleLanguage.Syntax use AbortKind
+from RattleLanguage.Value use Value
+from RattleTrees.Node use Node, choose, fault, graft, op, ret, ◌⊕◌
+from RattleTrees.Proofs.Tree use again, bind_assoc, iterate_unfold, root-bind, root-node
+from RattleTrees.Tree use Tree, iterate, node, pure, root, step, ◌>>=◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌≡◌
+
+mod _ {callee : Invocation → Tree (Op ⊕ Call) Value} {Aborts : AbortKind → Type 0} where
+  within-graft : {A B : Type 0} (n : ℕ) (nd : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A))
+      (f : A → Tree (Op ⊕ Call) B) (Holds : ℕ → B → Type 0)
+      → WithinNode callee Aborts n (graft (λ a. root (f a)) (λ u. u >>= f) nd) Holds
+      → WithinNode callee Aborts n nd (λ left a. Within callee Aborts left (f a) Holds)
+  within-graft n (ret a) f Holds it = it
+  within-graft zero fault f Holds it = it
+  within-graft zero (choose _ _) f Holds it = it
+  within-graft zero (op _ _) f Holds it = it
+  within-graft (suc n) fault f Holds it = it
+  within-graft (suc n) (choose arity next) f Holds it = λ choice.
+      within-graft n (root (next choice)) f Holds
+        (subst (λ nd. WithinNode callee Aborts n nd Holds) (root-bind (next choice) f) (it choice))
+  within-graft (suc n) (op (inl (abort kind)) _) f Holds it = it
+  within-graft (suc n) (op (inl (reserve _)) next) f Holds it =
+      within-graft n (root (next tt)) f Holds
+        (subst (λ nd. WithinNode callee Aborts n nd Holds) (root-bind (next tt) f) it)
+  within-graft (suc n) (op (inl (on_world _)) next) f Holds it = it
+  within-graft (suc n) (op (inl (spawn _ _)) next) f Holds it = it
+  within-graft (suc n) (op (inl (system_call _ _)) next) f Holds it = it
+  within-graft (suc n) (op (inr it) next) f Holds holds =
+      within-graft n (root (callee it >>= next)) f Holds
+        (subst (λ nd. WithinNode callee Aborts n nd Holds) (root-bind (callee it >>= next) f)
+          (subst (λ t. Within callee Aborts n t Holds) (sym (bind_assoc (callee it) next f)) holds))
+
+  -- What holds after two parts holds after the second, wherever the first ends.
+  pub within-bind : {A B : Type 0} (n : ℕ) (t : Tree (Op ⊕ Call) A) (f : A → Tree (Op ⊕ Call) B)
+      (Holds : ℕ → B → Type 0)
+      → Within callee Aborts n (t >>= f) Holds
+      → Within callee Aborts n t (λ left a. Within callee Aborts left (f a) Holds)
+  within-bind n t f Holds it =
+      within-graft n (root t) f Holds (subst (λ nd. WithinNode callee Aborts n nd Holds) (root-bind t f) it)
+
+  -- One turn of a loop, which leaves fewer steps for the next.
+  abbrev pub Turned : {A B : Type 0} → (A → Tree (Op ⊕ Call) (A ⊎ B)) → (ℕ → B → Type 0) → ℕ → A ⊎ B → Type 0
+  Turned body Holds zero (inl _) = ⊥
+  Turned body Holds (suc left) (inl a) = Within callee Aborts left (iterate body a) Holds
+  Turned body Holds left (inr b) = Holds left b
+
+  within-again : {A B : Type 0} (body : A → Tree (Op ⊕ Call) (A ⊎ B)) (Holds : ℕ → B → Type 0) (left : ℕ) (r : A ⊎ B)
+      → Within callee Aborts left (again body r) Holds → Turned body Holds left r
+  within-again body Holds zero (inl a) it =
+      subst (λ nd. WithinNode callee Aborts 0 nd Holds) (root-node _) it
+  within-again body Holds (suc left) (inl a) it =
+      subst (λ nd. WithinNode callee Aborts (suc left) nd Holds) (root-node _) it (0, omega)
+  within-again body Holds left (inr b) it =
+      subst (λ nd. WithinNode callee Aborts left nd Holds) (root-node _) it
+
+  pub within-iterate : {A B : Type 0} (body : A → Tree (Op ⊕ Call) (A ⊎ B)) (Holds : ℕ → B → Type 0) (n : ℕ) (a : A)
+      → Within callee Aborts n (iterate body a) Holds
+      → Within callee Aborts n (body a) (λ left r. Within callee Aborts left (again body r) Holds)
+  within-iterate body Holds n a it =
+      within-bind n (body a) (again body) Holds
+        (subst (λ t. Within callee Aborts n t Holds) (iterate_unfold body a) it)

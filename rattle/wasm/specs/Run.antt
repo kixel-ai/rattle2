@@ -1,0 +1,452 @@
+-- What instructions do to the variables, the stack, memory and the global, and when they trap.
+--
+-- https://webassembly.github.io/spec/core/exec/instructions.html
+-- https://webassembly.github.io/spec/core/exec/numerics.html
+--
+-- `tests/random_modules.py` compares this with wasmtime and V8.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.wasm.specs.Instr use find, list
+from Rattle.wasm.specs.Module use Function, Module
+from Rattle.wasm.types use
+    Block, Branch, BranchIf, Call, ConstF32, ConstF64, ConstI32, ConstI64, Drop, Else, End, F32, F64, GlobalGet, GlobalSet,
+    I32, I64, If, Load, LocalGet, LocalSet, Loop, Numeric, Return, Store, Unreachable,
+    code-Instr as Instr, types-Signature as Signature, types-Val as Val
+use RattleIeee.Arithmetic as ieee
+from RattleIeee.Bits use of_bits, to_bits
+use RattleIeee.Compare as ordered
+from RattleIeee.Float use Float, Format, binary32, binary64, is_nan
+from RattleIntegers.Integer use floor_div, ltb_ℤ, leb_ℤ, modulo, negsuc, pos, ℤ, ◌%ℤ◌, ◌/ℤ◌
+from RattleLanguage.Floats use some_nan
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, length, set, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Numbers
+
+-- A value is its bits, as a number below 2 ^ 32 or 2 ^ 64.
+pub data Value : Type 0 where
+  i32 i64 f32 f64 : (bits : ℕ) → Value
+
+abbrev pub truth : Bool → Value
+truth holds = i32 (cond holds 1 0)
+
+-- An integer's bits in two's complement.
+abbrev pub as_signed : (width bits : ℕ) → ℤ
+as_signed width bits = cond (ltb bits (2 ^ (width - 1))) (pos bits) (negsuc (2 ^ width - 1 - bits))
+
+abbrev pub bits_of : (width : ℕ) → ℤ → ℕ
+bits_of width n = modulo n (2 ^ width)
+
+pub data Comparison : Type 0 where
+  eq ne lt_s lt_u gt_s gt_u le_s le_u ge_s ge_u : Comparison
+
+pub data Arithmetic : Type 0 where
+  add sub mul div_s div_u rem_s rem_u and or xor shl shr_s shr_u rotl rotr : Arithmetic
+
+pub data FloatComparison : Type 0 where
+  eq ne lt gt le ge : FloatComparison
+
+pub data FloatArithmetic : Type 0 where
+  add sub mul div min max copysign : FloatArithmetic
+
+pub data Operator : Type 0 where
+  eqz : Operator
+  compare : (width : ℕ) → Comparison → Operator
+  compute : (width : ℕ) → Arithmetic → Operator
+  compare_floats : Format → FloatComparison → Operator
+  compute_floats : Format → FloatArithmetic → Operator
+  wrap extend_s extend_u : Operator
+
+-- What each byte stands for, as rows of neighbors.
+abbrev pub operators : List (ℕ × ℕ × List Operator)
+operators =
+    let comparisons : List Comparison = [ eq, ne, lt_s, lt_u, gt_s, gt_u, le_s, le_u, ge_s, ge_u ] in
+    let arithmetic : List Arithmetic =
+      [ add, sub, mul, div_s, div_u, rem_s, rem_u, and, or, xor, shl, shr_s, shr_u, rotl, rotr ] in
+    let float_comparisons : List FloatComparison = [ eq, ne, lt, gt, le, ge ] in
+    let float_arithmetic : List FloatArithmetic = [ add, sub, mul, div, min, max, copysign ] in
+    [
+      (0x45, 0x45, [ eqz ]),
+      (0x46, 0x4f, map (compare 32) comparisons),
+      (0x51, 0x5a, map (compare 64) comparisons),
+      (0x5b, 0x60, map (compare_floats binary32) float_comparisons),
+      (0x61, 0x66, map (compare_floats binary64) float_comparisons),
+      (0x6a, 0x78, map (compute 32) arithmetic),
+      (0x7c, 0x8a, map (compute 64) arithmetic),
+      (0x92, 0x98, map (compute_floats binary32) float_arithmetic),
+      (0xa0, 0xa6, map (compute_floats binary64) float_arithmetic),
+      (0xa7, 0xa7, [ wrap ]),
+      (0xac, 0xad, [ extend_s, extend_u ])
+    ]
+
+abbrev pub operator_in : List (ℕ × ℕ × List Operator) → ℕ → Option Operator
+operator_in [] _ = none
+operator_in ((first , last , row) ∷ rows) opcode =
+    cond (leb first opcode && leb opcode last) (get_elem? row (opcode - first)) (operator_in rows opcode)
+
+abbrev pub operator_of : ℕ → Option Operator
+operator_of = operator_in operators
+
+abbrev pub compares : (width : ℕ) → Comparison → (a b : ℕ) → Bool
+compares _ eq a b = eqb a b
+compares _ ne a b = not (eqb a b)
+compares width lt_s a b = ltb_ℤ (as_signed width a) (as_signed width b)
+compares _ lt_u a b = ltb a b
+compares width gt_s a b = ltb_ℤ (as_signed width b) (as_signed width a)
+compares _ gt_u a b = ltb b a
+compares width le_s a b = leb_ℤ (as_signed width a) (as_signed width b)
+compares _ le_u a b = leb a b
+compares width ge_s a b = leb_ℤ (as_signed width b) (as_signed width a)
+compares _ ge_u a b = leb b a
+
+-- Dividing by zero traps, and so does the one quotient that doesn't fit.
+abbrev pub computes : (width : ℕ) → Arithmetic → (a b : ℕ) → Option ℕ
+computes width add a b = some ((a + b) % 2 ^ width)
+computes width sub a b = some ((a + (2 ^ width - b)) % 2 ^ width)
+computes width mul a b = some (a * b % 2 ^ width)
+computes width div_s a b =
+    cond (eqb b 0) none (
+      cond (eqb a (2 ^ (width - 1)) && eqb b (2 ^ width - 1)) none
+        (some (bits_of width (as_signed width a /ℤ as_signed width b))))
+computes width div_u a b = cond (eqb b 0) none (some (a / b))
+computes width rem_s a b = cond (eqb b 0) none (some (bits_of width (as_signed width a %ℤ as_signed width b)))
+computes width rem_u a b = cond (eqb b 0) none (some (a % b))
+computes width and a b = some (bit_and a b)
+computes width or a b = some (bit_or a b)
+computes width xor a b = some (bit_xor a b)
+computes width shl a b = some (a * 2 ^ (b % width) % 2 ^ width)
+computes width shr_s a b = some (bits_of width (floor_div (as_signed width a) (2 ^ (b % width))))
+computes width shr_u a b = some (a / 2 ^ (b % width))
+computes width rotl a b =
+    let by = b % width in some ((a * 2 ^ by) % 2 ^ width + a / 2 ^ (width - by))
+computes width rotr a b =
+    let by = b % width in some (a / 2 ^ by + (a * 2 ^ (width - by)) % 2 ^ width)
+
+abbrev pub float_compares : FloatComparison → Float → Float → Bool
+float_compares eq a b = ordered.eq a b
+float_compares ne a b = ordered.ne a b
+float_compares lt a b = ordered.lt a b
+float_compares gt a b = ordered.lt b a
+float_compares le a b = ordered.le a b
+float_compares ge a b = ordered.le b a
+
+-- The last three aren't defined here, and nobody writes them.
+abbrev pub float_computes : Format → FloatArithmetic → Float → Float → Option Float
+float_computes format add a b = some (ieee.add format a b)
+float_computes format sub a b = some (ieee.sub format a b)
+float_computes format mul a b = some (ieee.mul format a b)
+float_computes format div a b = some (ieee.div format a b)
+float_computes _ _ _ _ = none
+
+-- ---- Code
+
+-- Instructions with their nesting, which a module has as a flat list.
+pub data Code : Type 0 where
+  skip : Code
+  plain : Instr → Code
+  seq : Code → Code → Code
+  block loop : Code → Code
+  if_else : (on_true on_false : Code) → Code
+
+abbrev pub flatten : Code → List Instr
+flatten skip = []
+flatten (plain instr) = [ instr ]
+flatten (seq first rest) = flatten first ++ flatten rest
+flatten (block body) = Block ∷ flatten body ++ [ End ]
+flatten (loop body) = Loop ∷ flatten body ++ [ End ]
+flatten (if_else on_true on_false) = If ∷ flatten on_true ++ Else ∷ flatten on_false ++ [ End ]
+
+-- What functions share.
+pub record World : Type 0 where
+  pub global : ℕ
+  -- Each byte below `size`.
+  pub memory : ℕ → ℕ
+  pub size : ℕ
+  -- An engine may pick any NaN whenever it makes one, so these are its choices.
+  pub nans : ℕ → ℕ
+
+pub record Machine : Type 0 where
+  pub locals : List Value
+  -- The top comes first.
+  pub stack : List Value
+  pub world : World
+
+pub data Outcome : Type 0 where
+  goes : Machine → Outcome
+  -- To the end of an enclosing block, or the start of an enclosing loop.
+  jumps : (depth : ℕ) → Machine → Outcome
+  returns : Machine → Outcome
+  traps : Outcome
+  -- It takes more turns of a loop or deeper calls than it was given.
+  unfinished : Outcome
+  -- No valid module does this.
+  stuck : Outcome
+
+pub data Ended : Type 0 where
+  gives : Option Value → World → Ended
+  traps unfinished stuck : Ended
+
+abbrev pub push : Value → Machine → Outcome
+push value machine = goes (record machine { stack = value ∷ machine.stack })
+
+abbrev pub pop : Machine → (Value → Machine → Outcome) → Outcome
+pop machine next = elim machine.stack [
+  | [] ↦ stuck
+  | value ∷ rest ↦ next value (record machine { stack = rest })
+]
+
+abbrev pub float_result : Format → Float → Machine → Outcome
+float_result format value machine =
+    let world = machine.world in
+    let bits = cond (is_nan value) (some_nan format (world.nans 0)) (to_bits format value) in
+    let after = cond (is_nan value) (record world { nans = λ i. world.nans (suc i) }) world in
+    push (elim format [ binary32 ↦ f32 bits | binary64 ↦ f64 bits ]) (record machine { world = after })
+
+abbrev pub or_trap : (ℕ → Value) → Option ℕ → Machine → Outcome
+or_trap _ none _ = traps
+or_trap value (some bits) machine = push (value bits) machine
+
+abbrev pub compute_ints : Operator → (a b : ℕ) → (own : ℕ) → (ℕ → Value) → Machine → Outcome
+compute_ints (compare width how) a b own _ machine =
+    cond (eqb width own) (push (truth (compares width how a b)) machine) stuck
+compute_ints (compute width how) a b own value machine =
+    cond (eqb width own) (or_trap value (computes width how a b) machine) stuck
+compute_ints _ _ _ _ _ _ = stuck
+
+abbrev pub binary : Operator → (a b : Value) → Machine → Outcome
+binary operator (i32 a) (i32 b) machine = compute_ints operator a b 32 i32 machine
+binary operator (i64 a) (i64 b) machine = compute_ints operator a b 64 i64 machine
+binary (compare_floats binary32 how) (f32 a) (f32 b) machine =
+    push (truth (float_compares how (of_bits binary32 a) (of_bits binary32 b))) machine
+binary (compare_floats binary64 how) (f64 a) (f64 b) machine =
+    push (truth (float_compares how (of_bits binary64 a) (of_bits binary64 b))) machine
+binary (compute_floats binary32 how) (f32 a) (f32 b) machine =
+    elim (float_computes binary32 how (of_bits binary32 a) (of_bits binary32 b)) [
+      | some value ↦ float_result binary32 value machine
+      | none ↦ stuck
+    ]
+binary (compute_floats binary64 how) (f64 a) (f64 b) machine =
+    elim (float_computes binary64 how (of_bits binary64 a) (of_bits binary64 b)) [
+      | some value ↦ float_result binary64 value machine
+      | none ↦ stuck
+    ]
+binary _ _ _ _ = stuck
+
+abbrev pub unary : Operator → Value → Machine → Outcome
+unary eqz (i32 a) machine = push (truth (eqb a 0)) machine
+unary wrap (i64 a) machine = push (i32 (a % 2 ^ 32)) machine
+unary extend_s (i32 a) machine = push (i64 (bits_of 64 (as_signed 32 a))) machine
+unary extend_u (i32 a) machine = push (i64 a) machine
+unary _ _ _ = stuck
+
+abbrev pub is_unary : Operator → Bool
+is_unary eqz = true
+is_unary wrap = true
+is_unary extend_s = true
+is_unary extend_u = true
+is_unary _ = false
+
+abbrev pub operate : Option Operator → Machine → Outcome
+operate none _ = stuck
+operate (some operator) machine = pop machine λ b rest.
+    cond (is_unary operator) (unary operator b rest) (pop rest λ a others. binary operator a b others)
+
+-- ---- Memory
+
+-- The bytes of a number from an address on, the lowest first.
+abbrev pub read : (count : ℕ) → (ℕ → ℕ) → (at : ℕ) → ℕ
+read zero _ _ = 0
+read (suc count) memory at = memory at + 256 * read count memory (suc at)
+
+abbrev pub write : (count : ℕ) → (at bits : ℕ) → (ℕ → ℕ) → ℕ → ℕ
+write zero _ _ memory i = memory i
+write (suc count) at bits memory i = cond (eqb i at) (bits % 256) (write count (suc at) (bits / 256) memory i)
+
+-- How many bytes a load has, and what it makes of their number.
+abbrev pub load_of : ℕ → Option (ℕ × (ℕ → Value))
+load_of = find [
+  (0x28, 0x28, (4 , i32)), (0x29, 0x29, (8 , i64)), (0x2a, 0x2a, (4 , f32)), (0x2b, 0x2b, (8 , f64)),
+  (0x2c, 0x2c, (1 , λ n. i32 (bits_of 32 (as_signed 8 n)))), (0x2d, 0x2d, (1 , i32)),
+  (0x2e, 0x2e, (2 , λ n. i32 (bits_of 32 (as_signed 16 n)))), (0x2f, 0x2f, (2 , i32))
+]
+
+-- How many bytes a store writes. It keeps the lowest of a value.
+abbrev pub store_of : ℕ → Option ℕ
+store_of = find [
+  (0x36, 0x36, 4), (0x37, 0x37, 8), (0x38, 0x38, 4), (0x39, 0x39, 8), (0x3a, 0x3a, 1), (0x3b, 0x3b, 2)
+]
+
+abbrev pub raw : Value → ℕ
+raw (i32 bits) = bits
+raw (i64 bits) = bits
+raw (f32 bits) = bits
+raw (f64 bits) = bits
+
+abbrev pub load : ℕ → (offset : ℕ) → Machine → Outcome
+load opcode offset machine = elim (load_of opcode) [
+  | none ↦ stuck
+  | some (count , value) ↦ pop machine λ base rest. elim base [
+    | i32 address ↦
+        let at = address + offset in
+        cond (leb (at + count) rest.world.size) (push (value (read count rest.world.memory at)) rest) traps
+    | _ ↦ stuck
+  ]
+]
+
+abbrev pub store : ℕ → (offset : ℕ) → Machine → Outcome
+store opcode offset machine = elim (store_of opcode) [
+  | none ↦ stuck
+  | some count ↦ pop machine λ value below. pop below λ base rest. elim base [
+    | i32 address ↦
+        let at = address + offset in
+        let world = rest.world in
+        cond (leb (at + count) world.size)
+          (goes (record rest { world = record world { memory = write count at (raw value) world.memory } }))
+          traps
+    | _ ↦ stuck
+  ]
+]
+
+-- ---- Running
+
+-- What a call of a function gives, by its index and its arguments.
+abbrev pub Calls : Type 0
+Calls = ℕ → List Value → World → Ended
+
+abbrev pub call : Calls → List Signature → (function : ℕ) → Machine → Outcome
+call calls signatures function machine = elim (get_elem? signatures function) [
+  | none ↦ stuck
+  | some signature ↦
+      let count = length signature.params in
+      elim (calls function (reverse (take count machine.stack)) machine.world) [
+        | gives result world ↦
+            goes (record machine { stack = list result ++ drop count machine.stack; world = world })
+        | traps ↦ traps
+        | unfinished ↦ unfinished
+        | stuck ↦ stuck
+      ]
+]
+
+abbrev pub step : Calls → List Signature → Instr → Machine → Outcome
+step _ _ Unreachable _ = traps
+step _ _ (Branch depth) machine = jumps depth machine
+step _ _ (BranchIf depth) machine = pop machine λ value rest. elim value [
+  | i32 condition ↦ cond (eqb condition 0) (goes rest) (jumps depth rest)
+  | _ ↦ stuck
+]
+step _ _ Return machine = returns machine
+step calls signatures (Call function) machine = call calls signatures function machine
+step _ _ Drop machine = pop machine λ _ rest. goes rest
+step _ _ (LocalGet local) machine = elim (get_elem? machine.locals local) [
+  | some value ↦ push value machine
+  | none ↦ stuck
+]
+step _ _ (LocalSet local) machine = pop machine λ value rest.
+    goes (record rest { locals = set rest.locals local value })
+step _ _ GlobalGet machine = push (i32 machine.world.global) machine
+step _ _ GlobalSet machine = pop machine λ value rest. elim value [
+  | i32 bits ↦ goes (record rest { world = record rest.world { global = bits } })
+  | _ ↦ stuck
+]
+step _ _ (Load opcode offset) machine = load opcode offset machine
+step _ _ (Store opcode offset) machine = store opcode offset machine
+step _ _ (ConstI32 value) machine = push (i32 (bits_of 32 value)) machine
+step _ _ (ConstI64 value) machine = push (i64 (bits_of 64 value)) machine
+step _ _ (ConstF32 bits) machine = push (f32 bits) machine
+step _ _ (ConstF64 bits) machine = push (f64 bits) machine
+step _ _ (Numeric opcode) machine = operate (operator_of opcode) machine
+-- These are only part of the constructs.
+step _ _ _ _ = stuck
+
+abbrev pub and_then : Outcome → (Machine → Outcome) → Outcome
+and_then (goes machine) next = next machine
+and_then other _ = other
+
+-- A construct starts with no operands, and what was below them is there again after it.
+abbrev pub fresh : Machine → Machine
+fresh machine = record machine { stack = [] }
+
+abbrev pub leave : (outer : List Value) → Outcome → Outcome
+leave outer (goes machine) = goes (record machine { stack = outer })
+leave outer (jumps zero machine) = goes (record machine { stack = outer })
+leave outer (jumps (suc depth) machine) = jumps depth machine
+leave _ other = other
+
+-- A jump to a loop starts its next turn, and its end leaves it.
+abbrev pub repeat : (turns : ℕ) → (Machine → Outcome) → (outer : List Value) → Machine → Outcome
+repeat zero _ _ _ = unfinished
+repeat (suc turns) once outer machine = elim (once machine) [
+  | goes after ↦ goes (record after { stack = outer })
+  | jumps depth after ↦ elim depth [ zero ↦ repeat turns once outer (fresh after) | suc less ↦ jumps less after ]
+  | returns after ↦ returns after
+  | traps ↦ traps
+  | unfinished ↦ unfinished
+  | stuck ↦ stuck
+]
+
+abbrev pub run : Calls → List Signature → (turns : ℕ) → Code → Machine → Outcome
+run _ _ _ skip machine = goes machine
+run calls signatures _ (plain instr) machine = step calls signatures instr machine
+run calls signatures turns (seq first rest) machine =
+    and_then (run calls signatures turns first machine) (run calls signatures turns rest)
+run calls signatures turns (block body) machine =
+    leave machine.stack (run calls signatures turns body (fresh machine))
+run calls signatures turns (loop body) machine =
+    repeat turns (run calls signatures turns body) machine.stack (fresh machine)
+run calls signatures turns (if_else on_true on_false) machine = pop machine λ value rest. elim value [
+  | i32 condition ↦
+      leave rest.stack
+        (cond (eqb condition 0) (run calls signatures turns on_false (fresh rest))
+          (run calls signatures turns on_true (fresh rest)))
+  | _ ↦ stuck
+]
+
+abbrev pub zero_of : Val → Value
+zero_of I32 = i32 0
+zero_of I64 = i64 0
+zero_of F32 = f32 0
+zero_of F64 = f64 0
+
+-- A function returns what its signature says, from the top of the stack.
+abbrev pub result_of : Option Val → Outcome → Ended
+result_of none (returns machine) = gives none machine.world
+result_of (some _) (returns machine) = elim machine.stack [
+  | value ∷ _ ↦ gives (some value) machine.world
+  | [] ↦ stuck
+]
+result_of _ traps = traps
+result_of _ unfinished = unfinished
+result_of _ _ = stuck
+
+-- A module's functions with their nesting.
+pub record Structured : Type 0 where
+  pub locals : List Val
+  pub code : Code
+
+-- Calls a function, with this many calls inside each other and turns of each loop at most.
+abbrev pub invoke : List Signature → List Structured → (depth : ℕ) → Calls
+invoke _ _ zero _ _ _ = unfinished
+invoke signatures functions (suc depth) function arguments world =
+    elim (get_elem? signatures function) [
+      | none ↦ stuck
+      | some signature ↦ elim (get_elem? functions function) [
+        | none ↦ stuck
+        | some it ↦
+            result_of signature.result (
+              run (invoke signatures functions depth) signatures (suc depth) it.code (record {
+                locals = arguments ++ map zero_of it.locals;
+                stack = [];
+                world = world;
+              }))
+      ]
+    ]
+
+-- These are a module's functions.
+abbrev pub Structures : Module → List Structured → Type 0
+Structures it functions =
+    (map (λ (function : Function). function.locals) it.functions ≡ map (λ (function : Structured). function.locals) functions)
+    × (map (λ (function : Function). function.code) it.functions ≡ map (λ (function : Structured). flatten function.code) functions)

@@ -4,7 +4,7 @@ use crate::policy::{Pool, Weight};
 use crate::store::SliceRef;
 
 /// One group, until it is evicted. No later group has the same one.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct GroupId {
     slot: u32,
     serial: u64,

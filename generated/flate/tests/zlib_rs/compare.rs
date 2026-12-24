@@ -178,7 +178,7 @@ pub struct Seen {
     pub frames: u64,
     /// Refused by both.
     pub refused: u64,
-    /// Refused by both, which don't agree on why: a frame can be wrong in two ways.
+    /// Refused by both, which don't agree on why. A frame can be wrong in two ways, and Rattle proved that ours is one of them.
     pub other_reason: u64,
     /// Stops inside a block, and is refused only by ours.
     pub inside: u64,

@@ -2635,7 +2635,7 @@ Rattle's own compiler at `-O3`, which exists only for x86-64 and always uses AVX
 
 - **On the two large crates it was a tie with `mir2rs`**, within about 3% on each host. Both are LLVM on the same MIR.
 - `h264_transform` took 7% to 43% fewer cycles than `mir2rs` through C. LLVM's vector types took 290 lines in place of the 1,306 of [`simd.rs`](mir2rs/src/simd.rs). From Rust, `mir2rs` won that back in two of four columns, by inlining.
-- **A call through C costs small functions more than any fact gains**: `varint` takes 29% to 36% more cycles than from Rust.
+- **A call through C costs small functions more than any fact gains**: with `mir2rs` on both sides, `varint` takes 28% to 45% longer through C than from Rust, by the least times above.
 - **Rattle's own compiler makes faster code than `mir2llvm` for the same processors on five of six**, by 8% to 39% of the cycles, and slower on `wire_simd`. On `moq_wire` it runs 29% fewer instructions. Its allocator is a part of that: `mimalloc` in place of glibc's took 7% off the instructions of `mir2rs`.
 
 What each kind of fact changed, in instructions and cycles, against no facts. On x86-64:

@@ -1,0 +1,25 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.qmux.crate.given use pair-run-given, steps-woken-given, wire-run-given
+from RattleGenerated.Prelude use ⊤, ◌≡◌
+from native.List use length
+
+abbrev pub pair-run {𝓁} : pair-run-given {𝓁, _}
+pair-run = record {
+  steps = λ _. ⊤;
+  steps-measure = λ now. length now.rest;
+}
+
+abbrev pub steps-woken {𝓁} : steps-woken-given {𝓁, _}
+steps-woken = record {
+  wakes = λ _. ⊤;
+  wakes-measure = λ now. now.left;
+}
+
+abbrev pub wire-run {𝓁} : wire-run-given {𝓁, _}
+wire-run = record {
+  steps = λ _. ⊤;
+  steps-measure = λ now. length now.rest;
+}

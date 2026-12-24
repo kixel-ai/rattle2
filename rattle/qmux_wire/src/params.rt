@@ -1,0 +1,237 @@
+//! What each peer says of itself in QX_TRANSPORT_PARAMETERS, where QUIC would use its TLS handshake.
+//!
+//! A first pass refuses the parameters that QMux prohibits and takes its own two. The others that it uses go on to QUIC's
+//! reader, so a check that QMux has no use for never refuses a peer.
+
+use crate::version::Version;
+use kuic_base::coding::{Codec, Reader, get_var, write_var};
+use kuic_base::varint::VarInt;
+use kuic_fields::{Side, take};
+use kuic_frame::{Code, TransportError};
+use kuic_params::TransportParameters;
+
+const MAX_IDLE_TIMEOUT: u64 = 0x01;
+const INITIAL_MAX_DATA: u64 = 0x04;
+const INITIAL_MAX_STREAM_DATA_BIDI_LOCAL: u64 = 0x05;
+const INITIAL_MAX_STREAM_DATA_BIDI_REMOTE: u64 = 0x06;
+const INITIAL_MAX_STREAM_DATA_UNI: u64 = 0x07;
+const INITIAL_MAX_STREAMS_BIDI: u64 = 0x08;
+const INITIAL_MAX_STREAMS_UNI: u64 = 0x09;
+const RESET_STREAM_AT: u64 = 0x1d;
+const MAX_DATAGRAM_FRAME_SIZE: u64 = 0x20;
+const MAX_RECORD_SIZE: u64 = 0x0571c59429cd0845;
+/// In place of ALPN: each side lists its protocols, and the server's order decides.
+const APPLICATION_PROTOCOLS: u64 = 0x3d4f9c2a8b1e6075;
+
+/// What `max_record_size` is by default, and at least: 16 KiB less the 2 bytes of a record's size.
+pub const DEFAULT_MAX_RECORD_SIZE: u32 = 16382;
+
+/// The parameters of QUIC that QMux uses.
+#[derive(Copy, Clone)]
+pub struct Limits {
+    /// In milliseconds, or 0 for none.
+    pub max_idle_timeout: VarInt,
+    pub max_data: VarInt,
+    pub max_stream_data_bidi_local: VarInt,
+    pub max_stream_data_bidi_remote: VarInt,
+    pub max_stream_data_uni: VarInt,
+    pub max_streams_bidi: VarInt,
+    pub max_streams_uni: VarInt,
+    pub max_datagram_frame_size: Option<VarInt>,
+    pub reset_stream_at: bool,
+}
+
+/// All that one endpoint says.
+#[derive(Drop)]
+pub struct Params {
+    pub limits: Limits,
+    /// The largest record that it takes.
+    pub max_record_size: VarInt,
+    /// The protocols that it offers. None if it doesn't choose one here.
+    pub protocols: Option<Vec<String>>,
+}
+
+pub fn error(reason: &str) -> TransportError {
+    TransportError::new(Code::TRANSPORT_PARAMETER_ERROR, reason)
+}
+
+/// The parameters of QUIC that have no meaning in QMux.
+fn is_forbidden(id: u64) -> bool {
+    matches!(id, 0x00 | 0x02 | 0x03 | 0x0a..=0x10)
+}
+
+fn is_used(id: u64) -> bool {
+    matches!(id, MAX_IDLE_TIMEOUT | INITIAL_MAX_DATA..=INITIAL_MAX_STREAMS_UNI | RESET_STREAM_AT | MAX_DATAGRAM_FRAME_SIZE)
+}
+
+/// Zero says nothing, so it isn't written.
+fn write_number(out: &mut Vec<u8>, id: u64, value: VarInt)
+    requires { id < 2 ^ 62 }
+{
+    if value.into_inner() == 0 {
+        return;
+    }
+    write_var(out, id);
+    write_var(out, value.size() as u64);
+    value.encode(out);
+}
+
+impl Params {
+    /// Writes them in the order that `qmux` always had.
+    pub fn write(&self, out: &mut Vec<u8>) {
+        let limits = &self.limits;
+        write_number(out, MAX_IDLE_TIMEOUT, limits.max_idle_timeout);
+        write_number(out, INITIAL_MAX_DATA, limits.max_data);
+        write_number(out, INITIAL_MAX_STREAM_DATA_BIDI_LOCAL, limits.max_stream_data_bidi_local);
+        write_number(out, INITIAL_MAX_STREAM_DATA_BIDI_REMOTE, limits.max_stream_data_bidi_remote);
+        write_number(out, INITIAL_MAX_STREAM_DATA_UNI, limits.max_stream_data_uni);
+        write_number(out, INITIAL_MAX_STREAMS_BIDI, limits.max_streams_bidi);
+        write_number(out, INITIAL_MAX_STREAMS_UNI, limits.max_streams_uni);
+        if let Some(size) = limits.max_datagram_frame_size {
+            write_number(out, MAX_DATAGRAM_FRAME_SIZE, size);
+        }
+        write_number(out, MAX_RECORD_SIZE, self.max_record_size);
+        if limits.reset_stream_at {
+            write_var(out, RESET_STREAM_AT);
+            write_var(out, 0);
+        }
+        if let Some(protocols) = &self.protocols {
+            write_protocols(out, protocols);
+        }
+    }
+
+    /// Reads what the peer says. `side` is ours.
+    pub fn read(side: Side, version: Version, bytes: &[u8]) -> Result<Params, TransportError>
+        ensures { (it : _) → result ≡ Ok it → specs.uses_records version ≡ true → 16382 ≤ it.max_record_size }
+    {
+        let mut found = Found { used: Vec::new(), max_record_size: None, protocols: None };
+        let mut rest = bytes;
+        'params: while !rest.is_empty() {
+            let mut buf = Reader::new(rest);
+            let Ok(id) = get_var(&mut buf) else { return Err(error("truncated parameter id")) };
+            let Ok(len) = get_var(&mut buf) else { return Err(error("truncated parameter length")) };
+            let Ok(value) = take(&mut buf, len) else { return Err(error("truncated parameter value")) };
+            found.add(version, id, value)?;
+            rest = buf.rest();
+        }
+        let max_record_size = match found.max_record_size {
+            Some(size) => size,
+            None => VarInt::from_u32(DEFAULT_MAX_RECORD_SIZE),
+        };
+        if version.uses_records() && max_record_size.into_inner() < DEFAULT_MAX_RECORD_SIZE as u64 {
+            return Err(error("max_record_size below the minimum"));
+        }
+        let params = match TransportParameters::read(side, &found.used) {
+            Ok(params) => params,
+            Err(refused) => return Err(refused.error()),
+        };
+        Ok(Params { limits: limits(&params), max_record_size, protocols: found.protocols })
+    }
+}
+
+fn limits(params: &TransportParameters) -> Limits {
+    Limits {
+        max_idle_timeout: params.max_idle_timeout(),
+        max_data: params.initial_max_data(),
+        max_stream_data_bidi_local: params.initial_max_stream_data_bidi_local(),
+        max_stream_data_bidi_remote: params.initial_max_stream_data_bidi_remote(),
+        max_stream_data_uni: params.initial_max_stream_data_uni(),
+        max_streams_bidi: params.initial_max_streams_bidi(),
+        max_streams_uni: params.initial_max_streams_uni(),
+        max_datagram_frame_size: params.max_datagram_frame_size(),
+        reset_stream_at: params.reset_stream_at(),
+    }
+}
+
+fn write_protocols(out: &mut Vec<u8>, protocols: &[String]) {
+    if protocols.is_empty() {
+        return;
+    }
+    let mut value = Vec::new();
+    for protocol in protocols {
+        let name = protocol.as_bytes();
+        let Ok(len) = VarInt::from_u64(name.len() as u64) else { return };
+        len.encode(&mut value);
+        value.extend_from_copies(name);
+    }
+    let Ok(len) = VarInt::from_u64(value.len() as u64) else { return };
+    write_var(out, APPLICATION_PROTOCOLS);
+    len.encode(out);
+    out.extend_from_copies(&value);
+}
+
+/// What the first pass found.
+#[derive(Drop)]
+struct Found {
+    /// The parameters for QUIC's reader, as they came.
+    used: Vec<u8>,
+    max_record_size: Option<VarInt>,
+    protocols: Option<Vec<String>>,
+}
+
+impl Found {
+    fn add(&mut self, version: Version, id: u64, value: &[u8]) -> Result<(), TransportError>
+        requires { id < 2 ^ 62 × length value.now < 2 ^ 62 }
+    {
+        if is_forbidden(id) {
+            return Err(error("prohibited QUIC v1 transport parameter"));
+        }
+        if is_used(id) {
+            write_var(&mut self.used, id);
+            write_var(&mut self.used, value.len() as u64);
+            self.used.extend_from_copies(value);
+            return Ok(());
+        }
+        // Draft-00 has no records, so there it would only shrink our frames.
+        if id == MAX_RECORD_SIZE && version.uses_records() {
+            if self.max_record_size.is_some() {
+                return Err(error("duplicate max_record_size"));
+            }
+            let mut buf = Reader::new(value);
+            let Ok(size) = VarInt::decode(&mut buf) else { return Err(error("malformed max_record_size")) };
+            if buf.remaining() > 0 {
+                return Err(error("malformed max_record_size"));
+            }
+            self.max_record_size = Some(size);
+        } else if id == APPLICATION_PROTOCOLS {
+            if self.protocols.is_some() {
+                return Err(error("duplicate application_protocols"));
+            }
+            self.protocols = Some(read_protocols(value)?);
+        }
+        Ok(())
+    }
+}
+
+fn read_protocols(value: &[u8]) -> Result<Vec<String>, TransportError> {
+    let mut list = Vec::new();
+    let mut rest = value;
+    'names: while !rest.is_empty() {
+        let mut buf = Reader::new(rest);
+        let Ok(len) = get_var(&mut buf) else { return Err(error("malformed application_protocols")) };
+        let Ok(name) = take(&mut buf, len) else { return Err(error("malformed application_protocols")) };
+        let Ok(name) = std::str::from_utf8(name) else { return Err(error("application protocol is not UTF-8")) };
+        list.push(String::from(name));
+        rest = buf.rest();
+    }
+    Ok(list)
+}
+
+fn has(names: &[String], name: &String) -> bool {
+    for other in names {
+        if other.as_bytes() == name.as_bytes() {
+            return true;
+        }
+    }
+    false
+}
+
+/// The protocol that both offer and the server likes most.
+pub fn agree(server: &[String], client: &[String]) -> Option<String> {
+    for name in server {
+        if has(client, name) {
+            return Some(name.clone());
+        }
+    }
+    None
+}

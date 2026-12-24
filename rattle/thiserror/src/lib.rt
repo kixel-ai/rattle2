@@ -1,0 +1,181 @@
+//! `#[derive(thiserror::Error)]`, so that a port keeps the errors of its Rust as they are.
+//!
+//! It reads the attributes of the crate of that name: `#[error("..")]` with fields as `{0}` or `{name}`,
+//! `#[error(transparent)]`, `#[from]` and `#[source]`. It takes no generic type, no field named by `.0` or `_0` after
+//! the text, and at most two fields without names. Anything else is an error where it is derived.
+#![total]
+
+#[cfg(test)]
+mod test;
+
+use std::fmt::{Debug, Display, Formatter, LowerHex, Result, UpperHex};
+
+/// A field that the text may leave out. A format string has to use each argument, and a macro can't see whether it does,
+/// so the derive adds `{0:.65535?}` to it, which shows nothing.
+#[derive_where(Drop)]
+pub struct Field<'a, T>(pub &'a T);
+
+impl<'a, T: Debug> Debug for Field<'a, T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        if f.precision() == Some(65535) {
+            return Ok(());
+        }
+        Debug::fmt(self.0, f)
+    }
+}
+
+macro_rules! shown {
+    ($($trait:ident)*) => {$(
+        impl<'a, T: $trait> $trait for Field<'a, T> {
+            fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+                $trait::fmt(self.0, f)
+            }
+        }
+    )*};
+}
+
+shown! { Display LowerHex UpperHex }
+
+#[macro_export]
+#[macro_derive(attributes(error, from, source))]
+macro_rules! Error {
+    derive() ($(#[$_mark:meta])* $_vis:vis enum $name:ident { $($variants:tt)* }) => {
+        $crate::variants! { $name [$name::] f [] [] $($variants)* }
+    };
+    derive() (#[error($($text:tt)*)] $($rest:tt)*) => {
+        $crate::record! { [$($text)*] $($rest)* }
+    };
+    derive() (#[$_mark:meta] $($rest:tt)*) => {
+        $crate::Error! { derive() ($($rest)*) }
+    };
+}
+
+/// A struct is shown as an enum's variant is, but for its path.
+#[macro_export]
+macro_rules! record {
+    ($text:tt #[$_mark:meta] $($rest:tt)*) => {
+        $crate::record! { $text $($rest)* }
+    };
+    ([$($text:tt)*] $_vis:vis struct $name:ident;) => {
+        $crate::variants! { $name [] f [] [] #[error($($text)*)] $name }
+    };
+    ([$($text:tt)*] $_vis:vis struct $name:ident $fields:tt;) => {
+        $crate::variants! { $name [] f [] [] #[error($($text)*)] $name $fields }
+    };
+    ([$($text:tt)*] $_vis:vis struct $name:ident $fields:tt) => {
+        $crate::variants! { $name [] f [] [] #[error($($text)*)] $name $fields }
+    };
+}
+
+/// Takes one variant at a time: the arms of `fmt`, those of `source`, and then what is left.
+#[macro_export]
+macro_rules! variants {
+    ($name:ident [$($path:tt)*] $f:ident [$($show:tt)*] [$($source:tt)*]) => {
+        impl ::std::fmt::Display for $name {
+            fn fmt(&self, $f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                match self { $($show)* }
+            }
+        }
+
+        impl ::std::error::Error for $name {
+            fn source(&self) -> Option<&(dyn ::std::error::Error + Drop + 'static)> {
+                match self { $($source)* }
+            }
+        }
+    };
+    // `transparent`
+    ($name:ident [$($path:tt)*] $f:ident [$($show:tt)*] [$($source:tt)*]
+        $(#[doc = $_doc:literal])* #[error(transparent)]
+        $variant:ident($(#[$($mark:tt)*])* $type:ty $(,)?) $(, $($rest:tt)*)?) => {
+        $crate::from! { $name [$($path)* $variant] $type $([$($mark)*])* }
+        $crate::variants! { $name [$($path)*] $f
+            [$($show)* $($path)* $variant(it) => ::std::fmt::Display::fmt(it, $f),]
+            [$($source)* $($path)* $variant(it) => ::std::error::Error::source(it),]
+            $($($rest)*)? }
+    };
+    // No field
+    ($name:ident [$($path:tt)*] $f:ident [$($show:tt)*] [$($source:tt)*]
+        $(#[doc = $_doc:literal])* #[error($($text:tt)*)] $variant:ident $(, $($rest:tt)*)?) => {
+        $crate::variants! { $name [$($path)*] $f
+            [$($show)* $($path)* $variant => write!($f, $($text)*),]
+            [$($source)* $($path)* $variant => None,]
+            $($($rest)*)? }
+    };
+    // Fields without names
+    ($name:ident [$($path:tt)*] $f:ident [$($show:tt)*] [$($source:tt)*]
+        $(#[doc = $_doc:literal])* #[error($text:literal $(, $arg:ident = $value:expr)*)]
+        $variant:ident($(#[$($mark:tt)*])+ $type:ty $(,)?) $(, $($rest:tt)*)?) => {
+        $crate::from! { $name [$($path)* $variant] $type $([$($mark)*])* }
+        $crate::variants! { $name [$($path)*] $f
+            [$($show)* $($path)* $variant(a) =>
+                write!($f, concat!($text, "{0:.65535?}"), $crate::Field(a) $(, $arg = $value)*),]
+            [$($source)* $($path)* $variant(it) => Some(it),]
+            $($($rest)*)? }
+    };
+    ($name:ident [$($path:tt)*] $f:ident [$($show:tt)*] [$($source:tt)*]
+        $(#[doc = $_doc:literal])* #[error($text:literal $(, $arg:ident = $value:expr)*)]
+        $variant:ident($_a:ty $(,)?) $(, $($rest:tt)*)?) => {
+        $crate::variants! { $name [$($path)*] $f
+            [$($show)* $($path)* $variant(a) =>
+                write!($f, concat!($text, "{0:.65535?}"), $crate::Field(a) $(, $arg = $value)*),]
+            [$($source)* $($path)* $variant(..) => None,]
+            $($($rest)*)? }
+    };
+    ($name:ident [$($path:tt)*] $f:ident [$($show:tt)*] [$($source:tt)*]
+        $(#[doc = $_doc:literal])* #[error($text:literal $(, $arg:ident = $value:expr)*)]
+        $variant:ident($_a:ty, #[source] $_b:ty $(,)?) $(, $($rest:tt)*)?) => {
+        $crate::variants! { $name [$($path)*] $f
+            [$($show)* $($path)* $variant(a, b) =>
+                write!($f, concat!($text, "{0:.65535?}{1:.65535?}"),
+                    $crate::Field(a), $crate::Field(b) $(, $arg = $value)*),]
+            [$($source)* $($path)* $variant(_, it) => Some(it),]
+            $($($rest)*)? }
+    };
+    ($name:ident [$($path:tt)*] $f:ident [$($show:tt)*] [$($source:tt)*]
+        $(#[doc = $_doc:literal])* #[error($text:literal $(, $arg:ident = $value:expr)*)]
+        $variant:ident($_a:ty, $_b:ty $(,)?) $(, $($rest:tt)*)?) => {
+        $crate::variants! { $name [$($path)*] $f
+            [$($show)* $($path)* $variant(a, b) =>
+                write!($f, concat!($text, "{0:.65535?}{1:.65535?}"),
+                    $crate::Field(a), $crate::Field(b) $(, $arg = $value)*),]
+            [$($source)* $($path)* $variant(..) => None,]
+            $($($rest)*)? }
+    };
+    // Fields with names
+    ($name:ident [$($path:tt)*] $f:ident [$($show:tt)*] [$($source:tt)*]
+        $(#[doc = $_doc:literal])* #[error($($text:tt)*)]
+        $variant:ident { $($(#[$($mark:tt)*])* $field:ident: $_type:ty),* $(,)? } $(, $($rest:tt)*)?) => {
+        $crate::variants! { $name [$($path)*] $f
+            [$($show)* $($path)* $variant { $($field),* } => write!($f, $($text)*),]
+            [$($source)* $($path)* $variant { $($field),* } => $crate::source! { $($([$($mark)*])* $field $field)* },]
+            $($($rest)*)? }
+    };
+}
+
+/// The field with `#[source]`, or the one of that name, which is the source with no mark. Each name is given twice,
+/// since one that a rule spells out isn't the caller's.
+#[macro_export]
+macro_rules! source {
+    () => { None };
+    ([doc = $_doc:literal] $($rest:tt)*) => { $crate::source! { $($rest)* } };
+    ([source] $_same:ident $field:ident $($_rest:tt)*) => { Some($field) };
+    (source $field:ident $($_rest:tt)*) => { Some($field) };
+    ($_same:ident $_field:ident $($rest:tt)*) => { $crate::source! { $($rest)* } };
+}
+
+/// The `From` that `#[from]` asks for.
+#[macro_export]
+macro_rules! from {
+    ($name:ident $variant:tt $type:ty) => {};
+    ($name:ident $variant:tt $type:ty [doc = $_doc:literal] $($rest:tt)*) => {
+        $crate::from! { $name $variant $type $($rest)* }
+    };
+    ($name:ident $variant:tt $type:ty [source]) => {};
+    ($name:ident [$($variant:tt)*] $type:ty [from]) => {
+        impl From<$type> for $name {
+            fn from(it: $type) -> $name {
+                $($variant)*(it)
+            }
+        }
+    };
+}

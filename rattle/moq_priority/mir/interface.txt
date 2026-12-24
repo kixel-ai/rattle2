@@ -1,0 +1,297 @@
+public_impl moq_priority::cases "Wake" for "Woken"
+public_fn moq_priority::cases::queue_cases {
+    doc Does what the bytes say, three at a time, and hashes each rank and wake that comes of it.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_priority::cases::churn {
+    doc A session with this many group streams at once, on four tracks: each step opens the next group and closes the oldest
+    doc stream, and each eighth raises a stream's priority.
+    parameter streams "usize"
+    parameter steps "u64"
+    result "u64"
+}
+public_type moq_priority::kio::Lock {
+    generic "T"
+    field "inner" "Arc<Mutex<T>>" private
+    implements "Clone"
+}
+public_fn "moq_priority::kio::impl-Lock-T::new" {
+    on "Lock<T>" "moq_priority::kio::Lock"
+    generic "T"
+    parameter value "T"
+    result "Self" "moq_priority::kio::Lock"
+}
+public_fn "moq_priority::kio::impl-Lock-T::lock" {
+    on "Lock<T>" "moq_priority::kio::Lock"
+    generic "T"
+    receiver "&self" "moq_priority::kio::Lock"
+    result "LockGuard<'_, T>" "moq_priority::kio::LockGuard"
+}
+public_impl moq_priority::kio "Clone" for "Lock<T>" where
+public_type moq_priority::kio::LockGuard {
+    lifetime "'a"
+    generic "T"
+    field "inner" "MutexGuard<'a, T>" private
+}
+public_impl moq_priority::kio "Deref" for "LockGuard<'_, T>" where
+public_impl moq_priority::kio "DerefMut" for "LockGuard<'_, T>" where
+public_type moq_priority::kio::Waiter {
+    field "waker" "Waker" private
+    send
+    sync
+    drop "moq_priority::kio::Waiter::impl-Drop::drop"
+}
+public_fn "moq_priority::kio::impl-Waiter::new" {
+    on "Waiter" "moq_priority::kio::Waiter"
+    parameter waker "Waker"
+    result "Self" "moq_priority::kio::Waiter"
+}
+public_fn "moq_priority::kio::impl-Waiter::waker" {
+    on "Waiter" "moq_priority::kio::Waiter"
+    receiver "&self" "moq_priority::kio::Waiter"
+    result "&Waker"
+}
+public_type moq_priority::priority::Priority {
+    doc A group stream's rank: its subscription's track priority, the publisher's priority for
+    doc the track, the subscription it belongs to, its group key in that subscription's
+    doc [`Order`], and the first object it carries.
+    doc
+    doc Higher `track` always wins, and a higher `publisher` breaks a tie between two
+    doc subscriptions at the same `track`, so hang audio goes ahead of video when a subscriber
+    doc asks for both at one priority. `group` breaks ties only *within* one `subscribe`:
+    doc newest first by default, so a congested track sheds its backlog rather than its live
+    doc edge, or oldest first for an ascending subscription draining one.
+    doc
+    doc Scoping the tie-break to a subscription is what keeps group key from deciding
+    doc between tracks. The draft gives that job to `Priority` alone, so a session carrying
+    doc two tracks at equal priority interleaves them rather than draining one first.
+    doc
+    doc `start` only splits two streams of one group: the one starting earlier goes first,
+    doc since the rest of a group is undecodable without its start.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "track" "i8" private
+    field "publisher" "i8" private
+    field "subscribe" "u64" private
+    field "order" "Order" private
+    field "group" "u64" private
+    field "start" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+}
+public_fn "moq_priority::priority::impl-Priority::new" {
+    doc Rank a group for transmission: the newest group of a track transmits first.
+    on "Priority" "moq_priority::priority::Priority"
+    parameter track "i8"
+    parameter subscribe "u64"
+    parameter group "u64"
+    result "Self" "moq_priority::priority::Priority"
+}
+public_fn "moq_priority::priority::impl-Priority::with_publisher" {
+    doc Break a tie between subscriptions at the same track priority by the publisher's.
+    on "Priority" "moq_priority::priority::Priority"
+    receiver "self" "moq_priority::priority::Priority"
+    parameter publisher "i8"
+    result "Self" "moq_priority::priority::Priority"
+}
+public_fn "moq_priority::priority::impl-Priority::with_order" {
+    doc Rank groups of the same subscription in `order` instead.
+    on "Priority" "moq_priority::priority::Priority"
+    receiver "self" "moq_priority::priority::Priority"
+    parameter order "Order" "moq_priority::track::Order"
+    result "Self" "moq_priority::priority::Priority"
+}
+public_fn "moq_priority::priority::impl-Priority::with_start" {
+    doc Rank a stream that starts at object `start` of its group, behind any earlier start.
+    on "Priority" "moq_priority::priority::Priority"
+    receiver "self" "moq_priority::priority::Priority"
+    parameter start "u64"
+    result "Self" "moq_priority::priority::Priority"
+}
+public_impl moq_priority::priority "Ord" for "Priority"
+public_impl moq_priority::priority "PartialOrd" for "Priority"
+public_fn moq_priority::priority::in_group {
+    doc A stream's send order within its subscription's send group, where higher goes first.
+    doc
+    doc The [`Priority`] ranking minus the parts the group itself carries: the group key in
+    doc the subscription's `order`, then a group's first stream ahead of a later `start` in the
+    doc same group. The low bit only splits a stream from the start of its group (`start == 0`)
+    doc from the rest, which is the joining prefix beside the live stream; any other two streams
+    doc of one group share. Keys are wire varints below 2^62, so doubling one fits.
+    parameter group "u64"
+    parameter start "u64"
+    parameter order "Order" "moq_priority::track::Order"
+    result "i64"
+}
+public_fn moq_priority::priority::group {
+    doc A subscription's send group priority: its subscriber priority, then the publisher's.
+    doc
+    doc Packed so the subscriber's always dominates, exactly as [`Priority`] ranks them.
+    parameter subscriber "i8"
+    parameter publisher "i8"
+    result "i64"
+}
+public_impl moq_priority::priority "PartialEq" for "PriorityItem"
+public_impl moq_priority::priority "Eq" for "PriorityItem"
+public_impl moq_priority::priority "PartialOrd" for "PriorityItem"
+public_impl moq_priority::priority "Ord" for "PriorityItem"
+public_type moq_priority::priority::PriorityQueue {
+    derive "Clone"
+    field "state" "kio::Lock<PriorityState>" private
+    send
+    sync
+    implements "Clone"
+    drop "moq_priority::priority::PriorityQueue::impl-Drop::drop"
+}
+public_impl moq_priority::priority "Default" for "PriorityQueue"
+public_fn "moq_priority::priority::impl-PriorityQueue::insert" {
+    on "PriorityQueue" "moq_priority::priority::PriorityQueue"
+    receiver "&self" "moq_priority::priority::PriorityQueue"
+    parameter priority "Priority" "moq_priority::priority::Priority"
+    result "PriorityHandle" "moq_priority::priority::PriorityHandle"
+}
+public_impl moq_priority::priority "Drop" for "Guard<'_>"
+public_impl moq_priority::priority "std::ops::Deref" for "Guard<'_>"
+public_impl moq_priority::priority "std::ops::DerefMut" for "Guard<'_>"
+public_type moq_priority::priority::PriorityHandle {
+    field "id" "usize" private
+    field "track" "i8" private
+    doc This item's track priority and order, the only parts of its rank a handle owns;
+    doc the rest is fixed when the item is queued.
+    field "order" "Order" private
+    field "seen" "u8" private
+    doc Last value observed via [`current`](Self::current)/[`next`](Self::next), so
+    doc `next` fires only on a real change.
+    field "queue" "PriorityQueue" private
+    send
+    sync
+    drop "moq_priority::priority::impl-Drop-for-PriorityHandle::drop"
+}
+public_impl moq_priority::priority "Drop" for "PriorityHandle"
+public_fn "moq_priority::priority::impl-PriorityHandle::current" {
+    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
+    receiver "&mut self" "moq_priority::priority::PriorityHandle"
+    result "u8"
+}
+public_fn "moq_priority::priority::impl-PriorityHandle::send_order_of" {
+    doc A queue rank as a transport send order, where HIGHER values are transmitted
+    doc first (the W3C `sendOrder` / quinn convention, and the model's
+    doc `Range::priority` semantics). The queue rank is the opposite
+    doc (0 = most urgent), so this is the one place the two conventions meet; every
+    doc other rank this handle hands out stays in the queue's own direction.
+    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
+    parameter rank "u8"
+    result "u8"
+}
+public_fn "moq_priority::priority::impl-PriorityHandle::send_order" {
+    doc This item's current rank as a send order.
+    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
+    receiver "&mut self" "moq_priority::priority::PriorityHandle"
+    result "u8"
+}
+public_fn "moq_priority::priority::impl-PriorityHandle::watch" {
+    doc Observe the rank and wake on its next change, including while waiting for stream credit.
+    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
+    receiver "&mut self" "moq_priority::priority::PriorityHandle"
+    parameter waiter "&kio::Waiter" "moq_priority::kio::Waiter"
+    result "u8"
+}
+public_fn "moq_priority::priority::impl-PriorityHandle::poll_next" {
+    doc Poll for a rank change since the last observed value.
+    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
+    receiver "&mut self" "moq_priority::priority::PriorityHandle"
+    parameter waiter "&kio::Waiter" "moq_priority::kio::Waiter"
+    result "Poll<u8>"
+}
+public_fn "moq_priority::priority::impl-PriorityHandle::steer" {
+    doc Change this item's track priority and order and re-sort the queue, returning its
+    doc new rank. No-op if neither changed.
+    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
+    receiver "&mut self" "moq_priority::priority::PriorityHandle"
+    parameter track "i8"
+    parameter order "Order" "moq_priority::track::Order"
+    result "u8"
+}
+public_fn moq_priority::priority::recv_group {
+    doc The receive priority of a group stream: always below a control stream or an
+    doc unidentified one, ranked by its subscription's `priority` and then its `order`, like the
+    doc sender ranks it. A [`Order::Descending`] subscription gives up its oldest group first,
+    doc since a live track that falls behind skips to its newest anyway; an [`Order::Ascending`]
+    doc one drains a backlog in key, so its newest group goes first.
+    parameter priority "i8"
+    parameter key "u64"
+    parameter order "Order" "moq_priority::track::Order"
+    result "i64"
+}
+public_type moq_priority::slab::Slab {
+    generic "T"
+    field "entries" "Vec<Entry<T>>" private
+    field "len" "usize" private
+    field "next" "usize" private
+}
+public_impl moq_priority::slab "Default" for "Slab<T>" where
+public_fn "moq_priority::slab::impl-Slab-T::len" {
+    on "Slab<T>" "moq_priority::slab::Slab"
+    generic "T"
+    receiver "&self" "moq_priority::slab::Slab"
+    result "usize"
+}
+public_fn "moq_priority::slab::impl-Slab-T::get" {
+    on "Slab<T>" "moq_priority::slab::Slab"
+    generic "T"
+    receiver "&self" "moq_priority::slab::Slab"
+    parameter key "usize"
+    result "Option<&T>"
+}
+public_fn "moq_priority::slab::impl-Slab-T::get_mut" {
+    on "Slab<T>" "moq_priority::slab::Slab"
+    generic "T"
+    receiver "&mut self" "moq_priority::slab::Slab"
+    parameter key "usize"
+    result "Option<&mut T>"
+}
+public_fn "moq_priority::slab::impl-Slab-T::insert" {
+    on "Slab<T>" "moq_priority::slab::Slab"
+    generic "T"
+    receiver "&mut self" "moq_priority::slab::Slab"
+    parameter value "T"
+    result "usize"
+}
+public_fn "moq_priority::slab::impl-Slab-T::remove" {
+    on "Slab<T>" "moq_priority::slab::Slab"
+    generic "T"
+    receiver "&mut self" "moq_priority::slab::Slab"
+    parameter key "usize"
+    result "T"
+}
+public_impl moq_priority::slab "Index<usize>" for "Slab<T>" where
+public_impl moq_priority::slab "IndexMut<usize>" for "Slab<T>" where
+public_type moq_priority::track::Order {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Default"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    derive "Hash"
+    enum
+    variant "Ascending" unit
+    doc Oldest first, draining a backlog in key order.
+    variant "Descending" unit
+    doc Newest first, so congestion sheds the backlog rather than the live edge.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+}
+public_impl moq_priority "crate::fmt::Debug" for "Priority < >"
+public_impl moq_priority "crate::fmt::Debug" for "PriorityItem < >"
+public_impl moq_priority "crate::fmt::Debug" for "Order < >"

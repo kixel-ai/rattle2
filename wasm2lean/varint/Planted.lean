@@ -18,13 +18,13 @@ theorem wrong : ¬ Returns "value" Spec.value := by
   obtain ⟨result, after, ran, same, _⟩ := correct host 0 cut ⟨(), []⟩ 16#32 16#32 2#32 allowed
   have want : Spec.value (input cut 16 2) = 0 := by decide
   have exported : Wasm.module.exports.find? (fun it => it.kind == 0 && it.name == "value".toList.map Char.toNat)
-      = some ⟨"value".toList.map Char.toNat, 0, 2⟩ := by decide
+      = some ⟨"value".toList.map Char.toNat, 0, 3⟩ := by decide
   have run : call host 2 Wasm.bytes "value" [.i32 16#32, .i32 2#32] ⟨cut, [.i32 16#32], ⟨(), []⟩⟩
-      = some (Wasm.f2 host 2 cut ⟨(), []⟩ 16#32 16#32 2#32) := by
+      = some (Wasm.f3 host 2 cut ⟨(), []⟩ 16#32 16#32 2#32) := by
     exact call_eq Wasm.decode_eq exported
   have second : cut.read8 17 = 0x40#8 := by decide
   have size : cut.size = 18 := by decide
-  rw [run, Wasm.f2.eq_succ, Wasm.f2.n0.eq, if_zero, ite_eq_right (by decide), Wasm.f2.n1.eq, unless_zero,
+  rw [run, Wasm.f3.eq_succ, Wasm.f3.n0.eq, if_zero, ite_eq_right (by decide), Wasm.f3.n1.eq, unless_zero,
     ite_eq_right (by decide), Mem.load8_eq_some (by decide), some_optK, Wasm.f1.eq_succ, Wasm.f1.n0.eq] at ran
   simp (decide := true) only [unless_zero, Wasm.f1.n1.eq, Mem.load8_eq_some, some_optK, ite_true, ite_false] at ran
   -- `first <= 0x40` holds, so it takes 0x40 for a number of one byte.
@@ -32,7 +32,7 @@ theorem wrong : ¬ Returns "value" Spec.value := by
     Wasm.f1.n13.eq, show (0#32).toNat = 0 by decide, Nat.zero_add] at ran
   simp (disch := (simp only [Mem.size_write32, Mem.size_write64, size]; decide)) only [Mem.store64_eq_some,
     Mem.store32_eq_some, some_optK, returned, Mem.load64_eq_some, Mem.load32_eq_some, Mem.read32_write32_same,
-    Wasm.f2.n2.eq, if_zero] at ran
+    Wasm.f3.n2.eq, if_zero] at ran
   injection ran with ran
   injection ran with values _
   injection values with value _

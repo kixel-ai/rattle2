@@ -75,7 +75,9 @@ theorem varint {σ : Type} (host : Host σ) (fuel : Nat) (mem : Mem) (world : Wo
   rw [Wasm.f1.eq_succ, Wasm.f1.n0.eq]
   simp -implicitDefEqProofs only [Wasm.f1.n1.eq, Wasm.f1.n2.eq, Wasm.f1.n3.eq, Wasm.f1.n4.eq, Wasm.f1.n5.eq,
     Wasm.f1.n6.eq, Wasm.f1.n7.eq, Wasm.f1.n8.eq, Wasm.f1.n9.eq, Wasm.f1.n10.eq, Wasm.f1.n11.eq, Wasm.f1.n12.eq, Wasm.f1.n13.eq,
-    Wasm.f1.n14.eq, Wasm.f1.n15.eq, Wasm.f1.n16.eq]
+    Wasm.f1.n14.eq, Wasm.f1.n15.eq, Wasm.f1.n16.eq, Wasm.f1.n17.eq, Wasm.f1.n18.eq, Wasm.f1.n19.eq, Wasm.f1.n20.eq, Wasm.f1.n21.eq,
+    Wasm.f1.n22.eq, Wasm.f1.n23.eq, Wasm.f1.n24.eq, Wasm.f1.n25.eq, Wasm.f1.n26.eq, Wasm.f1.n27.eq, Wasm.f1.n28.eq, Wasm.f1.n29.eq,
+    Wasm.f1.n30.eq, Wasm.f1.n31.eq, Wasm.f1.n32.eq, Wasm.f1.n33.eq, Wasm.f1.n34.eq]
   numbers
   simp -implicitDefEqProofs only [odd]
   have byte := (mem.read8 a).isLt

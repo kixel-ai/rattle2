@@ -1,24 +1,29 @@
 -- What each loop keeps true, and why it ends.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use ThisTarget, ⊤
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_rendition.crate.given as given
 from Rattle.hls_rendition.specs use
-    Gathered, IsLater, Pushed, Each, Joins, OnlyGaps, Unserved, WasNotOpen, all_shown, drop, earlier, entries, length, rows_shown
-from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+    Gathered, InOrder, IsFrom, IsLater, Plays, Pushed, Reads, Each, Joins, OnlyGaps, Unserved, WasNotOpen, all_shown,
+    count_of, drop, earlier, entries, length, rows_shown, rows_of, time_of, is_gap, FindsFrom, IsOneOf
+from Rattle.hls_rendition.types use track-Track as Track
+from Rattle.hls_window.types use listing-Row as Row
+from RattleGenerated.Prelude use List, None, false, max, min, ◌++◌, ◌≡◌
 
 abbrev pub lister-impl-Lister-gather {𝓁} : given.lister-impl-Lister-gather-given {𝓁, _}
 lister-impl-Lister-gather = record {
   slots = λ now. Gathered now.args.self.old now.self.old now.args.slots now.slots-iterator now.rows
-      × Each (IsLater now.args.self.old.listing.before.discontinuity) now.rows;
+      × Each (IsLater now.args.self.old.listing.before.discontinuity) now.rows
+      × Reads now.args.self.old.from.1.start now.args.self.old.window now.self.old.window
+      × Each (IsFrom now.args.self.old.from.1.start) now.rows;
 }
 
 abbrev pub lister-impl-Lister-add {𝓁} : given.lister-impl-Lister-add-given {𝓁, _}
 lister-impl-Lister-add = record {
   rows = λ now. (now.self.old ≡ record now.args.self.old { window = now.self.old.window })
-      × (done : _) × (now.args.rows ≡ done ++ now.rows-iterator) × Pushed now.args.self.old.window.rows done now.self.old.window;
+      × (done : _) × (now.args.rows ≡ done ++ now.rows-iterator) × Pushed now.args.self.old.window done now.self.old.window;
 }
 
 abbrev pub track-up_to {𝓁} : given.track-up_to-given {𝓁, _}
@@ -58,8 +63,47 @@ tracks-init_one = record {
 
 abbrev pub tracks-impl-Tracks-release {𝓁} : given.tracks-impl-Tracks-release-given {𝓁, _}
 tracks-impl-Tracks-release = record {
-  before = λ now. (gone : _) × (now.self.old ≡ record now.args.self.old { before = now.self.old.before })
-      × (now.args.self.old.before ≡ gone ++ now.self.old.before);
+  before = λ now. (gone : _) × (now.self.old ≡ record now.args.self.old { past = now.self.old.past; before = now.self.old.before })
+      × (now.args.self.old.before ≡ gone ++ now.self.old.before)
+      × InOrder now.self.old.past now.self.old.before now.self.old.now now.self.old.is_stale × Plays now.args.self.old now.self.old;
+  before-measure = λ now. length now.self.before;
+}
+
+-- `gone` tracks aren't needed for what is after them.
+abbrev pub recording-impl-Past-forget {𝓁} : given.recording-impl-Past-forget-given {𝓁, _}
+recording-impl-Past-forget = record {
+  kept = λ now.
+      let tracks = now.args.self.old.tracks in
+      (now.gone ≤ length tracks) × (length tracks ≤ now.gone + min now.later.count 256)
+      × (now.later.count ≤ now.args.later.count + count_of (drop now.gone tracks))
+      × (now.later.duration ≤ now.args.later.duration + time_of (drop now.gone tracks));
+  kept-measure = λ now. now.gone;
+  gone = λ now.
+      (now.self.old ≡ record now.args.self.old { tracks = now.self.old.tracks; lost_before = now.self.old.lost_before })
+      × (done : List Track) × (now.args.self.old.tracks ≡ done ++ now.self.old.tracks) × (length done + now.gone ≡ now.gone-initial)
+      × (now.args.self.old.lost_before ≤ now.self.old.lost_before)
+      × (now.self.old.lost_before ≤ max now.args.self.old.lost_before now.args.self.old.end)
+      × ((row : Row) → IsOneOf row (rows_of done) → is_gap row ≡ false → row.segment < now.self.old.lost_before);
+  gone-measure = λ now. now.gone;
+}
+
+abbrev pub tracks-first {𝓁} : given.tracks-first-given {𝓁, _}
+tracks-first = record {
+  tracks = λ now. (done : List Track) × (now.tracks.now ≡ done ++ now.tracks-iterator) × FindsFrom now.next (rows_of done) None;
+}
+
+abbrev pub tracks-media {𝓁} : given.tracks-media-given {𝓁, _}
+tracks-media = record {
+  before = λ now. (done : List Track) × (now.before.now ≡ done ++ now.before-iterator)
+      × (now.media.count ≤ now.now.now.lister.window.media.count + count_of done)
+      × (now.media.duration ≤ now.now.now.lister.window.media.duration + time_of done);
+}
+
+abbrev pub tracks-impl-Tracks-drain {𝓁} : given.tracks-impl-Tracks-drain-given {𝓁, _}
+tracks-impl-Tracks-drain = record {
+  before = λ now. (gone : _) × (now.self.old ≡ record now.args.self.old { past = now.self.old.past; before = now.self.old.before })
+      × (now.args.self.old.before ≡ gone ++ now.self.old.before)
+      × InOrder now.self.old.past now.self.old.before now.self.old.now now.self.old.is_stale × Plays now.args.self.old now.self.old;
   before-measure = λ now. length now.self.before;
 }
 

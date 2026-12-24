@@ -181,7 +181,7 @@ window-impl-Window-forget-recording-preserved known =
     let item = known.in-Some.field-0.now in
     let (sits', serves, fewer, fits) = forgets known.recording.self-retained known.args.self.old.rows known.recording.self-lost_before
           known.recording.self-media.count item ((rw known.in-Some.is at known.front.ensures.value).1)
-          (known.evicts.ensures.some known.if-not-evicts.is) sits in
+          (omega (known.evicts.ensures.some known.if-not-evicts.is)) sits in
     let lost : known.saturating_add-lost_before.result ≡ item.segment + 1 = omega (known.saturating_add-lost_before.ensures.value, fits) in
     let old = known.args.self.old in
     let mid = record old { retained = known.recording.self-retained; media = known.recording.self-media; lost_before = known.recording.self-lost_before } in
@@ -230,7 +230,7 @@ window-impl-Window-push-returns-clause-moves known live =
             ⊎ ((start.rows ≡ []) × (start.phase ≡ old.phase) × (start.resets ≡ min (old.resets + 1) 18446744073709551615))
           = elim known.after-match-back.branch [
           | inl way ↦ inr (subst (λ start. (start.rows ≡ []) × (start.phase ≡ old.phase) × (start.resets ≡ min (old.resets + 1) 18446744073709551615))
-                (sym way.self-is) way.reset.ensures.value)
+                (sym way.self-is) (way.reset.ensures.value.0, way.reset.ensures.value.1, way.reset.ensures.value.2))
           | inr way ↦ inl (way.self-is, subst (λ start. (start.rows ≡ []) ⊎ ((last : Row) × (at : ℕ) × (get_elem? start.rows at ≡ Some last)
                 × (at + 1 ≡ length start.rows) × (last.segment < row.segment))) (sym way.self-is) (elim way.not-in-Some.branch [
               | inl none ↦ inl (no-last old.rows (rw none.in-None.is at known.back.ensures.value))

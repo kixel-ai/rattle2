@@ -64,7 +64,7 @@ pub struct Media {
 /// Whether to drop the oldest of `count` rows, of which the others last for `rest`.
 pub fn evicts(depth: u128, count: usize, rest: u128) -> bool
     ensures { result ≡ false → count ≤ 256 }
-    ensures some { result ≡ true → 2 ≤ count }
+    ensures some { result ≡ true → specs.IsSurplus depth count rest }
 {
     count > MAX_ROWS || count >= 2 && rest >= depth
 }
@@ -216,7 +216,7 @@ impl Window {
     pub fn reset(&mut self)
         ensures {
             (self.new.rows ≡ []) × (self.new.phase ≡ self.old.phase)
-            × (self.new.resets ≡ min (self.old.resets + 1) 18446744073709551615)
+            × (self.new.resets ≡ min (self.old.resets + 1) 18446744073709551615) × (self.old.resets ≤ self.new.resets)
         }
     {
         self.rows.clear();

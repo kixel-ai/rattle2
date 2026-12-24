@@ -5,7 +5,7 @@ use std::mem;
 
 use hls_escape::Token;
 use hls_grid::{Timestamp, segment_length};
-use hls_window::Phase;
+use hls_window::{Media, Phase};
 
 use crate::listed::{Listed, Playlist, end, left, show};
 use crate::recording::{Lost, Next, Past, Recording, after};
@@ -61,6 +61,8 @@ pub struct Tracks {
     ghost waits: { (it : _) → next ≡ Some it → specs.Waits before now is_stale it },
     ghost whole: { next ≡ None → is_dropped ≡ false → now.lister.share ≡ types.All },
     ghost stale: { is_stale ≡ true → (before ≡ []) × (next ≢ None) },
+    ghost reads: { specs.InOrder past before now is_stale },
+    ghost few: { specs.length past.tracks ≤ 256 },
 }
 
 /// What `next` goes on from, after `now` and those `before` it. If the timeline `is_anew`, none of them counts.
@@ -97,6 +99,20 @@ fn init_one(tracks: &mut VecDeque<Track>, id: u64, init: Option<Token>)
     }
 }
 
+/// The media of these tracks.
+fn media(before: &VecDeque<Track>, now: &Track) -> Media
+    ensures {
+        (result.count ≤ now.now.lister.window.media.count + specs.count_of before.now)
+        × (result.duration ≤ now.now.lister.window.media.duration + specs.time_of before.now)
+    }
+{
+    let mut media = now.window().media();
+    'before: for track in before {
+        media = after(media, track.window());
+    }
+    media
+}
+
 impl Tracks {
     /// For a playlist that goes back `depth` nanoseconds, that goes on from this many discontinuities.
     pub fn new(source: Source, depth: u128, discontinuity: u64) -> Tracks
@@ -126,7 +142,9 @@ impl Tracks {
     }
 
     /// Names the run that is under way.
-    pub fn label(&mut self, generation: Option<Token>) {
+    pub fn label(&mut self, generation: Option<Token>)
+        ensures { specs.Plays self.old self.new }
+    {
         if self.over.is_none() {
             self.generation = generation;
         }
@@ -137,6 +155,7 @@ impl Tracks {
     pub fn set_init(&mut self, id: u64, init: Option<Token>)
         ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old)) (specs.map specs.uninit (specs.entries self.new)) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         if let Some(next) = &mut self.next && next.source.id == id {
             next.init = init;
@@ -151,6 +170,7 @@ impl Tracks {
     pub fn set_max_age(&mut self, max_age: Option<u128>)
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         match &mut self.next {
             Some(next) => next.max_age = max_age,
@@ -167,6 +187,7 @@ impl Tracks {
     pub fn raise_target(&mut self, target: u64)
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         self.now.raise_target(target);
     }
@@ -195,6 +216,7 @@ impl Tracks {
     pub fn replace(&mut self, source: Source)
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         if self.over.is_some() || self.is_dropped {
             return;
@@ -227,6 +249,7 @@ impl Tracks {
     pub fn retire(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         if self.is_dropped {
             return;
@@ -242,6 +265,7 @@ impl Tracks {
     fn go_on(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         if self.now.is_over() && !self.is_dropped && self.over.is_none() {
             self.start(false);
@@ -254,6 +278,7 @@ impl Tracks {
         requires { is_anew ≡ true → self.old.is_stale ≡ true }
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         let Some(next) = self.next.take() else { return };
         let claim = claim(&self.before, &self.now, &next, is_anew);
@@ -273,6 +298,7 @@ impl Tracks {
     fn release(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         let mut left = self.left();
         'before: while let Some(oldest) = self.before.front() && oldest.window().len() <= left {
@@ -281,16 +307,18 @@ impl Tracks {
                 self.past.keep(track);
             }
         }
-        self.forget();
+        self.past.forget(self.depth, media(&self.before, &self.now));
     }
 
-    /// Lets go of tracks that only a recording could read, once there is enough media after them.
-    fn forget(&mut self) {
-        let mut later = self.now.window().media();
-        'later: for track in &self.before {
-            later = after(later, track.window());
+    /// The same for all tracks before the one that is read.
+    fn drain(&mut self)
+        ensures { self.new ≡ record self.old { past = self.new.past; before = [] } }
+        ensures plays { specs.Plays self.old self.new }
+    {
+        'before: while let Some(track) = self.before.pop_front() {
+            self.past.keep(track);
         }
-        self.past.forget(self.depth, later);
+        self.past.forget(self.depth, media(&self.before, &self.now));
     }
 
     /// How many of the rows that are held have left the playlist, of those before the newest track's.
@@ -449,6 +477,7 @@ impl Tracks {
     pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<Size>)
         ensures { specs.KeepRows self.old self.new }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         self.now.group(start, pts, media, reach, size);
         self.go_on();
@@ -458,6 +487,7 @@ impl Tracks {
     pub fn reach(&mut self, at: Timestamp)
         ensures { specs.KeepRows self.old self.new }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         self.now.reach(at);
         self.go_on();
@@ -467,6 +497,7 @@ impl Tracks {
     pub fn end(&mut self, at: Timestamp)
         ensures { specs.KeepRows self.old self.new }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         self.now.group_end(at);
         self.go_on();
@@ -476,6 +507,7 @@ impl Tracks {
     pub fn stop(&mut self, start: Option<u64>, at: Timestamp)
         ensures { specs.KeepRows self.old self.new }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         self.now.stop(start, at);
         self.go_on();
@@ -486,6 +518,7 @@ impl Tracks {
     pub fn doubt(&mut self, is_doubtful: bool)
         ensures { specs.KeepRows self.old self.new }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         self.is_doubtful = is_doubtful;
         self.now.hear();
@@ -495,6 +528,7 @@ impl Tracks {
     pub fn break_continuity(&mut self)
         ensures { specs.KeepRows self.old self.new }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         self.is_doubtful = false;
         self.now.break_continuity();
@@ -505,6 +539,7 @@ impl Tracks {
     pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>)
         ensures { specs.KeepRows self.old self.new }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         self.now.finish(reach, end);
         self.go_on();
@@ -514,6 +549,7 @@ impl Tracks {
     pub fn fail(&mut self)
         ensures { specs.KeepRows self.old self.new }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         self.now.fail();
         self.go_on();
@@ -523,6 +559,7 @@ impl Tracks {
     pub fn fail_all(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         if self.phase() == Phase::Live {
             self.over = Some(Phase::Failed);
@@ -537,6 +574,7 @@ impl Tracks {
             (self.old.over ≡ None → specs.counted self.new ≡ specs.raised (specs.counted self.old))
             × (specs.counted self.old ≤ specs.counted self.new)
         }
+        ensures plays { specs.Plays self.old self.new }
         ensures drops { specs.IsLive self.old.now.lister.window ⊎ (self.old.next ≢ None) → self.old.over ≡ None → specs.entries self.new ≡ [] }
     {
         if self.over.is_some() {
@@ -545,10 +583,7 @@ impl Tracks {
         self.generation = generation;
         if self.next.is_none() && self.now.is_over() {
             // It is complete, so a recording still gets all of it.
-            'before: while let Some(track) = self.before.pop_front() {
-                self.past.keep(track);
-            }
-            self.forget();
+            self.drain();
         } else {
             self.before.clear();
             self.past.reset();
@@ -567,6 +602,7 @@ impl Tracks {
     pub fn cut(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
+        ensures plays { specs.Plays self.old self.new }
     {
         if self.phase() == Phase::Live {
             self.over = Some(Phase::Ended);
@@ -577,7 +613,11 @@ impl Tracks {
     }
 
     /// Starts a recording, with the oldest segment that there is.
-    pub fn record(&self) -> Recording {
+    pub fn record(&self) -> Recording
+        ensures {
+            (result.resets ≡ specs.resets_of self.now) × (result.next ≡ specs.lost_of self.now) × (result.listed ≤ specs.front self.now)
+        }
+    {
         let last = match self.held().0.last() {
             Some(last) => Some(last.row),
             None => match self.past.tracks().back() {
@@ -593,18 +633,24 @@ impl Tracks {
     }
 
     /// How often all segments were dropped.
-    fn resets(&self) -> u64 {
+    fn resets(&self) -> u64
+        ensures { result ≡ specs.resets_of self.now }
+    {
         self.past.resets().saturating_add(self.now.window().resets())
     }
 
     /// A recording that still wants a segment before this one missed media.
-    fn lost_before(&self) -> u64 {
+    fn lost_before(&self) -> u64
+        ensures { result ≡ specs.lost_of self.now }
+    {
         if self.is_stale { self.past.lost_before() } else { self.past.lost_before().max(self.now.window().lost_before()) }
     }
 
     /// What a recording finds next. That stays the next one until `emit` or `skip`. It passes gaps that left the playlist, but no
     /// media.
-    pub fn next<'a>(&'a self, recording: &mut Recording) -> Result<Next<'a>, Lost> {
+    pub fn next<'a>(&'a self, recording: &mut Recording) -> Result<Next<'a>, Lost>
+        ensures { specs.Hears self.now recording.old recording.new result }
+    {
         if recording.resets() != self.resets() || recording.next() < self.lost_before() {
             return Err(Lost);
         }
@@ -624,7 +670,9 @@ impl Tracks {
     }
 
     /// The first segment from `next` on, of any track.
-    pub fn from(&self, next: u64) -> Option<Listed<'_>> {
+    pub fn from(&self, next: u64) -> Option<Listed<'_>>
+        ensures { specs.FindsFrom next (specs.readable self.now) (specs.row_of result) }
+    {
         if let Some(listed) = first(self.past.tracks(), next) {
             return Some(listed);
         }
@@ -659,7 +707,9 @@ impl Tracks {
 }
 
 /// The first segment of `tracks` from `next` on.
-fn first(tracks: &VecDeque<Track>, next: u64) -> Option<Listed<'_>> {
+fn first(tracks: &VecDeque<Track>, next: u64) -> Option<Listed<'_>>
+    ensures { specs.FindsFrom next (specs.rows_of tracks.now) (specs.row_of result) }
+{
     'tracks: for track in tracks {
         if let Some(row) = track.window().from(next) {
             return Some(Listed { row, track, is_inherited: true });

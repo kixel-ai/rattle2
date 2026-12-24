@@ -40,37 +40,54 @@ pub enum Next<'a> {
 pub struct Lost;
 
 impl Recording {
-    pub(crate) fn new(resets: u64, next: u64, listed: u64) -> Recording {
+    pub(crate) fn new(resets: u64, next: u64, listed: u64) -> Recording
+        ensures { (result.resets ≡ resets) × (result.next ≡ next) × (result.listed ≡ listed) }
+    {
         Recording { resets, next, listed }
     }
 
-    pub(crate) fn resets(&self) -> u64 {
+    pub(crate) fn resets(&self) -> u64
+        ensures { result ≡ self.now.resets }
+    {
         self.resets
     }
 
     /// The first segment that it still wants.
-    pub fn next(&self) -> u64 {
+    pub fn next(&self) -> u64
+        ensures { result ≡ self.now.next }
+    {
         self.next
     }
 
     /// It is at this segment, as there is nothing before that.
-    pub(crate) fn reach(&mut self, segment: u64) {
+    pub(crate) fn reach(&mut self, segment: u64)
+        ensures { self.new ≡ record self.old { next = segment } }
+    {
         self.next = segment;
     }
 
     /// The segment was looked at, so none may be skipped anymore.
-    pub fn read(&mut self) {
+    pub fn read(&mut self)
+        ensures { self.new ≡ record self.old { listed = self.old.next } }
+    {
         self.listed = self.next;
     }
 
     /// The segment is recorded.
-    pub fn emit(&mut self) {
+    pub fn emit(&mut self)
+        ensures { self.new ≡ specs.passed (record self.old { listed = self.old.next }) }
+    {
         self.read();
         self.next = self.next.saturating_add(1);
     }
 
     /// The track no longer serves the segment. False if it can't be skipped, as that would omit it.
-    pub fn skip(&mut self) -> bool {
+    pub fn skip(&mut self) -> bool
+        ensures {
+            ((result ≡ true) × (self.old.next < self.old.listed) × (self.new ≡ specs.passed self.old))
+            ⊎ ((result ≡ false) × (self.old.listed ≤ self.old.next) × (self.new ≡ self.old))
+        }
+    {
         if self.next >= self.listed {
             return false;
         }
@@ -90,28 +107,44 @@ pub(crate) struct Past {
     lost_before: u64,
     /// How often all segments were dropped, apart from what the window of the track that is read counts.
     resets: u64,
+    ghost rise: { specs.Climbs 0 (specs.rows_of tracks) },
+    ghost fits: { specs.ends 0 (specs.rows_of tracks) ≤ end },
+    ghost some: { specs.Each (λ it. 1 ≤ it.lister.window.media.count) tracks },
 }
 
 impl Past {
-    pub fn new() -> Past {
+    pub fn new() -> Past
+        ensures { (result.tracks ≡ []) × (result.end ≡ 0) × (result.lost_before ≡ 0) × (result.resets ≡ 0) }
+    {
         Past { tracks: VecDeque::new(), end: 0, lost_before: 0, resets: 0 }
     }
 
-    pub fn tracks(&self) -> &VecDeque<Track> {
+    pub fn tracks(&self) -> &VecDeque<Track>
+        ensures { result.now ≡ self.now.tracks }
+    {
         &self.tracks
     }
 
-    pub fn lost_before(&self) -> u64 {
+    pub fn lost_before(&self) -> u64
+        ensures { result ≡ self.now.lost_before }
+    {
         self.lost_before
     }
 
-    pub fn resets(&self) -> u64 {
+    pub fn resets(&self) -> u64
+        ensures { result ≡ self.now.resets }
+    {
         self.resets
     }
 
     /// The track that is read is another from now on, whose first segment is `start` or a later one. This was the last one's window,
     /// unless its rows are of an older run.
-    pub fn count(&mut self, window: &Window, is_stale: bool, start: u64) {
+    pub fn count(&mut self, window: &Window, is_stale: bool, start: u64)
+        ensures {
+            ((self.old.end ≤ start) × (self.new ≡ specs.counting is_stale window.now self.old))
+            ⊎ ((start < self.old.end) × (self.new ≡ specs.dropped (specs.counting is_stale window.now self.old)))
+        }
+    {
         self.resets = self.resets.saturating_add(window.resets());
         if !is_stale {
             self.lost_before = self.lost_before.max(window.lost_before());
@@ -123,7 +156,9 @@ impl Past {
     }
 
     /// Drops all of them, and whatever a recording could still read.
-    pub fn reset(&mut self) {
+    pub fn reset(&mut self)
+        ensures { self.new ≡ specs.dropped self.old }
+    {
         self.tracks.clear();
         self.end = 0;
         self.lost_before = 0;
@@ -131,7 +166,10 @@ impl Past {
     }
 
     /// The playlist has no row of `track` anymore, which came after all of these.
-    pub fn keep(&mut self, track: Track) {
+    pub fn keep(&mut self, track: Track)
+        requires { specs.Climbs self.old.end (specs.all_of track.lister.window) }
+        ensures { specs.Retains self.old track self.new }
+    {
         if let Some(last) = track.window().rows().back() {
             self.end = last.segment.saturating_add(1);
         }
@@ -142,7 +180,14 @@ impl Past {
 
     /// Lets go of each track whose last segment a single track would have dropped by now, with `later` the media after all of them.
     /// So however many tracks there are, and whatever reads them, at most 256 stay.
-    pub fn forget(&mut self, depth: u128, mut later: Media) {
+    pub fn forget(&mut self, depth: u128, mut later: Media)
+        ensures { specs.Forgets self.old self.new }
+        ensures few { specs.length self.new.tracks ≤ 256 }
+        ensures late {
+            self.new.tracks ≢ self.old.tracks
+            → specs.IsSurplus depth (later.count + specs.count_of self.new.tracks + 1) (later.duration + specs.time_of self.new.tracks)
+        }
+    {
         let mut gone = self.tracks.len();
         'kept: while gone > 0 && !evicts(depth, later.count.saturating_add(1), later.duration) {
             gone -= 1;
@@ -158,7 +203,13 @@ impl Past {
 }
 
 /// `later`, and before it the media of `window`.
-pub(crate) fn after(later: Media, window: &Window) -> Media {
+pub(crate) fn after(later: Media, window: &Window) -> Media
+    ensures {
+        (later.count ≤ result.count) × (result.count ≤ later.count + window.now.media.count)
+        × (result.duration ≤ later.duration + window.now.media.duration)
+        × (later.count < 256 → 1 ≤ window.now.media.count → later.count < result.count)
+    }
+{
     let media = window.media();
     Media { count: later.count.saturating_add(media.count), duration: later.duration.saturating_add(media.duration) }
 }

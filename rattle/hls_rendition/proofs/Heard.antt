@@ -1,0 +1,509 @@
+-- What a recording may read of all tracks, from one call to the next.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.hls_rendition.crate.proofs.Chain use IsPassed, each-append, each-back, init-none, pairs-with
+from Rattle.hls_rendition.specs use
+    Begins, Below, Climbs, Each, Forgets, InOrder, IsOneOf, Pairs, Passes, Plays, Reads, Rests, Retains, SameButInit, Serves, Sound, all_of, counting, dropped,
+    drop, ends, front, get_elem?, is_gap, length, lost_of, now_of, raised, readable, resets_of, rows_of
+from Rattle.hls_rendition.types use recording-Past as Past, track-Track as Track, tracks-Tracks as Tracks
+from Rattle.hls_window.specs use IsEnd, Sits
+from Rattle.hls_window.specs.Lemmas.Kept use
+    climbs-back, ends-last, climbs-front, climbs-join, climbs-least, climbs-lower, each-low, each-one, ends-append, ends-any, one-back, one-either,
+    one-front, serves-same, serves-then
+from Rattle.hls_escape.types use text-Token as Token
+from Rattle.hls_window.types use listing-Before as Before, listing-Row as Row, window-Window as Window
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, max, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What is always true of a window.
+abbrev pub Sitting : Window → Type 0
+Sitting it = Sits it.retained it.rows it.lost_before it.media.count
+
+pub climbs-of : (it : Window) → Sitting it → Climbs 0 (all_of it)
+climbs-of it (climbs, _, _, _) = climbs-lower it.lost_before 0 (all_of it) omega climbs
+
+-- ---- Lists
+
+pub rows-append : (one other : List Track) → rows_of (one ++ other) ≡ rows_of one ++ rows_of other
+rows-append [] other = refl
+rows-append (it ∷ one) other = ap (λ rows. all_of it.lister.window ++ rows) (rows-append one other)
+    ∙ sym (append_assoc (all_of it.lister.window) (rows_of one) (rows_of other))
+
+ends-some : (low : ℕ) (row : Row) (rows : List Row) → 1 ≤ ends low (row ∷ rows)
+ends-some low row [] = omega
+ends-some low row (next ∷ rows) = ends-some (row.segment + 1) next rows
+
+-- New rows are from `start` on, which is where the others can end.
+ends-rise : (low start : ℕ) (old new : List Row) → low ≤ start → Climbs 0 new → ends 0 old ≤ ends 0 new
+    → ((row : Row) → IsOneOf row new → IsOneOf row old ⊎ (start ≤ row.segment)) → ends low old ≤ ends low new
+ends-rise low start [] [] _ _ _ _ = omega
+ends-rise low start (row ∷ old) [] _ _ rise _ = absurd (omega (ends-some 0 row old, rise))
+ends-rise low start [] (row ∷ new) le (_, climbs) _ more = elim (more row (inl refl)) [
+  | inl never ↦ absurd never
+  | inr late ↦ omega (le, late, climbs-least (row.segment + 1) new climbs)
+]
+ends-rise low start (_ ∷ _) (_ ∷ _) _ _ rise _ = rise
+
+ends-late : (low start segment : ℕ) (old : List Row) → low ≤ start → ends 0 old ≤ segment → start ≤ segment → ends low old ≤ segment
+ends-late low start segment [] le _ from = omega (le, from)
+ends-late low start segment (_ ∷ _) _ late _ = late
+
+climbs-now : (low start : ℕ) (old new : List Row) → low ≤ start → Climbs low old → Climbs 0 new
+    → ((row : Row) → IsOneOf row new → IsOneOf row old ⊎ (start ≤ row.segment)) → Climbs low new
+climbs-now low start old [] _ _ _ _ = _
+climbs-now low start old (row ∷ new) le climbs (_, rest) more = (elim (more row (inl refl)) [
+  | inl was ↦ each-one {Is = λ row. low ≤ row.segment} old row (each-low low old climbs) was
+  | inr late ↦ omega (le, late)
+], rest)
+
+-- ---- One relation for all calls
+
+pub plays-same : (it : Tracks) → Plays it it
+plays-same it = (omega, λ _ _. serves-same (readable it) (lost_of it) (front it))
+
+pub plays-is : (old new : Tracks) → readable new ≡ readable old → lost_of new ≡ lost_of old → front new ≡ front old
+    → resets_of new ≡ resets_of old → Plays old new
+plays-is old new rows lost end resets = (omega resets, λ _ _. record {
+  lost = omega lost;
+  end = omega end;
+  kept = λ row one _. inl (subst (IsOneOf row) (sym rows) one);
+  more = λ row one. inl (subst (IsOneOf row) rows one);
+})
+
+pub plays-then : (one two three : Tracks) → Plays one two → Plays two three → Plays one three
+plays-then one two three (rise, serves) (rise', serves') = (omega (rise, rise'),
+    λ same fits. serves-then (serves (omega (same, rise, rise')) (omega (same, rise, rise', fits))) (serves' (omega (same, rise, rise')) fits))
+
+-- All rows are dropped, which is counted.
+pub plays-anew : (old new : Tracks) → raised (resets_of old) ≤ resets_of new → Plays old new
+plays-anew old new more = (grind (more), λ same fits. absurd (grind (more, same, fits)))
+
+-- ---- The track that is read
+
+pub now-goes : (it : Tracks) (now : Track) → now.lister.from ≡ it.now.lister.from
+    → Reads it.now.lister.from.1.start it.now.lister.window now.lister.window → Climbs 0 (all_of now.lister.window)
+    → InOrder it.past it.before it.now it.is_stale → InOrder it.past it.before now it.is_stale × Plays it (record it { now = now })
+now-goes it now from ((rise, serve), more) climbs order = go it.is_stale order
+  where
+    old : List Row
+    old = all_of it.now.lister.window
+    new : List Row
+    new = all_of now.lister.window
+    before : List Row
+    before = rows_of it.before
+    past : List Row
+    past = rows_of it.past.tracks
+    start : ℕ
+    start = it.now.lister.from.1.start
+    same : now.lister.from.1.start ≡ start
+    same = ap (λ from. from.1.start) from
+    go : (is : Bool) → InOrder it.past it.before it.now is
+        → InOrder it.past it.before now is × Plays (record it { is_stale = is }) (record it { is_stale = is; now = now })
+    go true order = (record {
+      rise = order.rise;
+      joins = omega (order.joins, same);
+      lost = order.lost;
+      stale = order.stale;
+      some = order.some;
+    }, (grind (rise), λ _ _. serves-same (past ++ (before ++ [])) it.past.lost_before (ends it.past.end (before ++ []))))
+    go false order =
+        let low = ends it.past.end before in
+        (record {
+          rise = climbs-join it.past.end before new (climbs-front it.past.end before old order.rise)
+              (climbs-now low start old new order.joins (climbs-back it.past.end before old order.rise) climbs more);
+          joins = omega (order.joins, same);
+          lost = order.lost;
+          stale = order.stale;
+          some = order.some;
+        }, (grind (rise), λ is fits.
+            let serves = serve (grind (is, fits)) (grind (is, fits)) in
+            record {
+              lost = grind (serves.lost);
+              end = omega (ends-append it.past.end before old, ends-append it.past.end before new,
+                  ends-rise low start old new order.joins climbs serves.end more);
+              kept = λ row one media. elim (one-either past (before ++ old) row one) [
+                | inl one ↦ inl (one-front past (before ++ new) row one)
+                | inr one ↦ elim (one-either before old row one) [
+                    | inl one ↦ inl (one-back past (before ++ new) row (one-front before new row one))
+                    | inr one ↦ elim (serves.kept row one media) [
+                        | inl still ↦ inl (one-back past (before ++ new) row (one-back before new row still))
+                        | inr gone ↦ inr (grind (gone))
+                      ]
+                  ]
+              ];
+              more = λ row one. elim (one-either past (before ++ new) row one) [
+                | inl one ↦ inl (one-front past (before ++ old) row one)
+                | inr one ↦ elim (one-either before new row one) [
+                    | inl one ↦ inl (one-back past (before ++ old) row (one-front before old row one))
+                    | inr one ↦ elim (more row one) [
+                        | inl was ↦ inl (one-back past (before ++ old) row (one-back before old row was))
+                        | inr from ↦ elim (serves.more row one) [
+                            | inl was ↦ inl (one-back past (before ++ old) row (one-back before old row was))
+                            | inr late ↦ inr (omega (ends-append it.past.end before old, ends-late low start row.segment old order.joins late from))
+                          ]
+                      ]
+                  ]
+              ];
+            }))
+
+-- ---- The next track
+
+ends-below : (low next : ℕ) (rows : List Row) → Below next rows → rows ≢ [] → ends low rows ≤ next
+ends-below low next [] _ some = absurd (some refl)
+ends-below low next (row ∷ []) (less, _) _ = omega (less)
+ends-below low next (row ∷ (other ∷ rows)) (_, rest) _ = ends-below (row.segment + 1) next (other ∷ rows) rest (λ none. absurd (cc (none)))
+
+-- A track starts after all rows of those before it.
+ends-tracks : (low : ℕ) (before : List Track) (now : Track) → low ≤ now.lister.from.1.start → Each (λ one. Passes one now) before
+    → Each (λ one. one.lister.window.rows ≢ []) before → ends low (rows_of before) ≤ now.lister.from.1.start
+ends-tracks low [] now le _ _ = le
+ends-tracks low (one ∷ before) now le (passes, rest) (some, more) =
+    let window = one.lister.window in
+    let here : ends low (all_of window) ≤ now.lister.from.1.start = omega (ends-append low window.retained window.rows,
+          ends-below (ends low window.retained) one.lister.next window.rows passes.sound.lists.below some, passes.start) in
+    omega (ends-append low (all_of window) (rows_of before), ends-tracks (ends low (all_of window)) before now here rest more)
+
+-- A window without a row has no media either.
+pub none-left : (it : Window) → Sitting it → it.rows ≡ []
+    → (all_of it ≡ []) × (it.lost_before ≡ 0)
+none-left it (_, _, empty, _) none =
+    let (retained, low) = empty none in
+    (ap (λ retained. retained ++ it.rows) retained ∙ none, low)
+
+-- What a recording missed is before the last row that there was.
+pub lost-front : (it : Tracks) → Sitting it.now.lister.window
+    → InOrder it.past it.before it.now it.is_stale → lost_of it ≤ front it
+lost-front it (climbs, _, empty, _) order = go it.is_stale order
+  where
+    window : Window
+    window = it.now.lister.window
+    before : List Row
+    before = rows_of it.before
+    low : ℕ
+    low = ends it.past.end before
+    go : (is : Bool) → InOrder it.past it.before it.now is → lost_of (record it { is_stale = is }) ≤ front (record it { is_stale = is })
+    go true order = omega (order.lost, ap (ends it.past.end) (append-nil before))
+    go false order =
+        let after = climbs-least low (all_of window) (climbs-back it.past.end before (all_of window) order.rise) in
+        let own : window.lost_before ≤ ends low (all_of window) = rest (all_of window) refl in
+        grind (order.lost, after, own, ends-append it.past.end before (all_of window))
+      where
+        rest : (rows : List Row) → all_of window ≡ rows → window.lost_before ≤ ends low rows
+        rest [] none = omega ((empty (last-none window.retained window.rows none)).1)
+          where
+            last-none : (one other : List Row) → one ++ other ≡ [] → other ≡ []
+            last-none [] other none = none
+            last-none (_ ∷ _) other none = absurd (cc (none))
+        rest (row ∷ rows) is =
+            let (here, more) = subst (Climbs window.lost_before) is climbs in
+            omega (here, climbs-least (row.segment + 1) rows more)
+
+-- `past` takes the place of the one of `old`, as another track starts.
+pub starts : (old : Tracks) (before : List Track) (now : Track) (past : Past) (start : ℕ)
+    → Sitting old.now.lister.window
+    → InOrder old.past old.before old.now old.is_stale → IsPassed old before → Pairs Passes (before ++ [ now ])
+    → all_of now.lister.window ≡ [] → now.lister.window.lost_before ≡ 0 → now.lister.window.resets ≡ 0 → start ≡ now.lister.from.1.start
+    → ((old.past.end ≤ start) × (past ≡ counting old.is_stale old.now.lister.window old.past))
+        ⊎ ((start < old.past.end) × (past ≡ dropped (counting old.is_stale old.now.lister.window old.past)))
+    → InOrder past before now false × Plays old (record old { past = past; before = before; now = now; is_stale = false })
+starts old before now past start sits order passed chain none low anew from how = elim how [
+  | inl (le, same) ↦ subst Goes (sym same) (record {
+      rise = subst (Climbs old.past.end) (sym all) order.rise;
+      joins = ends-tracks old.past.end before now (omega (le, from)) passes some;
+      lost = omega (lost-front old sits order, ap (ends old.past.end) rows);
+      stale = λ on. absurd (cc (on));
+      some = some;
+    }, plays-is old (record old { past = counting old.is_stale old.now.lister.window old.past; before = before; now = now; is_stale = false })
+        (ap (λ rows. rows_of old.past.tracks ++ rows) all) (grind (low)) (ap (ends old.past.end) all) (grind (anew)))
+  | inr (_, same) ↦ subst Goes (sym same) (record {
+      rise = subst (Climbs 0) (sym all) (climbs-lower old.past.end 0 (rows_of old.before ++ now_of old.now old.is_stale) omega order.rise);
+      joins = ends-tracks 0 before now omega passes some;
+      lost = omega;
+      stale = λ on. absurd (cc (on));
+      some = some;
+    }, plays-anew old (record old { past = dropped (counting old.is_stale old.now.lister.window old.past); before = before; now = now; is_stale = false })
+        (grind (anew)))
+]
+  where
+    Goes : Past → Type 0
+    Goes past = InOrder past before now false × Plays old (record old { past = past; before = before; now = now; is_stale = false })
+    passes : Each (λ one. Passes one now) before
+    passes = pairs-with before now chain
+    silent : (is : Bool) → old.is_stale ≡ is → (old.is_stale ≡ true) ⊎ (old.now.lister.window.rows ≡ []) → now_of old.now old.is_stale ≡ []
+    silent true on _ = ap (λ is. now_of old.now is) on
+    silent false off (inl on) = absurd (cc (off, on))
+    silent false off (inr none) = ap (λ is. now_of old.now is) off ∙ (none-left old.now.lister.window sits none).0
+    rows : rows_of before ≡ rows_of old.before ++ now_of old.now old.is_stale
+    rows = elim passed [
+      | inl (off, same, _) ↦ ap rows_of same ∙ rows-append old.before [ old.now ]
+          ∙ ap (λ rows. rows_of old.before ++ rows) (append-nil (all_of old.now.lister.window) ∙ ap (λ is. now_of old.now is) (sym off))
+      | inr (same, why) ↦ ap rows_of same ∙ sym (append-nil (rows_of old.before))
+          ∙ ap (λ rows. rows_of old.before ++ rows) (sym (silent old.is_stale refl why))
+    ]
+    all : rows_of before ++ all_of now.lister.window ≡ rows_of old.before ++ now_of old.now old.is_stale
+    all = ap (λ rows. rows_of before ++ rows) none ∙ append-nil (rows_of before) ∙ rows
+    some : Each (λ one. one.lister.window.rows ≢ []) before
+    some = elim passed [
+      | inl (_, same, any) ↦ subst (Each (λ one. one.lister.window.rows ≢ [])) (sym same) (each-append old.before [ old.now ] order.some (any, _))
+      | inr (same, _) ↦ subst (Each (λ one. one.lister.window.rows ≢ [])) (sym same) order.some
+    ]
+
+-- The same from what the calls promise that make the next track. It is `made` first, and then has its init segment and its limit.
+pub begins : (old : Tracks) (before : List Track) (made mid now last : Track) (past : Past) (window : Window) (start : ℕ) (from : Before)
+    (init : Option Token) → Sitting old.now.lister.window → InOrder old.past old.before old.now old.is_stale → IsPassed old before
+    → Pairs Passes (before ++ [ now ]) → Begins from made.lister → mid ≡ record made { init = init } → Rests mid last → now ≡ last
+    → Sitting now.lister.window → Sound now.grid now.lister → start ≡ now.lister.listing.before.start → window ≡ old.now.lister.window
+    → ((old.past.end ≤ start) × (past ≡ counting old.is_stale window old.past))
+        ⊎ ((start < old.past.end) × (past ≡ dropped (counting old.is_stale window old.past)))
+    → InOrder past before now false × Plays old (record old { past = past; before = before; now = now; is_stale = false })
+begins old before made mid now last past window start from init sits order passed chain (_, _, _, _, _, none, _, anew) is (_, still) same sits' sound at here how =
+    let made_window = ap (λ it. it.lister.window) is in
+    let now_window = ap (λ it. it.lister.window) same ∙ still in
+    let (rows, low) = none-left now.lister.window sits' (ap (λ it. it.rows) now_window ∙ ap (λ it. it.rows) made_window ∙ none) in
+    starts old before now past start sits order passed chain rows low
+        (ap (λ it. it.resets) now_window ∙ ap (λ it. it.resets) made_window ∙ anew) (at ∙ sound.lists.start)
+        (subst (λ window. ((old.past.end ≤ start) × (past ≡ counting old.is_stale window old.past))
+            ⊎ ((start < old.past.end) × (past ≡ dropped (counting old.is_stale window old.past)))) here how)
+
+-- ---- What left the playlist
+
+-- The last row of a window is its newest.
+pub ends-last-row : (low : ℕ) (it : Window) (last : Row) → 0 < length it.rows → get_elem? it.rows (length it.rows - 1) ≡ Some last
+    → ends low (all_of it) ≡ last.segment + 1
+ends-last-row low it last some is = ends-append low it.retained it.rows
+    ∙ ends-last (ends low it.retained) it.rows (length it.rows - 1) is (omega some)
+
+-- Where the media of a track ends, which is before `end`.
+pub ends-media : (it : Window) (end : ℕ) → Sitting it → IsEnd it.lost_before (all_of it) end → end ≤ ends 0 (all_of it)
+ends-media it end (_, _, empty, _) (_, most, _) = go it.retained it.rows refl refl
+  where
+    go : (retained rows : List Row) → it.retained ≡ retained → it.rows ≡ rows → end ≤ ends 0 (all_of it)
+    go retained (row ∷ rows) _ is = omega (most, ends-any it.lost_before 0 (all_of it) (λ none. some it.retained it.rows none (λ none. cc (is, none))))
+      where
+        some : (one other : List Row) → one ++ other ≡ [] → other ≢ [] → ⊥
+        some [] other none any = any none
+        some (_ ∷ _) other none _ = cc (none)
+    go retained [] _ none = let (left, low) = empty none in omega (most, ap (λ low. ends low (all_of it)) low)
+
+-- Where a window's rows end, after others that end at `end`.
+pub end-of : (it : Window) (end end' : ℕ) → Sitting it
+    → ((last : Row) × (0 < length it.rows) × (get_elem? it.rows (length it.rows - 1) ≡ Some last) × (end' ≡ min (last.segment + 1) 18446744073709551615))
+        ⊎ ((length it.rows ≤ 0) × (end' ≡ end)) → end' ≡ ends end (all_of it)
+end-of it end end' (_, fits, _, _) (inl (last, some, at, is)) =
+    omega (is, fits, ends-last-row end it last some at, ends-last-row 0 it last some at)
+end-of it end end' sits (inr (none, is)) = is ∙ sym (ap (ends end) (none-left it sits (no-row it.rows none)).0)
+  where
+    no-row : (rows : List Row) → length rows ≤ 0 → rows ≡ []
+    no-row [] _ = refl
+    no-row (_ ∷ _) few = absurd (omega few)
+
+ends-more : (low high : ℕ) (rows : List Row) → low ≤ high → ends low rows ≤ ends high rows
+ends-more low high [] le = le
+ends-more low high (_ ∷ _) _ = omega
+
+-- What is always true of the tracks that only a recording may read.
+abbrev pub ArePast : (tracks : List Track) (end : ℕ) → Type 0
+ArePast tracks end = Climbs 0 (rows_of tracks) × (ends 0 (rows_of tracks) ≤ end) × Each (λ it. 1 ≤ it.lister.window.media.count) tracks
+
+pub past-more : (tracks tracks' : List Track) (track : Track) (end : ℕ) → ArePast tracks end → Climbs end (all_of track.lister.window)
+    → ((tracks' ≡ tracks ++ [ track ]) × (1 ≤ track.lister.window.media.count)) ⊎ (tracks' ≡ tracks)
+    → ArePast tracks' (ends end (all_of track.lister.window))
+past-more tracks tracks' track end (climbs, fits, some) later (inl (is, media)) =
+    let own = all_of track.lister.window in
+    let rows = ap rows_of is ∙ rows-append tracks [ track ] ∙ ap (λ own. rows_of tracks ++ own) (append-nil own) in
+    let low = ends 0 (rows_of tracks) in
+    (subst (Climbs 0) (sym rows) (climbs-join 0 (rows_of tracks) own climbs (climbs-lower end low own fits later)),
+        omega (ap (ends 0) rows, ends-append 0 (rows_of tracks) own, ends-more low end own fits),
+        subst (Each (λ it. 1 ≤ it.lister.window.media.count)) (sym is) (each-append tracks [ track ] some (media, _)))
+past-more tracks tracks' track end (climbs, fits, some) later (inr is) =
+    subst (λ tracks. ArePast tracks (ends end (all_of track.lister.window))) (sym is)
+        (climbs, omega (fits, climbs-least end (all_of track.lister.window) later), some)
+
+-- The oldest tracks are gone.
+pub past-left : (tracks gone left : List Track) (end : ℕ) → tracks ≡ gone ++ left → ArePast tracks end → ArePast left end
+past-left tracks gone left end is past =
+    let (climbs, fits, some) = subst (λ tracks. ArePast tracks end) is past in
+    let split = rows-append gone left in
+    let low = ends 0 (rows_of gone) in
+    let after = climbs-back 0 (rows_of gone) (rows_of left) (subst (Climbs 0) split climbs) in
+    (climbs-lower low 0 (rows_of left) omega after,
+        omega (fits, ap (ends 0) split, ends-append 0 (rows_of gone) (rows_of left), ends-more 0 low (rows_of left) omega),
+        each-back gone left some)
+
+pub past-first : (first : Track) (left : List Track) (end : ℕ) → ArePast (first ∷ left) end → ends 0 (all_of first.lister.window) ≤ end
+past-first first left end (climbs, fits, _) =
+    let own = all_of first.lister.window in
+    omega (fits, ends-append 0 own (rows_of left), climbs-least (ends 0 own) (rows_of left) (climbs-back 0 own (rows_of left) climbs))
+
+-- One more track goes: `lost` is where its media ends, or a later segment.
+pub past-drops : (past : Past) (gone left : List Track) (first : Track) (low lost end : ℕ) → past.tracks ≡ gone ++ (first ∷ left)
+    → ArePast past.tracks past.end → Sitting first.lister.window → IsEnd first.lister.window.lost_before (all_of first.lister.window) end
+    → low ≤ lost → end ≤ lost → lost ≤ max low end → past.lost_before ≤ low → low ≤ max past.lost_before past.end
+    → ((row : Row) → IsOneOf row (rows_of gone) → is_gap row ≡ false → row.segment < low)
+    → (past.tracks ≡ (gone ++ [ first ]) ++ left) × (past.lost_before ≤ lost) × (lost ≤ max past.lost_before past.end)
+        × ((row : Row) → IsOneOf row (rows_of (gone ++ [ first ])) → is_gap row ≡ false → row.segment < lost)
+past-drops past gone left first low lost end is are sits last more least most lower upper passes =
+    let window = first.lister.window in
+    let own = all_of window in
+    let before = past-first first left past.end (past-left past.tracks gone (first ∷ left) past.end is are) in
+    let ended : end ≤ past.end = omega (ends-media window end sits last, before) in
+    (
+      is ∙ sym (append_assoc gone [ first ] left),
+      omega (lower, more),
+      grind (most, upper, ended),
+      λ row one media. elim (one-either (rows_of gone) (own ++ []) row (subst (IsOneOf row) (rows-append gone [ first ]) one)) [
+        | inl old ↦ omega (passes row old media, more)
+        | inr new ↦ omega (each-one {Is = λ row. is_gap row ≡ false → row.segment < end} own row last.2 (subst (IsOneOf row) (append-nil own) new) media, least)
+      ]
+    )
+
+-- The first of `before` goes to `past`.
+pub retains : (it : Tracks) (track : Track) (before : List Track) (past : Past) → it.before ≡ track ∷ before → Retains it.past track past
+    → InOrder it.past it.before it.now it.is_stale
+    → InOrder past before it.now it.is_stale × Plays it (record it { past = past; before = before })
+retains it track before past is (same, how) order = subst Goes (sym same) (record {
+    rise = subst (Climbs (ends it.past.end own)) refl (climbs-back it.past.end own (rows_of before ++ now) (subst (Climbs it.past.end) split order.rise));
+    joins = omega (order.joins, there);
+    lost = omega (order.lost, there);
+    stale = λ on. absurd (cc ((order.stale on).2, is));
+    some = (subst (Each (λ one. one.lister.window.rows ≢ [])) is order.some).1;
+  }, (omega, λ _ _. record {
+    lost = omega;
+    end = omega (ap (ends it.past.end) split, ends-append it.past.end own (rows_of before ++ now));
+    kept = λ row one media. elim how [
+      | inl more ↦ inl (subst (IsOneOf row) (sym (joined more)) one)
+      | inr (stays, gaps) ↦ elim (one-either (rows_of it.past.tracks) (rows_of it.before ++ now) row one) [
+          | inl one ↦ inl (one-front (rows_of past.tracks) (rows_of before ++ now) row (subst (λ tracks. IsOneOf row (rows_of tracks)) (sym stays) one))
+          | inr one ↦ elim (one-either own (rows_of before ++ now) row (subst (IsOneOf row) split one)) [
+              | inl gap ↦ absurd (cc (each-one own row gaps gap, media))
+              | inr one ↦ inl (one-back (rows_of past.tracks) (rows_of before ++ now) row one)
+            ]
+        ]
+    ];
+    more = λ row one. inl (elim how [
+      | inl more ↦ subst (IsOneOf row) (joined more) one
+      | inr (stays, _) ↦ elim (one-either (rows_of past.tracks) (rows_of before ++ now) row one) [
+          | inl one ↦ one-front (rows_of it.past.tracks) (rows_of it.before ++ now) row (subst (λ tracks. IsOneOf row (rows_of tracks)) stays one)
+          | inr one ↦ one-back (rows_of it.past.tracks) (rows_of it.before ++ now) row
+              (subst (IsOneOf row) (sym split) (one-back own (rows_of before ++ now) row one))
+        ]
+    ]);
+  }))
+  where
+    now : List Row
+    now = now_of it.now it.is_stale
+    own : List Row
+    own = all_of track.lister.window
+    Goes : Past → Type 0
+    Goes past = InOrder past before it.now it.is_stale × Plays it (record it { past = past; before = before })
+    split : rows_of it.before ++ now ≡ own ++ (rows_of before ++ now)
+    split = ap (λ before. rows_of before ++ now) is ∙ append_assoc own (rows_of before) now
+    there : ends it.past.end (rows_of it.before) ≡ ends (ends it.past.end own) (rows_of before)
+    there = ap (λ before. ends it.past.end (rows_of before)) is ∙ ends-append it.past.end own (rows_of before)
+    joined : past.tracks ≡ it.past.tracks ++ [ track ] → rows_of past.tracks ++ (rows_of before ++ now) ≡ readable it
+    joined more = ap (λ tracks. rows_of tracks ++ (rows_of before ++ now)) more
+        ∙ ap (λ rows. rows ++ (rows_of before ++ now)) (rows-append it.past.tracks [ track ] ∙ ap (λ own. rows_of it.past.tracks ++ own) (append-nil own))
+        ∙ append_assoc (rows_of it.past.tracks) own (rows_of before ++ now)
+        ∙ ap (λ rows. rows_of it.past.tracks ++ rows) (sym split)
+
+-- The oldest of `past` go.
+pub forgets : (it : Tracks) (past : Past) → Forgets it.past past → InOrder it.past it.before it.now it.is_stale
+    → InOrder past it.before it.now it.is_stale × Plays it (record it { past = past })
+forgets it past (same, gone, is, more, least, lost) order = subst Goes (sym same) (record {
+    rise = order.rise;
+    joins = order.joins;
+    lost = grind (least, order.lost, climbs-least it.past.end before (climbs-front it.past.end before now order.rise));
+    stale = λ on. (last-none gone past.tracks (sym is ∙ (order.stale on).0), (order.stale on).1, (order.stale on).2);
+    some = order.some;
+  }, (omega, λ _ _. record {
+    lost = grind (more);
+    end = omega;
+    kept = λ row one media. elim (one-either (rows_of it.past.tracks) (before ++ now) row one) [
+      | inl one ↦ elim (one-either (rows_of gone) (rows_of past.tracks) row (subst (IsOneOf row) split one)) [
+          | inl old ↦ inr (passes it.is_stale (lost row old media))
+          | inr one ↦ inl (one-front (rows_of past.tracks) (before ++ now) row one)
+        ]
+      | inr one ↦ inl (one-back (rows_of past.tracks) (before ++ now) row one)
+    ];
+    more = λ row one. inl (elim (one-either (rows_of past.tracks) (before ++ now) row one) [
+      | inl one ↦ one-front (rows_of it.past.tracks) (before ++ now) row
+          (subst (IsOneOf row) (sym split) (one-back (rows_of gone) (rows_of past.tracks) row one))
+      | inr one ↦ one-back (rows_of it.past.tracks) (before ++ now) row one
+    ]);
+  }))
+  where
+    now : List Row
+    now = now_of it.now it.is_stale
+    before : List Row
+    before = rows_of it.before
+    Goes : Past → Type 0
+    Goes past = InOrder past it.before it.now it.is_stale × Plays it (record it { past = past })
+    split : rows_of it.past.tracks ≡ rows_of gone ++ rows_of past.tracks
+    split = ap rows_of is ∙ rows-append gone past.tracks
+    last-none : (one other : List Track) → one ++ other ≡ [] → other ≡ []
+    last-none [] other none = none
+    last-none (_ ∷ _) other none = absurd (cc (none))
+    passes : (is_stale : Bool) {segment : ℕ} → segment < past.lost_before
+        → segment < cond is_stale past.lost_before (max past.lost_before it.now.lister.window.lost_before)
+    passes true less = less
+    passes false less = grind (less)
+
+-- ---- Another init segment
+
+pub rows-init : (old new : List Track) → SameButInit old new → Each (λ one. one.lister.window.rows ≢ []) old
+    → (rows_of new ≡ rows_of old) × Each (λ one. one.lister.window.rows ≢ []) new
+rows-init [] [] _ _ = (refl, _)
+rows-init (old ∷ olds) (new ∷ news) (is, same) (some, rest) =
+    let (rows, more) = rows-init olds news same rest in
+    (ap (λ it. all_of it.lister.window ++ rows_of news) is ∙ ap (λ rows. all_of old.lister.window ++ rows) rows,
+        (subst (λ it. it.lister.window.rows ≢ []) (sym is) some, more))
+rows-init [] (_ ∷ _) never _ = absurd never
+rows-init (_ ∷ _) [] never _ = absurd never
+
+pub inits : (it : Tracks) (before : List Track) → SameButInit it.before before → InOrder it.past it.before it.now it.is_stale
+    → InOrder it.past before it.now it.is_stale × Plays it (record it { before = before })
+inits it before same order =
+    let (rows, some) = rows-init it.before before same order.some in
+    let now = now_of it.now it.is_stale in
+    (record {
+      rise = subst (λ rows. Climbs it.past.end (rows ++ now)) (sym rows) order.rise;
+      joins = omega (order.joins, ap (ends it.past.end) rows);
+      lost = omega (order.lost, ap (ends it.past.end) rows);
+      stale = λ on. ((order.stale on).0, (order.stale on).1, (init-none it.before before same).0 (order.stale on).2);
+      some = some;
+    }, plays-is it (record it { before = before }) (ap (λ rows. rows_of it.past.tracks ++ (rows ++ now)) rows) refl
+        (ap (λ rows. ends it.past.end (rows ++ now)) rows) refl)
+
+-- ---- Another run of the publisher
+
+-- `now` is the only track left, of which nothing counts if it is stale.
+pub restarts : (it : Tracks) (now : Track) (is_stale : Bool) → Sitting now.lister.window → it.now.lister.window.resets ≤ now.lister.window.resets
+    → InOrder (dropped it.past) [] now is_stale
+        × Plays it (record it { past = dropped it.past; before = []; now = now; is_stale = is_stale })
+restarts it now is_stale sits more = (record {
+    rise = rise is_stale;
+    joins = omega;
+    lost = omega;
+    stale = λ _. (refl, refl, refl);
+    some = _;
+  }, plays-anew it (record it { past = dropped it.past; before = []; now = now; is_stale = is_stale }) (grind (more)))
+  where
+    rise : (is : Bool) → Climbs 0 (now_of now is)
+    rise true = _
+    rise false = climbs-of now.lister.window sits
+
+-- What it left of `old`: all if the newest track is complete, and else nothing.
+pub restarted : (old mid : Tracks) (now : Track) (is_stale : Bool) → mid.now ≡ old.now → mid.before ≡ []
+    → (InOrder mid.past mid.before mid.now mid.is_stale × Plays old mid × (is_stale ≡ mid.is_stale)) ⊎ (mid.past ≡ dropped old.past)
+    → now.lister.from ≡ mid.now.lister.from → Reads mid.now.lister.from.1.start mid.now.lister.window now.lister.window
+    → Sitting now.lister.window → InOrder mid.past mid.before now is_stale × Plays old (record mid { now = now; is_stale = is_stale })
+restarted old mid now is_stale same none (inl (order, plays, still)) from reads sits =
+    let (order', plays') = now-goes mid now from reads (climbs-of now.lister.window sits) order in
+    subst (λ is. InOrder mid.past mid.before now is × Plays old (record mid { now = now; is_stale = is })) (sym still)
+        (order', plays-then old mid (record mid { now = now }) plays plays')
+restarted old mid now is_stale same none (inr drops) from reads sits =
+    let (order, plays) = restarts old now is_stale sits (omega (reads.0.0, ap (λ it. it.lister.window.resets) same)) in
+    subst (λ past. InOrder past mid.before now is_stale × Plays old (record mid { past = past; now = now; is_stale = is_stale })) (sym drops)
+        (subst (λ before. InOrder (dropped old.past) before now is_stale
+              × Plays old (record mid { past = dropped old.past; before = before; now = now; is_stale = is_stale })) (sym none) (order, plays))

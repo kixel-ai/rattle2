@@ -99,6 +99,10 @@ abbrev pub FindsAt : (millis : ℕ) → List Row → Option (RefValue Row) → T
 FindsAt millis rows (Some row) = ((index : ℕ) × (get_elem? rows index ≡ Some row.now)) × (starts_at millis row.now ≡ true)
 FindsAt millis rows None = NoneAt millis rows
 
+-- The oldest of `count` rows is one more than what has to stay, as the others last for `rest`.
+abbrev pub IsSurplus : (depth count rest : ℕ) → Type 0
+IsSurplus depth count rest = (256 < count) ⊎ ((2 ≤ count) × (depth ≤ rest))
+
 -- ---- What a recording may read
 
 abbrev pub Each : {A : Type 0} (Is : A → Type 0) → List A → Type 0

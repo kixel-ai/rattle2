@@ -1,5 +1,6 @@
 //! moq-json's values and frames: which JSON is taken, which frames bring a reader to a new value, and what a reader makes of
-//! them. `moq_json_window` has the streams and windows. Text and `serde` stay in Rust, which passes each value as a block of bytes that `moq_json_doc` describes.
+//! them. `moq_json_window` has the streams and windows. Text and `serde` stay in Rust, which passes each value as a block of
+//! bytes that `moq_json_doc` describes.
 //!
 //! It is a program because only a program has the MIR that `mir2rs` translates.
 

@@ -1,1 +1,15 @@
 deps = ["moq_json_doc"]
+
+# What it is a port of, and what compares the two. `moq_json` is the program that has its Rust.
+[oracle]
+harness = "parity/json"
+checkout = "moq.json"
+answers = "moq.txt"
+count = 1000000
+
+[oracle.files."moq.json"]
+"rs/moq-json/src/window/decoder.rs" = "6f4b73fb1286a2de93178836414732aa8beb5225"
+"rs/moq-json/src/window/encoder.rs" = "3ab8cf5c6344f20e8df5c06b54cce45fb3a73eb5"
+"rs/moq-json/src/window/op.rs" = "cbce80770150e86eb8ec2fb73398ab9cabb33775"
+"rs/moq-json/src/stream/decoder.rs" = "7877968e5212fd98db5b3b6d21607b0df0595216"
+"rs/moq-json/src/stream/encoder.rs" = "7d4643c02cc2bab06abbf5a4818f03b5a1cb1fc8"

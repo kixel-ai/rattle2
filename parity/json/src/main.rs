@@ -1,6 +1,7 @@
 mod inputs;
 #[path = "../../../json/tests/steps/mod.rs"]
 mod steps;
+mod window;
 #[path = "../../words.rs"]
 mod words;
 
@@ -22,7 +23,11 @@ fn main() {
     {
         return write_scripts(count.parse().expect("COUNT"));
     }
-    match words::asked().1 {
+    let (name, work) = words::asked();
+    if name == "moq_json_window" {
+        return window::work(work);
+    }
+    match work {
         Work::Record => record(),
         Work::Compare(count) => {
             many_frames();
@@ -37,6 +42,8 @@ fn write_scripts(count: u64) {
         // Every other one has the numbers that JavaScript doesn't.
         let script = inputs::script(seed % 2 == 0, &mut Pcg64Mcg::seed_from_u64(seed));
         println!("{}", json!([script, run::<Port>(&script)]));
+        let script = inputs::window(seed % 2 == 0, &mut Pcg64Mcg::seed_from_u64(seed));
+        println!("{}", json!([script, steps::window::run::<Port>(&script)]));
     }
 }
 
@@ -106,7 +113,12 @@ impl Codec for Moq {
 }
 
 fn compare(script: &Value) -> Vec<Value> {
-    let (moq, port) = (run::<Moq>(script), run::<Port>(script));
+    alike(script, run::<Moq>(script), run::<Port>(script))
+}
+
+/// The answers, if both have the same.
+fn alike(script: &Value, moq: Vec<Value>, port: Vec<Value>) -> Vec<Value> {
+    assert_eq!(moq.len(), port.len());
     // As text, since `Value` has 0.0 and -0.0 equal.
     for (index, (moq, port)) in moq.iter().zip(&port).enumerate() {
         assert_eq!(
@@ -173,25 +185,32 @@ const WORDS: [&str; 9] = [
     "[\"reset\"",
 ];
 
+/// Runs `one` for each seed, on some threads.
+fn each(count: u64, one: impl Fn(&mut Pcg64Mcg) + Sync) {
+    std::thread::scope(|scope| {
+        for thread in 0..THREADS {
+            let one = &one;
+            scope.spawn(move || {
+                for seed in (thread..count).step_by(THREADS as usize) {
+                    one(&mut Pcg64Mcg::seed_from_u64(seed));
+                }
+            });
+        }
+    });
+}
+
 fn fuzz(count: u64) {
     let seen = WORDS.map(|_| AtomicU64::new(0));
     let merged = AtomicU64::new(0);
-    std::thread::scope(|scope| {
-        for thread in 0..THREADS {
-            let (seen, merged) = (&seen, &merged);
-            scope.spawn(move || {
-                for seed in (thread..count).step_by(THREADS as usize) {
-                    let script = inputs::script(false, &mut Pcg64Mcg::seed_from_u64(seed));
-                    let answers = compare(&script);
-                    merged.fetch_add(merges(&script, &answers), Ordering::Relaxed);
-                    for answer in answers {
-                        let answer = answer.to_string();
-                        for (word, seen) in WORDS.iter().zip(seen) {
-                            seen.fetch_add(answer.starts_with(word).into(), Ordering::Relaxed);
-                        }
-                    }
-                }
-            });
+    each(count, |random| {
+        let script = inputs::script(false, random);
+        let answers = compare(&script);
+        merged.fetch_add(merges(&script, &answers), Ordering::Relaxed);
+        for answer in answers {
+            let answer = answer.to_string();
+            for (word, seen) in WORDS.iter().zip(&seen) {
+                seen.fetch_add(answer.starts_with(word).into(), Ordering::Relaxed);
+            }
         }
     });
     let seen: Vec<_> = WORDS.iter().zip(&seen).collect();
@@ -202,15 +221,24 @@ fn fuzz(count: u64) {
 }
 
 fn record() {
+    print_scripts(200_000, |random| {
+        let script = inputs::script(false, random);
+        let answers = compare(&script);
+        (script, answers)
+    });
+}
+
+/// Prints random scripts of about this many bytes, each after the hash of its answers.
+fn print_scripts(most: usize, one: impl Fn(&mut Pcg64Mcg) -> (Value, Vec<Value>)) {
     let mut size = 0;
     for seed in 1 << 32.. {
-        let script = inputs::script(false, &mut Pcg64Mcg::seed_from_u64(seed));
+        let (script, answers) = one(&mut Pcg64Mcg::seed_from_u64(seed));
         let text = script.to_string();
         if text.len() < 600 {
-            println!("{} {text}", hash(&compare(&script)));
+            println!("{} {text}", hash(&answers));
             size += text.len();
         }
-        if size > 200_000 {
+        if size > most {
             break;
         }
     }

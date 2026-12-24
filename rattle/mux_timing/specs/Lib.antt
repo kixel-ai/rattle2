@@ -1,0 +1,16 @@
+-- How many bytes each frame has, in the order that they decode: what stays the same while they are timed.
+pub mod Lemmas
+from Prim.Native.Nat use ℕ
+from Rattle.mux_timing.types use clock-Clock as Clock, clock-Held as Held, timing-Frame as Frame
+from std.List use List, [], ◌∷◌
+
+abbrev pub sizes : List Frame → List ℕ
+sizes [] = []
+sizes (it ∷ rest) = it.size ∷ sizes rest
+
+abbrev pub holds : List Held → List ℕ
+holds [] = []
+holds (it ∷ rest) = it.frame.size ∷ holds rest
+
+abbrev pub held_sizes : Clock → List ℕ
+held_sizes it = holds it.group.held

@@ -1,0 +1,49 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Joining ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, [], refl, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.mux_write.crate.needs as needs
+from Rattle.moq_mux_core.specs.Lemmas.Stamped use subst_both
+from Rattle.moq_mux_core.specs.Written use fragment, moof_size
+from Rattle.moq_mux_core.types use time-Timescale as Timescale
+from Rattle.mux_write.specs use Resolved, Returned, muxed
+from Rattle.mux_write.specs.Lemmas.Emit use payload_at
+from Rattle.mux_write.specs.Lemmas.Resolve use readable_of, returned_of
+from native.List use drop, length
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub frames-resolve-returns {𝓁} : needs.frames-resolve-returns-goal {𝓁}
+frames-resolve-returns known it is =
+    let units = known.args.timescale.units in
+    let over : known.frames.frames-iterator ≡ [] = grind (auto, known.next.ensures.value, known.in-None-next.is) in
+    let same : (it.samples ≡ known.frames.samples) × (it.end ≡ known.frames.at) = (grind_qf only is, grind_qf only is) in
+    let last : Resolved units known.args.is_video known.frames.at known.frames.frames-iterator [] it.end =
+      subst (λ l. Resolved units known.args.is_video known.frames.at l [] it.end) (sym over) (sym same.1) in
+    subst (λ l. Resolved units known.args.is_video known.args.base known.args.frames.now l it.end)
+      (append-nil known.frames.samples ∙ sym same.0) (known.frames.invariant [] it.end last)
+
+pub reread-reread-returns {𝓁} : needs.reread-reread-returns-goal {𝓁}
+reread-reread-returns known plain it is =
+    let info = known.args.info in
+    let payload = known.args.payload.now in
+    let written = known.write-written.ensures.written known.in_ok-written.field-0 known.in_ok-written.is plain.any_frame in
+    let samples = written.0 in
+    let all = muxed info.track info.sequence known.args.base samples payload in
+    let one : 1 ≤ info.timescale.units = grind (auto, known.ranges.info-timescale-invariant) in
+    let can = readable_of info.timescale.units info.is_video info.track info.sequence known.args.base known.in_ok-written.field-0.end known.args.frames.now samples payload
+      known.ranges.info-track known.ranges.info-sequence known.ranges.base one written.1 plain written.6 written.5 in
+    let bytes : known.deref.result.now ≡ fragment all = grind (auto, known.deref.ensures.value) ∙ written.2 in
+    let track = known.new-track.ensures.value in
+    let read = known.read-read.ensures.inverse all can bytes refl (ap (λ d. d.duration) track.2 ∙ known.new.ensures.value.1) in
+    let resolved : Resolved known.new-track.result.timescale.units known.new-track.result.is_video known.args.base known.args.frames.now samples known.in_ok-written.field-0.end =
+      subst_both (λ (t : Timescale) (v : Bool). Resolved t.units v known.args.base known.args.frames.now samples known.in_ok-written.field-0.end) (sym track.0) (sym track.1) written.1 in
+    let returned = returned_of known.new-track.result (moof_size samples + 8) known.args.base known.in_ok-written.field-0.end known.args.frames.now samples read.0.samples
+      (subst (λ (t : Timescale). 1 ≤ t.units) (sym track.0) one) resolved read.2 in
+    let same : it ≡ record { written = known.in_ok-written.field-0; read = known.read-read.result; } = grind_qf only is in
+    (read.0, ap (λ r. r.read) same ∙ read.1, moof_size samples + 8,
+     subst_both (λ (t : Timescale) (v : Bool). Returned t v (moof_size samples + 8) known.args.frames.now read.0.samples) track.0 track.1 returned,
+     ap (λ r. length r.written.bytes) same ∙ written.3,
+     ap (λ r. drop (moof_size samples + 8) r.written.bytes) same ∙ ap (drop (moof_size samples + 8)) written.2
+       ∙ payload_at info.track info.sequence known.args.base samples payload)

@@ -23,7 +23,7 @@ mod store;
 #[cfg(test)]
 mod test;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
 use mir::{Mirs, Named, Releases};
 use repo::Repo;
@@ -781,8 +781,12 @@ impl Host {
                 beside.push((name, text.to_owned()));
             }
         }
-        for (function, ran) in wanted.interpreted.iter().zip(ran) {
-            beside.push((format!("{}.txt", answers::short(function)), read(ran)?));
+        for ((_, name), ran) in wanted.ran().zip(ran) {
+            let text = read(ran)?;
+            if name == "calls.txt" {
+                check_calls(&wanted, &folder, &text)?;
+            }
+            beside.push((name, text));
         }
         beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
         // This comes last, so that it stands beside no older files if this stops before.
@@ -972,6 +976,24 @@ struct Explained {
     target: Target,
     #[serde(flatten)]
     record: Record,
+}
+
+/// Refuses calls that no other language could replay, or that leave out an export.
+fn check_calls(wanted: &answers::Wanted, folder: &str, calls: &str) -> Result<()> {
+    if let Some(line) = answers::malformed(calls) {
+        bail!(
+            "a line for {folder}/mir/calls.txt isn't JSON, so its script has to name each object: {line}"
+        );
+    }
+    let uncalled = wanted.uncalled(calls);
+    ensure!(
+        uncalled.is_empty(),
+        "`{}` calls no {}, so {folder}/mir/calls.txt would lack {}",
+        wanted.calls.as_deref().unwrap_or_default(),
+        uncalled.join(", "),
+        if uncalled.len() == 1 { "it" } else { "them" },
+    );
+    Ok(())
 }
 
 fn json(it: &impl Serialize) -> Result<String> {

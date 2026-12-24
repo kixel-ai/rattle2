@@ -1,0 +1,13 @@
+//! What moq-webrtc does to the text of an SDP offer or answer, ported from its `sdp.rs`. str0m reads and writes the
+//! descriptions themselves, and stays in Rust.
+
+#![total]
+
+pub mod answer;
+pub mod lines;
+pub mod offer;
+pub mod refuse;
+
+pub use answer::{cap_answer, render_answer};
+pub use offer::{Flaw, Offer, READ_TO_END, last_segment, parse_offer, whole};
+pub use refuse::{Lines, Refused};

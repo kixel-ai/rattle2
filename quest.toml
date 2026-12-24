@@ -85,6 +85,7 @@ paths = [
   "migrate/src/**",
   "native/src/udp.c",
   "parity/*.txt",
+  "rattle/**/calls.rt",
   "rattle/**/cases.rt",
   "rattle/**/leases.rt",
   "rattle/**/mir/**",
@@ -115,6 +116,7 @@ paths = [
   "parity/kongest/Cargo.toml",
   "parity/src/**",
   "parity/tests/**",
+  "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/*.tsv",
   "rattle/boundary/mir/**",
@@ -125,7 +127,7 @@ paths = [
   "snek/**",
 ]
 after = ["mir"]
-run = "cargo test -p mir2rs -p migrate -p parity -p snek"
+run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]
@@ -168,6 +170,8 @@ paths = [
   "model/**",
   "mux/**",
   "python/**",
+  "rattle-ir/**",
+  "rattle/**/calls.rt",
   "rattle/**/cases.rt",
   "rattle/**/leases.rt",
   "rattle/**/mir/**",
@@ -175,6 +179,7 @@ paths = [
   "rattle/*/*.s16le",
   "rattle/*/*.txt",
   "rattle/snek.sh",
+  "record/**",
   "rust-toolchain.toml",
   "slab/**",
   "snek.toml",
@@ -200,6 +205,8 @@ paths = [
   "model/**",
   "mux/**",
   "python/**",
+  "rattle-ir/**",
+  "rattle/**/calls.rt",
   "rattle/**/cases.rt",
   "rattle/**/leases.rt",
   "rattle/**/mir/**",
@@ -207,6 +214,7 @@ paths = [
   "rattle/*/*.s16le",
   "rattle/*/*.txt",
   "rattle/snek.sh",
+  "record/**",
   "rust-toolchain.toml",
   "slab/**",
   "snek.toml",
@@ -231,6 +239,7 @@ paths = [
   "generated/spike/**",
   "mir2rs/**",
   "python/**",
+  "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/spike/mir/**",
   "rust-toolchain.toml",
@@ -258,6 +267,7 @@ paths = [
   "mir2rs/**",
   "parity/auth/src/inputs.rs",
   "parity/mux/src/inputs.rs",
+  "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/moq_auth/mir/**",
   "rattle/moq_auth/moq.txt",

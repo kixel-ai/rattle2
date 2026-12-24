@@ -127,6 +127,8 @@ pub struct Rs {
     /// The functions that Rattle's interpreter runs, for the tests to compare.
     #[serde(default)]
     pub interpreted: Vec<String>,
+    /// The function that calls each export and prints a line for each call.
+    pub calls: Option<String>,
     /// The functions whose MIR is there only to read.
     #[serde(default)]
     pub shown: Vec<String>,

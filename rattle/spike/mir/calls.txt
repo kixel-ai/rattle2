@@ -1,0 +1,6 @@
+{"call":"sum_of","args":[""],"result":"0"}
+{"call":"tally","args":[""],"result":"6082024272624116885"}
+{"call":"sum_of","args":["010203"],"result":"6"}
+{"call":"tally","args":["010203"],"result":"2293279611044710182"}
+{"call":"sum_of","args":["ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"],"result":"10200"}
+{"call":"tally","args":["ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"],"result":"6202399868581516285"}

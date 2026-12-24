@@ -1,0 +1,63 @@
+//! Which of our addresses a peer's requests reached, so that answers leave from there: `Route` of moq-webrtc's
+//! `server/mux.rs`, but for its lock.
+
+use crate::key::Addr;
+use crate::registry::MAX_ADDRS;
+
+/// A peer checked one of our candidates, and its request reached this local address, which may be another one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Path {
+    pub peer: Addr,
+    pub candidate: Addr,
+    pub ip: u128,
+}
+
+/// The latest paths of one session, the last one first.
+#[derive(Drop)]
+pub struct Paths {
+    paths: Vec<Path>,
+    ghost few: { length paths ≤ 16 },
+}
+
+impl Paths {
+    pub fn new() -> Paths
+        ensures { result.paths ≡ [] }
+    {
+        Paths { paths: Vec::new() }
+    }
+
+    /// Only a request that the peer signed may teach a path.
+    pub fn learn(&mut self, path: Path)
+        ensures { self.new.paths ≡ take 16 (path ∷ specs.elsewhere path self.old.paths) }
+    {
+        let mut paths = Vec::with_capacity(MAX_ADDRS);
+        paths.push(path);
+        for old in &self.paths {
+            if paths.len() == MAX_ADDRS {
+                break;
+            }
+            if !(old.peer == path.peer && old.candidate == path.candidate) {
+                paths.push(*old);
+            }
+        }
+        self.paths = paths;
+    }
+
+    /// Where an answer to this peer leaves from.
+    pub fn source(&self, peer: Addr, candidate: Addr) -> Option<u128>
+        ensures { result ≡ specs.source peer candidate self.now.paths }
+    {
+        for path in &self.paths {
+            if path.peer == peer && path.candidate == candidate {
+                return Some(path.ip);
+            }
+        }
+        None
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≤ 16 }
+    {
+        self.paths.len()
+    }
+}

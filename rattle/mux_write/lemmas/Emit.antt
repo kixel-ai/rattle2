@@ -1,0 +1,85 @@
+-- The bytes are written one after another, and here they are the boxes.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_mux_core.specs.Lemmas.Written use entries_size, moof_body_size, traf_size, trun_size, width
+from Rattle.moq_mux_core.specs.Written use MDAT, MFHD, MOOF, Muxed, TFDT, box, TFHD, TRAF, TRUN, Shape, boxes, entries, first_flags, flags, fragment, moof, moof_size, shape, traf, trun, trun_word, word
+from Rattle.moq_mux_core.types use written-Entry as Entry
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.mux_write.specs use head, muxed
+from std.Option use some
+from native.List use drop, drop_left, get_elem?, length, length-append
+from std.Bool use cond
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub sized : (all : List Entry) (n : ℕ) → n ≡ length all * width (shape all) + (88 + cond (shape all).is_single 4 0) → n ≡ moof_size all
+sized all n is = omega (is, entries_size (shape all) all)
+
+-- The words ahead of the first sample's flags, where the sizes, the offset and the count may be said in any way.
+front : (track sequence base moof_ traf_ trun_ word_ count offset : ℕ) → List ℕ → List ℕ
+front track sequence base moof_ traf_ trun_ word_ count offset rest =
+    word moof_ ++ (word MOOF ++ (word 16 ++ (word MFHD ++ (word 0 ++ (word sequence ++ (word traf_ ++ (word TRAF
+    ++ (word 16 ++ (word TFHD ++ (word 0 ++ (word track ++ (word 20 ++ (word TFDT ++ (word 0x01000000 ++ (big_endian 8 base
+    ++ (word trun_ ++ (word TRUN ++ (word word_ ++ (word count ++ (word offset ++ rest))))))))))))))))))))
+
+joined : (a b c d : List ℕ) → a ++ (b ++ (c ++ d)) ≡ (((a ++ b) ++ []) ++ []) ++ (c ++ (d ++ []))
+joined a b c d = grind (append_assoc, append-nil)
+
+same_front : (track sequence base word_ : ℕ) (rest : List ℕ) {a a' b b' c c' d d' e e' : ℕ} → a ≡ a' → b ≡ b' → c ≡ c' → d ≡ d' → e ≡ e'
+    → front track sequence base a b c word_ d e rest ≡ front track sequence base a' b' c' word_ d' e' rest
+same_front track sequence base word_ rest {a' = a'} {b = b} {b' = b'} {c = c} {c' = c'} {d = d} {d' = d'} {e = e} one two three four five =
+    ap (λ n. front track sequence base n b c word_ d e rest) one
+    ∙ (ap (λ n. front track sequence base a' n c word_ d e rest) two
+    ∙ (ap (λ n. front track sequence base a' b' n word_ d e rest) three
+    ∙ (ap (λ n. front track sequence base a' b' c' word_ n e rest) four
+    ∙ ap (λ n. front track sequence base a' b' c' word_ d' n rest) five)))
+
+pub assembled : (track sequence base size count : ℕ) (all : List Entry) (payload : List ℕ) → size ≡ moof_size all → count ≡ length all
+    → head track sequence base size ++ (word (trun_word (shape all)) ++ (word count ++ (word (size + 8)
+      ++ (cond (shape all).is_single (word (first_flags all)) [] ++ (entries (shape all) all
+      ++ (word (8 + length payload) ++ (word MDAT ++ payload)))))))
+      ≡ fragment (muxed track sequence base all payload)
+unfolding front
+assembled track sequence base size count all payload is counted =
+    let it = muxed track sequence base all payload in
+    let a : 8 + length (boxes (moof (moof_size all + 8) it)) ≡ size = omega (moof_body_size (moof_size all + 8) it, is) in
+    let b : 8 + length (boxes (traf (moof_size all + 8) it)) ≡ size - 24 = omega (traf_size (moof_size all + 8) it, is) in
+    let c : 8 + length (trun (moof_size all + 8) all) ≡ size - 68 = omega (trun_size (moof_size all + 8) it, is) in
+    let first = cond (shape all).is_single (word (first_flags all)) [] in
+    let mdat = word (8 + length payload) ++ word MDAT in
+    ap (front track sequence base size (size - 24) (size - 68) (trun_word (shape all)) count (size + 8)) (joined first (entries (shape all) all) mdat payload)
+    ∙ same_front track sequence base (trun_word (shape all)) _ (sym a) (sym b) (sym c) counted (ap (λ n. n + 8) is)
+
+pub nested : (h a b c f e m n p : List ℕ) → ((((((((([] ++ h) ++ a) ++ b) ++ c) ++ f) ++ e) ++ m) ++ n) ++ p)
+    ≡ h ++ (a ++ (b ++ (c ++ (f ++ (e ++ (m ++ (n ++ p)))))))
+nested h a b c f e m n p = grind (append_assoc)
+
+pub first_of : (all : List Entry) (it : Entry) → get_elem? all 0 ≡ some it → flags it ≡ first_flags all
+first_of [] _ is = absurd (grind_qf only is)
+first_of (x ∷ _) it is = grind_qf only is
+
+pub fragment_size : (track sequence base : ℕ) (all : List Entry) (payload : List ℕ)
+    → length (fragment (muxed track sequence base all payload)) ≡ moof_size all + 8 + length payload
+fragment_size track sequence base all payload =
+    let it = muxed track sequence base all payload in
+    omega (moof_body_size (moof_size all + 8) it, length-append (boxes (moof (moof_size all + 8) it)) (box MDAT payload ++ []), length-append payload [])
+
+pub steps : {x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 h a b c f e m n p : List ℕ} → x0 ≡ [] → x1 ≡ x0 ++ h → x2 ≡ x1 ++ a → x3 ≡ x2 ++ b → x4 ≡ x3 ++ c
+    → x5 ≡ x4 ++ f → x6 ≡ x5 ++ e → x7 ≡ x6 ++ m → x8 ≡ x7 ++ n → x9 ≡ x8 ++ p
+    → x9 ≡ h ++ (a ++ (b ++ (c ++ (f ++ (e ++ (m ++ (n ++ p)))))))
+steps {h = h} {a = a} {b = b} {c = c} {f = f} {e = e} {m = m} {n = n} {p = p} i0 i1 i2 i3 i4 i5 i6 i7 i8 i9 =
+    grind_qf only (i0, i1, i2, i3, i4, i5, i6, i7, i8, i9) ∙ nested h a b c f e m n p
+
+pub payload_at : (track sequence base : ℕ) (all : List Entry) (payload : List ℕ)
+    → drop (moof_size all + 8) (fragment (muxed track sequence base all payload)) ≡ payload
+payload_at track sequence base all payload =
+    let it = muxed track sequence base all payload in
+    let first = boxes (moof (moof_size all + 8) it) in
+    let header = word (8 + length first) ++ (word MOOF ++ (first ++ (word (8 + length payload) ++ word MDAT))) in
+    let size : length header ≡ moof_size all + 8 = omega (moof_body_size (moof_size all + 8) it, length-append first (word (8 + length payload) ++ word MDAT)) in
+    let same : fragment it ≡ header ++ payload =
+      ap (λ l. word (8 + length first) ++ (word MOOF ++ l)) (sides first (word (8 + length payload) ++ word MDAT) payload) in
+    ap (drop (moof_size all + 8)) same ∙ ap (λ n. drop n (header ++ payload)) (sym size) ∙ drop_left header payload
+  where
+    sides : (a b c : List ℕ) → a ++ (b ++ (c ++ [])) ≡ (a ++ b) ++ c
+    sides a b c = grind (append_assoc, append-nil)

@@ -1,0 +1,353 @@
+//! When each packet to a subscriber goes. One admitted video frame drains to its end, and live audio may go between its
+//! packets.
+//!
+//! The caller asks `ready`, gives `front` to its socket, and tells `sent` what became of it. Nothing else may come in
+//! between: any other call takes the offer back.
+
+use crate::meter::{Cap, Meter};
+use kio::clock::Instant;
+use std::collections::VecDeque;
+use webrtc_mux::key::Addr;
+
+/// str0m's `DATAGRAM_MTU_TARGET`.
+const FIRST: u64 = 1150;
+/// An offer has fewer lines than this, so a line's number is a byte.
+const LINES: usize = 256;
+
+#[derive(Drop)]
+pub struct Packet {
+    pub data: Vec<u8>,
+    pub dst: Addr,
+    /// Which of our addresses it leaves from.
+    pub ip: Option<u128>,
+    /// Its payload, which is what it costs.
+    pub bytes: u64,
+    /// What to bill once it is sent. Only the last packet of a frame has one.
+    pub bill: Option<u64>,
+}
+
+#[derive(Drop)]
+pub enum Audio {
+    Idle,
+    /// A frame that str0m hasn't cut into packets, because that gives them sequence numbers.
+    Waiting { bytes: u64, expires: Instant },
+    /// The packets of the one admitted frame, which share its deadline.
+    Queued { expires: Instant, packets: VecDeque<Packet> },
+}
+
+/// What the caller is sending.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    Nothing,
+    Front,
+    Repair(u64),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ready {
+    /// Nothing waits. Only a new limit matters.
+    Idle,
+    /// Something changed, so poll for audio, and ask again.
+    Again,
+    /// Send `front`, and then call `sent`.
+    Send,
+    /// Wait until one of these, or for a new limit. No `at` means that this limit never lets it go.
+    Wait { at: Option<Instant>, expires: Option<Instant> },
+}
+
+#[derive(Drop)]
+pub struct Egress {
+    meter: Meter,
+    /// The lines whose video group was skipped.
+    skipping: [bool; 256],
+    audio: Audio,
+    video: VecDeque<Packet>,
+    offer: Offer,
+    ghost funded: { specs.IsFunded offer meter audio video },
+}
+
+impl Egress {
+    pub fn new(cap: Option<Cap>, now: Instant) -> Egress
+        ensures { (specs.cap_of result.meter ≡ cap) × (specs.worth result.meter ≤ specs.burst cap) }
+        ensures empty { specs.is_pending result ≡ false }
+    {
+        Egress {
+            meter: Meter::new(cap, now),
+            skipping: [false; 256],
+            audio: Audio::Idle,
+            video: VecDeque::new(),
+            offer: Offer::Nothing,
+        }
+    }
+
+    /// Takes a new limit. The same one again changes nothing.
+    pub fn set_cap(&mut self, cap: Option<Cap>, now: Instant)
+        ensures { specs.cap_of self.new.meter ≡ cap }
+        ensures credit { specs.cap_of self.old.meter ≢ cap → specs.worth self.new.meter ≤ specs.after_set self.old.meter (specs.clock self.new.meter now.nanos) cap }
+        ensures same { specs.cap_of self.old.meter ≡ cap → self.new.meter ≡ self.old.meter }
+        ensures queues { (self.new.audio ≡ self.old.audio) × (self.new.video ≡ self.old.video) }
+    {
+        self.offer = Offer::Nothing;
+        if self.meter.cap() != cap {
+            self.meter.set(cap, now);
+        }
+    }
+
+    /// Drops audio that is late, or that a limit of nothing holds up.
+    fn update(&mut self, now: Instant)
+        ensures { specs.Spends self.old.meter now.nanos 0 self.new.meter }
+        ensures audio { self.new.audio ≡ specs.updated self.old now.nanos }
+        ensures rest { (self.new.video ≡ self.old.video) × (self.new.skipping ≡ self.old.skipping) × (self.new.offer ≡ types.Nothing) }
+    {
+        self.offer = Offer::Nothing;
+        let Some(expires) = self.expires() else { return };
+        if expires <= now || self.meter.is_paused() {
+            self.audio = Audio::Idle;
+            self.meter.cancel_wait();
+        }
+    }
+
+    fn expires(&self) -> Option<Instant>
+        ensures { result ≡ specs.expires self.now.audio }
+    {
+        match &self.audio {
+            Audio::Idle => None,
+            Audio::Waiting { expires, .. } => Some(*expires),
+            Audio::Queued { expires, .. } => Some(*expires),
+        }
+    }
+
+    /// Whether to send a video frame of this line, decided once for each group, before str0m numbers any packet.
+    pub fn admit(&mut self, line: u8, start: bool, bytes: u64, now: Instant) -> bool
+        ensures { specs.Spends self.old.meter now.nanos 0 self.new.meter }
+        // The rest of a group goes as its start did, whatever happens to other lines.
+        ensures rest { start ≡ false → (self.new.skipping ≡ self.old.skipping) × (result ≡ not (specs.is_skipped self.old.skipping line)) }
+        ensures start { result ≡ not (specs.is_skipped self.new.skipping line) }
+        ensures others { (other : ℕ) → other ≢ line → specs.is_skipped self.new.skipping other ≡ specs.is_skipped self.old.skipping other }
+        ensures video { self.new.video ≡ self.old.video }
+    {
+        self.offer = Offer::Nothing;
+        if start {
+            self.update(now);
+            let skip = self.meter.is_paused() || !self.meter.can_start(bytes.min(FIRST), now);
+            self.skipping[line as usize] = skip;
+        }
+        !self.skipping[line as usize]
+    }
+
+    pub fn is_audio_idle(&self) -> bool
+        ensures { result ≡ specs.is_idle self.now.audio }
+    {
+        match &self.audio {
+            Audio::Idle => true,
+            _ => false,
+        }
+    }
+
+    pub fn is_pending(&self) -> bool
+        ensures { result ≡ specs.is_pending self.now }
+    {
+        !self.is_audio_idle() || !self.video.is_empty()
+    }
+
+    /// Offers one audio frame, which goes before video. False if there is one already, which stays.
+    pub fn offer_audio(&mut self, bytes: u64, expires: Instant, now: Instant) -> bool
+        ensures { specs.Spends self.old.meter now.nanos 0 self.new.meter }
+        ensures is { result ≡ specs.is_idle self.old.audio }
+        ensures video { self.new.video ≡ self.old.video }
+    {
+        self.offer = Offer::Nothing;
+        if !self.is_audio_idle() {
+            return false;
+        }
+        self.meter.preempt(now);
+        self.audio = Audio::Waiting { bytes, expires };
+        self.update(now);
+        true
+    }
+
+    /// Whether str0m may cut the audio frame that waits into packets now. They are charged as they are sent.
+    pub fn take_ready_audio(&mut self, now: Instant) -> bool
+        ensures { specs.Spends self.old.meter now.nanos 0 self.new.meter }
+        ensures is { result ≡ true → (specs.is_waiting self.old.audio ≡ true) × (specs.active self.new ≡ []) × (specs.is_idle self.new.audio ≡ false) }
+        ensures video { self.new.video ≡ self.old.video }
+    {
+        self.offer = Offer::Nothing;
+        if let Audio::Waiting { .. } = &self.audio {
+            self.update(now);
+        }
+        let Audio::Waiting { bytes, expires } = &self.audio else { return false };
+        let (bytes, expires) = (*bytes, *expires);
+        if self.meter.ready_at(bytes, now) != Some(now) {
+            return false;
+        }
+        self.audio = Audio::Queued { expires, packets: VecDeque::new() };
+        true
+    }
+
+    /// Queues a packet that str0m made. False if it is of audio that nobody admitted.
+    pub fn push(&mut self, is_audio: bool, packet: Packet) -> bool
+        ensures { (result ≡ false → (self.new.video ≡ self.old.video) × (self.new.audio ≡ self.old.audio)) × (self.new.meter ≡ self.old.meter) }
+        ensures video { is_audio ≡ false → (result ≡ true) × (self.new.video ≡ self.old.video ++ [ packet ]) × (self.new.audio ≡ self.old.audio) }
+    {
+        self.offer = Offer::Nothing;
+        if !is_audio {
+            self.video.push_back(packet);
+            return true;
+        }
+        let Audio::Queued { packets, .. } = &mut self.audio else { return false };
+        packets.push_back(packet);
+        true
+    }
+
+    /// str0m is done with a frame. Its last packet carries the bill, and an audio frame without any is over.
+    pub fn packetized(&mut self, is_audio: bool, bill: Option<u64>)
+        ensures { specs.Spends self.old.meter 0 0 self.new.meter }
+        ensures count { length self.new.video ≡ length self.old.video }
+    {
+        self.offer = Offer::Nothing;
+        if !is_audio {
+            bill_last(&mut self.video, bill);
+            return;
+        }
+        let Audio::Queued { packets, .. } = &mut self.audio else { return };
+        if packets.is_empty() {
+            self.audio = Audio::Idle;
+            self.meter.cancel_wait();
+            return;
+        }
+        bill_last(packets, bill);
+    }
+
+    /// Whether a repair of this size may go now, which it never does with the credit that the next packet waits for.
+    /// If so, send it, and then call `sent`.
+    pub fn repair(&mut self, bytes: u64, now: Instant) -> bool
+        ensures { specs.Spends self.old.meter now.nanos 0 self.new.meter }
+        ensures leaves { result ≡ true → specs.leaves self.new.meter (bytes + specs.head_or_none self.old) }
+        ensures queues { (self.new.audio ≡ self.old.audio) × (self.new.video ≡ self.old.video) }
+    {
+        self.offer = Offer::Nothing;
+        let head = self.head().unwrap_or(0);
+        if !self.meter.has(bytes, head, now) {
+            return false;
+        }
+        self.offer = Offer::Repair(bytes);
+        true
+    }
+
+    fn head(&self) -> Option<u64>
+        ensures { result ≡ specs.head self.now }
+    {
+        match &self.audio {
+            Audio::Waiting { bytes, .. } => Some(*bytes),
+            Audio::Queued { packets, .. } => bytes_of(packets.front()),
+            Audio::Idle => bytes_of(self.video.front()),
+        }
+    }
+
+    /// What to do next.
+    pub fn ready(&mut self, now: Instant) -> Ready
+        ensures { specs.Spends self.old.meter now.nanos 0 self.new.meter }
+        ensures sends { result ≡ types.Send → self.new.offer ≡ types.Front }
+        ensures idle { result ≡ types.Idle → specs.is_pending self.old ≡ false }
+        ensures video { self.new.video ≡ self.old.video }
+    {
+        self.offer = Offer::Nothing;
+        if !self.is_pending() {
+            return Ready::Idle;
+        }
+        let had_audio = !self.is_audio_idle();
+        self.update(now);
+        if had_audio && self.is_audio_idle() {
+            return Ready::Again;
+        }
+        let Some(bytes) = self.head() else { return Ready::Again };
+        let at = self.meter.ready_at(bytes, now);
+        if at != Some(now) {
+            return Ready::Wait { at, expires: self.expires() };
+        }
+        if let Audio::Waiting { .. } = &self.audio {
+            return Ready::Again;
+        }
+        self.offer = Offer::Front;
+        Ready::Send
+    }
+
+    /// The packet to send, once `ready` says so.
+    pub fn front(&self) -> Option<&Packet>
+        ensures { specs.referent result ≡ specs.first_of (specs.active self.now) }
+    {
+        match &self.audio {
+            Audio::Waiting { .. } => None,
+            Audio::Queued { packets, .. } => packets.front(),
+            Audio::Idle => self.video.front(),
+        }
+    }
+
+    /// The socket took what was offered, or failed. The credit goes now, so that time spent on a full socket doesn't earn
+    /// any twice. Gives what to bill.
+    pub fn sent(&mut self, now: Instant, accepted: bool) -> Option<u64>
+        // What was sent is always paid.
+        ensures { specs.Spends self.old.meter now.nanos (cond accepted (specs.offered self.old) 0) self.new.meter }
+        ensures bill { result ≡ cond accepted (specs.bill self.old) None }
+        // The rest stays in its order.
+        ensures queues { self.old.offer ≡ types.Front → (specs.lengths self.new) + 1 ≡ specs.lengths self.old }
+    {
+        let offer = std::mem::replace(&mut self.offer, Offer::Nothing);
+        match offer {
+            Offer::Nothing => None,
+            Offer::Repair(bytes) => {
+                if accepted && !self.meter.charge(bytes, now) {
+                    unreachable!();
+                }
+                None
+            }
+            Offer::Front => self.sent_front(now, accepted),
+        }
+    }
+
+    fn sent_front(&mut self, now: Instant, accepted: bool) -> Option<u64>
+        requires { specs.IsFunded types.Front self.old.meter self.old.audio self.old.video }
+        requires offer { self.old.offer ≡ types.Nothing }
+        ensures { specs.Spends self.old.meter now.nanos (cond accepted (specs.head_or_none self.old) 0) self.new.meter }
+        ensures bill { result ≡ cond accepted (specs.bill_of (specs.first_of (specs.active self.old))) None }
+        ensures queues { (specs.lengths self.new) + 1 ≡ specs.lengths self.old }
+        ensures nothing { self.new.offer ≡ types.Nothing }
+    {
+        let has_audio = !self.is_audio_idle();
+        let queue = match &mut self.audio {
+            Audio::Queued { packets, .. } => packets,
+            _ => &mut self.video,
+        };
+        let Some(packet) = queue.pop_front() else { unreachable!() };
+        if !accepted {
+            // Whatever goes out after this can't complete a frame that lost a packet.
+            bill_last(queue, None);
+        }
+        let is_over = has_audio && queue.is_empty();
+        if is_over {
+            self.audio = Audio::Idle;
+        }
+        if accepted && !self.meter.charge(packet.bytes, now) {
+            unreachable!();
+        }
+        if is_over || !accepted && !has_audio {
+            self.meter.cancel_wait();
+        }
+        if accepted { packet.bill } else { None }
+    }
+}
+
+fn bytes_of(packet: Option<&Packet>) -> Option<u64>
+    ensures { result ≡ specs.bytes_of (specs.referent packet) }
+{
+    Some(packet?.bytes)
+}
+
+fn bill_last(packets: &mut VecDeque<Packet>, bill: Option<u64>)
+    ensures { packets.new ≡ specs.billed packets.old bill }
+{
+    if let Some(last) = packets.back_mut() {
+        last.bill = bill;
+    }
+}

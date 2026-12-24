@@ -55,6 +55,7 @@ impl Span {
 pub fn within(data: &[u8], span: Span) -> &[u8]
     requires { span.end ≤ length data.now }
     ensures { length result.now ≡ span.end - span.start }
+    ensures bytes { result.now ≡ drop span.start (take span.end data.now) }
 {
     data.split_at(span.end).0.split_at(span.start).1
 }

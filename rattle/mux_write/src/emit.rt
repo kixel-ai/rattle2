@@ -1,0 +1,183 @@
+//! The bytes of a fragment.
+
+use moq_mux_core::written::Entry;
+
+const MOOF: u32 = 0x6d6f_6f66;
+const MDAT: u32 = 0x6d64_6174;
+const MFHD: u32 = 0x6d66_6864;
+const TRAF: u32 = 0x7472_6166;
+const TFHD: u32 = 0x7466_6864;
+const TFDT: u32 = 0x7466_6474;
+const TRUN: u32 = 0x7472_756e;
+
+/// The `moof` box, but for the `trun` box's flags of the first sample and its entries.
+const MOOF_SIZE: usize = 88;
+
+/// The most that a `trun` box's data offset holds.
+const MAX_OFFSET: usize = 0x7fff_ffff;
+
+/// The flags of a sync sample, that depends on no other one.
+const SYNC: u32 = 0x0200_0000;
+/// The flags of any other sample.
+const NOT_SYNC: u32 = 0x0001_0000;
+
+/// Which fields each entry of the `trun` box has.
+#[derive(Clone, Copy, Drop)]
+struct Fields {
+    durations: bool,
+    /// A lone sample has its flags ahead of its entry.
+    is_single: bool,
+    compositions: bool,
+}
+
+/// Finds the fields that some sample needs.
+fn fields(samples: &[Entry]) -> Fields
+    ensures { specs.of result ≡ specs.shape samples.now }
+{
+    let mut durations = false;
+    let mut compositions = false;
+    'samples: for it in samples.iter() {
+        durations = durations || it.duration.is_some();
+        compositions = compositions || it.composition != 0;
+    }
+    Fields { durations, is_single: samples.len() == 1, compositions }
+}
+
+impl Fields {
+    /// How many bytes an entry has.
+    fn width(self) -> usize
+        ensures { (result ≡ specs.width (specs.of self)) × (result ≤ 16) }
+    {
+        let mut width = 4;
+        if self.durations {
+            width += 4;
+        }
+        if !self.is_single {
+            width += 4;
+        }
+        if self.compositions {
+            width += 4;
+        }
+        width
+    }
+
+    /// The `trun` box's version and flags.
+    fn word(self) -> u32
+        ensures { result ≡ specs.trun_word (specs.of self) }
+    {
+        let mut word = 0x0100_0201;
+        if self.durations {
+            word += 0x100;
+        }
+        word += if self.is_single { 0x004 } else { 0x400 };
+        if self.compositions {
+            word += 0x800;
+        }
+        word
+    }
+}
+
+/// How many bytes the `moof` box has, if its data offset can say that and a box's header.
+fn moof_size(samples: &[Entry], has: Fields) -> Option<u32>
+    requires { specs.of has ≡ specs.shape samples.now }
+    ensures { (n : _) → result ≡ Some n → (n ≡ specs.moof_size samples.now) × (n + 8 < 2 ^ 31) }
+{
+    let first = if has.is_single { 4 } else { 0 };
+    let size = samples.len().checked_mul(has.width())?.checked_add(MOOF_SIZE + first)?;
+    if size > MAX_OFFSET - 8 { None } else { u32::try_from(size).ok() }
+}
+
+#[inline]
+fn put(out: &mut Vec<u8>, word: u32)
+    ensures { out.new ≡ out.old ++ specs.word word }
+{
+    out.extend_from_slice(&word.to_be_bytes());
+}
+
+/// A sample's flags.
+#[inline]
+fn flags(it: &Entry) -> u32
+    ensures { result ≡ specs.flags it.now }
+{
+    if it.is_sync { SYNC } else { NOT_SYNC }
+}
+
+/// The boxes of `moof` ahead of `trun`, and the header of that.
+fn head(out: &mut Vec<u8>, track: u32, sequence: u32, base: u64, size: u32)
+    requires { 88 ≤ size }
+    ensures { out.new ≡ out.old ++ specs.head track sequence base size }
+{
+    put(out, size);
+    put(out, MOOF);
+    put(out, 16);
+    put(out, MFHD);
+    put(out, 0);
+    put(out, sequence);
+    put(out, size - 24);
+    put(out, TRAF);
+    put(out, 16);
+    put(out, TFHD);
+    put(out, 0);
+    put(out, track);
+    put(out, 20);
+    put(out, TFDT);
+    put(out, 0x0100_0000);
+    out.extend_from_slice(&base.to_be_bytes());
+    put(out, size - 68);
+    put(out, TRUN);
+}
+
+/// The entry of a sample.
+#[inline]
+fn entry(out: &mut Vec<u8>, it: &Entry, has: Fields)
+    ensures { out.new ≡ out.old ++ specs.entry (specs.of has) it.now }
+{
+    if has.durations {
+        put(out, it.duration.unwrap_or(0));
+    }
+    put(out, it.size);
+    if !has.is_single {
+        put(out, flags(it));
+    }
+    if has.compositions {
+        out.extend_from_slice(&it.composition.to_be_bytes());
+    }
+}
+
+/// The entries of the samples.
+fn entries(out: &mut Vec<u8>, samples: &[Entry], has: Fields)
+    ensures { out.new ≡ out.old ++ specs.entries (specs.of has) samples.now }
+{
+    'samples: for it in samples.iter() {
+        entry(out, it, has);
+    }
+}
+
+/// A fragment of these samples, or `None` if a box would be too large to say.
+pub fn fragment(track: u32, sequence: u32, base: u64, samples: &[Entry], payload: &[u8]) -> Option<Vec<u8>>
+    ensures {
+        (out : _) → result ≡ Some out
+        → (out ≡ specs.fragment (specs.muxed track sequence base samples.now payload.now))
+          × (length out ≡ specs.moof_size samples.now + 8 + length payload.now)
+          × (specs.moof_size samples.now + 8 < 2 ^ 31)
+          × (8 + length payload.now < 2 ^ 32)
+    }
+{
+    let has = fields(samples);
+    let size = moof_size(samples, has)?;
+    let count = u32::try_from(samples.len()).ok()?;
+    let mdat = u32::try_from(payload.len()).ok()?.checked_add(8)?;
+    let mut out = Vec::with_capacity((size as usize).saturating_add(mdat as usize));
+    head(&mut out, track, sequence, base, size);
+    put(&mut out, has.word());
+    put(&mut out, count);
+    put(&mut out, size + 8);
+    if has.is_single {
+        put(&mut out, flags(&samples[0]));
+    }
+    entries(&mut out, samples, has);
+    put(&mut out, mdat);
+    put(&mut out, MDAT);
+    out.extend_from_slice(payload);
+    Some(out)
+}

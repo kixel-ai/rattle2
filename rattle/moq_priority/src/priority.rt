@@ -113,7 +113,7 @@ impl Ord for Priority {
 			.then(self.subscribe.cmp(&other.subscribe))
 			// Only an update in flight leaves one subscription's groups in two orders, and
 			// keeping the two apart keeps the comparison total meanwhile.
-			.then((self.order == Order::Ascending).cmp(&(other.order == Order::Ascending)))
+			.then(matches!(self.order, Order::Ascending).cmp(&matches!(other.order, Order::Ascending)))
 			// The subscription's own direction: newest first sheds a congested backlog
 			// rather than the live edge, oldest first drains it.
 			.then(match self.order {
@@ -165,7 +165,7 @@ struct PriorityItem {
 
 impl PartialEq for PriorityItem {
 	fn eq(&self, other: &Self) -> bool {
-		self.priority == other.priority && self.id == other.id
+		self.cmp(other).is_eq()
 	}
 }
 
@@ -565,6 +565,7 @@ impl PriorityQueue {
 		requires { pending ≡ [] }
 	{
 		self.state.with(|shared|
+			requires { pending ≡ [] }
 			ensures key { shared.new.roll.name ≡ shared.old.roll.name }
 		{
 			shared.state.pending = pending;

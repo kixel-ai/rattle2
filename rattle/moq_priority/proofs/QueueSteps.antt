@@ -7,9 +7,15 @@ use Rattle.core.specs.Lemmas.Traits.Cmp as laws
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at
 from Rattle.core.specs.Sequences.Search use Finds
 from Rattle.core.specs.Sequences.Slice use HasAt
-from Rattle.core.specs.Traits.Cmp use Greater, Less
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, bool_cmp, int_cmp, nat_cmp
 from Rattle.moq_priority.crate.impl_proofs use priority-impl-Ord-for-PriorityItem-total
 from Rattle.moq_priority.crate.needs use
+    priority-impl-Ord-for-Priority-cmp-returns-goal,
+    priority-impl-PriorityHandle-current-closure-1-FnOnce-call_once-rank-requires-goal,
+    priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-rank-requires-goal,
+    priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-steer-requires-goal,
+    priority-impl-PriorityQueue-removed-closure-1-FnOnce-call_once-remove-requires-goal,
+    priority-impl-PriorityQueue-reuse-closure-1-FnOnce-call_once-invariant_of-shared-goal,
     priority-impl-PriorityState-extract-assert!abort-else-remove-allowed-goal,
     priority-impl-PriorityState-extract-expect-entry-allowed-goal,
     priority-impl-PriorityState-extract-remove-item-allowed-goal,
@@ -45,25 +51,82 @@ from Rattle.moq_priority.crate.needs use
     priority-impl-PriorityState-update_indices_from-loop-idx-preserved-goal,
     priority-impl-PriorityState-update_indices_from-update_location-requires-goal,
     priority-impl-PriorityState-update_location-expect-entry-allowed-goal,
-    priority-impl-PriorityState-update_location-returns-goal
+    priority-impl-PriorityState-update_location-returns-goal,
+    priority-impl-Shared-parked-expect-entry-allowed-goal,
+    priority-impl-Shared-parked-invariant_of-self-goal
 from Rattle.moq_priority.crate.proofs.Homes use
-    counts_freed, counts_put, homes_at, homes_freed, homes_length, homes_none, homes_put, homes_some, moved_counts,
+    claimed_entry, counts_freed, counts_put, homes_at, homes_freed, homes_length, homes_none, homes_put, homes_some, moved_counts,
     renumbered_counts, same_entries
 from Rattle.moq_priority.crate.proofs.Lists use at_put_here, in_has, same_keys, without, without_cases
 from Rattle.moq_priority.crate.proofs.Placing use
-    backfilled, behind_list, demote, entry_there, first_is, found_listed, found_overflowed, last_is, leads_overflow, lends, lent_moves,
+    backfilled, behind_list, demote, entry_there, first_is, found_listed, found_overflowed, last_is, leads_overflow, lends, lent_moves, lent_same,
     placed, placed_entries, popped, popped_none, prioritized, ready, renamed, swap, swap_is_new
 from Rattle.moq_priority.crate.proofs.Queues use Item, entry_added, entry_freed, from_overflow, out_list, overflow_has_not
-from Rattle.moq_priority.specs.Claims use less, one
-from Rattle.moq_priority.specs.Orders use item_cmp
-from Rattle.moq_priority.specs.Queue use Among, Before, HasEntry, Queue, counts, home, homes, moved, renumbered
+from Rattle.moq_priority.specs.Claims use Counts, fits, less, one
+from Rattle.moq_priority.specs.Orders use is_ascending, item_cmp, newest, oldest, priority_cmp
+from Rattle.moq_priority.specs.Queue use Among, Before, HasEntry, Home, Queue, counts, home, homes, moved, renumbered
 from Rattle.moq_priority.specs.Slab use at
-from Rattle.moq_priority.types use Overflow, Vec, priority-PriorityEntry, priority-PriorityItem
+from Rattle.moq_priority.types use Ascending, Descending, Overflow, Vec, priority-PriorityEntry, priority-PriorityItem, track-Order
 from Rattle.std.specs.Collections.BTree use Ascends, is_some, keys, lookup
 from RattleGenerated.Prelude use
     Err, List, None, Ok, Option, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
 from native.List use get_elem?, set
 from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- The order
+
+then_by_then : (a b c : Ordering) → and_then (and_then a b) c ≡ and_then a (and_then b c)
+then_by_then Less _ _ = refl
+then_by_then Equal _ _ = refl
+then_by_then Greater _ _ = refl
+
+abbrev by_direction : ℕ → ℕ → track-Order → Ordering
+by_direction g h Ascending = nat_cmp g h
+by_direction g h Descending = nat_cmp h g
+
+-- Both kinds of streams go by the group once they are of one kind.
+by_group : (a b : track-Order) (g h : ℕ) (last : Ordering)
+    → and_then (bool_cmp (is_ascending a) (is_ascending b)) (and_then (by_direction g h a) last)
+        ≡ and_then (bool_cmp (is_ascending a) (is_ascending b))
+          (and_then (nat_cmp (elim a [ Ascending ↦ g | Descending ↦ 0 ]) (elim b [ Ascending ↦ h | Descending ↦ 0 ]))
+            (and_then (nat_cmp (elim b [ Ascending ↦ 0 | Descending ↦ h ]) (elim a [ Ascending ↦ 0 | Descending ↦ g ])) last))
+by_group Ascending Ascending _ _ _ = refl
+by_group Ascending Descending _ _ _ = refl
+by_group Descending Ascending _ _ _ = refl
+by_group Descending Descending _ _ _ = refl
+
+pub priority-impl-Ord-for-Priority-cmp-returns {𝓁} : priority-impl-Ord-for-Priority-cmp-returns-goal {𝓁}
+priority-impl-Ord-for-Priority-cmp-returns known =
+    let x = known.args.self.now in
+    let y = known.args.other.now in
+    let t = int_cmp y.track x.track in
+    let p = int_cmp y.publisher x.publisher in
+    let s = nat_cmp x.subscribe y.subscribe in
+    let b = bool_cmp (is_ascending x.order) (is_ascending y.order) in
+    let g = by_direction x.group y.group x.order in
+    let last = nat_cmp x.start y.start in
+    let g_is : known.match-order.value ≡ g = elim known.match-order.branch [
+      | inl way ↦ way.value-is ∙ way.cmp-in-Descending.ensures.value ∙ sym (ap (by_direction x.group y.group) way.in-Descending.is)
+      | inr way ↦ way.value-is ∙ way.cmp-in-Ascending.ensures.value ∙ sym (ap (by_direction x.group y.group) way.in-Ascending.is)
+    ] in
+    let one : known.matches!match-order.value ≡ is_ascending x.order = elim known.matches!match-order.branch [
+      | inl way ↦ way.value-is ∙ sym (ap is_ascending way.matches!in-Ascending.is)
+      | inr way ↦ way.value-is ∙ sym (ap is_ascending way.matches!in-Descending.is)
+    ] in
+    let other : known.matches!match-order-2.value ≡ is_ascending y.order = elim known.matches!match-order-2.branch [
+      | inl way ↦ way.value-is ∙ sym (ap is_ascending way.matches!in-Ascending-order.is)
+      | inr way ↦ way.value-is ∙ sym (ap is_ascending way.matches!in-Descending-order.is)
+    ] in
+    let three : known.then-2.result ≡ and_then (and_then t p) s = grind only (
+      known.cmp.ensures.value, known.cmp-2.ensures.value, known.then.ensures.value, known.cmp-3.ensures.value,
+      known.then-2.ensures.value) in
+    let b_is : known.cmp-4.result ≡ b = known.cmp-4.ensures.value ∙ (λ i. bool_cmp (one i) (other i)) in
+    let all : known.then-5.result ≡ and_then (and_then (and_then (and_then (and_then t p) s) b) g) last = grind only (
+      three, b_is, g_is, known.then-3.ensures.value, known.then-4.ensures.value, known.cmp-5.ensures.value,
+      known.then-5.ensures.value) in
+    all ∙ then_by_then (and_then (and_then (and_then t p) s) b) g last ∙ then_by_then (and_then (and_then t p) s) b (and_then g last)
+    ∙ ap (and_then (and_then (and_then t p) s)) (by_group x.order y.order x.group y.group last)
+    ∙ then_by_then (and_then t p) s _ ∙ then_by_then t p _
 
 -- ---- update_location
 
@@ -552,3 +615,56 @@ priority-impl-PriorityState-remove-returns-clause-counts known =
         ∙ moved_counts (homes es) way.in-Some.field-0.id (Vec way.len-tail.result) ∙ freed
       | inr way ↦ ap (λ es. counts (homes es)) way.self-entries-is ∙ freed
     ]
+
+-- ---- Behind the lock
+
+-- What a claim shows of the queue.
+pub claimed_is_there : {claim : Counts} {rolled : List ℕ} {name id : ℕ} {hs : List (Option Home)}
+    → claim ≡ record { name = name; counts = one id } → fits claim.counts rolled ≡ true → rolled ≡ counts hs
+    → HasEntry hs id
+claimed_is_there {claim = claim} {id = id} {hs = hs} is there same =
+    claimed_entry hs id (subst (λ c. fits c (counts hs) ≡ true) (ap (λ (c : Counts). c.counts) is)
+      (subst (λ c. fits claim.counts c ≡ true) same there))
+
+pub priority-impl-Shared-parked-expect-entry-allowed {𝓁} : priority-impl-Shared-parked-expect-entry-allowed-goal {𝓁}
+priority-impl-Shared-parked-expect-entry-allowed known none =
+    let old = known.args.self.old.state in
+    absurd (lends old.entries known.borrow-get_mut.new known.args.id known.get_mut.result known.get_mut.ensures.value
+      (claimed_is_there known.requires known.check.ensures.there known.ranges.self-invariant.claimed) none)
+
+pub priority-impl-Shared-parked-invariant_of-self {𝓁} : priority-impl-Shared-parked-invariant_of-self-goal {𝓁}
+priority-impl-Shared-parked-invariant_of-self known =
+    let old = known.args.self.old.state in
+    let was = known.ranges.self-invariant in
+    let same = lent_same old.entries known.borrow-get_mut.new known.args.id known.get_mut.result known.expect-entry.result
+      known.get_mut.ensures.value known.expect-entry.ensures.value (ap home known.end-entry) in
+    record {
+      rests = renamed same refl refl was.rests;
+      claimed = ap (λ (c : Counts). c.counts) known.check.ensures.same.0 ∙ was.claimed ∙ sym (ap counts same);
+      quiet = was.quiet;
+    }
+
+pub priority-impl-PriorityQueue-removed-closure-1-FnOnce-call_once-remove-requires {𝓁} : priority-impl-PriorityQueue-removed-closure-1-FnOnce-call_once-remove-requires-goal {𝓁}
+priority-impl-PriorityQueue-removed-closure-1-FnOnce-call_once-remove-requires known =
+    (known.ranges.parameter-1-field-0-invariant.rests,
+      claimed_is_there known.requires.lower known.release.ensures.there known.ranges.parameter-1-field-0-invariant.claimed)
+
+pub priority-impl-PriorityQueue-reuse-closure-1-FnOnce-call_once-invariant_of-shared {𝓁} : priority-impl-PriorityQueue-reuse-closure-1-FnOnce-call_once-invariant_of-shared-goal {𝓁}
+priority-impl-PriorityQueue-reuse-closure-1-FnOnce-call_once-invariant_of-shared known =
+    let was = known.ranges.parameter-1-field-0-invariant in
+    record { rests = was.rests; claimed = was.claimed; quiet = known.requires.lower }
+
+pub priority-impl-PriorityHandle-current-closure-1-FnOnce-call_once-rank-requires {𝓁} : priority-impl-PriorityHandle-current-closure-1-FnOnce-call_once-rank-requires-goal {𝓁}
+priority-impl-PriorityHandle-current-closure-1-FnOnce-call_once-rank-requires known =
+    claimed_is_there known.requires.lower known.check.ensures.there known.ranges.parameter-1-field-0-invariant.claimed
+
+pub priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-steer-requires {𝓁} : priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-steer-requires-goal {𝓁}
+priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-steer-requires known =
+    (known.ranges.parameter-1-field-0-invariant.rests,
+      claimed_is_there known.requires.lower known.check.ensures.there known.ranges.parameter-1-field-0-invariant.claimed)
+
+pub priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-rank-requires {𝓁} : priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-rank-requires-goal {𝓁}
+priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-rank-requires known =
+    same_entries (homes known.args.parameter-1.old.state.entries) (homes known.borrow-steer.new.entries)
+      known.steer.ensures.counts known.args.self.id
+      (claimed_is_there known.requires.lower known.check.ensures.there known.ranges.parameter-1-field-0-invariant.claimed)

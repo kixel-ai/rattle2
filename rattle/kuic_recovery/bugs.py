@@ -102,6 +102,8 @@ UNSEEN = [
     ("kuic_timing", "ack_frequency.rt", "            if sequence <= last {", "            if sequence < last {", "script::frequency"),
     # Never looks for a larger MTU again.
     ("kuic_probe", "mtu.rt", "Phase::Complete(now.saturating_add(self.settings.interval))", "Phase::Complete(Instant::from_nanos(u64::MAX))", "script::mtu"),
+    # Misses a late packet that starts a range.
+    ("kuic_spaces", "lost.rt", "if self.packets[middle].number < start {", "if self.packets[middle].number <= start {", "script::lost"),
     # Never acknowledges the last packet of a range.
     ("kuic_spaces", "numbers.rt", "        if number > end {", "        if number >= end {", "own::own"),
     # Believes an ACK of a number that was never sent.

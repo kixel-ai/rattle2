@@ -98,6 +98,33 @@ impl Records {
         Some(packet)
     }
 
+    /// Whether an ACK has any of the packets. Few have one, so this moves none and looks at a few for each range.
+    fn has_any(&self, ack: &Ack<'_>) -> bool {
+        let mut ranges = ack.iter();
+        // The newest range is first, so all that the next ones can have is before this.
+        let mut high = self.packets.len();
+        'ranges: while let Some((start, end)) = ranges.next() {
+            let mut low = 0;
+            'search: while low < high {
+                let middle = low + (high - low) / 2;
+                if self.packets[middle].number < start {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            if let Some(packet) = self.packets.get(high) {
+                if packet.number <= end {
+                    return true;
+                }
+            }
+            if high == 0 {
+                break;
+            }
+        }
+        false
+    }
+
     /// Takes out the packets that the peer has after all, the last first.
     fn take(&mut self, ack: &Ack<'_>) -> Vec<LostPacket> {
         let mut taken = Vec::new();
@@ -153,10 +180,11 @@ impl LostPackets {
     /// Takes out the packets that an ACK says weren't lost.
     pub fn take_acked(&mut self, ack: &Ack<'_>) -> Vec<LostPacket> {
         let Some(records) = self.records.as_deref_mut() else { return Vec::new() };
-        let taken = records.take(ack);
-        if !taken.is_empty() {
-            self.release();
+        if !records.has_any(ack) {
+            return Vec::new();
         }
+        let taken = records.take(ack);
+        self.release();
         taken
     }
 

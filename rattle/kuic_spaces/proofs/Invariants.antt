@@ -2,12 +2,20 @@
 from RattleGenerated.Prelude use ⊤, ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.kuic_spaces.crate.given use lost-impl-LostPackets-all_spurious-given, lost-impl-LostPackets-expire-given, lost-impl-Records-2-shrink-given, lost-impl-Records-take-given
+from Rattle.kuic_spaces.crate.given use lost-impl-LostPackets-all_spurious-given, lost-impl-LostPackets-expire-given, lost-impl-Records-2-shrink-given, lost-impl-Records-has_any-given, lost-impl-Records-take-given
 from Rattle.kuic_spaces.crate.given use numbers-add_tracked-given, numbers-impl-NumberSpace-newly_acked-given, numbers-requeue_oldest-given, numbers-resend_in_flight-given, numbers-retransmit_all-given, numbers-retransmit_oldest-given
 from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
 from Rattle.kuic_spaces.specs.Lemmas.Lost use Turned
 from Rattle.kuic_spaces.specs.Lost use Rising, Sized, sizes
 from RattleGenerated.Prelude use None, Some, length, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
+
+abbrev pub lost-impl-Records-has_any {𝓁} : lost-impl-Records-has_any-given {𝓁, _}
+lost-impl-Records-has_any = record {
+  ranges = λ now. now.high ≤ length now.self.now.packets;
+  ranges-measure = λ now. length now.ranges.bytes.now;
+  search = λ now. (now.low ≤ now.high) × (now.high ≤ length now.self.now.packets);
+  search-measure = λ now. now.high - now.low;
+}
 
 abbrev pub lost-impl-Records-take {𝓁} : lost-impl-Records-take-given {𝓁, _}
 lost-impl-Records-take = record {

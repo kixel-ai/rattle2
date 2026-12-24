@@ -1,13 +1,16 @@
 //! Packets that go out and come in at an even pace, which `just kuic-recovery-bench` counts the instructions of.
 
 use crate::api;
-use crate::script::{START, fold};
+use crate::script::{Ack, START, fold};
 
 /// Sends packets, with data of a stream or only something to acknowledge. Once so many are in flight, the peer acknowledges the oldest for each one that goes out, or
-/// with `lost` one in so many is lost.
+/// with `lost` one in so many is lost. Each ACK is held against all that were lost so far, and has none of them.
 pub fn sending(packets: u64, in_flight: u64, lost: u64, has_data: bool) -> u64 {
     let mut log = Vec::new();
     let mut path = api::Trail::new(8, 1_000_000_000, false, START);
+    let mut blocks = Vec::new();
+    blocks.push(0);
+    let mut ack: Ack = (0, 0, blocks, None);
     for at in 0..packets {
         let now = START.saturating_add(at.saturating_mul(1000));
         log.clear();
@@ -20,6 +23,10 @@ pub fn sending(packets: u64, in_flight: u64, lost: u64, has_data: bool) -> u64 {
                 path.lose(2, now, &mut log);
             } else {
                 path.acked(2, oldest, None, &mut log);
+                if lost != 0 {
+                    ack.0 = oldest;
+                    path.late(2, &ack, None, &mut log);
+                }
             }
         }
     }

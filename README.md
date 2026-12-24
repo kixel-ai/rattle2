@@ -793,7 +793,7 @@ Seven more crates know what a connection sent and received, and when it has to a
 
 The scripts reach every function of the seven crates.
 
-`just kuic-recovery-bugs` plants 50 bugs. Rattle refuses 43 of them, such as a window that is off by one, a loss that counts twice, and a timer that is set once and never again. Its contracts say nothing of the other 7, such as an ACK's timer that is never set again, or an ACK that leaves out the last packet of each range. Those give other answers than `kuic` in the scripts, as do most that Rattle refuses.
+`just kuic-recovery-bugs` plants 51 bugs. Rattle refuses 43 of them, such as a window that is off by one, a loss that counts twice, and a timer that is set once and never again. Its contracts say nothing of the other 8, such as an ACK's timer that is never set again, or an ACK that leaves out the last packet of each range. Those give other answers than `kuic` in the scripts, as do most that Rattle refuses.
 
 **It differs from `kuic` in shape, and in a few answers:**
 
@@ -810,13 +810,13 @@ The scripts reach every function of the seven crates.
 
 | Instructions for each packet | `kuic` | Ours | |
 |---|---:|---:|---:|
-| Sent and acknowledged, 10 in flight | 823 | 967 | +17% |
-| The same, 1,000 in flight | 836 | 983 | +18% |
-| The same, and one in 10 is lost | 858 | 1,010 | +18% |
-| The same as the second, without stream data | 792 | 807 | +2% |
-| Received, with an ACK for every other one | 408 | 349 | -14% |
+| Sent and acknowledged, 10 in flight | 812 | 970 | +19% |
+| The same, 1,000 in flight | 820 | 985 | +20% |
+| The same, and one in 10 is lost. Each ACK is held against the hundreds that were lost before | 1,134 | 1,419 | +25% |
+| The same as the second, without stream data | 780 | 809 | +4% |
+| Received, with an ACK for every other one | 407 | 349 | -14% |
 
-Nearly all of the difference is the stream frames of a packet. `kuic` keeps the first one inline, and ours are a `Vec`, which allocates.
+Without losses, nearly all of the difference is the stream frames of a packet. `kuic` keeps the first one inline, and ours are a `Vec`, which allocates. With losses, the script copies each ACK for `kuic`, and the 214 instructions of that are left out here. Ours has what reading the ACK costs.
 
 ## Foreign calls
 

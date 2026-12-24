@@ -1,7 +1,7 @@
 public_impl kuic_recovery::control "Controller" for "Control"
 public_fn kuic_recovery::flow::sending {
     doc Sends packets, with data of a stream or only something to acknowledge. Once so many are in flight, the peer acknowledges the oldest for each one that goes out, or
-    doc with `lost` one in so many is lost.
+    doc with `lost` one in so many is lost. Each ACK is held against all that were lost so far, and has none of them.
     parameter packets "u64"
     parameter in_flight "u64"
     parameter lost "u64"

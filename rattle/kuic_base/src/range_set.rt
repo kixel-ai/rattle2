@@ -63,6 +63,15 @@ impl RangeSet {
         }
     }
 
+    /// About how many bytes its ranges take on the heap: none for one range, and else those of a tree whose nodes are half full.
+    #[total]
+    pub fn heap(&self) -> u64 {
+        match self {
+            RangeSet::Empty | RangeSet::One { .. } => 0,
+            RangeSet::Tree { runs } => (runs.len() as u64).saturating_mul(48).saturating_add(192),
+        }
+    }
+
     #[total]
     pub fn contains(&self, x: u64) -> bool
         ensures { result ≡ specs.covers self.now x }

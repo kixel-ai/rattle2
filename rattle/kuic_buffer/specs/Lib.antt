@@ -1,6 +1,7 @@
 -- The names that the crate's clauses use.
 pub mod Bytes
 pub mod Chunks
+pub mod Lemmas
 pub mod State
 pub from Bytes use *
 pub from Chunks use *

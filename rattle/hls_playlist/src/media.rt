@@ -1,0 +1,357 @@
+//! The media playlist of one rendition.
+
+use hls_escape::{Token, date, decimal, ends_above, hold_back, quote, seconds, write};
+
+/// A part of a segment, for Low-Latency HLS.
+#[derive(Clone, Copy, Drop)]
+pub struct Part {
+    /// In nanoseconds.
+    pub duration: u128,
+    /// In bytes. Parts follow each other in the segment.
+    pub length: u64,
+    /// Whether a player can start with it.
+    pub is_independent: bool,
+}
+
+/// A segment as a playlist lists it.
+#[derive(Drop)]
+pub struct Segment {
+    pub segment: u64,
+    /// The track and rules that number it.
+    pub tag: Token,
+    /// The init segment that it needs, if that isn't the rendition's own.
+    pub map: Option<Token>,
+    /// In nanoseconds.
+    pub duration: u128,
+    pub is_gap: bool,
+    /// Whether the timeline jumps before it.
+    pub is_discontinuity: bool,
+    /// When it starts on the wall clock, in nanoseconds after 1970.
+    pub date: Option<u64>,
+    pub parts: Vec<Part>,
+}
+
+/// A segment that isn't complete, of which only the parts are listed.
+#[derive(Drop)]
+pub struct Open {
+    pub segment: u64,
+    pub tag: Token,
+    pub map: Option<Token>,
+    pub is_discontinuity: bool,
+    pub parts: Vec<Part>,
+}
+
+/// All that a playlist says.
+#[derive(Drop)]
+pub struct Snapshot {
+    /// In seconds.
+    pub target_duration: u64,
+    /// The number of the first segment.
+    pub media_sequence: u64,
+    pub discontinuity_sequence: u64,
+    /// Oldest first.
+    pub segments: Vec<Segment>,
+    /// Whether there are no more.
+    pub is_finished: bool,
+    /// The run of the publisher that each URL names.
+    pub generation: Option<Token>,
+    /// How long parts are at most, in nanoseconds. `None` for a playlist without parts.
+    pub part_target: Option<u128>,
+    /// The longest part target of all renditions, so that they hold back alike.
+    pub hold_back: Option<u128>,
+    pub open: Option<Open>,
+    /// Whether to leave out what the player has.
+    pub is_delta: bool,
+}
+
+/// The query that each URL ends with, which has a player's credentials.
+fn suffix(query: Option<&[u8]>, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.suffix query }
+    ensures calm { specs.IsCalm (specs.suffix query) }
+{
+    if let Some(query) = query {
+        out.push(b'?');
+        quote(query, out);
+    }
+}
+
+fn segment_uri(generation: &Option<Token>, tag: &Token, segment: u64, query: Option<&[u8]>, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.segment_url generation.now tag.now segment query }
+    ensures calm { specs.IsCalm (specs.segment_url generation.now tag.now segment query) }
+{
+    write(b"seg/", out);
+    if let Some(generation) = generation {
+        write(generation.bytes(), out);
+        out.push(b'.');
+    }
+    write(tag.bytes(), out);
+    out.push(b'.');
+    decimal(segment as u128, out);
+    write(b".m4s", out);
+    suffix(query, out);
+}
+
+fn map_line(map: &Token, query: Option<&[u8]>, out: &mut Vec<u8>)
+    ensures { specs.Tags out.old out.new }
+{
+    write(b"#EXT-X-MAP:URI=\"init.", out);
+    write(map.bytes(), out);
+    write(b".mp4", out);
+    suffix(query, out);
+    write(b"\"\n", out);
+}
+
+/// A tag that ends with a number.
+fn number_line(tag: &[u8], number: u64, out: &mut Vec<u8>)
+    requires { (others : _) → specs.read (specs.at others specs.Start) tag.now ≡ specs.at others (specs.Tag false) }
+    ensures { specs.Tags out.old out.new }
+    ensures exact { out.new ≡ out.old ++ (tag.now ++ (specs.decimal number ++ [ 10 ])) }
+{
+    write(tag, out);
+    decimal(number as u128, out);
+    out.push(b'\n');
+}
+
+/// The parts of the segment at `uri`. Gives where the next would start.
+fn part_lines(uri: &[u8], parts: &[Part], out: &mut Vec<u8>) -> u64
+    requires { specs.IsCalm uri.now }
+    ensures { specs.Tags out.old out.new }
+{
+    let mut offset: u64 = 0;
+    for part in parts {
+        write(b"#EXT-X-PART:DURATION=", out);
+        seconds(part.duration, out);
+        write(b",URI=\"", out);
+        write(uri, out);
+        write(b"\",BYTERANGE=\"", out);
+        decimal(part.length as u128, out);
+        out.push(b'@');
+        decimal(offset as u128, out);
+        out.push(b'"');
+        if part.is_independent {
+            write(b",INDEPENDENT=YES", out);
+        }
+        out.push(b'\n');
+        offset = offset.saturating_add(part.length);
+    }
+    offset
+}
+
+/// How much of the end a delta update has at least: six target durations.
+fn skip_boundary(target_duration: u64) -> u64 {
+    target_duration.saturating_mul(6)
+}
+
+/// How many segments a delta update leaves out: those that start before the boundary, but never the newest.
+fn skipped(segments: &[Segment], boundary: u128) -> usize {
+    let mut first = segments.len();
+    let mut span: u128 = 0;
+    'recent: while first > 0 {
+        span = span.saturating_add(segments[first - 1].duration);
+        if span > boundary {
+            break;
+        }
+        first -= 1;
+    }
+    first.min(segments.len().saturating_sub(1))
+}
+
+/// The date `duration` after another, if there is one.
+fn after(date: u64, duration: u128) -> Option<u64> {
+    match u64::try_from(duration) {
+        Ok(duration) => date.checked_add(duration),
+        Err(_) => None,
+    }
+}
+
+/// The init segment that a segment needs.
+fn map_of<'a>(map: &'a Option<Token>, init: &'a Token) -> &'a Token {
+    match map {
+        Some(map) => map,
+        None => init,
+    }
+}
+
+fn has_gap(segments: &[Segment]) -> bool {
+    for segment in segments {
+        if segment.is_gap {
+            return true;
+        }
+    }
+    false
+}
+
+/// What the playlist says of parts.
+fn part_head(snapshot: &Snapshot, target: u128, out: &mut Vec<u8>)
+    ensures { specs.Tags out.old out.new }
+{
+    write(b"#EXT-X-PART-INF:PART-TARGET=", out);
+    ends_above(target, out);
+    write(b"\n#EXT-X-SERVER-CONTROL:", out);
+    if !snapshot.is_finished {
+        write(b"CAN-BLOCK-RELOAD=YES,CAN-SKIP-UNTIL=", out);
+        decimal(skip_boundary(snapshot.target_duration) as u128, out);
+        out.push(b',');
+    }
+    write(b"PART-HOLD-BACK=", out);
+    hold_back(snapshot.hold_back.unwrap_or(0), target, out);
+    out.push(b'\n');
+}
+
+/// The lines of one segment. `derived` is the date that a player expects.
+fn segment_lines(
+    snapshot: &Snapshot,
+    segment: &Segment,
+    derived: Option<u64>,
+    query: Option<&[u8]>,
+    out: &mut Vec<u8>,
+)
+    ensures {
+        specs.Goes specs.Start (specs.segment_urls snapshot.now.generation query [ segment.now ]) specs.Start out.old out.new
+    }
+{
+    if let Some(start) = segment.date && (segment.is_discontinuity || derived != Some(start)) {
+        write(b"#EXT-X-PROGRAM-DATE-TIME:", out);
+        date(start, out);
+        out.push(b'\n');
+    }
+    if segment.is_gap {
+        write(b"#EXT-X-GAP\n", out);
+    }
+    let mut uri = Vec::new();
+    segment_uri(&snapshot.generation, &segment.tag, segment.segment, query, &mut uri);
+    if snapshot.part_target.is_some() {
+        part_lines(&uri, &segment.parts, out);
+    }
+    write(b"#EXTINF:", out);
+    seconds(segment.duration, out);
+    write(b",\n", out);
+    write(&uri, out);
+    out.push(b'\n');
+}
+
+/// The parts of the open segment, and where its next one will be.
+fn open_lines(snapshot: &Snapshot, open: &Open, query: Option<&[u8]>, out: &mut Vec<u8>)
+    ensures { specs.Tags out.old out.new }
+{
+    let mut uri = Vec::new();
+    segment_uri(&snapshot.generation, &open.tag, open.segment, query, &mut uri);
+    let offset = part_lines(&uri, &open.parts, out);
+    write(b"#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"", out);
+    write(&uri, out);
+    write(b"\",BYTERANGE-START=", out);
+    decimal(offset as u128, out);
+    out.push(b'\n');
+}
+
+/// The tags that a playlist starts with.
+fn head(snapshot: &Snapshot, out: &mut Vec<u8>)
+    ensures { specs.Tags out.old out.new }
+    ensures first { specs.Reads [] out.old → specs.SaysFirst snapshot.now.media_sequence out.new }
+{
+    // The lowest version that has all the tags below.
+    let version = if snapshot.part_target.is_some() {
+        10
+    } else if has_gap(&snapshot.segments) {
+        8
+    } else {
+        6
+    };
+    number_line(b"#EXTM3U\n#EXT-X-VERSION:", version, out);
+    number_line(b"#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-TARGETDURATION:", snapshot.target_duration, out);
+    number_line(b"#EXT-X-MEDIA-SEQUENCE:", snapshot.media_sequence, out);
+    if let Some(target) = snapshot.part_target {
+        part_head(snapshot, target, out);
+    }
+    if snapshot.discontinuity_sequence > 0 {
+        number_line(b"#EXT-X-DISCONTINUITY-SEQUENCE:", snapshot.discontinuity_sequence, out);
+    }
+}
+
+/// How many of the oldest segments a playlist leaves out.
+fn left_out(snapshot: &Snapshot) -> usize
+    ensures { snapshot.now.is_delta ≡ false → result ≡ 0 }
+{
+    if snapshot.is_delta && !snapshot.is_finished && snapshot.part_target.is_some() {
+        skipped(&snapshot.segments, skip_boundary(snapshot.target_duration) as u128 * 1_000_000_000)
+    } else {
+        0
+    }
+}
+
+/// The init segment of the first segment that a playlist has.
+fn first_map<'a>(snapshot: &'a Snapshot, init: &'a Token) -> &'a Token {
+    if let Some(first) = snapshot.segments.first() {
+        map_of(&first.map, init)
+    } else if let Some(open) = &snapshot.open {
+        map_of(&open.map, init)
+    } else {
+        init
+    }
+}
+
+/// What comes before a segment: whether the timeline jumps, and its init segment if that isn't the `known` one.
+fn start_lines(is_discontinuity: bool, known: Option<&Token>, map: &Token, query: Option<&[u8]>, out: &mut Vec<u8>)
+    ensures { specs.Tags out.old out.new }
+{
+    if is_discontinuity {
+        write(b"#EXT-X-DISCONTINUITY\n", out);
+    }
+    let is_known = match known {
+        Some(known) => known.bytes() == map.bytes(),
+        None => false,
+    };
+    if !is_known {
+        map_line(map, query, out);
+    }
+}
+
+/// What comes after the segments.
+fn tail(snapshot: &Snapshot, init: &Token, known: Option<&Token>, query: Option<&[u8]>, out: &mut Vec<u8>)
+    ensures { specs.Tags out.old out.new }
+{
+    if snapshot.is_finished {
+        write(b"#EXT-X-ENDLIST\n", out);
+    } else if let Some(open) = &snapshot.open {
+        start_lines(open.is_discontinuity, known, map_of(&open.map, init), query, out);
+        open_lines(snapshot, open, query, out);
+    }
+}
+
+/// The playlist. `init` is the rendition's own init segment. A `query` is added to each URL.
+///
+/// Its URLs are those of the segments, but for the oldest in a delta update. It says the number of the first.
+pub fn render(snapshot: &Snapshot, init: &Token, query: Option<&[u8]>) -> Vec<u8>
+    ensures {
+        (skipped : ℕ) × (snapshot.now.is_delta ≡ false → skipped ≡ 0)
+        × specs.Reads (specs.segment_urls snapshot.now.generation query (specs.drop skipped snapshot.now.segments)) result
+    }
+    ensures first { specs.SaysFirst snapshot.now.media_sequence result }
+{
+    let mut out = Vec::new();
+    head(snapshot, &mut out);
+    let at = left_out(snapshot);
+    // The first segment after a skip names its init segment again, as the tag may be left out.
+    let mut known = None;
+    if at == 0 {
+        let first = first_map(snapshot, init);
+        map_line(first, query, &mut out);
+        known = Some(first);
+    } else {
+        number_line(b"#EXT-X-SKIP:SKIPPED-SEGMENTS=", at as u64, &mut out);
+    }
+    let segments = snapshot.segments.as_slice();
+    let (_, listed) = segments.split_at(at.min(segments.len()));
+    let mut derived = None;
+    'segments: for segment in listed {
+        let map = map_of(&segment.map, init);
+        start_lines(segment.is_discontinuity, known, map, query, &mut out);
+        known = Some(map);
+        segment_lines(snapshot, segment, derived, query, &mut out);
+        if let Some(start) = segment.date {
+            derived = after(start, segment.duration);
+        }
+    }
+    tail(snapshot, init, known, query, &mut out);
+    out
+}

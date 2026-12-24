@@ -1,9 +1,10 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 from RattleGenerated.Prelude use ThisTarget
 mod Symbols {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.common.specs.Reading use Reads, position
 from Rattle.inflate.crate.given {𝓁} use symbols-fast-given, symbols-symbols-given
 from Rattle.inflate.specs.Symbols use Looked, Went, rest
@@ -27,6 +28,8 @@ symbols-symbols = record {
       Reads now.input.now now.bits 0
       × (rest now.tables.now now.input.now now.args.bits (take now.args.end now.args.window.old)
           ≡ rest now.tables.now now.input.now now.bits (take now.end now.window.old))
-      × now.end ≤ length now.window.old;
+      × now.end + 322 ≤ length now.window.old
+      × position now.args.bits ≤ position now.bits
+      × now.args.end ≤ now.end;
   turns-measure = λ now. length now.input * 8 - position now.bits;
 }

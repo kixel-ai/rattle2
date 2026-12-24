@@ -1,0 +1,37 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_streams.crate.given use edge-impl-Endpoint-receive-given, pair-run-given, steps-reports-given, steps-woken-given, wire-run-given
+from RattleGenerated.Prelude use ⊤, ◌≡◌
+from native.List use length
+
+abbrev pub edge-impl-Endpoint-receive {𝓁} : edge-impl-Endpoint-receive-given {𝓁, _}
+edge-impl-Endpoint-receive = record {
+  frames = λ _. ⊤;
+  frames-measure = λ now. length now.frames.rest.now;
+}
+
+abbrev pub pair-run {𝓁} : pair-run-given {𝓁, _}
+pair-run = record {
+  steps = λ _. ⊤;
+  steps-measure = λ now. length now.rest;
+}
+
+abbrev pub steps-reports {𝓁} : steps-reports-given {𝓁, _}
+steps-reports = record {
+  reports = λ _. ⊤;
+  reports-measure = λ now. now.left;
+}
+
+abbrev pub steps-woken {𝓁} : steps-woken-given {𝓁, _}
+steps-woken = record {
+  wakes = λ _. ⊤;
+  wakes-measure = λ now. now.left;
+}
+
+abbrev pub wire-run {𝓁} : wire-run-given {𝓁, _}
+wire-run = record {
+  steps = λ _. ⊤;
+  steps-measure = λ now. length now.rest;
+}

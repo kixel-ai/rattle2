@@ -1,0 +1,11 @@
+//! The text of HLS playlists. It follows moq-hls's `export/playlist.rs` and `export/master.rs`.
+#![total]
+#![never_panics]
+
+pub mod codecs;
+pub mod labels;
+pub mod master;
+pub mod media;
+
+pub use master::{Audio, Kind, Video};
+pub use media::{Open, Part, Segment, Snapshot};

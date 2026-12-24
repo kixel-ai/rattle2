@@ -19,7 +19,7 @@ run() {
 for ((entry = 0; entry < entries; entry++)); do
 	passes=1
 	while run 0 "$entry" "$passes" && ((took < least)); do passes=$((passes * 2)); done
-	cost=() idle=() total=()
+	cost=() idle=()
 	for ((round = 0; round < rounds; round++)); do
 		for ((it = 0; it < programs; it++)); do
 			run "$it" "$entry" 0

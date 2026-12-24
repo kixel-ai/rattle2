@@ -1,0 +1,136 @@
+-- The samples that a written fragment claims are counted.
+from RattleGenerated.Prelude use ThisTarget
+mod Counting ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Ok, Option, Some, [], inl, inr, refl, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+use Rattle.moq_mux_core.crate.needs as needs
+from Rattle.moq_mux_core.specs.Lemmas.Boxes use At, Depths, Nested, at_box, at_end, no_error, one_deeper, opened, split
+from Rattle.moq_mux_core.specs.Lemmas.Written use clash, inside
+from Rattle.moq_mux_core.specs.Written use Claims, Counting, Item, LeafClaims, MOOF, Sum, TRAF, TRUN, Walk, word
+from Rattle.moq_mux_core.types use fmp4-Atom as Atom
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The box that was found is one of those left, and either a leaf or one that holds others.
+pub record Next (all : List ℕ) (at samples level deeper n : ℕ) (atom : Atom) (depth : Option ℕ) : Type 0 where
+  pub here : (left : List Item) × At all at left atom
+  pub more : ℕ
+  pub others : ℕ
+  pub sum : samples + (more + others) ≡ n
+  pub rest : Sum (Claims deeper) here.1.rest others
+  pub claim : (LeafClaims here.1.one more × (depth ≡ None))
+      ⊎ (Nested deeper here.1.one more × (depth ≡ Some (level + 1)))
+
+pub next : (all : List ℕ) (at samples level deeper n : ℕ) (atom : Atom) (depth : Option ℕ) → Depths atom.kind depth
+    → level + deeper ≡ 2 → (now : Counting all at samples deeper n) → At all at now.0 atom → Next all at samples level deeper n atom depth
+next all at samples level deeper n atom depth depths sum now here =
+    let parts = split here.one here.rest now.0 now.1 here.left_is now.3 in
+    record {
+      here = (now.0, here);
+      more = parts.0;
+      others = parts.1;
+      sum = omega (now.4, parts.4);
+      rest = parts.3;
+      claim = elim (opened deeper here.one parts.0 parts.2) [
+        inl leaf ↦ inl (leaf, depths.2 (λ is. leaf.0 (sym here.atom_is.same_kind ∙ is)) (λ is. leaf.1 (sym here.atom_is.same_kind ∙ is)))
+        | inr nested ↦ inr (nested, one_deeper level deeper here.one parts.0 atom.kind depth nested sum here.atom_is.same_kind depths)
+      ];
+    }
+
+pub fmp4-count_samples-returns-in_err-next_atom-clause-inverse {𝓁} : needs.fmp4-count_samples-returns-in_err-next_atom-clause-inverse-goal {𝓁}
+fmp4-count_samples-returns-in_err-next_atom-clause-inverse known deeper n held sum small fit is claims =
+    let now = known.boxes.invariant.1 deeper n held sum small fit is claims in
+    absurd (no_error now.0 now.2 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is)
+
+pub fmp4-count_samples-returns-then-inner-level-clause-inverse {𝓁} : needs.fmp4-count_samples-returns-then-inner-level-clause-inverse-goal {𝓁}
+fmp4-count_samples-returns-then-inner-level-clause-inverse known deeper n held sum small fit is claims =
+    let now = known.boxes.invariant.1 deeper n held sum small fit is claims in
+    let here = at_box now.0 now.2 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let it = next _ _ _ known.args.level deeper n _ _ known.depth.ensures.kinds sum now here in
+    elim it.claim [
+      inl leaf ↦ absurd (clash known.in-Some-depth.is leaf.1)
+      | inr nested ↦ absurd (omega (inside nested.1 known.in-Some-depth.is, known.if-inner-level.is))
+    ]
+
+pub fmp4-count_samples-returns-in_err-more-clause-inverse {𝓁} : needs.fmp4-count_samples-returns-in_err-more-clause-inverse-goal {𝓁}
+fmp4-count_samples-returns-in_err-more-clause-inverse known deeper n held sum small fit is claims =
+    let now = known.boxes.invariant.1 deeper n held sum small fit is claims in
+    let here = at_box now.0 now.2 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let it = next _ _ _ known.args.level deeper n _ _ known.depth.ensures.kinds sum now here in
+    elim it.claim [
+      inl leaf ↦ absurd (clash known.in-Some-depth.is leaf.1)
+      | inr nested ↦
+        let level : known.in-Some-depth.field-0 ≡ known.args.level + 1 = inside nested.1 known.in-Some-depth.is in
+        let counted = known.count_samples-more.ensures.inverse nested.0.below it.more nested.0.held (omega (level, sum, nested.0.deeper_is))
+              (omega (it.sum, small)) nested.0.fit (it.here.1.atom_is.has ∙ nested.0.body_is) nested.0.claims in
+        absurd (grind_qf only (counted, known.in_err-more.is))
+    ]
+
+-- What a `trun` says before its fields.
+trun_of : (it : Item) (n : ℕ) → LeafClaims it n → it.kind ≡ TRUN
+    → (w : ℕ) × (rest : List ℕ) × (w < 2 ^ 32) × (n < 2 ^ 32) × (it.body ≡ word w ++ (word n ++ rest))
+trun_of it n claims is = elim claims.2 [
+    inl other ↦ absurd (other.0 is)
+    | inr run ↦ (run.1, run.2, run.3, run.4, run.5)
+  ]
+
+pub fmp4-count_samples-returns-else-clause-inverse {𝓁} : needs.fmp4-count_samples-returns-else-clause-inverse-goal {𝓁}
+fmp4-count_samples-returns-else-clause-inverse known deeper n held sum small fit is claims =
+    let now = known.boxes.invariant.1 deeper n held sum small fit is claims in
+    let here = at_box now.0 now.2 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let it = next _ _ _ known.args.level deeper n _ _ known.depth.ensures.kinds sum now here in
+    elim it.claim [
+      inr nested ↦ absurd (clash nested.1 known.in-None-depth.is)
+      | inl leaf ↦
+        let run = trun_of it.here.1.one it.more leaf.0 (sym it.here.1.atom_is.same_kind ∙ known.if-kind-eq1953658222.is) in
+        let first = known.u32.ensures.inverse run.0 (word it.more ++ run.1) run.2 (known.within.ensures.bytes ∙ it.here.1.atom_is.has ∙ run.4) in
+        let count = known.u32-then-kind-eq1953658222.ensures.inverse it.more run.1 run.3 first.1 in
+        elim known.not-in-Some-then-kind-eq1953658222.branch [
+          inl way ↦ absurd (clash first.0 way.in-None-2.is)
+          | inr way ↦ absurd (clash count.0 way.in-None-3.is)
+        ]
+    ]
+
+pub fmp4-count_samples-boxes-preserved {𝓁} : needs.fmp4-count_samples-boxes-preserved-goal {𝓁}
+fmp4-count_samples-boxes-preserved known =
+    ( grind,
+      λ deeper n held sum small fit is claims.
+        let now = known.boxes.invariant.1 deeper n held sum small fit is claims in
+        let here = at_box now.0 now.2 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+        let it = next _ _ _ known.args.level deeper n _ _ known.depth.ensures.kinds sum now here in
+        let more : known.match-depth.more ≡ it.more =
+          elim known.match-depth.branch [
+            inl way ↦ elim it.claim [
+              inl leaf ↦ absurd (clash way.in-Some-depth.is leaf.1)
+              | inr nested ↦
+                let level : way.in-Some-depth.field-0 ≡ known.args.level + 1 = inside nested.1 way.in-Some-depth.is in
+                let counted = way.count_samples-more.ensures.inverse nested.0.below it.more nested.0.held (omega (level, sum, nested.0.deeper_is))
+                      (omega (it.sum, small)) nested.0.fit (it.here.1.atom_is.has ∙ nested.0.body_is) nested.0.claims in
+                grind_qf only (counted, way.in_ok-more.is, way.more-is)
+            ]
+            | inr way ↦ elim it.claim [
+              inr nested ↦ absurd (clash nested.1 way.in-None-depth.is)
+              | inl leaf ↦ elim way.if-kind-eq1953658222.branch [
+                inl trun ↦
+                  let run = trun_of it.here.1.one it.more leaf.0 (sym it.here.1.atom_is.same_kind ∙ trun.if-kind-eq1953658222.is) in
+                  let first = trun.u32.ensures.inverse run.0 (word it.more ++ run.1) run.2 (trun.within.ensures.bytes ∙ it.here.1.atom_is.has ∙ run.4) in
+                  let count = trun.u32-then-kind-eq1953658222.ensures.inverse it.more run.1 run.3 first.1 in
+                  way.more-is ∙ trun.more-is ∙ trun.more.is ∙ inside count.0 trun.in-Some-3.is
+                | inr other ↦ elim leaf.0.2 [
+                  inl none_ ↦ way.more-is ∙ other.more-is ∙ sym none_.1
+                  | inr run ↦ absurd (other.if-kind-eq1953658222.is (it.here.1.atom_is.same_kind ∙ run.0))
+                ]
+              ]
+            ]
+          ] in
+        let end : known.end-at.result ≡ known.in-Some.field-0.body.end = known.end-at.ensures.value in
+        ( it.here.1.rest, it.others, subst (λ at. Walk known.split_at-data.result.0.now at it.here.1.rest) (sym end) it.here.1.then_, it.rest,
+          grind only (it.sum, more, small, known.saturating_add-samples.ensures.value) ) )
+
+pub fmp4-count_samples-returns-clause-inverse {𝓁} : needs.fmp4-count_samples-returns-clause-inverse-goal {𝓁}
+fmp4-count_samples-returns-clause-inverse known deeper n held sum small fit is claims =
+    let now = known.boxes.invariant.1 deeper n held sum small fit is claims in
+    let none_ = at_end now.0 now.2 known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-None.is in
+    let zero_ : now.1 ≡ 0 = subst (λ l. Sum (Claims deeper) l now.1) none_ now.3 in
+    ap Ok (omega (now.4, zero_))

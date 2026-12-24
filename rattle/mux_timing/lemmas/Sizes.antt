@@ -1,0 +1,46 @@
+-- The sizes of lists that are put together are those of each.
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Rattle.mux_timing.specs use holds, sizes
+from Rattle.mux_timing.types use clock-Held as Held, timing-Frame as Frame
+from native.List use drop, get_elem?, length, set, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub sizes_append : (a b : List Frame) → sizes (a ++ b) ≡ sizes a ++ sizes b
+sizes_append [] _ = refl
+sizes_append (it ∷ a) b = ap (λ l. it.size ∷ l) (sizes_append a b)
+
+pub holds_append : (a b : List Held) → holds (a ++ b) ≡ holds a ++ holds b
+holds_append [] _ = refl
+holds_append (it ∷ a) b = ap (λ l. it.frame.size ∷ l) (holds_append a b)
+
+pub sizes_set : (all : List Frame) (i : ℕ) (was now : Frame) → get_elem? all i ≡ some was → now.size ≡ was.size → sizes (set all i now) ≡ sizes all
+sizes_set [] _ _ _ _ _ = refl
+sizes_set (it ∷ all) zero was now at same = ap (λ n. n ∷ sizes all) (same ∙ sym (grind_qf only at))
+sizes_set (it ∷ all) (suc i) was now at same = ap (λ l. it.size ∷ l) (sizes_set all i was now at same)
+
+pub head_of : {A : Type 0} (all : List A) (it : A) → get_elem? all 0 ≡ some it → all ≡ it ∷ drop 1 all
+head_of [] it is = absurd (grind_qf only is)
+head_of (x ∷ all) it is = grind_qf only is
+
+last_at : {A : Type 0} (all : List A) (it : A) (n : ℕ) → length all ≡ suc n → get_elem? all n ≡ some it → all ≡ take n all ++ [ it ]
+last_at [] it n len _ = absurd (grind_qf only len)
+last_at (x ∷ []) it zero _ is = grind_qf only is
+last_at (x ∷ []) it (suc n) len _ = absurd omega
+last_at (x ∷ y ∷ all) it zero len _ = absurd omega
+last_at (x ∷ y ∷ all) it (suc n) len is = ap (λ l. x ∷ l) (last_at (y ∷ all) it n omega is)
+
+pub last_of : {A : Type 0} (all : List A) (it : A) → get_elem? all (length all - 1) ≡ some it → all ≡ take (length all - 1) all ++ [ it ]
+last_of [] it is = absurd (grind_qf only is)
+last_of (x ∷ all) it is = last_at (x ∷ all) it (length (x ∷ all) - 1) omega is
+
+some_at : {A : Type 0} (all : List A) (n : ℕ) → length all ≡ suc n → get_elem? all n ≡ none → take n all ≡ all
+some_at [] n len _ = absurd (grind_qf only len)
+some_at (x ∷ all) zero _ is = absurd (grind_qf only is)
+some_at (x ∷ []) (suc n) len _ = absurd omega
+some_at (x ∷ y ∷ all) (suc n) len is = ap (λ l. x ∷ l) (some_at (y ∷ all) n omega is)
+
+pub no_last : {A : Type 0} (all : List A) → get_elem? all (length all - 1) ≡ none → take (length all - 1) all ≡ all
+no_last [] _ = refl
+no_last (x ∷ all) is = some_at (x ∷ all) (length (x ∷ all) - 1) omega is

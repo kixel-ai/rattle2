@@ -1,0 +1,92 @@
+-- Samples are given their times one by one, in the order that they were found.
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_mux_core.specs.Written use
+    Each, EntryFits, IsPlaced, IsSample, LastsFor, Pairs, PlacedAs, ReadAs, Stamped, TimeFits, TimesFit, duration_of, flags, ticks
+from Rattle.moq_mux_core.types use fmp4-Placed as Placed, fmp4-Sample as Sample, fmp4-Track as Track, time-Timestamp as Timestamp, written-Entry as Entry
+from Rattle.core.specs.Numbers.Int use SomeIf, magnitude
+from RattleIntegers.Integer use ℤ, negsuc, pos, ◌+ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub pairs_push : {A B : Type 0} {test : A → B → Type 0} (as_ : List A) (bs : List B) {a : A} {b : B}
+    → Pairs test as_ bs → test a b → Pairs test (as_ ++ [ a ]) (bs ++ [ b ])
+pairs_push [] [] _ is = (is, tt)
+pairs_push [] (_ ∷ _) no_ _ = absurd no_
+pairs_push (_ ∷ _) [] no_ _ = absurd no_
+pairs_push (_ ∷ as_) (_ ∷ bs) all is = (all.0, pairs_push as_ bs all.1 is)
+
+pub pairs_length : {A B : Type 0} {test : A → B → Type 0} (as_ : List A) (bs : List B) → Pairs test as_ bs → length as_ ≡ length bs
+pairs_length [] [] _ = refl
+pairs_length [] (_ ∷ _) no_ = absurd no_
+pairs_length (_ ∷ _) [] no_ = absurd no_
+pairs_length (_ ∷ as_) (_ ∷ bs) all = ap suc (pairs_length as_ bs all.1)
+
+pub next_of : {A : Type 0} (done rest : List A) {it : A} → get_elem? (done ++ rest) (length done) ≡ some it
+    → (others : List A) × (rest ≡ it ∷ others)
+next_of [] [] is = absurd (grind_qf only is)
+next_of [] (it ∷ others) is = (others, grind_qf only is)
+next_of (_ ∷ done) rest is = next_of done rest is
+
+pub all_done : {A : Type 0} (done rest : List A) → length (done ++ rest) ≤ length done → rest ≡ []
+all_done [] [] _ = refl
+all_done [] (_ ∷ _) less = absurd (omega less)
+all_done (_ ∷ done) rest less = all_done done rest (omega less)
+
+moved : (a b : ℕ) (c : ℤ) → pos (a + b) +ℤ c ≡ pos a +ℤ (pos b +ℤ c)
+moved a b c = grind (auto)
+
+pub times_of : (base start elapsed : ℕ) (all : List Entry) (found : List Placed) → PlacedAs start elapsed all found
+    → TimesFit (base + elapsed) all → Each (TimeFits base) found
+times_of _ _ _ [] [] _ _ = tt
+times_of _ _ _ [] (_ ∷ _) no_ _ = absurd no_
+times_of _ _ _ (_ ∷ _) [] no_ _ = absurd no_
+times_of base start elapsed (from ∷ rest) (it ∷ more) placed fit =
+    let at_ : pos (base + elapsed) +ℤ from.composition ≡ pos base +ℤ it.at = moved base elapsed _ ∙ ap (λ n. pos base +ℤ n) (sym placed.0.at_is) in
+    ((subst (λ n. pos 0 ≤ℤ n) at_ fit.0, subst (λ n. n <ℤ pos (2 ^ 61)) at_ fit.1),
+     times_of base (start + from.size) (elapsed + ticks from) rest more placed.1 (subst (λ t. TimesFit t rest) omega fit.2))
+
+keyframe : (sync video : Bool) (flags_ : ℕ) (is : Bool) → flags_ ≡ cond sync 0x02000000 0x00010000
+    → (flags_ ≡ 0x02000000 → is ≡ video) → (flags_ ≡ 0x00010000 → is ≡ false) → is ≡ video && sync
+keyframe true video _ _ are if_sync _ = if_sync are ∙ grind_qf
+keyframe false video _ _ are _ if_not = if_not are ∙ grind_qf
+
+pub read_as : (base start elapsed : ℕ) (track : Track) (all : List Entry) (found : List Placed) (samples : List Sample)
+    → PlacedAs start elapsed all found → Pairs (Stamped base track) found samples → ReadAs track start (base + elapsed) all samples
+read_as _ _ _ _ [] [] [] _ _ = tt
+read_as _ _ _ _ [] [] (_ ∷ _) _ no_ = absurd no_
+read_as _ _ _ _ [] (_ ∷ _) _ no_ _ = absurd no_
+read_as _ _ _ _ (_ ∷ _) [] _ no_ _ = absurd no_
+read_as _ _ _ _ (_ ∷ _) (_ ∷ _) [] _ no_ = absurd no_
+read_as base start elapsed track (from ∷ rest) (it ∷ more) (sample ∷ others) placed stamped =
+    let is = placed.0 in
+    let got = stamped.0 in
+    (record {
+       starts = ap (λ p. p.start) got.payload_is ∙ is.starts;
+       ends = ap (λ p. p.end) got.payload_is ∙ is.ends;
+       at_is = got.at_is ∙ ap (λ n. pos base +ℤ n) is.at_is ∙ sym (moved base elapsed _);
+       scale_is = got.scale_is;
+       lasts = subst (λ d. LastsFor track d sample.duration) is.duration_is got.lasts;
+       keyframe_is = keyframe from.is_sync track.is_video it.flags sample.is_keyframe is.flags_are got.if_sync got.if_not;
+     },
+     subst (λ t. ReadAs track (start + from.size) t rest others) omega
+       (read_as base (start + from.size) (elapsed + ticks from) track rest more others placed.1 stamped.1))
+
+pub whole : (n : ℤ) → pos 0 ≤ℤ n → pos (magnitude n) ≡ n
+whole (pos _) _ = refl
+whole (negsuc n) less = absurd (grind_qf only less)
+
+pub some_of : {A : Type 0} {fits : Type 0} {n : A} {found : Option A} → SomeIf found fits n → fits → found ≡ some n
+some_of {fits = fits_} is fits = grind (auto, is, fits)
+
+pub lasting : (track : Track) (n : ℕ) (found : Option Timestamp)
+    → elim found [ some it ↦ (it.value ≡ n) × (it.scale ≡ track.timescale) | none ↦ 0x1fffffffffffffff < n ]
+    → n < 2 ^ 32 → LastsFor track (some n) found
+lasting track n none is less = absurd (omega (is, less))
+lasting track n (some it) is _ = (it, refl, is.0, is.1)
+
+pub subst_both : {A B : Type 0} (P : A → B → Type 0) {a a' : A} {b b' : B} → a ≡ a' → b ≡ b' → P a b → P a' b'
+subst_both P {a} {a'} {b} {b'} one two it = subst (λ y. P a' y) two (subst (λ x. P x b) one it)

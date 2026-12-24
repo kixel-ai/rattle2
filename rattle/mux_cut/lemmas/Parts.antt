@@ -1,0 +1,80 @@
+-- Closing a part moves its frames and bytes, and no others.
+from Prim.Native.Nat use ℕ
+from native.List use length
+from RattleGenerated.Prelude use eqb, true
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_mux_core.specs.Lemmas.Stamped use subst_both
+from Rattle.mux_cut.specs use Closed, Cut, IsPart, Kept, open_sizes, pending, queued_sizes, timing_sizes
+from Rattle.mux_cut.types use muxer-Muxer as Muxer, parts-Part as Part, parts-Parts as Parts, parts-Queued as Queued, parts-Sample as Sample
+from Rattle.mux_cut.specs.Lemmas.Sizes use open_append
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub cut_then : (muxer : Muxer) (from : Option ℕ) (parts : List Part) (sizes_ own : List ℕ) (to : Option ℕ) (more bytes : List ℕ) (end : ℕ) (it : Part)
+    → Cut muxer from parts sizes_ own to → IsPart muxer to more bytes end it
+    → Cut muxer from (parts ++ [ it ]) (sizes_ ++ more) (own ++ bytes) (some end)
+cut_then muxer from [] sizes_ own to more bytes end it cut is =
+    (more, [], bytes, [], end, ap (λ l. l ++ more) cut.0 ∙ sym (append-nil more), ap (λ l. l ++ bytes) cut.1 ∙ sym (append-nil bytes),
+     subst (λ f. IsPart muxer f more bytes end it) cut.2 is, (refl, refl, refl))
+cut_then muxer from (one ∷ rest) sizes_ own to more bytes end it cut is =
+    (cut.0, cut.1 ++ more, cut.2, cut.3 ++ bytes, cut.4, ap (λ l. l ++ more) cut.5 ∙ append_assoc cut.0 cut.1 more,
+     ap (λ l. l ++ bytes) cut.6 ∙ append_assoc cut.2 cut.3 bytes, cut.7,
+     cut_then muxer (some cut.4) rest cut.1 cut.3 to more bytes end it cut.8 is)
+
+pub kept_close : (old now next : Parts) (parts : List Part) (it : Part) → Kept old parts now → Closed now it next → Kept old (parts ++ [ it ]) next
+kept_close old now next parts it kept closed =
+    (kept.0 ++ open_sizes now.«open», kept.1 ++ closed.0,
+     subst (Cut old.muxer old.base (parts ++ [ it ]) (kept.0 ++ open_sizes now.«open») (kept.1 ++ closed.0)) (sym closed.4)
+       (cut_then old.muxer old.base parts kept.0 kept.1 now.base (open_sizes now.«open») closed.0 closed.1 it kept.2
+         (subst (λ m. IsPart m now.base (open_sizes now.«open») closed.0 closed.1 it) kept.5 closed.2)),
+     kept.3 ∙ sym (append_assoc kept.0 (open_sizes now.«open») (queued_sizes now.queue ++ timing_sizes now.timing))
+       ∙ ap (λ l. (kept.0 ++ open_sizes now.«open») ++ l) (sym left),
+     kept.4 ∙ ap (λ l. kept.1 ++ l) closed.3 ∙ sym (append_assoc kept.1 closed.0 next.payload),
+     closed.8 ∙ kept.5, ap timing_sizes closed.7 ∙ kept.6)
+  where
+    left : pending next ≡ queued_sizes now.queue ++ timing_sizes now.timing
+    left = grind (auto, closed.5, closed.6, closed.7)
+
+-- One frame went from the queue to the open part.
+pub kept_timed : (old now next : Parts) (parts : List Part) → Kept old parts now → pending next ≡ pending now → next.payload ≡ now.payload
+    → next.base ≡ now.base → next.muxer ≡ now.muxer → timing_sizes next.timing ≡ timing_sizes now.timing → Kept old parts next
+kept_timed old now next parts kept same payload base muxer timing =
+    (kept.0, kept.1, subst (Cut old.muxer old.base parts kept.0 kept.1) (sym base) kept.2, kept.3 ∙ ap (λ l. kept.0 ++ l) (sym same),
+     kept.4 ∙ ap (λ l. kept.1 ++ l) (sym payload), muxer ∙ kept.5, timing ∙ kept.6)
+
+-- A frame is timed: it leaves the queue for the open part.
+pub pending_moves : (now next : Parts) (first : Queued) (rest : List Queued) (it : Sample) → now.queue ≡ first ∷ rest → next.queue ≡ rest
+    → next.«open» ≡ now.«open» ++ [ it ] → it.frame.size ≡ first.frame.size → timing_sizes next.timing ≡ timing_sizes now.timing
+    → pending next ≡ pending now
+pending_moves now next first rest it was left opened size_ timing =
+    ap (λ l. l ++ (queued_sizes next.queue ++ timing_sizes next.timing)) (ap open_sizes opened ∙ open_append now.«open» [ it ])
+      ∙ append_assoc (open_sizes now.«open») [ it.frame.size ] (queued_sizes next.queue ++ timing_sizes next.timing)
+      ∙ ap (λ l. open_sizes now.«open» ++ l) moved
+  where
+    moved : [ it.frame.size ] ++ (queued_sizes next.queue ++ timing_sizes next.timing) ≡ queued_sizes now.queue ++ timing_sizes now.timing
+    moved = grind (auto, was, left, size_, timing)
+
+-- At the end of a segment, all that was in no part is in one.
+pub kept_all : (start old now : Parts) (parts : List Part) → Kept old parts now → old.muxer ≡ start.muxer → old.base ≡ start.base
+    → old.payload ≡ start.payload → pending old ≡ pending start → pending now ≡ [] → now.payload ≡ []
+    → (last : Option ℕ) × Cut start.muxer start.base parts (pending start) start.payload last
+kept_all start old now parts kept muxer base payload same none_ empty =
+    (now.base,
+     subst_both (λ s b. Cut start.muxer start.base parts s b now.base) sizes_are own_is
+       (subst_both (λ m b. Cut m b parts kept.0 kept.1 now.base) muxer base kept.2))
+  where
+    sizes_are : kept.0 ≡ pending start
+    sizes_are = sym (append-nil kept.0) ∙ ap (λ l. kept.0 ++ l) (sym none_) ∙ sym kept.3 ∙ same
+    own_is : kept.1 ≡ start.payload
+    own_is = sym (append-nil kept.1) ∙ ap (λ l. kept.1 ++ l) (sym empty) ∙ sym kept.4 ∙ payload
+
+pub gathered : {queue more timing left : List ℕ} → queue ≡ more ++ timing → left ≡ [] → queue ++ left ≡ more ++ timing
+gathered {queue} all none_ = ap (λ l. queue ++ l) none_ ∙ append-nil queue ∙ all
+
+pub nothing : (it : Parts) → it.«open» ≡ [] → it.queue ≡ [] → timing_sizes it.timing ≡ [] → pending it ≡ []
+nothing it opened queue timing = grind (auto, opened, queue, timing)
+
+pub none_left : {A : Type 0} (all : List A) → eqb (length all) 0 ≡ true → all ≡ []
+none_left [] _ = refl
+none_left (_ ∷ _) no_ = absurd (grind_qf only no_)

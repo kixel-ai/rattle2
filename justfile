@@ -37,7 +37,7 @@ explain *arguments:
 prune *arguments:
     rattle/snek.sh cache prune {{ arguments }}
 
-# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
+# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses. With `--rust`, keep it in Rattle's dialect of Rust, and prove only that it is memory-safe.
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
@@ -50,7 +50,7 @@ snek-bugs: toolchain
     quest gate python3 -I snek/planted.py
     quest gate python3 -I snek/planted.py --rattle
 
-# Test `just migrate` on a crate of Rust and one that uses it.
+# Test `just migrate` on small crates of Rust, and rattle/thiserror.
 test-migrate: toolchain
     quest gate rattle/test_migrate.sh
 
@@ -134,7 +134,7 @@ crypto-bench: toolchain
 # Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
@@ -171,6 +171,10 @@ fanout-bench mode *args:
     parity/fanout/fetch.sh
     nix develop .#bench --command quest gate parity/fanout/bench.sh {{ mode }} {{ args }}
 
+# Compare the audio ring, the write-once cell and Rattle's other ways to share a number with Rust's (sim, bench or threads).
+lock-free-bench mode *args: (fetch "lock_free" "worker")
+    nix develop .#bench --command quest gate parity/lock_free/bench.sh {{ mode }} {{ args }}
+
 # Compare moq's relay on one chat track with the fanout ring, an engine per worker and what moq has (sim), or test the seam (test). It gets moq from GitHub.
 relay-bench mode *args:
     parity/relay/fetch.sh
@@ -193,7 +197,11 @@ native-ffi-bench mode *args: toolchain
 native-relay: toolchain
     quest gate rattle/native_relay/run.sh
 
-# Compare its instructions and time for each frame with the same cores through mir2rs and rustc.
+# Prove rattle/lockdown, by which a thread gives its rights up, and let Linux refuse what its probe then tries.
+lockdown: toolchain
+    quest gate rattle/lockdown/test.sh
+
+# Compare the relay's instructions and time for each frame with the same cores through mir2rs and rustc.
 native-relay-bench *args: toolchain
     parity/native/bench.sh {{ args }}
 
@@ -421,6 +429,23 @@ mux-record:
     mv .tmp/mux/moq.txt rattle/moq_mux_fmp4/moq.txt
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record jitter >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_jitter/moq.txt
+
+# Compare rattle/moq_webrtc with moq-webrtc, on this many random scripts of each kind, or of only one. It gets moq from GitHub.
+webrtc count="1000000" *kind:
+    parity/webrtc/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/webrtc/Cargo.toml -- {{ count }} {{ kind }}
+
+# Run moq-webrtc's own tests, with real WHIP and WHEP handshakes, while the port runs beside each part that it has and has to do
+# the same. Without two tests that fill its routing table by hand.
+webrtc-lockstep *args:
+    parity/webrtc/fetch.sh lockstep
+    cd .tmp/webrtc/moq && nix shell --inputs-from ../../.. nixpkgs#ffmpeg-headless --command quest gate cargo test -p moq-webrtc -- --skip model::routing --skip model::guards_matter {{ args }}
+
+# Record what moq-webrtc answers, which `just ci` compares with rattle/moq_webrtc. Then run `just mir moq_webrtc`.
+webrtc-record:
+    parity/webrtc/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/webrtc/Cargo.toml -- record >.tmp/webrtc/moq.txt
+    mv .tmp/webrtc/moq.txt rattle/moq_webrtc/moq.txt
 
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000": (kuic "base" count)

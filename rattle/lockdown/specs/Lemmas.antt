@@ -1,0 +1,30 @@
+-- What one more system call does to what a locked thread has done.
+
+from Prim.Native.String use String
+from Rattle.lockdown.specs.Claims use IsLocked, IsLockedFor
+from Rattle.std.specs.Lemmas.Io use all_and_one_more
+from Rattle.std.specs.System.Files use is_among
+from Rattle.std.specs.System.Io use Exchange
+from RattleLanguage.Options use all
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use subst, ◌∙◌, ◌≡◌
+
+one_more : (names : List String) (before : List Exchange) (call : Exchange)
+    → is_among call names ≡ true
+    → IsLockedFor names before
+    → IsLockedFor names (before ++ [ call ])
+one_more names (_ ∷ _ ∷ _ ∷ _ ∷ rest) call is_one (locking, worked, others) =
+    (locking, worked, all_and_one_more (λ it. is_among it names) rest call is_one ∙ others)
+one_more _ [] _ _ never = absurd never
+one_more _ [ _ ] _ _ never = absurd never
+one_more _ [ _, _ ] _ _ never = absurd never
+one_more _ [ _, _, _ ] _ _ never = absurd never
+
+pub still_locked : (names : List String) {before after : List Exchange} (call : Exchange)
+    → before ++ [ call ] ≡ after
+    → is_among call names ≡ true
+    → IsLockedFor names before
+    → IsLockedFor names after
+still_locked names {before} call is_next is_one locked =
+    subst (IsLockedFor names) is_next (one_more names before call is_one locked)

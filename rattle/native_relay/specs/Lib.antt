@@ -1,1 +1,56 @@
 pub mod Allows
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.lockdown.specs use IsLockedFor
+use Rattle.lockdown.specs as lockdown
+pub from Rattle.lockdown.specs use Own
+from Rattle.lockdown.specs.Lemmas use still_locked
+from Rattle.std.specs.System.Files use is_among
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Messages use Sends
+from Rattle.std.specs.System.Linux use Appends, request
+from RattleIntegers.Integer use pos
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Path use ◌∙◌, ◌≡◌
+
+-- All that a worker does once it is locked down: with what is open, the clock, and streams that it accepts.
+abbrev pub served : List String
+served = [
+  "accept4", "setsockopt_nodelay", "read", "sendmsg", "recvfrom", "sendto", "close", "epoll_ctl_add", "epoll_wait",
+  "clock_gettime", "write"
+]
+
+-- It gave up its rights before any of its other calls, and each of those is one of these.
+abbrev pub Serving : List Exchange → Type 0
+Serving = IsLockedFor served
+
+-- What a worker's calls look like at any time.
+abbrev pub LocksFirst : List Exchange → Type 0
+LocksFirst = lockdown.LocksFirst served
+
+abbrev is_served : (name : String) → Bool
+is_served name = is_among (record { request = request name [] []; received = []; result = pos 0 }) served
+
+pub serves : {name : String} {arguments : List ℕ} {sent : List (List ℕ)} {before after : List Exchange}
+    → Appends (request name arguments sent) before after
+    → is_served name ≡ true
+    → Serving before
+    → Serving after
+serves it is_one = still_locked served it.call it.is_next ((λ i. is_served (it.is_call.0 i).name) ∙ is_one)
+
+-- The same for `sendmsg`, whose arguments show its header.
+pub sends : {socket flags : ℕ} {buffers : List (List ℕ)} {address : List ℕ} {before after : List Exchange}
+    → Sends socket buffers address flags before after
+    → Serving before
+    → Serving after
+sends it = still_locked served it.call it.is_next (λ i. is_served (it.name i))
+
+pub begins : (calls : List Exchange) → lockdown.IsLocked calls → Serving calls
+begins (_ ∷ _ ∷ _ ∷ _ ∷ []) it = it
+begins [] never = absurd never
+begins [ _ ] never = absurd never
+begins [ _, _ ] never = absurd never
+begins [ _, _, _ ] never = absurd never
+begins (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _) (_, _, never) = absurd (grind never)

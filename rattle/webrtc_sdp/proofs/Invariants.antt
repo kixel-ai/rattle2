@@ -1,0 +1,52 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.webrtc_sdp.crate.given use
+    answer-cap_answer-given, answer-render_answer-given, answer-restore_sections-given, lines-split_sections-given,
+    offer-whole-given, refuse-is_clean-given, refuse-sort-given, refuse-transport-given
+from Rattle.webrtc_sdp.specs.Texts use all_under, bit, is_rising, starts, text_of, texts_of
+from Rattle.webrtc_sdp.types use FirstOfKind
+from RattleGenerated.Prelude use length, true, ⊤, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub answer-render_answer {𝓁} : answer-render_answer-given {𝓁, _}
+answer-render_answer = record { lines = λ now. ⊤; lines-measure = λ now. length now.rest.now }
+
+abbrev pub answer-cap_answer {𝓁} : answer-cap_answer-given {𝓁, _}
+answer-cap_answer = record { lines = λ now. ⊤; lines-measure = λ now. length now.rest.now }
+
+abbrev pub answer-restore_sections {𝓁} : answer-restore_sections-given {𝓁, _}
+answer-restore_sections = record {
+  lines = λ now. ⊤;
+  lines-measure = λ now. length now.rest.now;
+  refused = λ now. ⊤;
+  refused-measure = λ now. length now.sections - now.next;
+  last = λ now. ⊤;
+  last-measure = λ now. length now.sections - now.next;
+}
+
+abbrev pub lines-split_sections {𝓁} : lines-split_sections-given {𝓁, _}
+lines-split_sections = record {
+  lines = λ now.
+      (text_of now.session ++ texts_of now.sections ++ now.rest.now ≡ now.text.now) × (starts now.sections ≡ true);
+  lines-measure = λ now. length now.rest.now;
+}
+
+abbrev pub offer-whole {𝓁} : offer-whole-given {𝓁, _}
+offer-whole = record { breaks = λ now. ⊤; breaks-measure = λ now. length now.text.now }
+
+abbrev pub refuse-transport {𝓁} : refuse-transport-given {𝓁, _}
+refuse-transport = record { keys = λ now. ⊤; keys-measure = λ now. 7 - now.key }
+
+abbrev pub refuse-sort {𝓁} : refuse-sort-given {𝓁, _}
+refuse-sort = record {
+  loop-section = λ now.
+      (is_rising now.refused ≡ true) × (all_under now.index now.refused ≡ true)
+      × (now.index + length now.section-iterator ≡ length now.args.sections)
+      × (now.lines ≡ FirstOfKind → length now.kept ≤ bit now.audio + bit now.video);
+}
+
+abbrev pub refuse-is_clean {𝓁} : refuse-is_clean-given {𝓁, _}
+refuse-is_clean = record {
+  loop-line = λ now. now.lines ≡ FirstOfKind → now.count ≡ bit now.audio + bit now.video;
+}

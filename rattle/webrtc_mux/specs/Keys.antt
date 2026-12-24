@@ -1,0 +1,26 @@
+-- Tags, and lists of tagged addresses.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.kuic_tokens.specs.Hashes use siphash
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.webrtc_mux.types use key-Addr as Addr, key-Seeds as Seeds
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- What is hashed: the address's bytes, in network order.
+abbrev pub tag_addr : Seeds → Addr → Tagged Addr
+tag_addr seeds addr = record { tag = siphash seeds.key0 seeds.key1 (big_endian 16 addr.ip ++ big_endian 2 addr.port); key = addr }
+
+-- As `Tagged` and `Addr` derive them.
+abbrev pub same : Tagged Addr → Tagged Addr → Bool
+same x y = is_eq (nat_cmp x.tag y.tag) && ((is_eq (nat_cmp x.key.ip y.key.ip) && (is_eq (nat_cmp x.key.port y.key.port) && true)) && true)
+
+abbrev pub lists : List (Tagged Addr) → Tagged Addr → Bool
+lists [] _ = false
+lists (first ∷ rest) addr = same addr first || lists rest addr
+
+abbrev pub without : Tagged Addr → List (Tagged Addr) → List (Tagged Addr)
+without _ [] = []
+without addr (first ∷ rest) = cond (same first addr) (without addr rest) (first ∷ without addr rest)

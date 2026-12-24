@@ -523,6 +523,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kernels"
+version = "0.0.0"
+dependencies = [
+ "memchr",
+ "mir2rs",
+ "moq_mux_core",
+ "swole",
+]
+
+[[package]]
 name = "kio"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -668,6 +678,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lock_free"
+version = "0.0.0"
+dependencies = [
+ "loom",
+ "mir2rs",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -684,6 +702,14 @@ dependencies = [
  "scoped-tls",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "loudness"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "swole",
 ]
 
 [[package]]
@@ -734,8 +760,8 @@ dependencies = [
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-ir",
  "serde",
- "sha2",
  "tempfile",
  "toml",
 ]
@@ -792,6 +818,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_priority"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_relay"
 version = "0.0.0"
 dependencies = [
@@ -821,6 +854,13 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "record",
+]
+
+[[package]]
+name = "moq_webrtc"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]
@@ -1068,6 +1108,14 @@ name = "rangemap"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
+name = "rattle-ir"
+version = "0.0.0"
+dependencies = [
+ "sha2",
+ "tempfile",
+]
 
 [[package]]
 name = "rattle-kuic-buffer"

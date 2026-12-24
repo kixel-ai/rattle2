@@ -10,7 +10,13 @@ use crate::types::{Environment, Id, Result, Type, Types, lookup};
 /// Whether the body, and all that it calls, uses each witness as one of its own trait. Rattle checked that for every
 /// type, so only a table that is never there can break it. What we can't tell here is `true`, and then the translation
 /// of the arm refuses it if it is wrong.
-pub fn fits(types: &mut Types, body: &[Statement], environment: &Environment) -> bool {
+/// `known` keeps the functions for which it is.
+pub fn fits(
+    types: &mut Types,
+    known: &mut HashSet<Instance>,
+    body: &[Statement],
+    environment: &Environment,
+) -> bool {
     let mut walk = Walk {
         types,
         calls: Vec::new(),
@@ -24,7 +30,7 @@ pub fn fits(types: &mut Types, body: &[Statement], environment: &Environment) ->
         // Without a witness, it has no other traits than its own code names.
         if !arguments.iter().any(|&it| walk.is_witness(it))
             || arguments.iter().any(|&it| walk.types.nests_too_deeply(it))
-            || walk.types.fits.contains(&call)
+            || known.contains(&call)
             || seen.contains(&call)
         {
             continue;
@@ -38,7 +44,7 @@ pub fn fits(types: &mut Types, body: &[Statement], environment: &Environment) ->
         }
         seen.insert(call);
     }
-    walk.types.fits.extend(seen);
+    known.extend(seen);
     true
 }
 

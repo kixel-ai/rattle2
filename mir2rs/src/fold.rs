@@ -81,7 +81,19 @@ pub fn fold(items: &[Item]) -> Result<Folded> {
         let mut numbers = HashMap::new();
         let mut next = Vec::new();
         for (text, names) in &shapes {
-            let names: Vec<usize> = names.iter().map(|&it| classes[it]).collect();
+            let names: Vec<usize> = names
+                .iter()
+                .map(|&it| {
+                    plant!(
+                        classes[it],
+                        "fold-names" => 0,
+                        "fold-callees" => match items[it].text.starts_with("pub unsafe fn") {
+                            true => 0,
+                            false => classes[it],
+                        },
+                    )
+                })
+                .collect();
             let number = numbers.len();
             next.push(*numbers.entry((*text, names)).or_insert(number));
         }

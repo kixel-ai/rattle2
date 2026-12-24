@@ -408,6 +408,9 @@ pub fn decode(bytes: &[u8], timed: bool) -> Result<Table, Broken>
         → (total : ℕ) × specs.Laid 0 it.frames total × (it.payload + total ≡ length bytes.now)
     }
     ensures apart { (it : _) → result ≡ Ok it → specs.SkipsApart it.skips }
+    ensures fits {
+        (it : _) (runs : _) → result ≡ Ok it → it.skips ≡ Some runs → specs.RunsFit it.frame_start it.entries runs
+    }
     ensures inverse { (table : _) → specs.IsWritten timed table bytes.now → result ≡ Ok table }
 {
     let (version, rest) = number(bytes)?;

@@ -1100,6 +1100,7 @@ public_fn moq_archive::table::decode {
     clause "ensures"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_type moq_archive::table::SkipRecord {
     doc A record of only skips.

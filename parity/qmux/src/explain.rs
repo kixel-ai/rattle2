@@ -4,7 +4,11 @@ use crate::{edge, script};
 
 type Run = fn(&[u8]) -> u64;
 
-fn answers(run: Run, log: &'static std::thread::LocalKey<std::cell::RefCell<Option<Vec<u64>>>>, bytes: &[u8]) -> Vec<u64> {
+fn answers(
+    run: Run,
+    log: &'static std::thread::LocalKey<std::cell::RefCell<Option<Vec<u64>>>>,
+    bytes: &[u8],
+) -> Vec<u64> {
     log.replace(Some(Vec::new()));
     run(bytes);
     log.take().unwrap()

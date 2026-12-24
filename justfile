@@ -395,6 +395,21 @@ kuic-wire-record:
 kuic-wire-bugs: toolchain
     quest gate python3 -I rattle/kuic_wire/bugs.py
 
+# Compare rattle/qmux with moq's own kuic, on this many random scripts of each kind. It gets moq from GitHub.
+qmux count="1000000":
+    parity/qmux/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/qmux/Cargo.toml -- {{ count }}
+
+# Record what kuic itself answers, which `just ci` compares with rattle/qmux. Then run `just mir qmux`.
+qmux-record:
+    parity/qmux/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/qmux/Cargo.toml -- record >.tmp/qmux/moq.txt
+    mv .tmp/qmux/moq.txt rattle/qmux/moq.txt
+
+# Check that Rattle refuses planted bugs in the crates below rattle/qmux. `just mir qmux` proves them.
+qmux-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py qmux
+
 # Check that Rattle refuses planted bugs in rattle/h264_transform, most of them lanes that change places. `just mir` proves it.
 h264-bugs: toolchain
     quest gate python3 -I rattle/bugs.py h264_transform

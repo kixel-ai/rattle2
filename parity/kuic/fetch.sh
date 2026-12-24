@@ -8,6 +8,8 @@ mkdir -p .tmp/kuic/{range_set,connection}
 prefix=rs/kuic/src/
 while read -r commit blob path; do
 	if [[ "$path" != "$prefix"* ]]; then continue; fi
+	# Those that `rattle/qmux` ports. `parity/qmux/fetch.sh` gets them, with all of kuic.
+	if [ "$commit" = 4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0 ]; then continue; fi
 	file=.tmp/kuic/${path#"$prefix"}
 	if [ "$(git hash-object "$file" 2>/dev/null)" = "$blob" ]; then continue; fi
 	curl -fsSL --retry 3 -o "$file" "https://raw.githubusercontent.com/moq-dev/moq/$commit/$path"

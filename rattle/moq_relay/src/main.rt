@@ -1,7 +1,7 @@
-//! What moq-relay decides when it is replaced or stopped, or when a link's token changes.
+//! What moq-relay decides when it is replaced or stopped, which relays it dials, and what it does when a link's token changes.
 //!
-//! The decisions are in `moq_drain`, `moq_handoff` and `moq_rotate`. This program runs them on scripts, which `parity/handoff`
-//! runs with the real relay too. Only a program has the MIR that `mir2rs` translates to `generated/moq_relay`.
+//! The decisions are in `moq_dial`, `moq_drain`, `moq_handoff` and `moq_rotate`. This program runs them on scripts, which
+//! `parity/handoff` runs with the real relay too. Only a program has the MIR that `mir2rs` translates to `generated/moq_relay`.
 
 #![total]
 

@@ -300,7 +300,8 @@ impl<D: Dial> Dials<D> {
         }
     }
 
-    /// This dial gave up. The peer stays, and is dialed again once more than its token changes.
+    /// This dial gave up. The peer stays, and is dialed again once more than its token changes. Report it before any news from the
+    /// sources: a new address that comes first goes to the dial that is gone, and doesn't start another.
     pub fn ended(&mut self, peer: &[u8], number: u64)
         ensures same { specs.Same self.old self.new }
         ensures marks {

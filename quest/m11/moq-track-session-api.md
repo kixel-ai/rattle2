@@ -12,7 +12,7 @@
   - **Room-again wake:** wake a writer paused after `Taken::Part` when space frees up instead of forcing `EVICTED`.
   - **Newest group at or before a time:** once frames carry timestamps, query the newest group `<= t`.
   - **Why something ended:** distinguish finished vs closed on `End`, and age expiry vs eviction on `Dropped`.
-- State contracts for each new query/event, prove `#![never_panics]` and `#[total]`, add cases in `rattle/moq_track/src/cases.rt`, and delete the session-side workarounds once [the lite session spike](/quest/m11/moq-sessions-sansio-spike.md) lands.
+- State contracts for each new query/event, prove `#![never_panics]` and `#[total]`, add cases in `rattle/moq_track/src/cases.rt`, and delete the session-side workarounds in `rattle/session_tracks` once [the lite session spike](/quest/m11/moq-sessions-sansio-spike.md) lands it (if the spike instead decides to keep session drivers in Rust and does not land `rattle/session_tracks`, omit the workaround-removal step and keep the five `moq_track` API additions).
 
 ## Required
 

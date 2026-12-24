@@ -2,7 +2,7 @@
 
 ## Goal
 
-`just ci`, which runs before every push, passes on `mini`, as it does on `azure-arm`, and checks there all that a Mac can. Then the quests from `m13` to `m15` don't all have to share the x86-64 hosts.
+`just ci`, which runs before every push, passes on `mini`, as it does on `azure-arm`, and checks there all that a Mac can. Then the quests in `m13`, `m14`, and `mir2llvm` (`m17`) don't all have to share the x86-64 hosts.
 
 ## Plan
 

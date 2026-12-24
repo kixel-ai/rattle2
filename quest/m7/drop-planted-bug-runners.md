@@ -9,7 +9,7 @@ Keep the two unproved-translator negative checks — [`mir2rs/tests/planted.py`]
 ## Plan
 
 - Remove `rattle/mutants.py`, `rattle/bugs.py`, `rattle/crate_bugs.py`, `rattle/kodecs_bugs.py`, `rattle/rounds.py`, and every proof-contract `rattle/*/bugs.py` (including `rattle/kuic_base/bugs.py`, `rattle/kuic_wire/bugs.py`, `rattle/native_relay/bugs.py`).
-- Keep `rattle/mir2wasm/bugs.py` (narrowed to its six `UNSEEN` translator negative checks and `just mir2wasm-bugs`) alongside `mir2rs/tests/planted.py`, since `mir2wasm` has no semantic-preservation proof yet and `AGENTS.md` requires translator checks to fail on a deliberately broken translator.
+- Keep `rattle/mir2wasm/bugs.py` (`just mir2wasm-bugs`) alongside `mir2rs/tests/planted.py`, since `mir2wasm` has no semantic-preservation proof yet and `AGENTS.md` requires translator checks to fail on a deliberately broken translator: drop its twelve existing `REFUSED` proof-mutant rows, keep its six `UNSEEN` translator cases and `refusals()` check (so `m17/mir2wasm-soundness-spike.md` can move cases from `UNSEEN` to `REFUSED`), and inline the three helpers (`scratch`, `prove`, `build`) it currently imports from `rattle/mutants.py`.
 - Remove the deleted `*-bugs` recipes from [`justfile`](/justfile) and any CI/gate references to them, keeping `mir2rs/tests/planted.py` (`[tests.planted]` in [`quest.toml`](/quest.toml)), `just mir2wasm-bugs`, and `snek`'s own unit tests.
 - Update [`README.md`](/README.md) to drop stale links to removed `bugs.py` files while keeping the exact proven-vs-tested boundaries intact.
 

@@ -17,7 +17,6 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 |---|---|
 | Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals, and look a thing up once: [that gave more](../README.md#what-each-lever-is-worth) than `noalias` could |
 | `#[inline]`, `#[inline(always)]`, `#[inline(never)]` and `#[cold]` | |
-| `core::hint::select_unpredictable`, which Rattle's own compiler makes an ordinary `if` for now | |
 
 `mir2rs` also refuses to spawn a thread (so `thread::join` too), files, the network and other system calls. Keep those in Rust.
 
@@ -156,7 +155,30 @@ index.insert(seeds.tag(key), node);
 - **An `as` between integers never truncates. It is a goal that the value fits.** The default tactic closes a widening `as` and a masked `(x & 0xff) as u8`. For the rest use `cast_signed` and `cast_unsigned` for a change of sign, `to_be_bytes` for bytes, and `try_from` for input.
 - `+`, `-`, `*`, `<<`, `/` and `[i]` are goals too. For input from a peer, use `checked_` or `saturating_`, or parse once into a type with the bound as an invariant.
 - Each operator on an `f32` or `f64` owes that the result isn't a NaN, even `x * 2.0`. `MaybeNan<f32>` and `Simd<T, N>` (up to 64 lanes) owe nothing: integer lanes wrap, and float lanes may be NaN. An integer lane's `/` or `%` by zero still panics.
-- `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. They are slower than `exp2`.
+- `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. `cbrt_nearest` takes 1.6 times the instructions of glibc's `cbrt`, and about as many with FMA.
+
+### Core's low-level helpers
+
+What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Rattle. [Every experiment](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/kernels/src/helpers.rt) was measured once, at one commit.
+
+| Helper | Use it? |
+|---|---|
+| `Simd` with `first_set`, to find a pattern of a few bytes | **Yes.** A start code after 30,000 bytes takes 23,534 instructions and not 110,375 ([`kernels`](kernels/src/start_code.rt)). Compare a chunk at each offset, `&` the masks, and leave the last bytes to a loop |
+| `words::find_byte`, `rfind_byte` | **Yes, for one search:** 478 and not 8,439 for 1,200 bytes. **Not in a loop that goes on after each hit,** since a peer can make every byte one: that takes 6 times the plain loop's instructions, and 17 times its time. `str::find(char)` has it already |
+| `extend_from_copies`, `extend_from_slice`, `slot::copy_from`, `clone` | **Yes,** and never a loop of `push`: 546 and not 12,396 for 1,200 bytes. These reach `clone_in_bulk` by themselves |
+| `==` on slices | **Yes:** it reaches `eq_in_bulk` by itself, which takes 60% of a loop's instructions, and a sixth with AVX2 |
+| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma`. Else it is slower than one scalar call for each lane ([the numbers](../README.md#a-start-code-and-the-low-level-helpers)) |
+| `*_nearest` | **Only where every machine has to give the same bits,** as in `kongest` |
+| `FloatCast` | **Yes, for Rust's `as` from a float.** It isn't faster |
+| `carrying_mul` and its kin | For clearer contracts. `u128` takes the same instructions |
+| `lowest_one`, `highest_one` | **Not in a hot loop:** a walk over set bits takes a third more than with `trailing_zeros` and a test for 0 |
+| `get_disjoint_mut` | **For its proof, not for speed:** 27% more than `split_at_mut` for two items |
+| `NonZero<T>` | For the size of an `Option`. A proven divisor has no check to save |
+| `are_bytes` | For a proof that needs `< 256`. It runs nothing |
+| `select_unpredictable` | **No:** an ordinary `if` for now, with the same instructions |
+| `asm fn` | **No, unless `Simd` can't say it.** The same loop was no faster by hand, needs a proof of its own, doesn't translate, and can't be in a program whose MIR we write |
+
+MIR also has `carryless_mul`, `bit_deposit`, `sha256_*`, `gather` and `masked_load`, which `core` doesn't expose. Nothing here waits for them: AES-GCM and SHA-256 are foreign, and no loop of ours reads from scattered places.
 
 ### Allocators
 

@@ -1,80 +1,3 @@
-public_fn kernels::helpers::cube_roots {
-    parameter values "&mut [f64]"
-}
-public_fn kernels::helpers::swap_disjoint {
-    doc Swaps two items by two borrows at once.
-    parameter items "&mut [u64]"
-    parameter one "usize"
-    parameter other "usize"
-}
-public_fn kernels::helpers::swap_split {
-    parameter items "&mut [u64]"
-    parameter one "usize"
-    parameter other "usize"
-}
-public_fn kernels::helpers::places_lowest {
-    doc The sum of the places of all bits that are set.
-    parameter words "&[u64]"
-    result "u64"
-}
-public_fn kernels::helpers::places_zeros {
-    parameter words "&[u64]"
-    result "u64"
-}
-public_fn kernels::helpers::scale_carrying {
-    doc Multiplies a long number by a word, and gives the carry.
-    parameter limbs "&mut [u64]"
-    parameter by "u64"
-    result "u64"
-}
-public_fn kernels::helpers::scale_wide {
-    parameter limbs "&mut [u64]"
-    parameter by "u64"
-    result "u64"
-}
-public_fn kernels::helpers::below_select {
-    parameter values "&[u64]"
-    parameter limit "u64"
-    result "u64"
-}
-public_fn kernels::helpers::below_if {
-    parameter values "&[u64]"
-    parameter limit "u64"
-    result "u64"
-}
-public_fn kernels::helpers::equal_bulk {
-    parameter one "&[u8]"
-    parameter other "&[u8]"
-    result "bool"
-}
-public_fn kernels::helpers::equal_loop {
-    parameter one "&[u8]"
-    parameter other "&[u8]"
-    result "bool"
-}
-public_fn kernels::helpers::copy_bulk {
-    parameter bytes "&[u8]"
-    result "Vec<u8>" "alloc::vec::Vec"
-}
-public_fn kernels::helpers::copy_loop {
-    parameter bytes "&[u8]"
-    result "Vec<u8>" "alloc::vec::Vec"
-}
-public_fn kernels::helpers::last_bulk {
-    parameter bytes "&[u8]"
-    parameter byte "u8"
-    result "Option<usize>"
-}
-public_fn kernels::helpers::last_loop {
-    parameter bytes "&[u8]"
-    parameter byte "u8"
-    result "Option<usize>"
-}
-public_fn kernels::helpers::all {
-    doc Uses all of them.
-    parameter bytes "&[u8]"
-    result "bool"
-}
 public_fn kernels::levels::decibels {
     doc Replaces each peak, from 0 up, with its level in decibels, at least -180.
     parameter peaks "&mut [f32]"
@@ -87,26 +10,6 @@ public_fn kernels::levels::amplitudes {
 }
 public_fn kernels::start_code::find {
     doc Where the first `0 0 1` begins. It tests 32 places at a time.
-    parameter bytes "&[u8]"
-    result "Option<usize>"
-    clause "ensures"
-}
-public_fn kernels::start_code::skip {
-    doc The first of the places in whole blocks of 32 that a `0 0 1` begins at, or else how many such places there are.
-    parameter bytes "&[u8]"
-    result "usize"
-    clause "ensures"
-}
-public_fn kernels::start_code::rest {
-    doc The first one from `at` on, where none begins before it.
-    parameter bytes "&[u8]"
-    parameter at "usize"
-    result "Option<usize>"
-    clause "requires"
-    clause "ensures"
-}
-public_fn kernels::start_code::find_by_byte {
-    doc The same by `find_byte`, which looks for each 1.
     parameter bytes "&[u8]"
     result "Option<usize>"
     clause "ensures"

@@ -94,6 +94,10 @@ kuic_buffer: 956 functions, 816 of the library, 0 only for 64 bits
 kuic_ids: 832 functions, 613 of the library, 0 only for 64 bits
 kuic_recovery: 2041 functions, 1131 of the library, 0 only for 64 bits
 kuic_wire: 1195 functions, 793 of the library, 0 only for 64 bits
+lock_free: 627 functions, 572 of the library, 3 only for 64 bits
+  core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
+  core::sync::atomic::plain::impl-Atomic-u64::load
+  core::sync::atomic::plain::impl-Atomic-u64::store
 loudness: 565 functions, 561 of the library, 1 only for 64 bits
   core::num::elementary::faithful::next_one
 moq_archive: 993 functions, 778 of the library, 0 only for 64 bits

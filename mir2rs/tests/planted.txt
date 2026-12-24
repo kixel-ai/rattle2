@@ -17,6 +17,9 @@ hls-race | race | hls | threads | tsan | data race
 fanout-saturating | saturating | fanout | interpreter | debug | left == right
 fanout-leak | leak | fanout | interpreter | asan | LeakSanitizer
 fanout-race | race | fanout | threads | tsan | data race
+lock_free-order | order | lock_free | interpreter | debug | left == right
+lock_free-leak | leak | lock_free | ring | asan | LeakSanitizer
+lock_free-race | race | lock_free | threads | tsan | data race
 slab-saturating | saturating | slab | interpreter | debug | left == right
 slab-precondition | subtraction | slab | interpreter | debug | unsafe precondition
 slab-bounds | bounds | slab | interpreter | debug | unsafe precondition

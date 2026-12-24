@@ -1,0 +1,151 @@
+-- How a log's stream grows, and how a reader goes on along it.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.lock_free.specs.Stream use GoesOn, block_item, samples_in, stream
+from RattleOwnership.Model use Model
+from native.List use
+    drop, drop-drop, drop-take, drop_of_length-le, length, length-drop, length-take, length-take_of_le, take, take-add, take-append, take-append-drop,
+    take-append_of_le,
+    take-take, take_of_length-le
+from std.List use List, [], append_assoc, append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+samples_back : (samples : List ℕ) → samples_in (block_item samples) ≡ samples
+samples_back [] = refl
+samples_back (x ∷ rest) = ap (λ all. x ∷ all) (samples_back rest)
+
+stream_append : (items : List Model) (block : Model) → stream (items ++ [ block ]) ≡ stream items ++ samples_in block
+stream_append [] block = append-nil (samples_in block)
+stream_append (it ∷ rest) block =
+    ap (λ all. samples_in it ++ all) (stream_append rest block)
+    ∙ sym (append_assoc (samples_in it) (stream rest) (samples_in block))
+
+pub stream_add : (items : List Model) (samples : List ℕ)
+    → stream (items ++ [ block_item samples ]) ≡ stream items ++ samples
+stream_add items samples =
+    stream_append items (block_item samples) ∙ ap (λ new. stream items ++ new) (samples_back samples)
+
+-- A block of the first `more` of what comes after the first `done`.
+pub pushed : {old new : List Model} (first : List ℕ) (samples : List ℕ) (done more : ℕ)
+    → stream old ≡ first ++ take done samples
+    → new ≡ old ++ [ block_item (take more (drop done samples)) ]
+    → stream new ≡ first ++ take (done + more) samples
+pushed {old} first samples done more is added =
+    ap stream added
+    ∙ stream_add old (take more (drop done samples))
+    ∙ ap (λ all. all ++ take more (drop done samples)) is
+    ∙ append_assoc first (take done samples) (take more (drop done samples))
+    ∙ ap (λ all. first ++ all) (sym (take-add done more samples))
+
+-- ---- Both ends
+
+stream_both : (one two : List Model) → stream (one ++ two) ≡ stream one ++ stream two
+stream_both [] _ = refl
+stream_both (it ∷ rest) two =
+    ap (λ all. samples_in it ++ all) (stream_both rest two)
+    ∙ sym (append_assoc (samples_in it) (stream rest) (stream two))
+
+front : (one two : List ℕ) → take (length one) (one ++ two) ≡ one
+front [] _ = refl
+front (it ∷ rest) two = ap (λ all. it ∷ all) (front rest two)
+
+-- A reader knows how the log starts, and what it gave out is how that starts.
+pub starts_stream : (known whole : List Model) (given left : List ℕ)
+    → known ≡ take (length known) whole
+    → given ++ left ≡ stream known
+    → given ≡ take (length given) (stream whole)
+starts_stream known whole given left starts is =
+    let after = drop (length known) whole in
+    let all : stream whole ≡ given ++ (left ++ stream after) =
+        ap stream (sym (take-append-drop (length known) whole))
+        ∙ stream_both (take (length known) whole) after
+        ∙ ap (λ first. stream first ++ stream after) (sym starts)
+        ∙ ap (λ first. first ++ stream after) (sym is)
+        ∙ append_assoc given left (stream after) in
+    sym (ap (take (length given)) all ∙ front given (left ++ stream after))
+
+-- What starts the first `written` samples starts them all.
+pub starts_samples : (samples out : List ℕ) (written read : ℕ) → read ≤ length out
+    → take read out ≡ take (length (take read out)) (take written samples)
+    → take read out ≡ take read samples
+starts_samples samples out written read fits is =
+    let long = length-take_of_le read out fits in
+    let within : read ≤ written = omega only (
+        long, ap length is, length-take (length (take read out)) (take written samples), length-take written samples) in
+    is
+    ∙ ap (λ n. take n (take written samples)) long
+    ∙ take-take read written samples
+    ∙ ap (λ n. take n samples) (omega within)
+
+-- ---- Readers
+
+pub stays : (old left : List ℕ) → GoesOn old left [] old left
+stays old left before is = ap (λ all. all ++ left) (append-nil before) ∙ is
+
+pub goes_on : {old left given middle left_2 new left_3 : List ℕ} (more : List ℕ)
+    → GoesOn old left given middle left_2
+    → GoesOn middle left_2 more new left_3
+    → GoesOn old left (given ++ more) new left_3
+goes_on {given} {left_3} more one two before is =
+    ap (λ all. all ++ left_3) (sym (append_assoc before given more)) ∙ two (before ++ given) (one before is)
+
+-- What it gives out was left.
+pub gives : {left more left_2 : List ℕ} (all : List ℕ) → left ≡ more ++ left_2 → GoesOn all left more all left_2
+gives {more} {left_2} _ is before all =
+    append_assoc before more left_2 ∙ ap (λ rest. before ++ rest) (sym is) ∙ all
+
+-- It gave out all that it had, and the next block is there.
+pub finds : {old new : List Model} (samples : List ℕ)
+    → new ≡ old ++ [ block_item samples ]
+    → GoesOn (stream old) [] [] (stream new) samples
+finds {old} samples added before is =
+    ap (λ all. all ++ samples) (append-nil before ∙ sym (append-nil before) ∙ is)
+    ∙ sym (ap stream added ∙ stream_add old samples)
+
+pub taken_more : (done more : ℕ) (out sub : List ℕ) → done ≤ length out
+    → take (done + more) (take done out ++ sub) ≡ take done out ++ take more sub
+taken_more done more out sub fits =
+    let long = length-take_of_le done out fits in
+    take-append (done + more) (take done out) sub
+    ∙ (λ i. take_of_length-le (take done out) {i = done + more} (omega long) i ++ take (is long i) sub)
+  where
+    is : length (take done out) ≡ done → done + more - length (take done out) ≡ more
+    is long = omega long
+
+pub reads_more : {old left middle left_2 next left_3 new left_4 : List ℕ} {written : List ℕ}
+    (done more : ℕ) (out sub : List ℕ)
+    → done ≤ length out
+    → written ≡ take done out ++ sub
+    → GoesOn old left (take done out) middle left_2
+    → GoesOn middle left_2 [] next left_3
+    → left_3 ≡ take more sub ++ left_4
+    → next ≡ new
+    → GoesOn old left (take (done + more) written) new left_4
+reads_more {old} {left} {next} {new} {left_4} done more out sub fits is one two three same =
+    let step = goes_on (take more sub) (goes_on [] one two) (gives next three) in
+    let given = ap (λ all. all ++ take more sub) (append-nil (take done out))
+        ∙ sym (taken_more done more out sub fits) ∙ ap (take (done + more)) (sym is) in
+    subst (λ all. GoesOn old left all new left_4) given (subst (λ s. GoesOn old left _ s left_4) same step)
+
+-- What is copied out of a block, and what stays.
+pub splits : (samples : List ℕ) (len at count : ℕ) → at + count ≤ len
+    → drop at (take len samples) ≡ take count (drop at samples) ++ drop (at + count) (take len samples)
+splits samples len at count fits =
+    let block = take len samples in
+    sym (take-append-drop count (drop at block))
+    ∙ (λ i. first i ++ drop-drop count at block i)
+  where
+    first : take count (drop at (take len samples)) ≡ take count (drop at samples)
+    first =
+        ap (take count) (drop-take at len samples)
+        ∙ take-take count (len - at) (drop at samples)
+        ∙ ap (λ n. take n (drop at samples)) (omega fits)
+
+pub nothing_left : (samples : List ℕ) (len at : ℕ) → len ≤ at → drop at (take len samples) ≡ []
+nothing_left samples len at past = drop_of_length-le (take len samples) {i = at} (omega (past, length-take len samples))
+
+pub front_is : (count : ℕ) (samples rest : List ℕ) → count ≤ length samples
+    → take count (take count samples ++ rest) ≡ take count samples
+front_is count samples rest fits =
+    let long = length-take_of_le count samples fits in
+    take-append_of_le count (take count samples) rest (omega long)
+    ∙ take_of_length-le (take count samples) {i = count} (omega long)

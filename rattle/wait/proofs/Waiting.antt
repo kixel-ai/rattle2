@@ -1,8 +1,6 @@
 -- The laws of `specs/Waiters.antt`: a change wakes everyone whose key it meets, and nobody else.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, written_next
-from Rattle.history.specs.Lemmas.Prefixes use starts_same_length
-from Rattle.history.specs use starts
 from Rattle.wait.specs.State use eval
 from Rattle.wait.specs.Waiters use
     AllUnsatisfied, CountsTo, Ends, UnmetAt, bit, item_of, waiting_from, without, woken_from
@@ -10,7 +8,7 @@ from Rattle.wait.types use state-State as State, state-WaitKey as WaitKey, table
 from RattleGenerated.Prelude use min
 from RattleOwnership.Model use Model, number, pair
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
-from native.List use drop, drop-set_of_lt, get_elem?, length, length-append, set, take
+from native.List use drop, drop-set_of_lt, get_elem?, length, length-append, set, take, take-length
 from std.Bool use Bool, cond, false, true
 from std.List use List, Mem, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
@@ -147,7 +145,7 @@ ends_once (_ ∷ it ∷ rest) one other h k = ends_once (it ∷ rest) one other 
 
 -- A wait of this history, at this generation, was unmet by this very state. So it still is.
 pub still_unmet : (generation seen_gen : ℕ) (key : WaitKey) (old items : List Model) (state : State)
-    → starts old items ≡ true
+    → old ≡ take (length old) items
     → CountsTo generation items
     → CountsTo seen_gen old
     → seen_gen ≡ generation
@@ -157,6 +155,6 @@ pub still_unmet : (generation seen_gen : ℕ) (key : WaitKey) (old items : List 
     → eval key state ≡ false
 still_unmet generation seen_gen key old items state prefix counts seen_counts same small (was, ends, unmet) now =
     let lengths : length old ≡ length items = omega only (counts, seen_counts, same, small) in
-    let is_same = starts_same_length old items prefix lengths in
+    let is_same = prefix ∙ ap (λ n. take n items) lengths ∙ take-length items in
     let is_item = ends_once items (item_of was) (item_of state) (subst (λ list. Ends list (item_of was)) is_same ends) now in
     subst (λ it. eval key it ≡ false) (same_state was state is_item) unmet

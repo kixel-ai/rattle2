@@ -94,7 +94,7 @@ table-impl-WaitTable-register-returns-then-eval-clause-unchanged known is_ours i
     let table = known.args.self.old in
     let wait = known.args.wait in
     let unmet = still_unmet table.generation wait.seen_gen wait.key wait.seen.items table.ledger.items table.state
-      (known.compare.ensures.prefix is_ours) known.ranges.self-invariant.counts known.ranges.wait-invariant.counts
+      (known.compare.ensures.starts is_ours) known.ranges.self-invariant.counts known.ranges.wait-invariant.counts
       is_same small known.ranges.wait-invariant.unmet known.ranges.self-invariant.current in
     absurd (grind only (unmet, known.eval.ensures.value, known.if-eval.is))
 

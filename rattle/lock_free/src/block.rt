@@ -1,0 +1,59 @@
+//! A block of samples, as it goes from one end of a ring to the other.
+
+ghost { from Rattle.lock_free.specs use block_item };
+
+use history::{Ledger, Seen};
+
+/// How many samples fit a block. A `push` uses at least one block, however few samples it has.
+pub const BLOCK: usize = 128;
+
+/// Which ring something is of. It takes no room, as only the proof asks.
+pub type Key = std::cell::Seen<Seen>;
+
+#[derive(Drop)]
+pub struct Block {
+    pub key: Key,
+    /// Its position among all blocks of the ring, from 1. It is 0 if it never had any samples.
+    pub seq: u64,
+    pub len: usize,
+    pub samples: [u32; 128],
+    /// What was written up to this block, and with it.
+    pub past: Seen,
+    pub log: Seen,
+    ghost bounded: { len ≤ 128 },
+    ghost named: { (past.name ≡ key.1.name) × (log.name ≡ key.1.name) },
+    ghost placed: { 0 < seq → (0 < len) × (length past.items + 1 ≡ seq) },
+    ghost filled: { 0 < seq → log.items ≡ past.items ++ [ block_item (take len samples) ] },
+}
+
+impl Block {
+    #[total]
+    pub fn empty(key: Key, log: &mut Seen) -> Block
+        requires { log.old.name ≡ key.1.name }
+        ensures same { log.new ≡ log.old }
+        ensures empty { (result.seq ≡ 0) × (result.len ≡ 0) × (result.key ≡ key) }
+    {
+        Block { key, seq: 0, len: 0, samples: [0; 128], past: log.copy(), log: log.copy() }
+    }
+
+    /// Replaces its samples by the first of these, as the next block of the log. It returns how many fit.
+    #[inline]
+    #[total]
+    pub fn fill(&mut self, seq: u64, samples: &[u32], ledger: &mut Ledger) -> usize
+        requires some { 0 < length samples.now }
+        requires named { ledger.old.name ≡ self.old.key.1.name }
+        requires next { length ledger.old.items + 1 ≡ seq }
+        ensures same { (self.new.key ≡ self.old.key) × (ledger.new.name ≡ ledger.old.name) }
+        ensures count { (0 < result) × (result ≤ length samples.now) }
+        ensures added { ledger.new.items ≡ ledger.old.items ++ [ block_item (take result samples.now) ] }
+    {
+        let len = samples.len().min(BLOCK);
+        self.samples[..len].copy_from_slice(&samples[..len]);
+        self.len = len;
+        self.seq = seq;
+        self.past = ledger.witness();
+        ledger.append();
+        self.log = ledger.witness();
+        len
+    }
+}

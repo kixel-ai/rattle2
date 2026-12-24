@@ -18,7 +18,6 @@ A QUIC connection, from the handshake to its close, is proven never to panic on 
 
 ## Required
 
-- [Loss recovery](/quest/m10/kuic-recovery.md) - packet spaces, paths and timers
 - [The stream core](/quest/m5/kuic-mux-qmux.md) - streams, flow control and scheduling
 
 ## Hosts

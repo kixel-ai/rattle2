@@ -2274,6 +2274,7 @@ public_type moq_coding::Order {
     implements "Eq"
     drop "moq_coding::Order::impl-Drop::drop"
 }
+crate moq_framing
 crate moq_ietf
 public_type moq_ietf::fetch::FetchSubgroup {
     doc How an Object on a fetch stream names its Subgroup ID: the two low bits of the Serialization Flags.

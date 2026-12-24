@@ -1,9 +1,9 @@
 //! Reads messages of an [`Inbox`].
 
-use crate::inbox::Inbox;
 use moq_coding::SessionError;
 use moq_coding::coding::{DecodeError, Decoder};
 use moq_lite::{Message, Version, message};
+use session_parts::inbox::Inbox;
 
 /// The next message and how many bytes it has, for [`Inbox::skip`]. `None` if it isn't whole yet, and an error if it never
 /// will be, which ends the session.

@@ -1,0 +1,6 @@
+//! The SETUP of either protocol, and how a message's size goes before it.
+
+#![total]
+
+pub mod handshake;
+pub mod size;

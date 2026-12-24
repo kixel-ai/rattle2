@@ -51,7 +51,7 @@ impl<'a> Setup<'a> {
         let prefix = w.prefix();
         w.slice(self.parameters);
         // Draft-23 (section 9) makes every Message Length a varint, SETUP's included.
-        if version.varint_length() { crate::message::fill(w, prefix, MAX_SETUP_SIZE) } else { fill(w, prefix) }
+        if version.varint_length() { crate::size::fill(w, prefix, MAX_SETUP_SIZE) } else { fill(w, prefix) }
     }
 
     /// Reads the message.
@@ -64,7 +64,7 @@ impl<'a> Setup<'a> {
         }
         let size = if version.varint_length() {
             // Until the peer's SETUP is read the limit is the default 65535 (draft-23 section 9.1.8), SETUP itself included.
-            crate::message::decode_size(r, MAX_SETUP_SIZE)?
+            crate::size::decode_size(r, MAX_SETUP_SIZE)?
         } else {
             r.u16()? as usize
         };

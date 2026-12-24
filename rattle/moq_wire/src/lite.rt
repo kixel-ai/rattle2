@@ -2,7 +2,7 @@
 
 use moq_coding::Version as Either;
 use moq_coding::coding::{DecodeError, Decoder, Encoder};
-use moq_lite::handshake::{Client, Server};
+use moq_framing::handshake::{Client, Server};
 use moq_lite::ietf::TrackProperties;
 use moq_lite::{
     AnnounceBroadcast, AnnounceInit, AnnounceOk, AnnounceRequest, Auth, AuthError, AuthOk, AuthReply, Datagram, Datagrams,

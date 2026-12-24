@@ -982,6 +982,7 @@ public_type moq_coding::Order {
     implements "Eq"
     drop "moq_coding::Order::impl-Drop::drop"
 }
+crate moq_framing
 crate moq_ietf
 crate moq_lite
 public_type moq_lite::datagram::Datagrams {

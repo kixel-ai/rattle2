@@ -2,6 +2,7 @@
 //! four bytes, big-endian, then a byte for its kind, then what moq-lite-07 puts on a stream or in a datagram.
 
 use moq_coding::coding::{DecodeError, Decoder, Encoder, varint};
+use moq_framing::size::decode_size;
 use moq_lite::message;
 use moq_lite::{DataType, Group, Message, Version};
 
@@ -178,7 +179,7 @@ pub struct Part<'a> {
 pub fn group<'a>(r: &mut Decoder<'a>) -> Result<Part<'a>, DecodeError> {
     let mut again = r.clone();
     let group: Group = message::decode(r, VERSION)?;
-    message::decode_size(&mut again, Group::MAX_SIZE)?;
+    decode_size(&mut again, Group::MAX_SIZE)?;
     again.varint()?;
     Ok(Part { subscribe: group.subscribe, key: group.key, frame_start: group.frame_start, tail: again.rest(), frames: r.rest() })
 }

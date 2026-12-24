@@ -1,0 +1,5 @@
+deps = ["moq_coding"]
+
+# What it is a port of.
+[oracle.files."moq.net"]
+"rs/moq-net/src/setup.rs" = "7d3eb2b1084c177444ec3717803d9851e1098d01"

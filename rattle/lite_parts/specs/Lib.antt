@@ -1,0 +1,33 @@
+-- What a stream may say next.
+
+from Prim.Native.Nat use ◌≤◌, ◌+◌
+from RattleGenerated.Prelude use false, length, true
+from Rattle.lite_parts.types use announce-MESSAGE_MAX, announce-Says, listing-Lists, listing-MESSAGE_MAX
+from Rattle.session_parts.specs use is_open
+from Rattle.session_parts.types use pipe-OUT_MAX
+from std.Path use ◌≡◌
+
+-- ---- An Announce Stream
+
+-- The next message may be of any kind: no edit goes on, and no batch of claims waits for its floor.
+abbrev pub Idle : announce-Says → Type 0
+Idle it = (it.editing ≡ false) × (it.batching ≡ false)
+
+-- A route may be said.
+abbrev pub Routes : announce-Says → Type 0
+Routes it = (it.routing ≡ true) × (it.answered ≡ true) × Idle it
+
+-- Nothing was said yet.
+abbrev pub Silent : announce-Says → Type 0
+Silent it =
+  (it.routing ≡ false) × (it.owes ≡ false) × (it.answered ≡ false) × (it.asking ≡ false) × Idle it × (it.pen.pipe.ends ≡ false)
+
+-- Any message fits.
+abbrev pub Room : announce-Says → Type 0
+Room it = (is_open it.pen.pipe ≡ true) × (length it.pen.pipe.out + announce-MESSAGE_MAX ≤ pipe-OUT_MAX)
+
+-- ---- A Tracks Stream
+
+-- Any message fits.
+abbrev pub HasRoom : listing-Lists → Type 0
+HasRoom it = (is_open it.pen.pipe ≡ true) × (length it.pen.pipe.out + listing-MESSAGE_MAX ≤ pipe-OUT_MAX)

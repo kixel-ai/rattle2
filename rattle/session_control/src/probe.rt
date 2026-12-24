@@ -3,10 +3,10 @@
 use kio::clock::Instant;
 use moq_coding::SessionError;
 use moq_lite::Probe;
-use session_parts::control::Probes;
+use lite_parts::control::Probes;
 use session_parts::inbox::Inbox;
 use session_parts::pipe::Pipe;
-use session_parts::read;
+use lite_parts::read;
 use session_tracks::wire::VERSION;
 
 /// Nothing is known.

@@ -1,0 +1,68 @@
+//! Flow control windows, stream counts, caps on bitrates, and when to ask if the peer is there.
+
+use kuic_base::varint::VarInt;
+use std::num::NonZeroU64;
+use std::time::Duration;
+
+/// The most streams of a kind that a peer accepts (RFC 9000, section 4.6).
+const MAX_STREAM_COUNT: u64 = 1 << 60;
+
+/// The limits of a connection, when it starts or later on. None is the default, or what it was.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Limits {
+    /// Of each direction, how many streams each side may have open.
+    pub max_streams: Option<NonZeroU64>,
+    /// Bytes that the peer may send ahead on a connection.
+    pub receive_window: Option<NonZeroU64>,
+    /// Bytes that the peer may send ahead on a stream.
+    pub stream_receive_window: Option<NonZeroU64>,
+    /// Bytes that are kept until the peer acknowledges them.
+    pub send_window: Option<NonZeroU64>,
+    /// Holds the peer to a rate, by when it gets more credit.
+    pub receive_rate: Option<Rate>,
+    /// Holds this side to a rate.
+    pub send_rate: Option<Rate>,
+    /// How long the peer may say nothing before it is asked.
+    pub ping_interval: Option<Duration>,
+}
+
+/// The most that goes one way on a connection, with a second of it at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rate {
+    Unlimited,
+    BytesPerSecond(NonZeroU64),
+}
+
+impl Limits {
+    /// Refuses limits that a peer would.
+    pub fn validate(&self) -> Result<(), LimitsError>
+        ensures { elim result [ Ok _ ↦ specs.LimitsFit self.now | Err error ↦ specs.LimitsFail self.now error ] }
+    {
+        if let Some(streams) = self.max_streams && streams.get() > MAX_STREAM_COUNT {
+            return Err(LimitsError::MaxStreams);
+        }
+        if let Some(window) = self.receive_window && window.get() > VarInt::MAX.into_inner() {
+            return Err(LimitsError::ReceiveWindow);
+        }
+        if let Some(window) = self.stream_receive_window && window.get() > VarInt::MAX.into_inner() {
+            return Err(LimitsError::StreamReceiveWindow);
+        }
+        if let Some(interval) = self.ping_interval && interval.is_zero() {
+            return Err(LimitsError::PingInterval);
+        }
+        Ok(())
+    }
+}
+
+/// Why limits can't be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitsError {
+    /// More than 2^60 streams.
+    MaxStreams,
+    /// No varint.
+    ReceiveWindow,
+    /// No varint.
+    StreamReceiveWindow,
+    /// None at all.
+    PingInterval,
+}

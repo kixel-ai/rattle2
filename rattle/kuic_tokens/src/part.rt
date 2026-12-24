@@ -1,0 +1,126 @@
+//! What the text of a token is made of.
+
+use kuic_base::coding::{Codec, Reader};
+use kuic_fields::{ConnectionId, MAX_CID_SIZE, take};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+/// A part of a token. Only the bytes that it is written as are read as it.
+pub trait Part {
+    ghost wire: { Self → List ℕ };
+
+    /// What the type makes sure of.
+    ghost Fits: { Self → Type 0 };
+
+    fn read(buf: &mut Reader<'_>) -> Option<Self>
+        ensures reads { (it : Self) → result ≡ Some it → buf.old.rest.now ≡ wire it ++ buf.new.rest.now × Fits it }
+        ensures inverse {
+            (it : Self) (rest : List ℕ) → Fits it → buf.old.rest.now ≡ wire it ++ rest → result ≡ Some it × buf.new.rest.now ≡ rest
+        };
+
+    fn write(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ wire self.now }
+        ensures fits { Fits self.now };
+}
+
+/// The byte that says what comes next.
+pub fn tag(buf: &mut Reader<'_>) -> Option<u8>
+    ensures reads { (it : _) → result ≡ Some it → buf.old.rest.now ≡ it ∷ buf.new.rest.now }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → buf.old.rest.now ≡ it ∷ rest → result ≡ Some it × buf.new.rest.now ≡ rest
+    }
+{
+    let Ok([tag]) = buf.array::<1>() else { return None };
+    Some(tag)
+}
+
+macro_rules! numbers {
+    ($($T:ident $bytes:literal)*) => {$(
+        impl Part for $T {
+            ghost wire = { specs.big_endian $bytes };
+            ghost Fits = { λ it. it < 256 ^ $bytes };
+
+            fn read(buf: &mut Reader<'_>) -> Option<$T> {
+                match $T::decode(buf) {
+                    Ok(it) => Some(it),
+                    Err(_) => None,
+                }
+            }
+
+            fn write(&self, out: &mut Vec<u8>) {
+                self.encode(out);
+            }
+        }
+    )*};
+}
+
+numbers! { u16 2 u64 8 Ipv4Addr 4 Ipv6Addr 16 }
+
+impl<A: Part + Drop, B: Part> Part for (A, B) {
+    ghost wire = { λ it. A-Part.wire it.0 ++ B-Part.wire it.1 };
+    ghost Fits = { λ it. A-Part.Fits it.0 × B-Part.Fits it.1 };
+
+    fn read(buf: &mut Reader<'_>) -> Option<(A, B)> {
+        let Some(first) = A::read(buf) else { return None };
+        let Some(second) = B::read(buf) else { return None };
+        Some((first, second))
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        self.0.write(out);
+        self.1.write(out);
+    }
+}
+
+/// A byte that says which version of IP it is, and the address.
+impl Part for IpAddr {
+    ghost wire = { specs.ip };
+    ghost Fits = { specs.IpFits };
+
+    fn read(buf: &mut Reader<'_>) -> Option<IpAddr> {
+        match tag(buf) {
+            Some(0) => match Ipv4Addr::read(buf) {
+                Some(it) => Some(IpAddr::V4(it)),
+                None => None,
+            },
+            Some(1) => match Ipv6Addr::read(buf) {
+                Some(it) => Some(IpAddr::V6(it)),
+                None => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        match self {
+            IpAddr::V4(it) => {
+                out.push(0);
+                it.write(out);
+            }
+            IpAddr::V6(it) => {
+                out.push(1);
+                it.write(out);
+            }
+        }
+    }
+}
+
+/// Its length in a byte, and then its bytes.
+impl Part for ConnectionId {
+    ghost wire = { λ it. length it ∷ it };
+    ghost Fits = { λ it. length it ≤ 20 };
+
+    fn read(buf: &mut Reader<'_>) -> Option<ConnectionId> {
+        let Some(len) = tag(buf) else { return None };
+        if len as usize > MAX_CID_SIZE {
+            return None;
+        }
+        let Ok(bytes) = take(buf, len as u64) else { return None };
+        Some(ConnectionId::new(bytes))
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        let bytes = self.as_slice();
+        out.push(bytes.len() as u8);
+        out.extend_from_copies(bytes);
+    }
+}

@@ -1,0 +1,248 @@
+//! What `script.rt` calls, by names that `parity/kuic_ids/src/api.rs` has too, for `kuic`'s own code.
+//!
+//! Each notes in a log what came of it.
+
+use crate::log::{note_flag, note_some};
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_cids::{CidQueue, CidState, Inserted, Retirement};
+use kuic_fields::{ConnectionId, ResetToken};
+use kuic_frame::NewConnectionId;
+use kuic_tokens::{HashedConnectionIdGenerator, RandomConnectionIdGenerator};
+use std::ops::Range;
+use std::time::Duration;
+
+pub use crate::log::note_bytes;
+pub use crate::settings::{Bucket, Limits, settings};
+pub use crate::tokens::{Clock, check, read, reset, sealed, token};
+
+/// The first 20 bytes, as an ID.
+pub fn cid(bytes: &[u8]) -> ConnectionId {
+    let len = bytes.len().min(20);
+    ConnectionId::new(&bytes[..len])
+}
+
+fn var(value: u64) -> VarInt {
+    VarInt::from_u64(value).unwrap_or(VarInt::MAX)
+}
+
+/// A frame with this ID, whose token is made of its first byte. None, if the peer may not send it.
+fn frame(sequence: u64, retire_prior_to: u64, id: &[u8]) -> Option<NewConnectionId> {
+    let first = match id.first() {
+        Some(it) => *it,
+        None => 0,
+    };
+    NewConnectionId::new(None, var(sequence), var(retire_prior_to), cid(id), ResetToken([first; 16]))
+}
+
+fn note_retired(log: &mut Vec<u64>, retired: &Range<u64>, token: &ResetToken) {
+    log.push(retired.start);
+    log.push(retired.end);
+    note_bytes(log, &token.0);
+}
+
+/// The peer's IDs.
+#[derive(Drop)]
+pub struct Queue(CidQueue);
+
+impl Queue {
+    /// With the ID of the handshake, or for a path that starts with this sequence number.
+    pub fn new(first: Option<u64>, id: &[u8]) -> Queue {
+        if let Some(sequence) = first {
+            if let Some(frame) = frame(sequence, 0, id) {
+                return Queue(CidQueue::new_path(&frame));
+            }
+        }
+        Queue(CidQueue::new(cid(id)))
+    }
+
+    pub fn sequence(&self) -> u64
+        ensures { result ≡ self.now.field-0.offset }
+    {
+        self.0.active_seq()
+    }
+
+    pub fn insert(&mut self, sequence: u64, retire_prior_to: u64, id: &[u8], log: &mut Vec<u64>) {
+        let Some(frame) = frame(sequence, retire_prior_to, id) else { return log.push(9) };
+        match self.0.insert(&frame) {
+            Ok(Inserted::Queued) => log.push(1),
+            Ok(Inserted::Advanced { retired, reset_token }) => {
+                log.push(2);
+                note_retired(log, &retired, &reset_token);
+            }
+            Ok(Inserted::Stale) => log.push(3),
+            Err(_) => log.push(4),
+        }
+    }
+
+    pub fn next(&mut self, log: &mut Vec<u64>) {
+        if let Some((token, retired)) = self.0.next() {
+            note_retired(log, &retired, &token);
+        }
+    }
+
+    pub fn next_in_order(&mut self, log: &mut Vec<u64>) {
+        if let Some((token, retired)) = self.0.next_in_order() {
+            note_retired(log, &retired, &token);
+        }
+    }
+
+    /// Replaces the ID of the handshake, while it is in use.
+    pub fn replace(&mut self, id: &[u8], log: &mut Vec<u64>) {
+        note_flag(log, self.sequence() == 0);
+        if self.sequence() == 0 {
+            self.0.update_initial_cid(cid(id));
+        }
+    }
+
+    pub fn note(&self, log: &mut Vec<u64>) {
+        log.push(self.sequence());
+        note_bytes(log, self.0.active().as_slice());
+        match self.0.active_reset_token() {
+            Some(token) => note_bytes(log, &token.0),
+            None => log.push(0),
+        }
+    }
+}
+
+/// Our own IDs.
+#[derive(Drop)]
+pub struct State(CidState);
+
+impl State {
+    pub fn new(len: usize, lifetime: Option<u64>, now: u64, issued: u8) -> State {
+        let lifetime = match lifetime {
+            Some(it) => Some(Duration::from_nanos(it)),
+            None => None,
+        };
+        State(CidState::new(len.min(20), lifetime, Instant::from_nanos(now), issued.min(2) as u32))
+    }
+
+    pub fn allow(&mut self, limit: u8) {
+        self.0.allow(limit as u16);
+    }
+
+    pub fn ask(&mut self, most: u8, log: &mut Vec<u64>) {
+        log.push(self.0.ask(most as u32) as u64);
+    }
+
+    /// Answers with `count` IDs, if as many as `asked` were asked for.
+    pub fn issue(&mut self, asked: u8, count: u8, now: u64, log: &mut Vec<u64>) {
+        let asked = (asked as u32).min(self.0.requested());
+        let count = (count as u32).min(asked);
+        log.push(count as u64);
+        if self.0.issued() < 1 << 60 {
+            self.0.new_cids(asked, count, Instant::from_nanos(now));
+        }
+    }
+
+    pub fn issued(&self) -> u64 {
+        self.0.issued()
+    }
+
+    pub fn retire(&mut self, sequence: u64, log: &mut Vec<u64>) {
+        match self.0.on_cid_retirement(sequence) {
+            Ok(Retirement::Repeat) => log.push(1),
+            Ok(Retirement::Retired { replace }) => log.push(if replace { 2 } else { 3 }),
+            Err(_) => log.push(4),
+        }
+    }
+
+    pub fn due(&self, now: u64) -> bool {
+        match self.0.next_timeout() {
+            Some(at) => at.to_nanos() <= now,
+            None => false,
+        }
+    }
+
+    pub fn expire(&mut self, log: &mut Vec<u64>) {
+        note_flag(log, self.0.on_cid_timeout());
+    }
+
+    pub fn note(&self, log: &mut Vec<u64>) {
+        log.push(self.0.active() as u64);
+        log.push(self.0.retire_prior_to());
+        log.push(self.0.room() as u64);
+        note_some(log, match self.0.next_timeout() {
+            Some(at) => Some(at.to_nanos()),
+            None => None,
+        });
+        // One is active that the peer has long not retired.
+        for back in 0..12 {
+            note_flag(log, self.0.is_active(self.0.issued().saturating_sub(back)));
+        }
+    }
+}
+
+/// Makes IDs that are random, but for the shard that they may name.
+#[derive(Drop)]
+pub struct Random(RandomConnectionIdGenerator);
+
+impl Random {
+    pub fn new(len: usize) -> Random {
+        Random(RandomConnectionIdGenerator::new(len.min(20)))
+    }
+
+    /// Names a shard. The caller has made sure that there can be such a one.
+    pub fn set_shard(&mut self, index: u16, count: u16, generations: u16) {
+        if generations > 0 && index < count && count <= 256 && self.0.cid_len() > 3 && count % generations == 0 {
+            let mut generator = RandomConnectionIdGenerator::new(self.0.cid_len());
+            generator.set_generations(generations);
+            generator.set_shard(index, count);
+            self.0 = generator;
+        }
+    }
+
+    pub fn generate(&mut self, random: &[u8], log: &mut Vec<u64>) -> Vec<u8> {
+        let mut bytes = [0; 20];
+        let len = random.len().min(20);
+        bytes[..len].copy_from_slice(&random[..len]);
+        let id = self.0.generate_cid(bytes, 0).as_slice().to_vec();
+        note_bytes(log, &id);
+        log.push(self.0.entropy_bits() as u64);
+        id
+    }
+
+    pub fn validate(&self, id: &[u8], log: &mut Vec<u64>) {
+        note_flag(log, self.0.validate(&cid(id)));
+    }
+}
+
+/// Makes IDs that it can tell from others.
+#[derive(Drop)]
+pub struct Hashed(HashedConnectionIdGenerator);
+
+impl Hashed {
+    pub fn new(key: &[u8], legacy_key: Option<u64>) -> Hashed {
+        let key = match key.first_chunk::<16>() {
+            Some(key) => *key,
+            None => [0; 16],
+        };
+        Hashed(HashedConnectionIdGenerator::new(key, legacy_key))
+    }
+
+    pub fn generate(&mut self, nonce: &[u8], log: &mut Vec<u64>) -> Vec<u8> {
+        let nonce = match nonce.first_chunk::<5>() {
+            Some(nonce) => *nonce,
+            None => [0; 5],
+        };
+        let id = self.0.generate_cid(nonce).as_slice().to_vec();
+        note_bytes(log, &id);
+        id
+    }
+
+    pub fn validate(&self, id: &[u8], log: &mut Vec<u64>) {
+        note_flag(log, self.0.validate(&cid(id)));
+    }
+}
+
+/// An ID that an older server made.
+pub fn legacy(key: u64, b0: u8, b1: u8, b2: u8) -> Vec<u8> {
+    let mut id = vec![b0, b1, b2];
+    id.extend_from_slice(&kuic_tokens::generator::legacy_tag(key, b0, b1, b2));
+    id
+}
+
+pub fn siphash(key: (u64, u64), bytes: &[u8]) -> u64 {
+    kuic_tokens::siphash::siphash24(key, bytes)
+}

@@ -18,7 +18,7 @@ One command tests a crate on any target, one shows that the checks see planted b
 - Move the bugs of Rattle crates to `[[bug]]` in each `snek.toml`, with one runner that knows all that [`rattle/bugs.py`](/rattle/bugs.py) does: refused for its own goal, refused alone with a text, or seen by the recorded inputs while no contract speaks of it.
 - Keep a program where an edit in a manifest doesn't fit, such as the races of `fanout` and `hls`, and run it from `snek bugs` too.
 - `kuic_base` and `kuic_wire` then use the shared runner. Read their format of `moq.txt`, and add bugs that no contract sees in `read_other` and `read_path` of `kuic_frame`, as [issue 67](https://github.com/kixel-ai/rattle2/issues/67) asks.
-- Move the 127 rows of [`planted.py`](/mir2rs/tests/planted.py) here. One `mir2rs` already has all of the mistakes behind a feature, picks one at run time, skips crates whose Rust it doesn't change, and tells a build that couldn't run from a mistake that was seen.
+- Move the rows of [`planted.py`](/mir2rs/tests/planted.py) here. One `mir2rs` already has all of the mistakes behind a feature, picks one at run time, skips crates whose Rust it doesn't change, and tells a build that couldn't run from a mistake that was seen.
 - Every bug listed today still has a result with the same name and reason, or the PR says why not.
 
 **`snek mutate`**

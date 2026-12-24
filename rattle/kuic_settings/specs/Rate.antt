@@ -1,0 +1,67 @@
+-- What a bucket holds, and when. It counts what it lacks, in billionths of a byte.
+mod Rate {𝓁} where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.kuic_settings.types {𝓁} use rate-Bucket
+from RattleGenerated.Prelude use None, Option, Some, max, min, ◌≡◌
+
+from std.List use List, [], ◌∷◌
+
+abbrev pub most : ℕ
+most = 2 ^ 128 - 1
+
+abbrev pub refill : rate-Bucket → (now : ℕ) → rate-Bucket
+refill it now = record (it) {
+    missing = it.missing - it.rate * (now - elim it.refilled [ None ↦ now | Some at ↦ at.nanos ]);
+    refilled = Some (record { nanos = max now (elim it.refilled [ None ↦ now | Some at ↦ at.nanos ]) }) }
+
+abbrev pub charge : rate-Bucket → (bytes : ℕ) → rate-Bucket
+charge it bytes = record (it) { missing = min (it.missing + bytes * 1000000000) most }
+
+abbrev pub set_rate : rate-Bucket → (rate : ℕ) → rate-Bucket
+set_rate it rate = record (it) {
+    rate = rate;
+    missing = min (it.missing + (rate - it.rate) * 1000000000) most - (it.rate - rate) * 1000000000 }
+
+-- There are `want` bytes in it.
+abbrev pub Holds : rate-Bucket → (want : ℕ) → Type 0
+Holds it want = it.missing ≤ (it.rate - want) * 1000000000
+
+-- `at` is the first time by which `want` bytes are in it, or the last that there is.
+abbrev pub FirstAt : rate-Bucket → (want at : ℕ) → Type 0
+FirstAt it want at =
+    ((now : ℕ) → now < at → Holds (refill it now) want → ⊥)
+    × (at < 2 ^ 64 - 1 → (now : ℕ) → at ≤ now → Holds (refill it now) want)
+
+-- ---- What is let through
+
+-- At a time, a send that `delay` lets through and that is then charged, or a refill alone.
+abbrev pub step : rate-Bucket → ℕ × Option ℕ → rate-Bucket
+step it (now, None) = refill it now
+step it (now, Some bytes) = charge (refill it now) bytes
+
+abbrev pub run : rate-Bucket → List (ℕ × Option ℕ) → rate-Bucket
+run it [] = it
+run it (first ∷ rest) = run (step it first) rest
+
+-- `delay` gives no other time for any of the sends.
+abbrev pub LetThrough : rate-Bucket → List (ℕ × Option ℕ) → Type 0
+LetThrough it [] = Unit
+LetThrough it ((now, None) ∷ rest) = LetThrough (refill it now) rest
+LetThrough it ((now, Some bytes) ∷ rest) =
+    Holds (refill it now) (min bytes it.rate) × (bytes < 2 ^ 64) × LetThrough (charge (refill it now) bytes) rest
+
+abbrev pub sent : List (ℕ × Option ℕ) → ℕ
+sent [] = 0
+sent ((_, None) ∷ rest) = sent rest
+sent ((_, Some bytes) ∷ rest) = bytes + sent rest
+
+-- The last send, or 0.
+abbrev pub last_sent : (before : ℕ) → List (ℕ × Option ℕ) → ℕ
+last_sent before [] = before
+last_sent before ((_, None) ∷ rest) = last_sent before rest
+last_sent before ((_, Some bytes) ∷ rest) = last_sent bytes rest
+
+-- The time that a bucket is at.
+abbrev pub time : rate-Bucket → ℕ
+time it = elim it.refilled [ None ↦ 0 | Some at ↦ at.nanos ]

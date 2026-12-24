@@ -33,6 +33,10 @@ status *arguments: toolchain
 explain *arguments:
     rattle/snek.sh explain {{ arguments }}
 
+# Delete what no run used for a while from the cache of proofs that all checkouts of this host share, as `just prove` does too.
+prune *arguments:
+    rattle/snek.sh cache prune {{ arguments }}
+
 # Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
@@ -423,6 +427,21 @@ kuic-wire-record:
 # Check that Rattle refuses planted bugs in the crates below rattle/kuic_wire. `just mir kuic_wire` proves them.
 kuic-wire-bugs: toolchain
     quest gate python3 -I rattle/kuic_wire/bugs.py
+
+# Compare rattle/kuic_ids with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
+kuic-ids count="2000000":
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_ids/Cargo.toml -- {{ count }}
+
+# Record what kuic itself answers, which `just ci` compares with rattle/kuic_ids. Then run `just mir kuic_ids`.
+kuic-ids-record:
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_ids/Cargo.toml -- record >.tmp/kuic/ids.txt
+    mv .tmp/kuic/ids.txt rattle/kuic_ids/moq.txt
+
+# Check that Rattle refuses planted bugs in the crates below rattle/kuic_ids. `just mir kuic_ids` proves them.
+kuic-ids-bugs: toolchain
+    quest gate python3 -I rattle/kuic_ids/bugs.py
 
 # Check that Rattle refuses planted bugs in rattle/h264_transform, most of them lanes that change places. `just mir` proves it.
 h264-bugs: toolchain

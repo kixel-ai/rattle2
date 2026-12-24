@@ -64,6 +64,10 @@ buffer-leak | leak | kuic_buffer | cases | asan | LeakSanitizer
 quic-less | less | kuic_wire | cases | debug | unsafe precondition
 quic-bounds | bounds | kuic_wire | cases | asan | -buffer-overflow
 quic-leak | leak | kuic_wire | cases | asan | LeakSanitizer
+ids-remainder | remainder | kuic_ids | cases generator_cases | debug | unsafe precondition
+ids-less | less | kuic_ids | cases queue_cases | debug | left == right
+ids-bounds | bounds | kuic_ids | cases | asan | -buffer-overflow
+ids-leak | leak | kuic_ids | cases | asan | LeakSanitizer
 rtmp-remainder | remainder | kodecs_rtmp_wire | interpreter | debug | left == right
 rtmp-bounds | bounds | kodecs_rtmp_wire | interpreter | debug | left == right
 rtmp-leak | leak | kodecs_rtmp_wire | interpreter | asan | LeakSanitizer

@@ -1,0 +1,109 @@
+//! Which redirects to follow.
+
+/// How safe a URL's scheme is. A redirect never weakens it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    /// A scheme that nobody classified, or a local socket.
+    Other,
+    Plain,
+    Encrypted,
+}
+
+impl Tier {
+    fn rank(self) -> u8
+        ensures { result ≡ specs.rank self }
+    {
+        match self {
+            Tier::Other => 0,
+            Tier::Plain => 1,
+            Tier::Encrypted => 2,
+        }
+    }
+}
+
+/// What Rust has to say of a URL. The numbers are Rust's own: it gives the same one to what is the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// The URL without its user, query and fragment, where a peer may put fresh credentials with each redirect.
+    pub endpoint: u64,
+    /// The host, or that there is none.
+    pub host: u64,
+    pub tier: Tier,
+    /// Whether the URL itself says that only this host or network reaches it.
+    pub is_local: bool,
+}
+
+/// An address to dial.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Address {
+    /// Rust's number for it.
+    pub id: u64,
+    pub place: Place,
+    /// Whether it is dialed at fixed socket addresses, which a redirect can't carry over.
+    pub is_fixed: bool,
+}
+
+/// What a GOAWAY names as the place to go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named {
+    /// Nothing, so the peer restarts where it is.
+    Nothing,
+    /// Something that is no URL.
+    Malformed,
+    There(Address),
+}
+
+/// What to do with the place that a GOAWAY names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Redirect {
+    /// Go there, unless its scheme is weaker, or it is local and the peer isn't.
+    Follow,
+    /// Go there only if it is on the same host too.
+    SameHost,
+    /// Stay with the addresses that there are.
+    Ignore,
+}
+
+/// Why a redirect is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Malformed,
+    Downgrade,
+    Local,
+    Host,
+    Pin,
+}
+
+impl Redirect {
+    /// Where the peer at `from` sends us: `None` keeps the addresses that there are. If a certificate is pinned, it only fits the host
+    /// that it was pinned for.
+    pub fn target(self, to: Named, from: &Place, is_pinned: bool) -> Result<Option<Address>, Refusal>
+        ensures goes { (it : _) → result ≡ Ok (Some it) → (to ≡ types.There it) × specs.Allows self from.now is_pinned it.place }
+        ensures stays { result ≡ Ok None → (to ≡ types.Nothing) ⊎ ((self ≡ types.Ignore) × (to ≢ types.Malformed)) }
+        ensures refuses { (why : _) → result ≡ Err why → specs.Breaks self from.now is_pinned to why }
+    {
+        let to = match to {
+            Named::Nothing => return Ok(None),
+            Named::Malformed => return Err(Refusal::Malformed),
+            Named::There(to) => to,
+        };
+        if matches!(self, Redirect::Ignore) {
+            return Ok(None);
+        }
+        if to.place.tier.rank() < from.tier.rank() {
+            return Err(Refusal::Downgrade);
+        }
+        if to.place.is_local && !from.is_local {
+            return Err(Refusal::Local);
+        }
+        if to.place.host != from.host {
+            if matches!(self, Redirect::SameHost) {
+                return Err(Refusal::Host);
+            }
+            if is_pinned && matches!(from.tier, Tier::Encrypted) {
+                return Err(Refusal::Pin);
+            }
+        }
+        Ok(Some(to))
+    }
+}

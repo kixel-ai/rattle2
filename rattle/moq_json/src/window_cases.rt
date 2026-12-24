@@ -1,0 +1,122 @@
+//! Runs a script of steps on an encoder and the decoders of `moq_json_window`, as `cases.rt` does for snapshots.
+//!
+//! A script starts with a 2, the limit of a group in 16 bytes, 1 for operations, the most entries in a header or 0 for all, the
+//! reader's limit in 32 bytes, and its most entries. Its steps are as in `cases.rt`.
+
+use moq_json_window::decoder::{Change, WindowReader, Fresh};
+use moq_json_window::encoder::{WindowWriter, Frame, Staged, Offered};
+use moq_json_window::{stream, WindowError};
+
+use crate::cases::{step, Hash, DEPTH};
+
+fn error(hash: &mut Hash, error: WindowError) {
+    match error {
+        WindowError::Refused(refusal) => hash.refusal(refusal),
+        WindowError::NotAFrame => hash.number(40),
+        WindowError::TooLarge => hash.number(41),
+        WindowError::TooFar => hash.number(42),
+        WindowError::Backwards => hash.number(43),
+        WindowError::TooFew => hash.number(44),
+        WindowError::MissingHeader => hash.number(45),
+    }
+}
+
+fn change(hash: &mut Hash, result: Result<Change<'_>, WindowError>) {
+    match result {
+        Ok(it) => {
+            hash.number(it.popped_from);
+            hash.number(it.popped_to);
+            hash.number(it.skipped_from);
+            hash.number(it.skipped_to);
+            hash.number(it.index);
+            match it.fresh {
+                Fresh::One(value) => hash.value(Some(value), DEPTH),
+                Fresh::Many(values) => hash.elements(values, DEPTH),
+            }
+        }
+        Err(it) => error(hash, it),
+    }
+}
+
+fn kind(hash: &mut Hash, kind: Staged) {
+    hash.number(match kind {
+        Staged::Restate => 50,
+        Staged::Op => 51,
+    });
+}
+
+fn frame(hash: &mut Hash, frame: Option<Frame<'_>>) {
+    match frame {
+        None => hash.number(60),
+        Some(Frame::Group(offset, start, records, last)) => {
+            hash.number(offset);
+            hash.number(start);
+            hash.elements(records, DEPTH);
+            hash.value(last, DEPTH);
+        }
+        Some(Frame::Push(value)) => hash.value(Some(value), DEPTH),
+        Some(Frame::Pop(count)) => {
+            hash.number(61);
+            hash.number(count);
+        }
+    }
+}
+
+pub fn run(script: &[u8]) -> u64 {
+    if script.len() < 6 || script[0] != 2 {
+        return 0;
+    }
+    let mut hash = Hash { value: 1 };
+    let records = if script[3] == 0 { None } else { Some(script[3] as u64) };
+    let mut encoder = WindowWriter::new(16 * script[1] as u64, script[2] == 1, records);
+    let mut decoder = WindowReader::new(32 * script[4] as usize, script[5] as u64);
+    let mut log = stream::StreamReader::new(32 * script[4] as usize);
+    let mut rest = &script[6..];
+    'steps: loop {
+        let Some(it) = step(rest) else {
+            break;
+        };
+        rest = it.rest;
+        match it.what {
+            0 => match encoder.push(it.block) {
+                Ok(it) => kind(&mut hash, it),
+                Err(it) => error(&mut hash, it),
+            },
+            1 => match encoder.pop(it.block.len() as u64) {
+                Some(it) => kind(&mut hash, it),
+                None => hash.number(52),
+            },
+            2 => encoder.restate(),
+            3 => hash.number(match encoder.offer(it.block.len() as u64) {
+                Offered::Send => 6,
+                Offered::Instead => 7,
+                Offered::TooLarge => 8,
+                Offered::Nothing => 9,
+            }),
+            4 => {
+                frame(&mut hash, encoder.frame());
+                hash.number(if encoder.commit() { 16 } else { 17 });
+            }
+            5 => encoder.reset(),
+            6 => change(&mut hash, decoder.header(it.block)),
+            7 => change(&mut hash, decoder.op(it.block)),
+            8 => decoder.close(),
+            9 => match log.read(it.block) {
+                Ok(it) => {
+                    hash.number(it.index);
+                    hash.value(Some(it.value), DEPTH);
+                }
+                Err(it) => error(&mut hash, it),
+            },
+            10 => log.miss(),
+            _ => {
+                hash.number(decoder.front());
+                hash.number(decoder.end());
+                hash.number(encoder.front());
+                hash.number(encoder.end());
+                hash.elements(encoder.window(), DEPTH);
+            }
+        }
+    }
+    hash.value
+}

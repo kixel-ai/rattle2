@@ -1,0 +1,63 @@
+-- How many things a policy can still do at one instant, while Rust tells it nothing.
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, leb, length, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_dialer.specs.State use is_established, is_some
+from Rattle.moq_dialer.types use
+    Backoff, Dialing, Do, Done, Due, Live, Next, Over, Signing, Start, Wait, action-Action as Action, action-News as News, config-Config as Config,
+    policy-Next as Outcome, policy-Phase as Phase, policy-Policy as Policy, session-Live as LiveSession, session-Old as Old, session-Probe as Probe,
+    session-Probing as Probing
+from Rattle.moq_redial.specs.Pacing use first, is_spent
+
+-- What a walk from this address on may take: each one a question, a dial, and the end of either.
+abbrev pub ahead : Policy → ℕ → ℕ
+ahead it index = 3 * (length it.given - index) + 4
+
+abbrev pub whole_walk : Policy → ℕ
+whole_walk it = ahead it 0 + 1
+
+abbrev pub of_phase : Instant → Policy → Phase → ℕ
+of_phase _ it Start = whole_walk it
+of_phase _ it (Next index) = ahead it index
+of_phase _ it (Signing index _ _) = ahead it index - 1
+of_phase _ it (Dialing index _ _) = ahead it index - 2
+-- Only a wait that is over leads to a walk. A dial, a probe or a question leads nowhere until Rust answers or its time is up.
+of_phase now it (Backoff until is_restart) =
+    cond (leb until.nanos now.nanos)
+      (cond is_restart (whole_walk it + 1) (cond (is_spent it.config.backoff.window it.retry.start now) 1 (whole_walk it + 1)))
+      0
+of_phase now it (Live live) = 2 * whole_walk it + 12 + cond (is_established live.stage) 0 1 + of_probe live.probe
+  where
+    of_state : Probing → ℕ
+    of_state (Due at) = cond (leb at.nanos now.nanos) 4 0
+    of_state (Signing _ _) = 3
+    of_state (Dialing _ _) = 2
+    of_probe : Option Probe → ℕ
+    of_probe None = 0
+    of_probe (Some probe) = of_state probe.state
+of_phase _ _ (Over _) = 0
+
+-- The old session may still finish and end, and its peer may send us elsewhere once.
+abbrev pub of_old : Policy → Option Old → ℕ
+of_old _ None = 0
+of_old it (Some old) = 4 + cond old.is_closing 0 1 + cond (is_some old.watch) (whole_walk it + 1) 0
+
+abbrev pub work : Instant → Policy → ℕ
+work now it = length it.news + of_old it it.old + of_phase now it it.phase
+
+-- The caller didn't turn the waits off, and the clock hasn't reached its last instant.
+abbrev pub Slowly : Instant → Policy → Type 0
+Slowly now it = (0 < first it.config.backoff) × (0 < it.retry.delay) × (now.nanos < 2 ^ 64 - 1)
+
+-- A step does nothing and tells nothing, or it takes from the work that is left.
+abbrev pub Toils : Instant → (old new : Policy) → Option Action → Type 0
+Toils now old new action =
+    ((action ≡ None) × (new.news ≡ [])) ⊎ (work now new + cond (is_some action) 1 0 ≤ work now old)
+
+-- Each action but a wait takes from it, so only so many come at one instant.
+abbrev pub Lowers : Instant → Policy → Outcome → Type 0
+Lowers now old (Do new action) = is_wait action ≡ false → work now new < work now old
+  where
+    is_wait : Action → Bool
+    is_wait (Wait _) = true
+    is_wait _ = false
+Lowers _ _ (Done _) = ⊤

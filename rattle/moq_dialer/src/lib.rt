@@ -1,0 +1,12 @@
+//! What moq-net decides about the connection to one peer: which address to dial, how long to wait, how to follow a GOAWAY, when to
+//! leave a fallback, and when to give up.
+//!
+//! [`policy::Policy`] does no I/O. Rust tells it what happens, and calls `next` for one thing to do at a time. Rust also holds the
+//! sessions, by number, and the policy has a linear handle for each.
+
+#![total]
+
+pub mod action;
+pub mod config;
+pub mod policy;
+mod session;

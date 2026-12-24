@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_dialer.crate.given use policy-impl-Policy-end-given
+from RattleGenerated.Prelude use length, ⊤
+
+abbrev pub policy-impl-Policy-end {𝓁} : policy-impl-Policy-end-given {𝓁, _}
+policy-impl-Policy-end = record {
+  news = λ _. ⊤;
+  news-measure = λ now. length now.news;
+}

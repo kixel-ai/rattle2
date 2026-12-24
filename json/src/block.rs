@@ -217,7 +217,7 @@ struct Spot {
 }
 
 fn broken() -> Error {
-    moq_json::Error::Refused(moq_json::Refusal::Malformed).into()
+    moq_json::Refusal::Malformed.into()
 }
 
 fn spot(bytes: &[u8], start: usize) -> Option<Spot> {

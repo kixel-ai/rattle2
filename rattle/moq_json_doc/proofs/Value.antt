@@ -7,7 +7,8 @@ from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.moq_json_doc.crate.needs use
     open_after-check-requires-goal, open_after-returns-clause-sound-goal,
-    open_after-returns-then-not-is_empty-clause-complete-goal,
+    open_after-returns-then-not-is_empty-clause-complete-goal, open_within-returns-clause-sound-goal,
+    open_within-returns-then-not-is_empty-clause-complete-goal,
     value-impl-Elements-a-next-first-it-requires-goal, value-impl-Elements-a-next-invariant_of-self-goal,
     value-impl-Elements-a-next-returns-clause-some-goal, value-impl-Elements-a-next-value-requires-goal,
     value-impl-Members-a-next-first-it-requires-goal,
@@ -17,7 +18,7 @@ from Rattle.moq_json_doc.crate.needs use
     value-value-from_utf8_unchecked-requires-goal, value-view-returns-goal, value-view-value-requires-goal
 from Rattle.moq_json_doc.specs.Document use end, flat, one
 from Rattle.moq_json_doc.specs.Lemmas.Contents use
-    Next, contents_first, document_of, document_value, next_of
+    Next, contents_first, document_of, document_value, next_of, within_alone, within_of
 from Rattle.moq_json_doc.specs.Lemmas.Known use known_document
 from Rattle.moq_json_doc.specs.Reading use IsFirst
 from Rattle.moq_json_doc.specs.Values use Contents, payload, spelled, tag
@@ -51,6 +52,19 @@ open_after-returns-clause-sound known it is =
 
 pub open_after-check-requires {𝓁} : open_after-check-requires-goal {𝓁}
 open_after-check-requires known = known_document _ known.requires
+
+pub open_within-returns-then-not-is_empty-clause-complete {𝓁} : open_within-returns-then-not-is_empty-clause-complete-goal {𝓁}
+open_within-returns-then-not-is_empty-clause-complete known is =
+    let alone = within_alone _ _ _ is (known.split-it.ensures.found _ known.in-Some.is) in
+    absurd (not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is (ap length alone))
+
+pub open_within-returns-clause-sound {𝓁} : open_within-returns-clause-sound-goal {𝓁}
+open_within-returns-clause-sound known it is =
+    let same : known.in-Some.field-0 ≡ it = grind only is in
+    let found = known.split-it.ensures.found _ known.in-Some.is in
+    let alone = is_nil _ _ known.is_empty.ensures.value (grind only known.if-not-is_empty.is) in
+    let (m, are) = known.check.ensures.sound known.in_ok-check.is in
+    (within_of _ _ _ found alone m are, rw (sym same) found)
 
 pub value-view-value-requires {𝓁} : value-view-value-requires-goal {𝓁}
 value-view-value-requires known = (document_value _ _ known.requires known.first.ensures.value).2

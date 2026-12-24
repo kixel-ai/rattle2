@@ -1,0 +1,115 @@
+-- What a writer sends, what a path may do to it, and what a reader makes of the rest.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.moq_json_window.specs.Frames use Frame, header, pop, push
+from native.List use drop, length, replicate
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- 2^53 - 1, up to which JavaScript has each integer.
+abbrev pub most_index : ℕ
+most_index = 0x1fffffffffffff
+
+-- ---- The writer
+
+-- All entries since its first, and the index of the first that is still in the window.
+pub record Writer : Type 0 where
+  pub log : List (List ℕ)
+  pub offset : ℕ
+
+abbrev pub window : Writer → List (List ℕ)
+window writer = drop writer.offset writer.log
+
+-- It went on from one to the other, or did nothing.
+pub record Grows (before after : Writer) : Type 0 where
+  pub more : List (List ℕ)
+  pub appends : after.log ≡ before.log ++ more
+  pub forward : before.offset ≤ after.offset
+  pub inside : after.offset ≤ length after.log
+
+-- With this frame it did. A header has what the window ends with, all of it if `start` is `offset`.
+abbrev pub Sends : (before : Writer) → Frame → (after : Writer) → Type 0
+Sends before (header offset start entries) after =
+    Grows before after × (offset ≡ after.offset) × (offset ≤ start) × (start ≤ length after.log)
+    × (entries ≡ drop start after.log) × (length after.log ≤ most_index)
+Sends before (push entry) after =
+    (after.log ≡ before.log ++ [ entry ]) × (after.offset ≡ before.offset) × (length after.log ≤ most_index)
+Sends before (pop count) after =
+    (after.log ≡ before.log) × (after.offset ≡ before.offset + count) × (after.offset ≤ length after.log)
+
+-- ---- The reader
+
+-- It knows the window's first index, and for each index of the window, either the entry or that it missed it.
+pub record Reader : Type 0 where
+  pub front : ℕ
+  pub places : List (Option (List ℕ))
+
+abbrev pub end_of : Reader → ℕ
+end_of reader = reader.front + length reader.places
+
+-- What it has once it was told that the window starts at `front`, that it missed some, and what is new. It only ever adds at the
+-- end and drops from the front.
+abbrev pub told : (before : Reader) (front missed : ℕ) (fresh : List (List ℕ)) → Reader
+told before front missed fresh = record {
+  front = front;
+  places = drop (front - before.front) (before.places ++ (replicate missed none ++ map some fresh));
+}
+
+-- The first header says where to begin.
+abbrev pub begun : Option Reader → (offset : ℕ) → Reader
+begun none offset = record { front = offset; places = [] }
+begun (some reader) _ = reader
+
+abbrev pub Reads : (before : Option Reader) → Frame → (after : Reader) → Type 0
+Reads before (header offset start entries) after =
+    let reader = begun before offset in
+    (offset ≤ start) × (start + length entries ≤ most_index)
+    × (reader.front ≤ offset) × (end_of reader ≤ start + length entries)
+    × (after ≡ told reader offset (start - end_of reader) (drop (end_of reader - start) entries))
+Reads before (push entry) after =
+    (reader : Reader) × (before ≡ some reader) × (end_of reader < most_index)
+    × (after ≡ told reader reader.front 0 [ entry ])
+Reads before (pop count) after =
+    (reader : Reader) × (before ≡ some reader) × (count ≤ length reader.places)
+    × (after ≡ told reader (reader.front + count) 0 [])
+
+-- ---- Both, and the path between them
+
+-- Which headers a writer sends.
+abbrev pub Any : (offset start : ℕ) → Type 0
+Any _ _ = Unit {0}
+abbrev pub Whole : (offset start : ℕ) → Type 0
+Whole offset start = start ≡ offset
+
+-- A reader that took some of a writer's frames, and what the writer was at the last of them. The path may lose whole groups and the
+-- end of any, repeat groups and bring them in any order. It may not change a frame, nor lose one from the middle of a group.
+pub data Has (Kept : (offset start : ℕ) → Type 0) : Writer → Reader → Type 0 where
+  -- It joins at any group.
+  joins : (before after : Writer) (reader : Reader) (offset start : ℕ) (entries : List (List ℕ))
+      → Kept offset start → Sends before (header offset start entries) after
+      → Reads none (header offset start entries) reader → Has Kept after reader
+  -- It goes on to any other group, from any place in the last one, and takes its header.
+  jumps : (seen before after : Writer) (had reader : Reader) (offset start : ℕ) (entries : List (List ℕ))
+      → Has Kept seen had → Grows seen after ⊎ Grows after seen
+      → Kept offset start → Sends before (header offset start entries) after
+      → Reads (some had) (header offset start entries) reader → Has Kept after reader
+  -- It takes the group's next frame.
+  pushes : (seen after : Writer) (had reader : Reader) (entry : List ℕ)
+      → Has Kept seen had → Sends seen (push entry) after → Reads (some had) (push entry) reader → Has Kept after reader
+  pops : (seen after : Writer) (had reader : Reader) (count : ℕ)
+      → Has Kept seen had → Sends seen (pop count) after → Reads (some had) (pop count) reader → Has Kept after reader
+
+-- Each place has the entry of its index, or nothing.
+abbrev pub Matches : List (Option (List ℕ)) → List (List ℕ) → Type 0
+Matches [] [] = Unit {0}
+Matches [] (_ ∷ _) = ⊥
+Matches (_ ∷ _) [] = ⊥
+Matches (none ∷ places) (_ ∷ entries) = Matches places entries
+Matches (some had ∷ places) (entry ∷ entries) = (had ≡ entry) × Matches places entries
+
+-- The reader's places are the writer's window.
+abbrev pub Agrees : Writer → Reader → Type 0
+Agrees writer reader =
+    (reader.front ≡ writer.offset) × (writer.offset ≤ length writer.log) × Matches reader.places (window writer)

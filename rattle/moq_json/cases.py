@@ -137,3 +137,96 @@ for depth in (126, 127, 128):
     for tag in (ARRAY, OBJECT):
         for what in (0, 5, 9):
             print((bytes([255, 255]) + step(what, nested(depth, tag)) + step(7)).hex())
+
+
+# ---- The scripts of `src/window_cases.rt`
+
+
+def entry():
+    return value(2) if rand.random() < 0.8 else rand.randrange(5)
+
+
+def header(offset, start, records) -> bytes:
+    """A header, at times in one of its other forms."""
+    if rand.random() < 0.1:
+        return document([offset, None if start == offset else start, records])
+    out = {"offset": offset, "records": records}
+    if start != offset or rand.random() < 0.2:
+        out["start"] = None if start == offset and rand.random() < 0.5 else start
+    if rand.random() < 0.1:
+        out[rand.choice(["z", "a", "p"])] = entry()
+    return document(out)
+
+
+def window_writer() -> bytes:
+    """A writer's edits, at times with a loss."""
+    out = bytes([2, rand.choice([3, 8, 255]), rand.random() < 0.8, rand.choice([0, 0, 1, 2, 5]), 255, 255])
+    for _ in range(rand.randrange(3, 12)):
+        kind = rand.random()
+        if kind < 0.6:
+            block = document(entry())
+            out += step(0, broken(block) if rand.random() < 0.1 else block)
+        elif kind < 0.95:
+            out += step(1, b" " * rand.randrange(4))
+        else:
+            out += step(2)
+        text = b" " * rand.randrange(40)
+        out += step(3, text) + step(3, text)
+        out += step(5) if rand.random() < 0.1 else step(4)
+        out += step(11)
+    return out
+
+
+def window_reader() -> bytes:
+    """A writer's groups, of which some are lost, and at times what a stranger could send."""
+    out = bytes([2, 1, 1, 0, rand.choice([4, 255, 255]), rand.choice([2, 9, 255])])
+    log, offset = [entry() for _ in range(rand.randrange(4))], 0
+    offset = rand.randrange(len(log) + 1)
+    for _ in range(rand.randrange(1, 5)):
+        start = offset if rand.random() < 0.7 else rand.randrange(offset, len(log) + 1)
+        lost = rand.random() < 0.3
+        frames = [step(6, header(offset, start, log[start:]))]
+        for _ in range(rand.randrange(5)):
+            if rand.random() < 0.6:
+                log.append(entry())
+                frames.append(step(7, document({"push": log[-1]})))
+            else:
+                count = rand.randrange(len(log) - offset + 1)
+                offset += count
+                frames.append(step(7, document({"pop": count})))
+        if rand.random() < 0.15:
+            frames.insert(rand.randrange(len(frames) + 1), rand.choice([
+                step(7, document({"pop": rand.choice([-1, 1.0, 300, 2**64 - 1])})),
+                step(7, document({"push": 1, "pop": 1})),
+                step(7, document({"other": 1})),
+                step(7, document([1])),
+                step(7, broken(document({"push": entry()}))),
+                step(6, header(rand.choice([0, 1, 2**53 - 1, 2**53, 2**64 - 1]), rand.choice([0, 2, 2**53 - 1, 2**64 - 1]), [entry()])),
+                step(6, document({"offset": 1})),
+                step(6, document({"offset": 1, "records": {}, "start": 1.0})),
+                step(6, document([1, 1])),
+                step(6, document([1, 1, [], []])),
+                step(6, broken(header(offset, offset, log[offset:]))),
+                step(8),
+            ]))
+        if not lost:
+            out += b"".join(frames[: rand.randrange(1, len(frames) + 1)] if rand.random() < 0.3 else frames) + step(11)
+    return out
+
+
+def stream_reader() -> bytes:
+    out = bytes([2, 1, 1, 0, rand.choice([1, 3, 255]), 1])
+    for _ in range(rand.randrange(1, 5)):
+        block = document(value(2))
+        out += step(10) if rand.random() < 0.1 else step(9, broken(block) if rand.random() < 0.2 else block)
+    return out
+
+
+for _ in range(160):
+    print(window_writer().hex())
+for _ in range(240):
+    print(window_reader().hex())
+for _ in range(40):
+    print(stream_reader().hex())
+for depth in (124, 125, 126):
+    print((bytes([2, 255, 1, 0, 255, 255]) + step(0, nested(depth, ARRAY)) + step(3) + step(4) + step(11)).hex())

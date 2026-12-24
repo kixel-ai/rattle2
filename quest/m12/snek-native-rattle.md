@@ -6,13 +6,14 @@ The part of `snek` that decides what is `proven` is itself proven: no `trial` or
 
 ## Plan
 
-- **Done:** [the keys](/rattle/snek_key), [the ledger](/rattle/snek_ledger) with [what `proven` says](/README.md#the-ledger-in-rattle), and [the check](/README.md#the-plan-in-rattle) that a plan names every step of a claim and every file that each reads. The Rust still decides everything.
+- **Done:** [the keys](/rattle/snek_key), [the ledger](/rattle/snek_ledger) with [what `proven` says](/README.md#the-ledger-in-rattle), and [the check](/README.md#the-plan-in-rattle) that the plan of a `proven` claim names every step and every file that each reads. The Rust still decides everything.
 - **Port the rest of the sans-IO core**, in PRs of their own and crates near 1,000 lines: the schedule (`session.rs`), the parser of AnTT's goals (`goals.rs`), the manifest, and what makes the plan (`plan.rs`). Its modules import no file system, process or clock, so the shell around them can change by itself.
 - **Prove:**
   - The schedule starts each crate once, after those below it, and always ends.
   - A goal that doesn't parse is an error, and is never dropped.
 - **What makes the plan needs no contract**, since `snek_plan::covers::settle` checks what it made. It can use the steps in `rattle/snek_plan/src/steps.rt`, and has to make all other modes too. A plan that the check refuses is a bug to report, and never just `failed`.
 - **The binary has to settle with `snek_plan`**, and not with the ledger's own `settle`, or a stale plan could still say `proven`.
+- **A `conditional` claim** still trusts its plan. `snek_plan` has no steps of foreign code yet, such as those of `rattle/native_ffi`.
 - **Records of earlier runs** (`stale` in `status`, and `explain`) and the names of axioms are still only in the Rust ledger. `stale` must never lead to `proven`.
 - **Starting processes:** `std::os::linux` has `pidfd_open` and no `fork`, `clone`, `execve` or `waitid`. So use about 40 lines of C around `posix_spawn` and `waitpid`, which take the arguments as one buffer. Its contract is an axiom, and the verdict then covers the MIR and not the executable. Keep it in the shell and not in the core, and delete it once Rattle has `std::process`. A child inherits ignored signals, so reset them.
 - **Coexistence with Rust subcommands:** `mir2rs`, `snek rs`, `snek test`, `snek bench`, `snek ffi`, `snek js`, and hosts without Rattle stay in Rust. The native Rattle binary owns the proof-core decisions (`prove`, `check`, `status`, `explain` on x86-64 Linux), invoked directly or dispatched by the Rust `snek` CLI so one command still serves every subcommand.

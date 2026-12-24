@@ -11,11 +11,13 @@ public_type snek_plan::covers::Subject {
 }
 public_fn snek_plan::covers::settle {
     doc What a plan shows of its last crate, as the ledger's own `settle` says it, but `Proven` only if the plan is that of a proof.
+    doc What is `Conditional` still trusts the plan.
     total
     parameter it "&Ledger" "snek_ledger::ledger::Ledger"
     parameter aim "&Aim" "snek_ledger::settle::Aim"
     parameter of "&Subject" "snek_plan::covers::Subject"
     result "Standing" "snek_ledger::settle::Standing"
+    clause "ensures"
     clause "ensures"
 }
 public_fn snek_plan::covers::covers {

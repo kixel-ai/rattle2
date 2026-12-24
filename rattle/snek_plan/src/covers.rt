@@ -19,11 +19,16 @@ pub struct Subject {
 }
 
 /// What a plan shows of its last crate, as the ledger's own `settle` says it, but `Proven` only if the plan is that of a proof.
+/// What is `Conditional` still trusts the plan.
 pub fn settle(it: &Ledger, aim: &Aim, of: &Subject) -> Standing
-    ensures {
+    ensures proven {
         (mir : _) → result ≡ specs.Proven mir
         → specs.Covers it.now.steps aim.now of.now
         × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsProven h it.now aim.now mir)
+    }
+    ensures conditional {
+        (list : _) → result ≡ specs.Conditional list
+        → (h : List specs.Run) → specs.Grounded h it.now → specs.IsConditional h it.now aim.now list
     }
 {
     match snek_ledger::settle::settle(it, aim) {

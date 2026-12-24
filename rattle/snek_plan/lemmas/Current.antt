@@ -13,7 +13,7 @@ from Rattle.snek_ledger.types use
 use Rattle.snek_ledger.types as ledger
 from Rattle.snek_plan.specs.Crates use is_in, is_there
 from Rattle.snek_plan.specs.Lemmas.Reading use
-    StepOf, a_theorem, a_theorem_of_program, its_contracts, reads_only_its_own, see_keeps, see_reads
+    Only, StepOf, a_theorem, a_theorem_of_program, its_contracts, reads_only_its_own, see_keeps, see_reads
 from Rattle.snek_plan.specs.Plans use AreLibraries, Covers, Is, IsLibrary, IsProgram
 from Rattle.snek_plan.specs.Steps use at_path, contracts, name_specs, see, theorem, theorem_of_program
 from Rattle.snek_plan.types use
@@ -144,3 +144,9 @@ nothing_is_stale h it aim of mir covers proven i one file is there present insid
         subst (λ role. IsRead h it aim of.logic covers.made one role file) (sym as_library)
           (of_library h it aim of.logic mir proven (subst (λ it_is. IsLibrary it.steps aim.needs of.logic covers.made it_is own.0) same found.2)
             there (sym (ap (λ role. is_there role file) as_library) ∙ present) inside)
+
+-- And a step that the plan has for a crate reads no other file of ours: each is one of the crate's, by its path and as it is now.
+nothing_else_is_read : {steps : List Step} {needs : List ℕ} {id : ℕ} {logics : Logic} {made : List Planned} {one : Crate}
+    {as_program : Bool} {wanted : Draft}
+    → StepOf logics made one as_program wanted → (is : Is steps needs id wanted) → Only one as_program is.step.inputs
+nothing_else_is_read kind is x digest there source = reads_only_its_own kind x digest (is.no_more x there) source

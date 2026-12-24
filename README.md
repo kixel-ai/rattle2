@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [150 mistakes](mir2rs/tests/planted.txt) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [155 mistakes](mir2rs/tests/planted.txt) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -51,6 +51,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
 | What [`moq_auth`](#authorization) lets a token do at a path, the scope of its key allows too, in the same role | **Proven** by Rattle, about its MIR, [as below](#authorization) |
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
+| [A relay that is replaced or stopped](#a-relay-that-leaves) gives each session one GOAWAY and one deadline, stops accepting only once its successor has confirmed all sockets, and ends a link's old connection only once the new one serves | **Proven** by Rattle, about its MIR, for any number of sessions, sockets and links |
+| Two relays that hand sockets over never leave one without an owner, whichever of them is killed when | **Tested**, on every small schedule, [but for what no step can prevent](#a-relay-that-leaves) |
+| It does the same as `moq-relay` | **Tested**, [as below](#a-relay-that-leaves) |
 | [moq's archive core](#archive-core) gives each stored key one meaning, holds no more than its caps, and writes and reads an archive in an order that shows no wrong end | **Proven** by Rattle, about its MIR and [a model of the store](#archive-core) |
 | That core does the same as moq's own | **Tested**, except for its loader and cuts, [which moq doesn't have yet](#archive-core) |
 | [kodecs' H.265 and RTMP parsers](#kodecs-parsers) never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
@@ -1715,6 +1718,45 @@ What differs from moq's code: a caller passes in the time and the jitter. The ji
 
 As in moq, `authorize` doesn't check the token's root. [A malformed one](rattle/AUTH_PORTING.md#prefix-confinement-and-delegation) is read literally at or beneath it.
 
+## A relay that leaves
+
+What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay) decides when it is stopped, when a new one takes its place, and when the token of a link to another relay changes. Each part has one owner and gets the time as an argument. Rust carries out what it says: DNS, TLS, GOAWAYs on the wire, Unix sockets and file descriptors stay there.
+
+| Crate | Decides | Ports |
+|---|---|---|
+| [`moq_drain`](rattle/moq_drain) | Who gets a GOAWAY, who is closed, and when a drain is over | [`shutdown.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/shutdown.rs) |
+| [`moq_handoff`](rattle/moq_handoff) | Which sockets the old relay sends, when it stops to accept, and what the new one adopts | [`handoff.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/handoff.rs) |
+| [`moq_rotate`](rattle/moq_rotate) | When a link asks, dials, waits, and lets its old connection go | `run_remote_session` and `Redial` in [`cluster.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/cluster.rs) |
+
+[`moq_relay`](rattle/moq_relay) is the program that runs them on scripts.
+
+| | |
+|---|---|
+| **No panic or overflow, and every call ends** (`#![total]`), for a 32-bit and a 64-bit `usize` | **Proven** |
+| **A drain has one deadline**, fixed when it starts, over any run of calls ([`one_deadline`](rattle/moq_drain/specs/Theorems.antt)). Each GOAWAY says how much of that is left, also to a session that is served later. From the deadline on, nobody gets in, and `next` names each session that is still open until none is left that wasn't closed ([`Does`, `IsQuiet`](rattle/moq_drain/specs/Drain.antt)) | **Proven**, if Rust calls `next` at the deadline and closes what it names |
+| **No session gets two GOAWAYs**, and one that was open when it stopped waiting for its own got exactly one ([`at_most_one`, `exactly_one`](rattle/moq_drain/specs/Theorems.antt)) | **Proven**, for any number of sessions |
+| **A drain is over once the last session has left**, and stays so. Nobody gets in after that | **Proven** |
+| **The old relay accepts on all its sockets until the new one confirms**, which counts only after all were sent. That stays so if the new one stops halfway ([`Giver`](rattle/moq_handoff/src/giver.rt)) | **Proven** |
+| **The new relay can confirm only with all sockets**, and gives each on or back to be closed: to the listener that asked, or as not wanted ([`Taker`](rattle/moq_handoff/src/taker.rt)) | **Proven** |
+| **A link's live connection goes only when a new one serves**, by a deadline of its own. Whatever else happens to its token or its dials, the live one stays, unless it ends by itself or the relay stops ([`Rotation`](rattle/moq_rotate/src/rotation.rt)) | **Proven** |
+| **No connection or socket is lost.** A contract says where each goes, and the crates don't know that one can be dropped, so the compiler refuses code that does | **Proven**. Rust still has to close what it is given |
+| **Two relays never leave a socket without an owner**, the old one goes only once the new one serves, and the handoff ends if nobody is killed | **Tested** by [`klaw`](generated/moq_relay/tests/handoff.rs), on every schedule of three sockets, up to three new relays in a row, and up to two kills. It has to find two bugs: both relays close the sockets, and the new one confirms before it serves |
+| The Rust answers as Rattle's interpreter and as `moq-relay` | **Tested** on [800 recorded scripts](rattle/moq_relay/moq.txt) and [1,974 inputs](rattle/moq_relay/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just handoff` on 1,000 random scripts of each of four kinds, with `moq-relay`'s own sessions, simulator and Unix sockets |
+
+**What no step can prevent:** if the old relay is killed before the new one has the sockets, the system closes them. The old relay also goes by what the new one said, even if that one has been killed since. `klaw` leaves both out.
+
+**Not compared with `moq-relay`:** the deadline of a replaced connection that still carries something, and what a link does when its live connection ends by itself.
+
+**It differs from `moq-relay`:**
+
+- It drains in time though a successor hangs. In moq, [a successor that connects and never answers](https://github.com/moq-dev/moq/issues/13473) keeps the old relay from draining after its stand-in has left. `just handoff` shows both.
+- A session whose handshake ends after the deadline is refused. moq serves it, and closes it at once.
+- A third relay is refused while a successor is there. In moq it waits.
+- While it dials a connection with a new token, the live one isn't given that token too. moq does that and ignores the answer.
+- If a link's live connection ends by itself, those that it replaced are given back with their deadlines. moq drops them.
+
+Not ported: a lease that reconnects, and the two phases in which a whole cluster shuts down.
+
 ## Straight to WebAssembly
 
 [`rattle/mir2wasm`](rattle/mir2wasm) is a spike: a compiler from MIR to WebAssembly, written in Rattle itself. It takes `mirtext`'s text and writes a module, without `mir2rs`, `rustc` or LLVM. **Nothing ships it**, and `mir2rs` stays the one backend.
@@ -2027,6 +2069,8 @@ just archive                    # compare the archive core with moq's own on ran
 just archive-record             # record moq's answers again, for `just ci` to compare with
 just auth                       # compare moq_auth with moq's own crate on every short path and prefix, and on random inputs
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with
+just handoff                    # compare how a relay hands over, drains and changes a link's token with moq-relay on random scripts
+just handoff-record             # record what moq-relay does again, for `just ci` to compare with
 just kodecs                     # compare the kodecs parsers with kodecs' own crates on random inputs
 just kodecs-record              # record kodecs' answers again, for `just ci` to compare with
 just route                      # compare the route layer with kixel-net and moq-net on random scripts

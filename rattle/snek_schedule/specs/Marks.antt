@@ -1,0 +1,202 @@
+-- How far a step has come, and what a schedule keeps true of that.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.snek_key.types use request-Entry as Entry, request-Request as Request
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Runs use Grounded, Run
+from Rattle.snek_ledger.specs.Steps use Has, asked, at, read, written
+from Rattle.snek_ledger.types use
+    File, ledger-Input as Input, ledger-Ledger as Ledger, ledger-State as State, ledger-Step as Step
+use Rattle.snek_ledger.types as ledger
+use Rattle.snek_schedule.types as types
+from Rattle.snek_schedule.types use
+    Blocked, Broken, Lacking, Later, Look, Looking, Missing, Never, Nothing, OnlyLook, Passed, Refused, Reused,
+    Running, Waiting, Whole, schedule-Mark as Mark, schedule-Need as Need, schedule-Policy as Policy, schedule-Schedule as Schedule,
+    schedule-Turn as Turn
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, true
+from native.List use length, set
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- Marks
+
+abbrev pub is_open : Mark → Bool
+is_open Waiting = true
+is_open Lacking = true
+is_open _ = false
+
+abbrev pub is_looking : Mark → Bool
+is_looking Looking = true
+is_looking _ = false
+
+abbrev pub is_running : Mark → Bool
+is_running Running = true
+is_running _ = false
+
+abbrev pub is_there : Mark → Bool
+is_there Reused = true
+is_there Passed = true
+is_there _ = false
+
+abbrev pub is_over : Mark → Bool
+is_over Waiting = false
+is_over Looking = false
+is_over Lacking = false
+is_over Running = false
+is_over _ = true
+
+-- Its outputs will never be there.
+abbrev pub is_gone : Mark → Bool
+is_gone Refused = true
+is_gone Broken = true
+is_gone Missing = true
+is_gone Blocked = true
+is_gone _ = false
+
+-- From which mark a step can go to which.
+abbrev pub goes : Mark → Mark → Bool
+goes Waiting Looking = true
+goes Looking Reused = true
+goes Looking Lacking = true
+goes Running Passed = true
+goes Running Refused = true
+goes Running Broken = true
+goes from Running = is_open from
+goes from Missing = is_open from
+goes from Blocked = is_open from
+goes _ _ = false
+
+-- How many of the orders and answers about a step are still to come, at most.
+abbrev pub to_come : Mark → ℕ
+to_come Waiting = 4
+to_come Looking = 3
+to_come Lacking = 2
+to_come Running = 1
+to_come _ = 0
+
+abbrev pub one_if : Bool → ℕ
+one_if it = cond it 1 0
+
+abbrev pub sum : (Mark → ℕ) → List Mark → ℕ
+sum _ [] = 0
+sum of (first ∷ rest) = of first + sum of rest
+
+abbrev pub how_many_run : List Mark → ℕ
+how_many_run = sum (λ it. one_if (is_running it))
+
+-- ---- What a step waits for
+
+-- Step `id` reads what step `from` writes.
+abbrev pub Reads : List Step → ℕ → ℕ → Type 0
+Reads steps id from =
+    (step : Step) × (input : Input) × (at steps id ≡ Some step) × Has step.inputs input × (input.source ≡ ledger.Step from)
+
+abbrev pub IsAfter : List Input → ℕ → Type 0
+IsAfter inputs id = (input : Input) (from : ℕ) → Has inputs input → input.source ≡ ledger.Step from → from < id
+
+abbrev pub IsOrdered : List Step → Type 0
+IsOrdered steps = (id : ℕ) (step : Step) → at steps id ≡ Some step → IsAfter step.inputs id
+
+abbrev pub Marked : List Mark → ℕ → (Mark → Bool) → Bool → Type 0
+Marked marks id is value = (mark : Mark) × (at marks id ≡ Some mark) × (is mark ≡ value)
+
+abbrev pub AllThere : List Step → List Mark → ℕ → Type 0
+AllThere steps marks id = (from : ℕ) → Reads steps id from → Marked marks from is_there true
+
+-- All that a step reads from are there, and so is what it asks for.
+pub record IsReady (it : Schedule) (id : ℕ) : Type 0 where
+  pub all : AllThere it.ledger.steps it.marks id
+  pub request : Request
+  pub asks : asked it.ledger id ≡ Some request
+
+abbrev pub Waits : List Step → List Mark → ℕ → Type 0
+Waits steps marks id = (from : ℕ) × Reads steps id from × Marked marks from is_over false
+
+-- What step `from` should have written there will never be. It gave nothing, or passed and has no such file.
+abbrev pub IsLost : List State → List Mark → Text → ℕ → Type 0
+IsLost states marks path from =
+    Marked marks from is_gone true ⊎ (Marked marks from is_there true × (written states from path ≡ None))
+
+-- Why a step is blocked: a file that it reads.
+pub record HasCause (it : Ledger) (marks : List Mark) (id : ℕ) : Type 0 where
+  pub step : Step
+  pub input : Input
+  pub from : ℕ
+  pub is_step : at it.steps id ≡ Some step
+  pub is_input : Has step.inputs input
+  pub is_from : input.source ≡ ledger.Step from
+  pub lost : IsLost it.states marks input.path from
+
+abbrev pub HasInput : List State → List Mark → Input → Need → Type 0
+HasInput states marks input Whole =
+    ((digest : List ℕ) × (read states input ≡ Some digest))
+    × ((from : ℕ) → input.source ≡ ledger.Step from → Marked marks from is_there true)
+HasInput _ marks input Later = (from : ℕ) × (input.source ≡ ledger.Step from) × Marked marks from is_over false
+HasInput states marks input Never =
+    (from : ℕ) × (input.source ≡ ledger.Step from) × (from < length marks → IsLost states marks input.path from)
+
+-- ---- A schedule
+
+pub record IsSound (it : Ledger) (marks : List Mark) (policy : Policy) (jobs running : ℕ) : Type 0 where
+  pub marked : length marks ≡ length it.steps
+  pub ordered : IsOrdered it.steps
+  pub counted : running ≡ how_many_run marks
+  pub few : running ≤ jobs
+  pub some : 0 < jobs
+  -- None is given up without a cause.
+  pub blocked : (id : ℕ) → at marks id ≡ Some Blocked → HasCause it marks id
+  pub missing : (id : ℕ) → at marks id ≡ Some Missing → policy ≡ OnlyLook
+
+abbrev pub Sound : Schedule → Type 0
+Sound it = IsSound it.ledger it.marks it.policy it.jobs it.running
+
+-- What no call changes.
+abbrev pub IsSame : Schedule → Schedule → Type 0
+IsSame old new =
+    (new.ledger.toolchain ≡ old.ledger.toolchain) × (new.ledger.steps ≡ old.ledger.steps) × (new.kinds ≡ old.kinds)
+    × (new.policy ≡ old.policy) × (new.jobs ≡ old.jobs)
+
+abbrev pub now_running : Bool → Option Mark → ℕ → ℕ
+now_running true _ running = running + 1
+now_running false (Some Running) running = running - 1
+now_running false _ running = running
+
+abbrev pub moved : Schedule → ℕ → Mark → Schedule
+moved it id to = record it { marks = set it.marks id to; running = now_running (is_running to) (at it.marks id) it.running }
+
+-- A step that has its turn, and no use for it: it is over or on its way, or it waits for one before it.
+abbrev pub IsIdleAt : List Step → List Mark → ℕ → Type 0
+IsIdleAt steps marks id = (mark : Mark) → at marks id ≡ Some mark → (is_open mark ≡ false) ⊎ Waits steps marks id
+
+-- What a step can come to at its turn if it can't start.
+abbrev pub gives_up : Mark → Bool
+gives_up Missing = true
+gives_up Blocked = true
+gives_up _ = false
+
+pub record Starts (it : Schedule) (id : ℕ) : Type 0 where
+  pub waits : Marked it.marks id is_open true
+  pub ready : IsReady it id
+
+-- A ledger that heard of this step, and still holds what it held for any history of runs.
+pub record Told (id : ℕ) (old new : Ledger) : Type 0 where
+  pub steps : new.steps ≡ old.steps
+  pub others : (k : ℕ) → (k ≡ id → ⊥) → at new.states k ≡ at old.states k
+  pub toolchain : new.toolchain ≡ old.toolchain
+  pub grounded : (h : List Run) → Grounded h old → Grounded h new
+
+-- What a step's turn does.
+abbrev pub Turned : Schedule → ℕ → Turn → Schedule → Type 0
+Turned old id Nothing new =
+    ((new ≡ old) × IsIdleAt old.ledger.steps old.marks id)
+    ⊎ ((to : Mark) × (book : Ledger) × (new ≡ moved (record old { ledger = book }) id to) × Told id old.ledger book
+        × (gives_up to ≡ true) × Marked old.marks id is_open true × (to ≡ Missing → IsReady old id))
+Turned old id Look new = (new ≡ moved old id Looking) × (at old.marks id ≡ Some Waiting) × IsReady old id
+Turned old id types.Run new = (new ≡ old) × Starts old id
+
+-- Nothing is on its way.
+abbrev pub IsIdle : List Mark → Type 0
+IsIdle marks = (id : ℕ) (mark : Mark) → at marks id ≡ Some mark → (is_looking mark ≡ false) × (is_running mark ≡ false)
+
+abbrev pub IsOver : List Mark → Type 0
+IsOver marks = (id : ℕ) (mark : Mark) → at marks id ≡ Some mark → is_over mark ≡ true

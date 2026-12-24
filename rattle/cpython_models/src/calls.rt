@@ -1,0 +1,64 @@
+//! The calls in `mir/calls.txt`, which `mir2llvm/tests/cpython.py` makes again in CPython. An object is its bytes there, or null if it
+//! has none.
+
+use cpython_bytes::{is_kept, length_or, measured};
+use cpython_raw::{Object, Owned, Raised, model};
+use record::{Log, Show};
+
+struct Here;
+
+impl Show<Here> for Object {
+    fn show(&self, log: &mut Log<Here>) {
+        unsafe { model::bytes(self) }.show(log);
+    }
+}
+
+impl Show<Here> for Owned {
+    fn show(&self, log: &mut Log<Here>) {
+        self.as_object().show(log);
+    }
+}
+
+/// An exception that goes to Python.
+impl Show<Here> for Raised {
+    fn show(&self, log: &mut Log<Here>) {
+        log.raw("{\"error\":\"raised\"}");
+    }
+}
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    let python = unsafe { model::python() };
+    for bytes in [None, Some(&b""[..]), Some(b"a"), Some(b"sixteen bytes on"), Some(&[0u8, 255, 0])] {
+        let object = unsafe { model::object(bytes.map(|it| it.to_vec())) };
+
+        log.call("length_or");
+        log.argument(object.as_object());
+        log.argument(&7usize);
+        log.returned(&length_or(python, object.as_object(), 7));
+        log.end();
+
+        log.call("measured");
+        log.argument(object.as_object());
+        match measured(python, object.as_object()) {
+            Ok(made) => {
+                log.returned(&made);
+                unsafe { model::free(made) };
+            }
+            Err(raised) => {
+                log.returned(&raised);
+                unsafe { model::clear(raised) };
+            }
+        }
+        log.end();
+
+        if let Some(bytes) = bytes {
+            log.call("is_kept");
+            log.argument(bytes);
+            log.returned(&is_kept(python, bytes));
+            log.end();
+        }
+        unsafe { model::free(object) };
+    }
+    log.into_text()
+}

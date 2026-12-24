@@ -48,6 +48,12 @@ const RUNTIME: [(&str, &str, &str, &str); 7] = [
         "within = within % 8 * 2",
         "within = 0",
     ),
+    (
+        "set-choice",
+        "simd.rs",
+        r#" && std::is_x86_feature_detected!("fma")"#,
+        "",
+    ),
 ];
 
 /// The text of this file of the runtime.

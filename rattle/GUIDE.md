@@ -201,7 +201,7 @@ What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Ra
 | `slot::move_from` | **Yes,** to move a run of slots: 172 ns and not 585 for 1,200 words, [each with one more copy](https://github.com/kixel-ai/rattle2/blob/3906eab8eac1d37fc80457be82ec66df69ac56ea/rattle/kernels/src/slots.rt) |
 | `fill_in_bulk`, `with_slots` | **No need to call them:** `[T]::fill` has both, and takes 1,541 instructions where a loop takes 1,557, as LLVM makes the same of it |
 | `==` on slices | **Yes:** it reaches `eq_in_bulk` by itself, which takes 60% of a loop's instructions, and a sixth with AVX2 |
-| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target ([the numbers](../README.md#a-start-code-and-the-low-level-helpers)) |
+| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma` or, on a CPU that has it, with [`avx2 = true`](../README.md#avx2-and-fma-in-a-build-for-any-x86-64) in the crate's `snek.toml`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target ([the numbers](../README.md#a-start-code-and-the-low-level-helpers)) |
 | `*_nearest` | **Only where every machine has to give the same bits,** as in `kongest` |
 | `FloatCast` | **Yes, for Rust's `as` from a float.** It isn't faster |
 | `carrying_mul` and its kin | For clearer contracts. `u128` takes the same instructions |
@@ -265,6 +265,8 @@ pub fn run(files: Files, mail: &Mail) -> &'static str
 - **See it fail:** move the first call behind the loop, and prove an unchanged copy beside it. A typo fails too, which looks the same.
 
 ### Foreign calls
+
+**For a library that C calls,** declare each function in an `unsafe extern "Rattle"` block, give it a model in the program, and name C's in `[c]`: [the proof then needs no axiom](../README.md#a-library-that-c-calls). Types that such a function takes go beside its declaration, in a crate below the one that calls it, or nothing links. A program that Rattle's own compiler makes gets its C as follows.
 
 What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](../README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
 

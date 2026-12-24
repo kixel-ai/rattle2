@@ -144,7 +144,7 @@
                 # Without the `cc` that would take the place of the other shell's.
                 (pkgs.runCommand "llvm-tools" { } ''
                   mkdir -p "$out/bin"
-                  ln -s ${llvm.clang}/bin/clang ${lib.getBin llvm.llvm}/bin/{opt,llc,llvm-size} "$out/bin"
+                  ln -s ${llvm.clang}/bin/clang ${lib.getBin llvm.llvm}/bin/{opt,llc,llvm-ar,llvm-link,llvm-nm,llvm-size} "$out/bin"
                 '')
               ]
               ++ lib.optionals isLinux [ pkgs.perf ];

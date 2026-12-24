@@ -9,13 +9,19 @@ license = "MIT OR Apache-2.0"
 [lib]
 path = "../lib.rs"
 
+[features]
+# For its own tests, `allow_avx2`, by which they run both sets of vector registers.
+sets = []
+
 [build-dependencies]
 mir2rs = { workspace = true }
 
 [dev-dependencies]
 kodecs_h264 = { path = "../kodecs_h264" }
+rbsp = { path = ".", features = ["sets"] }
 memchr = "2"
 moq_mux_core = { path = "../moq_mux_core" }
+record = { workspace = true }
 swole = "=0.2.0"
 
 [[bench]]

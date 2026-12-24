@@ -91,10 +91,13 @@ def main(names):
         raise Failure(f"no mistake is called {sorted(unknown)}")
     table = [it for it in table if not names or it.name in names]
     answers, is_unchanged = tried(table)
-    before, failed = 0, []
+    before, foreign, failed = 0, 0, []
     for row in table:
         answer = answers[row.name]
-        if answer == "before":
+        if "foreign" in answer:
+            foreign += 1
+            print(f"{row.name}: not tried here, as {answer['foreign']}")
+        elif answer == "before":
             before += 1
             print(f"{row.name}: seen before, as '{row.message}'")
         elif problem := problem_of(row, answer):
@@ -106,7 +109,7 @@ def main(names):
                 # Its name is the key, so whoever writes it writes the same.
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
                 Path(path).write_text(f"planted {row.name}\n")
-    print(f"{len(table) - len(failed)} of {len(table)} mistakes are seen, {before} of them before")
+    print(f"{len(table) - len(failed) - foreign} of {len(table)} mistakes are seen, {before} of them before")
     if failed:
         print(f"not seen: {' '.join(failed)}")
     return not failed

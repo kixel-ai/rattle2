@@ -10,14 +10,14 @@
 
 **The translator, `mir2js`**
 
-- A library crate on [`rattle-ir`](/quest/m13/rattle-ir-and-ffi-core.md), whose types have nothing generic left. Its control flow maps one to one to labelled blocks and loops.
+- A library crate on [`rattle-ir`](/rattle-ir), whose types have nothing generic left. Its control flow maps one to one to labelled blocks and loops.
 - **Pointers get a type back.** MIR has `Storage`, `AddressOf`, `Load` and `Store` on places with fields and elements. Find for each pointer what it leads to:
   - a local whose address never leaves becomes plain variables
   - a pointer into a slice becomes the array and an offset
   - any other becomes an `rs.Place`, as in rust2's `runtime/rs.ts`
 - Refuse by name a pointer that leads to two types, and `Transmute`, `Addr`, `WithAddr` and `ExposeProvenance` unless a rule covers that use.
 - **Numbers:** `usize` keeps its 64 bits, as in [`mir2wasm`](/README.md#straight-to-webassembly), so the MIR means what Rattle proved, and `spike` isn't refused. A 64-bit number is a JavaScript number up to 2^53 and two 32-bit limbs above. So `strict` arithmetic needs no check of its own. A debug build asserts it all the same.
-- **Shared `.d.ts` API:** whichever of this and [Node and React Native](/quest/m13/ffi-node-and-react-native.md) lands first emits the shared TypeScript `.d.ts` definitions once from `rattle-ir`'s `Api`, and the other reuses it so browser/Worker and native Node/RN packages expose one API.
+- **Shared `.d.ts` API:** whichever of this and [Node and React Native](/quest/m13/ffi-node-and-react-native.md) lands first emits the shared TypeScript `.d.ts` definitions once from the `Api` of [the core](/quest/m13/rattle-ir-and-ffi-core.md), and the other reuses it so browser/Worker and native Node/RN packages expose one API. If the core hasn't landed yet, that is Node and React Native, which waits for it, and this spike leaves them out.
 - **The library:** replace calls to Rattle's `Vec`, `String` and `Slots` by JavaScript's `Uint8Array`, `Array` and `string`, where their functions are called and not inside them. Refuse a function that looks inside such a value and has no replacement. Each one has a test of its own against the interpreter, since Rattle's proof of it no longer counts.
 
 **The runtime**
@@ -37,12 +37,9 @@
 
 - Decided 2026-12-23: ✅ keep rust2's numbers, plain up to 2^53 and limbs above (rejected: `bigint`).
 
-## Required
-
-- [rattle-ir and the core](/quest/m13/rattle-ir-and-ffi-core.md) - has the parser and the types that this reads
-
 ## Related
 
+- [The core](/quest/m13/rattle-ir-and-ffi-core.md) - fills the `Api` that the shared `.d.ts` comes from
 - [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - shares the TypeScript API
 
 ## Hosts

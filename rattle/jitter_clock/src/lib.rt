@@ -1,0 +1,10 @@
+//! When the frames of several tracks are due: the clock of moq-mux's `jitter`, which knows of each frame only its [`Stamp`].
+//!
+//! Every time is in nanoseconds, and `now` is an argument. What [`Pilot`] answers is advice: `moq_jitter` owns the frames, and
+//! proves that none is lost or passed by another, whatever this crate says.
+
+#![total]
+#![never_panics]
+
+pub mod fit;
+pub mod pilot;

@@ -1,0 +1,17 @@
+-- What a STREAM frame is written as.
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.kuic_fields.types use stream-StreamId
+from Rattle.kuic_frame.specs use stream_header
+from Rattle.qmux_half.types use outbox-Chunk
+from RattleGenerated.Prelude use Bool, List, length, ◌++◌, ◌≡◌
+
+-- A list grew by this many bytes.
+abbrev pub Appends : ℕ → (old new : List ℕ) → Type 0
+Appends count old new = (bytes : List ℕ) × (length bytes ≡ count) × (new ≡ old ++ bytes)
+
+-- It grew by a frame, whose header says how many bytes there are, and by just those.
+abbrev pub Framed : stream-StreamId → outbox-Chunk → (old new : List ℕ) → Type 0
+Framed id chunk old new =
+    (length_field : Bool)
+    × Appends (chunk.end - chunk.start)
+        (old ++ stream_header (record { id = id; offset = chunk.start; len = chunk.end - chunk.start; fin = chunk.fin }) length_field) new

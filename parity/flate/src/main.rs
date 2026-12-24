@@ -1,20 +1,60 @@
-mod frames;
+//! `parity-flate COUNT` compares `rattle/flate` with zlib-rs in both directions, on moq's own frames and on this many groups of
+//! random ones. `parity-flate record` prints a few of moq's frames as zlib-rs sends them, for `rattle/flate/frames.txt`.
 
-/// Writes the tracks: for each its name, and its groups with their frames, each count and length as 4 bytes.
-fn main() -> std::io::Result<()> {
-    let mut out = Vec::new();
-    let number = |out: &mut Vec<u8>, it: usize| out.extend((it as u32).to_le_bytes());
+use parity_flate::compare::{Seen, Theirs, both_ways, deflated, explore};
+use parity_flate::frames;
+use std::fmt::Write;
+
+/// How many frames of each track to record.
+const RECORDED: usize = 3;
+
+fn record() -> String {
+    let hex = |bytes: &[u8]| bytes.iter().fold(String::new(), |mut out, it| {
+        let _ = write!(out, "{it:02x}");
+        out
+    });
+    let mut out = String::new();
     for (name, groups) in frames::tracks() {
-        number(&mut out, name.len());
-        out.extend(name.as_bytes());
-        number(&mut out, groups.len());
-        for group in groups {
-            number(&mut out, group.len());
-            for frame in group {
-                number(&mut out, frame.len());
-                out.extend(frame);
-            }
+        let frames = groups.iter().enumerate().flat_map(|(group, frames)| {
+            let sent = deflated(6, frames);
+            frames.iter().cloned().zip(sent).map(move |(plain, sent)| (group, plain, sent))
+        });
+        for (group, plain, sent) in frames.take(RECORDED) {
+            let _ = writeln!(out, "{name}/{group} {} {}", hex(&sent), hex(&plain));
         }
     }
-    std::fs::write(std::env::args().nth(1).expect("a path"), out)
+    out
+}
+
+fn main() {
+    let word = std::env::args().nth(1).expect("a count, or `record`");
+    if word == "record" {
+        print!("{}", record());
+        return;
+    }
+    let count: u64 = word.parse().expect("a count");
+    let (mut writer, mut reader, mut theirs) = (flate::Encoder::new(), flate::Decoder::new(), Theirs::default());
+    println!("{:10} {:>6} {:>8} {:>8} {:>8}", "track", "frames", "bytes", "zlib-rs", "ours");
+    for (name, groups) in frames::tracks() {
+        let (mut frames, mut plain, mut sizes) = (0, 0, [0, 0]);
+        for group in &groups {
+            let sent = both_ways(&mut writer, &mut reader, &mut theirs, 6, group);
+            frames += group.len();
+            plain += group.iter().map(Vec::len).sum::<usize>();
+            for (size, sent) in sizes.iter_mut().zip(sent) {
+                *size += sent.iter().map(Vec::len).sum::<usize>();
+            }
+        }
+        println!("{name:10} {frames:6} {plain:8} {:8} {:8}", sizes[1], sizes[0]);
+    }
+    let mut all = Seen::default();
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..4)
+            .map(|seed| scope.spawn(move || explore(count.div_ceil(4), seed)))
+            .collect();
+        for run in runs {
+            all += run.join().expect("they agree");
+        }
+    });
+    println!("{count} random groups: {all:?}");
 }

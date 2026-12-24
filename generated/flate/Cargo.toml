@@ -1,0 +1,20 @@
+[package]
+name = "flate"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+build = "../build.rs"
+
+[lib]
+path = "../lib.rs"
+
+[build-dependencies]
+mir2rs = { workspace = true }
+
+[dev-dependencies]
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+rand = "0.10.5"
+rand_pcg = "0.10.3"
+
+[lints]
+workspace = true

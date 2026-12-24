@@ -4,32 +4,13 @@
 //! They differ in one thing on purpose. A frame that stops inside a block is refused by ours, and zlib-rs takes it. No
 //! writer that flushes sends one.
 
+use flate::{Decoder, Encoder, Refused};
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
 /// What a sync flush ends in. It isn't sent.
 const TAIL: [u8; 4] = [0, 0, 255, 255];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refused {
-    WrongSize,
-    Malformed,
-}
-
-pub trait Writer {
-    fn new() -> Self;
-    /// For another group.
-    fn reset(&mut self);
-    fn frame(&mut self, frame: &[u8]) -> Vec<u8>;
-}
-
-pub trait Reader {
-    fn new() -> Self;
-    /// For another group.
-    fn reset(&mut self);
-    fn frame(&mut self, sent: &[u8], size: usize) -> Result<Vec<u8>, Refused>;
-}
 
 /// A group's frames as zlib-rs sends them.
 pub fn deflated(level: u32, frames: &[Vec<u8>]) -> Vec<Vec<u8>> {
@@ -52,6 +33,12 @@ pub fn deflated(level: u32, frames: &[Vec<u8>]) -> Vec<Vec<u8>> {
 
 /// zlib-rs as a reader.
 pub struct Theirs(Decompress);
+
+impl Default for Theirs {
+    fn default() -> Self {
+        Self(Decompress::new(false))
+    }
+}
 
 impl Theirs {
     /// Everything that `input` gives, if that is no more than `size` bytes.
@@ -79,18 +66,14 @@ impl Theirs {
     fn is_between_blocks(&mut self) -> bool {
         self.feed(b"\xf8\x05\x00\xfa\xffhello", 64).is_ok_and(|it| it == b"hello")
     }
-}
 
-impl Reader for Theirs {
-    fn new() -> Self {
-        Self(Decompress::new(false))
-    }
-
-    fn reset(&mut self) {
+    /// For another group.
+    pub fn reset(&mut self) {
         self.0.reset(false);
     }
 
-    fn frame(&mut self, sent: &[u8], size: usize) -> Result<Vec<u8>, Refused> {
+    /// The next frame, as our decoder gives it.
+    pub fn frame(&mut self, sent: &[u8], size: usize) -> Result<Vec<u8>, Refused> {
         let out = if sent.is_empty() { Vec::new() } else { self.feed(&[sent, &TAIL].concat(), size)? };
         if out.len() == size { Ok(out) } else { Err(Refused::WrongSize) }
     }
@@ -167,8 +150,8 @@ pub struct Seen {
     pub inside: u64,
 }
 
-impl Seen {
-    pub fn add(&mut self, it: Self) {
+impl std::ops::AddAssign for Seen {
+    fn add_assign(&mut self, it: Self) {
         self.frames += it.frames;
         self.refused += it.refused;
         self.other_reason += it.other_reason;
@@ -177,7 +160,7 @@ impl Seen {
 }
 
 /// Reads a group with both until a frame is refused.
-fn answers<R: Reader>(ours: &mut R, theirs: &mut Theirs, group: &[(Vec<u8>, usize)], seen: &mut Seen) {
+fn answers(ours: &mut Decoder, theirs: &mut Theirs, group: &[(Vec<u8>, usize)], seen: &mut Seen) {
     ours.reset();
     theirs.reset();
     for (at, (sent, size)) in group.iter().enumerate() {
@@ -201,9 +184,9 @@ fn answers<R: Reader>(ours: &mut R, theirs: &mut Theirs, group: &[(Vec<u8>, usiz
 }
 
 /// Sends a group both ways, and gives what each sent.
-pub fn both_ways<W: Writer, R: Reader>(
-    writer: &mut W,
-    reader: &mut R,
+pub fn both_ways(
+    writer: &mut Encoder,
+    reader: &mut Decoder,
     theirs: &mut Theirs,
     level: u32,
     frames: &[Vec<u8>],
@@ -228,9 +211,9 @@ pub fn both_ways<W: Writer, R: Reader>(
 }
 
 /// Compares on this many random groups.
-pub fn explore<W: Writer, R: Reader>(count: u64, seed: u64) -> Seen {
+pub fn explore(count: u64, seed: u64) -> Seen {
     let mut random = Pcg64Mcg::seed_from_u64(seed);
-    let (mut writer, mut reader, mut theirs, mut seen) = (W::new(), R::new(), Theirs::new(), Seen::default());
+    let (mut writer, mut reader, mut theirs, mut seen) = (Encoder::new(), Decoder::new(), Theirs::default(), Seen::default());
     // Far larger than a window, and then a copy of its end.
     let mut large = Vec::new();
     while large.len() < 3 << 20 {
@@ -259,7 +242,7 @@ pub fn explore<W: Writer, R: Reader>(count: u64, seed: u64) -> Seen {
                     _ => {
                         hurt(&mut random, sent);
                         // Its real size, so that it is read to the end more often.
-                        let mut probe = Theirs::new();
+                        let mut probe = Theirs::default();
                         for (sent, size) in &group[..at] {
                             probe.frame(sent, *size).expect("it wasn't changed");
                         }
@@ -276,7 +259,7 @@ pub fn explore<W: Writer, R: Reader>(count: u64, seed: u64) -> Seen {
         if let Some(it) = noise.first_mut() {
             *it &= !1;
         }
-        let size = Theirs::new().feed(&[&noise[..], &TAIL].concat(), 1 << 20).map_or(3, |it| it.len());
+        let size = Theirs::default().feed(&[&noise[..], &TAIL].concat(), 1 << 20).map_or(3, |it| it.len());
         answers(&mut reader, &mut theirs, &[(noise, size)], &mut seen);
     }
     seen

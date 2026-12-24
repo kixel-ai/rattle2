@@ -1,0 +1,181 @@
+-- What a queue has after an ID is put in its place, and after a later one is in use.
+from RattleGenerated.Prelude use ThisTarget
+mod Places ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, has_some
+from Rattle.kuic_cids.specs.Queue use Placed, flat, has_at, held_in, is_some
+from Rattle.kuic_cids.types use queue-Cid
+from RattleGenerated.Prelude use
+    List, None, Option, Some, cond, eqb, false, inl, inr, leb, length, ltb, refl, true, ℕ, ◌%◌, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌^◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from native.List use get_elem?, length-replicate, replicate, set
+from std.Path use ap, sym, ◌∙◌
+
+-- A number that a place has, or not.
+has : (it : Option ℕ) (number : ℕ) → (it ≡ Some number) ⊎ (has_at it number ≡ false)
+has None _ = inr refl
+has (Some it) number =
+    let cases : (it ≡ number) ⊎ (it ≢ number) = grind in
+    elim cases [ inl same ↦ inl (ap (λ n. Some n) same) | inr other ↦ inr grind ]
+
+pub held_there : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset at : ℕ) (cid : queue-Cid) → offset ≤ at
+    → get_elem? ends (at % 5) ≡ Some (at + 1) → get_elem? slots (at % 5) ≡ Some (Some cid) → held_in slots ends offset at ≡ Some cid
+held_there slots ends offset at cid after end slot = grind
+
+pub held_not : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset at : ℕ)
+    → has_at (get_elem? ends (at % 5)) (at + 1) ≡ false → held_in slots ends offset at ≡ None
+held_not slots ends offset at miss = grind
+
+pub held_before : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset at : ℕ) → at < offset → held_in slots ends offset at ≡ None
+held_before slots ends offset at before = grind
+
+-- An ID whose number is in its place is there, and if it isn't in use it has a token.
+pub found : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset at : ℕ) → Placed slots ends offset → offset ≤ at
+    → get_elem? ends (at % 5) ≡ Some (at + 1)
+    → (cid : queue-Cid) × (held_in slots ends offset at ≡ Some cid) × (offset < at → cid.reset_token ≢ None)
+found slots ends offset at placed after end =
+    let (_, _, _, cid, slot, token) = placed.1 (at % 5) (at + 1) end omega in
+    (cid, held_there slots ends offset at cid after end slot, λ more. token omega)
+
+pub not_none : {A : Type 0} (it : Option A) → it ≢ None → (value : A) × (it ≡ Some value)
+not_none None miss = absurd (miss refl)
+not_none (Some value) _ = (value, refl)
+
+pub none_not : {A : Type 0} {it : Option A} {value : A} → it ≡ Some value → it ≢ None
+none_not is none = grind
+
+-- What is there has its number in its place.
+pub number_of : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset at : ℕ) → held_in slots ends offset at ≢ None
+    → (offset ≤ at) × (get_elem? ends (at % 5) ≡ Some (at + 1))
+number_of slots ends offset at some =
+    let before : (at < offset) ⊎ (offset ≤ at) = omega in
+    elim before [
+      inl early ↦ absurd (some (held_before slots ends offset at early))
+      | inr after ↦ elim (has (get_elem? ends (at % 5)) (at + 1)) [
+          inl is ↦ (after, is)
+          | inr miss ↦ absurd (some (held_not slots ends offset at miss))
+        ]
+    ]
+
+-- There is nothing that is five or more after the one in use.
+pub held_far : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset at : ℕ) → Placed slots ends offset → offset + 5 ≤ at
+    → held_in slots ends offset at ≡ None
+held_far slots ends offset at placed far =
+    elim (has (get_elem? ends (at % 5)) (at + 1)) [
+      inl is ↦ let within = (placed.1 (at % 5) (at + 1) is omega).1 in absurd (omega (within, far))
+      | inr miss ↦ held_not slots ends offset at miss
+    ]
+
+-- ---- A later one in use
+
+pub held_later : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset later at : ℕ) → offset ≤ later
+    → held_in slots ends later at ≡ cond (ltb at later) None (held_in slots ends offset at)
+held_later slots ends offset later at after =
+    let cases : (at < later) ⊎ (later ≤ at) = omega in elim cases [ inl early ↦ grind | inr late ↦ grind ]
+
+pub placed_later : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset later : ℕ) → offset ≤ later → later < 2 ^ 62
+    → Placed slots ends offset → Placed slots ends later
+placed_later slots ends offset later after fits placed =
+    (fits, λ i end is some.
+      let (own, near, small, cid, slot, token) = placed.1 i end is some in
+      (own, omega (near, after), small, cid, slot, λ more. token (omega (more, after))))
+
+-- ---- One that is put in its place
+
+pub placed_put : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset later sequence : ℕ) (cid : queue-Cid)
+    → Placed slots ends offset → length slots ≡ 5 → offset ≤ later → later < 2 ^ 62 → sequence < later + 5 → sequence < 2 ^ 62
+    → (later < sequence → cid.reset_token ≢ None)
+    → Placed (set slots (sequence % 5) (Some cid)) (set ends (sequence % 5) (sequence + 1)) later
+placed_put slots ends offset later sequence cid placed sized after fits near small token =
+    (fits, λ i end is some.
+      elim (at_set ends (sequence % 5) i (sequence + 1) is) [
+        inl here ↦
+          let slot = at_set_same slots (sequence % 5) (Some cid) omega in
+          (omega here, omega (here.1, near), omega (here.1, small), cid, ap (λ n. get_elem? (set slots (sequence % 5) (Some cid)) n) here.0 ∙ slot, λ more. token (omega (here.1, more)))
+        | inr other ↦
+          let (own, close, little, it, slot, has_token) = placed.1 i end other.1 some in
+          (own, omega (close, after), little, it, at_set_other slots (sequence % 5) i (Some cid) other.0 ∙ slot, λ more. has_token (omega (more, after)))
+      ])
+
+pub held_put : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset later sequence at : ℕ) (cid : queue-Cid)
+    → Placed slots ends offset → length slots ≡ 5 → length ends ≡ 5 → offset ≤ later → offset ≤ sequence → sequence < later + 5
+    → held_in (set slots (sequence % 5) (Some cid)) (set ends (sequence % 5) (sequence + 1)) later at
+      ≡ cond (ltb at later) None (cond (eqb at sequence) (Some cid) (held_in slots ends offset at))
+held_put slots ends offset later sequence at cid placed slots_len ends_len after from_ near =
+    let new_slots = set slots (sequence % 5) (Some cid) in
+    let new_ends = set ends (sequence % 5) (sequence + 1) in
+    let cases : (at < later) ⊎ ((later ≤ at) × (at ≡ sequence)) ⊎ ((later ≤ at) × (at ≢ sequence)) = grind in
+    elim cases [
+      inl early ↦ held_before new_slots new_ends later at early ∙ grind
+      | inr (inl here) ↦
+        let slot : get_elem? new_slots (at % 5) ≡ Some (Some cid) = ap (λ n. get_elem? new_slots (n % 5)) here.1 ∙ at_set_same slots (sequence % 5) (Some cid) omega in
+        let end : get_elem? new_ends (at % 5) ≡ Some (at + 1) =
+          ap (λ n. get_elem? new_ends (n % 5)) here.1 ∙ at_set_same ends (sequence % 5) (sequence + 1) omega ∙ ap (λ n. Some (n + 1)) (sym here.1) in
+        held_there new_slots new_ends later at cid here.0 end slot ∙ grind only (here)
+      | inr (inr other) ↦
+        let places : (at % 5 ≡ sequence % 5) ⊎ (at % 5 ≢ sequence % 5) = grind in
+        elim places [
+          inl same ↦
+            -- Two of one place are five apart, so the old one is either retired or was never there.
+            let far : offset + 5 ≤ at = omega (same, other, from_, near) in
+            let end : get_elem? new_ends (at % 5) ≡ Some (sequence + 1) = ap (λ n. get_elem? new_ends n) same ∙ at_set_same ends (sequence % 5) (sequence + 1) omega in
+            let miss : has_at (get_elem? new_ends (at % 5)) (at + 1) ≡ false = ap (λ it. has_at it (at + 1)) end ∙ grind only (other) in
+            held_not new_slots new_ends later at miss ∙ sym (held_far slots ends offset at placed far) ∙ grind only (other)
+          | inr apart ↦
+            let slot = at_set_other slots (sequence % 5) (at % 5) (Some cid) apart in
+            let end = at_set_other ends (sequence % 5) (at % 5) (sequence + 1) apart in
+            grind only (slot, end, other, after)
+        ]
+    ]
+
+-- ---- As the code has them, with the place and the value under names of their own
+
+pub put_placed : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset later sequence place : ℕ) (value : Option queue-Cid) (cid : queue-Cid)
+    → place ≡ sequence % 5 → value ≡ Some cid
+    → Placed slots ends offset → length slots ≡ 5 → offset ≤ later → later < 2 ^ 62 → sequence < later + 5 → sequence < 2 ^ 62
+    → (later < sequence → cid.reset_token ≢ None)
+    → Placed (set slots place value) (set ends place (sequence + 1)) later
+put_placed slots ends offset later sequence place value cid here is placed sized after fits near small token =
+    rw (here, is) (placed_put slots ends offset later sequence cid placed sized after fits near small token)
+
+pub put_held : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset later sequence at place : ℕ) (value : Option queue-Cid) (cid : queue-Cid)
+    → place ≡ sequence % 5 → value ≡ Some cid
+    → Placed slots ends offset → length slots ≡ 5 → length ends ≡ 5 → offset ≤ later → offset ≤ sequence → sequence < later + 5
+    → held_in (set slots place value) (set ends place (sequence + 1)) later at
+      ≡ cond (ltb at later) None (cond (eqb at sequence) (Some cid) (held_in slots ends offset at))
+put_held slots ends offset later sequence at place value cid here is placed slots_len ends_len after from_ near =
+    rw (here, is) (held_put slots ends offset later sequence at cid placed slots_len ends_len after from_ near)
+
+-- ---- A queue with nothing
+
+no_end : (i end : ℕ) → get_elem? (replicate 5 0) i ≡ Some end → end ≡ 0
+no_end i end is =
+    let zeros : List ℕ = replicate 5 0 in
+    let sized : length zeros ≡ 5 = length-replicate 5 0 in
+    let below : i < 5 = omega (at_bound zeros i is, sized) in
+    grind only (is, at_replicate {A = ℕ} 5 i 0 below)
+
+pub placed_nothing : (offset : ℕ) → offset < 2 ^ 62 → Placed (replicate 5 None) (replicate 5 0) offset
+placed_nothing offset fits = (fits, λ i end is some. absurd (omega (no_end i end is, some)))
+
+pub held_nothing : (offset at : ℕ) → held_in (replicate 5 None) (replicate 5 0) offset at ≡ None
+held_nothing offset at = held_not (replicate 5 None) (replicate 5 0) offset at (ap (λ it. has_at it (at + 1)) (at_replicate 5 (at % 5) 0 omega) ∙ grind)
+
+-- ---- An ID that comes
+
+-- What is there and not in use has a token.
+pub token_of : (slots : List (Option queue-Cid)) (ends : List ℕ) (offset at : ℕ) (cid : queue-Cid) → Placed slots ends offset → offset < at
+    → held_in slots ends offset at ≡ Some cid → cid.reset_token ≢ None
+token_of slots ends offset at cid placed more held =
+    let (after, end) = number_of slots ends offset at (none_not held) in
+    let (it, same, token) = found slots ends offset at placed after end in
+    grind only (held, same, token more)
+
+-- The first ID from `retire` on is the first that is left, so nothing is lost by going on to it.
+pub skipped : {A : Type 0} (it now : Option A) (retire active at : ℕ) → retire ≤ active
+    → (retire ≤ at → at < active → now ≡ None) → now ≡ cond (ltb at retire) None it
+    → cond (ltb at active) None it ≡ cond (ltb at retire) None it
+skipped it now retire active at after nothing is =
+    let cases : (at < retire) ⊎ ((retire ≤ at) × (at < active)) ⊎ (active ≤ at) = omega in
+    elim cases [ inl early ↦ grind | inr (inl between) ↦ grind only (nothing between.0 between.1, is, between) | inr (inr late) ↦ grind ]

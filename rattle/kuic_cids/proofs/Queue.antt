@@ -1,0 +1,171 @@
+-- The queue of the peer's connection IDs.
+from RattleGenerated.Prelude use ThisTarget
+mod Queue ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_cids.crate.needs as needs
+from Rattle.kuic_cids.crate.proofs.Places use
+    found, held_before, held_not, held_nothing, held_there, none_not, not_none, placed_nothing, put_held, put_placed, skipped, token_of
+from Rattle.kuic_cids.specs.Queue use Placed, has_at, held_in, issued
+from Rattle.kuic_cids.types use queue-Cid
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
+from RattleGenerated.Prelude use
+    List, None, Option, Some, cond, eqb, false, inl, inr, length, ltb, max, refl, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, length-replicate, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- One alone
+
+pub queue-impl-CidQueue-with-invariant_of-result {𝓁} : needs.queue-impl-CidQueue-with-invariant_of-result-goal {𝓁}
+queue-impl-CidQueue-with-invariant_of-result known =
+    let sequence = known.args.sequence in
+    let start = placed_nothing sequence known.requires in
+    let same : known.place-2.result ≡ known.place.result = known.place-2.ensures.value ∙ sym known.place.ensures.value in
+    let put = put_held (replicate 5 None) (replicate 5 0) sequence sequence sequence sequence known.place.result known.borrow-put.new known.args.cid
+      known.place.ensures.value known.put.ensures.value start (length-replicate 5 None) (length-replicate 5 0) omega omega omega in
+    rw (known.empty_array-slots.ensures.value, same) (record {
+      placed = put_placed (replicate 5 None) (replicate 5 0) sequence sequence sequence known.place.result known.borrow-put.new known.args.cid
+        known.place.ensures.value known.put.ensures.value start (length-replicate 5 None) omega known.requires omega known.requires (λ more. absurd omega);
+      active = grind only (put);
+    })
+
+pub queue-impl-CidQueue-with-returns-clause-unnamed-2 {𝓁} : needs.queue-impl-CidQueue-with-returns-clause-unnamed-2-goal {𝓁}
+queue-impl-CidQueue-with-returns-clause-unnamed-2 known at =
+    let sequence = known.args.sequence in
+    let same : known.place-2.result ≡ known.place.result = known.place-2.ensures.value ∙ sym known.place.ensures.value in
+    let put = put_held (replicate 5 None) (replicate 5 0) sequence sequence sequence at known.place.result known.borrow-put.new known.args.cid
+      known.place.ensures.value known.put.ensures.value (placed_nothing sequence known.requires) (length-replicate 5 None) (length-replicate 5 0) omega omega omega in
+    let cases : (at < sequence) ⊎ (sequence ≤ at) = omega in
+    rw (known.empty_array-slots.ensures.value, same) (put ∙ elim cases [
+      inl early ↦ grind only (early)
+      | inr late ↦ grind only (late, held_nothing sequence at)
+    ])
+
+-- ---- insert
+
+-- What the frame puts in its place, once it is in the window.
+pub queue-impl-CidQueue-insert-invariant_of-self {𝓁} : needs.queue-impl-CidQueue-insert-invariant_of-self-goal {𝓁}
+queue-impl-CidQueue-insert-invariant_of-self known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let sequence = known.into_inner.result in
+    let near : sequence < self.offset + 5 = omega (known.if-sequence.is, known.max-first.ensures.value, known.if-retire-offset.is) in
+    let cid : queue-Cid = record { id = known.id.result; reset_token = Some known.reset_token.result } in
+    let put = put_held self.slots self.ends self.offset self.offset sequence self.offset known.place-index.result known.borrow-put.new cid
+      known.place-index.ensures.value known.put.ensures.value invariant.placed known.ranges.self-slots-length known.ranges.self-ends-length
+      omega known.if-sequence-offset.is near in
+    record {
+      placed = put_placed self.slots self.ends self.offset self.offset sequence known.place-index.result known.borrow-put.new cid
+        known.place-index.ensures.value known.put.ensures.value invariant.placed known.ranges.self-slots-length omega invariant.placed.0 near
+        known.into_inner.ensures.value.1 (λ _. grind);
+      active = grind only (put, invariant.active);
+    }
+
+pub queue-impl-CidQueue-insert-returns-then-retire-offset-clause-takes {𝓁} : needs.queue-impl-CidQueue-insert-returns-then-retire-offset-clause-takes-goal {𝓁}
+queue-impl-CidQueue-insert-returns-then-retire-offset-clause-takes known within at =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let sequence = known.into_inner.result in
+    let retire = known.into_inner-2.result in
+    let near : sequence < self.offset + 5 = omega (known.if-sequence.is, known.max-first.ensures.value, known.if-retire-offset.is) in
+    let cid : queue-Cid = record { id = known.id.result; reset_token = Some known.reset_token.result } in
+    let put = put_held self.slots self.ends self.offset self.offset sequence at known.place-index.result known.borrow-put.new cid
+      known.place-index.ensures.value known.put.ensures.value invariant.placed known.ranges.self-slots-length known.ranges.self-ends-length
+      omega known.if-sequence-offset.is near in
+    let numbers : (sequence ≡ known.args.frame.now.sequence) × (retire ≡ known.args.frame.now.retire_prior_to) = grind in
+    let whole : cid ≡ issued known.args.frame.now = grind in
+    let before = held_before self.slots self.ends self.offset at in
+    let cases : (at < retire) ⊎ ((retire ≤ at) × (at < self.offset)) ⊎ (self.offset ≤ at) = omega in
+    rw (known.end-self) (put ∙ elim cases [
+      inl early ↦ grind only (early, numbers, known.if-retire-offset.is)
+      | inr (inl between) ↦ grind only (between, numbers, before between.1, known.if-sequence-offset.is)
+      | inr (inr late) ↦ grind only (late, numbers, whole, known.if-retire-offset.is)
+    ])
+
+pub queue-impl-CidQueue-insert-find-preserved {𝓁} : needs.queue-impl-CidQueue-insert-find-preserved-goal {𝓁}
+queue-impl-CidQueue-insert-find-preserved known =
+    let self = known.args.self.old in
+    let slots = set self.slots known.place-index.result known.borrow-put.new in
+    let ends = set self.ends known.place-index.result (known.into_inner.result + 1) in
+    let active = known.find.active in
+    let sequence = known.into_inner.result in
+    let (after, before, none) = known.find.invariant in
+    let end : get_elem? ends (active % 5) ≡ Some known.element-self-ends-2.value =
+      ap (λ n. get_elem? ends n) (sym known.place.ensures.value) ∙ known.element-self-ends-2.is in
+    let there : get_elem? ends (sequence % 5) ≡ Some (sequence + 1) =
+      ap (λ n. get_elem? ends n) (sym known.place-index.ensures.value)
+        ∙ at_set_same self.ends known.place-index.result (sequence + 1) (omega (known.place-index.ensures.value, known.ranges.self-ends-length)) in
+    let short : active < sequence = grind only (end, there, known.find-test.is, before) in
+    let miss : has_at (get_elem? ends (active % 5)) (active + 1) ≡ false = ap (λ it. has_at it (active + 1)) end ∙ grind only (known.find-test.is) in
+    (omega (after, known.active.is), omega (short, known.active.is), λ at from_ to.
+      let cases : (at < active) ⊎ (at ≡ active) = omega (to, known.active.is) in
+      elim cases [
+        inl early ↦ none at from_ early
+        | inr same ↦ ap (λ n. held_in slots ends known.into_inner-2.result n) same ∙ held_not slots ends known.into_inner-2.result active miss
+      ])
+
+pub queue-impl-CidQueue-insert-invariant_of-self-2 {𝓁} : needs.queue-impl-CidQueue-insert-invariant_of-self-2-goal {𝓁}
+queue-impl-CidQueue-insert-invariant_of-self-2 known =
+    let self = known.args.self.old in
+    let slots = set self.slots known.place-index.result known.borrow-put.new in
+    let ends = set self.ends known.place-index.result (known.into_inner.result + 1) in
+    let active = known.find.active in
+    let sequence = known.into_inner.result in
+    let (after, before, _) = known.find.invariant in
+    let later : self.offset ≤ active = omega (after, known.if-retire-offset.is) in
+    let near : sequence < active + 5 = omega (known.if-sequence.is, known.max-first.ensures.value, known.if-retire-offset.is, after) in
+    let cid : queue-Cid = record { id = known.id.result; reset_token = Some known.reset_token.result } in
+    let placed : Placed slots ends active =
+      put_placed self.slots self.ends self.offset active sequence known.place-index.result known.borrow-put.new cid
+        known.place-index.ensures.value known.put.ensures.value known.ranges.self-invariant.placed known.ranges.self-slots-length later
+        (omega (before, known.into_inner.ensures.value.1)) near known.into_inner.ensures.value.1 (λ _. grind) in
+    let end : get_elem? ends (active % 5) ≡ Some (active + 1) =
+      ap (λ n. get_elem? ends n) (sym known.place.ensures.value) ∙ known.element-self-ends-2.is ∙ ap (λ n. Some n) known.find-test.is in
+    record {
+      placed = placed;
+      active = none_not (found slots ends active active placed omega end).1;
+    }
+
+-- What the queue has once the frame's ID is there and `active` is in use.
+pub queue-impl-CidQueue-insert-unreachable!abort-allowed {𝓁} : needs.queue-impl-CidQueue-insert-unreachable!abort-allowed-goal {𝓁}
+queue-impl-CidQueue-insert-unreachable!abort-allowed known =
+    let self = known.args.self.old in
+    let active = known.find.active in
+    let sequence = known.into_inner.result in
+    let (after, before, _) = known.find.invariant in
+    let later : self.offset < active = omega (after, known.if-retire-offset.is) in
+    let near : sequence < active + 5 = omega (known.if-sequence.is, known.max-first.ensures.value, known.if-retire-offset.is, after) in
+    let cid : queue-Cid = record { id = known.id.result; reset_token = Some known.reset_token.result } in
+    let put = put_held self.slots self.ends self.offset active sequence active known.place-index.result known.borrow-put.new cid
+      known.place-index.ensures.value known.put.ensures.value known.ranges.self-invariant.placed known.ranges.self-slots-length
+      known.ranges.self-ends-length omega known.if-sequence-offset.is near in
+    let (it, held, token) = known.active_reset_token-reset_token.ensures.value in
+    let bare : it.reset_token ≡ None = sym token ∙ known.in-None.is in
+    let cases : (active ≡ sequence) ⊎ (active ≢ sequence) = grind in
+    elim cases [
+      inl new ↦ let same : Some it ≡ Some cid = sym held ∙ put ∙ grind only (new) in absurd (grind only (same, bare))
+      | inr old ↦
+        let same : held_in self.slots self.ends self.offset active ≡ Some it = sym (sym held ∙ put ∙ grind only (old)) in
+        absurd (token_of self.slots self.ends self.offset active it known.ranges.self-invariant.placed later same bare)
+    ]
+
+pub queue-impl-CidQueue-insert-returns-clause-takes {𝓁} : needs.queue-impl-CidQueue-insert-returns-clause-takes-goal {𝓁}
+queue-impl-CidQueue-insert-returns-clause-takes known within at =
+    let self = known.args.self.old in
+    let slots = set self.slots known.place-index.result known.borrow-put.new in
+    let ends = set self.ends known.place-index.result (known.into_inner.result + 1) in
+    let active = known.find.active in
+    let sequence = known.into_inner.result in
+    let retire = known.into_inner-2.result in
+    let (after, before, none) = known.find.invariant in
+    let near : sequence < retire + 5 = omega (known.if-sequence.is, known.max-first.ensures.value, known.if-retire-offset.is) in
+    let cid : queue-Cid = record { id = known.id.result; reset_token = Some known.reset_token.result } in
+    let put = λ (later : ℕ) (after_ : self.offset ≤ later) (near_ : sequence < later + 5).
+      put_held self.slots self.ends self.offset later sequence at known.place-index.result known.borrow-put.new cid
+        known.place-index.ensures.value known.put.ensures.value known.ranges.self-invariant.placed known.ranges.self-slots-length
+        known.ranges.self-ends-length after_ known.if-sequence-offset.is near_ in
+    let now = put active (omega (after, known.if-retire-offset.is)) (omega (after, near)) in
+    let first = put retire (omega known.if-retire-offset.is) near in
+    let it = cond (eqb at sequence) (Some cid) (held_in self.slots self.ends self.offset at) in
+    let numbers : (sequence ≡ known.args.frame.now.sequence) × (retire ≡ known.args.frame.now.retire_prior_to) = grind in
+    let whole : cid ≡ issued known.args.frame.now = grind in
+    rw (known.end-self) (now ∙ skipped it (held_in slots ends retire at) retire active at after (none at) first ∙ grind only (numbers, whole))

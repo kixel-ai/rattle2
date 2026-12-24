@@ -1,0 +1,10 @@
+//! What a connection is set to: its limits, the bucket that holds it to a rate, and the settings of its transport.
+#![total]
+
+pub mod limits;
+pub mod rate;
+pub mod transport;
+
+pub use limits::{Limits, LimitsError, Rate};
+pub use rate::Bucket;
+pub use transport::{AddressDiscovery, Config, ConfigError, ping_interval};

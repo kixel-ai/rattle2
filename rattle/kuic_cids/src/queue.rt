@@ -1,0 +1,222 @@
+//! The peer's connection IDs, of which we use one at a time.
+
+use kuic_fields::{ConnectionId, ResetToken};
+use kuic_frame::NewConnectionId;
+use std::ops::Range;
+use std::slot::{self, Slot};
+
+/// How many of the peer's IDs we keep, which is the `active_connection_id_limit` that we send.
+pub const LEN: usize = 5;
+
+/// One of the peer's IDs.
+#[derive(Copy, Clone)]
+pub struct Cid {
+    pub id: ConnectionId,
+    /// What a stateless reset for it has. Only the ID of the handshake has none here: the transport parameters carry it.
+    pub reset_token: Option<ResetToken>,
+}
+
+/// The IDs of `LEN` sequence numbers in a row, some of which may not have come yet. The first is in use.
+///
+/// The one with sequence number `n` is in slot `n % LEN`, with `n + 1` in `ends`. So a larger `offset` is all that it takes to
+/// retire those before it.
+#[derive(Drop)]
+pub struct CidQueue {
+    slots: [Slot<Cid>; LEN],
+    /// One more than the sequence number of what a slot has, or 0 if it has nothing.
+    ends: [u64; LEN],
+    /// The sequence number of the ID in use.
+    offset: u64,
+    ghost placed: { specs.Placed slots ends offset },
+    ghost active: { specs.held_in slots ends offset offset ≢ None },
+}
+
+/// What a frame did.
+#[derive(Clone, Drop)]
+pub enum Inserted {
+    /// The ID is there for later, or was there before.
+    Queued,
+    /// The peer wants the one in use back.
+    Advanced {
+        /// The sequence numbers to retire, which are never none.
+        retired: Range<u64>,
+        /// That of the ID that is now in use.
+        reset_token: ResetToken,
+    },
+    /// The ID was retired before it came.
+    Stale,
+}
+
+/// The peer sent more IDs than we allow.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct ExceedsLimit;
+
+fn place(sequence: u64) -> usize
+    ensures { result ≡ sequence % 5 }
+{
+    (sequence % LEN as u64) as usize
+}
+
+impl CidQueue {
+    fn with(cid: Cid, sequence: u64) -> CidQueue
+        requires { sequence < 2 ^ 62 }
+        ensures offset { result.offset ≡ sequence }
+        ensures { (at : ℕ) → specs.held result at ≡ cond (eqb at sequence) (Some cid) None }
+    {
+        let mut slots = slot::empty_array();
+        let mut ends = [0; LEN];
+        slots[place(sequence)].put(cid);
+        ends[place(sequence)] = sequence + 1;
+        CidQueue { slots, ends, offset: sequence }
+    }
+
+    /// With the ID that the peer chose in the handshake, whose sequence number is 0.
+    pub fn new(id: ConnectionId) -> CidQueue
+        ensures offset { result.offset ≡ 0 }
+        ensures { (at : ℕ) → specs.held result at ≡ cond (eqb at 0) (Some (record { id = id; reset_token = None })) None }
+    {
+        CidQueue::with(Cid { id, reset_token: None }, 0)
+    }
+
+    /// For a path other than 0, with the first of the peer's IDs that came for it. Any before that one is already retired.
+    pub fn new_path(frame: &NewConnectionId) -> CidQueue
+        ensures offset { result.offset ≡ frame.now.sequence }
+        ensures { (at : ℕ) → specs.held result at ≡ cond (eqb at frame.now.sequence) (Some (specs.issued frame.now)) None }
+    {
+        CidQueue::with(Cid { id: frame.id(), reset_token: Some(frame.reset_token()) }, frame.sequence().into_inner())
+    }
+
+    /// Whether the ID with this sequence number is there.
+    fn has(&self, sequence: u64) -> bool
+        requires { (self.now.offset ≤ sequence) × (sequence < 2 ^ 63) }
+        ensures { result ≡ specs.is_some (specs.held self.now sequence) }
+    {
+        self.ends[place(sequence)] == sequence + 1
+    }
+
+    /// Takes the ID of a NEW_CONNECTION_ID. Fails, and changes nothing, if its sequence number is too far ahead.
+    pub fn insert(&mut self, frame: &NewConnectionId) -> Result<Inserted, ExceedsLimit>
+        ensures stale { frame.now.sequence < self.old.offset → (result ≡ Ok types.queue-Inserted.Stale) × (self.new ≡ self.old) }
+        ensures beyond {
+            max self.old.offset frame.now.retire_prior_to + 5 ≤ frame.now.sequence
+            → (result ≡ Err (record {})) × (self.new ≡ self.old)
+        }
+        ensures takes {
+            specs.InWindow self.old.offset frame.now → (at : ℕ)
+            → specs.held self.new at ≡ cond (ltb at frame.now.retire_prior_to) None
+                (cond (eqb at frame.now.sequence) (Some (specs.issued frame.now)) (specs.held self.old at))
+        }
+        ensures queued {
+            specs.InWindow self.old.offset frame.now → frame.now.retire_prior_to ≤ self.old.offset
+            → (result ≡ Ok types.queue-Inserted.Queued) × (self.new.offset ≡ self.old.offset)
+        }
+        ensures advanced {
+            specs.InWindow self.old.offset frame.now → self.old.offset < frame.now.retire_prior_to
+            → frame.now.retire_prior_to ≤ self.new.offset
+                × specs.Advances result self.old.offset (specs.held self.new self.new.offset) self.new.offset
+        }
+        ensures grows { self.old.offset ≤ self.new.offset }
+    {
+        let (sequence, retire) = (frame.sequence().into_inner(), frame.retire_prior_to().into_inner());
+        if sequence < self.offset {
+            return Ok(Inserted::Stale);
+        }
+        let first = self.offset.max(retire);
+        if sequence - first >= LEN as u64 {
+            return Err(ExceedsLimit);
+        }
+        let index = place(sequence);
+        self.slots[index].put(Cid { id: frame.id(), reset_token: Some(frame.reset_token()) });
+        self.ends[index] = sequence + 1;
+        if retire <= self.offset {
+            return Ok(Inserted::Queued);
+        }
+        // This ends at the new ID, if not before.
+        let mut active = retire;
+        'find: while self.ends[place(active)] != active + 1 {
+            active += 1;
+        }
+        let from = self.offset;
+        self.offset = active;
+        let Some(reset_token) = self.active_reset_token() else { unreachable!() };
+        // The peer may skip any number of IDs, and we can't be made to retire them all. One that comes later is stale.
+        Ok(Inserted::Advanced { retired: from..active.min(from + LEN as u64), reset_token })
+    }
+
+    /// Goes on to the next ID, if there is one. Returns its token, and the sequence numbers to retire: from the old one to the
+    /// one before the new one.
+    pub fn next(&mut self) -> Option<(ResetToken, Range<u64>)>
+        ensures { specs.Moves result self.old self.new }
+        ensures all { result ≡ None → (at : ℕ) → self.old.offset < at → specs.held self.old at ≡ None }
+        ensures first { (at : ℕ) → self.old.offset < at → at < self.new.offset → specs.held self.old at ≡ None }
+    {
+        let end = self.offset + LEN as u64;
+        let mut at = self.offset + 1;
+        'find: while at < end {
+            if self.has(at) {
+                return self.go_to(at);
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// The same, but only if the next ID has the next sequence number.
+    pub fn next_in_order(&mut self) -> Option<(ResetToken, Range<u64>)>
+        ensures { specs.Moves result self.old self.new }
+        ensures all { result ≡ None → specs.held self.old (self.old.offset + 1) ≡ None }
+        ensures first { self.new.offset ≤ self.old.offset + 1 }
+    {
+        let next = self.offset + 1;
+        if self.has(next) { self.go_to(next) } else { None }
+    }
+
+    fn go_to(&mut self, next: u64) -> Option<(ResetToken, Range<u64>)>
+        requires { (self.old.offset < next) × (specs.held self.old next ≢ None) }
+        ensures { specs.Moves result self.old self.new }
+        ensures there { (result ≢ None) × (self.new.offset ≡ next) }
+    {
+        let from = self.offset;
+        self.offset = next;
+        let Some(reset_token) = self.active_reset_token() else { unreachable!() };
+        Some((reset_token, from..next))
+    }
+
+    /// Replaces the ID of the handshake, as after a Retry.
+    pub fn update_initial_cid(&mut self, id: ConnectionId)
+        requires { self.old.offset ≡ 0 }
+        ensures offset { self.new.offset ≡ 0 }
+        ensures {
+            (at : ℕ) → specs.held self.new at ≡ cond (eqb at 0) (Some (record { id = id; reset_token = None })) (specs.held self.old at)
+        }
+    {
+        self.slots[0].put(Cid { id, reset_token: None });
+    }
+
+    fn current(&self) -> &Cid
+        ensures { specs.held self.now self.now.offset ≡ Some result.now }
+    {
+        self.slots[place(self.offset)].get()
+    }
+
+    /// The ID in use. There always is one.
+    pub fn active(&self) -> ConnectionId
+        ensures { (cid : _) × (specs.held self.now self.now.offset ≡ Some cid) × (result ≡ cid.id) }
+    {
+        self.current().id
+    }
+
+    /// What a stateless reset has while this ID is in use.
+    pub fn active_reset_token(&self) -> Option<ResetToken>
+        ensures { (cid : _) × (specs.held self.now self.now.offset ≡ Some cid) × (result ≡ cid.reset_token) }
+    {
+        self.current().reset_token
+    }
+
+    /// The sequence number of the ID in use.
+    pub fn active_seq(&self) -> u64
+        ensures { result ≡ self.now.offset }
+    {
+        self.offset
+    }
+}

@@ -1,0 +1,57 @@
+//! SipHash-2-4, by Aumasson and Bernstein.
+
+/// The four words that a hash works on.
+#[derive(Copy, Clone)]
+struct State {
+    v0: u64,
+    v1: u64,
+    v2: u64,
+    v3: u64,
+}
+
+#[inline]
+fn round(it: State) -> State
+    ensures { result ≡ specs.sip_round it }
+{
+    let v0 = it.v0.wrapping_add(it.v1);
+    let v2 = it.v2.wrapping_add(it.v3);
+    let v1 = it.v1.rotate_left(13) ^ v0;
+    let v3 = it.v3.rotate_left(16) ^ v2;
+    let v2 = v2.wrapping_add(v1);
+    let v0 = v0.rotate_left(32).wrapping_add(v3);
+    State { v0, v1: v1.rotate_left(17) ^ v2, v2: v2.rotate_left(32), v3: v3.rotate_left(21) ^ v0 }
+}
+
+#[inline]
+fn absorb(it: State, word: u64) -> State
+    ensures { result ≡ specs.sip_word it word }
+{
+    let next = round(round(State { v3: it.v3 ^ word, ..it }));
+    State { v0: next.v0 ^ word, ..next }
+}
+
+/// Hashes the bytes with a key of 16 bytes, which `key` has as two words, the lowest byte first.
+pub fn siphash24(key: (u64, u64), bytes: &[u8]) -> u64
+    ensures { result ≡ specs.siphash key.0 key.1 bytes.now }
+{
+    let mut state = State {
+        v0: key.0 ^ 0x736f_6d65_7073_6575,
+        v1: key.1 ^ 0x646f_7261_6e64_6f6d,
+        v2: key.0 ^ 0x6c79_6765_6e65_7261,
+        v3: key.1 ^ 0x7465_6462_7974_6573,
+    };
+    let words = bytes.len() / 8;
+    let mut done = 0;
+    'words: while done < words {
+        let Some(word) = bytes[8 * done..].first_chunk::<8>() else { unreachable!() };
+        state = absorb(state, u64::from_le_bytes(*word));
+        done += 1;
+    }
+    let left = &bytes[8 * words..];
+    let mut last = [0; 8];
+    last[..left.len()].copy_from_slice(left);
+    last[7] = (bytes.len() % 256) as u8;
+    let state = absorb(state, u64::from_le_bytes(last));
+    let last = round(round(round(round(State { v2: state.v2 ^ 0xff, ..state }))));
+    last.v0 ^ last.v1 ^ last.v2 ^ last.v3
+}

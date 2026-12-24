@@ -1,0 +1,23 @@
+-- The settings that a transport runs with.
+mod Transport {𝓁} where
+
+from Prim.Native.Nat use ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.kuic_settings.specs.Limits {𝓁} use LimitsFail, LimitsFit
+from Rattle.kuic_settings.specs.Times use All, millis
+from Rattle.kuic_settings.types {𝓁} use transport-Config, transport-ConfigError
+
+
+abbrev pub IdleFits : transport-Config → Type 0
+IdleFits it = All (λ time. (0 < millis (nanos time)) × (millis (nanos time) < 2 ^ 62)) it.idle_timeout
+
+abbrev pub AckDelayFits : transport-Config → Type 0
+AckDelayFits it = (0 < millis (nanos it.max_ack_delay)) × (millis (nanos it.max_ack_delay) < 2 ^ 14)
+
+abbrev pub Valid : transport-Config → Type 0
+Valid it = LimitsFit it.limits × IdleFits it × AckDelayFits it
+
+abbrev pub Invalid : transport-Config → transport-ConfigError → Type 0
+Invalid it (transport-ConfigError.Limits error) = LimitsFail it.limits error
+Invalid it transport-ConfigError.IdleTimeout = LimitsFit it.limits × (IdleFits it → ⊥)
+Invalid it transport-ConfigError.MaxAckDelay = LimitsFit it.limits × IdleFits it × (AckDelayFits it → ⊥)

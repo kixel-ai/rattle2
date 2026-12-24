@@ -248,25 +248,12 @@ impl Drain {
         ensures { specs.Becomes self.old self.new id None }
         ensures next { (self.new.next ≡ self.old.next) × (self.new.told ≡ self.old.told) × (self.new.cut ≡ self.old.cut) }
     {
-        self.forget_due(id);
+        if let Some(it) = self.session(id) {
+            forget_due(&mut self.due, it.phase, id);
+        }
         self.sessions.remove(id);
         self.accepted.remove(id);
         self.idle.remove(id);
-    }
-
-    /// Its own deadline is off, if it has one.
-    fn forget_due(&mut self, id: u64)
-        ensures {
-            (by : _) (k : _) → specs.is_due self.new.due.map by k
-                ≡ cond (eqb k id) false (specs.is_moving (specs.at self.old.sessions.map k) by)
-        }
-        ensures same { self.new ≡ record self.old { due = self.new.due } }
-    {
-        if let Some(it) = self.session(id) {
-            if let Phase::Moving(by) = it.phase {
-                self.due.remove(by, id);
-            }
-        }
     }
 
     /// The last one to leave decides how long the drain took.
@@ -297,7 +284,7 @@ impl Drain {
             return;
         }
         self.count_forced(it, now);
-        self.forget_due(id);
+        forget_due(&mut self.due, it.phase, id);
         self.accepted.remove(id);
         self.idle.remove(id);
         self.sessions.set(id, Session { role: it.role, phase: Phase::Ending(now) });
@@ -451,6 +438,14 @@ impl Drain {
         !self.accepted.is_empty()
     }
 
+    /// Which session has to reconnect first, and by when.
+    fn soonest(&self) -> Option<(Instant, u64)>
+        ensures some { (first : _) → result ≡ Some first → specs.IsSoonest self.now first }
+        ensures none { result ≡ None → specs.NoneMoves self.now }
+    {
+        self.due.first()
+    }
+
     /// Gives a session whose own time to reconnect is up, and marks it as cut.
     fn expired(&mut self, now: Instant) -> Option<u64>
         ensures cut {
@@ -464,7 +459,7 @@ impl Drain {
             × (self.new.cut ≡ self.old.cut)
         }
     {
-        let (by, id) = self.due.first()?;
+        let (by, id) = self.soonest()?;
         if by > now {
             return None;
         }
@@ -534,7 +529,7 @@ impl Drain {
                     return Some(id);
                 }
                 Phase::Told | Phase::Moving(_) => {
-                    self.forget_due(id);
+                    forget_due(&mut self.due, it.phase, id);
                     self.sessions.set(id, Session { role: it.role, phase: Phase::Cut });
                     self.cut = id + 1;
                     return Some(id);
@@ -556,8 +551,9 @@ impl Drain {
             → (id : _) (it : _) → specs.has self.now id ≡ Some it
             → ((by : _) → it.phase ≢ types.Moving by) × (self.now.window ≢ None → specs.is_over it.phase ≡ true)
         }
+        ensures idle { result ≡ None → (at : _) → specs.NoneBefore self.now at }
     {
-        let first = match self.due.first() {
+        let first = match self.soonest() {
             Some((by, _)) => Some(by),
             None => None,
         };
@@ -585,6 +581,18 @@ impl Drain {
             ending: self.ending,
             elapsed: self.last.saturating_duration_since(window.started),
         })
+    }
+}
+
+/// The own deadline of a session in this phase is off, if it has one.
+fn forget_due(due: &mut Due, phase: Phase, id: u64)
+    ensures {
+        (by : _) (k : _) → specs.is_due due.new.map by k
+            ≡ (not (eqb k id && specs.is_moving_in phase by) && specs.is_due due.old.map by k)
+    }
+{
+    if let Phase::Moving(by) = phase {
+        due.remove(by, id);
     }
 }
 

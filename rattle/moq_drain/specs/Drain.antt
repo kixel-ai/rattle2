@@ -212,3 +212,13 @@ IsWake it at =
     NoneBefore it at
     × (((id : ℕ) × (session : Session) × (has it id ≡ Some session) × (session.phase ≡ Moving at))
       ⊎ ((window : Window) × (it.window ≡ Some window) × (at ≡ window.deadline) × (it.cut ≢ it.next)))
+
+abbrev pub NoneMoves : Drain → Type 0
+NoneMoves it = (id : ℕ) (session : Session) (by : Instant) → has it id ≡ Some session → session.phase ≢ Moving by
+
+-- This session has to reconnect by then, and none sooner.
+abbrev pub IsSoonest : Drain → Instant × ℕ → Type 0
+IsSoonest it first =
+    ((session : Session) × (has it first.1 ≡ Some session) × (session.phase ≡ Moving first.0))
+    × ((id : ℕ) (session : Session) (by : Instant) → has it id ≡ Some session → session.phase ≡ Moving by
+        → first.0.nanos ≤ by.nanos)

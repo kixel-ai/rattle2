@@ -262,11 +262,7 @@ impl Drains {
             Some(links) => links.wake(),
             None => None,
         };
-        match (clients, links) {
-            (Some(one), Some(two)) => Some(if two < one { two } else { one }),
-            (Some(at), None) => Some(at),
-            (None, at) => at,
-        }
+        sooner(clients, links)
     }
 
     /// Whether the relay may exit: each drain has started, and every session has left.
@@ -284,5 +280,20 @@ impl Drains {
             Some(links) => links.is_over(),
             None => true,
         }
+    }
+}
+
+/// The first of the two, if any.
+fn sooner(one: Option<Instant>, two: Option<Instant>) -> Option<Instant>
+    ensures one { (at : _) → result ≡ Some at → (one ≡ Some at) ⊎ (two ≡ Some at) }
+    ensures first {
+        (at : _) (it : _) → result ≡ Some at → (one ≡ Some it) ⊎ (two ≡ Some it) → at.nanos ≤ it.nanos
+    }
+    ensures none { result ≡ None → (one ≡ None) × (two ≡ None) }
+{
+    match (one, two) {
+        (Some(one), Some(two)) => Some(if two < one { two } else { one }),
+        (Some(at), None) => Some(at),
+        (None, at) => at,
     }
 }

@@ -25,13 +25,18 @@ pub fn run() {
         ("moq_route", Work::Record) => run::print(&mut random, &ROUTES, 120, 200),
         ("moq_track", Work::Record) => {
             run::print(&mut random, &TRACK, 160, 90);
-            // What random ones rarely do: a route that fails a group for good, and a group that comes back below one that is gone.
+            // What random ones rarely do: a route that fails a group for good, a group that comes back below one that is gone, and
+            // one that comes back while the reader is before it, and is too late then: https://github.com/kixel-ai/rattle2/issues/221.
             for (wanted, script) in [
                 (
                     "moves",
                     "0000040006000e00040006000e00040006000e00040006000e000000",
                 ),
                 ("late", "2d0000000000000000002a0000100a00ce90"),
+                (
+                    "late",
+                    "9f00a4000000000058a7d64cca00a22a0000855ae3ee7a00000075e9c3003911c300ca007d06",
+                ),
             ] {
                 let script = run::unhex(script);
                 for (name, real, _) in TRACK.iter().filter(|it| it.0 == wanted) {

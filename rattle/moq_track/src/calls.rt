@@ -5,9 +5,11 @@ use crate::ahead::ahead_trace;
 use crate::below::{asked_trace, datagram_trace};
 use crate::drift::late_trace;
 use crate::edge::{Came, Ended, Engine, Event, Group, Moment, Newest, Order, Pin, Range, Reader, Session, Start, Step, Taken, Track};
+use crate::given::{Folded, folded_groups, given_groups};
 use crate::heads::heads_trace;
 use crate::moves::moves_trace;
 use crate::script::cache_trace;
+use crate::wanted::wanted_trace;
 use record::{Log, Show, call, shown};
 
 struct Here;
@@ -17,6 +19,7 @@ shown! { enum Event { Fetch { track, key }, Evicted { track, key }, Fold { track
 shown! { enum Step { Wait, Chunk { len, left }, Group(key), Finished(key), Cut(key), Shed(frame), Dropped { key, is_late }, Skipped(key), End(why) } }
 shown! { enum Ended { Range, Finished, Closed } }
 shown! { enum Taken { All, Part(count) } }
+shown! { struct Folded { given, lowest, highest } }
 shown! { struct Moment { wall, media } }
 shown! { struct Came { frames, bytes } }
 shown! { struct Newest { key, frames, is_finished } }
@@ -37,6 +40,11 @@ pub fn script() -> String {
     call!(log, heads_trace(&[]));
     call!(log, late_trace(&[]));
     call!(log, moves_trace(&[]));
+    call!(log, wanted_trace(&[]));
+    call!(log, folded_groups(3, 112));
+    call!(log, given_groups(3, 0, false));
+    call!(log, given_groups(3, 1, true));
+    call!(log, given_groups(3, 2, false));
     log.into_text()
 }
 

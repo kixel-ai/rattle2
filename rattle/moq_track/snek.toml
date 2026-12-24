@@ -76,6 +76,8 @@ exports = [
   "moq_track::ahead::ahead_trace",
   "moq_track::below::asked_trace",
   "moq_track::below::datagram_trace",
+  "moq_track::given::folded_groups",
+  "moq_track::given::given_groups",
   "moq_track::heads::heads_trace",
   "moq_track::drift::late_trace",
   "moq_track::moves::moves_trace",
@@ -121,7 +123,7 @@ package = "parity/wire"
 [[rs.benches]]
 package = "parity/wire"
 name = "track"
-pairs = [["live[*/port]", "live[*/moq]"]]
+pairs = [["live[*/port]", "live[*/moq]"], ["given[*/port]", "given[*/moq]"]]
 
 # What it is a port of, and what compares the two.
 [oracle]

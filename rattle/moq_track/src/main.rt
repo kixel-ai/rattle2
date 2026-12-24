@@ -11,6 +11,7 @@ pub mod cases;
 pub mod config;
 pub mod drift;
 pub mod edge;
+pub mod given;
 pub mod heads;
 pub mod moves;
 pub mod quiet;

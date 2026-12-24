@@ -1,0 +1,162 @@
+//! What it costs to give a reader each group of a track, for the benchmarks: to `track_subscriber`, and to a reader that
+//! `session_tracks` looks for groups with.
+
+use track_demand::demand::{Order, Range, Start};
+use track_engine::config::Config;
+use track_engine::engine::Engine;
+use track_engine::read::Step;
+use track_ledger::table::Id;
+use track_parts::group::Frame;
+use track_subscriber::subscriber::{Next, Subscriber};
+
+/// Who gets the groups.
+enum Taker {
+    Nobody,
+    Subscription(Subscriber),
+    /// A reader that finds each group becomes that group's, and the next one starts after it.
+    Finder { reader: Option<Id>, next: u64 },
+}
+
+/// Makes so many groups of a frame each, and gives each at once, or all in the end if there `is_backlog`. `by` is 0 for nobody,
+/// 1 for a subscription, and else a finder. Gives how many were given.
+#[total]
+pub fn given_groups(count: u64, by: u64, is_backlog: bool) -> u64 {
+    let mut engine = Engine::new(Config::new(1 << 30));
+    let given = match engine.open_track(None, 0, false) {
+        Some(track) => give(&mut engine, track, count, by, is_backlog),
+        None => 0,
+    };
+    engine.close();
+    given
+}
+
+#[total]
+fn give(engine: &mut Engine, track: Id, count: u64, by: u64, is_backlog: bool) -> u64 {
+    let mut taker = match by {
+        0 => Taker::Nobody,
+        1 => {
+            let start = Start::Live { min: None, max: None };
+            let range = Range { start, end: None, priority: 0, order: Order::Descending };
+            match Subscriber::open(engine, track, vec![range]) {
+                Some(it) => Taker::Subscription(it),
+                None => return 0,
+            }
+        }
+        _ => Taker::Finder { reader: None, next: 0 },
+    };
+    let mut given = take(engine, track, &mut taker, 1);
+    'groups: for key in 0..count {
+        if let Some(group) = engine.begin(track, key) {
+            engine.write_frame(group, Frame { bytes: b"x", left: 0, time: Some(key) });
+            engine.finish(group);
+        }
+        if !is_backlog {
+            given = given.saturating_add(take(engine, track, &mut taker, 2));
+        }
+    }
+    if is_backlog {
+        given = given.saturating_add(take(engine, track, &mut taker, count.saturating_add(1)));
+    }
+    match taker {
+        Taker::Nobody => {}
+        Taker::Subscription(it) => it.close(engine),
+        Taker::Finder { reader, next: _ } => {
+            if let Some(reader) = reader {
+                engine.close_reader(reader);
+            }
+        }
+    }
+    given
+}
+
+/// Takes what is there, but no more than so many. Whoever isn't woken doesn't look, but for the first time.
+#[total]
+fn take(engine: &mut Engine, track: Id, taker: &mut Taker, most: u64) -> u64 {
+    engine.pop_woken();
+    let mut given: u64 = 0;
+    'takes: for _ in 0..most {
+        let reader = match taker {
+            Taker::Nobody => None,
+            Taker::Subscription(it) => match it.poll(engine, 0) {
+                Next::Group { key: _, reader } => Some(reader),
+                _ => None,
+            },
+            Taker::Finder { reader, next } => find(engine, track, reader, next),
+        };
+        let Some(reader) = reader else { break };
+        engine.close_reader(reader);
+        given = given.saturating_add(1);
+    }
+    given
+}
+
+/// The reader of the next group, as `Publication::pump` finds it.
+#[total]
+fn find(engine: &mut Engine, track: Id, finder: &mut Option<Id>, next: &mut u64) -> Option<Id> {
+    let reader = match *finder {
+        Some(it) => it,
+        None => {
+            let it = engine.open_reader(track, Some(*next), u64::MAX, u64::MAX)?;
+            *finder = Some(it);
+            it
+        }
+    };
+    let Step::Group(key) = engine.poll(reader, 0) else { return None };
+    *next = key.saturating_add(1);
+    *finder = None;
+    Some(reader)
+}
+
+/// What a subscription does that has more groups on record than it tells apart. It gets `count` groups with a gap below each, in
+/// which one may still come, and then frees so many bytes. Then one comes to the lowest gap, and one to the highest.
+#[total]
+pub fn folded_groups(count: u64, freed: u64) -> Folded {
+    let mut engine = Engine::new(Config::new(1 << 30).with_grace(u64::MAX));
+    let all = match engine.open_track(None, 0, false) {
+        Some(track) => fold(&mut engine, track, count.min(1 << 32), freed),
+        None => None,
+    };
+    engine.close();
+    all.unwrap_or(Folded { given: 0, lowest: false, highest: false })
+}
+
+/// How many groups it was given, and whether each of the last two was one.
+#[derive(Clone, Copy)]
+pub struct Folded {
+    pub given: u64,
+    pub lowest: bool,
+    pub highest: bool,
+}
+
+#[total]
+fn fold(engine: &mut Engine, track: Id, count: u64, freed: u64) -> Option<Folded> {
+    engine.expect(track, 0);
+    let range = Range { start: Start::Oldest, end: None, priority: 0, order: Order::Descending };
+    let mut taker = Taker::Subscription(Subscriber::open(engine, track, vec![range])?);
+    let mut given: u64 = 0;
+    'groups: for index in 0..count {
+        given = given.saturating_add(land(engine, track, &mut taker, index.saturating_mul(2).saturating_add(1)));
+    }
+    if let Taker::Subscription(it) = &mut taker {
+        if freed > 0 {
+            it.free(engine, freed);
+        }
+    }
+    let lowest = land(engine, track, &mut taker, 0) > 0;
+    let highest = land(engine, track, &mut taker, count.saturating_mul(2).saturating_sub(2)) > 0;
+    if let Taker::Subscription(it) = taker {
+        it.close(engine);
+    }
+    Some(Folded { given, lowest, highest })
+}
+
+/// A group comes, and is read if it is given. It goes at once, so that no search has to go past all that were given.
+#[total]
+fn land(engine: &mut Engine, track: Id, taker: &mut Taker, key: u64) -> u64 {
+    let group = engine.begin(track, key);
+    let given = take(engine, track, taker, 2);
+    if let Some(group) = group {
+        engine.abort(group);
+    }
+    given
+}

@@ -234,7 +234,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     if at(1) >= 192 {
         about = about.with_max_age(ticks(at(1) % 32 + 1));
     }
-    let mut track = Producer::new(Arc::new(info), "wanted".to_string(), about);
+    let track = Producer::new(Arc::new(info), "wanted".to_string(), about);
     let count = (at(0) % 5) as usize;
     let mut reader = Reader {
         groups: track.subscribe(ranges(at, HEAD, count, 0)),

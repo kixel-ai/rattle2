@@ -85,12 +85,15 @@ impl Engine {
         let Some(it) = self.tracks.get(track) else { return Verdict::Fresh };
         let Some(id) = it.line.get(key) else { return Verdict::Fresh };
         let Some(cached) = self.groups.get(id) else { return Verdict::Fresh };
+        let own = budget.min(it.age);
+        if cached.is_edge || own.wall == u64::MAX && own.media == u64::MAX {
+            return Verdict::Fresh;
+        }
         let closes = cached.group.closes();
-        if cached.is_edge {
-            Verdict::Fresh
-        } else if self.judge(it, key, closes, end, budget.min(it.age)).is_none() {
+        let is_shared = end == u64::MAX && own.wall == it.age.wall && own.media == it.age.media;
+        if self.judge(it, key, closes, end, own).is_none() {
             if it.age.wall <= budget.wall && it.age.media <= budget.media { Verdict::LateForAll } else { Verdict::Late }
-        } else if self.judge(it, key, closes, u64::MAX, it.age).is_none() {
+        } else if !is_shared && self.judge(it, key, closes, u64::MAX, it.age).is_none() {
             Verdict::LateForAll
         } else {
             Verdict::Fresh

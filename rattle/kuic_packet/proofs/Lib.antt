@@ -5,6 +5,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Read
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_packet.specs.Nonces use one_more
 from std.List use append-nil, append_assoc
 
-pub ruleset default_tactic = (auto, append_assoc, append-nil)
+pub ruleset default_tactic = (auto, append_assoc, append-nil, one_more)

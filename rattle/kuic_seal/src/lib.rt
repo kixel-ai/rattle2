@@ -1,0 +1,84 @@
+//! The key that seals what a connection sends, which never uses a nonce twice.
+//!
+//! A connection has one [`SealingKey`] for each level of encryption and, once its handshake is over, for each key phase. All paths
+//! share it, and each path has numbers of its own.
+//!
+//! - Make it with [`new`](SealingKey::new), of a key that sealed nothing yet.
+//! - [`seal`](SealingKey::seal) a packet with a number above all that its path used with this key. A caller keeps that as an
+//!   invariant beside its counters: `(path : ℕ) → next (sent key) path ≤ ..`, where a path that sent nothing has 0.
+//! - End a key phase with [`update`](SealingKey::update), and the last one, or a level of encryption, with
+//!   [`retire`](SealingKey::retire). It is linear, so whoever forgets that doesn't compile.
+//!
+//! Rust can leak one, which is harmless, but it could also copy one that an export gave it as bytes. So keep it inside.
+#![total]
+
+ghost { from Rattle.kuic_packet.specs use MaySeal, PacketFits, next };
+
+use kuic_fields::PathId;
+use kuic_packet::{HeaderKey, PacketKey, PartialEncode};
+
+/// Clauses see the key inside, whose `sent` has the path and number of all that it encrypted.
+#[keyed_by(PacketKey)]
+pub struct SealingKey<K: PacketKey> {
+    key: K,
+    ghost fits: { specs.AllFit (K-PacketKey.sent key) },
+    ghost once: { specs.NeverTwice (K-PacketKey.sent key) },
+}
+
+impl<K: PacketKey> std::marker::Model for SealingKey<K> {
+    ghost Value = { K };
+    ghost SealingKey = { λ key. key };
+}
+
+impl<K: PacketKey> SealingKey<K> {
+    /// The secret of `key` has to be new too: no proof sees whether two keys have the same one.
+    #[inline]
+    pub fn new(key: K) -> SealingKey<K>
+        requires { K-PacketKey.sent key ≡ [] }
+        ensures { result ≡ key }
+    {
+        SealingKey { key }
+    }
+
+    /// How many bytes its tag has.
+    #[inline]
+    pub fn tag_len(&self) -> usize
+        ensures { (result ≡ K-PacketKey.tag self.now) × (result ≤ 255) }
+    {
+        self.key.tag_len()
+    }
+
+    /// Writes the Length of a packet, encrypts it, and protects its header. `packet` is all of it from the header's start, with
+    /// room for the tag. Numbers may be skipped, as by a packet that was begun and dropped.
+    #[inline]
+    pub fn seal<H: HeaderKey>(&mut self, path: PathId, number: u64, header: PartialEncode, packet: &mut [u8], header_key: &H)
+        requires fresh { MaySeal (K-PacketKey.sent self.old) path.field-0 number }
+        requires protected { header.number ≢ None }
+        requires len { PacketFits header.header_len header.number (H-HeaderKey.sample header_key.now) (length packet.old) }
+        requires tag { header.header_len + K-PacketKey.tag self.old ≤ length packet.old }
+        ensures { (length packet.new ≡ length packet.old) × (K-PacketKey.tag self.new ≡ K-PacketKey.tag self.old) }
+        ensures sent { K-PacketKey.sent self.new ≡ K-PacketKey.sent self.old ++ [ (path.field-0, number) ] }
+        ensures next {
+            (other : ℕ) → next (K-PacketKey.sent self.new) other
+            ≡ cond (eqb path.field-0 other) (number + 1) (next (K-PacketKey.sent self.old) other)
+        }
+    {
+        header.finish(packet, header_key, Some((path, number, &mut self.key)));
+    }
+}
+
+impl<K: PacketKey + Drop> SealingKey<K> {
+    /// The next key phase starts, and the key of the one before is gone.
+    #[inline]
+    pub fn update(&mut self, new: SealingKey<K>)
+        ensures { self.new ≡ new }
+    {
+        std::mem::replace(self, new).retire();
+    }
+
+    /// Nothing is sealed with it any more.
+    #[inline]
+    pub fn retire(self) {
+        let SealingKey { key: _ } = self;
+    }
+}

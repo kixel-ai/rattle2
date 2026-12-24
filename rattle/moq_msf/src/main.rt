@@ -1,0 +1,55 @@
+//! What moq-msf and moq-mux decide about an MSF catalog: which one is valid, what its names and numbers mean, and which track
+//! a name is.
+//!
+//! Reading and writing JSON, base64, codecs and init segments stay in Rust, which passes plain values. So do `jitter` and
+//! `delay`, which `serde_with` reads. It is a program because only a program has the MIR that `mir2rs` translates.
+
+#![total]
+
+mod api;
+mod cases;
+pub mod inits;
+pub mod names;
+pub mod numbers;
+pub mod tracks;
+
+/// What a catalog's tracks are, by the text that `cases.rt` describes.
+pub fn run_tracks(bytes: &[u8]) -> String {
+    cases::tracks(bytes)
+}
+
+/// Which init data each track has, and how it is written, by the text that `cases.rt` describes.
+pub fn run_inits(bytes: &[u8]) -> String {
+    cases::inits(bytes)
+}
+
+/// What single texts and numbers mean, by the text that `cases.rt` describes.
+pub fn run_values(bytes: &[u8]) -> String {
+    cases::values(bytes)
+}
+
+/// Of a text, for the interpreter, which gives a number.
+fn hash(text: &str) -> u64 {
+    let mut hash: u64 = 1;
+    for it in text.as_bytes() {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+pub fn tracks_cases(bytes: &[u8]) -> u64 {
+    hash(&run_tracks(bytes))
+}
+
+pub fn inits_cases(bytes: &[u8]) -> u64 {
+    hash(&run_inits(bytes))
+}
+
+pub fn values_cases(bytes: &[u8]) -> u64 {
+    hash(&run_values(bytes))
+}
+
+fn main() -> u8 {
+    let bytes = b"a/b\na\t-\tloc\t=video\t=vp8\t-\t-\t-\t-\t-\t-\tw2000";
+    if tracks_cases(bytes) ^ inits_cases(bytes) ^ values_cases(bytes) == 0 { 1 } else { 0 }
+}

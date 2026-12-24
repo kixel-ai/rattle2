@@ -159,10 +159,18 @@ fn long_header(out: &mut Vec<u8>, low: u8, version: u32, dst_cid: &ConnectionId,
 impl PartialEncode {
     /// Writes the Length, encrypts the payload if there is a key for it, and protects the header. `packet` is all of the packet
     /// from the header's start, with room for the tag.
-    pub fn finish<H: HeaderKey, K: PacketKey>(self, packet: &mut [u8], header_key: &H, crypto: Option<(PathId, u64, &K)>)
+    pub fn finish<H: HeaderKey, K: PacketKey>(self, packet: &mut [u8], header_key: &H, crypto: Option<(PathId, u64, &mut K)>)
         requires len { specs.PacketFits self.header_len self.number (H-HeaderKey.sample header_key.now) (length packet.old) }
-        requires tag { elim crypto [ Some it ↦ self.header_len + K-PacketKey.tag it.2.now ≤ length packet.old | None ↦ ⊤ ] }
+        requires tag { elim crypto [ Some it ↦ self.header_len + K-PacketKey.tag it.2.old ≤ length packet.old | None ↦ ⊤ ] }
+        requires fresh { elim crypto [ Some it ↦ specs.MaySeal (K-PacketKey.sent it.2.old) it.0.field-0 it.1 | None ↦ ⊤ ] }
         ensures { length packet.new ≡ length packet.old }
+        ensures sent {
+            elim crypto [
+                Some it ↦ (K-PacketKey.tag it.2.new ≡ K-PacketKey.tag it.2.old)
+                  × (K-PacketKey.sent it.2.new ≡ K-PacketKey.sent it.2.old ++ specs.sealed self.number it.0.field-0 it.1)
+                | None ↦ ⊤
+            ]
+        }
     {
         let Some((number_len, room)) = self.number else { return };
         let number_at = self.header_len - number_len;

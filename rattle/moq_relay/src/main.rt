@@ -1,0 +1,75 @@
+//! What moq-relay decides when it is replaced or stopped, or when a link's token changes.
+//!
+//! The decisions are in `moq_drain`, `moq_handoff` and `moq_rotate`. This program runs them on scripts, which `parity/handoff`
+//! runs with the real relay too. Only a program has the MIR that `mir2rs` translates to `generated/moq_relay`.
+
+#![total]
+
+mod drains;
+pub mod export;
+mod givers;
+mod links;
+mod takers;
+mod text;
+
+/// What a relay's drain does, by the script that `drains.rt` describes.
+pub fn drain(script: &[u8]) -> Answer {
+    Answer { text: drains::run(script) }
+}
+
+/// What a relay does with those that would replace it, by the script that `givers.rt` describes.
+pub fn giver(script: &[u8]) -> Answer {
+    Answer { text: givers::run(script) }
+}
+
+/// What a relay makes of the sockets that it got, by the script that `takers.rt` describes.
+pub fn taker(script: &[u8]) -> Answer {
+    Answer { text: takers::run(script) }
+}
+
+/// What a link does while its token changes, by the script that `links.rt` describes.
+pub fn link(script: &[u8]) -> Answer {
+    Answer { text: links::run(script) }
+}
+
+/// What a script gave, with a line for each step.
+#[derive(Drop)]
+pub struct Answer {
+    text: String,
+}
+
+impl Answer {
+    pub fn bytes(&self) -> &[u8] {
+        self.text.as_bytes()
+    }
+
+    /// Of the bytes, for the interpreter, which gives a number.
+    fn hash(&self) -> u64 {
+        let mut hash: u64 = 1;
+        for it in self.text.as_bytes() {
+            hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+        }
+        hash
+    }
+}
+
+pub fn drain_cases(script: &[u8]) -> u64 {
+    drain(script).hash()
+}
+
+pub fn giver_cases(script: &[u8]) -> u64 {
+    giver(script).hash()
+}
+
+pub fn taker_cases(script: &[u8]) -> u64 {
+    taker(script).hash()
+}
+
+pub fn link_cases(script: &[u8]) -> u64 {
+    link(script).hash()
+}
+
+fn main() -> u8 {
+    let script = [2, 1, 12, 0, 5, 3, 200, 9];
+    if drain_cases(&script) ^ giver_cases(&script) ^ taker_cases(&script) ^ link_cases(&script) == 0 { 1 } else { 0 }
+}

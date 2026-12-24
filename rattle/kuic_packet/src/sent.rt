@@ -1,0 +1,34 @@
+//! What a key has encrypted, for proofs only.
+
+use history::Ledger;
+use kuic_fields::PathId;
+
+/// The path and number of each packet that a key has encrypted, in order. It takes no room and does nothing at run time. It can't
+/// be copied, so neither can a key that has one.
+#[derive(Drop)]
+pub struct Sent {
+    ledger: Ledger,
+}
+
+impl std::marker::Model for Sent {
+    ghost Value = { List (ℕ × ℕ) };
+    ghost Sent = { λ ledger. specs.calls_of ledger.items };
+}
+
+impl Sent {
+    /// For a key that has encrypted nothing.
+    #[inline]
+    pub fn new() -> Sent
+        ensures { result ≡ [] }
+    {
+        Sent { ledger: Ledger::new() }
+    }
+
+    /// Notes a call, which the key makes once.
+    #[inline]
+    pub fn add(&mut self, path: PathId, number: u64)
+        ensures { self.new ≡ self.old ++ [ (path.field-0, number) ] }
+    {
+        self.ledger.append();
+    }
+}

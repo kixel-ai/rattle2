@@ -1,4 +1,4 @@
-//! What `rattle/print.sh` prints of a proven program: the MIR to translate, its interface and the interpreter's answers.
+//! What `rattle/print.sh` prints of a proven program: the MIR to translate and its interface.
 
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -19,16 +19,17 @@ pub struct Wanted {
     pub interpreted: Vec<String>,
 }
 
+/// What the file with a function's answers is called, without the extension.
+pub fn short(function: &str) -> &str {
+    function.rsplit("::").next().unwrap_or(function)
+}
+
 impl Wanted {
-    /// The names of the files, in order.
+    /// The names of the files that are printed, in order.
     pub fn files(&self) -> Vec<String> {
         let shown = (!self.shown.is_empty()).then(|| "shown.mir".to_owned());
         let fixed = ["program.mir", "interface.txt"].map(ToOwned::to_owned);
-        let ran = self.interpreted.iter().map(|it| {
-            let name = it.rsplit("::").next().unwrap_or(it);
-            format!("{name}.txt")
-        });
-        shown.into_iter().chain(fixed).chain(ran).collect()
+        shown.into_iter().chain(fixed).collect()
     }
 }
 

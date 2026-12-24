@@ -52,6 +52,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
 | What [`moq_auth`](#authorization) lets a token do at a path, the scope of its key allows too, in the same role | **Proven** by Rattle, about its MIR, [as below](#authorization) |
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
+| What a track of an [MSF catalog](#msf-catalogs) is, and that a name stands for one track. Init data that is written is read again | **Proven** by Rattle, about [`moq_msf`](rattle/moq_msf)'s MIR, [as below](#msf-catalogs) |
+| `moq_msf` decides the same as moq's Rust. moq's TypeScript [doesn't always](#where-moqs-rust-and-typescript-differ) | **Tested**, [as below](#msf-catalogs) |
 | [A relay that is replaced or stopped](#a-relay-that-leaves) gives each session one GOAWAY and one deadline, stops accepting only once its successor has confirmed all sockets, and ends a link's old connection only once the new one serves | **Proven** by Rattle, about its MIR, for any number of sessions, sockets and links |
 | Two relays that hand sockets over never leave one without an owner, whichever of them is killed when | **Tested**, on every small schedule, [but for what no step can prevent](#a-relay-that-leaves) |
 | It does the same as `moq-relay` | **Tested**, [as below](#a-relay-that-leaves) |
@@ -1861,6 +1863,47 @@ What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137
 
 Not ported: a lease that reconnects, and the two phases in which a whole cluster shuts down.
 
+## MSF catalogs
+
+A broadcast lists its tracks in a catalog, as JSON. [`moq_msf`](rattle/moq_msf) ports what moq's [`moq-msf`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-msf/src/lib.rs) and [the reader in `moq-mux`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-mux/src/catalog/msf/consumer.rs) decide about it: which are valid, and which of their tracks a player can choose. It takes and gives plain values. moq doesn't use it yet.
+
+| [Function](rattle/moq_msf/src) | **Proven** by Rattle, about the MIR |
+|---|---|
+| All of them | Each ends and none panics or overflows, on any values |
+| `read` finds each track's init data, which may be in a list that tracks share | It accepts exactly the catalogs where no two entries have one identifier, each reference leads to an inline entry, a track that says its data twice says the same, and the data has at most 32 MiB in all. It gives each track that data |
+| `write` moves init data into that list | `read` accepts it and gives each track the same data, if that has at most 32 MiB in all |
+| `list` says what each track is | Of the tracks with one name at most one is listed, the last. It is listed exactly if its role, codec and packaging say so. The join interval is the longest group of the audio and video, if each says one above 0 |
+| `Packaging` and `Role` | Each name has one meaning, and what is written reads as the same |
+| `read_group` and `write_group` | A whole number of milliseconds up to 2^53 - 1 reads back as it was written. Any other duration is written as the next whole millisecond, or refused if that is too large |
+| `fits` and `renditions_fit` | At most 1 MiB of JSON, and 256 tracks with a role, a whole MPEG-2 multiplex aside |
+
+**Not proven, only tested:** which reason a refusal gives, which namespaces lead somewhere and where, which names are reserved, versions, durations and frame rates that are floats, where an audio track's numbers come from, and that `list` refuses only what it must.
+
+**It does the same as moq's own crates**, by [`just msf`](parity/msf/src): on 4 million random inputs of each of three kinds, and on 32 MiB of init data and a byte more. [1,481 inputs](rattle/moq_msf/moq.txt) are recorded, where Rattle's interpreter and our Rust give the same answers.
+
+What stays in Rust, and is trusted: JSON, base64, how a `jitter` or `delay` is read, whether a codec's text is valid, and what an init segment says.
+
+### Where moq's Rust and TypeScript differ
+
+`moq_msf` does what the Rust does. `just msf-js` asks both about moq's fuzz seeds, its shared `catalog-names.json` and 200,000 random catalogs. We reported [what we found](https://github.com/moq-dev/moq/issues/13513), with an input for each:
+
+| | Rust | TypeScript |
+|---|---|---|
+| Audio with no sample rate or channels, and no init data | Refuses the catalog | Assumes 48 kHz and 2 channels |
+| CMAF without init data, or with some that is malformed | Refuses the catalog | Leaves out the track |
+| Video or audio with no codec | Refuses the catalog | Leaves out the track |
+| A malformed video codec | Refuses the catalog | Reads it |
+| A count with a fraction, even `1.0`, or too large for its type | Refuses the catalog | Reads it |
+| `null` for an optional member | Reads it as absent | Refuses the catalog |
+| `mpeg2tsPcrPid` outside 1 to 8190. `mpeg2tsMuxRate`, `generatedAt`, `jitter` or `delay` over 2^53 - 1 | Reads it | Refuses the catalog |
+| Codec `""` | Lists the track | Leaves out audio and video, and refuses text |
+| Text in a packaging without a container | Lists it | Leaves it out |
+| Role `""` with a codec of text | Lists it | Leaves it out |
+| `initData` `""` for CMAF | Counts as init data | Counts as none |
+| `delay` 0 | 0 | Absent |
+| `channelConfig` over 32 bits | Not a number, so from the init data | The number of channels |
+| Writing over 32 MiB of init data | [Writes what it then refuses](https://github.com/moq-dev/moq/issues/13512) | Refuses |
+
 ## Straight to WebAssembly
 
 [`rattle/mir2wasm`](rattle/mir2wasm) is a spike: a compiler from MIR to WebAssembly, written in Rattle itself. It takes `mirtext`'s text and writes a module, without `mir2rs`, `rustc` or LLVM. **Nothing ships it**, and `mir2rs` stays the one backend.
@@ -2173,6 +2216,9 @@ just archive                    # compare the archive core with moq's own on ran
 just archive-record             # record moq's answers again, for `just ci` to compare with
 just auth                       # compare moq_auth with moq's own crate on every short path and prefix, and on random inputs
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with
+just msf                        # compare moq_msf with moq's own crates on random inputs
+just msf-record                 # record what moq's own crates answer again, for `just ci` to compare with
+just msf-js                     # list where moq's own Rust and TypeScript differ on random MSF catalogs (needs the network)
 just handoff                    # compare how a relay hands over, drains and changes a link's token with moq-relay on random scripts
 just handoff-record             # record what moq-relay does again, for `just ci` to compare with
 just kodecs                     # compare the kodecs parsers with kodecs' own crates on random inputs

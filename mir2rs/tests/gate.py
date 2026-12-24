@@ -158,8 +158,12 @@ TARGETS = {
     ),
 }
 
-# Of these, AVX2 needs such a machine, and QEMU runs Linux programs only on Linux.
-FOREIGN = (set() if platform.machine() == "x86_64" else {"avx2"}) | (set() if platform.system() == "Linux" else {"armv7", "neon"})
+# Those that this host can't run, and why.
+FOREIGN = {}
+if platform.machine() != "x86_64":
+    FOREIGN["avx2"] = "it needs an x86-64 CPU"
+if platform.system() != "Linux":
+    FOREIGN |= dict.fromkeys(["armv7", "neon"], "QEMU runs Linux programs only on Linux")
 
 
 class Failure(Exception):
@@ -261,6 +265,8 @@ def scratch():
         "MAKEFLAGS": f"-j --jobserver-auth=fifo:{jobs}",
         # mbx would stop looking for a crate in its cache that keeps changing, as with each planted mistake.
         "MBX_LEARNED_INCREMENTAL": "false",
+        # On a Mac, AddressSanitizer looks for leaks only when asked to.
+        "ASAN_OPTIONS": ":".join(filter(None, ["detect_leaks=1", os.environ.get("ASAN_OPTIONS")])),
     }
     # Some tests abort on purpose, and QEMU would leave a core file of that.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -737,7 +743,10 @@ def digests_of(translator, goals):
 def main(kinds):
     if set(kinds) - set(TARGETS):
         sys.exit(f"{__doc__}\n\nThe targets are {', '.join(TARGETS)}.")
-    kinds = kinds or [it for it in TARGETS if it not in FOREIGN]
+    if not kinds:
+        kinds = [it for it in TARGETS if it not in FOREIGN]
+        skipped = "".join(f"\n  {name}: {why}" for name, why in FOREIGN.items())
+        print(f"{len(FOREIGN)} of {len(TARGETS)} targets are skipped on this host{skipped}", flush=True)
     folder = scratch()
     workspace, passes = Workspace(), Passes()
     translator = Translator(workspace, folder)

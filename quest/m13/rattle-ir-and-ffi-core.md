@@ -48,7 +48,6 @@ Not in scope: other languages, and exporting a Rust crate.
 ## Required
 
 - [The exports](/quest/m13/exports-and-total.md) - record the calls to compare with, and which functions end
-- [The gate on ARM64 and macOS](/quest/m13/gate-on-arm-and-macos.md) - this and all that builds on it can't be pushed from those hosts before
 
 ## Hosts
 

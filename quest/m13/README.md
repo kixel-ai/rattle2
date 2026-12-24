@@ -11,7 +11,7 @@ Non-goals: exporting a crate that is written in Rust, and publishing a package.
 - **Port, don't redesign.** rust2's generators and runtimes for these languages work and are tested. Only what feeds them changes: Rattle's `interface.txt` in place of `rust2-extract`, 11,703 lines on nightly `rustc`.
 - **The path stays** `.rt` → MIR → `mir2rs` → `rustc`, with the glue around the safe functions that `mir2rs` writes. Rattle's proof ends at the MIR. The glue, the runtimes and each language's compiler are only tested.
 - **What a proof gives a binding:** `#[total]` proves that a function ends. That it is short, waits on nothing and calls nothing of the host isn't in that, so [the collector](/quest/m13/rattle-ir-and-ffi-core.md) checks it on the MIR.
-- **Hosts:** only [the exports](/quest/m13/exports-and-total.md) need Rattle. The rest works from the MIR and answers that it records. Once [the gate passes on ARM64 and macOS](/quest/m13/gate-on-arm-and-macos.md), run it on `azure-arm`, `mini`, `fedora` or `desktop`, and leave `azure-x64` to proofs.
+- **Hosts:** only [the exports](/quest/m13/exports-and-total.md) need Rattle. The rest works from the MIR and answers that it records. `just ci` passes on ARM64 Linux and [on a Mac](/README.md#on-a-mac), so run it on `azure-arm`, `mini`, `fedora` or `desktop`, and leave `azure-x64` to proofs.
 
 ### Where rust2's parts go
 

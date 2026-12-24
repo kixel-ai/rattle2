@@ -1,12 +1,13 @@
-//! `replay LANGUAGE FOLDER`: writes C or C++ to stdout, as LANGUAGE says, that makes each call which Rattle's interpreter
+//! `replay LANGUAGE FOLDER`: writes C, C++ or Python to stdout, as LANGUAGE says, that makes each call which Rattle's interpreter
 //! recorded of a crate, and compares each answer. FOLDER is the crate's own in `rattle/`. With `--outline`, it writes what the
-//! header of that language declares instead.
+//! header of C or C++ declares instead.
 //!
 //! It makes them up to three times: with the plain functions, with their `_ref` twins, and in C with both on a thread of Rust's
 //! where there is a `_homed` one. It knows the C ABI and the names in C++, and never reads the glue.
 
 mod c;
 mod cpp;
+mod python;
 
 use snek_ffi::abi::Abi;
 use std::path::PathBuf;
@@ -18,23 +19,19 @@ fn write() -> Result<(), Error> {
     let mut words = std::env::args().skip(1);
     let mut words = words.by_ref().peekable();
     let is_outline = words.next_if(|it| it == "--outline").is_some();
-    let usage = "replay [--outline] c|cpp FOLDER";
-    let is_cpp = match words.next().as_deref() {
-        Some("c") => false,
-        Some("cpp") => true,
-        _ => return Err(usage.into()),
-    };
+    let usage = "replay [--outline] c|cpp|python FOLDER";
+    let language = words.next().ok_or(usage)?;
     let folder = PathBuf::from(words.next().ok_or(usage)?);
     let library = snek_ffi::read(&folder)?;
     if is_outline {
-        let outline = match is_cpp {
-            true => snek_ffi::cpp::outline(&library)?,
-            false => library.outline()?,
+        let outline = match language.as_str() {
+            "cpp" => snek_ffi::cpp::outline(&library)?,
+            "c" => library.outline()?,
+            _ => return Err(usage.into()),
         };
         print!("{outline}");
         return Ok(());
     }
-    let abi = Abi::new(&library.api, &library.name)?;
     let calls = std::fs::read_to_string(folder.join("mir/calls.txt"))?;
     let calls: Vec<serde_json::Value> = (calls.lines())
         .map(serde_json::from_str)
@@ -47,9 +44,11 @@ fn write() -> Result<(), Error> {
             .map_err(|_| "a file's name isn't text")?;
         answered.extend(name.strip_suffix(".txt").map(str::to_string));
     }
-    let program = match is_cpp {
-        true => cpp::program(&abi, &calls, &answered)?,
-        false => c::program(&abi, &calls, &answered)?,
+    let program = match language.as_str() {
+        "python" => python::program(&library, &calls, &answered)?,
+        "cpp" => cpp::program(&Abi::new(&library.api, &library.name)?, &calls, &answered)?,
+        "c" => c::program(&Abi::new(&library.api, &library.name)?, &calls, &answered)?,
+        _ => return Err(usage.into()),
     };
     print!("{program}");
     Ok(())

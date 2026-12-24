@@ -1,10 +1,10 @@
-# snek ffi: ten native languages without rust2
+# snek ffi: eight native languages without rust2
 
 ## Goal
 
-`snek ffi` writes the bindings of a proven crate for C, C++, Python, Kotlin, Swift, Go, Dart, C#, Node and React Native, and packs them for each language's registry. It reads what Rattle's compiler says of the crate, and needs no `rustc_private`. With [`snek js`](/quest/m14/README.md) for the web, nothing here needs [rust2](https://github.com/kixel-ai/rust2) any more.
+`snek ffi` writes the bindings of a proven crate for the eight native languages `moq` ships (C, C++, Python, Kotlin, Swift, Go, Node and React Native), and packs them for each language's registry. It reads what Rattle's compiler says of the crate, and needs no `rustc_private`. With [`snek js`](/quest/m14/README.md) for the web, nothing here needs [rust2](https://github.com/kixel-ai/rust2) any more.
 
-Non-goals: exporting a crate that is written in Rust, and publishing a package.
+Non-goals: exporting a crate that is written in Rust, Dart/C# (deferred until requested), and publishing a package.
 
 ## Plan
 
@@ -21,7 +21,7 @@ Paths are those of rust2's [`4c9ccf9e`](https://github.com/kixel-ai/rust2/tree/4
 |---|---|
 | `ffi/ir`, `ffi/cli`, `ffi/c`, `ffi/cpp`, `ffi/std` | Ported by [the core](/quest/m13/rattle-ir-and-ffi-core.md) |
 | `ffi/py`, `ffi/kt` | Ported by [Python and Kotlin](/quest/m13/ffi-python-and-kotlin.md) |
-| `ffi/swift`, `ffi/go`, `ffi/runtime/go`, and Dart and C#, which rust2 deleted on 2026-12-11 | Ported by [Swift, Go, Dart and C#](/quest/m13/ffi-swift-go-dart-csharp.md) |
+| `ffi/swift`, `ffi/go`, `ffi/runtime/go` | Ported by [Swift and Go](/quest/m13/ffi-swift-and-go.md). Dart and C# (deleted from rust2 on 2026-12-11) are dropped unless requested |
 | `ffi/node`, and React Native, deleted that day too | Ported by [Node and React Native](/quest/m13/ffi-node-and-react-native.md) |
 | `ffi/release`, `ffi/pack` | Ported by [the packager](/quest/m13/ffi-release.md) |
 | `bench/ffi`, `ffi/tests`, `ffi/fixtures` | Each language's quest takes the tests and measurements that apply to a Rattle crate |
@@ -34,5 +34,6 @@ Paths are those of rust2's [`4c9ccf9e`](https://github.com/kixel-ai/rust2/tree/4
 | `sh/` | Dropped. It is rust2's own CI, and `snek` and `swole` do that work here |
 
 Decided 2026-12-23: ✅ drop `driver/pub`, `driver/lean`, `bench/build`, `bench/generation`, `sh/` and the pure-Go translator without a port (rejected: porting any of them).
+Decided 2026-12-23: ✅ narrow `snek ffi` to the 8 languages `moq` ships, dropping Dart and C# unless requested (rejected: restoring Dart and C# from rust2 history).
 
 **No decision covers these**, and they have nothing to do with Rattle: `vango/`, `release/` (`rust2-release`), `cancel/`, `step/`, `xtask/`, `nix/`, `site/`, `bench/lint`, and `cancel`, `lite`, `vango` and `vm` below `nightly/driver/`. rust2's own rule is that each project moves out once it earns a repository. [The last quest](/quest/m14/delete-rust2.md) lists those that still have users.

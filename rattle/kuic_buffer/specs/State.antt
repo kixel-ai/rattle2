@@ -1,49 +1,120 @@
 -- What the two buffers hold, by offset.
 from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Traits.Cmp use nat_cmp
 from Rattle.kuic_base.specs.Sets use Intervals, covers
 from Rattle.kuic_base.specs.Varints use varint
 from Rattle.kuic_buffer.specs.Bytes use Spans, byte_at, end_of, look, or_else
-from Rattle.kuic_buffer.types use assembler-Assembler, send_buffer-Frame, send_buffer-SendBuffer
+from Rattle.kuic_buffer.types use assembler-Assembler, page-Page, send_buffer-Frame, send_buffer-SendBuffer
+from Rattle.std.specs.Collections.BTree use Ascends, lookup
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, drop, false, length, not, take, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌||◌
-from native.Bool use eqb, ltb
-from native.List use get_elem?, replicate
-from std.List use map
+    Bool, List, None, Option, Some, [], cond, drop, false, length, not, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌,
+    ◌≤◌, ◌∷◌, ◌^◌, ◌||◌
+from native.Bits use test_bit
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, get_or
 
--- ---- The window
+-- ---- A page
 
-abbrev pub flat : Option (Option ℕ) → Option ℕ
-flat None = None
-flat (Some cell) = cell
+-- An index is in here.
+abbrev pub between : (start end i : ℕ) → Bool
+between start end i = leb start i && ltb i end
 
--- The byte at an offset, if the first cell is for `read`.
-abbrev pub cell_at : (read : ℕ) → List (Option ℕ) → (at : ℕ) → Option ℕ
-cell_at read cells at = cond (ltb at read) None (flat (get_elem? cells (at - read)))
+-- How many of the `count` numbers from `from` on are so. It stays shut, or a tactic would write out 1,024 of them.
+unfoldable pub tally : (ℕ → Bool) → (from_ count : ℕ) → ℕ
+tally _ _ zero = 0
+tally is from_ (suc count) = cond (is from_) 1 0 + tally is (suc from_) count
 
-abbrev pub one_if : Option ℕ → ℕ
-one_if None = 0
-one_if (Some _) = 1
+-- The bit for a byte, 64 to a word.
+abbrev pub is_set : List ℕ → ℕ → Bool
+is_set words i = test_bit (get_or words (i / 64) 0) (i % 64)
 
--- How many cells have a byte.
-abbrev pub filled : List (Option ℕ) → ℕ
-filled [] = 0
-filled (cell ∷ rest) = one_if cell + filled rest
+abbrev pub ones : List ℕ → (from_ count : ℕ) → ℕ
+ones words = tally (is_set words)
 
-abbrev pub somes : List ℕ → List (Option ℕ)
-somes bytes = map (λ byte. Some byte) bytes
+-- The byte that a page has at an index.
+abbrev pub held : page-Page → ℕ → Option ℕ
+held page i = cond (is_set page.present i) (get_elem? page.bytes i) None
 
-abbrev pub nones : ℕ → List (Option ℕ)
-nones count = replicate count None
+-- ---- Pages by their offset over 1,024
 
-abbrev pub cells_of : (from_ : ℕ) → Spans → List (Option ℕ)
-cells_of _ [] = []
-cells_of from_ (span ∷ rest) = nones (span.0 - from_) ++ (somes span.1 ++ cells_of (end_of span) rest)
+abbrev pub Pages : Type 0
+Pages = List (ℕ × page-Page)
+
+abbrev pub page_at : Pages → ℕ → Option page-Page
+page_at pages index = lookup (nat_cmp index) pages
+
+abbrev pub held_any : Option page-Page → ℕ → Option ℕ
+held_any None _ = None
+held_any (Some page) i = held page i
+
+-- The byte that they have at an offset of the stream.
+abbrev pub paged : Pages → ℕ → Option ℕ
+paged pages at = held_any (page_at pages (at / 1024)) (at % 1024)
+
+abbrev pub in_pages : Pages → ℕ
+in_pages [] = 0
+in_pages (it ∷ rest) = it.1.count + in_pages rest
+
+abbrev pub Rising : Pages → Type 0
+Rising pages = Ascends nat_cmp pages
+
+-- What each page says of itself.
+abbrev pub Counted : page-Page → Type 0
+Counted page = (page.count ≡ ones page.present 0 1024) × (length page.bytes ≡ 1024)
+
+-- And it has a byte.
+abbrev pub Good : page-Page → Type 0
+Good page = (0 < page.count) × (page.count ≡ ones page.present 0 1024) × (length page.bytes ≡ 1024)
+
+abbrev pub Used : Pages → Type 0
+Used [] = ⊤
+Used (it ∷ rest) = Good it.1 × Used rest
+
+-- They have bytes only from `from` up to `end`, at offsets that fit in 64 bits.
+abbrev pub Within : (from_ end : ℕ) → Pages → Type 0
+Within from_ end pages = (at : ℕ) → paged pages at ≢ None → (from_ ≤ at) × (at < end) × (at + 1 < 2 ^ 64)
+
+abbrev pub count_any : Option page-Page → ℕ
+count_any None = 0
+count_any (Some page) = page.count
+
+-- These are the old pages but for one, which is this one or none.
+abbrev pub Swaps : (old new : Pages) (index : ℕ) → Option page-Page → Type 0
+Swaps old new index page = (sought : ℕ) → page_at new sought ≡ cond (eqb sought index) page (page_at old sought)
+
+abbrev pub Change : (old new : Pages) (index : ℕ) → Option page-Page → Type 0
+Change old new index page =
+    Rising new × Swaps old new index page × Used new × (in_pages new + count_any (page_at old index) ≡ in_pages old + count_any page)
+
+-- One page has these bytes too, those of them that it hadn't, which are so many.
+abbrev pub Placed : (old new : Pages) (offset : ℕ) → List ℕ → (count : ℕ) → Type 0
+Placed old new offset bytes count =
+    (page : page-Page) × Change old new (offset / 1024) (Some page)
+    × ((i : ℕ) → held page i ≡ or_else (held_any (page_at old (offset / 1024)) i) (byte_at (offset % 1024) bytes i))
+    × (page.count ≡ count_any (page_at old (offset / 1024)) + count)
+
+-- One page has none any more from `start` up to `end`, where it had so many.
+abbrev pub Dropped : (old new : Pages) (index start end count : ℕ) → Type 0
+Dropped old new index start end count =
+    (page : Option page-Page) × Change old new index page
+    × ((i : ℕ) → held_any page i ≡ cond (between start end i) None (held_any (page_at old index) i))
+    × (count_any page + count ≡ count_any (page_at old index))
 
 -- ---- The assembler
 
 -- The byte that it has at an offset, and that wasn't read yet.
 abbrev pub stored : assembler-Assembler Spans → ℕ → Option ℕ
-stored it at = or_else (look it.pieces at) (cell_at it.read it.cells at)
+stored it at = or_else (look it.pieces at) (paged it.pages at)
+
+-- The next bytes are there, and all in pieces or all in one page.
+abbrev pub InOne : assembler-Assembler Spans → (count : ℕ) → Type 0
+InOne it count =
+    (it.read < it.front → it.read + count ≤ it.front) × (it.front ≡ it.read → it.read % 1024 + count ≤ 1024)
+    × ((i : ℕ) → i < count → stored it (it.read + i) ≢ None)
+
+-- And these are they.
+abbrev pub Next : assembler-Assembler Spans → List ℕ → Type 0
+Next it bytes = InOne it (length bytes) × ((i : ℕ) → i < length bytes → stored it (it.read + i) ≡ get_elem? bytes i)
 
 -- What a frame brings that isn't read yet.
 abbrev pub arrives : (read offset : ℕ) → List ℕ → ℕ → Option ℕ
@@ -59,6 +130,10 @@ Reads old new from_ to bytes =
 -- A list with these bytes over its own from `at` on.
 abbrev pub patch : (list : List ℕ) (at : ℕ) → List ℕ → List ℕ
 patch list at bytes = take at list ++ (bytes ++ drop (at + length bytes) list)
+
+abbrev pub one_if : Option ℕ → ℕ
+one_if None = 0
+one_if (Some _) = 1
 
 -- How many of the `count` offsets from `from` on have a byte.
 abbrev pub counted : (ℕ → Option ℕ) → (from_ count : ℕ) → ℕ

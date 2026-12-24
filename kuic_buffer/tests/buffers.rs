@@ -66,7 +66,7 @@ fn assembler_is_a_map() {
                         }
                     }
                 }
-                // Single bytes with gaps, which end up in a window if there are many.
+                // Single bytes with gaps.
                 7 => {
                     for index in 0..random.below(if cfg!(miri) { 60 } else { 3000 }) {
                         assert!(ours.insert(read + 2 * index, &[7]));
@@ -212,7 +212,10 @@ fn send_buffer_is_a_map() {
     }
 }
 
-/// A peer picks the frames, and pays for its bytes only: whatever it does, they take a few windows.
+/// What a page of 1,024 bytes takes: those, a bit for each, and how many there are.
+const PAGE: u64 = 1160;
+
+/// A peer picks the frames, and pays for its bytes only: whatever it does, they take the window and an eighth.
 #[test]
 fn gaps_cost_no_more_than_the_window() {
     let windows: &[u64] = if cfg!(miri) {
@@ -224,35 +227,77 @@ fn gaps_cost_no_more_than_the_window() {
         for (len, step) in [
             (1, 2),
             (1, 9),
+            (1, 1024),
             (1, 5000),
             (700, 701),
             (4096, 4097),
             (4097, 4098),
         ] {
-            // Miri only has time for the one that gets to the window, and for some long ones.
-            if cfg!(miri) && ![2, 701].contains(&step) {
+            // Miri only has time for a few.
+            if cfg!(miri) && ![701, 1024].contains(&step) {
                 continue;
             }
-            // From the front, and from the back, which leaves the slabs that it reads last to the end.
-            for from_back in [false, true] {
-                let mut ours = Assembler::new(window);
-                let mut most = 0;
-                let mut starts: Vec<u64> = (1..window.saturating_sub(len)).step_by(step).collect();
-                if from_back {
-                    starts.reverse();
+            // Behind nothing, and behind half a window in order.
+            for front in [0, window / 2] {
+                for from_back in [false, true] {
+                    let mut ours = Assembler::new(window);
+                    assert!(ours.insert(0, &vec![1; front as usize]));
+                    let mut most = 0;
+                    let mut starts: Vec<u64> = (front + 1..window.saturating_sub(len))
+                        .step_by(step)
+                        .collect();
+                    if from_back {
+                        starts.reverse();
+                    }
+                    for &start in &starts {
+                        assert!(ours.insert(start, &vec![1; len as usize]));
+                        most = most.max(ours.allocated());
+                    }
+                    assert_eq!(ours.buffered(), front + starts.len() as u64 * len);
+                    let slabs = front.next_multiple_of(4096);
+                    assert!(
+                        most <= slabs + ((window - front) / 1024 + 2) * PAGE,
+                        "{most} for {window}, {len} each {step} from {front}"
+                    );
                 }
-                for &start in &starts {
-                    assert!(ours.insert(start, &vec![1; len as usize]));
-                    most = most.max(ours.allocated());
-                }
-                assert_eq!(ours.buffered(), starts.len() as u64 * len);
-                assert!(
-                    most <= 4 * window + 8 * 4096,
-                    "{most} for {window}, {len} each {step}"
-                );
             }
         }
     }
+}
+
+/// A page goes with its last byte, whichever way that goes.
+#[test]
+fn pages_are_freed() {
+    let pages = if cfg!(miri) { 4 } else { 1000 };
+    let end = pages * 1024;
+    let mut ours = Assembler::new(end);
+    let gaps = |ours: &mut Assembler, from: u64| {
+        for page in 0..pages {
+            // Nothing is at the front, so none is in a slab.
+            assert!(ours.insert(from + page * 1024 + 1, &[1; 1023]));
+        }
+        assert_eq!(ours.allocated(), pages * PAGE);
+    };
+
+    // Each read of one page leaves one page less.
+    gaps(&mut ours, 0);
+    for page in 0..pages {
+        assert!(ours.read(1).is_none());
+        assert!(ours.insert(page * 1024, &[1]));
+        assert_eq!(ours.read(2000).map(|it| it.len()), Some(1024));
+        assert_eq!(ours.allocated(), (pages - page - 1) * PAGE);
+    }
+
+    // The one that is cut stays, until its last byte is cut too.
+    gaps(&mut ours, end);
+    ours.truncate(end + 1024 + 2);
+    assert_eq!(ours.allocated(), 2 * PAGE);
+    ours.truncate(end + 1024 + 1);
+    assert_eq!(ours.allocated(), PAGE);
+
+    gaps(&mut ours, end);
+    ours.clear();
+    assert_eq!(ours.allocated(), 0);
 }
 
 /// Most streams of a connection are idle, so one that has nothing keeps at most one slab.

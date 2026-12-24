@@ -26,7 +26,7 @@ impl Cores {
         Ok(Cores(pipe))
     }
 
-    /// Bash for a script whose descriptor 5 is the pipe, as `rattle/print.sh` expects.
+    /// Bash for a script whose descriptor 5 is the pipe, as `rattle/interpret.sh` expects.
     pub fn bash(&self) -> Result<Command> {
         let mut command = Command::new("bash");
         command

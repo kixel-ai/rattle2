@@ -675,9 +675,13 @@ public_fn moq_wire::drafts::write_draft {
 }
 public_fn moq_wire::drafts::read_draft {
     doc Reads the message that `bytes` start with. A datagram has all of them.
+    doc
+    doc `cluster` says that the session negotiated the MoQ Cluster extension. An advertisement then has to have a route, and must
+    doc not have one otherwise.
     total
     parameter draft "Draft" "moq_wire::drafts::Draft"
     parameter kind "DraftKind" "moq_wire::drafts::DraftKind"
+    parameter cluster "bool"
     parameter bytes "&[u8]"
     result "Result<DraftRead, ReadError>" "moq_wire::drafts::DraftRead" "moq_wire::messages::ReadError"
 }

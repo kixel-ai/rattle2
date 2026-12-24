@@ -1,0 +1,22 @@
+//! What both versions do with bytes that came.
+
+use slab::store::{SliceRef, StreamSlab};
+
+/// Keeps bytes behind a piece, or as a new one. Returns how many.
+#[total]
+pub fn keep(store: &mut StreamSlab, piece: &mut Option<SliceRef>, bytes: &[u8]) -> u32
+    ensures keeps {
+        (first : _) (got : List ℕ) → specs.Holds first piece.old store.old.slabs got
+        → specs.Holds first piece.new store.new.slabs (got ++ take result bytes.now)
+    }
+    ensures count { result ≤ length bytes.now }
+    ensures some { 0 < result → piece.new ≢ None }
+{
+    if let Some(piece) = piece {
+        return store.extend(piece, bytes);
+    }
+    let Some(new) = store.append(bytes) else { return 0 };
+    let count = new.len();
+    *piece = Some(new);
+    count
+}

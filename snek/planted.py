@@ -51,6 +51,8 @@ UNIT = [
     ("plan.rs", '            draft.reads(it.interface, it.file("rti"));\n', ""),
     ("plan.rs", "each(\"--only\", only.iter().cloned())", "each(\"--only\", only.iter().take(1).cloned())"),
     ("plan.rs", "self != Kind::Trial", "true || self != Kind::Trial"),
+    ("plan.rs", "            .chain(ran.iter().map(|it| it.0))\n", ""),
+    ("plan.rs", "            draft\n                .reads(Some(print), slice)\n", "            draft\n                .reads(Some(print), slice)\n                .reads(Some(mir), own.file(\"mir\"))\n"),
     # What Rattle prints.
     ("goals.rs", "        reader.take(line);", "        if line.len() < 200 {\n            reader.take(line);\n        }"),
     ("goals.rs", "            if printed != report.problems.len()", "            if printed < report.problems.len()"),
@@ -103,7 +105,7 @@ UNIT = [
     ("manifest.rs", "            if let Some(before) = names.insert(name, folder) {", "            if let Some(before) = names.insert(name, folder).filter(|_| false) {"),
     ("plan.rs", ".filter(|other| it.below.contains(&other.name))", ".filter(|_| !it.below.is_empty())"),
     # How many interpreters run at once.
-    ("../../rattle/print.sh", "bash -euc '\n\tread -rN 1 -u 5 _\n", "bash -euc '\n"),
+    ("../../rattle/interpret.sh", "bash -euc '\n\tread -rN 1 -u 5 _\n", "bash -euc '\n"),
     ("cores.rs", "vec![b'.'; count]", "vec![b'.'; count + 1]"),
     # The MIR that others proved.
     ("mir.rs", "    ensure!(\n        Digest::of(&bytes) == digest,", "    ensure!(\n        true || Digest::of(&bytes) == digest,"),

@@ -1,4 +1,4 @@
-//! What `rattle/print.sh` prints of a proven program: the MIR to translate, its interface and the interpreter's answers.
+//! What `rattle/print.sh` prints of a proven program: the MIR to translate and its interface.
 
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeSet;
@@ -22,22 +22,24 @@ pub struct Wanted {
     pub calls: Option<String>,
 }
 
+/// What the file with a function's answers is called, without the extension.
+pub fn short(function: &str) -> &str {
+    function.rsplit("::").next().unwrap_or(function)
+}
+
 impl Wanted {
-    /// The names of the files, in order.
+    /// The names of the files that are printed, in order.
     pub fn files(&self) -> Vec<String> {
         let shown = (!self.shown.is_empty()).then(|| "shown.mir".to_owned());
         let fixed = ["program.mir", "interface.txt"].map(ToOwned::to_owned);
-        let ran = self.interpreted.iter().map(|it| {
-            let name = it.rsplit("::").next().unwrap_or(it);
-            format!("{name}.txt")
-        });
-        let calls = self.calls.is_some().then(|| "calls.txt".to_owned());
-        shown
-            .into_iter()
-            .chain(fixed)
-            .chain(ran)
-            .chain(calls)
-            .collect()
+        shown.into_iter().chain(fixed).collect()
+    }
+
+    /// Each function that the interpreter runs, and the name of the file with what that gives.
+    pub fn ran(&self) -> impl Iterator<Item = (&String, String)> {
+        let answers = self.interpreted.iter();
+        let answers = answers.map(|it| (it, format!("{}.txt", short(it))));
+        answers.chain(self.calls.iter().map(|it| (it, "calls.txt".to_owned())))
     }
 
     /// The exports that no line of `calls.txt` calls. The interpreter's answers are calls of those that it ran.

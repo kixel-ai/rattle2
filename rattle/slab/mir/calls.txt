@@ -30,9 +30,9 @@
 {"call":"Frame::is_finished","args":[{"object":"frame"}],"result":true}
 {"call":"Cache::chunk","args":[{"object":"cache"},{"object":"old"},0],"result":"010203"}
 {"call":"Cache::frame","args":[{"object":"cache"},{"object":"old"},1],"result":null}
-{"call":"Cache::chunk","args":[{"object":"frame"},{"object":"cache"},1],"result":null}
+{"call":"Cache::chunk","args":[{"object":"cache"},{"object":"old"},1],"result":null}
 {"call":"Cache::frame","args":[{"object":"cache"},{"object":"old"},2],"result":null}
-{"call":"Cache::chunk","args":[{"object":"frame"},{"object":"cache"},2],"result":null}
+{"call":"Cache::chunk","args":[{"object":"cache"},{"object":"old"},2],"result":null}
 {"call":"Cache::begin","args":[{"object":"cache"},{"object":"track"}],"result":{"object":"new"}}
 {"call":"Cache::push","args":[{"object":"cache"},{"object":"new"},"05050505050505050505"],"result":true}
 {"call":"Cache::pin","args":[{"object":"cache"},{"object":"old"}],"result":false}

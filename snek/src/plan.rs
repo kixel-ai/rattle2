@@ -4,7 +4,7 @@
 //! its inputs and nothing else, so a file that isn't listed here can't change what it does without anyone noticing.
 
 use crate::Digest;
-use crate::answers::Wanted;
+use crate::answers::{self, Wanted};
 use crate::manifest::{self, LIBRARY};
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
@@ -143,7 +143,9 @@ pub enum Kind {
     Test,
     /// Lists what the macros of a program wrote.
     Expand,
-    /// Prints what we translate, and runs the interpreter.
+    /// Prints what we translate, and the MIR that each function for the interpreter reaches.
+    Print,
+    /// Runs one of those in the interpreter.
     Answers,
     /// Compiles a program or a library with exports, for the link of its foreign code.
     Object,
@@ -238,6 +240,7 @@ impl Step {
             Kind::TestList => "test-list",
             Kind::Test => "test",
             Kind::Expand => "expand",
+            Kind::Print => "print",
             Kind::Answers => "answers",
             Kind::Object => "object",
             Kind::Imports => "imports",
@@ -280,8 +283,10 @@ pub enum Claim {
     Unproved,
     /// The interpreter's answers were written down.
     Answered {
-        /// Where all of them are.
+        /// Where the MIR to translate and its interface are.
         printed: (StepId, String),
+        /// Where the answers of each function are.
+        ran: Vec<(StepId, String)>,
     },
 }
 
@@ -1184,9 +1189,13 @@ impl Plan {
             .sees(&at(last), last.below("src"));
         let expanded = self.push(draft.done(vec![expansion.clone()]));
 
-        let mirtext = self.mirtext(tools);
-        let printed = own.file("answers");
+        let mirtext = self.tool("mirtext", tools);
+        let printed = own.file("printed");
         let wanted = &printing.wanted;
+        let slices: Vec<_> = wanted
+            .ran()
+            .map(|(it, name)| (it, name, own.file(&format!("{}.slice", answers::short(it)))))
+            .collect();
         // `print.sh` names each crate by its folder in rattle/.
         let folders: Vec<_> = crates
             .iter()
@@ -1195,7 +1204,7 @@ impl Plan {
         let libraries = folders
             .split_last()
             .map_or(String::new(), |it| it.1.join(" "));
-        let script = format!("bash /ours/print.sh \"$@\" </proofs/cases.txt >{printed}");
+        let script = format!("bash /ours/print.sh \"$@\" >{printed}");
         let mut command = words(["bash", "-euo", "pipefail", "-c", &script, "print"]);
         command.push(folders.last().map_or(String::new(), ToString::to_string));
         command.push(libraries);
@@ -1203,7 +1212,7 @@ impl Plan {
             .extend([&wanted.shown, &wanted.exports, &wanted.interpreted].map(|it| it.join(" ")));
         command.push(wanted.calls.clone().unwrap_or_default());
         let mut draft = Draft {
-            kind: Kind::Answers,
+            kind: Kind::Print,
             crate_name: own.stem.clone(),
             command,
             inputs: BTreeMap::new(),
@@ -1211,13 +1220,11 @@ impl Plan {
         for (it, folder) in crates.iter().zip(&folders) {
             draft.sees(&format!("/ours/{folder}"), it.below("src"));
         }
-        let script = tools.printing.get_key_value("/ours/print.sh");
-        draft
-            .inputs
-            .extend(script.map(|(path, digest)| (path.clone(), From::File(*digest))));
-        draft
-            .inputs
-            .insert("/proofs/cases.txt".to_owned(), From::File(printing.cases));
+        let script = |path: &str| {
+            let found = tools.printing.get_key_value(path);
+            found.map(|(path, digest)| (path.clone(), From::File(*digest)))
+        };
+        draft.inputs.extend(script("/ours/print.sh"));
         draft
             .reads(Some(mir), path)
             .reads(compiled, executable)
@@ -1228,33 +1235,66 @@ impl Plan {
         for it in below {
             draft.reads(it.interface, it.file("rti"));
         }
-        let answers = self.push(draft.done(vec![printed.clone()]));
+        let outputs = slices.iter().map(|it| it.2.clone());
+        let print = self.push(draft.done([printed.clone()].into_iter().chain(outputs).collect()));
+
+        // It sees nothing else of the program, so an edit that a function doesn't reach leaves its answers as they were.
+        let interpret = self.tool("interpret", tools);
+        let mut ran = Vec::new();
+        for (function, name, slice) in slices {
+            let output = own.file(&name);
+            // One that makes its own calls has no cases.
+            let has_cases = wanted.calls.as_ref() != Some(function);
+            let cases = if has_cases { " /proofs/cases.txt" } else { "" };
+            let run = format!("bash /ours/interpret.sh \"$@\"{cases} >{output}");
+            let mut draft = Draft {
+                kind: Kind::Answers,
+                crate_name: format!("{}.{}", own.stem, answers::short(function)),
+                command: words(["bash", "-euo", "pipefail", "-c", &run, "interpret"]),
+                inputs: BTreeMap::new(),
+            };
+            draft.command.extend([slice.clone(), function.clone()]);
+            draft.inputs.extend(script("/ours/interpret.sh"));
+            if has_cases {
+                draft
+                    .inputs
+                    .insert("/proofs/cases.txt".to_owned(), From::File(printing.cases));
+            }
+            draft
+                .reads(Some(print), slice)
+                .reads(Some(interpret), "/proofs/interpret".to_owned());
+            ran.push((self.push(draft.done(vec![output.clone()])), output));
+        }
         let needs = proof
             .into_iter()
             .chain(compiled)
-            .chain([expanded, mirtext, answers])
+            .chain([expanded, mirtext, print, interpret])
+            .chain(ran.iter().map(|it| it.0))
             .collect();
         self.aim(
             &last.folder,
             Claim::Answered {
-                printed: (answers, printed),
+                printed: (print, printed),
+                ran,
             },
             needs,
         );
     }
 
-    /// Compiles rattle/mirtext, which no proof covers.
-    fn mirtext(&mut self, tools: &Tools) -> StepId {
-        let script = "cd /rattle/rattle && exec python3 -I /ours/steps.py mirtext";
-        let files = tools.printing.iter().filter(|it| it.0 != "/ours/print.sh");
+    /// Compiles rattle/mirtext or rattle/interpret, which no proof covers.
+    fn tool(&mut self, name: &str, tools: &Tools) -> StepId {
+        let script = format!("cd /rattle/rattle && exec python3 -I /ours/steps.py {name}");
+        let folder = format!("/ours/{name}/");
+        let files = tools.printing.iter();
+        let files = files.filter(|it| it.0 == "/ours/steps.py" || it.0.starts_with(&folder));
         self.push(Step {
             kind: Kind::Build,
-            crate_name: "mirtext".to_owned(),
-            command: words(["bash", "-euc", script]),
+            crate_name: name.to_owned(),
+            command: words(["bash", "-euc", &script]),
             inputs: files
                 .map(|(path, digest)| (path.clone(), From::File(*digest)))
                 .collect(),
-            outputs: words(["/proofs/mirtext"]),
+            outputs: vec![format!("/proofs/{name}")],
             has_checkout: true,
             kept: None,
         })

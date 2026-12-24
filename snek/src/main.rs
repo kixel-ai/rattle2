@@ -33,7 +33,7 @@ use serde::Serialize;
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
-use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, Tools};
+use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
 use std::collections::{BTreeMap, BTreeSet};
@@ -751,37 +751,23 @@ impl Host {
             .iter()
             .filter(|it| it.folder == folder);
         let mut printed = aims.filter_map(|it| match &it.claim {
-            Claim::Answered { printed } if ledger::settle(session, it) == Standing::Answered => {
-                Some(printed)
+            Claim::Answered { printed, ran } => {
+                (ledger::settle(session, it) == Standing::Answered).then_some((printed, ran))
             }
             _ => None,
         });
-        let Some((step, path)) = printed.next() else {
+        let Some((printed, ran)) = printed.next() else {
             return Ok(());
         };
-        let digest = session
-            .outputs(*step)
-            .and_then(|it| it.get(path))
-            .context("the answers are gone")?;
-        let text = fs::read_to_string(self.store.file(*digest)?)?;
+        let read = |(step, path): &(StepId, String)| -> Result<String> {
+            let outputs = session.outputs(*step).and_then(|it| it.get(path));
+            let digest = outputs.with_context(|| format!("{path} is gone"))?;
+            Ok(fs::read_to_string(self.store.file(*digest)?)?)
+        };
+        let text = read(printed)?;
         let wanted = repo::wanted(&self.manifest, &before.folder)?;
         let files = answers::split(&text, &wanted.files())
             .map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
-        if let Some((_, calls)) = files.iter().find(|it| it.0 == "calls.txt") {
-            if let Some(line) = answers::malformed(calls) {
-                bail!(
-                    "a line for {folder}/mir/calls.txt isn't JSON, so its script has to name each object: {line}"
-                );
-            }
-            let uncalled = wanted.uncalled(calls);
-            ensure!(
-                uncalled.is_empty(),
-                "`{}` calls no {}, so {folder}/mir/calls.txt would lack {}",
-                wanted.calls.as_deref().unwrap_or_default(),
-                uncalled.join(", "),
-                if uncalled.len() == 1 { "it" } else { "them" },
-            );
-        }
         ensure!(
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"
@@ -794,6 +780,13 @@ impl Host {
             } else {
                 beside.push((name, text.to_owned()));
             }
+        }
+        for ((_, name), ran) in wanted.ran().zip(ran) {
+            let text = read(ran)?;
+            if name == "calls.txt" {
+                check_calls(&wanted, &folder, &text)?;
+            }
+            beside.push((name, text));
         }
         beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
         // This comes last, so that it stands beside no older files if this stops before.
@@ -983,6 +976,24 @@ struct Explained {
     target: Target,
     #[serde(flatten)]
     record: Record,
+}
+
+/// Refuses calls that no other language could replay, or that leave out an export.
+fn check_calls(wanted: &answers::Wanted, folder: &str, calls: &str) -> Result<()> {
+    if let Some(line) = answers::malformed(calls) {
+        bail!(
+            "a line for {folder}/mir/calls.txt isn't JSON, so its script has to name each object: {line}"
+        );
+    }
+    let uncalled = wanted.uncalled(calls);
+    ensure!(
+        uncalled.is_empty(),
+        "`{}` calls no {}, so {folder}/mir/calls.txt would lack {}",
+        wanted.calls.as_deref().unwrap_or_default(),
+        uncalled.join(", "),
+        if uncalled.len() == 1 { "it" } else { "them" },
+    );
+    Ok(())
 }
 
 fn json(it: &impl Serialize) -> Result<String> {

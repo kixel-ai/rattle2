@@ -15,7 +15,7 @@
 {"call":"Engine::open_reader","args":[{"object":"engine"},{"object":"track"},"1","9","100"],"result":{"object":"reader"}}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"7"],"result":"Wait"}
 {"call":"Engine::pop_event","args":[{"object":"engine"}],"result":null}
-{"call":"Engine::pop_event","args":[{"object":"track"}],"result":null}
+{"call":"Engine::pop_event","args":[{"object":"engine"}],"result":null}
 {"call":"Engine::begin","args":[{"object":"engine"},{"object":"track"},"1"],"result":{"object":"group"}}
 {"call":"Engine::write","args":[{"object":"engine"},{"object":"group"},"010203",true],"result":"All"}
 {"call":"Engine::pop_woken","args":[{"object":"engine"}],"result":"7"}

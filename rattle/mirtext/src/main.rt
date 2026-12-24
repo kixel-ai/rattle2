@@ -1,4 +1,4 @@
-//! Prints the MIR that `rattle verdict --mir` wrote, and runs it in Rattle's interpreter.
+//! Prints the MIR that `rattle verdict --mir` wrote, and cuts out the parts that Rattle's interpreter runs.
 //!
 //! The text is for people and for `mir2rs`, which refuses what it has no rule for.
 
@@ -10,7 +10,6 @@ mod docs;
 mod interface;
 mod names;
 mod print;
-mod run;
 mod written;
 
 use base::{IdVec, ItemId};
@@ -19,15 +18,14 @@ use limits::CompilationConfig;
 use mir_library::Bodies;
 use object::Rope;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::process::ExitCode;
 
 /// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
 type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
-/// `program` also prints what the functions call.
-const USAGE: &str = "usage: mirtext list FILE | (print | program) FILE FUNCTION... | run FILE FUNCTION SEED < CASES \
-    | calls FILE FUNCTION \
+/// `program` also prints what the functions call, and `slice` writes a function with that to OUTPUT, for `rattle/interpret`.
+const USAGE: &str = "usage: mirtext list FILE | (print | program) FILE FUNCTION... | slice FILE FUNCTION OUTPUT \
     | interface CRATE ROOT EXPANSION INTERFACE [CRATE ROOT INTERFACE]...";
 
 #[unconfined]
@@ -72,14 +70,11 @@ fn execute(words: &[String]) -> Result<String, String> {
         ("list", 2) => Ok(print::list(units)),
         ("print", 3..) => print::items(units, &hints, &words[2..], false),
         ("program", 3..) => print::items(units, &hints, &words[2..], true),
-        ("calls", 3) => run::printed(units, limits, &words[2]),
-        ("run", 4) => {
-            let seed = words[3].parse::<u64>().map_err(|_| String::from(USAGE))?;
-            let mut cases = String::new();
-            io::stdin()
-                .read_to_string(&mut cases)
-                .map_err(|error| format!("can't read the cases: {error}"))?;
-            run::run(units, limits, &words[2], seed, &cases)
+        ("slice", 4) => {
+            let slice = print::slice(units, &words[2])?;
+            let to = &words[3];
+            fs::write(to, encoding::to_bytes(&(limits, slice))).map_err(|error| format!("can't write {to}: {error}"))?;
+            Ok(String::new())
         }
         _ => Err(String::from(USAGE)),
     }

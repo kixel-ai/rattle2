@@ -192,7 +192,7 @@ impl Outcome {
                     let _ = writeln!(text, "{line}");
                 }
             }
-            if let Some(name) = failure.step.strip_suffix(".answers") {
+            if let Some(name) = failure.step.strip_suffix(".print") {
                 let file = outside(&format!("/crates/{name}/snek.toml"), folders);
                 let _ = writeln!(text, "{file} names the functions that it prints and runs");
             }

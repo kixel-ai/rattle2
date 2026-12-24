@@ -1,0 +1,194 @@
+//! The same receiver as an `async fn`, which borrows the store and the stream until it ends.
+
+ghost { from Rattle.std.specs.Concurrency.Future use AwaitMayPanic, RunEnds, RunMayPanic };
+
+use crate::pieces::keep;
+use crate::steps::{Ended, Receiver, Step};
+use crate::stream::{End, Stream};
+use slab::store::{SliceRef, StreamSlab};
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+/// Is pending once. A runtime would register the waker here, which no contract asks for.
+#[derive(Drop)]
+struct Readable {
+    is_over: bool,
+}
+
+impl Readable {
+    #[total]
+    fn new() -> Readable
+        ensures { result.is_over ≡ false }
+    {
+        Readable { is_over: false }
+    }
+}
+
+impl Future for Readable {
+    type Output = ();
+
+    ghost suspends = { λ it. cond it.is_over false true };
+
+    #[total]
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<()> {
+        if self.is_over {
+            return Poll::Ready(());
+        }
+        self.is_over = true;
+        Poll::Pending
+    }
+
+    #[total]
+    fn finish(pin self) {}
+}
+
+/// What the task has while it waits. Nothing linear can be there, since the task may be dropped, so this destructor does
+/// what `Receiver::end` does.
+pub struct Held<'a, 'b> {
+    store: &'a mut StreamSlab,
+    stream: &'a mut Stream<'b>,
+    have: u32,
+    piece: Option<SliceRef>,
+}
+
+impl<'a, 'b> Held<'a, 'b> {
+    #[total]
+    pub fn new(store: &'a mut StreamSlab, stream: &'a mut Stream<'b>) -> Held<'a, 'b>
+        ensures { (result.store ≡ store) × (result.stream ≡ stream) × (result.have ≡ 0) × (result.piece ≡ None) }
+    {
+        Held { store, stream, have: 0, piece: None }
+    }
+}
+
+impl<'a, 'b, level l> Drop<l> for Held<'a, 'b> logic l {
+    ghost dropped = {
+        λ it. Lift {0, l} (specs.Emptied it.store.old.slabs it.piece it.store.new.slabs
+            × (it.stream.new.end ≡ specs.closed it.stream.old.end))
+    };
+
+    #[total]
+    fn drop(&mut self) {
+        if let Some(piece) = self.piece.take() {
+            self.store.release(piece);
+        }
+        match self.stream.end() {
+            None => self.stream.close(End::Stopped),
+            Some(_) => {}
+        }
+    }
+}
+
+/// Receives a frame. Dropping it at any time stops the stream and gives the slab its bytes back.
+///
+/// It takes a `Held`, and not what that has: if a future is dropped before its first poll, none of its body runs.
+#[total]
+pub async fn receive(held: Held<'_, '_>, need: u32) -> Option<SliceRef>
+    requires { (held.have ≡ 0) × (held.piece ≡ None) × (held.stream.old.end ≡ None) }
+    ensures { specs.Received need held.store.old.slabs held.stream.old result held.store.new.slabs held.stream.new }
+    canceled { specs.LetGo held.store.old.slabs held.store.new.slabs held.stream.new }
+{
+    let mut held = held;
+    'reads: loop {
+        match held.stream.read((need - held.have) as usize) {
+            None => Readable::new().await,
+            Some(bytes) => {
+                let count = keep(held.store, &mut held.piece, bytes);
+                held.have += count;
+                if bytes.is_empty() || (count as usize) < bytes.len() {
+                    return None;
+                }
+                if held.have == need {
+                    held.stream.close(End::Read);
+                    return held.piece.take();
+                }
+            }
+        }
+    }
+}
+
+/// This never reads, and yet its proof passes for the same clauses: none can say that a future is ever ready.
+#[total]
+pub async fn hang(held: Held<'_, '_>, need: u32) -> Option<SliceRef>
+    requires { (held.have ≡ 0) × (held.piece ≡ None) × (held.stream.old.end ≡ None) }
+    ensures { specs.Received need held.store.old.slabs held.stream.old result held.store.new.slabs held.stream.new }
+    canceled { specs.LetGo held.store.old.slabs held.store.new.slabs held.stream.new }
+{
+    let _held = held;
+    'hang: loop {
+        Readable::new().await;
+    }
+}
+
+/// A linear future around the steps. It can't be dropped, so it keeps the linear `Receiver` while it waits and needs no
+/// guard, but nothing can cancel it either.
+#[total]
+#[linear]
+pub async fn receive_all(store: &mut StreamSlab, stream: &mut Stream<'_>, need: u32) -> Option<SliceRef>
+    ensures { specs.Received need store.old.slabs stream.old result store.new.slabs stream.new }
+{
+    let mut receiver = Receiver::new(need);
+    'reads: loop {
+        match stream.read(receiver.wants() as usize) {
+            None => Readable::new().await,
+            Some(bytes) => {
+                if let Step::Over = receiver.push(store, bytes) {
+                    let Ended { piece, end } = receiver.end(store);
+                    stream.close(end);
+                    return piece;
+                }
+            }
+        }
+    }
+}
+
+/// Polls a future at most so often, and then drops it. After `rattle/tests/programs/cancel` of Rattle.
+fn run_for<F: Future + Drop>(polls: u32, future: F) -> Option<F::Output>
+    requires { F-Future.reaches future future Poll.Pending }
+    ensures { (last : F) × F-Future.reaches future last (specs.as_poll result) × F-Drop.dropped last }
+    total_if { RunEnds F-Future F-Drop this-call future }
+    panics_only_if { RunMayPanic F-Future F-Drop this-call future }
+{
+    let mut polls = polls;
+    let mut future = future;
+    let mut context = Context::from_waker(Waker::noop());
+    'polls: while polls > 0 {
+        if let Poll::Ready(output) = F::poll(&pin mut future, &mut context) {
+            return Some(output);
+        }
+        polls -= 1;
+    }
+    None
+}
+
+/// As `steps::receive_for`, but this can't say when it isn't `None`.
+#[total]
+pub fn receive_for(waits: u32, store: &mut StreamSlab, stream: &mut Stream<'_>, need: u32) -> Option<Option<SliceRef>>
+    requires { stream.old.end ≡ None }
+    ensures { specs.Outcome need store.old.slabs stream.old result store.new.slabs stream.new }
+{
+    run_for(waits, receive(Held::new(store, stream), need))
+}
+
+/// Polls a linear future until it is ready, and finishes it.
+#[partial]
+fn run<F: Future>(future: F) -> F::Output
+    requires { F-Future.reaches future future Poll.Pending }
+    ensures { (last : F) × F-Future.reaches future last (Poll.Ready result) }
+    panics_only_if { AwaitMayPanic F-Future this-call future }
+{
+    let mut future = future;
+    let mut context = Context::from_waker(Waker::noop());
+    'polls: loop {
+        if let Poll::Ready(output) = F::poll(&pin mut future, &mut context) {
+            F::finish(future);
+            return output;
+        }
+    }
+}
+
+#[partial]
+pub fn receive_whole(store: &mut StreamSlab, stream: &mut Stream<'_>, need: u32) -> Option<SliceRef>
+    ensures { specs.Received need store.old.slabs stream.old result store.new.slabs stream.new }
+{
+    run(receive_all(store, stream, need))
+}

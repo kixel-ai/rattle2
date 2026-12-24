@@ -1,4 +1,4 @@
-//! Scripts for the writer, whose bytes are choices.
+//! Scripts for the writer and the jitter buffer, whose bytes are choices.
 
 use crate::inputs::{bytes, fragment};
 use rand::RngExt;
@@ -17,4 +17,14 @@ pub fn remux(random: &mut Pcg64Mcg) -> Vec<u8> {
     data.extend(bytes(random, 9));
     data.append(&mut fragment(random));
     data
+}
+
+/// Short and long ones: some states take minutes of frames.
+pub fn jitter(random: &mut Pcg64Mcg) -> Vec<u8> {
+    let count = match random.random_range(0..4) {
+        0 => random.random_range(12..40),
+        1 | 2 => random.random_range(40..160),
+        _ => random.random_range(160..600),
+    };
+    bytes(random, count)
 }

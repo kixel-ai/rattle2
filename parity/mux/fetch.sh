@@ -13,7 +13,7 @@ if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$mo
 	git -C "$moq" checkout -q FETCH_HEAD
 fi
 mux=$moq/rs/moq-mux/src
-if ! grep -q "mod open_writer;" "$mux/lib.rs"; then
+if ! grep -q "mod open_jitter;" "$mux/lib.rs"; then
 	git -C "$moq" checkout -q .
 	# Private to a file or a folder.
 	sed -i 's/^fn length_prefix(/pub(crate) fn length_prefix(/; s/^\tfn \(parameter_sets\|of_parameter_set\|delimiter\|nal_type\|is_vcl\)(/\tpub(crate) fn \1(/' "$mux/codec/annexb.rs"
@@ -27,6 +27,12 @@ if ! grep -q "mod open_writer;" "$mux/lib.rs"; then
 	for file in export muxer; do
 		printf '\n#[path = "../../../../../../../../parity/mux/moq-mux/%s.rs"]\npub(crate) mod open;\n' "$file" >>"$mux/container/fmp4/$file.rs"
 	done
+	cat >>"$mux/jitter.rs" <<-'RUST'
+
+		#[path = "../../../../../../parity/mux/moq-mux/jitter.rs"]
+		pub(crate) mod open;
+		pub(crate) use open::{Given, Jitter, Next, Out, Pushed, Refusal};
+	RUST
 	cat >>"$mux/lib.rs" <<-'RUST'
 
 		#[path = "../../../../../../parity/mux/moq-mux/api.rs"]
@@ -39,5 +45,8 @@ if ! grep -q "mod open_writer;" "$mux/lib.rs"; then
 		#[path = "../../../../../../rattle/moq_mux_fmp4/src/cases.rt"]
 		#[allow(missing_docs)]
 		pub mod open_writer;
+		#[path = "../../../../../../rattle/moq_jitter/src/cases.rt"]
+		#[allow(missing_docs)]
+		pub mod open_jitter;
 	RUST
 fi

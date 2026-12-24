@@ -554,6 +554,21 @@ impl<T> Buffer<T> {
         self.has_preview(key) || self.reading(key).holds(key)
     }
 
+    pub fn peek(&self, key: usize) -> Option<T> where T: Copy {
+        if let Handoff::Pending(it) = &self.handoff {
+            'held: for one in it.held.iter() {
+                if one.track == key {
+                    return Some(one.frame.item);
+                }
+            }
+        }
+        Some(*self.reading(key).peek(key)?)
+    }
+
+    pub fn follows_loss(&self, key: usize) -> bool {
+        self.active.follows_loss(key)
+    }
+
     /// When a frame would go out that decodes then, if no clock is being sought and the track is on the latest.
     pub fn placement(&self, key: usize, restart: u64, decode: i128) -> Option<u64> {
         let engine = self.reading(key);

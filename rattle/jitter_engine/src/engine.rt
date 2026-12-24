@@ -422,6 +422,18 @@ impl<T> Engine<T> {
         self.shelf.first(key).is_some() || self.shelf.waits(key)
     }
 
+    pub fn peek(&self, key: usize) -> Option<&T> {
+        Some(&self.shelf.first(key)?.item)
+    }
+
+    /// Whether frames of a track were dropped just before its next.
+    pub fn follows_loss(&self, key: usize) -> bool {
+        match self.shelf.first(key) {
+            Some(it) => it.after_loss,
+            None => false,
+        }
+    }
+
     /// When the frame that goes next is due.
     pub fn front_deadline(&self) -> Option<u64> {
         let key = self.shelf.next(&self.skips(&Vec::new()))?;
@@ -436,28 +448,28 @@ impl<T> Engine<T> {
         }
         self.pilot.at(track.generation, decode)
     }
+}
 
-    /// The least time that a frame had to spare in the last whole second, in seconds.
-    pub fn margin(&self) -> Option<Real> {
-        let (least, closing) = self.pilot.margin?;
-        Some(least.min(closing))
-    }
+/// The least time that a frame had to spare in the last whole second, in seconds.
+pub fn margin(pilot: &Pilot) -> Option<Real> {
+    let (least, closing) = pilot.margin?;
+    Some(least.min(closing))
+}
 
-    /// The same, but for a frame that was late for a moment only.
-    pub fn lasting_margin(&self) -> Option<Real> {
-        let (least, closing) = self.pilot.margin?;
-        Some(match self.pilot.spare {
-            Some((_, spare)) => least.max(closing.min(spare)),
-            None => least,
-        })
-    }
+/// The same, but for a frame that was late for a moment only.
+pub fn lasting_margin(pilot: &Pilot) -> Option<Real> {
+    let (least, closing) = pilot.margin?;
+    Some(match pilot.spare {
+        Some((_, spare)) => least.max(closing.min(spare)),
+        None => least,
+    })
+}
 
-    /// The same, or what it was so far before a second passed.
-    pub fn spare_seen(&self) -> Option<Real> {
-        match (self.margin(), self.pilot.spare) {
-            (Some(it), _) => Some(it),
-            (None, Some((_, it))) => Some(it),
-            (None, None) => None,
-        }
+/// The same, or what it was so far before a second passed.
+pub fn spare_seen(pilot: &Pilot) -> Option<Real> {
+    match (margin(pilot), pilot.spare) {
+        (Some(it), _) => Some(it),
+        (None, Some((_, it))) => Some(it),
+        (None, None) => None,
     }
 }

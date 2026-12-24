@@ -1,4 +1,4 @@
-//! The jitter buffer of moq-mux, for Rust to call.
+//! The jitter buffer of moq-mux, for Rust to call: `jitter_engine` for each publisher, behind plain types.
 //!
 //! Everything here is total: no frame makes it panic, overflow, read out of bounds or run forever.
 
@@ -6,7 +6,18 @@
 #![never_panics]
 
 pub mod buffer;
+pub mod cases;
+pub mod jitter;
+
+/// Folds what a script gives into a hash.
+pub fn jitter_cases(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 1;
+    for it in cases::jitter(bytes).iter() {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
 
 fn main() -> u8 {
-    0
+    if jitter_cases(&[3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 60, 2, 32, 6, 90]) == 0 { 1 } else { 0 }
 }

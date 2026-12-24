@@ -1,4 +1,4 @@
-//! Compares `rattle/moq_mux_core` and `rattle/moq_mux_fmp4` with moq-mux itself. Both run `src/cases.rt` of each.
+//! Compares `rattle/moq_mux_core`, `rattle/moq_mux_fmp4` and `rattle/moq_jitter` with moq-mux itself. Both run `src/cases.rt` of each.
 
 mod inputs;
 mod scripts;
@@ -18,7 +18,7 @@ struct Target {
     input: fn(&mut Pcg64Mcg) -> Vec<u8>,
 }
 
-const TARGETS: [Target; 7] = [
+const TARGETS: [Target; 8] = [
     Target {
         name: "annexb",
         real: moq_mux::open::annexb,
@@ -60,6 +60,12 @@ const TARGETS: [Target; 7] = [
         real: moq_mux::open_writer::remux,
         port: moq_mux_fmp4::remux,
         input: scripts::remux,
+    },
+    Target {
+        name: "jitter",
+        real: moq_mux::open_jitter::jitter,
+        port: moq_jitter::jitter,
+        input: scripts::jitter,
     },
 ];
 

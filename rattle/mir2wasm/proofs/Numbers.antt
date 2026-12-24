@@ -1,0 +1,335 @@
+-- WebAssembly's integers against Rattle's.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.mir2wasm.specs.Lower use cast_code, fix_code, fix_of, is_wide
+use Rattle.mir2wasm.specs.Lower as specs
+from Rattle.mir2wasm.specs.Means use is_long, is_narrow_signed, scalar_for, word
+from Rattle.mir2wasm.types use Opcode, Same, types-Scalar as Scalar
+from Rattle.wasm.specs.Run use
+    Calls, Machine, Outcome, Value, World, and_then, as_signed, bits_of, computes, div_s, div_u, goes, i32, i64, or_trap, rem_s,
+    rem_u, steps, truth
+from Rattle.wasm.types use Numeric, code-Instr as Instr, types-Signature as Signature
+from RattleIntegers.Integer use
+    difference, eqb_ℤ, floor_div, leb_ℤ, ltb_ℤ, magnitude, modulo, negative_part, negsuc, pos, positive_part, ℤ, ◌%ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌
+from RattleIntegers.Proofs.Modulo use modulo-add, modulo-lt, modulo-mul, modulo-sub
+from RattleLanguage.Operators use bitwise, wrap
+from RattleLanguage.Proofs.Value use fits-from_bits, fits_iff, to_bits-from_bits, to_bits-lt
+from RattleLanguage.Syntax use IntTy, i128, i16, i8, u128, u16, u32, u64, u8
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Value use fits, from_bits, is_signed, to_bits, width
+from native.Nat use div-le_self, mod-eq_of_lt, mod-le
+from native.Bits use bit_and-mod-two-pow, bit_and-two-pow-sub-one, two-pow-pos
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub the : (A : Type 0) → A → A
+the _ a = a
+
+-- ---- Running code
+
+pub and_then-assoc : (first : Outcome) (f g : Machine → Outcome)
+    → and_then (and_then first f) g ≡ and_then first (λ machine. and_then (f machine) g)
+and_then-assoc (goes _) _ _ = refl
+and_then-assoc _ _ _ = refl
+
+pub steps-append : (calls : Calls) (signatures : List Signature) (first rest : List Instr) (machine : Machine)
+    → steps calls signatures (first ++ rest) machine
+      ≡ and_then (steps calls signatures first machine) (steps calls signatures rest)
+steps-append calls signatures [] rest machine = refl
+steps-append calls signatures (instr ∷ first) rest machine =
+    ap (and_then (Rattle.wasm.specs.Run.step calls signatures instr machine)) (λ i after. steps-append calls signatures first rest after i)
+    ∙ sym (and_then-assoc (Rattle.wasm.specs.Run.step calls signatures instr machine) (steps calls signatures first) (steps calls signatures rest))
+
+abbrev pub at : (locals stack : List Value) → World → Machine
+at locals stack world = record { locals = locals; stack = stack; world = world }
+
+-- An integer in a variable of 32 or 64 bits.
+abbrev pub reg : (is_long : Bool) → ℤ → Value
+reg long n = cond long (i64 (bits_of 64 n)) (i32 (bits_of 32 n))
+
+-- ---- Division
+
+-- A signed integer is what its bits say.
+signed-32 : (n : ℤ) → fits mir.i32 n ≡ true → as_signed 32 (bits_of 32 n) ≡ n
+signed-32 n inside = grind_qf
+
+signed-64 : (n : ℤ) → fits mir.i64 n ≡ true → as_signed 64 (bits_of 64 n) ≡ n
+signed-64 n inside = grind_qf
+
+-- Of numbers that aren't below zero.
+unsigned_words : (width : ℕ) (a b : ℤ) → negative_part a ≡ 0 → negative_part b ≡ 0 → positive_part a < 2 ^ width
+    → positive_part b < 2 ^ width → eqb_ℤ b (pos 0) ≡ false
+    → (computes width div_u (bits_of width a) (bits_of width b) ≡ some (bits_of width (a /ℤ b)))
+      × (computes width rem_u (bits_of width a) (bits_of width b) ≡ some (bits_of width (a %ℤ b)))
+unsigned_words width (pos m) (pos n) _ _ small also some_n =
+    let quotient : (m / n) % 2 ^ width ≡ m / n = mod-eq_of_lt (omega (div-le_self m n, small)) in
+    let left : (m % n) % 2 ^ width ≡ m % n = mod-eq_of_lt (omega (mod-le m n, small)) in
+    let one : m % 2 ^ width ≡ m = mod-eq_of_lt small in
+    let other : n % 2 ^ width ≡ n = mod-eq_of_lt also in
+    let nonzero : eqb n 0 ≡ false = grind_qf in
+    rw (one, other, quotient, left, nonzero) (refl, refl)
+unsigned_words width (negsuc m) b inside _ _ _ _ = absurd (omega inside)
+unsigned_words width (pos m) (negsuc n) _ inside _ _ _ = absurd (omega inside)
+
+dec_and : (a b : Bool) → ((a ≡ true) × (b ≡ true)) ⊎ (a && b ≡ false)
+dec_and true true = inl (refl, refl)
+dec_and true false = inr refl
+dec_and false _ = inr refl
+
+overflows-32 : (a b : ℤ) → fits mir.i32 a ≡ true → fits mir.i32 b ≡ true → eqb (bits_of 32 a) (2 ^ 31) ≡ true
+    → eqb (bits_of 32 b) (2 ^ 32 - 1) ≡ true → fits mir.i32 (a /ℤ b) ≡ true → ⊥
+overflows-32 a b small also is_least is_minus_one inside =
+    let first : a ≡ negsuc (2 ^ 31 - 1) = grind_qf in
+    let second : b ≡ negsuc 0 = grind_qf in
+    false≢true (rw (first, second) at inside)
+
+overflows-64 : (a b : ℤ) → fits mir.i64 a ≡ true → fits mir.i64 b ≡ true → eqb (bits_of 64 a) (2 ^ 63) ≡ true
+    → eqb (bits_of 64 b) (2 ^ 64 - 1) ≡ true → fits mir.i64 (a /ℤ b) ≡ true → ⊥
+overflows-64 a b small also is_least is_minus_one inside =
+    let first : a ≡ negsuc (2 ^ 63 - 1) = grind_qf in
+    let second : b ≡ negsuc 0 = grind_qf in
+    false≢true (rw (first, second) at inside)
+
+signed_words-32 : (a b : ℤ) → fits mir.i32 a ≡ true → fits mir.i32 b ≡ true → eqb_ℤ b (pos 0) ≡ false
+    → fits mir.i32 (a /ℤ b) ≡ true
+    → (computes 32 div_s (bits_of 32 a) (bits_of 32 b) ≡ some (bits_of 32 (a /ℤ b)))
+      × (computes 32 rem_s (bits_of 32 a) (bits_of 32 b) ≡ some (bits_of 32 (a %ℤ b)))
+signed_words-32 a b small also some_b inside =
+    let nonzero : eqb (bits_of 32 b) 0 ≡ false = grind_qf in
+    let no_overflow : eqb (bits_of 32 a) (2 ^ 31) && eqb (bits_of 32 b) (2 ^ 32 - 1) ≡ false =
+        elim (dec_and _ _) [ inl is ↦ absurd (overflows-32 a b small also (is.0) (is.1) inside) | inr is ↦ is ] in
+    rw (nonzero, no_overflow, signed-32 a small, signed-32 b also) (refl, refl)
+
+signed_words-64 : (a b : ℤ) → fits mir.i64 a ≡ true → fits mir.i64 b ≡ true → eqb_ℤ b (pos 0) ≡ false
+    → fits mir.i64 (a /ℤ b) ≡ true
+    → (computes 64 div_s (bits_of 64 a) (bits_of 64 b) ≡ some (bits_of 64 (a /ℤ b)))
+      × (computes 64 rem_s (bits_of 64 a) (bits_of 64 b) ≡ some (bits_of 64 (a %ℤ b)))
+signed_words-64 a b small also some_b inside =
+    let nonzero : eqb (bits_of 64 b) 0 ≡ false = grind_qf in
+    let no_overflow : eqb (bits_of 64 a) (2 ^ 63) && eqb (bits_of 64 b) (2 ^ 64 - 1) ≡ false =
+        elim (dec_and _ _) [ inl is ↦ absurd (overflows-64 a b small also (is.0) (is.1) inside) | inr is ↦ is ] in
+    rw (nonzero, no_overflow, signed-64 a small, signed-64 b also) (refl, refl)
+
+-- An `and`, an `or` and a `xor` have the same bits at any width, but for the sign of a narrow integer.
+pub bit_words : (ty : IntTy) (it : Scalar) (f : ℕ → ℕ → ℕ) (a b : ℤ) → scalar_for ty ≡ some it → is_narrow_signed it ≡ false
+    → ((k m n : ℕ) → m < 2 ^ k → n < 2 ^ k → f m n < 2 ^ k)
+    → fits ty a ≡ true → fits ty b ≡ true
+    → cond (is_long ty) (i64 (f (bits_of 64 a) (bits_of 64 b))) (i32 (f (bits_of 32 a) (bits_of 32 b)))
+      ≡ word ty (bitwise f ty a b)
+bit_words u8 Scalar.U8 f a b _ _ bound small also =
+    let one : bits_of 32 a ≡ to_bits u8 a = grind_qf in
+    let other : bits_of 32 b ≡ to_bits u8 b = grind_qf in
+    let inside = bound 8 _ _ (to_bits-lt u8 a) (to_bits-lt u8 b) in
+    ap i32 (rw (one, other) (grind_qf inside))
+bit_words u16 Scalar.U16 f a b _ _ bound small also =
+    let one : bits_of 32 a ≡ to_bits u16 a = grind_qf in
+    let other : bits_of 32 b ≡ to_bits u16 b = grind_qf in
+    let inside = bound 16 _ _ (to_bits-lt u16 a) (to_bits-lt u16 b) in
+    ap i32 (rw (one, other) (grind_qf inside))
+bit_words u32 Scalar.U32 f a b _ _ bound small also =
+    ap i32 (sym (to_bits-from_bits u32 _ (bound 32 _ _ (to_bits-lt u32 a) (to_bits-lt u32 b))))
+bit_words mir.i32 Scalar.I32 f a b _ _ bound small also =
+    ap i32 (sym (to_bits-from_bits mir.i32 _ (bound 32 _ _ (to_bits-lt mir.i32 a) (to_bits-lt mir.i32 b))))
+bit_words u64 Scalar.U64 f a b _ _ bound small also =
+    ap i64 (sym (to_bits-from_bits u64 _ (bound 64 _ _ (to_bits-lt u64 a) (to_bits-lt u64 b))))
+bit_words mir.i64 Scalar.I64 f a b _ _ bound small also =
+    ap i64 (sym (to_bits-from_bits mir.i64 _ (bound 64 _ _ (to_bits-lt mir.i64 a) (to_bits-lt mir.i64 b))))
+bit_words i8 _ _ _ _ is not_narrow _ _ _ = absurd (grind (is, not_narrow))
+bit_words i16 _ _ _ _ is not_narrow _ _ _ = absurd (grind (is, not_narrow))
+bit_words _ _ _ _ _ is _ _ _ _ = absurd (grind only is)
+
+pub bitwise-fits : (ty : IntTy) (f : ℕ → ℕ → ℕ) (a b : ℤ) → ((k m n : ℕ) → m < 2 ^ k → n < 2 ^ k → f m n < 2 ^ k)
+    → fits ty (bitwise f ty a b) ≡ true
+bitwise-fits ty f a b bound = fits-from_bits ty _ (bound (width ty) _ _ (to_bits-lt ty a) (to_bits-lt ty b))
+
+pub rem-fits : (ty : IntTy) (a b : ℤ) → fits ty a ≡ true → fits ty (a %ℤ b) ≡ true
+rem-fits u8 (pos m) b small = grind_qf (mod-le m (magnitude b))
+rem-fits _ (pos m) b small = grind_qf (mod-le m (magnitude b))
+rem-fits _ (negsuc m) b small = grind_qf (mod-le (suc m) (magnitude b))
+
+pub wide-same : (ty : IntTy) (it : Scalar) → scalar_for ty ≡ some it → is_wide it ≡ is_long ty
+wide-same u8 Scalar.U8 _ = refl
+wide-same u16 Scalar.U16 _ = refl
+wide-same u32 Scalar.U32 _ = refl
+wide-same u64 Scalar.U64 _ = refl
+wide-same i8 Scalar.I8 _ = refl
+wide-same i16 Scalar.I16 _ = refl
+wide-same mir.i32 Scalar.I32 _ = refl
+wide-same mir.i64 Scalar.I64 _ = refl
+wide-same _ _ is = absurd (grind only is)
+
+pub signed-same : (ty : IntTy) (it : Scalar) → scalar_for ty ≡ some it → specs.is_signed it ≡ is_signed ty
+signed-same u8 Scalar.U8 _ = refl
+signed-same u16 Scalar.U16 _ = refl
+signed-same u32 Scalar.U32 _ = refl
+signed-same u64 Scalar.U64 _ = refl
+signed-same i8 Scalar.I8 _ = refl
+signed-same i16 Scalar.I16 _ = refl
+signed-same mir.i32 Scalar.I32 _ = refl
+signed-same mir.i64 Scalar.I64 _ = refl
+signed-same _ _ is = absurd (grind only is)
+
+-- A narrow integer's word at 64 bits.
+extended : (ty : IntTy) (n : ℤ) → is_long ty ≡ false → width ty ≤ 64 → fits ty n ≡ true
+    → cond (is_signed ty) (bits_of 64 (as_signed 32 (bits_of 32 n))) (bits_of 32 n) ≡ bits_of 64 n
+extended u128 n _ short _ = absurd (omega short)
+extended i128 n _ short _ = absurd (omega short)
+extended u64 n narrow _ _ = absurd (false≢true (sym narrow))
+extended mir.i64 n narrow _ _ = absurd (false≢true (sym narrow))
+extended u8 n _ _ small = grind_qf
+extended _ n _ _ small = grind_qf
+
+-- The one for its width.
+abbrev pub code_at : IntTy → (codes : ℕ × ℕ) → ℕ
+code_at ty codes = cond (is_long ty) codes.1 codes.0
+
+mod _ (calls : Calls) (signatures : List Signature) (locals rest : List Value) (world : World) where
+  -- This takes two operands off the stack, and puts this there.
+  abbrev pub Gives : (code : List Instr) (a b result : Value) → Type 0
+  Gives code a b result =
+      steps calls signatures code (at locals (b ∷ a ∷ rest) world) ≡ goes (at locals (result ∷ rest) world)
+
+  pub add_words : (long : Bool) (a b : ℤ) → Gives [ Numeric (cond long 0x7c 0x6a) ] (reg long a) (reg long b) (reg long (a +ℤ b))
+  add_words true a b = rw (modulo-add (2 ^ 64) omega a b) refl
+  add_words false a b = rw (modulo-add (2 ^ 32) omega a b) refl
+
+  pub sub_words : (long : Bool) (a b : ℤ) → Gives [ Numeric (cond long 0x7d 0x6b) ] (reg long a) (reg long b) (reg long (a -ℤ b))
+  sub_words true a b = rw (modulo-sub (2 ^ 64) omega a b) refl
+  sub_words false a b = rw (modulo-sub (2 ^ 32) omega a b) refl
+
+  pub mul_words : (long : Bool) (a b : ℤ) → Gives [ Numeric (cond long 0x7e 0x6c) ] (reg long a) (reg long b) (reg long (a *ℤ b))
+  mul_words true a b = rw (modulo-mul (2 ^ 64) omega a b) refl
+  mul_words false a b = rw (modulo-mul (2 ^ 32) omega a b) refl
+
+  same : {a b : Value} → a ≡ b → goes (at locals (a ∷ rest) world) ≡ goes (at locals (b ∷ rest) world)
+  same is = ap (λ a. goes (at locals (a ∷ rest) world)) is
+
+  -- What brings a wrapped result back into its type.
+  pub fix_words : (ty : IntTy) (it : Scalar) (n : ℤ) → scalar_for ty ≡ some it
+      → steps calls signatures (fix_code (fix_of it)) (at locals (word ty n ∷ rest) world)
+        ≡ goes (at locals (word ty (wrap ty n) ∷ rest) world)
+  fix_words u8 Scalar.U8 n _ = same (ap i32 (bit_and-two-pow-sub-one 8 (bits_of 32 n) ∙ grind_qf))
+  fix_words u16 Scalar.U16 n _ = same (ap i32 (bit_and-two-pow-sub-one 16 (bits_of 32 n) ∙ grind_qf))
+  fix_words u32 Scalar.U32 n _ = same (ap i32 grind_qf)
+  fix_words u64 Scalar.U64 n _ = same (ap i64 grind_qf)
+  fix_words i8 Scalar.I8 n _ = same (ap i32 grind_qf)
+  fix_words i16 Scalar.I16 n _ = same (ap i32 grind_qf)
+  fix_words mir.i32 Scalar.I32 n _ = same (ap i32 grind_qf)
+  fix_words mir.i64 Scalar.I64 n _ = same (ap i64 grind_qf)
+  fix_words _ _ _ is = absurd (grind only is)
+
+  abbrev pub Compares : (ty : IntTy) (codes : ℕ × ℕ) (a b : ℤ) (result : Bool) → Type 0
+  Compares ty codes a b result = Gives [ Numeric (code_at ty codes) ] (word ty a) (word ty b) (truth result)
+
+  pub eq_words : (ty : IntTy) (a b : ℤ) → width ty ≤ 64 → fits ty a ≡ true → fits ty b ≡ true
+      → Compares ty (0x46, 0x51) a b (eqb_ℤ a b)
+  eq_words u128 a b short small also = absurd (omega short)
+  eq_words i128 a b short small also = absurd (omega short)
+  eq_words u8 a b short small also = same (ap truth grind_qf)
+  eq_words _ a b short small also = same (ap truth grind_qf)
+
+  pub ne_words : (ty : IntTy) (a b : ℤ) → width ty ≤ 64 → fits ty a ≡ true → fits ty b ≡ true
+      → Compares ty (0x47, 0x52) a b (not (eqb_ℤ a b))
+  ne_words u128 a b short small also = absurd (omega short)
+  ne_words i128 a b short small also = absurd (omega short)
+  ne_words u8 a b short small also = same (ap truth grind_qf)
+  ne_words _ a b short small also = same (ap truth grind_qf)
+
+  pub lt_words : (ty : IntTy) (a b : ℤ) → width ty ≤ 64 → fits ty a ≡ true → fits ty b ≡ true
+      → Compares ty (cond (is_signed ty) (0x48, 0x53) (0x49, 0x54)) a b (ltb_ℤ a b)
+  lt_words u128 a b short small also = absurd (omega short)
+  lt_words i128 a b short small also = absurd (omega short)
+  lt_words u8 a b short small also = same (ap truth grind_qf)
+  lt_words _ a b short small also = same (ap truth grind_qf)
+
+  pub gt_words : (ty : IntTy) (a b : ℤ) → width ty ≤ 64 → fits ty a ≡ true → fits ty b ≡ true
+      → Compares ty (cond (is_signed ty) (0x4a, 0x55) (0x4b, 0x56)) a b (ltb_ℤ b a)
+  gt_words u128 a b short small also = absurd (omega short)
+  gt_words i128 a b short small also = absurd (omega short)
+  gt_words u8 a b short small also = same (ap truth grind_qf)
+  gt_words _ a b short small also = same (ap truth grind_qf)
+
+  pub le_words : (ty : IntTy) (a b : ℤ) → width ty ≤ 64 → fits ty a ≡ true → fits ty b ≡ true
+      → Compares ty (cond (is_signed ty) (0x4c, 0x57) (0x4d, 0x58)) a b (leb_ℤ a b)
+  le_words u128 a b short small also = absurd (omega short)
+  le_words i128 a b short small also = absurd (omega short)
+  le_words u8 a b short small also = same (ap truth grind_qf)
+  le_words _ a b short small also = same (ap truth grind_qf)
+
+  pub ge_words : (ty : IntTy) (a b : ℤ) → width ty ≤ 64 → fits ty a ≡ true → fits ty b ≡ true
+      → Compares ty (cond (is_signed ty) (0x4e, 0x59) (0x4f, 0x5a)) a b (leb_ℤ b a)
+  ge_words u128 a b short small also = absurd (omega short)
+  ge_words i128 a b short small also = absurd (omega short)
+  ge_words u8 a b short small also = same (ap truth grind_qf)
+  ge_words _ a b short small also = same (ap truth grind_qf)
+
+  after : (value : ℕ → Value) {a : Option ℕ} {b : ℕ} → a ≡ some b
+      → and_then (or_trap value a (at locals rest world)) (λ machine. goes machine) ≡ goes (at locals (value b ∷ rest) world)
+  after value is = ap (λ a. and_then (or_trap value a (at locals rest world)) (λ machine. goes machine)) is
+
+  -- Rattle leaves a division by zero undefined, and a quotient that doesn't fit.
+  pub div_words : (ty : IntTy) (a b : ℤ) → width ty ≤ 64 → fits ty a ≡ true → fits ty b ≡ true
+      → eqb_ℤ b (pos 0) ≡ false → fits ty (a /ℤ b) ≡ true
+      → Gives [ Numeric (code_at ty (cond (is_signed ty) (0x6d, 0x7f) (0x6e, 0x80))) ] (word ty a) (word ty b)
+        (word ty (a /ℤ b))
+  div_words u128 a b short small also _ _ = absurd (omega short)
+  div_words i128 a b short small also _ _ = absurd (omega short)
+  div_words u8 a b short small also some_b inside =
+      after i32 (unsigned_words 32 a b grind_qf grind_qf grind_qf grind_qf some_b).0
+  div_words u16 a b short small also some_b inside =
+      after i32 (unsigned_words 32 a b grind_qf grind_qf grind_qf grind_qf some_b).0
+  div_words u32 a b short small also some_b inside =
+      after i32 (unsigned_words 32 a b grind_qf grind_qf grind_qf grind_qf some_b).0
+  div_words u64 a b short small also some_b inside =
+      after i64 (unsigned_words 64 a b grind_qf grind_qf grind_qf grind_qf some_b).0
+  div_words i8 a b short small also some_b inside =
+      after i32 (signed_words-32 a b grind_qf grind_qf some_b grind_qf).0
+  div_words i16 a b short small also some_b inside =
+      after i32 (signed_words-32 a b grind_qf grind_qf some_b grind_qf).0
+  div_words mir.i32 a b short small also some_b inside = after i32 (signed_words-32 a b small also some_b inside).0
+  div_words mir.i64 a b short small also some_b inside = after i64 (signed_words-64 a b small also some_b inside).0
+
+  pub rem_words : (ty : IntTy) (a b : ℤ) → width ty ≤ 64 → fits ty a ≡ true → fits ty b ≡ true
+      → eqb_ℤ b (pos 0) ≡ false → fits ty (a /ℤ b) ≡ true
+      → Gives [ Numeric (code_at ty (cond (is_signed ty) (0x6f, 0x81) (0x70, 0x82))) ] (word ty a) (word ty b)
+        (word ty (a %ℤ b))
+  rem_words u128 a b short small also _ _ = absurd (omega short)
+  rem_words i128 a b short small also _ _ = absurd (omega short)
+  rem_words u8 a b short small also some_b inside =
+      after i32 (unsigned_words 32 a b grind_qf grind_qf grind_qf grind_qf some_b).1
+  rem_words u16 a b short small also some_b inside =
+      after i32 (unsigned_words 32 a b grind_qf grind_qf grind_qf grind_qf some_b).1
+  rem_words u32 a b short small also some_b inside =
+      after i32 (unsigned_words 32 a b grind_qf grind_qf grind_qf grind_qf some_b).1
+  rem_words u64 a b short small also some_b inside =
+      after i64 (unsigned_words 64 a b grind_qf grind_qf grind_qf grind_qf some_b).1
+  rem_words i8 a b short small also some_b inside =
+      after i32 (signed_words-32 a b grind_qf grind_qf some_b grind_qf).1
+  rem_words i16 a b short small also some_b inside =
+      after i32 (signed_words-32 a b grind_qf grind_qf some_b grind_qf).1
+  rem_words mir.i32 a b short small also some_b inside = after i32 (signed_words-32 a b small also some_b inside).1
+  rem_words mir.i64 a b short small also some_b inside = after i64 (signed_words-64 a b small also some_b inside).1
+
+
+  abbrev pub Casts : (codes : List Instr) (a b : Value) → Type 0
+  Casts codes a b = steps calls signatures codes (at locals (a ∷ rest) world) ≡ goes (at locals (b ∷ rest) world)
+
+  pub cast_by_width : (from to : IntTy) (n : ℤ) (from_long to_long : Bool) → is_long from ≡ from_long → width from ≤ 64
+      → fits from n ≡ true
+      → Casts
+        (cast_code (cond from_long (cond to_long Same (Opcode 0xa7)) (cond to_long (Opcode (cond (is_signed from) 0xac 0xad)) Same)))
+        (reg from_long n) (reg to_long n)
+  cast_by_width from to n true true _ _ _ = refl
+  cast_by_width from to n false false _ _ _ = refl
+  cast_by_width from to n true false _ _ _ = same (ap i32 grind_qf)
+  cast_by_width from to n false true narrow short small = by_sign (is_signed from) (extended from n narrow short small)
+    where
+      by_sign : (signed : Bool)
+          → cond signed (bits_of 64 (as_signed 32 (bits_of 32 n))) (bits_of 32 n) ≡ bits_of 64 n
+          → Casts [ Numeric (cond signed 0xac 0xad) ] (reg false n) (reg true n)
+      by_sign true is = same (ap i64 is)
+      by_sign false is = same (ap i64 is)

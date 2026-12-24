@@ -115,7 +115,7 @@ first-programs *names: toolchain
 mir2wasm: toolchain
     quest gate rattle/mir2wasm.sh
 
-# Check that the engines or the encoder see planted bugs in rattle/mir2wasm, which Rattle proves all the same.
+# Check that Rattle refuses the bugs planted in what rattle/mir2wasm writes, that it can't see two in its parser, and that the engines or the encoder see them all.
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
 

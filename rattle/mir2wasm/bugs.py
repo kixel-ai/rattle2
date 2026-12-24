@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Plants bugs in copies of `wasm` and `mir2wasm`, and checks that
+"""Plants bugs in copies of `mir2wasm`, each in its code and, for all but those of UNSEEN, in the spec that this code has to
+keep to. A bug in the code alone would only show that the two differ. Checks that
 
-- Rattle proves the crates with each of UNSEEN, since no contract speaks of what a module computes. Only the comparison with
-  Rattle's interpreter sees them, or the encoder below, which takes no instruction that isn't valid.
-- Rattle refuses each of REFUSED, and nothing else. Each is in a function of its own, so one proof of a crate shows all of
-  its bugs. There are none until a contract speaks of what a module computes."""
+- Rattle refuses each of REFUSED, in the proof that this spec does what Rattle's own semantics say.
+- Rattle proves the crate with all of UNSEEN, which no proof speaks of.
+- the comparison with Rattle's interpreter sees each bug by itself, or the encoder, which takes no instruction that isn't
+  valid."""
 
 import re
 import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from shutil import copytree
 
@@ -24,24 +26,67 @@ from engines import ENGINES  # noqa: E402
 from programs import PROGRAMS  # noqa: E402
 from run import compare  # noqa: E402
 
-# A crate, a file, what to replace, by what, the function that Rattle refuses then, and whether the engines see it.
-REFUSED = []
 
-# The same, with what the check says in place of the function.
+@dataclass(frozen=True)
+class Bug:
+    what: str
+    # What to replace, by what, in this file.
+    code: tuple[str, str, str]
+    spec: tuple[str, str, str] | None = None
+    # Which file's proof fails then.
+    proof: str | None = None
+    # What the engines or the encoder say.
+    says: str = "cases are wrong"
+
+
+REFUSED = [
+    Bug(
+        "`<=` in place of `<`",
+        ("src/ops.rt", "{ (0x49, 0x54) }", "{ (0x4d, 0x58) }"),
+        ("specs/Lower.antt", "BinaryOp.Lt signed = cond signed (0x48, 0x53) (0x49, 0x54)", "BinaryOp.Lt signed = cond signed (0x48, 0x53) (0x4d, 0x58)"),
+        "Operators",
+    ),
+    Bug(
+        "64 bits taken for 32",
+        ("src/ops.rt", "(true, false) => Cast::Opcode(0xa7)", "(true, false) => Cast::Same"),
+        ("specs/Lower.antt", "(cond (is_wide to) Same (Opcode 0xa7))", "(cond (is_wide to) Same Same)"),
+        "Expressions",
+        # No module comes of this.
+        "aren't valid",
+    ),
+    Bug(
+        "a loop that runs once",
+        ("src/lower.rt", "                out.push(Instr::Branch(0));\n", ""),
+        (
+            "specs/Lower.antt",
+            "InLoop (Then (body_code scope body (true ∷ labels) used) (Plain [ Branch 0 ]))",
+            "InLoop (Then (body_code scope body (true ∷ labels) used) (Plain []))",
+        ),
+        "Statements",
+    ),
+    Bug(
+        "a variable in memory where another one is",
+        ("src/lower.rt", "align_up(add(used, layout.size)?, layout.align)?", "align_up(layout.size, layout.align)?"),
+        ("specs/Lower.antt", "align_up (used + it.layout.size) it.layout.align", "align_up it.layout.size it.layout.align"),
+        "Statements",
+    ),
+    Bug(
+        "the two variants of an enum with a niche taken for each other",
+        ("src/lower.rt", "let is_equal = guests.lowest == 1;", "let is_equal = guests.lowest == 0;"),
+        ("specs/Lower.antt", "let is_equal = eqb guests.lowest 1 in", "let is_equal = eqb guests.lowest 0 in"),
+        "Loads",
+    ),
+    Bug(
+        "a field 4 bytes behind the last one, however wide that is",
+        ("src/layout.rt", "self.end = add(offset, field.size)?;", "self.end = add(offset, 4)?;"),
+        ("specs/Layouts.antt", "(next.end ≡ offset + field.size)", "(next.end ≡ offset + 4)"),
+        "Rules",
+    ),
+]
+
 UNSEEN = [
-    # `<=` in place of `<`.
-    ("mir2wasm", "ops.rt", "{ (0x49, 0x54) }", "{ (0x4d, 0x58) }", "cases are wrong"),
-    # Takes the two variants of an enum with a niche for each other.
-    ("mir2wasm", "body.rt", "let is_equal = guests.lowest == 1;", "let is_equal = guests.lowest != 1;", "cases are wrong"),
-    # A variable in memory lies where another one is.
-    ("mir2wasm", "body.rt", "align_up(add(self.used, layout.size)?, layout.align)?", "align_up(layout.size, layout.align)?",
-     "cases are wrong"),
-    # A loop runs once.
-    ("mir2wasm", "body.rt", "                    self.emit(Instr::Branch(0))?;\n", "", "cases are wrong"),
-    # The next field starts 4 bytes behind each, so it can lie in one that is wider.
-    ("mir2wasm", "layout.rt", "self.end = add(offset, field.size)?;", "self.end = add(offset, 4)?;", "cases are wrong"),
-    # Takes 64 bits for 32. No module comes of this.
-    ("mir2wasm", "ops.rt", "(true, false) => Cast::Opcode(0xa7)", "(true, false) => Cast::Same", "aren't valid"),
+    Bug("`<=` read in place of `<`", ("src/ops.rt", 'b"lt" => Some(Binary::Lt)', 'b"lt" => Some(Binary::Le)')),
+    Bug("a tag where the first field is", ("src/types.rt", "let start = front.tag.size;", "let start = 0;")),
 ]
 
 
@@ -61,92 +106,67 @@ def snek(folder, *words):
     return done.returncode == 0, done.stdout + done.stderr
 
 
-def copies(bugs, root):
-    """Both crates with these bugs."""
-    for crate in ("wasm", "mir2wasm"):
-        for part in ("src", "specs", "proofs"):
-            if (RATTLE / crate / part).exists():
-                copytree(RATTLE / crate / part, Path(root) / crate / part)
-    for crate, file, old, new, *_ in bugs:
-        source = Path(root) / crate / "src" / file
-        text = source.read_text()
+def copies(edits, root):
+    """The crate with these edits, and the one that it depends on."""
+    copy = Path(root) / OURS.name
+    for part in ("src", "specs", "proofs"):
+        copytree(OURS / part, copy / part)
+    for file, old, new in edits:
+        text = (copy / file).read_text()
         if text.count(old) != 1:
-            sys.exit(f"{file} of {crate} doesn't have this exactly once, so update bugs.py:\n{old}")
-        source.write_text(text.replace(old, new))
-    return [Path(root) / crate for crate in ("wasm", "mir2wasm")]
+            sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
+        (copy / file).write_text(text.replace(old, new))
+    return RATTLE / "wasm", copy
 
 
-def prove(bugs, crates=2):
-    """Whether Rattle proves the crates with these bugs, and what it prints."""
+def refused(bug):
+    """What is wrong with how Rattle refuses a bug."""
     with scratch() as root:
-        return snek(root, *copies(bugs, root)[:crates])
+        is_proved, printed = snek(root, *copies([bug.code, bug.spec], root))
+    # An error anywhere else than in a proof is a bug that doesn't compile.
+    places = set(re.findall(rf"^ +--> /crates/{OURS.name}/(\S+?)(?:\.\w+):\d+", printed, re.M))
+    if is_proved or f"proofs/{bug.proof}" not in places or any(not it.startswith("proofs/") for it in places):
+        return [f"not refused in proofs/{bug.proof}.antt, {bug.what}:\n{printed}"]
+    print(f"refused in {', '.join(sorted(places))}: {bug.what}")
+    return []
 
 
-def refusals(crate):
-    """Checks which functions Rattle refuses in a crate with all of its bugs."""
-    bugs = [it for it in REFUSED if it[0] == crate]
-    if not bugs:
-        return []
-    is_proved, printed = prove(bugs, crates=1 if crate == "wasm" else 2)
-    if is_proved:
-        return [f"{crate} was proved with its bugs"]
-    found = set(re.findall(r"^error: `(\S+)` has goals", printed, re.M))
-    # Of a goal with a proof by hand, that proof doesn't check, which has the goal's name.
-    for name, line in re.findall(rf"^ +--> /crates/{crate}/proofs/(\w+\.antt):(\d+)", printed, re.M):
-        above = (RATTLE / crate / "proofs" / name).read_text().splitlines()[: int(line)]
-        found.add(re.findall(r"^pub (\S+)", "\n".join(above), re.M)[-1])
-    failures = []
-    for *_, function, _ in bugs:
-        mine = {it for it in found if it == function or it.startswith(f"{function}-")}
-        found -= mine
-        if mine:
-            print(f"{crate}: refused, for", *sorted(mine))
-        else:
-            failures.append(f"{function} wasn't refused:\n{printed}")
-    return failures + [f"{it} of {crate} has no bug, but was refused:\n{printed}" for it in found]
+def unseen():
+    """What is wrong with what Rattle proves."""
+    with scratch() as root:
+        is_proved, printed = snek(root, *copies([it.code for it in UNSEEN], root))
+    if not is_proved:
+        return [f"Rattle sees one of UNSEEN, so it belongs in REFUSED:\n{printed}"]
+    print("proven all the same:", *(it.what for it in UNSEEN), sep="\n    ")
+    return []
 
 
 def compiled(bug):
     """What a compiler with this bug makes of our programs."""
     with scratch() as root:
-        is_built, printed = snek(root, "--unproved", *copies([bug], root))
+        is_built, printed = snek(root, "--unproved", *copies([bug.code], root))
         if not is_built:
             sys.exit(f"it doesn't compile:\n{printed}")
         programs = [(it.exports, it.mir()) for it in PROGRAMS]
         return compile_all(programs, "mir2wasm-unproved", proofs=("--proofs-in", Path(root) / "proofs"))
 
 
-def proofs():
-    """What is wrong with what Rattle proves."""
-    failures = refusals("wasm") + refusals("mir2wasm")
-    is_proved, printed = prove(UNSEEN)
-    if not is_proved:
-        return [*failures, f"Rattle sees one of UNSEEN, so it belongs in REFUSED:\n{printed}"]
-    print("Rattle proves the compiler with all of UNSEEN")
-    return failures
+def seen(bug):
+    """What the engines and the encoder say of a bug."""
+    said = []
+    for program, it in zip(PROGRAMS, compiled(bug)):
+        if it.module is None:
+            said.append(f"{program.name}: {it.message}")
+        else:
+            said += [wrong for engine in ENGINES for wrong in compare(it.module, program, engine)]
+    print(f"seen, {bug.what}:", *(it[:160] for it in said), sep="\n    ")
+    return [] if any(bug.says in it for it in said) else [f"the engines don't see {bug.what}"]
 
 
 def main():
-    failures = []
-    # The proofs and the engines run beside the builds.
-    with ThreadPoolExecutor(1) as prover, ThreadPoolExecutor(6) as pool:
-        proving = prover.submit(proofs)
-        runs = []
-        for bug in [*(it for it in REFUSED if it[5]), *UNSEEN]:
-            messages, jobs = [], []
-            for program, it in zip(PROGRAMS, compiled(bug)):
-                if it.module is None:
-                    messages.append(f"{program.name}: {it.message}")
-                else:
-                    jobs += [pool.submit(compare, it.module, program, engine) for engine in ENGINES]
-            runs.append((bug, messages, jobs))
-        for bug, said, jobs in runs:
-            said += [it for job in jobs for it in job.result()]
-            what = f"{bug[1]}: {(bug[3].strip() or 'without ' + bug[2].strip()).splitlines()[0]}"
-            print(what, *(it[:160] for it in said), sep="\n    ")
-            if not said or bug in UNSEEN and not any(bug[4] in it for it in said):
-                failures.append(f"the engines don't see {what}")
-        failures += proving.result()
+    with ThreadPoolExecutor(6) as pool:
+        jobs = [pool.submit(unseen), *(pool.submit(refused, it) for it in REFUSED), *(pool.submit(seen, it) for it in [*REFUSED, *UNSEEN])]
+        failures = [it for job in jobs for it in job.result()]
     if failures:
         sys.exit("\n".join(failures))
 

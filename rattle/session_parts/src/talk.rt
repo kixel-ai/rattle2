@@ -288,10 +288,14 @@ impl Frames {
         self.named
     }
 
-    pub fn is_ended(&self) -> bool
-        ensures { result ≡ self.now.ended }
+    /// Whether the next frame may start, or the group may end.
+    #[inline]
+    pub fn is_ready(&self) -> bool
+        ensures {
+            result ≡ true → (self.now.named ≡ true) × (self.now.ended ≡ false) × (self.now.left ≡ 0) × (self.now.pipe.ends ≡ false)
+        }
     {
-        self.ended
+        self.named && !self.ended && self.left == 0 && self.pipe.is_open()
     }
 
     #[inline]

@@ -101,6 +101,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`moq_session`](#sessions), one path of a moq-lite session and its announcements as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
 | A session of `moq_session` ends by its deadline, never asks to be woken in the past, and sends nothing of a track without a permit of the rights that its peer has now | **Proven** by Rattle, about its MIR, if the driver comes back at each deadline, [as below](#sessions) |
 | Two of these come to rest and show what the other announces, also as time passes and rights end, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
+| [`moq_ietf_session`](#one-path-of-moq-transport), one path of a moq-transport session as steps without IO, never panics whatever a peer sends, has a bound on what it buffers and on the groups that wait for their track's name, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#one-path-of-moq-transport) |
+| Two of these come to rest, and one talks with `moq-net` | **Tested**, [as below](#one-path-of-moq-transport) |
 | [`cancellation`](#cancellation), one subscriber as an `async fn` and as steps, leaves no piece of a slab behind and stops its stream, wherever its executor drops it | **Proven** by Rattle, about its MIR, [as below](#cancellation) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
@@ -2497,7 +2499,7 @@ One path of a `moq-lite` session, version 07, as steps for one owner, from both 
 | Claim | How we know |
 |---|---|
 | Every step ends, and none panics, overflows or reads out of bounds, whatever a peer sends and whatever the order of calls | **Proven** by Rattle |
-| A session has at most 256 streams, and buffers at most 65,553 bytes from the peer and 8,192 for it on each. Its tracks are in the engine, which has a maximum of its own | **Proven** ([`held`](rattle/moq_session/src/session.rt)). Its count of each kind, ours or the peer's and in one direction or both, never passes a quarter of the streams ([`Within`](rattle/moq_session/specs/Lib.antt)). That the count is right is **tested** |
+| A session has at most 256 streams, and buffers at most 65,553 bytes from the peer and 8,192 for it on each. Its tracks are in the engine, which has a maximum of its own | **Proven** ([`held`](rattle/moq_session/src/session.rt)). Its count of each kind, ours or the peer's and in one direction or both, never passes a quarter of the streams ([`Within`](rattle/session_parts/specs/Lib.antt)). That the count is right is **tested** |
 | `due` is later than now, so a driver that sleeps until then never spins. A timer that is reached is taken out and given back, so it isn't forgotten either | **Proven** ([`due`](rattle/moq_session/src/session.rt), [`Timers`](rattle/session_parts/src/timers.rt)). That the session then does the right thing is **tested**. How old a group may get isn't among these timers, and only **tested** |
 | A session that says GOAWAY with a time, or finishes, ends by then. `due` is no later than that. Once `advance` reaches it, each `next` ends a subscription of ours or closes the connection, and does nothing else, so the connection closes after at most one more call than there are subscriptions | **Proven** ([`IsLast`](rattle/moq_session/specs/Lib.antt)), if the driver calls `advance` at `due` and `next` until it is idle |
 | The peer has a right only while something that gives it is live. A token that is refused or withdrawn gives nothing any more, and neither does one whose time is over | **Proven** ([`Access`](rattle/session_control/src/access.rt), [`refuse`](rattle/moq_session/src/control.rt)) |
@@ -2589,6 +2591,54 @@ These don't do the same work. `moq-net` also has timestamps and statistics, and 
 **What it can't do:** timestamps of frames, compression, datagrams, more than one range and fetches. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and leaves out the announcements of versions before 07, which `moq` 0.23 drops. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
 
 The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
+
+### One path of moq-transport
+
+The same path in the IETF's `moq-transport`, draft 23, the newest that `moq-net` speaks: SETUP, SUBSCRIBE and its answer, groups with their objects, updates, an unsubscribe and PUBLISH_DONE, from both sides. It is a spike, for [the plan](rattle/PORTING.md#6-session-drivers).
+
+- [`ietf_tracks`](rattle/ietf_tracks) publishes a track to a peer or takes one from it, knows the tracks by their aliases, and has the messages. It runs on the engine and on what `session_parts` and `session_tracks` share with `lite`.
+- [`moq_ietf_session`](rattle/moq_ietf_session) gives each stream its role.
+
+A group can overtake the SUBSCRIBE_OK that names its track. Its stream then waits, with nothing read after the header, so its bytes stay with the transport. At most 16 do, so that strays never take most of the 64 streams that groups may have. They wait for a second, as in `moq-net`, and only while a SUBSCRIBE has no answer. One more is stopped.
+
+| Claim | How we know |
+|---|---|
+| Every step ends, and none panics, overflows or reads out of bounds, whatever a peer sends and whatever the order of calls | **Proven** by Rattle |
+| A session has at most 256 streams, and buffers at most 65,553 bytes from the peer and 8,192 for it on each. It offers at most 256 tracks. Its count of each kind of stream never passes a quarter of them | **Proven** ([`held`](rattle/moq_ietf_session/src/session.rt), [`Whole`](rattle/moq_ietf_session/specs/Lib.antt)). That the count is right is **tested** |
+| At most 16 streams wait for an alias | **Proven** ([`Aliases`](rattle/ietf_tracks/src/alias.rt)). That each goes on, or is stopped in time, is **tested** |
+| `due` is later than now | **Proven** ([`due`](rattle/moq_ietf_session/src/session.rt)). That the session then does the right thing is **tested** |
+| Once the peer broke the protocol, each `next` ends a subscription of ours or closes the connection, and does nothing else, so the connection closes after at most one more call than there are subscriptions | **Proven** ([`IsLast`](rattle/moq_ietf_session/specs/Lib.antt)) |
+| When a subscription's groups wait for a stream, it has said SUBSCRIBE_OK and answered each update that it read | **Proven** ([`pump`](rattle/ietf_tracks/src/publish.rt)) |
+| A message is only written where the protocol allows it: SUBSCRIBE before its updates, and each update after the answer to the one before. One OK or error for a SUBSCRIBE, no group before the OK, one answer for each update, and PUBLISH_DONE last. No object within another or after the group's end, and nothing after the end of a stream | **Proven** ([`talk`](rattle/ietf_tracks/src/talk.rt)) |
+| PUBLISH_DONE goes only when no stream of its subscription is open, and says how many there were | **Proven** ([`Response`](rattle/ietf_tracks/src/talk.rt)), if each stream's `Ticket` goes back to the subscription that gave it. It is linear, so none is forgotten. That it is the right one is **tested** |
+| A send half is finished or reset once, or the connection closes, and the driver is told of that once | **Proven**, as in `lite` |
+| Answers are the right ones: which groups are sent, what is called lost or whole, when a subscription is over, and which code a peer hears | **Tested** by the checks below |
+| Two endpoints come to rest, and the subscriber gets the whole track or a reason | **Tested** below, and **not proven** |
+
+**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_ietf_session/tests/model.rs) runs the translated code in `klaw`, with one track of at most three groups. It tries every order of deliveries in 11 scenes, which have 26 to 6,722 states: a whole track, one without groups, one that isn't there, streams that hold 9 bytes, a group that comes before its name, a subscriber that leaves or asks for less, updates and groups while streams run out, and time that passes at any moment. It finds a planted answer that is lost, and a planted reset of a group that should have ended. It has no word on longer tracks, or on two at once. [Random scripts](generated/moq_ietf_session/tests/interpreter.rs), 5,000 of two endpoints and 5,000 of a hostile peer in each run, cut the bytes anywhere, and each has to come to rest too.
+
+**It talks with `moq-net`.** `just parity moq_ietf_session` connects one of ours with one of `moq-net`'s, in memory, as publisher and as subscriber: whole tracks, a backlog of groups, a live edge, an update, an unsubscribe, a refusal, and a track that is given up.
+
+**The Rust is tested** on [296 conversations](rattle/moq_ietf_session/cases.py) that Rattle's interpreter runs too, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen, 19 in the code are refused by a contract, and 12 more, which the contracts don't rule out, fail [a test](generated/moq_ietf_session/tests/endpoints.rs).
+
+The proof allowed three mistakes that we know of. The interpreter found the first and a review the others, which each have a test now:
+
+- A stream that waited for its name and was given up kept its role, and so was worked on again and again. Each step ended, and `next` never came to rest.
+- A track that left out 64 groups in different places lost its subscription.
+- A group that came while its subscription wanted less was waited for once it wanted more.
+
+**It takes fewer instructions than `moq-net`**, counted as for `lite`, which is beside it:
+
+| Frames of a group | `moq-net` | ours | | steps | ours for `lite` |
+|---|---:|---:|---:|---:|---:|
+| 1 of 64 B | 140,220 | 32,871 | −77% | 20,170 | 33,761 |
+| 30 of 64 B | 505,239 | 86,833 | −83% | 73,471 | 83,992 |
+| 30 of 1200 B | 508,582 | 267,025 | −47% | 139,591 | 269,153 |
+| 30 of 1200 B, each as it comes | 1,769,283 | 418,056 | −76% | 179,000 | 441,700 |
+
+These don't do the same work either, for the same reasons.
+
+**What it can't do** is in [the plan](rattle/PORTING.md#6-session-drivers): among others fetches, namespaces, PUBLISH and datagrams. It refuses such a request with a reason. A subscriber that asks `moq-net`'s way for the group under way gets the next one, as that takes a fill.
 
 ## Priority queue
 

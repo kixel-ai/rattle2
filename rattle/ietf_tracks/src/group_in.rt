@@ -1,0 +1,291 @@
+//! One group's stream from a publisher, which goes to the engine as it comes.
+//!
+//! The engine has frames without a gap, so an object is a frame only if none is missing before it.
+
+use moq_coding::StreamError;
+use moq_coding::coding::{DecodeError, Decoder};
+use moq_ietf::object::{END_OF_GROUP, END_OF_TRACK};
+use moq_ietf::{FetchHeader, GroupFlags, GroupHeader, MAX_OBJECT_EXTENSIONS};
+use session_parts::inbox::Inbox;
+use session_tracks::group_in::{Broken, number};
+use track_engine::engine::{Engine, Taken};
+use track_ledger::table::Id;
+
+use crate::wire::VERSION;
+use moq_lite::handshake::SETUP;
+
+/// A stream that only has padding, which nobody reads.
+const PADDING: u64 = 0x132B3E28;
+
+/// What a stream of one direction is for. A SETUP is still to be read, with its number.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Setup,
+    Group(GroupHeader),
+    Fetch,
+    Padding,
+}
+
+/// Reads it, and says how many bytes that took.
+fn kind(bytes: &[u8]) -> Result<(Kind, usize), DecodeError> {
+    let mut r = Decoder::new(bytes, VERSION.form());
+    let id = r.varint()?;
+    match id {
+        SETUP => return Ok((Kind::Setup, 0)),
+        FetchHeader::TYPE => return Ok((Kind::Fetch, r.position())),
+        PADDING => return Ok((Kind::Padding, r.position())),
+        // No other type is one, whatever follows.
+        _ => GroupFlags::decode(id)?,
+    };
+    let mut r = Decoder::new(bytes, VERSION.form());
+    let header = GroupHeader::decode(&mut r)?;
+    Ok((Kind::Group(header), r.position()))
+}
+
+/// Reads what a stream is for, which may come in pieces. Gives what is left of the bytes, too, and nothing if there aren't
+/// enough.
+pub fn head<'a>(inbox: &mut Inbox, bytes: &'a [u8]) -> (Result<Option<Kind>, DecodeError>, &'a [u8]) {
+    let mut rest = bytes;
+    if inbox.is_empty() {
+        if let Ok((it, count)) = kind(rest) {
+            return (Ok(Some(it)), rest.split_at(count.min(rest.len())).1);
+        }
+    }
+    'bytes: while let Some((first, more)) = rest.split_first() {
+        rest = more;
+        inbox.take(&[*first]);
+        match kind(inbox.unread()) {
+            Ok((it, count)) => {
+                inbox.skip(count);
+                return (Ok(Some(it)), rest);
+            }
+            Err(DecodeError::Short) => {}
+            Err(error) => return (Err(error), rest),
+        }
+    }
+    (Ok(None), rest)
+}
+
+/// Where the stream is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum At {
+    /// Before the number of an object.
+    Object,
+    /// Before how many bytes its properties have.
+    Properties,
+    /// So many bytes of them are missing. Nobody reads them.
+    Skip(u64),
+    Size,
+    /// So many bytes of the object are missing.
+    Body(u64),
+    /// Before the status of one without bytes.
+    Status,
+    /// Before the end of such an object, which found no room.
+    Empty,
+    /// The group's end was said.
+    Over,
+}
+
+#[derive(Drop)]
+pub struct GroupIn {
+    /// The stream of its subscription.
+    pub subscription: Id,
+    pub track: Id,
+    /// Until there is an object, or it is known to have none, the engine has nothing of it.
+    group: Option<Id>,
+    pub key: u64,
+    flags: GroupFlags,
+    at: At,
+    /// Whether it had an object, which the next one's number counts from.
+    has_objects: bool,
+    /// This object has properties.
+    has_properties: bool,
+    /// The first group that the track doesn't have, if this stream said so.
+    pub end: Option<u64>,
+    is_finished: bool,
+}
+
+impl GroupIn {
+    pub fn new(subscription: Id, track: Id, header: GroupHeader) -> GroupIn {
+        GroupIn {
+            subscription,
+            track,
+            group: None,
+            key: header.group_id,
+            flags: header.flags,
+            at: At::Object,
+            has_objects: false,
+            has_properties: false,
+            end: None,
+            is_finished: false,
+        }
+    }
+
+    /// Whether the engine has it, or had.
+    pub fn is_begun(&self) -> bool {
+        self.group.is_some()
+    }
+
+    /// Starts it in the engine, once. It may have it from another stream, or have no room.
+    fn begin(&mut self, engine: &mut Engine) -> Result<Id, Broken> {
+        if self.group.is_none() {
+            self.group = engine.begin(self.track, self.key);
+        }
+        match self.group {
+            Some(it) => Ok(it),
+            None => Err(Broken::Group(StreamError::Evicted)),
+        }
+    }
+
+    /// Writes what came into the engine. Gives how many bytes are left once that has no room, and then [`GroupIn::waits`] says
+    /// when to go on.
+    pub fn hear(&mut self, engine: &mut Engine, inbox: &mut Inbox, bytes: &[u8]) -> Result<usize, Broken> {
+        let mut rest = bytes;
+        if self.at == At::Empty && !self.end_empty(engine)? {
+            return Ok(rest.len());
+        }
+        let mut left = bytes.len();
+        // Each round takes a byte at least.
+        'rest: while left > 0 && !rest.is_empty() {
+            left -= 1;
+            match self.at {
+                At::Skip(len) => {
+                    let count = usize::try_from(len).map_or(rest.len(), |len| len.min(rest.len()));
+                    rest = rest.split_at(count).1;
+                    let len = len.saturating_sub(count as u64);
+                    self.at = if len == 0 { At::Size } else { At::Skip(len) };
+                }
+                At::Body(len) => {
+                    let count = usize::try_from(len).map_or(rest.len(), |len| len.min(rest.len()));
+                    let (body, more) = rest.split_at(count);
+                    rest = more;
+                    let taken = self.write(engine, body, len.saturating_sub(count as u64))?;
+                    let len = len.saturating_sub(taken as u64);
+                    if taken < count {
+                        self.at = At::Body(len);
+                        return Ok((count - taken).saturating_add(rest.len()));
+                    }
+                    self.at = if len == 0 { At::Object } else { At::Body(len) };
+                }
+                At::Over => return Err(Broken::Track),
+                // It ended above.
+                At::Empty => return Err(Broken::Group(StreamError::Internal)),
+                _ => {
+                    let (word, more) = number(inbox, rest);
+                    rest = more;
+                    if let Some(word) = word {
+                        if !self.number(engine, word)? {
+                            return Ok(rest.len());
+                        }
+                    }
+                }
+            }
+        }
+        Ok(0)
+    }
+
+    /// Goes on with the number that was expected. False if the engine has no room for an object without bytes.
+    #[inline]
+    fn number(&mut self, engine: &mut Engine, word: u64) -> Result<bool, Broken> {
+        self.at = match self.at {
+            At::Object => {
+                if word != 0 {
+                    // An object is missing. Our filters start with a group's first one.
+                    return Err(Broken::Group(StreamError::NotSupported));
+                }
+                if self.flags.has_extensions { At::Properties } else { At::Size }
+            }
+            At::Properties => {
+                if word > MAX_OBJECT_EXTENSIONS as u64 {
+                    return Err(Broken::Track);
+                }
+                self.has_properties = word > 0;
+                if word == 0 { At::Size } else { At::Skip(word) }
+            }
+            At::Size => {
+                if word == 0 { At::Status } else {
+                    self.has_objects = true;
+                    At::Body(word)
+                }
+            }
+            _ => {
+                if word == 0 {
+                    self.has_objects = true;
+                    self.at = At::Empty;
+                    return self.end_empty(engine);
+                }
+                if self.has_properties || !matches!(word, END_OF_GROUP | END_OF_TRACK) {
+                    return Err(Broken::Track);
+                }
+                if word == END_OF_TRACK {
+                    // Without an object, this group isn't one either.
+                    self.end = Some(if self.has_objects { self.key.saturating_add(1) } else { self.key });
+                }
+                if word == END_OF_GROUP || self.has_objects {
+                    self.begin(engine)?;
+                }
+                At::Over
+            }
+        };
+        Ok(true)
+    }
+
+    /// Ends an object without bytes. False if there is no room for that.
+    fn end_empty(&mut self, engine: &mut Engine) -> Result<bool, Broken> {
+        let group = self.begin(engine)?;
+        match engine.write(group, &[], 0) {
+            Some(Taken::All) => {
+                self.at = At::Object;
+                Ok(true)
+            }
+            Some(Taken::Part(_)) => Ok(false),
+            None => Err(Broken::Group(StreamError::Evicted)),
+        }
+    }
+
+    /// Whether the engine has no room for what came. Then `waker` comes out of it once `hear` may go on.
+    pub fn waits(&self, engine: &mut Engine, waker: u64) -> bool {
+        match self.group {
+            Some(group) => engine.hold(group, 0, u64::MAX, waker),
+            None => false,
+        }
+    }
+
+    /// Whether it has something to write also if no more bytes come.
+    pub fn is_owing(&self) -> bool {
+        self.at == At::Empty && !self.is_finished
+    }
+
+    /// Gives how many bytes the engine took.
+    fn write(&mut self, engine: &mut Engine, bytes: &[u8], left: u64) -> Result<usize, Broken> {
+        let group = self.begin(engine)?;
+        match engine.write(group, bytes, left) {
+            Some(Taken::All) => Ok(bytes.len()),
+            Some(Taken::Part(count)) => Ok(count),
+            None => Err(Broken::Group(StreamError::Evicted)),
+        }
+    }
+
+    /// The rest of the group doesn't come. Nothing happens to one that is finished.
+    pub fn close(&mut self, engine: &mut Engine) {
+        if !self.is_finished {
+            self.is_finished = true;
+            if let Some(group) = self.group {
+                engine.abort(group);
+            }
+        }
+    }
+
+    /// The stream ended. False if that was in the middle of an object. The group is whole only if the stream said so.
+    pub fn finish(&mut self, engine: &mut Engine, inbox: &Inbox) -> bool {
+        if !inbox.is_empty() || !matches!(self.at, At::Object | At::Over) {
+            return false;
+        }
+        self.is_finished = true;
+        let is_whole = self.at == At::Over || (self.flags.has_end && self.has_objects);
+        if let Some(group) = self.group {
+            if is_whole { engine.finish(group) } else { engine.cut(group) };
+        }
+        true
+    }
+}

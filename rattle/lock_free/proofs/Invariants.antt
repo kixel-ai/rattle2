@@ -1,0 +1,62 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.lock_free.crate.given use
+    ring-impl-Block-fill-append-ghosts-given, ring-impl-Drop-for-Shared-drop-given, ring-impl-Reader-read-given,
+    ring-impl-Writer-push-given, ring-ring-given
+from Rattle.lock_free.specs use GoesOn, block_item, left_in, stream
+from RattleGenerated.Prelude use [], length, min, take, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
+from native.List use get_elem?
+from std.Option use none, some
+
+abbrev pub ring-impl-Block-fill-append-ghosts {𝓁} : ring-impl-Block-fill-append-ghosts-given {𝓁}
+ring-impl-Block-fill-append-ghosts = λ args. record {
+  next = block_item (take (min (length args.samples.now) 128) args.samples.now);
+}
+
+abbrev pub ring-impl-Drop-for-Shared-drop {𝓁} : ring-impl-Drop-for-Shared-drop-given {𝓁, _}
+ring-impl-Drop-for-Shared-drop = record {
+  places = λ now. (i : _) → now.at ≤ i → get_elem? now.places i ≡ some none → ⊥;
+  places-measure = λ now. length now.places - now.at;
+}
+
+abbrev pub ring-ring {𝓁} : ring-ring-given {𝓁, _}
+ring-ring = record {
+  places = λ now. record {
+    fits : now.at ≤ now.args.count;
+    long : length now.places ≡ now.args.count;
+    full : (i : _) → i < now.at → get_elem? now.places i ≡ some none → ⊥;
+    log : now.log ≡ now.ledger;
+    named : now.log.name ≡ now.name.log.name;
+    empty : now.log.items ≡ [];
+  };
+  places-measure = λ now. now.args.count - now.at;
+}
+
+abbrev pub ring-impl-Writer-push {𝓁} : ring-impl-Writer-push-given {𝓁, _}
+ring-impl-Writer-push = record {
+  blocks = λ now. record {
+    count : now.done ≤ length now.args.samples.now;
+    same : now.self.old.ledger.name ≡ now.args.self.old.ledger.name;
+    added :
+        stream now.self.old.ledger.items
+        ≡ stream now.args.self.old.ledger.items ++ take now.done now.args.samples.now;
+  };
+  blocks-measure = λ now. length now.args.samples - now.done;
+}
+
+abbrev pub ring-impl-Reader-read {𝓁} : ring-impl-Reader-read-given {𝓁, _}
+ring-impl-Reader-read = record {
+  blocks = λ now.
+      let old = now.args.self.old in
+      let it = now.self.old in
+      record {
+        count : now.done ≤ length now.out.old;
+        long : length now.out.old ≡ length now.args.out.old;
+        same : it.known.name ≡ old.known.name;
+        goes_on :
+            GoesOn (stream old.known.items) (left_in old.held old.at) (take now.done now.out.old)
+              (stream it.known.items) (left_in it.held it.at);
+      };
+  blocks-measure = λ now. length now.out - now.done;
+}

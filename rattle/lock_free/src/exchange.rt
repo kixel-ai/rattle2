@@ -1,0 +1,42 @@
+//! An atomic place that always holds a box, which a caller can only swap for one of its own.
+//!
+//! So no caller finds it empty, waits, allocates or frees. It's the only part of this crate that is proved by hand.
+
+use std::boxed::Box;
+use std::marker::{Owns, PhantomData};
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+/// It is linear: end one with `into_inner`.
+pub struct Exchange<T>(AtomicPtr<T>, PhantomData<*mut T>);
+
+unsafe impl<T> Owns for Exchange<T> {
+    ghost Value = { Unit };
+    ghost decode = { λ _ _. tt };
+    ghost definition = { specs.exchange_definition Self-mir T-name };
+}
+
+unsafe impl<T: Send> Send for Exchange<T> {}
+unsafe impl<T: Send> Sync for Exchange<T> {}
+
+impl<T> Exchange<T> {
+    #[total]
+    pub fn new(first: Box<T>) -> Exchange<T> {
+        let place = unsafe { Box::into_raw_linear(first) };
+        Exchange(AtomicPtr::new(place), PhantomData)
+    }
+
+    /// The box that was there, for `given`. What its last owner did to it happened before this.
+    #[inline]
+    #[total]
+    pub fn swap(&self, given: Box<T>) -> Box<T> {
+        let place = unsafe { Box::into_raw_linear(given) };
+        let taken = self.0.swap(place, Ordering::AcqRel);
+        unsafe { Box::from_raw(taken) }
+    }
+
+    #[total]
+    pub fn into_inner(self) -> Box<T> {
+        let Exchange(place, _) = self;
+        unsafe { Box::from_raw(place.into_inner()) }
+    }
+}

@@ -1,0 +1,307 @@
+//! A queue of samples from one writer to one reader, neither of which ever waits, allocates or frees.
+//!
+//! The samples travel in blocks, which only change hands: the writer fills its spare one and swaps it for the empty one at
+//! its place in the ring, where the reader later swaps an empty one for it. So there are always as many blocks as at the
+//! start.
+//!
+//! A sample is any 32 bits, such as those of an `f32`.
+
+ghost { from Rattle.lock_free.specs use AreFull, GoesOn, block_item, left_in, stream };
+
+use crate::exchange::Exchange;
+use history::{Ledger, Seen};
+use std::slot::Slots;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// How many samples fit a block. A `push` uses at least one block, however few samples it has.
+pub const BLOCK: usize = 128;
+
+/// Which ring a block is of. Each has one `Arc` of this, whose address says so at run time.
+#[derive(Drop)]
+struct Name {
+    log: Seen,
+}
+
+#[derive(Drop)]
+struct Block {
+    /// Its position among all blocks of the ring, from 1. It is 0 if it never had any samples.
+    seq: u64,
+    len: usize,
+    samples: [u32; 128],
+    name: Arc<Name>,
+    /// What was written up to this block, and with it.
+    past: Seen,
+    log: Seen,
+    ghost bounded: { len ≤ 128 },
+    ghost named: { (past.name ≡ name.log.name) × (log.name ≡ name.log.name) },
+    ghost placed: { 0 < seq → (0 < len) × (length past.items + 1 ≡ seq) },
+    ghost filled: { 0 < seq → log.items ≡ past.items ++ [ block_item (take len samples) ] },
+}
+
+impl Block {
+    #[total]
+    fn empty(name: &Arc<Name>, log: &mut Seen) -> Block
+        requires { log.old.name ≡ name.now.log.name }
+        ensures same { log.new ≡ log.old }
+        ensures empty { (result.seq ≡ 0) × (result.len ≡ 0) × (result.name ≡ name.now) }
+    {
+        Block { seq: 0, len: 0, samples: [0; 128], name: name.clone(), past: log.copy(), log: log.copy() }
+    }
+
+    /// Replaces its samples by the first of these, as the next block of the log. It returns how many fit.
+    #[inline]
+    #[total]
+    fn fill(&mut self, seq: u64, samples: &[u32], ledger: &mut Ledger) -> usize
+        requires some { 0 < length samples.now }
+        requires named { ledger.old.name ≡ self.old.name.log.name }
+        requires next { length ledger.old.items + 1 ≡ seq }
+        ensures same { (self.new.name ≡ self.old.name) × (ledger.new.name ≡ ledger.old.name) }
+        ensures count { (0 < result) × (result ≤ length samples.now) }
+        ensures added { ledger.new.items ≡ ledger.old.items ++ [ block_item (take result samples.now) ] }
+    {
+        let len = samples.len().min(BLOCK);
+        self.samples[..len].copy_from_slice(&samples[..len]);
+        self.len = len;
+        self.seq = seq;
+        self.past = ledger.witness();
+        ledger.append();
+        self.log = ledger.witness();
+        len
+    }
+}
+
+/// What both ends share. The blocks are freed with the last end.
+struct Shared {
+    places: Slots<Exchange<Block>>,
+    /// How many blocks the reader took.
+    ///
+    /// The reader changes it, so it has a cache line of its own.
+    _before: [u64; 7],
+    taken: AtomicU64,
+    _after: [u64; 7],
+    ghost full: { AreFull places },
+}
+
+impl Drop for Shared {
+    #[total]
+    fn drop(&mut self) {
+        let mut places = std::mem::replace(&mut self.places, Slots::new());
+        let mut at = 0;
+        'places: while at < places.capacity() {
+            let _block = places.take(at).into_inner();
+            at += 1;
+        }
+    }
+}
+
+#[derive(Drop)]
+pub struct Writer {
+    shared: Arc<Shared>,
+    /// How many blocks fit.
+    count: usize,
+    /// It is always there, but for while it is swapped.
+    spare: Option<Box<Block>>,
+    name: Arc<Name>,
+    ledger: Ledger,
+    /// The position of the next block, and where in the ring that goes.
+    next: u64,
+    place: usize,
+    /// How many blocks the reader had taken when this last looked.
+    taken: u64,
+    ghost named: { ledger.name ≡ name.log.name },
+    ghost has_spare: { spare ≡ None → ⊥ },
+    ghost counts: { length ledger.items + 1 ≡ next },
+    ghost inside: { (length shared.places ≡ count) × (place < count) },
+}
+
+#[derive(Drop)]
+pub struct Reader {
+    shared: Arc<Shared>,
+    count: usize,
+    /// The block that it reads from, and how many of its samples it took.
+    held: Option<Box<Block>>,
+    at: usize,
+    name: Arc<Name>,
+    /// What was written up to the held block, and with it.
+    known: Seen,
+    next: u64,
+    place: usize,
+    ghost named: { known.name ≡ name.log.name },
+    ghost bounded: { (it : _) → held ≡ Some it → at ≤ it.len },
+    ghost counts: { length known.items + 1 ≡ next },
+    ghost has_held: { held ≡ None → ⊥ },
+    ghost inside: { (length shared.places ≡ count) × (place < count) },
+}
+
+/// A ring that `count` blocks fit.
+pub fn ring(count: usize) -> (Writer, Reader)
+    requires { 0 < count }
+    ensures same { result.0.ledger.name ≡ result.1.known.name }
+    ensures empty { (result.0.ledger.items ≡ []) × (result.1.known.items ≡ []) × (left_in result.1.held result.1.at ≡ []) }
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    let mut ledger = Ledger::new();
+    let mut log = ledger.witness();
+    let name = Arc::new(Name { log: log.copy() });
+    let mut places = Slots::with_capacity(count);
+    let mut at = 0;
+    'places: while at < count {
+        places.put(at, Exchange::new(Box::new(Block::empty(&name, &mut log))));
+        at += 1;
+    }
+    let shared = Arc::new(Shared { places, _before: [0; 7], taken: AtomicU64::new(0), _after: [0; 7] });
+    let spare = Some(Box::new(Block::empty(&name, &mut log)));
+    let held = Some(Box::new(Block::empty(&name, &mut log)));
+    let writer = Writer {
+        shared: shared.clone(),
+        count,
+        spare,
+        name: name.clone(),
+        ledger,
+        next: 1,
+        place: 0,
+        taken: 0,
+    };
+    (writer, Reader { shared, count, held, at: 0, name, known: log, next: 1, place: 0 })
+}
+
+/// The place after this one, in a ring of `count`.
+#[inline(always)]
+#[total]
+fn after(place: usize, count: usize) -> usize
+    requires { place < count }
+    ensures { result < count }
+{
+    if place + 1 == count { 0 } else { place + 1 }
+}
+
+impl Writer {
+    /// Adds the first of these that fit, and returns how many. The rest is the caller's, to drop or to try again later.
+    #[total]
+    pub fn push(&mut self, samples: &[u32]) -> usize
+        ensures count { result ≤ length samples.now }
+        ensures same { self.new.ledger.name ≡ self.old.ledger.name }
+        ensures added { stream self.new.ledger.items ≡ stream self.old.ledger.items ++ take result samples.now }
+    {
+        let mut done = 0;
+        'blocks: while done < samples.len() && self.has_room() {
+            done += self.send(&samples[done..]);
+        }
+        done
+    }
+
+    #[inline]
+    #[total]
+    fn has_room(&mut self) -> bool
+        ensures same { self.new.ledger ≡ self.old.ledger }
+        ensures room { result ≡ true → self.new.next + 1 < 2 ^ 64 }
+        ensures ours { result ≡ true → (it : _) → self.new.spare ≡ Some it → it.name ≡ self.new.name }
+    {
+        // Each block is of this ring, but only its address tells the proof.
+        if self.next == u64::MAX || !Arc::ptr_eq(&self.spare.as_ref().unwrap().name, &self.name) {
+            return false;
+        }
+        let count = self.count as u64;
+        if (self.next - 1).wrapping_sub(self.taken) < count {
+            return true;
+        }
+        self.taken = self.shared.taken.load(Ordering::Relaxed);
+        (self.next - 1).wrapping_sub(self.taken) < count
+    }
+
+    /// Fills the spare block, and swaps it for the next empty one.
+    #[inline]
+    #[total]
+    fn send(&mut self, samples: &[u32]) -> usize
+        requires some { 0 < length samples.now }
+        requires room { self.old.next + 1 < 2 ^ 64 }
+        requires ours { (it : _) → self.old.spare ≡ Some it → it.name ≡ self.old.name }
+        ensures count { (0 < result) × (result ≤ length samples.now) }
+        ensures same { self.new.ledger.name ≡ self.old.ledger.name }
+        ensures added { self.new.ledger.items ≡ self.old.ledger.items ++ [ block_item (take result samples.now) ] }
+    {
+        let mut block = self.spare.take().unwrap();
+        let len = block.fill(self.next, samples, &mut self.ledger);
+        self.spare = Some(self.shared.places.at(self.place).swap(block));
+        self.next += 1;
+        self.place = after(self.place, self.count);
+        len
+    }
+}
+
+impl Reader {
+    /// Takes the next samples, as many as are there and as fit, and returns how many.
+    #[total]
+    pub fn read(&mut self, out: &mut [u32]) -> usize
+        ensures count { result ≤ length out.old }
+        ensures same { self.new.known.name ≡ self.old.known.name }
+        ensures goes_on { GoesOn (stream self.old.known.items) (left_in self.old.held self.old.at) (take result out.new) (stream self.new.known.items) (left_in self.new.held self.new.at) }
+    {
+        let mut done = 0;
+        'blocks: while done < out.len() && self.has_more() {
+            done += self.take(&mut out[done..]);
+        }
+        done
+    }
+
+    /// Whether the held block has a sample left, or the next one is there, which is then held.
+    #[inline]
+    #[total]
+    fn has_more(&mut self) -> bool
+        ensures same { self.new.known.name ≡ self.old.known.name }
+        ensures goes_on { GoesOn (stream self.old.known.items) (left_in self.old.held self.old.at) [] (stream self.new.known.items) (left_in self.new.held self.new.at) }
+        ensures more { result ≡ true → 0 < length (left_in self.new.held self.new.at) }
+    {
+        if self.at < self.held.as_ref().unwrap().len {
+            return true;
+        }
+        self.advance()
+    }
+
+    /// Goes on to the next block, if that is there.
+    #[inline]
+    #[total]
+    fn advance(&mut self) -> bool
+        requires empty { left_in self.old.held self.old.at ≡ [] }
+        ensures same { self.new.known.name ≡ self.old.known.name }
+        ensures goes_on { GoesOn (stream self.old.known.items) [] [] (stream self.new.known.items) (left_in self.new.held self.new.at) }
+        ensures more { result ≡ true → 0 < length (left_in self.new.held self.new.at) }
+    {
+        if self.next == u64::MAX {
+            return false;
+        }
+        let held = self.held.take().unwrap();
+        let mut block = self.shared.places.at(self.place).swap(held);
+        if block.seq != self.next || !Arc::ptr_eq(&block.name, &self.name) {
+            // The writer hasn't been here yet. One empty block is as good as another.
+            self.at = block.len;
+            self.held = Some(block);
+            return false;
+        }
+        self.known.agree(&mut block.past);
+        self.known = block.log.copy();
+        self.at = 0;
+        self.held = Some(block);
+        self.shared.taken.store(self.next, Ordering::Relaxed);
+        self.next += 1;
+        self.place = after(self.place, self.count);
+        true
+    }
+
+    #[inline]
+    #[total]
+    fn take(&mut self, out: &mut [u32]) -> usize
+        requires { (0 < length out.old) × (0 < length (left_in self.old.held self.old.at)) }
+        ensures count { (0 < result) × (result ≤ length out.old) }
+        ensures same { self.new.known ≡ self.old.known }
+        ensures taken { left_in self.old.held self.old.at ≡ take result out.new ++ left_in self.new.held self.new.at }
+    {
+        let held = self.held.as_ref().unwrap();
+        let len = out.len().min(held.len - self.at);
+        out[..len].copy_from_slice(&held.samples[self.at..self.at + len]);
+        self.at += len;
+        len
+    }
+}

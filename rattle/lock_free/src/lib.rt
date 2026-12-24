@@ -1,0 +1,6 @@
+//! Structures that threads share without a lock, for the places where one owner doesn't fit.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+
+pub mod exchange;
+pub mod ring;

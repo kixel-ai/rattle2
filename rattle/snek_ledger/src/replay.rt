@@ -8,13 +8,18 @@ use snek_key::request::{Digest, Entry};
 
 /// What is left to read. A number has 2 bytes, the lower one first, and a text or a list has how long it is before it.
 #[derive(Drop)]
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
+pub struct Reader<'a> {
+    pub bytes: &'a [u8],
+    pub at: usize,
 }
 
 impl Reader<'_> {
-    fn byte(&mut self) -> Option<u8> {
+    /// The next byte, which is still left after this.
+    pub fn peek(&self) -> Option<u8> {
+        if self.at < self.bytes.len() { Some(self.bytes[self.at]) } else { None }
+    }
+
+    pub fn byte(&mut self) -> Option<u8> {
         if self.at >= self.bytes.len() {
             return None;
         }
@@ -23,17 +28,17 @@ impl Reader<'_> {
         Some(byte)
     }
 
-    fn number(&mut self) -> Option<usize> {
+    pub fn number(&mut self) -> Option<usize> {
         let low = self.byte()? as usize;
         let high = self.byte()? as usize;
         Some(low + high * 256)
     }
 
-    fn flag(&mut self) -> Option<bool> {
+    pub fn flag(&mut self) -> Option<bool> {
         Some(self.byte()? != 0)
     }
 
-    fn text(&mut self) -> Option<Vec<u8>> {
+    pub fn text(&mut self) -> Option<Vec<u8>> {
         let count = self.number()?;
         let mut text = Vec::new();
         'bytes: for _ in 0..count {
@@ -42,7 +47,7 @@ impl Reader<'_> {
         Some(text)
     }
 
-    fn texts(&mut self) -> Option<Vec<Vec<u8>>> {
+    pub fn texts(&mut self) -> Option<Vec<Vec<u8>>> {
         let count = self.number()?;
         let mut texts = Vec::new();
         'texts: for _ in 0..count {
@@ -51,7 +56,7 @@ impl Reader<'_> {
         Some(texts)
     }
 
-    fn digest(&mut self) -> Option<Digest> {
+    pub fn digest(&mut self) -> Option<Digest> {
         let mut digest = [0; 32];
         'bytes: for i in 0..32 {
             digest[i] = self.byte()?;
@@ -81,7 +86,7 @@ impl Reader<'_> {
         Some(inputs)
     }
 
-    fn ledger(&mut self) -> Option<Ledger> {
+    pub fn ledger(&mut self) -> Option<Ledger> {
         let toolchain = Toolchain {
             compiler: self.digest()?,
             stdlib: self.text()?,
@@ -110,7 +115,7 @@ impl Reader<'_> {
         Some(Place { step, path })
     }
 
-    fn aim(&mut self) -> Option<Aim> {
+    pub fn aim(&mut self) -> Option<Aim> {
         let claim = match self.byte()? {
             0 => Claim::Proven(None),
             1 => Claim::Proven(Some(self.place()?)),
@@ -151,7 +156,8 @@ pub fn replay(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn one(reader: &mut Reader<'_>, ledger: &mut Ledger, out: &mut Vec<u8>) -> Option<()> {
+/// Reads one thing and does it, or says nothing if it isn't whole.
+pub fn one(reader: &mut Reader<'_>, ledger: &mut Ledger, out: &mut Vec<u8>) -> Option<()> {
     match reader.byte()? {
         0 => match ledger.keys(reader.number()?) {
             Some(it) => {
@@ -178,7 +184,7 @@ fn one(reader: &mut Reader<'_>, ledger: &mut Ledger, out: &mut Vec<u8>) -> Optio
 }
 
 /// Writes a standing as the number of its variant and what it has.
-fn say(standing: &Standing, out: &mut Vec<u8>) {
+pub fn say(standing: &Standing, out: &mut Vec<u8>) {
     match standing {
         Standing::Proven(mir) => {
             out.push(10);
@@ -225,7 +231,11 @@ fn number(it: usize, out: &mut Vec<u8>) {
 
 /// A hash of what `replay` writes, for the interpreter, which only prints numbers.
 pub fn replayed(bytes: &[u8]) -> u64 {
-    let out = replay(bytes);
+    hashed(&replay(bytes))
+}
+
+/// That hash of these bytes.
+pub fn hashed(out: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     'bytes: for i in 0..out.len() {
         hash = (hash ^ out[i] as u64).wrapping_mul(0x100000001b3);

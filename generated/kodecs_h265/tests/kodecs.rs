@@ -4,38 +4,36 @@ use kodecs_h265::{Nalu, ParseError, Parser, Sps, Units};
 
 mod said;
 
-fn inputs() -> impl Iterator<Item = (Box<[u8]>, u64)> {
-    include_str!("../../../rattle/kodecs_h265/kodecs.txt")
-        .lines()
-        .map(|line| {
-            let [_, hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {
-                panic!("{line} has other than 3 parts")
-            };
-            let bytes = (0..hex.len() / 2)
-                .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"));
-            (bytes.collect(), answer.parse().expect("a hash"))
-        })
+const RECORDED: &str = include_str!("../../../rattle/kodecs_h265/kodecs.txt");
+
+/// The stream of a line, and what kodecs says of it.
+fn input(line: &str) -> (Box<[u8]>, u64) {
+    let [_, hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {
+        panic!("{line} has other than 3 parts")
+    };
+    let bytes = (0..hex.len() / 2)
+        .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"));
+    (bytes.collect(), answer.parse().expect("a hash"))
+}
+
+fn first() -> Box<[u8]> {
+    input(RECORDED.lines().next().expect("a stream")).0
 }
 
 #[test]
 fn real_h265_agrees() {
-    let mut count = 0;
-    for (index, (bytes, answer)) in inputs().enumerate() {
-        count += 1;
-        // Miri would take hours for all.
-        if cfg!(miri) && (index % 8 != 4 || bytes.len() > 400) {
-            continue;
-        }
+    let list = include_str!("miri/real_h265_agrees.txt");
+    for [line] in chosen::lines(list, &[[RECORDED]], chosen::of_script) {
+        let (bytes, answer) = input(line);
         let said = said::stream(&bytes);
         assert_eq!(said::hash(said.as_bytes()), answer, "{bytes:02x?}\n{said}");
     }
-    assert!(count > 100);
 }
 
 /// As a caller would, with the first stream of kodecs' tests.
 #[test]
 fn h265_sets_come_before_slices() {
-    let (bytes, _) = inputs().next().expect("a stream");
+    let bytes = first();
     let mut units = Units::new(&bytes);
     let mut parser = Parser::new(1 << 20);
     let mut early = Parser::new(1 << 20);
@@ -64,7 +62,7 @@ fn h265_sets_come_before_slices() {
 /// The fields are public, so a caller can say anything in them.
 #[test]
 fn any_sps_has_a_window() {
-    let (bytes, _) = inputs().next().expect("a stream");
+    let bytes = first();
     let mut units = Units::new(&bytes);
     let mut sps = loop {
         let nalu = units.next(1 << 20).expect("a unit").expect("an SPS");

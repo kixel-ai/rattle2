@@ -14,6 +14,7 @@ members = [
   "priority",
   "rattle-ir",
   "record",
+  "record/chosen",
   "record/marks",
   "slab",
   "snek",
@@ -44,6 +45,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
+chosen = { path = "record/chosen" }
 getrandom = "0.4"
 kio = "0.7.3"
 mir2rs = { path = "mir2rs" }
@@ -75,6 +77,9 @@ opt-level = 3
 
 # The comparison in `parity` hashes tens of thousands of requests, which takes 20 times as long without. Overflows are still checked.
 [profile.dev.package.snek_ledger]
+opt-level = 1
+
+[profile.dev.package.snek_plan]
 opt-level = 1
 
 [profile.release.package.mir2rs]

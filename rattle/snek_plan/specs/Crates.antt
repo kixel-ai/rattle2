@@ -1,0 +1,27 @@
+-- Which files of a crate a proof has.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_plan.types use
+    crates-ANTT as ANTT, crates-File as File, crates-IMPLS as IMPLS, crates-IMPLS_ROOT as IMPLS_ROOT, crates-LEMMAS as LEMMAS,
+    crates-PROOFS as PROOFS, crates-Part as Part, crates-SPECS as SPECS, crates-SRC as SRC, Impls, Lemmas, Proofs, Specs, Src
+from RattleGenerated.Prelude use Bool, false, not, true, ◌&&◌, ◌||◌
+from native.List use length, take
+from std.List use List, [], ◌∷◌
+
+abbrev pub starts : Text → Text → Bool
+starts path folder = is_same folder (take (length folder) path)
+
+abbrev pub is_in : Part → Text → Bool
+is_in Src path = starts path SRC
+is_in Specs path = starts path SPECS
+is_in Lemmas path = starts path LEMMAS
+is_in Impls path = is_same path IMPLS_ROOT || starts path IMPLS
+is_in Proofs path = starts path PROOFS
+
+-- A library lacks what only its program has.
+abbrev pub is_there : Bool → File → Bool
+is_there as_program file = as_program || not file.is_of_program
+
+abbrev pub is_one_of : List Text → Text → Bool
+is_one_of [] _ = false
+is_one_of (first ∷ rest) word = is_same first word || is_one_of rest word

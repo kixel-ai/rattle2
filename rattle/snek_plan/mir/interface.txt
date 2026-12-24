@@ -1,0 +1,457 @@
+public_type snek_plan::covers::Subject {
+    doc What a claim is about: the last of these crates, each of which comes after those that it uses.
+    derive "Drop"
+    field "logic" "Logic" public
+    field "chain" "Vec<Crate>" public
+    field "as_program" "bool" public
+    doc Whether the last is proved as a program, or only as a library, which it may be too.
+    send
+    sync
+    drop "snek_plan::covers::Subject::impl-Drop::drop"
+}
+public_fn snek_plan::covers::settle {
+    doc What a plan shows of its last crate, as the ledger's own `settle` says it, but `Proven` only if the plan is that of a proof.
+    doc What is `Conditional` still trusts the plan.
+    total
+    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter aim "&Aim" "snek_ledger::settle::Aim"
+    parameter of "&Subject" "snek_plan::covers::Subject"
+    result "Standing" "snek_ledger::settle::Standing"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn snek_plan::covers::covers {
+    doc Whether the plan has all steps of a proof of these crates, and the claim names just those.
+    total
+    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter aim "&Aim" "snek_ledger::settle::Aim"
+    parameter of "&Subject" "snek_plan::covers::Subject"
+    result "bool"
+    clause "ensures"
+}
+public_type snek_plan::crates::File {
+    doc A file of a crate, by its path in the crate's folder.
+    derive "Drop"
+    field "path" "Vec<u8>" public
+    field "digest" "[u8; 32]" public
+    field "is_of_program" "bool" public
+    doc Whether only the crate's program has it, if the crate is a library too.
+    send
+    sync
+    drop "snek_plan::crates::File::impl-Drop::drop"
+}
+public_type snek_plan::crates::Crate {
+    doc Something that can be proved: a folder with src/, specs/, lemmas/ and proofs/.
+    derive "Drop"
+    field "name" "Vec<u8>" public
+    field "files" "Vec<File>" public
+    doc All that Rattle may see, each folder's in the order in which it is given them.
+    field "below" "Vec<Vec<u8>>" public
+    doc The names of the crates that it can use, and of all that those use.
+    field "is_foreign" "bool" public
+    doc Whether it may declare functions of C or Rust, whose contracts nothing proves.
+    send
+    sync
+    drop "snek_plan::crates::Crate::impl-Drop::drop"
+}
+public_type snek_plan::crates::Logic {
+    doc The names of the logic's libraries, each after those that it imports.
+    derive "Drop"
+    field "crates" "Vec<Vec<u8>>" public
+    doc What crates are proved with.
+    field "linux" "Vec<Vec<u8>>" public
+    doc What a verdict is, which adds the model of Linux.
+    send
+    sync
+    drop "snek_plan::crates::Logic::impl-Drop::drop"
+}
+public_type snek_plan::crates::Part {
+    doc Some of a crate's files.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Src" unit
+    variant "Specs" unit
+    variant "Lemmas" unit
+    variant "Impls" unit
+    doc The proofs that give the members of impls, so contracts read them.
+    variant "Proofs" unit
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_plan::crates::is_in {
+    doc Whether this path is in this part.
+    total
+    parameter part "Part" "snek_plan::crates::Part"
+    parameter path "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_plan::crates::is_there {
+    doc Whether a proof of the crate as a program, or only as the library that it is for others, has this file.
+    total
+    parameter file "&File" "snek_plan::crates::File"
+    parameter as_program "bool"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_plan::crates::is_same {
+    doc Whether these are the same bytes.
+    total
+    parameter a "&[u8]"
+    parameter b "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_plan::crates::is_one_of {
+    doc Whether this is one of these.
+    total
+    parameter list "&[Vec<u8>]" "alloc::vec::Vec"
+    parameter word "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_type snek_plan::draft::Draft {
+    doc A command with what it reads and writes.
+    derive "Drop"
+    field "command" "Vec<Vec<u8>>" public
+    field "inputs" "Vec<Input>" public
+    field "outputs" "Vec<Vec<u8>>" public
+    send
+    sync
+    drop "snek_plan::draft::Draft::impl-Drop::drop"
+}
+public_fn "snek_plan::draft::impl-Draft::new" {
+    doc One of nothing.
+    on "Draft" "snek_plan::draft::Draft"
+    total
+    result "Self" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn "snek_plan::draft::impl-Draft::say" {
+    doc Adds a word to its command.
+    on "Draft" "snek_plan::draft::Draft"
+    total
+    receiver "&mut self" "snek_plan::draft::Draft"
+    parameter word "&[u8]"
+    clause "ensures"
+}
+public_fn "snek_plan::draft::impl-Draft::read" {
+    doc Reads this.
+    on "Draft" "snek_plan::draft::Draft"
+    total
+    receiver "&mut self" "snek_plan::draft::Draft"
+    parameter path "&[u8]"
+    parameter source "Source" "snek_ledger::ledger::Source"
+    clause "ensures"
+}
+public_fn "snek_plan::draft::impl-Draft::write" {
+    doc Writes this.
+    on "Draft" "snek_plan::draft::Draft"
+    total
+    receiver "&mut self" "snek_plan::draft::Draft"
+    parameter path "&[u8]"
+    clause "ensures"
+}
+public_fn snek_plan::draft::joined {
+    doc These one after the other.
+    total
+    parameter a "&[u8]"
+    parameter b "&[u8]"
+    parameter c "&[u8]"
+    parameter d "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_plan::replay::replay {
+    doc Does all that the bytes say to one ledger, up to the first thing that they don't say whole. After the plan, each is what
+    doc `snek_ledger::replay` takes, or 6 with what a claim is about, and the claim with its steps, for what this says of it.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_plan::replay::replayed {
+    doc A hash of what `replay` writes, for the interpreter, which only prints numbers.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_type snek_plan::steps::Planned {
+    doc The steps that others need of a crate that is proved as a library, by their numbers in the plan.
+    derive "Drop"
+    field "name" "Vec<u8>" public
+    field "interface" "usize" public
+    field "bodies" "usize" public
+    field "contracts" "usize" public
+    field "theorem" "usize" public
+    field "typing" "usize" public
+    send
+    sync
+    drop "snek_plan::steps::Planned::impl-Drop::drop"
+}
+public_type snek_plan::steps::Making {
+    doc What a verdict makes of a program.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Mir" unit
+    doc Its MIR.
+    variant "Executable" unit
+    doc An executable.
+    variant "Fast" unit
+    doc One that runs as fast as it can.
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_plan::steps::in_proofs {
+    doc The file of a crate's proof that ends in this.
+    total
+    parameter name "&[u8]"
+    parameter end "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_plan::steps::at {
+    doc Where a step has this file of a crate.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter path "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_plan::steps::interface {
+    doc Reads what other crates are checked against.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter as_program "bool"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::bodies {
+    doc Compiles its MIR.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter as_program "bool"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::contracts {
+    doc Checks a library's contracts, which others' proofs rely on.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter logics "&Logic" "snek_plan::crates::Logic"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::theorem {
+    doc Checks a library's proofs, of the contracts that this step checked.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter logics "&Logic" "snek_plan::crates::Logic"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    parameter contracts "usize"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::theorem_of_program {
+    doc Checks a program's proofs, and its contracts too.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter logics "&Logic" "snek_plan::crates::Logic"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::typing {
+    doc Checks the types of a library's MIR, without which it isn't proved.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter logics "&Logic" "snek_plan::crates::Logic"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    parameter theorem "usize"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::verdict {
+    doc Links the theorems of a program and of all that it uses, and writes what that covers.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter logics "&Logic" "snek_plan::crates::Logic"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    parameter own "(usize, usize)"
+    parameter making "Making" "snek_plan::steps::Making"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::made_by {
+    doc What a verdict writes.
+    total
+    parameter name "&[u8]"
+    parameter making "Making" "snek_plan::steps::Making"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+crate snek_key
+public_type snek_key::request::Entry {
+    doc A file by its path in the step's sandbox.
+    derive "Drop"
+    field "path" "Vec<u8>" public
+    field "digest" "[u8; 32]" public
+    send
+    sync
+    drop "snek_key::request::Entry::impl-Drop::drop"
+}
+crate snek_ledger
+public_type snek_ledger::ledger::Toolchain {
+    doc All that every step uses.
+    derive "Drop"
+    field "compiler" "[u8; 32]" public
+    doc The compiler's own hash.
+    field "stdlib" "Vec<u8>" public
+    doc The pinned hash of the proven standard library, as text.
+    field "checkout" "Vec<u8>" public
+    doc The pinned commit of Rattle's checkout.
+    field "sandbox" "[u8; 32]" public
+    doc What starts a step and brings back its outputs, with the tools that it sees.
+    send
+    sync
+    drop "snek_ledger::ledger::Toolchain::impl-Drop::drop"
+}
+public_type snek_ledger::ledger::Source {
+    doc Where a file that a step reads comes from.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "File" tuple
+    doc It is ours, and has this hash.
+    field "0" "[u8; 32]" private
+    variant "Step" tuple
+    doc The step of this number writes it.
+    field "0" "usize" private
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_ledger::ledger::Input {
+    derive "Drop"
+    field "path" "Vec<u8>" public
+    doc Its path, in the sandbox of whoever writes it too.
+    field "source" "Source" public
+    send
+    sync
+    drop "snek_ledger::ledger::Input::impl-Drop::drop"
+}
+public_type snek_ledger::ledger::Step {
+    doc One command in a sandbox of its own.
+    derive "Drop"
+    field "about" "usize" public
+    doc The number of the crate that it is about.
+    field "command" "Vec<Vec<u8>>" public
+    field "inputs" "Vec<Input>" public
+    field "outputs" "Vec<Vec<u8>>" public
+    doc The paths of what it writes.
+    field "has_checkout" "bool" public
+    doc Whether it also sees Rattle's checkout.
+    field "is_kept" "bool" public
+    doc Whether it starts from a folder that an earlier run left, which is in no key.
+    field "is_foreign" "bool" public
+    doc Whether it only prepares foreign code. It proves nothing, and only a proof with axioms may wait for it.
+    send
+    sync
+    drop "snek_ledger::ledger::Step::impl-Drop::drop"
+}
+public_type snek_ledger::ledger::State {
+    doc What came of a step.
+    derive "Drop"
+    enum
+    variant "Open" unit
+    doc Nothing yet.
+    variant "Done" tuple
+    doc It passed, now or before, and wrote these.
+    field "0" "Vec<Entry>" private
+    variant "Failed" unit
+    doc It ran, and failed or gave no answer.
+    variant "Missing" unit
+    doc It would have to run.
+    send
+    sync
+    drop "snek_ledger::ledger::State::impl-Drop::drop"
+}
+public_type snek_ledger::ledger::Ledger {
+    derive "Drop"
+    field "toolchain" "Toolchain" public
+    field "steps" "Vec<Step>" public
+    field "states" "Vec<State>" public
+    send
+    sync
+    drop "snek_ledger::ledger::Ledger::impl-Drop::drop"
+}
+public_type snek_ledger::settle::Place {
+    doc A file that a step writes.
+    derive "Drop"
+    field "step" "usize" public
+    field "path" "Vec<u8>" public
+    send
+    sync
+    drop "snek_ledger::settle::Place::impl-Drop::drop"
+}
+public_type snek_ledger::settle::Claim {
+    doc What a plan's steps show if they all pass.
+    derive "Drop"
+    enum
+    variant "Proven" tuple
+    doc Rattle proves the crate's MIR, which is there for a program.
+    field "0" "Option<Place>" private
+    variant "Conditional" tuple
+    doc The same, given contracts of foreign functions that nothing proves. A program's verdict lists those there.
+    field "0" "Option<Place>" private
+    variant "Tested" tuple
+    doc Rattle's own binary passes the crate's tests, and reports that there.
+    field "0" "Place" private
+    variant "Trial" unit
+    doc A trial found nothing.
+    variant "Unproved" unit
+    doc It compiles.
+    variant "Answered" unit
+    doc The interpreter's answers are there.
+    send
+    sync
+    drop "snek_ledger::settle::Claim::impl-Drop::drop"
+}
+public_type snek_ledger::settle::Aim {
+    doc A claim about a crate, and the steps that it rests on.
+    derive "Drop"
+    field "claim" "Claim" public
+    field "needs" "Vec<usize>" public
+    send
+    sync
+    drop "snek_ledger::settle::Aim::impl-Drop::drop"
+}
+public_type snek_ledger::settle::Standing {
+    doc What is known of a crate. Hashes are of the files that its claim names.
+    derive "Drop"
+    enum
+    variant "Proven" tuple
+    field "0" "Option<[u8; 32]>" private
+    variant "Conditional" tuple
+    field "0" "Option<[u8; 32]>" private
+    variant "Tested" tuple
+    field "0" "[u8; 32]" private
+    variant "Trial" unit
+    variant "Unproved" unit
+    variant "Answered" unit
+    variant "Failed" named
+    doc Some steps failed, and others didn't run because of that. With neither, the plan claims what its steps can't show.
+    field "steps" "Vec<usize>" private
+    field "blocked" "Vec<usize>" private
+    variant "Unknown" unit
+    doc Something would have to run first.
+    send
+    sync
+    drop "snek_ledger::settle::Standing::impl-Drop::drop"
+}

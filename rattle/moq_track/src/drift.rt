@@ -402,7 +402,7 @@ fn choose(made: &Vec<Made>, back: u64) -> Option<usize> {
 #[total]
 fn write(engine: &mut Engine, it: &mut Made, time: u64, words: &mut Vec<u8>) {
     let Some(group) = it.group else { return };
-    let is_right = engine.write_frame(group, Frame { bytes: b"x", last: true, time: Some(time) }).is_some();
+    let is_right = engine.write_frame(group, Frame { bytes: b"x", left: 0, time: Some(time) }).is_some();
     if is_right {
         it.high = time.max(it.key);
         it.start = it.start.or(Some(time));
@@ -478,11 +478,11 @@ fn drain(engine: &mut Engine, reader: Id, waker: u64, most: u64, words: &mut Vec
             }
             Step::Group(key) => pair(words, 1, key),
             Step::Finished(key) => pair(words, 3, key),
-            Step::Dropped(key) => pair(words, 4, key),
+            Step::Dropped { key, is_late } => pair(words, if is_late { 4 } else { 11 }, key),
             Step::Cut(key) => pair(words, 9, key),
             Step::Shed(position) => pair(words, 10, position),
             Step::Skipped(last) => pair(words, 5, last),
-            Step::End => {
+            Step::End(_) => {
                 pair(words, 7, 0);
                 return false;
             }

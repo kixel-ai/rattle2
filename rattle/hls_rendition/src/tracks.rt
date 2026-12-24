@@ -586,6 +586,7 @@ impl Tracks {
             self.drain();
         } else {
             self.before.clear();
+            self.past.leave(self.now.window());
             self.past.reset();
         }
         self.now.restart();
@@ -639,7 +640,8 @@ impl Tracks {
     fn resets(&self) -> u64
         ensures { result ≡ specs.resets_of self.now }
     {
-        self.past.resets().saturating_add(self.now.window().resets())
+        let own = if self.is_stale { 0 } else { self.now.window().resets() };
+        self.past.resets().saturating_add(own)
     }
 
     /// A recording that still wants a segment before this one missed media.

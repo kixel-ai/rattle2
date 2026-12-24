@@ -143,6 +143,14 @@ impl Past {
         self.resets
     }
 
+    /// What the window of the track that is read counts, which isn't read from anymore.
+    pub fn leave(&mut self, window: &Window)
+        ensures { self.new ≡ specs.counting false window.now self.old }
+    {
+        self.resets = self.resets.saturating_add(window.resets());
+        self.lost_before = self.lost_before.max(window.lost_before());
+    }
+
     /// The track that is read is another from now on, whose first segment is `start` or a later one. This was the last one's window,
     /// unless its rows are of an older run.
     pub fn count(&mut self, window: &Window, is_stale: bool, start: u64)
@@ -151,9 +159,8 @@ impl Past {
             ⊎ ((start < self.old.end) × (self.new ≡ specs.dropped (specs.counting is_stale window.now self.old)))
         }
     {
-        self.resets = self.resets.saturating_add(window.resets());
         if !is_stale {
-            self.lost_before = self.lost_before.max(window.lost_before());
+            self.leave(window);
         }
         if start < self.end {
             // Its numbers would be those of other segments, which a recording has passed.

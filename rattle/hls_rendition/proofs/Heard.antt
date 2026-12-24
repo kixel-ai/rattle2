@@ -107,7 +107,7 @@ now-goes it now from ((rise, serve), more) climbs order = go it.is_stale order
       lost = order.lost;
       stale = order.stale;
       some = order.some;
-    }, (grind (rise), λ _ _. serves-same (past ++ (before ++ [])) it.past.lost_before (ends it.past.end (before ++ []))))
+    }, (omega, λ _ _. serves-same (past ++ (before ++ [])) it.past.lost_before (ends it.past.end (before ++ []))))
     go false order =
         let low = ends it.past.end before in
         (record {
@@ -216,7 +216,7 @@ starts old before now past start sits order passed chain none low anew from how 
       stale = λ on. absurd (cc (on));
       some = some;
     }, plays-is old (record old { past = counting old.is_stale old.now.lister.window old.past; before = before; now = now; is_stale = false })
-        (ap (λ rows. rows_of old.past.tracks ++ rows) all) (grind (low)) (ap (ends old.past.end) all) (grind (anew)))
+        (ap (λ rows. rows_of old.past.tracks ++ rows) all) (grind (low)) (ap (ends old.past.end) all) (counted old.is_stale))
   | inr (_, same) ↦ subst Goes (sym same) (record {
       rise = subst (Climbs 0) (sym all) (climbs-lower old.past.end 0 (rows_of old.before ++ now_of old.now old.is_stale) omega order.rise);
       joins = ends-tracks 0 before now omega passes some;
@@ -224,9 +224,13 @@ starts old before now past start sits order passed chain none low anew from how 
       stale = λ on. absurd (cc (on));
       some = some;
     }, plays-anew old (record old { past = dropped (counting old.is_stale old.now.lister.window old.past); before = before; now = now; is_stale = false })
-        (grind (anew)))
+        (omega (counted old.is_stale)))
 ]
   where
+    counted : (is : Bool) → min (cond is old.past.resets (min (old.past.resets + old.now.lister.window.resets) 18446744073709551615)
+          + now.lister.window.resets) 18446744073709551615 ≡ min (old.past.resets + cond is 0 old.now.lister.window.resets) 18446744073709551615
+    counted true = omega anew
+    counted false = omega anew
     Goes : Past → Type 0
     Goes past = InOrder past before now false × Plays old (record old { past = past; before = before; now = now; is_stale = false })
     passes : Each (λ one. Passes one now) before
@@ -510,25 +514,32 @@ inits it before same order =
 
 -- ---- Another run of the publisher
 
+-- What a restart leaves of `past`.
+abbrev pub anew : Tracks → Past
+anew it = dropped (counting false it.now.lister.window it.past)
+
 -- `now` is the only track left, of which nothing counts if it is stale.
-pub restarts : (it : Tracks) (now : Track) (is_stale : Bool) → Sitting now.lister.window → it.now.lister.window.resets ≤ now.lister.window.resets
-    → InOrder (dropped it.past) [] now is_stale
-        × Plays it (record it { past = dropped it.past; before = []; now = now; is_stale = is_stale })
-restarts it now is_stale sits more = (record {
+pub restarts : (it : Tracks) (now : Track) (is_stale : Bool) → Sitting now.lister.window
+    → InOrder (anew it) [] now is_stale × Plays it (record it { past = anew it; before = []; now = now; is_stale = is_stale })
+restarts it now is_stale sits = (record {
     rise = rise is_stale;
     joins = omega;
     lost = omega;
     stale = λ _. (refl, refl, refl);
     some = _;
-  }, plays-anew it (record it { past = dropped it.past; before = []; now = now; is_stale = is_stale }) (grind (more)))
+  }, plays-anew it (record it { past = anew it; before = []; now = now; is_stale = is_stale }) (more it.is_stale))
   where
+    more : (was : Bool) → raised (min (it.past.resets + cond was 0 it.now.lister.window.resets) 18446744073709551615)
+        ≤ min ((anew it).resets + cond is_stale 0 now.lister.window.resets) 18446744073709551615
+    more true = omega
+    more false = omega
     rise : (is : Bool) → Climbs 0 (now_of now is)
     rise true = _
     rise false = climbs-of now.lister.window sits
 
 -- What it left of `old`: all if the newest track is complete, and else nothing.
 pub restarted : (old mid : Tracks) (now : Track) (is_stale : Bool) → mid.now ≡ old.now → mid.before ≡ []
-    → (InOrder mid.past mid.before mid.now mid.is_stale × Plays old mid × (is_stale ≡ mid.is_stale)) ⊎ (mid.past ≡ dropped old.past)
+    → (InOrder mid.past mid.before mid.now mid.is_stale × Plays old mid × (is_stale ≡ mid.is_stale)) ⊎ (mid.past ≡ anew old)
     → now.lister.from ≡ mid.now.lister.from → Reads mid.now.lister.from.1.start mid.now.lister.window now.lister.window
     → Sitting now.lister.window → InOrder mid.past mid.before now is_stale × Plays old (record mid { now = now; is_stale = is_stale })
 restarted old mid now is_stale same none (inl (order, plays, still)) from reads sits =
@@ -536,10 +547,10 @@ restarted old mid now is_stale same none (inl (order, plays, still)) from reads 
     subst (λ is. InOrder mid.past mid.before now is × Plays old (record mid { now = now; is_stale = is })) (sym still)
         (order', plays-then old mid (record mid { now = now }) plays plays')
 restarted old mid now is_stale same none (inr drops) from reads sits =
-    let (order, plays) = restarts old now is_stale sits (omega (reads.0.0, ap (λ it. it.lister.window.resets) same)) in
+    let (order, plays) = restarts old now is_stale sits in
     subst (λ past. InOrder past mid.before now is_stale × Plays old (record mid { past = past; now = now; is_stale = is_stale })) (sym drops)
-        (subst (λ before. InOrder (dropped old.past) before now is_stale
-              × Plays old (record mid { past = dropped old.past; before = before; now = now; is_stale = is_stale })) (sym none) (order, plays))
+        (subst (λ before. InOrder (anew old) before now is_stale
+              × Plays old (record mid { past = anew old; before = before; now = now; is_stale = is_stale })) (sym none) (order, plays))
 
 -- ---- All rows
 

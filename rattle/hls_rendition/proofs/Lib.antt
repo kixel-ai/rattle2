@@ -12,7 +12,7 @@ from Rattle.hls_rendition.crate.proofs.Entries use
     leave-front, entries-start, at-within, at-append, keep-then, keep-now, leave-init, restart-leaves, restart-drops,
     leave-uninit, leave-inits
 from Rattle.hls_rendition.crate.proofs.Heard use
-    ArePast, Sitting, ascends, begins, climbs-of, end-of, ends-last-track, none-now, past-drops, past-left, past-more, finds-back, finds-in-front, forgets, none-left, inits, rows-append, now-goes, plays-anew, plays-is, plays-same, plays-then, retains, restarted, starts
+    ArePast, Sitting, anew, ascends, begins, climbs-of, end-of, ends-last-track, none-now, past-drops, past-left, past-more, finds-back, finds-in-front, forgets, none-left, inits, rows-append, now-goes, plays-anew, plays-is, plays-same, plays-then, retains, restarted, starts
 from Rattle.hls_rendition.crate.proofs.Order use each-at, few-entries, few-inherited, listed-playlist, ordered, only-one
 from Rattle.hls_rendition.crate.proofs.Starts use
     sound-new, sound-target, sound-restart, ends-front, below-open, rows-below, sound-turned
@@ -1708,7 +1708,7 @@ tracks-impl-Tracks-restart-invariant_of-self-2 known =
           | inl way ↦ drained old mid way.borrow-drain.new known.args.generation way.self-is way.drain.ensures.value
           | inr way ↦ cleared old mid known.args.generation way.borrow-reset.new way.borrow-clear.new way.self-is way.clear.ensures.value
         ] in
-    let how : (InOrder mid.past mid.before mid.now mid.is_stale × Plays old mid × (after.self-is_stale ≡ mid.is_stale)) ⊎ (mid.past ≡ dropped old.past)
+    let how : (InOrder mid.past mid.before mid.now mid.is_stale × Plays old mid × (after.self-is_stale ≡ mid.is_stale)) ⊎ (mid.past ≡ anew old)
           = elim known.after-if-is_none.branch [
               | inl way ↦
                   let none = is_none old.next known.is_none.result known.is_none.ensures.value way.if-is_none.is in
@@ -1718,7 +1718,8 @@ tracks-impl-Tracks-restart-invariant_of-self-2 known =
                         | inl some ↦ absurd (cc (some.in-Some.is, ap (λ it. it.next) is, none))
                         | inr stays ↦ stays.self-is_stale-is
                       ])
-              | inr way ↦ inr (ap (λ it. it.past) way.self-is ∙ way.reset.ensures.value)
+              | inr way ↦ inr (ap (λ it. it.past) way.self-is ∙ way.reset.ensures.value ∙ ap dropped way.leave.ensures.value
+                  ∙ ap (λ window. dropped (counting false window old.past)) way.window.ensures.value)
             ] in
     let goes = known.restart.ensures.value in
     let heard = restarted old mid now after.self-is_stale (ap (λ it. it.now) is) (ap (λ it. it.before) is) how goes.3 goes.8
@@ -1746,7 +1747,7 @@ tracks-impl-Tracks-restart-returns-clause-plays known =
           | inl way ↦ drained old mid way.borrow-drain.new known.args.generation way.self-is way.drain.ensures.value
           | inr way ↦ cleared old mid known.args.generation way.borrow-reset.new way.borrow-clear.new way.self-is way.clear.ensures.value
         ] in
-    let how : (InOrder mid.past mid.before mid.now mid.is_stale × Plays old mid × (after.self-is_stale ≡ mid.is_stale)) ⊎ (mid.past ≡ dropped old.past)
+    let how : (InOrder mid.past mid.before mid.now mid.is_stale × Plays old mid × (after.self-is_stale ≡ mid.is_stale)) ⊎ (mid.past ≡ anew old)
           = elim known.after-if-is_none.branch [
               | inl way ↦
                   let none = is_none old.next known.is_none.result known.is_none.ensures.value way.if-is_none.is in
@@ -1756,7 +1757,8 @@ tracks-impl-Tracks-restart-returns-clause-plays known =
                         | inl some ↦ absurd (cc (some.in-Some.is, ap (λ it. it.next) is, none))
                         | inr stays ↦ stays.self-is_stale-is
                       ])
-              | inr way ↦ inr (ap (λ it. it.past) way.self-is ∙ way.reset.ensures.value)
+              | inr way ↦ inr (ap (λ it. it.past) way.self-is ∙ way.reset.ensures.value ∙ ap dropped way.leave.ensures.value
+                  ∙ ap (λ window. dropped (counting false window old.past)) way.window.ensures.value)
             ] in
     let goes = known.restart.ensures.value in
     let heard = restarted old mid now after.self-is_stale (ap (λ it. it.now) is) (ap (λ it. it.before) is) how goes.3 goes.8

@@ -420,9 +420,9 @@ readable it = rows_of it.past.tracks ++ (rows_of it.before ++ now_of it.now it.i
 abbrev pub lost_of : Tracks → ℕ
 lost_of it = cond it.is_stale it.past.lost_before (max it.past.lost_before it.now.lister.window.lost_before)
 
--- How often all rows were dropped. It hears that too.
+-- How often all rows were dropped. It hears that too. It doesn't get those of a run before this one, so it loses none of them.
 abbrev pub resets_of : Tracks → ℕ
-resets_of it = min (it.past.resets + it.now.lister.window.resets) 18446744073709551615
+resets_of it = min (it.past.resets + cond it.is_stale 0 it.now.lister.window.resets) 18446744073709551615
 
 -- The number after the last row that there was, also if that is gone.
 abbrev pub front : Tracks → ℕ
@@ -454,7 +454,7 @@ dropped it = record { tracks = []; end = 0; lost_before = 0; resets = raised it.
 abbrev pub counting : (is_stale : Bool) → Window → Past → Past
 counting is_stale window it = record it {
   lost_before = cond is_stale it.lost_before (max it.lost_before window.lost_before);
-  resets = min (it.resets + window.resets) 18446744073709551615;
+  resets = cond is_stale it.resets (min (it.resets + window.resets) 18446744073709551615);
 }
 
 -- `track` comes after those that it has, unless there is no media in it.

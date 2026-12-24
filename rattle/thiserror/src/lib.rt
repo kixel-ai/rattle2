@@ -109,7 +109,7 @@ macro_rules! variants {
         $crate::variants! { $name [$($path)*] $f
             [$($show)* $($path)* $variant(a) =>
                 write!($f, concat!($text, "{0:.65535?}"), $crate::Field(a) $(, $arg = $value)*),]
-            [$($source)* $($path)* $variant(it) => $crate::source! { $([$($mark)*])* it it },]
+            [$($source)* $($path)* $variant(it) => $crate::source! { $([$($mark)*])* it it 0 },]
             $($($rest)*)? }
     };
     ($name:ident [$($path:tt)*] $f:ident [$($show:tt)*] [$($source:tt)*]
@@ -153,13 +153,15 @@ macro_rules! variants {
 }
 
 /// The field with `#[source]`, or the one of that name, which is the source with no mark. Each name is given twice,
-/// since one that a rule spells out isn't the caller's.
+/// since one that a rule spells out isn't the caller's. A 0 ends a field without a name, the only one that can have
+/// `#[from]`.
 #[macro_export]
 macro_rules! source {
     () => { None };
     ([doc = $_doc:literal] $($rest:tt)*) => { $crate::source! { $($rest)* } };
     ([source] $_same:ident $field:ident $($_rest:tt)*) => { Some($field) };
-    ([from] $_same:ident $field:ident $($_rest:tt)*) => { Some($field) };
+    ([from] $_same:ident $field:ident 0) => { Some($field) };
+    (0) => { None };
     (source $field:ident $($_rest:tt)*) => { Some($field) };
     ($_same:ident $_field:ident $($rest:tt)*) => { $crate::source! { $($rest)* } };
 }

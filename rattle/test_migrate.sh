@@ -100,6 +100,10 @@ RUST
 migrate test_errors --dep rattle/thiserror || fail "a crate with errors"
 rm -r "$work/new/test_errors"
 migrate test_errors --rust --dep rattle/thiserror || fail "a crate with errors, as Rust"
+echo '#[derive(thiserror::Error, Debug)] pub enum Named { #[error("named")] It { #[from] why: Error } }' >>"$work/rust/test_errors/src/lib.rs"
+rm -r "$work/new/test_errors"
+if migrate test_errors --rust --dep rattle/thiserror; then fail "an attribute that the derive doesn't take was left out"; fi
+grep -q "no rule of the macro matches" "$work/log" || fail "it failed elsewhere"
 
 # In rattle/, of a copy of this checkout, where `snek` finds them by the `snek.toml` that it writes.
 copy=$work/copy

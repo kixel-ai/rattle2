@@ -12,8 +12,7 @@
 # With --proofs-in it gets that folder at /proofs instead. The last two add a folder of ours.
 #
 # With --sealed, which is for the steps of `snek`, it has no network, no checkout, nothing of this folder and an empty home:
-# only what follows, and an empty /proofs. Its output has to leave through a pipe. ROOT is what --root prints, which takes
-# Nix a while.
+# only what follows, and an empty /proofs. Its output has to leave through a pipe. ROOT is what --root prints.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,6 +25,7 @@ folders=()
 home=(--bind "$RATTLE_CACHE/home" /home/build)
 ours=(--ro-bind "$repo/rattle" /ours)
 folder=/rattle/rattle
+roots=$RATTLE_CACHE/roots
 root=
 # use (--bind | --ro-bind) FOLDER: gives the command this folder at /proofs, after any other that uses it, and the standard
 # library.
@@ -64,23 +64,42 @@ if [ -x /usr/bin/bwrap ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivil
 fi
 
 if [ -z "$root" ]; then
-	root=$(nix build --no-link --print-out-paths "$repo#rattle-root")
-	mkdir -p "$RATTLE_CACHE/home" "$RATTLE_CACHE/roots"
-	# Without this link, a garbage collection of Nix deletes the folder while a long build still uses it.
-	nix-store --realise "$root" --add-root "$RATTLE_CACHE/roots/${root##*/}" >/dev/null
+	mkdir -p "$RATTLE_CACHE/home" "$roots"
+	# Nix takes a while to say where the root is, and says the same for the same flake on the same kind of host.
+	flake=$({ uname -m && sha256sum <"$repo/flake.nix" && sha256sum <"$repo/flake.lock"; } | sha256sum)
+	# Nix remembers this path as what keeps the root from its garbage collection, so no other link may lead to it.
+	link=$(realpath "$roots")/flake-${flake%% *}
+	if [ ! -e "$link" ]; then
+		{
+			flock 6
+			[ -e "$link" ] || nix build --out-link "$link" "$repo#rattle-root" 6>&-
+		} 6>"$link.lock"
+	fi
+	root=$(readlink "$link")
 	if [ "${1:-}" = --root ]; then echo "$root" && exit; fi
 fi
-# The loader looks up libraries only in a cache beside its own files, which `ldconfig` writes below.
+# The loader looks up libraries only in a cache beside its own files.
 glibc=$(dirname "$(dirname "$(realpath "$root/usr/lib64/ld-linux-x86-64.so.2")")")
+libraries=$roots/${root##*/}.ld.so.cache
+if [ ! -e "$libraries" ]; then
+	mkdir -p "$roots"
+	new=$(mktemp "$libraries.XXXXXX")
+	trap 'rm -f "$new"' EXIT
+	# Only the root's own `ldconfig` and the root decide what it says, so each that runs at once writes the same.
+	"$bwrap" --unshare-all --die-with-parent --clearenv --setenv PATH /usr/bin --ro-bind /nix/store /nix/store \
+		--ro-bind "$root/usr" /usr --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+		bash -c 'ldconfig -C /tmp/cache -f /dev/null /usr/lib64 && cat /tmp/cache' >"$new"
+	mv -T "$new" "$libraries"
+fi
 
-# shellcheck disable=SC2016 # The inner Bash expands them.
 exec "$bwrap" --unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session \
 	--clearenv --setenv PATH /usr/bin --setenv HOME /home/build --setenv USER build --setenv LANG C.UTF-8 --setenv TERM dumb \
-	--ro-bind /nix/store /nix/store --tmpfs "$glibc/etc" --ro-bind "$root/usr" /usr \
+	--ro-bind /nix/store /nix/store --tmpfs "$glibc/etc" --ro-bind "$libraries" "$glibc/etc/ld.so.cache" \
+	--ro-bind "$root/usr" /usr \
 	--symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
 	--ro-bind-data 8 /etc/passwd --ro-bind-data 9 /etc/hosts --ro-bind "$(realpath /etc/resolv.conf)" /etc/resolv.conf \
 	--ro-bind "$root/etc/ssl" /etc/ssl --setenv SSL_CERT_FILE /etc/ssl/certs/ca-bundle.crt \
 	--proc /proc --dev /dev --tmpfs /tmp \
 	"${home[@]}" "${checkout[@]}" "${ours[@]}" "${folders[@]}" "${network[@]}" --chdir "$folder" \
-	bash -c 'ldconfig -C "$0/etc/ld.so.cache" -f /dev/null /usr/lib64 && exec "$@"' "$glibc" "$@" \
+	-- "$@" \
 	8<<<"build:x:$(id -u):$(id -g)::/home/build:/bin/bash" 9<<<"127.0.0.1 localhost"

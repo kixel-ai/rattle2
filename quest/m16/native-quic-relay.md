@@ -13,7 +13,7 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
   - `#![never_panics]` across the relay event loop and protocol cores.
   - **OOM-abort freedom on Rattle allocations (`specs/Allows.antt`):** ban `heap_aborts` (`fallible_allocations` / `no_more`) in the Rattle worker/relay hot path so Rattle-side memory pressure sheds load cleanly; explicitly exclude foreign TLS flight allocations (`rattle/native_ffi/native_ffi.verdict.axioms` documents that foreign TLS writes can still abort on OOM).
   - **Confinement & Landlock:** narrow syscall allowlist on workers plus `std::os::linux` Landlock (`landlock_restrict_self` + `prctl_set_no_new_privs`) verified to engage before accepting peer packets; use `timerfd` and `std::signal::Signals` for timers and graceful drain.
-  - Adopt [linear packet sealing keys](/quest/m16/linear-packet-keys.md) if landed.
+  - Seal with [`SealingKey`](/README.md#the-key-that-seals), whose nonces never repeat.
 - **Verify & measure:**
   - Interoperate end-to-end with a stock `moq` client publishing and subscribing over QUIC/WebTransport.
   - Measure instructions per frame and throughput on `moq`'s `chat` benchmark against `moq-relay` (~150k instructions/frame today) and against the same cores compiled via `mir2rs` + `rustc`, with native PGO/LTO findings from [m15](/quest/m15/prover-dialect-and-pgo.md).
@@ -28,7 +28,6 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
 ## Related
 
 - [Stop quiet tracks from starving a worker's slab store](/quest/m9/worker-quiet-tracks.md) - prevents slab starvation under hostile publishers
-- [Prove QUIC packet sealing keys never reuse a (path, packet number) nonce](/quest/m16/linear-packet-keys.md) - strengthens QUIC key safety
 - [Investigate OOM-abort freedom and Rattle allocators](/quest/m15/oom-freedom-and-allocators.md) - informs `Allows.antt` + fallible allocator patterns
 - [Investigate Landlock, vectored IO, Signals, Logged FS and DNS](/quest/m15/linux-syscalls-and-sandboxing.md) - informs Landlock, `timerfd`, and `Signals` wiring
 

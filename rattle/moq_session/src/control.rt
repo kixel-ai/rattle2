@@ -101,7 +101,7 @@ impl Session {
 
     /// Gives a token no rights any more. False if the peer presents it no more, or it was refused already.
     ///
-    /// What it alone gave is sent no more: [`Stream::bytes`] needs a permit of now, which `recheck` gives to what is still
+    /// What it alone gave is sent no more: [`Role::bytes`](crate::stream::Role::bytes) needs a permit of now, which `recheck` gives to what is still
     /// covered.
     pub fn refuse(&mut self, engine: &mut Engine, id: Id, code: u32, reason: &str) -> bool
         ensures { result ≡ true → ending.Without (rights.Token id) self.new.access.held }

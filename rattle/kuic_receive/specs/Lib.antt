@@ -1,0 +1,41 @@
+-- What a stream has for its reader, by offset.
+pub mod Earned
+pub from Earned use there
+from Rattle.kuic_buffer.specs use Spans
+from Rattle.kuic_buffer.types use assembler-Assembler
+from Rattle.kuic_receive.types use arriving-Arriving, arriving-Later
+from Rattle.qmux_half.specs use unread
+from Rattle.qmux_half.types use receiving-Receiving
+pub from Rattle.kuic_buffer.specs use arrives, byte_at, or_else, stored
+from RattleGenerated.Prelude use None, Option, Some, cond, length, ⊤, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌^◌
+from native.Bool use ltb
+
+-- The offset after the last byte that the reader can have without a gap.
+abbrev pub front : receiving-Receiving → ℕ
+front it = it.taken + length (unread it)
+
+-- What waits behind a gap. Its first offset is `base`.
+abbrev pub behind : arriving-Later → ℕ → Option ℕ
+behind later at = cond (ltb at later.base) None (stored later.bytes (at - later.base))
+
+abbrev pub behind_any : Option (arriving-Later) → ℕ → Option ℕ
+behind_any None _ = None
+behind_any (Some later) at = behind later at
+
+abbrev pub here : receiving-Receiving → ℕ → Option ℕ
+here it at = byte_at it.taken (unread it) at
+
+-- The byte that came for an offset, and that the reader didn't take yet.
+abbrev pub arrived : arriving-Arriving → ℕ → Option ℕ
+arrived it at = or_else (here it.reading at) (behind_any it.later at)
+
+-- What waits behind a gap begins after the rest, with at least the next byte missing, and it fits in 64 bits.
+abbrev pub Joins : receiving-Receiving → arriving-Later → Type 0
+Joins reading later =
+    (later.base + later.bytes.read ≡ front reading)
+    × ((at : ℕ) → at ≤ later.bytes.read → stored later.bytes at ≡ None)
+    × ((at : ℕ) → stored later.bytes at ≢ None → later.base + at + 1 < 2 ^ 64)
+
+abbrev pub JoinsAny : receiving-Receiving → Option (arriving-Later) → Type 0
+JoinsAny _ None = ⊤
+JoinsAny reading (Some later) = Joins reading later

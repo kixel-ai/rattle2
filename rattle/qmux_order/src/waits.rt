@@ -34,6 +34,8 @@ pub enum Wake {
     Stale,
     /// There may be something to send.
     Transmit,
+    /// Some stream ended, or all that was written to one arrived.
+    Ended,
     /// The peer's parameters arrived.
     Connected,
     Closed,
@@ -66,6 +68,7 @@ struct Shared {
     datagram: bool,
     stale: bool,
     transmit: bool,
+    ended: bool,
     connected: bool,
     closed: bool,
 }
@@ -78,6 +81,7 @@ const NO_SHARED: Shared = Shared {
     datagram: false,
     stale: false,
     transmit: false,
+    ended: false,
     connected: false,
     closed: false,
 };
@@ -191,6 +195,7 @@ impl Waits {
             Wake::Datagram => &mut shared.datagram,
             Wake::Stale => &mut shared.stale,
             Wake::Transmit => &mut shared.transmit,
+            Wake::Ended => &mut shared.ended,
             Wake::Connected => &mut shared.connected,
             Wake::Closed => &mut shared.closed,
             Wake::Read(_) | Wake::Write(_) | Wake::End(_) | Wake::Acked(_) => return false,
@@ -226,6 +231,7 @@ impl Waits {
         self.wake_for(Wake::Open(true));
         self.wake_for(Wake::Datagram);
         self.wake_for(Wake::Stale);
+        self.wake_for(Wake::Ended);
         // The peer is still to hear why.
         self.wake_for(Wake::Transmit);
         self.wake_for(Wake::Connected);

@@ -28,7 +28,7 @@ impl Streams {
     /// `limit` is how many streams of each direction each side may have open. `send_window` bounds what waits to be sent.
     pub fn new(side: Side, limit: u64, send_window: u64, window: VarInt, stream_window: VarInt) -> Streams {
         Streams {
-            ids: Ids::new(side, limit),
+            ids: Ids::new(side, limit, limit),
             outbound: Outbound::new(send_window),
             inbound: Inbound::new(window, stream_window),
             waits: Waits::new(),

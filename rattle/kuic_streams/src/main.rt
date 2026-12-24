@@ -1,0 +1,16 @@
+//! QUIC's streams and datagrams for safe Rust, and the scripts that compare them with `kuic`'s own.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+#![never_panics]
+#![total]
+
+pub mod edge;
+mod pair;
+pub mod script;
+mod steps;
+mod wire;
+
+fn main() -> u8 {
+    let bytes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 4, 0, 40, 0, 0, 0, 0, 0];
+    if script::pair_cases(&bytes) == script::wire_cases(&bytes) { 1 } else { 0 }
+}

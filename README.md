@@ -2313,7 +2313,7 @@ So we'd go on only for a small core where the trust in LLVM matters more than sp
 | | How we know |
 |---|---|
 | The objects of `spike`, `boundary`, `varint`, `h264_transform`, `wire_simd`, `moq_wire` and `moq_track` compute what the MIR says | **Tested.** Every export gives what Rattle's interpreter recorded, at `-O0` and `-O3`, with no facts, with each kind alone and with all, on x86-64 Linux, ARM64 Linux and ARM64 macOS |
-| They stay inside their memory, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which sees leaks only on Linux, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 200 lines of C for allocation, `abort`, the futex and output, also ran with UndefinedBehaviorSanitizer |
+| They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 200 lines of C for allocation, `abort`, the futex and output, also ran with UndefinedBehaviorSanitizer |
 | They work on x86-64 macOS, iOS, Android and Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
 | It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
 | `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
@@ -2931,6 +2931,8 @@ just rs spike                   # write the Rust that a crate's build makes to .
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bugs              # check that its tests see planted bugs, which Rattle proves all the same
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
+just llvm                       # compare the objects of mir2llvm with Rattle's interpreter
+just llvm-bench run             # compare its code with mir2rs's and Rattle's, or with `compile`, its builds
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
 just mir2rs-third-party         # do the same with programs that others wrote, from GitHub

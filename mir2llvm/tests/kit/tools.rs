@@ -37,7 +37,7 @@ pub fn host() -> Target {
 }
 
 /// `clang` for a target. The host's own knows its C library, which our runtime doesn't include, and any other is without Nix's
-/// options for the host.
+/// options for the host, and its SDK.
 pub fn clang(target: Target) -> Command {
     if target == host() {
         return Command::new("clang");
@@ -45,6 +45,7 @@ pub fn clang(target: Target) -> Command {
     let plain = std::env::var_os("MIR2LLVM_CLANG").unwrap_or("clang".into());
     let mut clang = Command::new(plain);
     clang.args(["-target", target.triple(), "-ffreestanding"]);
+    clang.env_remove("SDKROOT");
     clang
 }
 

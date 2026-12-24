@@ -84,6 +84,8 @@ paths = [
   "**/Cargo.toml",
   "Cargo.*",
   "migrate/src/**",
+  "mir2llvm/src/runtime.c",
+  "mir2llvm/tests/small.*",
   "native/src/udp.c",
   "parity/*.txt",
   "rattle/**/calls.rt",

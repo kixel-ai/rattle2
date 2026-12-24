@@ -18,19 +18,17 @@ mkdir -p "$out/node_modules/@rust2" "$out/c"
 rust2-ffi --std "$out/std"
 mv "$out/std/web" "$out/node_modules/@rust2/std"
 
-# Each has its own features, and so shares nothing with the others.
+# build NAME INTO CARGO_ARGUMENTS...: each has its own features, and so shares nothing with the others.
 build() {
-	cargo build --release --manifest-path "$out/ffi/Cargo.toml" --target-dir "$targets/$1" "${@:2}"
+	local library
+	library=$(ffi/library.sh --release --manifest-path "$out/ffi/Cargo.toml" --target-dir "$targets/$1" "${@:3}")
+	cp "$library" "$2"
 }
-build wasm --features web --target wasm32-wasip1 &
+mv "$out/ffi/web" "$out/web"
+build wasm "$out/web/" --features web --target wasm32-wasip1 &
 jobs=($!)
-build python --features python &
+build python "$out/ffi/python/" --features python &
 jobs+=($!)
-build c &
+build c "$out/c/" &
 jobs+=($!)
 for job in "${jobs[@]}"; do wait "$job"; done
-
-mv "$out/ffi/web" "$out/web"
-cp "$targets/wasm/wasm32-wasip1/release/rattle2_moq.wasm" "$out/web/"
-cp "$targets/python/release/librattle2_moq.so" "$out/ffi/python/"
-cp "$targets/c/release/librattle2_moq.so" "$out/c/"

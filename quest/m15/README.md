@@ -1,13 +1,17 @@
-# mir2llvm: from Rattle's MIR to LLVM without rustc
+# Investigate Rattle's low-level and unused features
 
 ## Goal
 
-Find out what we'd gain by writing LLVM's IR ourselves: faster builds, faster code from facts that Rattle proved, and objects for each platform with no Rust in between.
+Audit every low-level or non-advertised feature in the pinned Rattle toolchain ([features.md](/.agents/skills/rattle/references/features.md)) against our `moq`, `moq.pro` and `kodecs` ports, and run small prototypes where a feature could remove mutexes, eliminate OOM aborts, speed up hot paths, harden sandboxing, or cut proof cost.
 
-It ships nothing. `mir2rs` stays the backend for native code until the maintainer decides otherwise.
+Each quest produces concrete measurements and a go/no-go recommendation (filing follow-up port quests only where the feature pays for itself).
 
 ## Plan
 
-- **The hope for builds:** for WebAssembly, Cargo, `rustc` and LLVM took 737 ms on `comb` where [`mir2wasm`](/README.md#straight-to-webassembly) took 2.4 ms, but that optimizes next to nothing. How much of the 737 ms we could save is what the spike measures.
-- **The hope for speed is smaller than it looks.** `mir2rs` already passes on that arithmetic can't overflow. [`noalias` on every pointer](/README.md#what-each-lever-is-worth) isn't sound, and even so saved at most 4% on tracks and made some codecs slower.
-- **The risk:** a wrong attribute is undefined behavior that no compiler reports. Rattle's proof ends at its MIR, so each attribute needs a written reason why the MIR implies it.
+- **Lock-free concurrency**: atomics (`Atomic<T>`, `AtomicInvariant`, `history_row`), `KeyedOnce`, `SetOnce`, `TakeOnce`, `os::semaphore` and `KeyedMutex` to replace mutexes in queues, stats, slabs and caches.
+- **OOM-abort freedom & allocators**: `specs/Allows.antt` (`no_more` / `fallible_allocations`) + fallible collection ops, `arena::local::Arena`, `Arena::from_block`, `bump::PerThread`, `#[global_allocator]` and `Vec::zeroed`.
+- **Waiting, debt transfer & thread pools**: `Condvar::listen`, `std::sync::promise` (`Promise::spawn`), `acquiring`/`releasing` + `OnAccount`, `std::thread::Scope::defer`, raw `#[thread_local] static` (already translated by `mir2rs`), and ordered `os::thread_local::ThreadLocal<T>` / `std::thread_local!` (`#[uses(..)]`).
+- **Pinning & linear `Future`s**: `&pin mut`, `Future::finish(pin self)`, `canceled { .. }` cancellation-safety clauses and `ghost suspends`.
+- **Verified `asm fn`, math & bulk primitives**: BMI1/BMI2/AVX2/FMA3/AVX-512 `asm fn`, `Simd` `*_faithful` and `f64::*_nearest` transcendentals, `get_disjoint_mut`, `words::find_byte`, bulk traits, `core::slot` bulk ops and `carrying_*`.
+- **Verified Linux syscalls & sandboxing**: Landlock, `prctl`/`capset`, `timerfd`, `signalfd4` (`Signals`), `sendfile`/`splice`, vectored `sendmsg`/`recvmsg`, typed `setsockopt`, `std::fs::logged::Logged` and `std::net::dns::Resolver`.
+- **Proof modularity, dialect & native compiler levers**: `#[dialect(Rust)]`, `#[macro_derive]`, `core::marker::Brand`, `Model::{given, facts}`, `NAME-short_slices`, scoped `m-default_tactic`, `proofs/Impls.antt`, `ArcTail`, and native PGO (`profile`) / LTO (`whole_program`).

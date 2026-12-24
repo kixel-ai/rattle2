@@ -32,6 +32,26 @@
       inherit self nixpkgs;
       # Only rust-toolchain.toml's components.
       rust.extensions = [ ];
+      # What `just fix` formats, and `just ci` wants formatted.
+      fmt = {
+        programs.taplo.enable = true;
+        settings.formatter.shfmt.includes = [ ".githooks/*" ];
+        settings.formatter.rustfmt = {
+          # The Rattle that we keep in the style of rustfmt, as Rust shares it by `#[path]`. All other Rattle stays as it is, also
+          # where Rust shares it.
+          includes = [
+            "rattle/moq_auth/src/cases.rt"
+            "rattle/moq_auth/src/leases.rt"
+            "rattle/moq_mux_core/src/cases.rt"
+          ];
+          # Copies of kodecs' own, to compare with it.
+          excludes = [
+            "generated/comb/tests/kodecs/comb.rs"
+            "generated/h264_transform/benches/kodecs/kernels.rs"
+            "generated/h264_transform/tests/kodecs/mod.rs"
+          ];
+        };
+      };
       perSystem =
         { pkgs, system, ... }:
         let
@@ -127,12 +147,18 @@
               pkgs.qemu-user
               pkgs.zstd
             ]
+            # Linux has it in util-linux.
+            ++ lib.optionals (!isLinux) [ pkgs.flock ]
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
               (pkgs.runCommand "chromium-headless" { } ''
                 mkdir -p "$out/bin"
-                ln -s "$(find ${pkgs.playwright-driver.components.chromium-headless-shell}/ -type f -perm -0100 -name '*headless*shell')" "$out/bin/chromium-headless"
+                program=$(find ${pkgs.playwright-driver.components.chromium-headless-shell}/ -type f -perm -0100 -name '*headless*shell')
+                test -x "$program"
+                # On a Mac it looks for its files beside the name that it was started by, so a link won't do.
+                printf '#!%s\nexec "%s" "$@"\n' ${pkgs.runtimeShell} "$program" >"$out/bin/chromium-headless"
+                chmod +x "$out/bin/chromium-headless"
               '')
               pkgs.python3
               pkgs.typescript

@@ -1,0 +1,36 @@
+//! A congestion controller that a script steers.
+
+use kio::clock::Instant;
+use kongest::{Ack, Ce, Controller, Delivery, Loss, Metrics, Packet, Sent};
+
+/// Its window is what the script says, whatever is acknowledged or lost.
+#[derive(Copy, Clone)]
+pub struct Control(pub u64);
+
+impl Controller for Control {
+    fn on_sent(&mut self, sent: Sent, packet: &mut Packet) {}
+
+    fn on_ack(&mut self, ack: &Ack<'_>, delivery: &mut Delivery) {}
+
+    fn on_loss(&mut self, loss: Loss<'_>, delivery: &Delivery) {}
+
+    fn on_ce(&mut self, ce: Ce) {}
+
+    fn on_mtu_update(&mut self, new_mtu: u16) {}
+
+    fn window(&self) -> u64 {
+        self.0
+    }
+
+    fn pace(&mut self, now: Instant, bytes: u64) -> Option<Instant> {
+        None
+    }
+
+    fn metrics(&self) -> Metrics {
+        Metrics::new(self.0)
+    }
+
+    fn clone_box(&self) -> Box<dyn Controller> {
+        Box::new(*self)
+    }
+}

@@ -565,6 +565,7 @@ name = "kuic_base"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -580,6 +581,13 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "siphasher",
+]
+
+[[package]]
+name = "kuic_recovery"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]
@@ -753,6 +761,15 @@ name = "moq_route"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
+]
+
+[[package]]
+name = "moq_session"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
 ]
 
 [[package]]
@@ -768,6 +785,7 @@ name = "moq_wire"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -865,6 +883,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "qmux"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
 ]
 
 [[package]]

@@ -11,6 +11,7 @@
     )
 )]
 
+mod cores;
 mod drive;
 mod mir;
 mod repo;
@@ -21,7 +22,7 @@ mod store;
 #[cfg(test)]
 mod test;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
 use mir::{Mirs, Named, Releases};
 use repo::Repo;
@@ -718,6 +719,9 @@ impl Host {
         let files = answers::split(&text, &wanted.files())
             .map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
         if let Some((_, calls)) = files.iter().find(|it| it.0 == "calls.txt") {
+            if let Some(line) = answers::malformed(calls) {
+                bail!("a line for {folder}/mir/calls.txt isn't JSON, so its script has to name each object: {line}");
+            }
             let uncalled = wanted.uncalled(calls);
             ensure!(
                 uncalled.is_empty(),

@@ -48,8 +48,12 @@ model-bounds | bounds | moq_model | interpreter flate_cases | asan | -buffer-ove
 model-leak | leak | moq_model | moq | asan | LeakSanitizer
 track-saturating | saturating | moq_track | interpreter | debug | left == right
 track-precondition | subtraction | moq_track | interpreter | debug | unsafe precondition
-track-bounds | bounds | moq_track | interpreter | debug | left == right
+track-bounds | bounds | moq_track | interpreter cache_cases | debug | left == right
 track-leak | leak | moq_track | moq | asan | LeakSanitizer
+session-saturating | saturating | moq_session | interpreter | debug | left == right
+session-precondition | subtraction | moq_session | interpreter | debug | unsafe precondition
+session-bounds | bounds | moq_session | interpreter | debug | unsafe precondition
+session-leak | leak | moq_session | interpreter | asan | LeakSanitizer
 route-leak | leak | moq_route | interpreter tree_cases | asan | LeakSanitizer
 kuic-remainder | remainder | kuic_base | cases | debug | left == right
 kuic-less | less | kuic_base | cases | debug | left == right
@@ -68,8 +72,18 @@ ids-remainder | remainder | kuic_ids | cases generator_cases | debug | unsafe pr
 ids-less | less | kuic_ids | cases queue_cases | debug | left == right
 ids-bounds | bounds | kuic_ids | cases | asan | -buffer-overflow
 ids-leak | leak | kuic_ids | cases | asan | LeakSanitizer
+recovery-remainder | remainder | kuic_recovery | cases clock_cases | debug | left == right
+recovery-less | less | kuic_recovery | cases clock_cases | debug | left == right
+recovery-precondition | subtraction | kuic_recovery | cases | debug | unsafe precondition
+recovery-saturating | saturating | kuic_recovery | cases lost_cases | debug | left == right
+recovery-bounds | bounds | kuic_recovery | cases | asan | -buffer-overflow
+recovery-leak | leak | kuic_recovery | cases | asan | LeakSanitizer
+qmux-saturating | saturating | qmux | cases | debug | left == right
+qmux-precondition | subtraction | qmux | cases | debug | unsafe precondition
+qmux-bounds | bounds | qmux | cases | asan | -buffer-overflow
+qmux-leak | leak | qmux | cases | asan | LeakSanitizer
 rtmp-remainder | remainder | kodecs_rtmp_wire | interpreter | debug | left == right
-rtmp-bounds | bounds | kodecs_rtmp_wire | interpreter | debug | left == right
+rtmp-bounds | bounds | kodecs_rtmp_wire | interpreter amf0_cases | debug | left == right
 rtmp-leak | leak | kodecs_rtmp_wire | interpreter | asan | LeakSanitizer
 h265-remainder | remainder | kodecs_h265 | interpreter | debug | left == right
 h265-precondition | subtraction | kodecs_h265 | interpreter | debug | unsafe precondition

@@ -1,0 +1,30 @@
+-- The numbers of sent packets.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_numbers.types use filter-PacketNumberFilter
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, ◌&&◌, ◌+◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌∷◌
+
+-- A number is taken: it is no lower than the next one was, has room in a packet, and the next one is after it. If none is, no
+-- lower one can be after that either.
+abbrev pub Takes : (old : ℕ) → Option ℕ → (new : ℕ) → Type 0
+Takes old None new = old ≤ new
+Takes old (Some it) new = (old ≤ it) × (it < 2 ^ 62) × (new ≡ it + 1)
+
+-- The number after a skip.
+abbrev pub unskipped : filter-PacketNumberFilter → ℕ → ℕ
+unskipped it number = cond (eqb number it.next) (number + 1) number
+
+abbrev pub is_skipped : filter-PacketNumberFilter → (first last : ℕ) → Bool
+is_skipped it first last = elim it.last [ None ↦ false | Some at ↦ leb first at && leb at last ]
+
+-- ---- Many packets
+
+-- What is taken, one after another.
+abbrev pub Taken : (old : ℕ) → List (Option ℕ) → (new : ℕ) → Type 0
+Taken old [] new = new ≡ old
+Taken old (it ∷ rest) new = (after : ℕ) × Takes old it after × Taken after rest new
+
+-- Each number is at least `low`, and above all before it.
+abbrev pub Grows : (low : ℕ) → List (Option ℕ) → Type 0
+Grows low [] = Unit {0}
+Grows low (None ∷ rest) = Grows low rest
+Grows low (Some it ∷ rest) = (low ≤ it) × Grows (it + 1) rest

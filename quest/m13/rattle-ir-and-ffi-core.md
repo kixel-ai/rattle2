@@ -2,7 +2,7 @@
 
 ## Goal
 
-`snek ffi CRATE --lang c,cpp --out FOLDER` writes a C header, a C++ header and the glue for a proven crate, from its `interface.txt` and MIR alone. `mir2rs`, `snek ffi`, [`mir2js`](/quest/m14/mir2js-core-spike.md) and [`mir2llvm`](/quest/m15/mir2llvm-spike.md) read both with one library.
+`snek ffi CRATE --lang c,cpp --out FOLDER` writes a C header, a C++ header and the glue for a proven crate, from its `interface.txt` and MIR alone. `mir2rs`, `snek ffi`, [`mir2js`](/quest/m14/mir2js-core-spike.md) and [`mir2llvm`](/quest/m17/mir2llvm-spike.md) read both with one library.
 
 Not in scope: other languages, and exporting a Rust crate.
 
@@ -18,7 +18,7 @@ Not in scope: other languages, and exporting a Rust crate.
 
 - Port rust2's `Api` from `ffi/ir/src/ir.rs`, and fill it from `rattle-ir`'s `Interface` in about 800 lines, in place of `nightly/extract`. It has no `rustc_private` and builds on our stable toolchain.
 - It takes what [`mir2rs` gives safe Rust](/README.md#what-safe-rust-can-call), and refuses the rest by name. The two share one check of what crosses, so they can't disagree.
-- **Leaf calls.** Python's GIL, Kotlin's `@FastNative` and Dart's `isLeaf` all make other threads wait for a call. rust2 allows that by two facts, `no_foreign_callback` and `no_block` (`ffi/c/src/abi/class.rs`). Fill them for a function that is `total` in `interface.txt`, from a walk over its MIR and all that it calls:
+- **Leaf calls.** Python's GIL and Kotlin's `@FastNative` make other threads wait for a call. rust2 allows that by two facts, `no_foreign_callback` and `no_block` (`ffi/c/src/abi/class.rs`). Fill them for a function that is `total` in `interface.txt`, from a walk over its MIR and all that it calls:
   - `no_foreign_callback`: it reaches no callback and no [stand-in](/README.md#stand-ins).
   - `no_block`: it reaches no futex and no loop, as in rust2. `#[total]` says that a loop ends, and not how soon.
   - A function pointer or a `dyn` that the walk can't follow loses both.
@@ -48,7 +48,6 @@ Not in scope: other languages, and exporting a Rust crate.
 ## Required
 
 - [The exports](/quest/m13/exports-and-total.md) - record the calls to compare with, and which functions end
-- [The gate on ARM64 and macOS](/quest/m13/gate-on-arm-and-macos.md) - this and all that builds on it can't be pushed from those hosts before
 
 ## Hosts
 

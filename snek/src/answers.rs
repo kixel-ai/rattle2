@@ -50,6 +50,12 @@ impl Wanted {
     }
 }
 
+/// The first line of `calls.txt` that isn't JSON, as one with a value that its script didn't name.
+pub fn malformed(calls: &str) -> Option<&str> {
+    let is_json = |it: &&str| serde_json::from_str::<serde::de::IgnoredAny>(it).is_ok();
+    calls.lines().find(|it| !is_json(it))
+}
+
 /// The function that a line of `calls.txt` calls.
 fn called(line: &str) -> Option<&str> {
     let (name, _) = line.strip_prefix("{\"call\":\"")?.split_once('"')?;

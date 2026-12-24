@@ -1,0 +1,107 @@
+//! How long credit was short, for whoever watches a connection.
+
+use kio::clock::Instant;
+use std::time::Duration;
+
+/// A writer waits for the peer to raise MAX_DATA.
+#[derive(Copy, Clone)]
+enum Episode {
+    Clear,
+    /// A write blocked, but no clock was read since.
+    Blocked,
+    /// It still waited then.
+    Since(Instant),
+}
+
+#[derive(Copy, Clone)]
+pub struct SendStalls {
+    count: u64,
+    total: Duration,
+    episode: Episode,
+}
+
+/// What keeps eviction from freeing a window that is spent.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Holder {
+    /// A reader may go on without more credit.
+    Readers,
+    /// A reader that was evicted didn't stop its stream yet.
+    Evicted,
+}
+
+#[derive(Copy, Clone)]
+pub struct Holds {
+    by: Option<Holder>,
+    since: Option<(Instant, Holder)>,
+    readers: Duration,
+    evicted: Duration,
+}
+
+impl SendStalls {
+    pub fn new() -> SendStalls {
+        SendStalls { count: 0, total: Duration::ZERO, episode: Episode::Clear }
+    }
+
+    /// A write just blocked with all of the peer's credit spent. Says whether that is news.
+    pub fn blocked(&mut self) -> bool {
+        match self.episode {
+            Episode::Clear => {
+                self.count = self.count.saturating_add(1);
+                self.episode = Episode::Blocked;
+                true
+            }
+            Episode::Blocked | Episode::Since(_) => false,
+        }
+    }
+
+    pub fn observe(&mut self, now: Instant, waiting: bool) {
+        self.episode = match self.episode {
+            Episode::Clear => Episode::Clear,
+            Episode::Blocked => if waiting { Episode::Since(now) } else { Episode::Clear },
+            Episode::Since(since) => {
+                self.total = self.total.saturating_add(now.saturating_duration_since(since));
+                if waiting { Episode::Since(now) } else { Episode::Clear }
+            }
+        };
+    }
+
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
+    pub fn total(&self) -> Duration {
+        self.total
+    }
+}
+
+impl Holds {
+    pub fn new() -> Holds {
+        Holds { by: None, since: None, readers: Duration::ZERO, evicted: Duration::ZERO }
+    }
+
+    pub fn set(&mut self, by: Option<Holder>) {
+        self.by = by;
+    }
+
+    pub fn observe(&mut self, now: Instant, spent: bool) {
+        if let Some((since, holder)) = self.since {
+            let more = now.saturating_duration_since(since);
+            match holder {
+                Holder::Readers => self.readers = self.readers.saturating_add(more),
+                Holder::Evicted => self.evicted = self.evicted.saturating_add(more),
+            }
+        }
+        self.since = match self.by {
+            Some(holder) if spent => Some((now, holder)),
+            _ => None,
+        };
+    }
+
+    pub fn readers(&self) -> Duration {
+        self.readers
+    }
+
+    pub fn evicted(&self) -> Duration {
+        self.evicted
+    }
+}

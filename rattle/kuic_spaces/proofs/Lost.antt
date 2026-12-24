@@ -1,0 +1,116 @@
+-- Lost packets are counted once, by number.
+from RattleGenerated.Prelude use ⊤, ThisTarget
+mod Lost ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_spaces.crate.needs as needs
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Sequences.Slice use Gets, HasAt
+from Rattle.kuic_spaces.specs.Lemmas.Lost use Turned, below_last, none_left, rising_push, sized_first, sized_join, sized_second, sizes_few, sizes_join, turned_end, turned_none, turned_pop, turned_start
+from Rattle.kuic_spaces.specs.Lost use Below, Rising, Sized, sizes
+from Rattle.kuic_spaces.types use lost-LostPacket
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, length, refl, take, usize_bits, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from RattleLanguage.Target use address_space
+from RattleStatements.ThisTarget use usize_bits_cases
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A `usize` has 64 bits at most.
+narrow : 2 ^ usize_bits ≤ 2 ^ 64
+narrow = elim usize_bits_cases [ inl e ↦ grind (e) | inr e ↦ grind (e) ]
+
+zero_or_more : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
+zero_or_more n = grind
+
+-- Whichever way the last one was looked at, the packet is above all.
+is_new : (all : List lost-LostPacket) (packet : lost-LostPacket) (last : Option (RefValue lost-LostPacket)) → Rising all
+    → Gets (0 < length all) (λ it. HasAt all (length all - 1) it.now) last → (elim last [ Some it ↦ it.now.number < packet.number | None ↦ ⊤ ]) → Below packet.number all
+is_new all packet (Some last) rising gets over = below_last all (length all - 1) last.now packet.number (omega gets.0) rising gets.1 over
+is_new all packet None rising gets over = rw (none_left all (elim (zero_or_more (length all)) [ inl none ↦ none | inr some ↦ absurd (gets some) ])) _
+
+pub lost-impl-Records-push-overflow_add-bytes {𝓁} : needs.lost-impl-Records-push-overflow_add-bytes-goal {𝓁}
+lost-impl-Records-push-overflow_add-bytes known =
+    let self = known.ranges.self-invariant in
+    let few : length known.args.self.old.packets < address_space known.target = known.ranges.self-packets-facts.0 in
+    omega (few, narrow, known.target-width, self.counted, sizes_few known.args.self.old.packets self.sized, known.ranges.packet-size)
+
+pub lost-impl-Records-push-invariant_of-self {𝓁} : needs.lost-impl-Records-push-invariant_of-self-goal {𝓁}
+lost-impl-Records-push-invariant_of-self known =
+    let self = known.ranges.self-invariant in
+    let old = known.args.self.old.packets in
+    let packet = known.args.packet in
+    let is = known.push_back.ensures.value in
+    record {
+      counted = omega (ap sizes is, sizes_join old [ packet ], self.counted);
+      sized = rw is (sized_join old [ packet ] self.sized (known.ranges.packet-size, _));
+      rising = rw is (rising_push old packet self.rising (is_new known.args.self.old.packets known.args.packet known.back.result known.ranges.self-invariant.rising known.back.ensures.value
+      (elim known.after-match-back.branch [
+        inl last ↦ rw last.in-Some.is last.if-number-number.is
+        | inr none ↦ rw none.in-None.is _
+      ])));
+    }
+
+pub lost-impl-Records-push-returns {𝓁} : needs.lost-impl-Records-push-returns-goal {𝓁}
+lost-impl-Records-push-returns known =
+    (is_new known.args.self.old.packets known.args.packet known.back.result known.ranges.self-invariant.rising known.back.ensures.value
+      (elim known.after-match-back.branch [
+        inl last ↦ rw last.in-Some.is last.if-number-number.is
+        | inr none ↦ rw none.in-None.is _
+      ]), ap (λ it. it.packets) known.end-self ∙ known.push_back.ensures.value)
+
+-- ---- take
+
+pub lost-impl-Records-take-packets-init {𝓁} : needs.lost-impl-Records-take-packets-init-goal {𝓁}
+lost-impl-Records-take-packets-init known =
+    let self = known.ranges.self-invariant in
+    record { counted = self.counted; sized = self.sized; turned = rw known.len-left.ensures.value (turned_start known.args.self.old.packets self.rising); }
+
+pub lost-impl-Records-take-packets-preserved {𝓁} : needs.lost-impl-Records-take-packets-preserved-goal {𝓁}
+lost-impl-Records-take-packets-preserved known =
+    absurd (turned_none known.packets.self-packets known.packets.left _ known.packets-test.is refl known.packets.invariant.turned
+      (sym known.pop_back-packet.ensures.last ∙ known.in-None.is))
+
+-- What the last packet leaves.
+abbrev Rest : (packets rest : List lost-LostPacket) (it : lost-LostPacket) (left : ℕ) → Type 0
+Rest packets rest it left =
+    Turned rest (left - 1) × Turned (it ∷ rest) (left - 1) × (sizes packets ≡ sizes rest + it.size) × Sized rest
+
+off : (packets rest : List lost-LostPacket) (it : lost-LostPacket) (left : ℕ) → 0 < left → Sized packets → Turned packets left
+    → get_elem? packets (length packets - 1) ≡ Some it → rest ≡ take (length packets - 1) packets → Rest packets rest it left
+off packets rest it left some sized turned found is =
+    let (without, front, whole) = turned_pop packets left (length packets - 1) it some refl turned found in
+    let whole_ : packets ≡ rest ++ [ it ] = rw is whole in
+    (rw is without, rw is front, omega (ap sizes whole_, sizes_join rest [ it ]), sized_first rest [ it ] (subst Sized whole_ sized))
+
+pub lost-impl-Records-take-overflow_sub-bytes {𝓁} : needs.lost-impl-Records-take-overflow_sub-bytes-goal {𝓁}
+lost-impl-Records-take-overflow_sub-bytes known =
+    let was = known.packets.invariant in
+    let rest = off known.packets.self-packets known.borrow-pop_back.new known.in-Some.field-0 known.packets.left known.packets-test.is was.sized was.turned
+      (sym known.pop_back-packet.ensures.last ∙ known.in-Some.is) known.pop_back-packet.ensures.rest in
+    omega (rest.2, was.counted)
+
+pub lost-impl-Records-take-packets-preserved-2 {𝓁} : needs.lost-impl-Records-take-packets-preserved-2-goal {𝓁}
+lost-impl-Records-take-packets-preserved-2 known =
+    let was = known.packets.invariant in
+    let rest = off known.packets.self-packets known.borrow-pop_back.new known.in-Some.field-0 known.packets.left known.packets-test.is was.sized was.turned
+      (sym known.pop_back-packet.ensures.last ∙ known.in-Some.is) known.pop_back-packet.ensures.rest in
+    elim known.if-is_acked.branch [
+      inl acked ↦ record {
+        counted = omega (rest.2, was.counted, acked.self-bytes-is, ap sizes acked.self-packets-is);
+        sized = rw acked.self-packets-is rest.3;
+        turned = rw (acked.self-packets-is, known.left.is) rest.0;
+      }
+      | inr other ↦
+        let is = other.self-packets-is ∙ other.push_front.ensures.value in
+        record {
+          counted = omega (rest.2, was.counted, other.self-bytes-is, ap sizes is);
+          sized = rw is (known.ranges-value-field-0.packet-size, rest.3);
+          turned = rw (is, known.left.is) rest.1;
+        }
+    ]
+
+pub lost-impl-Records-take-invariant_of-self {𝓁} : needs.lost-impl-Records-take-invariant_of-self-goal {𝓁}
+lost-impl-Records-take-invariant_of-self known =
+    let was = known.packets.invariant in
+    let none : known.packets.left ≡ 0 = omega known.packets-test.is in
+    record { counted = was.counted; sized = was.sized; rising = turned_end known.packets.self-packets (subst (λ left. Turned known.packets.self-packets left) none was.turned); }

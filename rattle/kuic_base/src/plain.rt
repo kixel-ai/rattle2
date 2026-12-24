@@ -68,7 +68,8 @@ impl Offsets {
     #[total]
     pub fn overlapping(&self, start: u64, end: u64) -> Vec<Span> {
         let mut spans = Vec::new();
-        for range in self.set.overlapping(start..end) {
+        // There are never more, so this only says that the loop ends.
+        for range in self.set.overlapping(start..end).take(self.set.len()) {
             spans.push(Span { start: range.start, end: range.end });
         }
         spans
@@ -140,7 +141,7 @@ impl Packets {
     /// All ranges, in order.
     #[total]
     pub fn spans(&self) -> Vec<Span> {
-        let mut spans = Vec::new();
+        let mut spans = Vec::with_capacity(self.set.len());
         for range in self.set.iter() {
             spans.push(Span { start: range.start, end: range.end });
         }

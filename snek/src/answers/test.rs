@@ -62,3 +62,11 @@ fn an_export_with_no_call_is_named() {
     let mentioned = "{\"call\":\"cut\",\"args\":[\"Log::next\"],\"result\":null}\n";
     assert_eq!(wanted.uncalled(mentioned), wanted.exports[1..3]);
 }
+
+#[test]
+fn a_line_that_is_not_json_is_named() {
+    let whole = "{\"call\":\"Log::next\",\"args\":[{\"object\":\"log\"}],\"result\":null}\n{\"drop\":\"log\"}\n";
+    assert_eq!(malformed(whole), None);
+    let unnamed = "{\"call\":\"Log::next\",\"args\":[<a value that has no name>],\"result\":null}";
+    assert_eq!(malformed(&format!("{whole}{unnamed}\n")), Some(unnamed));
+}

@@ -1,0 +1,310 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/moq_route` compile this same file as Rust.
+
+use crate::node::{
+    Broadcast, Change, Changed, Claim, Drain, DrainError, Edit, Forward, Goaway, Hop, Msg, Node, NodeName, Offer, Output, Own, Port,
+    Refused, Released, Role, Served, close_reason, moved_grant, moved_paths,
+};
+use crate::{Trace, drain, hub, mesh, moved, tree};
+use kixel_node::{Filing, Gone, Report};
+use kixel_route::{Attr, Error};
+use moq_net::route::RouteClose;
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Trace, Node, Drain }
+shown! { enum Error { ZeroCost, UnknownNeighbor, Nested, UnknownPrefix, Duplicate, Partial, Unasked, Unrouted, Malformed, Role } }
+shown! { enum Refused { Path, Identity, Node, Rule(error) } }
+shown! { enum RouteClose { Malformed, Role, Unasked, Other } }
+shown! { struct NodeName { relay, marked } }
+shown! { struct Hop { node, session } }
+shown! { struct Broadcast { path, identity, minted } }
+shown! { struct Offer { path, draining, priority, cost, marked } }
+shown! { struct Attr { epoch, above } }
+shown! { struct Claim { item, cost, priority, draining, unavailable, chain, marked } }
+shown! { enum Change { Live(claim), Ended, Lost } }
+shown! { struct Changed { broadcast, change } }
+shown! { struct Filing { marked, remote } }
+shown! { struct Own { filing, changed } }
+shown! { struct Edit { remove, add } }
+shown! {
+    enum Msg {
+        Route { origin, offer }, Claims { origin, changes, floor }, Dead { hop, far }, Drain { node }, Announce { changes }, Ask(edit),
+        Edited, Synced(prefix),
+    }
+}
+shown! { enum Role { Routing(node), Scoped(prefixes), Endpoint } }
+shown! { struct Port { cost, priority, upstream, local, view_local, role } }
+shown! {
+    struct Served { attr, cost, priority, draining, available, primary, exported, chain, marked, named, lifecycle }
+}
+shown! { enum Output { Serve { origin, broadcast, served }, Unserve { origin, broadcast, gone } } }
+shown! { enum Gone { Moved, Lost, Ended, Withdrawn } }
+shown! { enum Forward { Wait, Nowhere, Here, To(node) } }
+shown! { struct Released { orphan, gone } }
+shown! { enum Report { RefuseLooped { observer, count }, RouteChanged { observer, rewritten } } }
+shown! { struct Goaway { uri, timeout } }
+shown! { enum DrainError { Closed, Duplicate, ProtocolViolation } }
+
+#[partial]
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    relays(&mut log);
+    refusals(&mut log);
+    regions(&mut log);
+    leaving(&mut log);
+    whole(&mut log);
+    log.into_text()
+}
+
+fn text(it: &str) -> String {
+    String::from(it)
+}
+
+fn list(items: &[&str]) -> Vec<String> {
+    let mut all = Vec::new();
+    for it in items.iter() {
+        all.push(text(it));
+    }
+    all
+}
+
+fn name(relay: u64) -> NodeName {
+    NodeName { relay, marked: false }
+}
+
+fn camera() -> Broadcast {
+    Broadcast { path: text("demo/camera"), identity: text("7f3a"), minted: false }
+}
+
+fn port(role: Role) -> Port {
+    Port { cost: 2, priority: 5, upstream: false, local: true, view_local: false, role }
+}
+
+fn claim(epoch: u64) -> Change {
+    let item = Attr { epoch, above: 0 };
+    Change::Live(Claim { item, cost: 1, priority: 3, draining: false, unavailable: false, chain: Vec::new(), marked: false })
+}
+
+fn own(change: Change) -> Vec<Own> {
+    let filing = Filing { marked: false, remote: false };
+    vec![Own { filing, changed: Changed { broadcast: camera(), change } }]
+}
+
+/// Hands each message of one node to the other, until neither has any, and answers what each is to serve.
+#[partial]
+fn exchange(log: &mut Log<Here>, one: &mut Node, two: &mut Node, one_key: u64, two_key: u64) {
+    for _ in 0..12 {
+        let mut is_quiet = true;
+        while let Some(msg) = call!(log, Node::wire(log.object("one", &mut *one), one_key)) {
+            is_quiet = false;
+            call!(log, Node::recv(log.object("two", &mut *two), two_key, &msg));
+        }
+        while let Some(msg) = call!(log, Node::wire(log.object("two", &mut *two), two_key)) {
+            is_quiet = false;
+            call!(log, Node::recv(log.object("one", &mut *one), one_key, &msg));
+        }
+        call!(log, Node::flush(log.object("one", &mut *one)));
+        call!(log, Node::flush(log.object("two", &mut *two)));
+        while let Some(output) = call!(log, Node::serve(log.object("two", &mut *two), two_key)) {
+            is_quiet = false;
+            if let Output::Serve { origin, broadcast, served } = output {
+                let _ = served.cost;
+                call!(log, Node::serving(log.object("two", &mut *two), two_key, origin, &broadcast, true));
+            }
+        }
+        if is_quiet {
+            break;
+        }
+    }
+}
+
+/// Two relays, of which the first publishes, and an application at the second.
+#[partial]
+fn relays(log: &mut Log<Here>) {
+    log.gives("one");
+    let Ok(mut one) = call!(log, Node::new(name(1), true, 0)) else { return };
+    log.gives("two");
+    let Ok(mut two) = call!(log, Node::new(name(2), true, 0)) else { return };
+    call!(log, Node::me(log.object("two", &two)));
+    call!(log, Node::own(log.object("one", &mut one), own(claim(1))));
+    let Ok(one_key) = call!(log, Node::connect(log.object("one", &mut one), 10, &port(Role::Routing(name(2))))) else { return };
+    let Ok(two_key) = call!(log, Node::connect(log.object("two", &mut two), 20, &port(Role::Routing(name(1))))) else { return };
+    call!(log, Node::observe(log.object("two", &mut two), two_key, 7));
+    let everything = Edit { remove: Vec::new(), add: list(&[""]) };
+    call!(log, Node::price(log.object("two", &mut two), two_key, 4));
+    call!(log, Node::ask(log.object("one", &mut one), one_key, &everything));
+    call!(log, Node::ask(log.object("two", &mut two), two_key, &everything));
+    call!(log, Node::asking(log.object("two", &two), two_key));
+    call!(log, Node::answered(log.object("two", &two), two_key));
+    exchange(log, &mut one, &mut two, one_key, two_key);
+    call!(log, Node::answered(log.object("two", &two), two_key));
+    call!(log, Node::reports(log.object("two", &mut two)));
+    call!(log, Node::moved(log.object("two", &two)));
+    let camera = camera();
+    call!(log, Node::blocks(log.object("two", &two), &camera));
+    call!(log, Node::blocks_for(log.object("two", &two), 20, &camera));
+    call!(log, Node::forward(log.object("two", &two), 99, None, &camera));
+    call!(log, Node::forward(log.object("two", &two), 99, Some(name(1)), &camera));
+    call!(log, Node::forward(log.object("two", &two), 20, None, &camera));
+    call!(log, Node::forward(log.object("one", &one), 10, None, &camera));
+
+    // An application that asks for a part, and one mount of it.
+    let app = port(Role::Scoped(list(&["demo"])));
+    if let Ok(key) = call!(log, Node::connect(log.object("two", &mut two), 30, &app)) {
+        if let Ok(mount) = call!(log, Node::mount(log.object("two", &mut two), key)) {
+            call!(log, Node::reshape(log.object("two", &mut two), mount, &Edit { remove: Vec::new(), add: list(&["demo/camera"]) }));
+            call!(log, Node::flush(log.object("two", &mut two)));
+            while call!(log, Node::wire(log.object("two", &mut two), mount)).is_some() {}
+            call!(log, Node::disconnect(log.object("two", &mut two), mount));
+        }
+        call!(log, Node::recv(log.object("two", &mut two), key, &Msg::Ask(Edit { remove: Vec::new(), add: list(&["demo"]) })));
+        call!(log, Node::flush(log.object("two", &mut two)));
+        while call!(log, Node::wire(log.object("two", &mut two), key)).is_some() {}
+        let other = Edit { remove: list(&["demo"]), add: list(&["demo/a", "live"]) };
+        call!(log, Node::ask(log.object("two", &mut two), key, &other));
+        call!(log, Node::asking(log.object("two", &two), key));
+        call!(log, Node::finished(log.object("two", &mut two), key));
+        call!(log, Node::disconnect(log.object("two", &mut two), key));
+    }
+
+    // The claim changes, the first relay is stale and then drains, and in the end the session closes.
+    call!(log, Node::own(log.object("one", &mut one), own(claim(2))));
+    exchange(log, &mut one, &mut two, one_key, two_key);
+    call!(log, Node::stale(log.object("two", &mut two), two_key, true));
+    call!(log, Node::flush(log.object("two", &mut two)));
+    call!(log, Node::serve(log.object("two", &mut two), two_key));
+    call!(log, Node::stale(log.object("two", &mut two), two_key, false));
+    call!(log, Node::goaway(log.object("two", &mut two), two_key));
+    call!(log, Node::leave(log.object("one", &mut one), one_key));
+    exchange(log, &mut one, &mut two, one_key, two_key);
+    call!(log, Node::clock(log.object("one", &mut one), 1_000_000_000));
+    call!(log, Node::deadline(log.object("one", &one)));
+    call!(log, Node::timeout(log.object("one", &mut one), 2_000_000_000));
+    call!(log, Node::own(log.object("one", &mut one), own(Change::Ended)));
+    exchange(log, &mut one, &mut two, one_key, two_key);
+    call!(log, Node::own(log.object("one", &mut one), own(claim(3))));
+    exchange(log, &mut one, &mut two, one_key, two_key);
+    call!(log, Node::orphan(log.object("two", &mut two), two_key, name(1), &camera, 55));
+    call!(log, Node::mute(log.object("two", &mut two), two_key));
+    call!(log, Node::disconnect(log.object("two", &mut two), two_key));
+    call!(log, Node::released(log.object("two", &mut two)));
+    call!(log, Node::release_orphans(log.object("two", &mut two)));
+    call!(log, Node::released(log.object("two", &mut two)));
+    call!(log, Node::forward(log.object("two", &two), 99, None, &camera));
+    log.drops("one");
+    log.drops("two");
+}
+
+fn refusals(log: &mut Log<Here>) {
+    call!(log, Node::new(name(0), false, 5));
+    log.gives("endpoint");
+    let Ok(mut node) = call!(log, Node::new(NodeName { relay: 9, marked: true }, false, 5)) else { return };
+    call!(log, Node::me(log.object("endpoint", &node)));
+    call!(log, Node::mount(log.object("endpoint", &mut node), 77));
+    call!(log, Node::price(log.object("endpoint", &mut node), 77, 1));
+    call!(log, Node::serve(log.object("endpoint", &mut node), 77));
+    call!(log, Node::connect(log.object("endpoint", &mut node), 1, &port(Role::Scoped(list(&["a//b"])))));
+    let mut free = port(Role::Routing(name(3)));
+    free.cost = 0;
+    call!(log, Node::connect(log.object("endpoint", &mut node), 1, &free));
+    if let Ok(key) = call!(log, Node::connect(log.object("endpoint", &mut node), 1, &port(Role::Endpoint))) {
+        let nameless = Broadcast { path: text("demo"), identity: text(""), minted: false };
+        call!(log, Node::blocks(log.object("endpoint", &node), &nameless));
+        let changed = Changed { broadcast: camera(), change: claim(1) };
+        let messages: [Msg; 8] = [
+            Msg::Edited,
+            Msg::Synced(text("demo")),
+            Msg::Announce { changes: vec![changed.clone()] },
+            Msg::Claims { origin: name(4), changes: vec![changed], floor: 1 },
+            Msg::Route {
+                origin: name(4),
+                offer: Some(Offer {
+                    path: vec![Hop { node: name(4), session: 0 }],
+                    draining: false,
+                    priority: 1,
+                    cost: 0,
+                    marked: false,
+                }),
+            },
+            Msg::Dead { hop: Hop { node: name(4), session: 1 }, far: name(5) },
+            Msg::Drain { node: name(0) },
+            Msg::Ask(Edit { remove: list(&["x"]), add: Vec::new() }),
+        ];
+        for msg in messages {
+            call!(log, Node::recv(log.object("endpoint", &mut node), key, &msg));
+        }
+    }
+    log.drops("endpoint");
+    let errors: [Error; 10] = [
+        Error::ZeroCost, Error::UnknownNeighbor, Error::Nested, Error::UnknownPrefix, Error::Duplicate, Error::Partial, Error::Unasked,
+        Error::Unrouted, Error::Malformed, Error::Role,
+    ];
+    for error in errors {
+        call!(log, close_reason(error));
+    }
+}
+
+fn regions(log: &mut Log<Here>) {
+    let held = list(&["", "a", "a/b", "a/b/c", "b", "c/d"]);
+    call!(log, moved_paths(list(&["a"]), list(&["a/b"]), held.clone()));
+    call!(log, moved_paths(list(&["a"]), list(&["a"]), held.clone()));
+    call!(log, moved_paths(list(&[""]), list(&["b", "c"]), held.clone()));
+    call!(log, moved_paths(list(&["a/"]), list(&[]), held.clone()));
+    call!(log, moved_grant("a", list(&["b"]), list(&["b/c"]), held.clone()));
+    call!(log, moved_grant("", list(&["a", "b"]), list(&[]), held.clone()));
+    call!(log, moved_grant("", list(&["a/**"]), list(&[]), held));
+}
+
+fn leaving(log: &mut Log<Here>) {
+    log.gives("server");
+    let mut server = call!(log, Drain::new(true));
+    call!(log, Drain::sending(log.object("server", &server)));
+    call!(log, Drain::expires(log.object("server", &mut server), 5));
+    let goaway = Goaway { uri: text("https://example.com/b"), timeout: Some(1_500_001) };
+    call!(log, Drain::send(log.object("server", &mut server), &goaway));
+    call!(log, Drain::send(log.object("server", &mut server), &goaway));
+    let sent = call!(log, Drain::sending(log.object("server", &server)));
+    call!(log, Drain::expires(log.object("server", &mut server), 1_000));
+    call!(log, Drain::expires(log.object("server", &mut server), 9_000));
+    call!(log, Drain::is_draining(log.object("server", &server)));
+    call!(log, Drain::is_demoted(log.object("server", &server)));
+    call!(log, Drain::received(log.object("server", &server)));
+    call!(log, Drain::close(log.object("server", &mut server)));
+    call!(log, Drain::received(log.object("server", &server)));
+    log.gives("client");
+    let mut client = call!(log, Drain::new(false));
+    call!(log, Drain::send(log.object("client", &mut client), &goaway));
+    if let Some(sent) = sent {
+        call!(log, Drain::record(log.object("client", &mut client), &sent));
+        call!(log, Drain::record(log.object("client", &mut client), &sent));
+    }
+    call!(log, Drain::received(log.object("client", &client)));
+    call!(log, Drain::leave(log.object("client", &mut client)));
+    call!(log, Drain::is_draining(log.object("client", &client)));
+    call!(log, Drain::release(log.object("client", &mut client)));
+    call!(log, Drain::sending(log.object("client", &client)));
+    log.gives("peer");
+    let mut peer = call!(log, Drain::new(false));
+    call!(log, Drain::stale(log.object("peer", &mut peer), true));
+    call!(log, Drain::is_draining(log.object("peer", &peer)));
+    call!(log, Drain::is_demoted(log.object("peer", &peer)));
+    call!(log, Drain::stale(log.object("peer", &mut peer), false));
+    call!(log, Drain::is_demoted(log.object("peer", &peer)));
+    log.drops("server");
+    log.drops("client");
+    log.drops("peer");
+}
+
+macro_rules! trace {
+    ($log:ident: $($name:ident)+) => {$(
+        $log.gives("trace");
+        let it = call!($log, $name(&[6, 13, 3, 1, 2, 0, 9, 22, 4]));
+        call!($log, Trace::bytes($log.object("trace", &it)));
+        $log.drops("trace");
+    )+};
+}
+
+fn whole(log: &mut Log<Here>) {
+    trace!(log: mesh hub drain tree moved);
+}

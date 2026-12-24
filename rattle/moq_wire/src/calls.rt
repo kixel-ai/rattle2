@@ -34,7 +34,7 @@ struct Here;
 shown! { hidden Decoded, Trace }
 shown! { enum Version { Lite01, Lite02, Lite03, Lite04, Lite05, Lite06, Lite07, Lite08 } }
 shown! { enum EncodeError { BoundsExceeded, TooLarge, Short, InvalidState, TooMany, Version, Unsupported } }
-shown! { enum Error { TooLong, EmptySegment, InvalidEscape, TooDeep, Wildcard, Navigation, Control } }
+shown! { enum Error { TooLong, EmptySegment, InvalidEscape, TooDeep, Wildcard, Navigation, ControlChar } }
 shown! { enum ReadError { Short, Version, TooLarge { max }, Invalid } }
 shown! {
     enum Kind {
@@ -711,14 +711,14 @@ fn texts(log: &mut Log<Here>) {
 
 fn decoded(log: &mut Log<Here>, it: Option<Decoded>) {
     if let Some(it) = it {
-        call!(log, Decoded::consumed(&it));
-        call!(log, Decoded::written(&it));
+        call!(log, Decoded::consumed(log.object("decoded", &it)));
+        call!(log, Decoded::written(log.object("decoded", &it)));
         log.drops("decoded");
     }
 }
 
 fn traced(log: &mut Log<Here>, it: Trace) {
-    call!(log, Trace::bytes(&it));
+    call!(log, Trace::bytes(log.object("trace", &it)));
     log.drops("trace");
 }
 

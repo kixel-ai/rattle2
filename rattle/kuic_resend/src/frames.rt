@@ -1,0 +1,63 @@
+//! Frames kept to be sent again, and who knows whether they still should be.
+
+use std::collections::VecDeque;
+
+use kuic_fields::{ConnectionId, PathId, ResetToken, StreamId};
+use kuic_frame::StreamMeta;
+
+/// Bytes of the handshake, from `offset` of its stream on.
+#[derive(Clone, Drop)]
+pub struct Crypto {
+    pub offset: u64,
+    pub data: Vec<u8>,
+}
+
+/// A connection ID given to the peer.
+#[derive(Copy, Clone)]
+pub struct IssuedCid {
+    /// The path that it's for.
+    pub path: PathId,
+    pub sequence: u64,
+    pub id: ConnectionId,
+    pub reset_token: ResetToken,
+}
+
+/// What a connection's streams say about frames for them.
+pub trait Streams {
+    /// Whether the connection still waits for room to send in.
+    fn can_send_data_blocked(&self) -> bool;
+    /// Whether the peer may not know yet that a stream was reset.
+    fn can_send_reset(&self, id: StreamId) -> bool;
+    /// Whether the peer should still be asked to stop.
+    fn owes_stop_sending(&self, id: StreamId) -> bool;
+    /// Whether the peer may still send on a stream, and so needs to know how much.
+    fn can_send_flow_control(&self, id: StreamId) -> bool;
+    /// Whether a stream still waits for room to send in.
+    fn is_blocked(&self, id: StreamId) -> bool;
+    /// Queues again what the peer lacks of a frame. False if it lacks nothing.
+    fn retransmit(&mut self, frame: StreamMeta) -> bool;
+}
+
+/// Queues a frame before all with a higher offset.
+///
+/// The peer keeps few bytes past the first it lacks, so those that come again go before later ones, or they may not fit.
+pub fn queue_crypto(queue: &mut VecDeque<Crypto>, frame: Crypto)
+    requires { specs.Ordered queue.old }
+    ensures { specs.Ordered queue.new }
+{
+    let mut at = queue.len();
+    'search: while at > 0 && queue[at - 1].offset > frame.offset {
+        at -= 1;
+    }
+    queue.insert(at, frame);
+}
+
+/// Queues each frame where it belongs.
+pub(crate) fn queue_all(queue: &mut VecDeque<Crypto>, frames: VecDeque<Crypto>)
+    requires { specs.Ordered queue.old }
+    ensures { specs.Ordered queue.new }
+{
+    'frames: for frame in frames {
+        queue_crypto(queue, frame);
+    }
+}

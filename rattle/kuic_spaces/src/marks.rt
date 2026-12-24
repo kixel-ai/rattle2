@@ -1,0 +1,135 @@
+//! What the peer says of the marks of congestion (RFC 9000, section 13.4.2).
+
+use kuic_ack::EcnCounts;
+use kuic_base::varint::VarInt;
+
+/// The marks that the peer counted in a space.
+#[derive(Copy, Clone, Debug)]
+pub struct Marks {
+    /// The last counts of an ACK with a new largest packet. Each space has its own, so that an ACK of one that was handled just
+    /// before doesn't look like bleaching here.
+    feedback: EcnCounts,
+    /// The highest count of CE in an ACK of a packet that was sent to an earlier address, or under an earlier controller. Only marks up
+    /// to this may be of such packets.
+    prior_ce: u64,
+    /// How many such packets were forgotten with a mark. The peer may still count them.
+    prior_forgotten: u64,
+    /// How many marked packets the peer's counts have for sure.
+    accounted: u64,
+}
+
+/// Why ECN is turned off.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum EcnError {
+    Ect0Regression,
+    Ect1Regression,
+    CeRegression,
+    Bleaching,
+    Corruption,
+}
+
+/// No marks yet.
+pub fn no_marks() -> EcnCounts {
+    EcnCounts { ect0: VarInt::from_u32(0), ect1: VarInt::from_u32(0), ce: VarInt::from_u32(0) }
+}
+
+impl Marks {
+    pub fn new() -> Marks {
+        Marks { feedback: no_marks(), prior_ce: 0, prior_forgotten: 0, accounted: 0 }
+    }
+
+    pub fn feedback(&self) -> EcnCounts
+        ensures { result ≡ self.now.feedback }
+    {
+        self.feedback
+    }
+
+    pub fn prior_ce(&self) -> u64
+        ensures { result ≡ self.now.prior_ce }
+    {
+        self.prior_ce
+    }
+
+    pub fn prior_forgotten(&self) -> u64
+        ensures { result ≡ self.now.prior_forgotten }
+    {
+        self.prior_forgotten
+    }
+
+    /// The peer acknowledged this many marked packets.
+    pub fn on_acked(&mut self, marked: u64)
+        ensures { self.new.feedback ≡ self.old.feedback }
+    {
+        self.accounted = self.accounted.saturating_add(marked);
+    }
+
+    /// This many marked packets of an earlier address were forgotten.
+    pub fn on_forgotten(&mut self, marked: u64)
+        ensures { self.new.feedback ≡ self.old.feedback }
+    {
+        self.prior_forgotten = self.prior_forgotten.saturating_add(marked);
+    }
+
+    /// An ACK with these counts was of a marked packet to an earlier address. Its mark is counted by now, so nothing of it can hide a
+    /// later one. An ACK without counts says nothing.
+    pub fn on_prior_acked(&mut self, counts: Option<EcnCounts>)
+        ensures { (self.new.feedback ≡ self.old.feedback) × (self.old.prior_ce ≤ self.new.prior_ce) × (self.new.prior_forgotten ≡ self.old.prior_forgotten) }
+    {
+        if let Some(counts) = counts {
+            self.prior_ce = self.prior_ce.max(counts.ce.into_inner());
+        }
+    }
+
+    /// Takes the counts of an ACK whose packets are accounted for as of the forgotten packets, as far as they are more.
+    ///
+    /// No number says that the peer got a forgotten packet, but its counts do. Each forgotten one explains one count, so that they
+    /// excuse no more than that.
+    #[inline(never)]
+    pub fn on_forgotten_marks(&mut self, counts: Option<EcnCounts>)
+        ensures { (self.new.feedback ≡ self.old.feedback) × (self.new.prior_forgotten ≤ self.old.prior_forgotten) }
+    {
+        let Some(seen) = counts else { return };
+        let total = total(&seen);
+        let unexplained = total.saturating_sub(self.accounted);
+        if unexplained > 0 {
+            self.accounted = total;
+            self.prior_forgotten = self.prior_forgotten.saturating_sub(unexplained);
+            self.on_prior_acked(counts);
+        }
+    }
+
+    /// Checks the counts of an ACK of `newly_acked` marked packets. Returns whether there is congestion. After an error nothing
+    /// changed.
+    pub fn detect(&mut self, newly_acked: u64, counts: EcnCounts) -> Result<bool, EcnError>
+        ensures {
+            elim result [
+              | Ok congested ↦ (self.new ≡ record self.old { feedback = counts }) × specs.Accounts self.old.feedback counts newly_acked × (congested ≡ ltb self.old.feedback.ce counts.ce)
+              | Err _ ↦ self.new ≡ self.old
+            ]
+        }
+    {
+        let ect0 = increase(self.feedback.ect0, counts.ect0).ok_or(EcnError::Ect0Regression)?;
+        let ect1 = increase(self.feedback.ect1, counts.ect1).ok_or(EcnError::Ect1Regression)?;
+        let ce = increase(self.feedback.ce, counts.ce).ok_or(EcnError::CeRegression)?;
+        if ect0.saturating_add(ect1).saturating_add(ce) < newly_acked {
+            return Err(EcnError::Bleaching);
+        }
+        if ect0.saturating_add(ce) < newly_acked || ect1 != 0 {
+            return Err(EcnError::Corruption);
+        }
+        // More than were acknowledged means that ACKs were lost, and has to count too.
+        self.feedback = counts;
+        Ok(ce != 0)
+    }
+}
+
+#[inline]
+fn increase(old: VarInt, new: VarInt) -> Option<u64>
+    ensures { elim result [ Some it ↦ new ≡ old + it | None ↦ new < old ] }
+{
+    new.into_inner().checked_sub(old.into_inner())
+}
+
+fn total(counts: &EcnCounts) -> u64 {
+    counts.ect0.into_inner().saturating_add(counts.ect1.into_inner()).saturating_add(counts.ce.into_inner())
+}

@@ -1,0 +1,11 @@
+-- What a stream's buffer gives is what it has.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Outgoing ⦃this_target : ThisTarget⦄ where
+
+use Rattle.qmux_half.crate.needs as needs
+
+pub outgoing-impl-Outgoing-next-returns-clause-here {𝓁} : needs.outgoing-impl-Outgoing-next-returns-clause-here-goal {𝓁}
+outgoing-impl-Outgoing-next-returns-clause-here known =
+    let first = known.poll_transmit.result.start in
+    grind (known.poll_transmit.ensures.due first, known.ranges.self-buffer-invariant.lost first)

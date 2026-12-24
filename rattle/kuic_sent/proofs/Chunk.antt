@@ -1,0 +1,238 @@
+-- A chunk's values, and the mask that says where they are.
+from RattleGenerated.Prelude use ThisTarget
+mod Chunk ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_sent.crate.needs as needs
+from Prim.Native.Nat use log2, suc, zero, ℕ
+from Rattle.core.specs.Unsafe.Slot use vacant
+from Rattle.kuic_sent.specs.Chunks use Value, held
+from Rattle.kuic_sent.specs.Slots use Agrees, is_full, listed
+from Rattle.kuic_sent.specs.Entries use Each, EndsBefore, find, without
+from Rattle.kuic_sent.specs.Lemmas.Held use first_slot, joined, some_there
+from Rattle.kuic_sent.specs.Lemmas.Listed use
+    still_full, listed_replaced, absent, alone, each_full, each_map, empty, eq_false, eq_true, full_more, full_value, full_within, join, kept, listed_find, listed_from, listed_more, listed_put,
+    listed_take, listed_vacant, nothing_there, same
+from Rattle.kuic_sent.specs.Lemmas.Mask use first_from, is_set, last, none_from, one_bit, outside, puts, some_bit, some_stay, takes, top_bit
+from Rattle.kuic_sent.types use chunk-Chunk
+from RattleGenerated.Prelude use List, None, Option, Some, [], bit_or, drop, eqb, false, inl, inr, length, refl, take, true, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.Bits use one-test_bit, test_bit, test_bit-bit_or, test_bit-two-pow, two-pow-pos
+from native.List use drop-replicate, get_elem?, length-append, length-replicate, length-set, replicate, set
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub chunk-impl-Chunk-new-invariant_of-result {𝓁} : needs.chunk-impl-Chunk-new-invariant_of-result-goal {𝓁}
+chunk-impl-Chunk-new-invariant_of-result known = record {
+    short = known.requires;
+    room = rw (known.put.ensures.value, known.with_capacity-slots.ensures.value, length-set (vacant 4) 0 (Some known.args.value), length-replicate {A = Option Value} 4 None) omega;
+    agrees = rw (known.put.ensures.value, known.with_capacity-slots.ensures.value) (λ at. one-test_bit at ∙ first_slot known.args.value at);
+    some = omega;
+  }
+
+pub chunk-impl-Chunk-new-returns {𝓁} : needs.chunk-impl-Chunk-new-returns-goal {𝓁}
+unfolding replicate
+chunk-impl-Chunk-new-returns known = rw (known.put.ensures.value, known.with_capacity-slots.ensures.value) refl
+
+pub chunk-impl-Chunk-is_only-returns {𝓁} : needs.chunk-impl-Chunk-is_only-returns-goal {𝓁}
+chunk-impl-Chunk-is_only-returns known = rw (one_bit known.args.at known.requires) refl
+
+-- ---- What is there
+
+pub chunk-impl-Chunk-slot-returns-in_err-at {𝓁} : needs.chunk-impl-Chunk-slot-returns-in_err-at-goal {𝓁}
+chunk-impl-Chunk-slot-returns-in_err-at known =
+    let self = known.args.self.now in
+    let under : known.args.number < self.offset = grind only (known.checked_sub-at.ensures.value, known.in_err-at.is) in
+    absent known.args.number (held self) (each_map (held self) (λ it over. omega (over, under)) (listed_from self.offset self.slots))
+
+pub chunk-impl-Chunk-slot-returns-then-mask-eq0 {𝓁} : needs.chunk-impl-Chunk-slot-returns-then-mask-eq0-goal {𝓁}
+chunk-impl-Chunk-slot-returns-then-mask-eq0 known =
+    let self = known.args.self.now in
+    let at = known.in_ok-at.field-0 in
+    let is : known.args.number ≡ self.offset + at = grind only (known.checked_sub-at.ensures.value, known.in_ok-at.is) in
+    let invariant = known.ranges.self-invariant in
+    let none : is_full (get_elem? self.slots at) ≡ false = sym (invariant.agrees at) ∙ elim known.after-if-at-2.branch [
+        inl over ↦ outside self.mask at known.ranges.self-mask over.if-at.is
+        | inr clear ↦ (is_set self.mask at clear.if-at.is).0 clear.if-mask-eq0.is
+      ] in
+    rw is (listed_find self.offset at self.slots ∙ nothing_there (get_elem? self.slots at) none)
+
+pub chunk-impl-Chunk-slot-returns {𝓁} : needs.chunk-impl-Chunk-slot-returns-goal {𝓁}
+chunk-impl-Chunk-slot-returns known =
+    let self = known.args.self.now in
+    let at = known.in_ok-at.field-0 in
+    let is : known.args.number ≡ self.offset + at = grind only (known.checked_sub-at.ensures.value, known.in_ok-at.is) in
+    let full = sym (known.ranges.self-invariant.agrees at) ∙ (is_set self.mask at known.if-at.is).1 known.if-mask-eq0.is in
+    let there = full_value self.slots at full in
+    ((full_within self.slots at full, λ none. grind only (there.1, none)), known.if-at.is, is)
+
+pub chunk-impl-Chunk-last-returns {𝓁} : needs.chunk-impl-Chunk-last-returns-goal {𝓁}
+chunk-impl-Chunk-last-returns known =
+    let self = known.args.self.now in
+    last self.offset self.mask known.leading_zeros.result self.slots known.ranges.self-invariant.some known.ranges.self-invariant.agrees known.leading_zeros.ensures.value
+
+pub chunk-impl-Chunk-next-returns-then-below {𝓁} : needs.chunk-impl-Chunk-next-returns-then-below-goal {𝓁}
+chunk-impl-Chunk-next-returns-then-below known =
+    let self = known.args.self.now in
+    let far : self.offset + 64 ≤ known.args.low = omega (known.if-below.is, known.saturating_sub-below.ensures.value) in
+    each_full self.offset self.slots (λ at is. omega (full_within self.slots at is, known.ranges.self-invariant.room, far))
+
+pub chunk-impl-Chunk-next-returns {𝓁} : needs.chunk-impl-Chunk-next-returns-goal {𝓁}
+chunk-impl-Chunk-next-returns known =
+    let self = known.args.self.now in
+    let low = known.args.low in
+    let below = known.saturating_sub-below.ensures.value in
+    let rest : known.rest.result ≡ self.mask / 2 ^ (low - self.offset) = known.rest.is ∙ ap (λ n. self.mask / 2 ^ n) below in
+    elim known.if-rest-eq0.branch [
+      inl none ↦ rw none.value-is (none_from self.offset self.mask low self.slots known.ranges.self-invariant.agrees (sym rest ∙ none.if-rest-eq0.is))
+      | inr some ↦ rw (some.value-is, below)
+        (first_from self.offset self.mask low some.trailing_zeros.result self.slots known.ranges.self-invariant.agrees
+          (rw (← rest) (grind only (some.if-rest-eq0.is))) (rw (← rest) some.trailing_zeros.ensures.value))
+    ]
+
+-- ---- Changes
+
+pub chunk-impl-Chunk-grow-returns {𝓁} : needs.chunk-impl-Chunk-grow-returns-goal {𝓁}
+chunk-impl-Chunk-grow-returns known =
+    let old = known.args.self.old.slots in
+    rw known.end-self (joined old known.borrow-as_mut_slice.new known.as_mut_slice.result.old known.index.result.new known.capacity-count.result
+        (known.as_mut_slice.ensures.after ∙ known.end-value-3 ∙ known.index.ensures.value.1)
+        (known.end-value-2 ∙ known.move_from.ensures.gains ∙ known.as_mut_slice-2.ensures.before)
+        known.capacity-count.ensures.value (known.as_mut_slice.ensures.before ∙ known.with_capacity-slots.ensures.value))
+
+pub chunk-impl-Chunk-grow-invariant_of-self {𝓁} : needs.chunk-impl-Chunk-grow-invariant_of-self-goal {𝓁}
+chunk-impl-Chunk-grow-invariant_of-self known =
+    let old = known.args.self.old.slots in
+    let invariant = known.ranges.self-invariant in
+    let whole : known.borrow-as_mut_slice.new ≡ old ++ vacant (64 - length old) =
+      joined old known.borrow-as_mut_slice.new known.as_mut_slice.result.old known.index.result.new known.capacity-count.result
+        (known.as_mut_slice.ensures.after ∙ known.end-value-3 ∙ known.index.ensures.value.1)
+        (known.end-value-2 ∙ known.move_from.ensures.gains ∙ known.as_mut_slice-2.ensures.before)
+        known.capacity-count.ensures.value (known.as_mut_slice.ensures.before ∙ known.with_capacity-slots.ensures.value) in
+    rw whole (record {
+      short = invariant.short;
+      room = rw (length-append old (vacant (64 - length old)), length-replicate {A = Option Value} (64 - length old) None) (omega invariant.room);
+      agrees = λ i. invariant.agrees i ∙ sym (full_more old (64 - length old) i);
+      some = invariant.some;
+    })
+
+pub chunk-impl-Chunk-reserve-returns {𝓁} : needs.chunk-impl-Chunk-reserve-returns-goal {𝓁}
+chunk-impl-Chunk-reserve-returns known =
+    let old = known.args.self.old in
+    elim known.if-at-capacity.branch [
+      inl grew ↦ rw (grew.grow.ensures.value, grew.grow.ensures.rest.0) (listed_more old.offset (64 - length old.slots) old.slots)
+      | inr fits ↦ rw fits.end-self refl
+    ]
+
+pub chunk-impl-Chunk-reserve-returns-clause-room {𝓁} : needs.chunk-impl-Chunk-reserve-returns-clause-room-goal {𝓁}
+chunk-impl-Chunk-reserve-returns-clause-room known =
+    let old = known.args.self.old in
+    elim known.if-at-capacity.branch [
+      inl grew ↦
+        let all : length known.args.self.new.slots ≡ 64 =
+          ap length grew.grow.ensures.value ∙ length-append old.slots (vacant (64 - length old.slots))
+          ∙ ap (λ n. length old.slots + n) (length-replicate (64 - length old.slots) None) ∙ omega known.ranges.self-invariant.room in
+        rw all known.requires
+      | inr fits ↦ rw (fits.end-self, ← known.capacity.ensures.value) fits.if-at-capacity.is
+    ]
+
+pub chunk-impl-Chunk-push-returns {𝓁} : needs.chunk-impl-Chunk-push-returns-goal {𝓁}
+chunk-impl-Chunk-push-returns known =
+    let old = known.args.self.old in
+    let ready = known.borrow-reserve.new in
+    let all = known.reserve.ensures.value in
+    rw (known.end-self, known.put.ensures.value) (
+      subst (λ n. listed ready.offset (set ready.slots known.args.at (Some known.args.value)) ≡ held ready ++ [ (n + known.args.at, known.args.value) ])
+        known.reserve.ensures.place
+        (listed_put ready.offset known.args.at ready.slots known.args.value known.reserve.ensures.room
+          (subst (λ it. EndsBefore it (ready.offset + known.args.at)) (sym all) (rw known.reserve.ensures.place known.requires.last)))
+      ∙ ap (λ it. it ++ [ (old.offset + known.args.at, known.args.value) ]) all)
+
+pub chunk-impl-Chunk-push-invariant_of-self {𝓁} : needs.chunk-impl-Chunk-push-invariant_of-self-goal {𝓁}
+chunk-impl-Chunk-push-invariant_of-self known =
+    let at = known.args.at in
+    let ready = known.borrow-reserve.new in
+    let invariant = known.ranges-returned-self.self-invariant in
+    rw (one_bit at known.requires.unnamed-1, known.put.ensures.value) (record {
+      short = invariant.short;
+      room = rw (length-set ready.slots at (Some known.args.value)) invariant.room;
+      agrees = puts ready.mask at ready.slots known.args.value invariant.agrees known.reserve.ensures.room;
+      some = some_bit _ at (test_bit-bit_or ready.mask (2 ^ at) at ∙ rw (test_bit-two-pow at at) (grind));
+    })
+
+pub chunk-impl-Chunk-take-returns {𝓁} : needs.chunk-impl-Chunk-take-returns-goal {𝓁}
+chunk-impl-Chunk-take-returns known =
+    let old = known.args.self.old in sym (listed_find old.offset known.args.at old.slots ∙ ap join known.take.ensures.value)
+
+pub chunk-impl-Chunk-take-returns-clause-rest {𝓁} : needs.chunk-impl-Chunk-take-returns-clause-rest-goal {𝓁}
+chunk-impl-Chunk-take-returns-clause-rest known =
+    let old = known.args.self.old in rw (known.end-self, known.take.ensures.empties) (listed_take old.offset known.args.at old.slots)
+
+pub chunk-impl-Chunk-take-invariant_of-self {𝓁} : needs.chunk-impl-Chunk-take-invariant_of-self-goal {𝓁}
+chunk-impl-Chunk-take-invariant_of-self known =
+    let old = known.args.self.old in
+    let at = known.args.at in
+    let invariant = known.ranges.self-invariant in
+    let small : at < 64 = omega (known.requires.unnamed-1.0, invariant.room) in
+    let bit = invariant.agrees at ∙ ap is_full known.take.ensures.value in
+    rw (one_bit at small, known.take.ensures.empties) (record {
+      short = invariant.short;
+      room = rw (length-set old.slots at None) invariant.room;
+      agrees = takes old.mask at old.slots small known.ranges.self-mask invariant.agrees known.requires.unnamed-1.0;
+      some = some_stay old.mask at small known.ranges.self-mask bit known.requires.more;
+    })
+
+pub chunk-impl-Chunk-take_only-returns {𝓁} : needs.chunk-impl-Chunk-take_only-returns-goal {𝓁}
+chunk-impl-Chunk-take_only-returns known =
+    let self = known.args.self in sym (listed_find self.offset known.args.at self.slots ∙ ap join known.take.ensures.value)
+
+pub chunk-impl-Chunk-take_only-returns-clause-rest {𝓁} : needs.chunk-impl-Chunk-take_only-returns-clause-rest-goal {𝓁}
+chunk-impl-Chunk-take_only-returns-clause-rest known =
+    let self = known.args.self in
+    let at = known.args.at in
+    alone (self.offset + at) (held self) (each_full self.offset self.slots (λ i is.
+      let bit = sym (test_bit-two-pow at i) ∙ ap (λ n. test_bit n i) (sym known.requires.only) ∙ known.ranges.self-invariant.agrees i ∙ is in
+      let here : i ≡ at = grind only (bit) in ap (λ n. self.offset + n) here))
+
+-- ---- Bounds that a caller sees
+
+pub chunk-impl-Chunk-push-returns-clause-room {𝓁} : needs.chunk-impl-Chunk-push-returns-clause-room-goal {𝓁}
+chunk-impl-Chunk-push-returns-clause-room known =
+    let ready = known.borrow-reserve.new in
+    rw (known.end-self, known.put.ensures.value, length-set ready.slots known.args.at (Some known.args.value)) known.ranges-returned-self.self-invariant.room
+
+pub chunk-impl-Chunk-take-returns-clause-room {𝓁} : needs.chunk-impl-Chunk-take-returns-clause-room-goal {𝓁}
+chunk-impl-Chunk-take-returns-clause-room known =
+    let old = known.args.self.old in
+    let at = known.args.at in
+    let invariant = known.ranges.self-invariant in
+    let small : at < 64 = omega (known.requires.unnamed-1.0, invariant.room) in
+    let bit = invariant.agrees at ∙ ap is_full known.take.ensures.value in
+    rw (known.end-self, known.take.ensures.empties)
+      (rw (length-set old.slots at None) invariant.room,
+        some_there old.offset _ (set old.slots at None) (some_stay old.mask at small known.ranges.self-mask bit known.requires.more)
+          (takes old.mask at old.slots small known.ranges.self-mask invariant.agrees known.requires.unnamed-1.0))
+
+-- ---- A value lent to be changed
+
+pub chunk-impl-Chunk-value_mut-returns {𝓁} : needs.chunk-impl-Chunk-value_mut-returns-goal {𝓁}
+chunk-impl-Chunk-value_mut-returns known =
+    let old = known.args.self.old in listed_find old.offset known.args.at old.slots ∙ ap join known.at_mut.ensures.value
+
+pub chunk-impl-Chunk-value_mut-returns-clause-changes {𝓁} : needs.chunk-impl-Chunk-value_mut-returns-clause-changes-goal {𝓁}
+chunk-impl-Chunk-value_mut-returns-clause-changes known =
+    let old = known.args.self.old in
+    rw (known.end-self, known.at_mut.ensures.writes_back) (listed_replaced old.offset known.args.at known.at_mut.result.old known.at_mut.result.new old.slots known.at_mut.ensures.value)
+
+pub chunk-impl-Chunk-value_mut-returns-clause-place {𝓁} : needs.chunk-impl-Chunk-value_mut-returns-clause-place-goal {𝓁}
+chunk-impl-Chunk-value_mut-returns-clause-place known =
+    rw (known.end-self, known.at_mut.ensures.writes_back) (refl, length-set known.args.self.old.slots known.args.at (Some known.at_mut.result.new))
+
+pub chunk-impl-Chunk-value_mut-invariant_of-self {𝓁} : needs.chunk-impl-Chunk-value_mut-invariant_of-self-goal {𝓁}
+chunk-impl-Chunk-value_mut-invariant_of-self known =
+    let old = known.args.self.old in
+    let it = known.at_mut.result in
+    let invariant = known.ranges.self-invariant in
+    rw known.at_mut.ensures.writes_back (record {
+      short = invariant.short;
+      room = rw (length-set old.slots known.args.at (Some it.new)) invariant.room;
+      agrees = λ i. invariant.agrees i ∙ sym (still_full old.slots known.args.at it.old it.new i known.at_mut.ensures.value);
+      some = invariant.some;
+    })

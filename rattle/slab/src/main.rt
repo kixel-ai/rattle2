@@ -18,7 +18,7 @@ fn recorded() {
     record::print(&calls::script());
 }
 
-/// 0 if the cases find no wrong byte. In `bugs.py` it compares them with the interpreter's answers instead.
+/// 0 if the cases find no wrong byte.
 #[unconfined]
 fn main() -> u8 {
     recorded();

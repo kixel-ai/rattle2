@@ -1,0 +1,146 @@
+//! An address that a path is at, and what was measured there.
+
+use kio::clock::Instant;
+use kongest::{Controller, Delivery, Init};
+use kuic_base::varint::VarInt;
+use kuic_packet::SpaceId;
+use kuic_probe::MtuDiscovery;
+use kuic_timing::RttEstimator;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+/// A PATH_CHALLENGE without an answer.
+#[derive(Copy, Clone, Debug)]
+pub struct Challenge {
+    pub token: u64,
+    /// It's due in a packet of its own. After that it only goes with other frames.
+    pub pending: bool,
+    /// Its datagram was short, so the answer validates the address, but not that it carries datagrams of the full size.
+    pub short: bool,
+}
+
+impl Challenge {
+    pub fn new(token: u64) -> Challenge
+        ensures { result ≡ record { token = token; pending = true; short = false } }
+    {
+        Challenge { token, pending: true, short: false }
+    }
+}
+
+/// What the peer is told of the address that it's seen at, once that is validated.
+#[derive(Copy, Clone, Debug)]
+pub enum Report {
+    None,
+    Pending(VarInt),
+    /// It went out with this packet, whose loss makes it pending again.
+    Sent { sequence: VarInt, packet: u64 },
+}
+
+/// The packets in flight there are counted in the path's [`Outstanding`](kuic_sent::Outstanding).
+#[derive(Drop)]
+pub struct PathData<C> {
+    pub remote: SocketAddr,
+    pub report: Report,
+    pub rtt: RttEstimator,
+    /// Whether packets are marked ECT(0).
+    pub sending_ecn: bool,
+    pub congestion: C,
+    /// The counters that are stamped on what the controller hears of. They start anew with it.
+    pub delivery: Delivery,
+    pub challenge: Option<Challenge>,
+    /// The peer can send and receive there. For a client that's always so.
+    pub validated: bool,
+    /// The bytes of all datagrams.
+    pub total_sent: u64,
+    pub total_recvd: u64,
+    pub mtud: MtuDiscovery,
+    /// The first packet after there was a sample of the RTT, for persistent congestion.
+    pub first_packet_after_rtt_sample: Option<(SpaceId, u64)>,
+    /// How many packets later an acknowledged one may be before a packet counts as lost.
+    pub reordering: u32,
+    /// The first number of 1-RTT that wasn't sent before the path came here.
+    pub first_packet: u64,
+}
+
+impl<C: Controller> PathData<C> {
+    pub fn new(remote: SocketAddr, initial_rtt: Duration, reordering: u32, mtud: MtuDiscovery, congestion: C) -> PathData<C>
+        ensures { (result.validated ≡ false) × (result.total_sent ≡ 0) × (result.total_recvd ≡ 0) }
+    {
+        PathData {
+            remote,
+            report: Report::None,
+            rtt: RttEstimator::new(initial_rtt),
+            sending_ecn: true,
+            congestion,
+            delivery: Delivery::default(),
+            challenge: None,
+            validated: false,
+            total_sent: 0,
+            total_recvd: 0,
+            mtud,
+            first_packet_after_rtt_sample: None,
+            reordering,
+            first_packet: 0,
+        }
+    }
+
+    /// An address that is likely behind the same network, as after a NAT rebinding. `congestion` is a copy of the other's.
+    pub fn from_previous(remote: SocketAddr, other: &PathData<C>, congestion: C) -> PathData<C>
+        ensures { (result.validated ≡ false) × (result.total_sent ≡ 0) × (result.total_recvd ≡ 0) × (result.rtt ≡ other.now.rtt) × (result.reordering ≡ other.now.reordering) }
+    {
+        PathData {
+            remote,
+            report: Report::None,
+            rtt: other.rtt,
+            sending_ecn: true,
+            congestion,
+            delivery: other.delivery.clone(),
+            challenge: None,
+            validated: false,
+            total_sent: 0,
+            total_recvd: 0,
+            mtud: other.mtud.fork(),
+            first_packet_after_rtt_sample: other.first_packet_after_rtt_sample,
+            reordering: other.reordering,
+            first_packet: 0,
+        }
+    }
+
+    /// What a new controller for this address starts with.
+    pub fn init(&self, now: Instant, seed: u64) -> Init {
+        Init { now, mtu: self.mtud.current_mtu(), rtt: self.rtt.get(), seed }
+    }
+
+    /// Hands the address to another controller, with counters of its own.
+    pub fn set_congestion(&mut self, congestion: C)
+        ensures { (self.new.validated ≡ self.old.validated) × (self.new.total_sent ≡ self.old.total_sent) × (self.new.total_recvd ≡ self.old.total_recvd) }
+    {
+        self.congestion = congestion;
+        self.delivery = Delivery::default();
+    }
+
+    /// How many bytes may still go to an address that isn't validated: three times what came from there (RFC 9000, section 8.1).
+    pub fn anti_amplification_budget(&self) -> Option<u64>
+        ensures { result ≡ cond self.now.validated None (Some (min (3 * self.now.total_recvd) (2 ^ 64 - 1) - self.now.total_sent)) }
+    {
+        if self.validated {
+            return None;
+        }
+        Some(self.total_recvd.saturating_mul(3).saturating_sub(self.total_sent))
+    }
+
+    /// Whether this many more bytes are too many for an address that isn't validated.
+    pub fn anti_amplification_blocked(&self, bytes: u64) -> bool
+        ensures { result ≡ false → self.now.validated ≡ false → bytes ≡ 0 ⊎ self.now.total_sent + bytes ≤ 3 * self.now.total_recvd }
+    {
+        match self.anti_amplification_budget() {
+            Some(budget) => budget < bytes,
+            None => false,
+        }
+    }
+
+    #[inline]
+    pub fn current_mtu(&self) -> u16 {
+        self.mtud.current_mtu()
+    }
+}

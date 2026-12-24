@@ -1,0 +1,60 @@
+//! Why a connection ends, and how the peer hears of it.
+
+use kuic_base::varint::VarInt;
+use kuic_frame::{ApplicationClose, Close, Code, ConnectionClose, FrameType, TransportError};
+use qmux_wire::MAX_FRAME_SIZE;
+
+#[derive(Drop)]
+pub enum Cause {
+    /// The peer broke the protocol, or we can't go on.
+    Transport(TransportError),
+    /// The peer's transport layer closed the connection.
+    ConnectionClosed { code: Code, frame: Option<FrameType>, reason: Vec<u8> },
+    /// The peer's application did.
+    ApplicationClosed { code: VarInt, reason: Vec<u8> },
+    /// Our application did.
+    LocallyClosed { code: VarInt, reason: Vec<u8> },
+    /// The transport failed, or ended without a word from the peer.
+    Reset,
+    /// The peer's parameters never came.
+    HandshakeTimeout,
+    /// The peer was silent for too long.
+    TimedOut,
+}
+
+/// The connection ended. [`crate::Connection::cause`] says why.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct Lost;
+
+/// The front of a reason. No frame has more of it.
+fn front(reason: &[u8]) -> &[u8]
+    ensures { length result.now ≤ 16384 }
+{
+    &reason[..reason.len().min(MAX_FRAME_SIZE)]
+}
+
+impl Cause {
+    /// What the peer sent.
+    pub fn from_peer(close: Close<'_>) -> Cause {
+        match close {
+            Close::Connection(it) => {
+                Cause::ConnectionClosed { code: it.code, frame: it.frame, reason: it.reason.to_vec() }
+            }
+            Close::Application(it) => Cause::ApplicationClosed { code: it.code, reason: it.reason.to_vec() },
+        }
+    }
+
+    /// Writes the frame that tells the peer, if it should hear of it. It takes at most `room` bytes, which must be 25 or more.
+    pub fn write(&self, out: &mut Vec<u8>, room: usize) {
+        match self {
+            Cause::Transport(error) => {
+                ConnectionClose { code: error.code, frame: error.frame, reason: front(error.reason.as_bytes()) }
+                    .write(out, room);
+            }
+            Cause::LocallyClosed { code, reason } => {
+                ApplicationClose { code: *code, reason: front(reason) }.write(out, room);
+            }
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,67 @@
+-- The goals of `src/covers.rt` about crates and plans.
+from RattleGenerated.Prelude use ThisTarget
+mod Checks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+use Rattle.snek_plan.crate.needs as needs
+from Rattle.snek_plan.crate.proofs.Lists use same_text
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.types use Proven, ledger-Step as Step
+from Rattle.snek_plan.specs.Plans use Is
+from Rattle.snek_plan.specs.Steps use made_by
+from Rattle.snek_plan.types use Mir, draft-Draft as Draft
+from RattleGenerated.Prelude use List, Some, length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- What was made is what the specs say, so the step is that one too.
+is_that : {steps : List Step} {needs : List ℕ} {id : ℕ} {made wanted : Draft} → made ≡ wanted → Is steps needs id made → Is steps needs id wanted
+is_that {steps} {needs} {id} = subst (Is steps needs id)
+
+pub covers-is_library-returns {𝓁} : needs.covers-is_library-returns-goal {𝓁}
+covers-is_library-returns known yes_it_is = record {
+  named =
+    sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same-is_named.ensures.value ∙ known.if-not-is_named.is)
+    ∙ known.deref-2.ensures.value;
+  has_interface = is_that known.interface.ensures.value (known.is-has_interface.ensures.value known.if-not-has_interface.is);
+  has_bodies = is_that known.bodies.ensures.value (known.is-has_bodies.ensures.value known.if-not-has_bodies.is);
+  has_contracts = is_that known.contracts.ensures.value (known.is-has_contracts.ensures.value known.if-not-has_contracts.is);
+  has_theorem = is_that known.theorem.ensures.value (known.is-has_theorem.ensures.value known.if-not-has_theorem.is);
+  has_typing = is_that known.typing.ensures.value (known.is.ensures.value yes_it_is)
+}
+
+pub covers-is_program-returns {𝓁} : needs.covers-is_program-returns-goal {𝓁}
+covers-is_program-returns known _ = record {
+  front = known.element-needs-4.value;
+  compiled = known.element-needs.value;
+  checked = known.element-needs-2.value;
+  linked = known.element-needs-3.value;
+  place = known.in-Some.field-0;
+  claims = known.in-Proven.is ∙ ap Proven known.in-Some.is;
+  wrote =
+    (known.if-step-mir.is,
+      sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same-is_named.ensures.value ∙ known.if-not-is_named.is)
+      ∙ known.deref-3.ensures.value ∙ known.made_by.ensures.value ∙ ap (λ it. made_by it Mir) known.deref-2.ensures.value);
+  has_interface = through (is_that known.interface.ensures.value (known.is-has_interface.ensures.value known.if-not-has_interface.is));
+  has_bodies = through (is_that known.bodies.ensures.value (known.is-has_bodies.ensures.value known.if-not-has_bodies.is));
+  has_theorem = through (is_that known.theorem_of_program.ensures.value (known.is-has_theorem.ensures.value known.if-not-has_theorem.is));
+  has_verdict = through (is_that known.verdict.ensures.value (known.is-has_verdict.ensures.value known.if-not-has_verdict.is))
+}
+  where
+    through : {id : ℕ} {wanted : Draft} → Is known.args.it.now.steps known.as_slice-needs.result.now id wanted
+        → Is known.args.it.now.steps known.args.aim.now.needs id wanted
+    through {id} {wanted} = subst (λ it. Is known.args.it.now.steps it id wanted) known.as_slice-needs.ensures.value
+
+pub covers-is_chain-returns {𝓁} : needs.covers-is_chain-returns-goal {𝓁}
+covers-is_chain-returns known _ =
+    let chain = known.args.chain.now in
+    record {
+      last = known.element-chain.value;
+      is_last = (known.len-2.result - 1, omega, known.element-chain.is);
+      placed = λ i one there. let below = at_bound chain i there in known.crates.invariant.0 i one omega there;
+      whole = λ i one below there. known.crates.invariant.1 i one omega below there
+    }
+
+pub covers-are_ours-returns {𝓁} : needs.covers-are_ours-returns-goal {𝓁}
+covers-are_ours-returns known _ i one there =
+    let below = at_bound known.args.chain.now i there in known.crates.invariant.0 i one omega there

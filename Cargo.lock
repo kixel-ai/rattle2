@@ -1019,6 +1019,7 @@ dependencies = [
  "rand_pcg",
  "snek",
  "snek_ledger",
+ "snek_plan",
 ]
 
 [[package]]
@@ -1713,6 +1714,13 @@ dependencies = [
 
 [[package]]
 name = "snek_ledger"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_plan"
 version = "0.0.0"
 dependencies = [
  "mir2rs",

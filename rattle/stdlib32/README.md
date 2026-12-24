@@ -29,7 +29,7 @@ Rattle proves a crate for every valid target, unless it lists some, and the stan
 
 A theorem leaves out some functions, such as those of a module that its crate lists as unproved. The catalog counts them, and they aren't in this table. No program of ours has one, as [it would get no verdict](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/REFERENCE.md#L72).
 
-Most of our programs have none of these in their MIR. `moq_wire`, `moq_model` and `moq_session` have one, `usize`'s `Step::greatest`. `fanout` has two of the atomics, `spike` one of its own, and `boundary` ten of its own and four of the atomics.
+Most of our programs have none of these in their MIR. `moq_wire`, `moq_model` and `moq_session` have one, `usize`'s `Step::greatest`. `fanout`, `lock_free` and `boundary` have two to four of the atomics, `loudness` has a step of `core`'s elementary functions, `spike` one function of its own, and `boundary` ten.
 
 ## What fails at 32 bits
 

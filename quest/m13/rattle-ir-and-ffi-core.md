@@ -1,23 +1,17 @@
-# [M] Factor out rattle-ir, and write C and C++ with snek ffi
+# [M] Write C and C++ with snek ffi
 
 ## Goal
 
-`snek ffi CRATE --lang c,cpp --out FOLDER` writes a C header, a C++ header and the glue for a proven crate, from its `interface.txt` and MIR alone. `mir2rs`, `snek ffi`, [`mir2js`](/quest/m14/mir2js-core-spike.md) and [`mir2llvm`](/quest/m17/mir2llvm-spike.md) read both with one library.
+`snek ffi CRATE --lang c,cpp --out FOLDER` writes a C header, a C++ header and the glue for a proven crate, from its `interface.txt` and MIR alone. It reads both with [`rattle-ir`](/rattle-ir), as `mir2rs` does.
 
 Not in scope: other languages, and exporting a Rust crate.
 
 ## Plan
 
-**`rattle-ir`, a library crate**
-
-- Move `syntax`, `parse`, `interface`, `types` and `layout` out of [`mir2rs/src`](/mir2rs/src), and the half of `surface` that reads a signature.
-- Two ties to the emitter have to go first. Half of [`surface.rs`](/mir2rs/src/surface.rs) is an `impl Emitter`, which stays in `mir2rs`. And `Types` in [`types.rs`](/mir2rs/src/types.rs) keeps a set of `emit::Instance`, which belongs in the emitter.
-- The Rust that `mir2rs` writes for every crate stays byte-identical.
-
 **The collector**
 
 - Port rust2's `Api` from `ffi/ir/src/ir.rs`, and fill it from `rattle-ir`'s `Interface` in about 800 lines, in place of `nightly/extract`. It has no `rustc_private` and builds on our stable toolchain.
-- It takes what [`mir2rs` gives safe Rust](/README.md#what-safe-rust-can-call), and refuses the rest by name. The two share one check of what crosses, so they can't disagree.
+- It takes what [`mir2rs` gives safe Rust](/README.md#what-safe-rust-can-call), and refuses the rest by name. The two share one check of what crosses, so they can't disagree. It is in [`surface.rs`](/mir2rs/src/surface.rs) of `mir2rs` today, tied to its emitter.
 - **Leaf calls.** Python's GIL and Kotlin's `@FastNative` make other threads wait for a call. rust2 allows that by two facts, `no_foreign_callback` and `no_block` (`ffi/c/src/abi/class.rs`). Fill them for a function that is `total` in `interface.txt`, from a walk over its MIR and all that it calls:
   - `no_foreign_callback`: it reaches no callback and no [stand-in](/README.md#stand-ins).
   - `no_block`: it reaches no futex and no loop, as in rust2. `#[total]` says that a loop ends, and not how soon.
@@ -42,7 +36,7 @@ Not in scope: other languages, and exporting a Rust crate.
 
 **Decisions**
 
-- Decided 2026-12-23: ✅ one library, `rattle-ir`, under `mir2rs`, `snek ffi`, `mir2js` and `mir2llvm` (rejected: a parser in each).
+- Decided 2026-12-23: ✅ one library, `rattle-ir`, under `mir2rs`, `snek ffi`, [`mir2js`](/quest/m14/mir2js-core-spike.md) and [`mir2llvm`](/quest/m17/mir2llvm-spike.md) (rejected: a parser in each).
 - Decided 2026-12-23: ✅ read Rattle's `interface.txt` and MIR (rejected: porting `rust2-extract` and its nightly `rustc`).
 
 ## Hosts

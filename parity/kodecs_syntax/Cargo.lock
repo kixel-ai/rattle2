@@ -132,8 +132,8 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-ir",
  "serde",
- "sha2",
  "toml",
 ]
 
@@ -195,6 +195,13 @@ name = "rand_core"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "rattle-ir"
+version = "0.0.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "rustversion"

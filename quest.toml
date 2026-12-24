@@ -114,12 +114,12 @@ paths = [
   "migrate/**",
   "mir2rs/**",
   "parity/*",
-  "parity/kongest/Cargo.toml",
+  "parity/*/Cargo.toml",
+  "parity/*/run.sh",
   "parity/src/**",
   "parity/tests/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
-  "rattle/*.tsv",
   "rattle/boundary/mir/**",
   "rattle/interpret.sh",
   "rattle/slab/mir/**",
@@ -146,6 +146,37 @@ paths = [
   "snek/**",
 ]
 run = "python3 -I rattle/stdlib32/reach.py --check"
+
+# That `mir2rs` takes each crate that has an `[rs]`. `crates` only sees those that a package in generated/ builds, and not
+# `native_relay/shard`, which `just native-relay-bench` does.
+[tests.emit]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "mir2rs/**",
+  "rattle-ir/**",
+  "rattle/**/mir/**",
+  "rattle/**/snek.toml",
+  "rust-toolchain.toml",
+  "snek.toml",
+  "snek/**",
+]
+after = ["mir"]
+run = '''
+set -euo pipefail
+found=$(git ls-files -co --exclude-standard -- 'rattle/**/snek.toml' | xargs grep -l '^\[rs\]')
+[ -n "$found" ]
+# As `crates` builds it, with an optimized `mir2rs`.
+cargo build -q -p snek
+failed=0
+for it in $found; do
+  it=$(dirname "${it#rattle/}")
+  "${CARGO_TARGET_DIR:-target}/debug/snek" rs emit "$it" || { echo "mir2rs refuses rattle/$it" >&2 && failed=1; }
+done
+exit $failed
+'''
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]
@@ -177,6 +208,7 @@ paths = [
   "Cargo.*",
   "ffi/**",
   "generated/**",
+  "json/**",
   "kuic_buffer/**",
   "mir2rs/**",
   "model/**",
@@ -212,6 +244,7 @@ paths = [
   "Cargo.*",
   "ffi/**",
   "generated/**",
+  "json/**",
   "kuic_buffer/**",
   "mir2rs/**",
   "model/**",

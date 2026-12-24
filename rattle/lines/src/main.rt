@@ -1,0 +1,229 @@
+//! Compiles a program and all crates below it with a compiler that marks where each statement of MIR is written
+//! (`make.py`), and writes that MIR for `mirtext`, and the line of each mark. No proof covers any of it: whoever reads the
+//! lines first compares this MIR without its marks with what was proven.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use base::{IdVec, ItemId, SourceFile, Span};
+use codegen::Unit;
+use driver::Session;
+use engine::Mode;
+use files::Disk;
+use limits::{CompilationConfig, EffortConfig};
+use mir_library::Bodies;
+use mir::{Body, Operand, Rvalue, Statement};
+use object::Rope;
+use pool::Pool;
+use resolve::Expansion;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::process::ExitCode;
+use std::thread::Builder;
+
+/// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
+type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
+
+/// What `make.py` adds to where a statement starts in its file.
+const MARK: u64 = 1 << 63;
+
+/// The crates that may use what is only for the standard library.
+const LIBRARY: [&str; 7] = ["core", "os", "access", "heap", "global", "alloc", "std"];
+
+const USAGE: &str = "usage: lines MIR LINES (CRATE ROOT)...";
+
+fn main() -> ExitCode {
+    let thread = Builder::new().stack_size(limits::WORKER_STACK_BYTES).spawn(|| {
+        let words: Vec<String> = std::env::args().skip(1).collect();
+        match run(&words) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        }
+    });
+    match thread {
+        Ok(thread) => match thread.join() {
+            Ok(code) => code,
+        },
+        Err(error) => {
+            eprintln!("error: can't start a thread: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(words: &[String]) -> Result<(), String> {
+    if words.len() < 4 || words.len() % 2 != 0 {
+        return Err(String::from(USAGE));
+    }
+    let pool = Pool::new(4);
+    let limits = CompilationConfig::default();
+    let mut text = String::new();
+    let mut units = Vec::new();
+    let mut below: Vec<Session> = Vec::new();
+    for pair in words[2..].chunks(2) {
+        let [name, root] = pair else { return Err(String::from(USAGE)) };
+        let mut session = open(name, root, limits, &mut below, &pool)?;
+        let batches = match session.check(&pool) {
+            Ok(it) => it,
+            Err(errors) => return Err(format!("{name} has {} errors", errors.len())),
+        };
+        let lines = Lines::new(&session);
+        let (mut functions, mut declarations) = (Vec::new(), Vec::new());
+        for batch in &batches {
+            for it in batch.functions() {
+                lines.function(it.id(), it.name().as_str(), it.item().get().body, &mut text);
+                functions.push(it.clone());
+            }
+            declarations.extend(batch.declarations().iter().cloned());
+        }
+        units.push(Unit::new(functions, declarations));
+        below.push(session);
+    }
+
+    let main = ItemId::root(&words[words.len() - 2]).child("main");
+    let file: MirFile = ((limits, main), (IdVec::from_vec(units), Rope::from_vec(encoding::list_to_bytes::<Bodies>(&[], 0))));
+    for (path, bytes) in [(&words[0], encoding::to_bytes(&file)), (&words[1], text.into_bytes())] {
+        fs::write(path, bytes).map_err(|error| format!("can't write {path}: {error}"))?;
+    }
+    Ok(())
+}
+
+fn open(name: &str, root: &str, limits: CompilationConfig, below: &mut [Session], pool: &Pool) -> Result<Session, String> {
+    let (mut interfaces, mut layouts) = (Vec::new(), Vec::new());
+    for it in below {
+        let (Ok(interface), Ok(own)) = (it.interface(pool), it.codegen_interface(pool)) else {
+            return Err(format!("what is below {name} has no interface"));
+        };
+        interfaces.push(interface);
+        layouts.push(own);
+    }
+    let mut session = Session::new(Mode::OneShot, name, limits, EffortConfig::default(), interfaces, &layouts);
+    session.omit_library();
+    session.set_may_be_library(LIBRARY.contains(&name));
+    let mut outcome = session.load(&Disk, root, pool);
+    if outcome.is_ok() {
+        outcome = session.load_asked(&Disk, root, pool);
+    }
+    outcome.map_err(|(path, _)| format!("can't load {path}"))?;
+    Ok(session)
+}
+
+/// Where the items of a crate are.
+struct Lines<'a> {
+    session: &'a Session,
+    /// By their paths, but for those that share one.
+    items: HashMap<String, ItemId>,
+    expansions: HashMap<u64, &'a Expansion>,
+    sources: HashMap<u64, (&'a str, &'a SourceFile)>,
+}
+
+impl<'a> Lines<'a> {
+    fn new(session: &'a Session) -> Self {
+        let (mut expansions, mut sources, mut files) = (HashMap::new(), HashMap::new(), Vec::new());
+        for it in session.modules() {
+            sources.insert(it.id().to_bits(), (it.path(), it.source()));
+            files.push(it.id());
+        }
+        for it in session.expansions() {
+            expansions.insert(it.id.to_bits(), it);
+            files.push(it.id);
+        }
+        let (mut items, mut repeated) = (HashMap::new(), HashSet::new());
+        for file in files {
+            for (id, _) in session.items_in(file) {
+                let Some(item) = session.items().find(id) else { continue };
+                let path = String::from(item.path().as_str());
+                if items.insert(path.clone(), id).is_some_and(|other| other != id) {
+                    repeated.insert(path);
+                }
+            }
+        }
+        items.retain(|path, _| !repeated.contains(path));
+        Lines { session, items, expansions, sources }
+    }
+
+    /// The item with this function's body. A closure has no item, but its name starts with that of the one it is in.
+    fn item_of(&self, id: ItemId, name: &str) -> Option<ItemId> {
+        if self.session.written(id).is_some() {
+            return Some(id);
+        }
+        let mut outer = name;
+        while let Some(end) = outer.rfind("::") {
+            outer = &outer[..end];
+            if let Some(id) = self.items.get(outer) {
+                return Some(*id);
+            }
+        }
+        None
+    }
+
+    /// Adds a line with the function's id and name, and if its marks lead to a file, one with its path, and one with each
+    /// mark that has a line, and that line.
+    fn function(&self, id: ItemId, name: &str, body: Body<'_>, text: &mut String) {
+        let mut marks = Vec::new();
+        find_marks(body, &mut marks);
+        marks.sort();
+        marks.dedup();
+        let Some(item) = self.item_of(id, name) else { return };
+        let Some((file, written)) = self.session.written(item) else { return };
+        let whole = written.span();
+        // The marks are in the expansion if the body calls a macro.
+        let expansion = match self.session.try_typed_bodies(item) {
+            Ok(Some((_, it))) => it,
+            _ => return,
+        };
+        let mut path = None;
+        let mut lines = String::new();
+        for mark in marks {
+            let mut span = Span::new((mark - MARK) as u32, 0);
+            let mut file = file;
+            let own = match &expansion {
+                Some(it) => it.file.file().items().get(0).map_or(whole, |it| it.span()),
+                None => whole,
+            };
+            // The compiler made the statement, as for a derive, and gave it no place.
+            if span.start() < own.start() || span.start() - own.start() > own.len() {
+                continue;
+            }
+            if let Some(it) = &expansion {
+                span = it.place(span);
+                file = it.parent;
+            }
+            while let Some(it) = self.expansions.get(&file.to_bits()) {
+                span = it.place(span);
+                file = it.parent;
+            }
+            let Some((own, source)) = self.sources.get(&file.to_bits()) else { continue };
+            path = Some(*own);
+            lines.push_str(&format!("{mark} {}\n", source.line(0, span)));
+        }
+        if let Some(path) = path {
+            text.push_str(&format!("fn {:x} {name}\n{path}\n{lines}", id.to_bits()));
+        }
+    }
+}
+
+fn find_marks(body: Body<'_>, marks: &mut Vec<u64>) {
+    for statement in body {
+        match statement {
+            Statement::Assign(_, Rvalue::Operand(Operand::Constant(_, bits))) if bits >= MARK && bits - MARK < 1 << 32 => marks.push(bits),
+            Statement::WithStorage(_, _, body) | Statement::WithWitness(_, _, _, _, body) | Statement::Block(body) | Statement::Loop(body) => {
+                find_marks(body, marks)
+            }
+            Statement::Cond(_, on_true, on_false) => {
+                find_marks(on_true, marks);
+                find_marks(on_false, marks);
+            }
+            Statement::Switch(_, arms, otherwise) => {
+                for arm in arms {
+                    find_marks(arm.body, marks);
+                }
+                find_marks(otherwise, marks);
+            }
+            _ => {}
+        }
+    }
+}

@@ -21,7 +21,7 @@ struct Manifest {
 struct Config {
     /// The name of its package, if that isn't its folder's.
     package: Option<String>,
-    /// The functions that safe Rust can call.
+    /// The functions that safe Rust can call. The first is of the crate itself, and the others may be of crates that it uses.
     exports: Vec<String>,
     /// The Rust module that takes the place of a Rattle crate.
     #[serde(default)]
@@ -103,6 +103,9 @@ fn subfolders(folder: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+/// Beside `mir.rs`, where each of its lines is from, as [`crate::Map`] reads it.
+pub const MAP: &str = "mir.map";
+
 /// Writes the files of [`generate`] for the crate in this folder, whose MIR [`proof::mir`] has.
 pub fn write(folder: &Path, out: &Path, goal: Goal, exports: Option<&[String]>) -> Result<()> {
     let files = proof::interface(folder)
@@ -127,7 +130,7 @@ pub fn generate(
     mir: &str,
     goal: Goal,
     exports: Option<&[String]>,
-) -> Result<[(&'static str, String); 5]> {
+) -> Result<[(&'static str, String); 6]> {
     let own = parse_config(&folder.join("snek.toml"))?
         .rs
         .ok_or("its snek.toml has no [rs]")?;
@@ -166,6 +169,11 @@ pub fn generate(
         ("api.rs", api),
         ("lib.rs", library.to_string()),
         ("mir.rs", crate::module(&output.mir)),
+        // The items come last.
+        (
+            MAP,
+            output.map.after(crate::module("").lines().count()).text(),
+        ),
         (rt, rt_text),
         (simd, simd_text),
     ])

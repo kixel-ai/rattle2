@@ -1,1 +1,10 @@
 deps = ["kio", "paths"]
+
+# What it is a port of.
+[oracle.files."moq.wire"]
+"rs/kixel-net/src/auth.rs" = "bf32036b84a6d46d8b504b3995deaa78c8ee428b"
+"rs/kixel-net/src/identity.rs" = "ff7061b4f2ca940e90ab53c5f26ce6c2ea1a89f3"
+"rs/kixel-net/src/node.rs" = "33f7f52889782324a2ce9a12709c3ec4d3d4358b"
+"rs/kixel-net/src/path/mod.rs" = "a99b1d91402206e2bb6cc0d283b53e78b9718335"
+"rs/kixel-net/src/path/prefix.rs" = "08e5a4d113cd79424b11de4f25bdb574d2374bf2"
+"rs/kixel-net/src/rate.rs" = "29b72bab5286354120523a04c67c8de2b07f1698"

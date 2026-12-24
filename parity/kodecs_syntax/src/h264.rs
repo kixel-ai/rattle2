@@ -15,7 +15,7 @@ mod said;
 
 use said::{MAX_BYTES, hash};
 
-const ROOT: &str = ".tmp/kodecs-syntax";
+const ROOT: &str = ".tmp/kodecs_syntax/kodecs";
 
 pub const TARGETS: &[Target] = &[
     Target {
@@ -154,7 +154,7 @@ fn label(said: &[u8]) -> String {
 
 fn read_all(folder: &str) -> Vec<Vec<u8>> {
     let mut paths: Vec<_> = std::fs::read_dir(Path::new(ROOT).join(folder))
-        .expect("`fetch.sh` downloads them")
+        .expect("`snek` gets them")
         .map(|it| it.expect("an entry").path())
         .collect();
     paths.sort();
@@ -189,7 +189,7 @@ pub fn captures() -> Vec<(&'static str, Vec<u8>)> {
         .collect()
 }
 
-/// The conformance streams of ITU-T H.264.1, which `fetch.sh conformance` downloads.
+/// The conformance streams of ITU-T H.264.1, which `streams.sh` downloads.
 pub fn streams() {
     let all = read_all("target/streams");
     let bytes: usize = all.iter().map(Vec::len).sum();

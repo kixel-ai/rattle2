@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.session_control.crate.needs use access-impl-Access-reaches-returns-in-Some-goal
+from Rattle.session_control.specs use EndsFirst, live_always, live_before, live_push, without_push
+from Rattle.std.specs.Lemmas.Lookups use with_maps
+from std.Path use subst
+
+pub ruleset default_tactic = (with_maps, live_push, live_always, without_push)
+
+pub access-impl-Access-reaches-returns-in-Some {𝓁} : access-impl-Access-reaches-returns-in-Some-goal {𝓁}
+access-impl-Access-reaches-returns-in-Some known _ =
+    let held = known.args.self.now.held in
+    live_before _ known.in-Some.field-0 held
+      (subst (λ first. EndsFirst first held) known.in-Some.is known.due-due.ensures.first) known.prove

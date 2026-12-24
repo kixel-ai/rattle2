@@ -6,7 +6,7 @@
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/ack_frequency.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/ack_frequency.rs"]
 mod ack_frequency;
 pub(crate) mod api;
 #[allow(
@@ -15,7 +15,7 @@ pub(crate) mod api;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/assembler.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/assembler.rs"]
 mod assembler;
 #[allow(
     dead_code,
@@ -23,7 +23,7 @@ mod assembler;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/bandwidth_probe.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/bandwidth_probe.rs"]
 mod bandwidth_probe;
 #[allow(
     dead_code,
@@ -31,7 +31,7 @@ mod bandwidth_probe;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/keep_alive.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/keep_alive.rs"]
 mod keep_alive;
 #[allow(
     dead_code,
@@ -39,7 +39,7 @@ mod keep_alive;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/lost_packets.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/lost_packets.rs"]
 mod lost_packets;
 #[allow(
     dead_code,
@@ -47,7 +47,7 @@ mod lost_packets;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/mtud.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/mtud.rs"]
 mod mtud;
 #[allow(
     dead_code,
@@ -55,7 +55,7 @@ mod mtud;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/packet_crypto.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/packet_crypto.rs"]
 mod packet_crypto;
 #[allow(
     dead_code,
@@ -63,7 +63,7 @@ mod packet_crypto;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/paths.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/paths.rs"]
 mod paths;
 #[allow(
     dead_code,
@@ -71,7 +71,7 @@ mod paths;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/receive_timestamps.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/receive_timestamps.rs"]
 mod receive_timestamps;
 mod route;
 #[allow(
@@ -80,7 +80,7 @@ mod route;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/sent_packets.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/sent_packets.rs"]
 mod sent_packets;
 #[allow(
     dead_code,
@@ -88,7 +88,7 @@ mod sent_packets;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/slots.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/slots.rs"]
 mod slots;
 #[allow(
     dead_code,
@@ -96,7 +96,7 @@ mod slots;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/opened_spaces.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/opened_spaces.rs"]
 mod spaces;
 #[allow(
     dead_code,
@@ -104,7 +104,7 @@ mod spaces;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/state.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/state.rs"]
 mod state;
 #[allow(
     dead_code,
@@ -112,7 +112,7 @@ mod state;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/stats.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/stats.rs"]
 mod stats;
 mod streams;
 #[allow(
@@ -121,7 +121,7 @@ mod streams;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/connection/timer.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/connection/timer.rs"]
 mod timer;
 
 use paths::PathData;

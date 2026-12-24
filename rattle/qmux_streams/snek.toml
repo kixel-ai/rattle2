@@ -6,3 +6,9 @@ deps = [
   "qmux_half",
   "qmux_order",
 ]
+
+# What it is a port of.
+[oracle.files."moq.qmux"]
+"rs/kuic/src/connection/streams/lease.rs" = "db2b513f04e523eeaf65f5d21e644ec4e5b42d2e"
+"rs/kuic/src/connection/streams/mod.rs" = "1d740d56f630747598115243b90377b12df9ad2c"
+"rs/kuic/src/connection/streams/state.rs" = "6c677229c4ef19c82a71ef7463f12faaad4047fb"

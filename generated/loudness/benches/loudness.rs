@@ -1,4 +1,4 @@
-//! The loops of `loudness` beside hand-written Rust, for `just simd-bench`.
+//! The loops of `loudness` beside hand-written Rust, for `just rs-bench`.
 
 use loudness::{amplitudes, decibels};
 use std::hint::black_box;

@@ -59,3 +59,10 @@ interpreted = [
   "moq_relay::phases_cases",
   "moq_relay::dial_cases",
 ]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/handoff"
+checkout = "moq.handoff"
+answers = "moq.txt"
+count = 1000

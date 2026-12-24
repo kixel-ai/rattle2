@@ -1,0 +1,505 @@
+//! What Rattle's interpreter, the translation and moq's own `moq-archive` all run, to compare them. Each function reads its
+//! arguments from any bytes. `parity/archive` does the same with moq's code.
+
+use crate::retain::Retention;
+use crate::shelf::{Deadline, Listed};
+use crate::track::{Limits, Track};
+use crate::write::{self, Group, Invalid, Object, Unit};
+use moq_archive::index::{Fate, Verdict};
+use moq_archive::key::{ID_MAX, Start};
+use moq_archive::table::{self, Run, Table};
+
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+fn fold_flag(hash: u64, flag: bool) -> u64 {
+    fold(hash, if flag { 1 } else { 0 })
+}
+
+fn fold_option(hash: u64, it: Option<u64>) -> u64 {
+    match it {
+        Some(it) => fold(fold(hash, 1), it),
+        None => fold(hash, 0),
+    }
+}
+
+fn fold_start(hash: u64, start: &Start) -> u64 {
+    fold(fold(hash, start.group()), start.frame())
+}
+
+fn fold_place(hash: u64, start: Option<Start>) -> u64 {
+    match start {
+        Some(start) => fold_start(fold(hash, 1), &start),
+        None => fold(hash, 0),
+    }
+}
+
+#[partial]
+fn fold_starts(mut hash: u64, starts: &[Start]) -> u64 {
+    for start in starts {
+        hash = fold_start(hash, start);
+    }
+    fold(hash, starts.len() as u64)
+}
+
+const SEED: u64 = 0xcbf29ce484222325;
+
+/// Takes the next byte, or 0 if there is none.
+fn next(bytes: &mut &[u8]) -> u8 {
+    match bytes.split_first() {
+        Some((first, rest)) => {
+            *bytes = rest;
+            *first
+        }
+        None => 0,
+    }
+}
+
+/// Mostly small, and else near the largest id or the largest number of a varint.
+fn number(byte: u8) -> u64
+    ensures { result ≤ 0x4000000000000001 }
+{
+    if byte < 232 {
+        (byte % 12) as u64
+    } else if byte < 248 {
+        ID_MAX - 1 + (byte % 4) as u64
+    } else {
+        0x3ffffffffffffffe + (byte % 4) as u64
+    }
+}
+
+/// Runs of skips from what is left.
+#[partial]
+fn read_runs(bytes: &mut &[u8]) -> Vec<Run> {
+    let mut runs = Vec::new();
+    let mut last = 0u64;
+    while bytes.len() > 1 {
+        let gap = next(bytes);
+        let start = last.wrapping_add(number(gap / 4 * 4) / 4 + (gap % 4) as u64);
+        let len = next(bytes);
+        let end = start.wrapping_add((len % 8) as u64);
+        runs.push(Run { start, end });
+        last = end;
+    }
+    runs
+}
+
+fn read_unit(bytes: &mut &[u8], timed: bool) -> Unit {
+    let byte = next(bytes);
+    let some = if byte % 64 == 63 { !timed } else { timed };
+    let timestamp = if some { Some(number(byte / 8 * 8 + 5) + (byte % 8) as u64) } else { None };
+    Unit { timestamp, len: (byte / 32) as u64 }
+}
+
+#[partial]
+fn read_object(bytes: &mut &[u8], timed: bool, recorded: bool) -> Object {
+    let frame_start = number(next(bytes));
+    let count = next(bytes) % 5;
+    let mut groups = Vec::new();
+    let mut last = 0u64;
+    for _ in 0..count {
+        let gap = next(bytes);
+        let sequence = last.wrapping_add(if gap >= 248 { ID_MAX - 1 } else { 0 }).wrapping_add((gap % 6) as u64);
+        let end = next(bytes);
+        let end = match end % 4 {
+            0 | 1 => None,
+            2 => Some(sequence.wrapping_add((end / 4) as u64)),
+            _ => Some((end / 4) as u64),
+        };
+        let mut frames = Vec::new();
+        for _ in 0..next(bytes) % 4 {
+            frames.push(read_unit(bytes, timed));
+        }
+        groups.push(Group { sequence, end, frames });
+        last = sequence;
+    }
+    Object { frame_start, groups, skips: if recorded { Some(read_runs(bytes)) } else { None } }
+}
+
+fn code(why: Invalid) -> u64 {
+    match why {
+        Invalid::Empty => 2,
+        Invalid::Id => 3,
+        Invalid::Sequence => 4,
+        Invalid::Table => 5,
+        Invalid::Timing => 6,
+        Invalid::Overflow => 7,
+    }
+}
+
+#[partial]
+fn same_runs(one: &[Run], other: &[Run]) -> bool {
+    if one.len() != other.len() {
+        return false;
+    }
+    for at in 0..one.len() {
+        if one[at].start != other[at].start || one[at].end != other[at].end {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the reader's table of this object is the object.
+#[partial]
+fn is_read(object: &Object, table: &Table, len: usize) -> bool {
+    if table.frame_start() != object.frame_start || table.payload() != len || table.entry(object.groups.len()).is_some() {
+        return false;
+    }
+    let mut frame = 0usize;
+    let mut offset = 0u64;
+    for at in 0..object.groups.len() {
+        let group = &object.groups[at];
+        let Some(entry) = table.entry(at) else { return false };
+        if entry.sequence != group.sequence || entry.end != group.end || entry.frames != group.frames.len() {
+            return false;
+        }
+        for unit in group.frames.iter() {
+            let Some(read) = table.frame(frame) else { return false };
+            if read.timestamp != unit.timestamp || read.len != unit.len || read.start != offset {
+                return false;
+            }
+            offset = offset.wrapping_add(unit.len);
+            frame = frame.wrapping_add(1);
+        }
+    }
+    match &object.skips {
+        Some(runs) => {
+            for at in 0..runs.len() {
+                let Some(run) = table.skip(at) else { return false };
+                if run.start != runs[at].start || run.end != runs[at].end {
+                    return false;
+                }
+            }
+            table.is_recorded() && table.skip(runs.len()).is_none() && table.frame(frame).is_none()
+        }
+        None => !table.is_recorded() && table.frame(frame).is_none(),
+    }
+}
+
+/// Copies an object, since `encode` takes it.
+#[partial]
+fn copy(object: &Object) -> Object {
+    let mut groups = Vec::new();
+    for group in object.groups.iter() {
+        let mut frames = Vec::new();
+        frames.extend_from_copies(&group.frames);
+        groups.push(Group { sequence: group.sequence, end: group.end, frames });
+    }
+    let skips = match &object.skips {
+        Some(runs) => {
+            let mut copy = Vec::new();
+            copy.extend_from_copies(runs);
+            Some(copy)
+        }
+        None => None,
+    };
+    Object { frame_start: object.frame_start, groups, skips }
+}
+
+/// Writes an object if the first byte is below 192, with timestamps if it is odd and with skips if its next bit is set, or a skip
+/// record. Then it reads that back.
+#[partial]
+pub fn written_cases(bytes: &[u8]) -> u64 {
+    let mut bytes = bytes;
+    let mode = next(&mut bytes);
+    if mode >= 192 {
+        let runs = read_runs(&mut bytes);
+        let out = match write::encode_skips(&runs) {
+            Ok(out) => out,
+            Err(why) => return code(why),
+        };
+        return match table::decode_skips(&out) {
+            Ok(record) if same_runs(&record.runs, &runs) => fold_all(SEED, &out),
+            _ => 0,
+        };
+    }
+    let timed = mode % 2 == 1;
+    let object = read_object(&mut bytes, timed, mode / 2 % 2 == 1);
+    let mut out = match copy(&object).encode(timed) {
+        Ok(out) => out,
+        Err(why) => return code(why),
+    };
+    let len = out.len();
+    let mut byte = 0u8;
+    for group in object.groups.iter() {
+        for unit in group.frames.iter() {
+            for _ in 0..unit.len {
+                out.push(byte);
+                byte = byte.wrapping_add(1);
+            }
+        }
+    }
+    match table::decode(&out, timed) {
+        Ok(table) if is_read(&object, &table, len) => fold_all(SEED, &out),
+        _ => 0,
+    }
+}
+
+#[partial]
+fn fold_all(mut hash: u64, bytes: &[u8]) -> u64 {
+    for &byte in bytes {
+        hash = fold(hash, byte as u64);
+    }
+    fold(hash, bytes.len() as u64)
+}
+
+fn small(group: u64, frame: u64) -> Option<Start> {
+    match Start::new(group, frame) {
+        Ok(start) => Some(start),
+        Err(_) => None,
+    }
+}
+
+/// Resumes a recorder, and then stores objects and skip records and deletes what is too old. The first three bytes say how long
+/// it keeps them and what it finds, and each four after them are a step.
+#[partial]
+pub fn retained_cases(bytes: &[u8]) -> u64 {
+    let mut bytes = bytes;
+    let (keep, found, records) = (next(&mut bytes) % 32, next(&mut bytes) % 4, next(&mut bytes));
+    let mut retention = Retention::new(keep as u64, 0);
+    let (mut now, mut group) = (0u64, 0u64);
+    for _ in 0..found {
+        let Some(start) = small(group, 0) else { return 0 };
+        retention.closed(start, group, now);
+        group = group.wrapping_add(2);
+    }
+    if found > 0 {
+        for at in 0..(records % 3) as u64 {
+            retention.stored(at.wrapping_mul(1 + (records / 32) as u64), (records / 3 % 8) as u64, now);
+        }
+    }
+    let mut hash = SEED;
+    let mut frame = 0u64;
+    while bytes.len() > 0 {
+        let (step, a, b) = (next(&mut bytes), next(&mut bytes), next(&mut bytes));
+        now = now.wrapping_add((next(&mut bytes) % 8) as u64);
+        match step % 8 {
+            0 | 1 | 2 => {
+                if a % 4 == 0 {
+                    frame = frame.wrapping_add(1);
+                } else {
+                    group = group.wrapping_add((a % 4) as u64);
+                    frame = 0;
+                }
+                let Some(start) = small(group, frame) else { return 0 };
+                group = group.wrapping_add((b % 3) as u64);
+                retention.closed(start, group, now);
+            }
+            3 => {
+                frame = frame.wrapping_add(1);
+                let Some(start) = small(group, frame) else { return 0 };
+                retention.ended(start);
+            }
+            4 | 5 => {
+                let high = group.wrapping_add(2).saturating_sub((a % 8) as u64);
+                hash = fold_option(hash, retention.skip(high, now));
+            }
+            _ => {
+                let pruned = retention.prune(now);
+                hash = fold_starts(hash, &pruned.objects);
+                let mut sum = 0u64;
+                for &sequence in pruned.skips.iter() {
+                    sum = sum.wrapping_add(fold(SEED, sequence));
+                }
+                hash = fold(hash, sum);
+            }
+        }
+        hash = fold_option(hash, retention.due());
+    }
+    hash
+}
+
+/// One of 32 starts.
+fn small_start(byte: u8) -> Option<Start> {
+    small((byte / 4 % 8) as u64, (byte % 4) as u64)
+}
+
+/// When an object was written: in the order of their keys, or in none. The largest never are too old.
+fn time_of(at: u8, ordered: bool, shift: u8) -> u64 {
+    if ordered {
+        (at as u64) * 4 + (shift % 4) as u64
+    } else if (at ^ shift) % 16 == 15 {
+        u64::MAX - 3
+    } else {
+        ((at ^ shift) % 32) as u64 * 3
+    }
+}
+
+/// A listing of a set of objects.
+#[partial]
+fn listing(set: u32, ordered: bool, shift: u8) -> Vec<Listed> {
+    let mut found = Vec::new();
+    for at in 0..32u8 {
+        if (set >> at) & 1 == 1 {
+            if let Some(start) = small_start(at) {
+                found.push(Listed { start, modified: time_of(at, ordered, shift) });
+            }
+        }
+    }
+    found
+}
+
+/// Runs of groups 0 to 15, from a set of them.
+#[partial]
+fn runs(set: u16) -> Vec<Run> {
+    let mut runs = Vec::new();
+    let mut from = None;
+    for at in 0..17u8 {
+        let is = at < 16 && (set >> at) & 1 == 1;
+        if is && from.is_none() {
+            from = Some(at as u64);
+        }
+        if !is {
+            if let Some(start) = from {
+                runs.push(Run { start, end: at as u64 });
+                from = None;
+            }
+        }
+    }
+    runs
+}
+
+/// The table of an object of a group far after these, which says that these were skipped.
+#[partial]
+fn beside(kind: u8, runs: Vec<Run>) -> Option<Table> {
+    let recorded = kind % 4 != 1;
+    if kind % 4 == 0 {
+        return None;
+    }
+    let mut frames = Vec::new();
+    frames.push(Unit { timestamp: None, len: 0 });
+    let mut groups = Vec::new();
+    groups.push(Group { sequence: 99, end: None, frames });
+    let object = Object { frame_start: 0, groups, skips: if recorded { Some(runs) } else { None } };
+    match object.encode(false) {
+        Ok(bytes) => match table::decode(&bytes, false) {
+            Ok(table) => Some(table),
+            Err(_) => None,
+        },
+        Err(_) => None,
+    }
+}
+
+/// What became of groups 0 to 15.
+#[partial]
+fn fold_verdict(mut hash: u64, verdict: &Verdict) -> u64 {
+    for group in 0..16u64 {
+        hash = match verdict.fate(group) {
+            Fate::Unknown => fold(hash, 0),
+            Fate::Skipped(run) => fold(fold(fold(hash, 1), run.start), run.end),
+            Fate::Lost(run) => fold(fold(fold(hash, 2), run.start), run.end),
+        };
+    }
+    hash
+}
+
+#[partial]
+fn fold_track(mut hash: u64, track: &Track, ordered: bool, other: &Start) -> u64 {
+    for byte in 0..32u8 {
+        if let Some(start) = small_start(byte) {
+            hash = fold_flag(hash, track.contains(&start));
+            // moq's marks depend on the order in which objects expired.
+            if ordered {
+                hash = fold_option(hash, track.torn(&start));
+            }
+        }
+    }
+    for group in 0..9u64 {
+        hash = match track.deadline(group) {
+            Deadline::Never => fold(hash, 0),
+            Deadline::Gone => fold(hash, 1),
+            Deadline::At(at) => fold(fold(hash, 2), at),
+        };
+    }
+    for group in 0..16u64 {
+        hash = fold_flag(hash, track.is_lost(group));
+    }
+    hash = fold(hash, track.len() as u64);
+    hash = fold_flag(hash, track.is_due());
+    hash = fold_place(hash, track.known());
+    hash = fold_place(hash, track.newest());
+    hash = fold_place(hash, track.at(other.group(), other.frame()));
+    let holding = track.holding(other.group(), other.frame());
+    hash = fold_place(fold_starts(hash, &holding.objects), holding.after);
+    fold_starts(hash, &track.around(other.group()))
+}
+
+/// Lists, reads and drops the objects and skip records of a track. The first byte is how long they are of use, and each nine
+/// after it are a step.
+#[partial]
+pub fn tracks_cases(bytes: &[u8]) -> u64 {
+    let Some((mode, bytes)) = bytes.split_first() else { return 0 };
+    let ordered = *mode >= 128;
+    let age = if mode % 4 == 0 { None } else { Some((mode / 4 % 16) as u64 * 4) };
+    let mut track = Track::new(Limits { age, objects: 64, runs: 64 });
+    let mut hash = SEED;
+    let mut now = 0u64;
+    for it in bytes.as_chunks::<9>().0.iter() {
+        let [step, a, b, c, d, e, f, g, elapsed] = *it;
+        now = now.wrapping_add((elapsed % 32) as u64);
+        let (Some(at), Some(other)) = (small_start(a), small_start(f)) else { return 0 };
+        let set = u32::from_le_bytes([b, c, d, e]);
+        match step % 16 {
+            0 | 1 | 2 | 3 => {
+                let mut found = Vec::new();
+                found.push(Listed { start: at, modified: time_of(a % 32, ordered, g) });
+                hash = match track.add(&found) {
+                    Ok(new) => fold(hash, new as u64),
+                    Err(_) => return 0,
+                };
+            }
+            4 | 5 => {
+                hash = match track.add(&listing(set, ordered, g)) {
+                    Ok(new) => fold(hash, new as u64),
+                    Err(_) => return 0,
+                };
+            }
+            6 | 7 => {
+                let through = if a % 4 == 0 { Some(other) } else { track.known() };
+                hash = match track.reconcile(through, &listing(set, ordered, g)) {
+                    Ok(gone) => fold_flag(hash, gone),
+                    Err(_) => return 0,
+                };
+            }
+            8 => {
+                hash = fold_flag(hash, track.remove(&at));
+            }
+            9 | 10 => {
+                let mut sum = 0u64;
+                for start in track.expire(now).iter() {
+                    sum = sum.wrapping_add(fold_start(SEED, start));
+                }
+                hash = fold(hash, sum);
+            }
+            11 | 12 => {
+                let runs = runs(u16::from_le_bytes([b, c]) & u16::from_le_bytes([d, e]));
+                let sequence = (a % 8) as u64;
+                hash = fold_flag(hash, track.has_record(sequence));
+                let Ok(late) = track.record(sequence, runs) else { return 0 };
+                for run in late.iter() {
+                    hash = fold(fold(hash, run.start), run.end);
+                }
+            }
+            13 => {
+                let mut listed = Vec::new();
+                for at in 0..8u8 {
+                    if (a >> at) & 1 == 1 {
+                        listed.push(at as u64);
+                    }
+                }
+                hash = fold_flag(hash, track.retain_records(&listed));
+            }
+            _ => {
+                let lower = beside(g, runs(u16::from_le_bytes([b, c])));
+                let upper = beside(g / 4, runs(u16::from_le_bytes([d, e])));
+                let (one, two) = ((a % 16) as u64, (f % 16) as u64);
+                let (start, end) = if one < two { (one, two) } else { (two, one) };
+                hash = fold_verdict(hash, &track.judge(start, end, lower.as_ref(), upper.as_ref()));
+            }
+        }
+        hash = fold_track(hash, &track, ordered, &other);
+    }
+    hash
+}

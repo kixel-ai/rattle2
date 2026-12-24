@@ -1,13 +1,20 @@
-//! The names and the docs of a safe function, and the types of other crates.
+//! The names and the docs of a safe function, and the types and functions of other crates.
 
 /// Writes a crate that exports `c::f`, whose interface and MIR are these.
 fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
+    export_all(&["c::f"], interface, mir, extra)
+}
+
+fn export_all(exports: &[&str], interface: &str, mir: &str, extra: &str) -> Result<String, String> {
     let folder = tempfile::tempdir().expect("a folder");
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
     std::fs::create_dir(folder.path().join("mir")).expect("a folder");
-    write("snek.toml", &format!("[rs]\nexports = [\"c::f\"]\n{extra}"));
+    write(
+        "snek.toml",
+        &format!("[rs]\nexports = {exports:?}\n{extra}"),
+    );
     write("mir/interface.txt", interface);
     let files = mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed, None)?;
     let api = files.into_iter().find(|(name, _)| *name == "api.rs");
@@ -261,4 +268,24 @@ fn two_types_of_one_name() {
         "",
         "can't export d::m::T and c::T, which have one name in Rust",
     );
+}
+
+/// Its interface has those that it exports, and asks the same of them as of its own.
+#[test]
+fn a_function_of_another_crate() {
+    let export = |more: &str| {
+        let function = |path: &str, more: &str| {
+            format!("public_fn {path} {{\nparameter it \"u32\"\nresult \"u32\"\n{more}}}\n")
+        };
+        let interface = function("c::f", "") + "crate d\n" + &function("d::g", more);
+        let mir = "fn c::f(_0: u32) -> u32 { return _0 } fn d::g(_0: u32) -> u32 { return _0 }";
+        export_all(&["c::f", "d::g"], &interface, mir, "")
+    };
+    let api = export("").expect("both");
+    has(
+        &api,
+        &["pub fn f(it: u32) -> u32 {", "pub fn g(it: u32) -> u32 {"],
+    );
+    let error = export("clause \"requires\"\n").expect_err("a condition");
+    assert!(error.contains("can't export d::g: "), "{error}");
 }

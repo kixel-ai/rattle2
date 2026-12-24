@@ -1,0 +1,245 @@
+-- `diff` writes the patch, and knows whether it brings the new members back.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Diff ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.specs.Document use Members, flat, one
+from Rattle.moq_json_doc.specs.Lemmas.Contents use contents_first
+from Rattle.moq_json_doc.specs.Lemmas.Headers use cancel, first_length
+from Rattle.moq_json_patch.crate.needs use
+    diff-diff-both-preserved-2-goal, diff-diff-both-preserved-3-goal, diff-diff-both-preserved-4-goal,
+    diff-diff-both-preserved-5-goal, diff-diff-both-preserved-goal, diff-diff-both-smaller-2-goal,
+    diff-diff-both-smaller-3-goal, diff-diff-both-smaller-4-goal, diff-diff-both-smaller-5-goal,
+    diff-diff-both-smaller-goal, diff-diff-deleted-preserved-goal, diff-diff-deleted-smaller-goal,
+    diff-diff-diff-requires-clause-new-goal, diff-diff-diff-requires-clause-old-goal,
+    diff-diff-diff-requires-clause-small-goal, diff-diff-diff-smaller-goal, diff-diff-finish-requires-goal,
+    diff-diff-first-is-requires-goal, diff-diff-first-was-2-requires-goal, diff-diff-first-was-requires-goal,
+    diff-diff-is_plain-requires-goal, diff-diff-is_plain-then-not-is_empty-requires-goal, diff-diff-returns-goal,
+    diff-no_null-first-it-requires-goal, diff-no_null-is_plain-requires-goal, diff-no_null-is_plain-smaller-goal,
+    diff-no_null-members-preserved-goal, diff-no_null-members-smaller-goal,
+    diff-no_null-returns-goal, diff-no_null-returns-then-not-is_plain-goal
+from Rattle.moq_json_patch.specs.Lemmas.Diffs use
+    advance, deeper, done, fresh, gone, gone_last, replaced, same
+from Rattle.moq_json_patch.specs.Lemmas.Merges use passed, refused
+from Rattle.moq_json_patch.specs.Lemmas.Sizes use diff_size
+from Rattle.moq_json_patch.specs.Lemmas.Writes use
+    is_nil, none_left, not_nil, object_payload, started
+from Rattle.moq_json_patch.specs.Patch use diff
+from native.List use length
+from std.List use ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Nulls
+
+pub diff-no_null-first-it-requires {𝓁} : diff-no_null-first-it-requires-goal {𝓁}
+diff-no_null-first-it-requires known =
+    contents_first 8 _ known.members.invariant.valid (not_nil _ _ known.is_empty.ensures.value known.members-test.is)
+
+pub diff-no_null-is_plain-requires {𝓁} : diff-no_null-is_plain-requires-goal {𝓁}
+diff-no_null-is_plain-requires known =
+    object_payload _ _ known.members.invariant.valid
+      (not_nil _ _ known.is_empty.ensures.value known.members-test.is) known.first-it.ensures.value
+
+pub diff-no_null-is_plain-smaller {𝓁} : diff-no_null-is_plain-smaller-goal {𝓁}
+diff-no_null-is_plain-smaller known _ =
+    omega (first_length _ _ known.first-it.ensures.value, known.members.invariant.shorter)
+
+pub diff-no_null-returns-then-not-is_plain {𝓁} : diff-no_null-returns-then-not-is_plain-goal {𝓁}
+diff-no_null-returns-then-not-is_plain known m is =
+    refused _ _ _ known.members.invariant
+      (not_nil _ _ known.is_empty.ensures.value known.members-test.is) known.first-it.ensures.value
+      (λ bytes inner payload object. sym known.if-not-is_plain.is ∙ known.is_plain.ensures.value bytes inner payload object) m is
+
+pub diff-no_null-members-preserved {𝓁} : diff-no_null-members-preserved-goal {𝓁}
+diff-no_null-members-preserved known =
+    passed _ _ _ known.members.invariant
+      (not_nil _ _ known.is_empty.ensures.value known.members-test.is) known.first-it.ensures.value
+      (λ bytes inner payload object. sym known.if-not-is_plain.is ∙ known.is_plain.ensures.value bytes inner payload object)
+
+pub diff-no_null-members-smaller {𝓁} : diff-no_null-members-smaller-goal {𝓁}
+diff-no_null-members-smaller known = omega (first_length _ _ known.first-it.ensures.value)
+
+pub diff-no_null-returns {𝓁} : diff-no_null-returns-goal {𝓁}
+diff-no_null-returns known m is =
+    let (left, is_left, all) = known.members.invariant.all m is in
+    let none = none_left 8 left _ is_left (is_nil _ _ known.is_empty.ensures.value known.members-test.is) in
+    rw none at all
+
+-- ---- Members of both
+
+pub diff-diff-first-was-requires {𝓁} : diff-diff-first-was-requires-goal {𝓁}
+diff-diff-first-was-requires known =
+    contents_first 8 _ known.both.invariant.a_valid (not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is)
+
+pub diff-diff-first-is-requires {𝓁} : diff-diff-first-is-requires-goal {𝓁}
+diff-diff-first-is-requires known =
+    contents_first 8 _ known.both.invariant.b_valid
+      (not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is)
+
+pub diff-diff-both-preserved {𝓁} : diff-diff-both-preserved-goal {𝓁}
+diff-diff-both-preserved known =
+    let some_a = not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is in
+    let some_b = not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is in
+    let first_a = known.first-was.ensures.value in
+    let first_b = known.first-is.ensures.value in
+    advance _ _ _ _ _ _ _ _ _ _ _ known.both.invariant
+      (same _ _ _ _ _ _ some_a some_b first_a first_b (sym known.is_same.ensures.value ∙ known.if-is_same.is))
+      (omega (first_length _ _ first_a, first_length _ _ first_b))
+
+pub diff-diff-both-smaller {𝓁} : diff-diff-both-smaller-goal {𝓁}
+diff-diff-both-smaller known =
+    omega (first_length _ _ known.first-was.ensures.value, first_length _ _ known.first-is.ensures.value)
+
+pub diff-diff-both-preserved-2 {𝓁} : diff-diff-both-preserved-2-goal {𝓁}
+diff-diff-both-preserved-2 known =
+    let some_a = not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is in
+    let some_b = not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is in
+    let first_a = known.first-was.ensures.value in
+    advance _ _ _ _ _ _ _ _ _ _ _ known.both.invariant
+      (gone _ _ _ _ _ _ _ some_a some_b first_a known.first-is.ensures.value
+        (sym known.cmp.ensures.value ∙ known.in-Less.is) known.delete.ensures.value)
+      (omega (first_length _ _ first_a))
+
+pub diff-diff-both-smaller-2 {𝓁} : diff-diff-both-smaller-2-goal {𝓁}
+diff-diff-both-smaller-2 known = omega (first_length _ _ known.first-was.ensures.value)
+
+pub diff-diff-is_plain-requires {𝓁} : diff-diff-is_plain-requires-goal {𝓁}
+diff-diff-is_plain-requires known =
+    object_payload _ _ known.both.invariant.b_valid
+      (not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is)
+      known.first-is.ensures.value
+
+pub diff-diff-both-preserved-3 {𝓁} : diff-diff-both-preserved-3-goal {𝓁}
+diff-diff-both-preserved-3 known =
+    let some_a = not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is in
+    let some_b = not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is in
+    let first_b = known.first-is.ensures.value in
+    rw known.fits.is (advance _ _ _ _ _ _ _ _ _ _ _ known.both.invariant
+      (fresh _ _ _ _ _ _ _ _ some_a some_b known.first-was.ensures.value first_b
+        (sym known.cmp.ensures.value ∙ known.in-Greater.is) known.is_plain.ensures.value
+        known.extend_from_copies.ensures.value)
+      (omega (first_length _ _ first_b)))
+
+pub diff-diff-both-smaller-3 {𝓁} : diff-diff-both-smaller-3-goal {𝓁}
+diff-diff-both-smaller-3 known = omega (first_length _ _ known.first-is.ensures.value)
+
+-- ---- Two objects
+
+pub diff-diff-diff-requires-clause-old {𝓁} : diff-diff-diff-requires-clause-old-goal {𝓁}
+diff-diff-diff-requires-clause-old known =
+    object_payload _ _ known.both.invariant.a_valid
+      (not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is)
+      known.first-was.ensures.value known.if-tag-eq8.is
+
+pub diff-diff-diff-requires-clause-new {𝓁} : diff-diff-diff-requires-clause-new-goal {𝓁}
+diff-diff-diff-requires-clause-new known =
+    object_payload _ _ known.both.invariant.b_valid
+      (not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is)
+      known.first-is.ensures.value known.if-tag-eq8-then-tag-eq8.is
+
+pub diff-diff-diff-requires-clause-small {𝓁} : diff-diff-diff-requires-clause-small-goal {𝓁}
+diff-diff-diff-requires-clause-small known =
+    omega (first_length _ _ known.first-was.ensures.value, first_length _ _ known.first-is.ensures.value,
+      known.both.invariant.shorter, known.requires.small)
+
+pub diff-diff-diff-smaller {𝓁} : diff-diff-diff-smaller-goal {𝓁}
+diff-diff-diff-smaller known _ =
+    omega (first_length _ _ known.first-was.ensures.value, first_length _ _ known.first-is.ensures.value,
+      known.both.invariant.shorter)
+
+pub diff-diff-finish-requires {𝓁} : diff-diff-finish-requires-goal {𝓁}
+diff-diff-finish-requires known =
+    let (x, is_x) = object_payload _ _ known.both.invariant.a_valid
+      (not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is)
+      known.first-was.ensures.value known.if-tag-eq8.is in
+    let (y, is_y) = object_payload _ _ known.both.invariant.b_valid
+      (not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is)
+      known.first-is.ensures.value known.if-tag-eq8-then-tag-eq8.is in
+    (_, _, flat (diff x y),
+      started _ _ _ _ _ known.start-at.ensures.wrote (known.diff.ensures.value x y is_x is_y).0,
+      sym known.start-at.ensures.place, sym known.len.ensures.value,
+      rw known.len.ensures.value known.first-is.ensures.value.short_key,
+      omega (diff_size x y, ap length is_x.0, ap length is_y.0, first_length _ _ known.first-was.ensures.value,
+        first_length _ _ known.first-is.ensures.value, known.both.invariant.shorter, known.requires.small))
+
+pub diff-diff-both-preserved-4 {𝓁} : diff-diff-both-preserved-4-goal {𝓁}
+diff-diff-both-preserved-4 known =
+    let some_a = not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is in
+    let some_b = not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is in
+    let first_a = known.first-was.ensures.value in
+    let first_b = known.first-is.ensures.value in
+    let (x, is_x) = object_payload _ _ known.both.invariant.a_valid some_a first_a known.if-tag-eq8.is in
+    let (y, is_y) = object_payload _ _ known.both.invariant.b_valid some_b first_b known.if-tag-eq8-then-tag-eq8.is in
+    let wrote = known.diff.ensures.value x y is_x is_y in
+    rw known.fits.is (advance _ _ _ _ _ _ _ _ _ _ _ known.both.invariant
+      (deeper _ _ _ _ (flat (diff x y)) _ _ _ _ some_a some_b first_a first_b
+        (sym known.cmp.ensures.value ∙ known.in-Equal.is) (sym known.is_same.ensures.value ∙ known.if-is_same.is)
+        known.if-tag-eq8.is known.if-tag-eq8-then-tag-eq8.is
+        (λ v w is_v is_w.
+          let again = known.diff.ensures.value v w is_v is_w in
+          ((cancel known.borrow-start.new known.borrow-start.new _ _ refl (sym wrote.0 ∙ again.0)).1, again.1))
+        (known.finish.ensures.value _ _ (flat (diff x y))
+          (started _ _ _ _ _ known.start-at.ensures.wrote wrote.0)
+          (sym known.start-at.ensures.place) (sym known.len.ensures.value)))
+      (omega (first_length _ _ first_a, first_length _ _ first_b)))
+
+pub diff-diff-both-smaller-4 {𝓁} : diff-diff-both-smaller-4-goal {𝓁}
+diff-diff-both-smaller-4 known =
+    omega (first_length _ _ known.first-was.ensures.value, first_length _ _ known.first-is.ensures.value)
+
+-- ---- Another value
+
+pub diff-diff-is_plain-then-not-is_empty-requires {𝓁} : diff-diff-is_plain-then-not-is_empty-requires-goal {𝓁}
+diff-diff-is_plain-then-not-is_empty-requires known =
+    object_payload _ _ known.both.invariant.b_valid
+      (not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is)
+      known.first-is.ensures.value
+
+pub diff-diff-both-preserved-5 {𝓁} : diff-diff-both-preserved-5-goal {𝓁}
+diff-diff-both-preserved-5 known =
+    let some_a = not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is in
+    let some_b = not_nil _ _ known.is_empty-then-not-is_empty.ensures.value known.if-not-is_empty-then-not-is_empty.is in
+    let first_a = known.first-was.ensures.value in
+    let first_b = known.first-is.ensures.value in
+    rw known.fits.is (advance _ _ _ _ _ _ _ _ _ _ _ known.both.invariant
+      (replaced _ _ _ _ _ _ _ _ some_a some_b first_a first_b
+        (sym known.cmp.ensures.value ∙ known.in-Equal.is) (sym known.is_same.ensures.value ∙ known.if-is_same.is)
+        (elim known.not-then-tag-eq8.branch [
+          | inl way ↦ grind only (way.if-tag-eq8.is)
+          | inr way ↦ grind only (way.if-tag-eq8-then-tag-eq8.is)
+          ])
+        known.is_plain-then-not-is_empty.ensures.value known.extend_from_copies-then-not-is_empty.ensures.value)
+      (omega (first_length _ _ first_a, first_length _ _ first_b)))
+
+pub diff-diff-both-smaller-5 {𝓁} : diff-diff-both-smaller-5-goal {𝓁}
+diff-diff-both-smaller-5 known =
+    omega (first_length _ _ known.first-was.ensures.value, first_length _ _ known.first-is.ensures.value)
+
+-- ---- What is left
+
+pub diff-diff-first-was-2-requires {𝓁} : diff-diff-first-was-2-requires-goal {𝓁}
+diff-diff-first-was-2-requires known =
+    contents_first 8 _ known.deleted.invariant.0.a_valid
+      (not_nil _ _ known.is_empty-2.ensures.value known.deleted-test.is)
+
+pub diff-diff-deleted-preserved {𝓁} : diff-diff-deleted-preserved-goal {𝓁}
+diff-diff-deleted-preserved known =
+    let some_a = not_nil _ _ known.is_empty-2.ensures.value known.deleted-test.is in
+    let no_b = known.deleted.invariant.1 some_a in
+    let first_a = known.first-was-2.ensures.value in
+    (advance _ _ _ _ _ _ _ _ _ _ _ known.deleted.invariant.0
+      (gone_last _ _ _ _ _ _ some_a no_b first_a known.delete-2.ensures.value)
+      (omega (first_length _ _ first_a)),
+      λ _. no_b)
+
+pub diff-diff-deleted-smaller {𝓁} : diff-diff-deleted-smaller-goal {𝓁}
+diff-diff-deleted-smaller known = omega (first_length _ _ known.first-was-2.ensures.value)
+
+pub diff-diff-returns {𝓁} : diff-diff-returns-goal {𝓁}
+diff-diff-returns known =
+    done _ _ _ _ _ _ _ _ _ known.deleted.invariant.0
+      (is_nil _ _ known.is_empty-2.ensures.value known.deleted-test.is)
+      known.no_null.ensures.value known.extend_from_copies-2.ensures.value

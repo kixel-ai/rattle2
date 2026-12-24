@@ -1,0 +1,159 @@
+-- `merge` writes the members that RFC 7396 gives.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Merge ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.specs.Document use Members, flat, one
+from Rattle.moq_json_doc.specs.Lemmas.Checking use cut_of
+from Rattle.moq_json_doc.specs.Lemmas.Contents use contents_first
+from Rattle.moq_json_doc.specs.Lemmas.Headers use cancel, first_length
+from Rattle.moq_json_patch.crate.needs use
+    merge-merge-finish-requires-goal, merge-merge-first-change-requires-goal,
+    merge-merge-merge-requires-clause-patch-goal, merge-merge-merge-requires-clause-small-goal,
+    merge-merge-merge-smaller-goal, merge-merge-patch-preserved-2-goal, merge-merge-patch-preserved-goal,
+    merge-merge-patch-smaller-2-goal, merge-merge-patch-smaller-goal, merge-merge-returns-goal,
+    merge-seek-first-it-requires-goal, merge-seek-members-preserved-goal, merge-seek-members-smaller-goal,
+    merge-seek-returns-goal, merge-seek-returns-in-Equal-goal, merge-seek-returns-in-Greater-goal
+from Rattle.moq_json_patch.specs.Lemmas.Merges use
+    advance, changed, found_none, found_there, gives_all, gives_merged, gives_nothing, seek_next
+from Rattle.moq_json_patch.specs.Lemmas.Sizes use merge_size
+from Rattle.moq_json_patch.specs.Lemmas.Writes use
+    copied_front, is_nil, none_left, not_nil, object_payload, shorter_rest, started
+from Rattle.moq_json_patch.specs.Patch use merge
+from native.List use length, length-append
+from std.List use [], append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Finding a key
+
+pub merge-seek-first-it-requires {𝓁} : merge-seek-first-it-requires-goal {𝓁}
+merge-seek-first-it-requires known =
+    contents_first 8 _ known.members.invariant.valid (not_nil _ _ known.is_empty.ensures.value known.members-test.is)
+
+pub merge-seek-members-preserved {𝓁} : merge-seek-members-preserved-goal {𝓁}
+merge-seek-members-preserved known =
+    seek_next _ _ _ _ known.members.invariant (not_nil _ _ known.is_empty.ensures.value known.members-test.is)
+      known.first-it.ensures.value (sym known.cmp.ensures.value ∙ known.in-Less.is)
+
+pub merge-seek-members-smaller {𝓁} : merge-seek-members-smaller-goal {𝓁}
+merge-seek-members-smaller known = omega (first_length _ _ known.first-it.ensures.value)
+
+pub merge-seek-returns-in-Equal {𝓁} : merge-seek-returns-in-Equal-goal {𝓁}
+merge-seek-returns-in-Equal known =
+    found_there _ _ _ _ _ known.members.invariant
+      (not_nil _ _ known.is_empty.ensures.value known.members-test.is)
+      known.first-it.ensures.value (sym known.cmp.ensures.value ∙ known.in-Equal.is) refl refl
+      (λ object. elim known.if-tag-eq8.branch [
+        | inl way ↦ ap (λ base. base.now) way.base-is
+        | inr way ↦ absurd (way.if-tag-eq8.is object)
+        ])
+      (λ other. elim known.if-tag-eq8.branch [
+        | inl way ↦ absurd (other way.if-tag-eq8.is)
+        | inr way ↦ ap (λ base. base.now) way.base-is
+        ])
+
+pub merge-seek-returns-in-Greater {𝓁} : merge-seek-returns-in-Greater-goal {𝓁}
+merge-seek-returns-in-Greater known = found_none _ _ _ _ known.members.invariant refl refl refl
+      (λ left is value further.
+        let some_left = not_nil _ _ known.is_empty.ensures.value known.members-test.is in
+        let cut = cut_of 8 126 left _ _ is some_left known.first-it.ensures.value in
+        rw (cut.is, sym known.cmp.ensures.value ∙ known.in-Greater.is) refl)
+
+pub merge-seek-returns {𝓁} : merge-seek-returns-goal {𝓁}
+merge-seek-returns known =
+    found_none _ _ _ _ known.members.invariant refl refl refl
+      (λ left is value further.
+        rw (none_left 8 left _ is (is_nil _ _ known.is_empty.ensures.value known.members-test.is)) refl)
+
+-- ---- One member of the patch
+
+pub merge-merge-first-change-requires {𝓁} : merge-merge-first-change-requires-goal {𝓁}
+merge-merge-first-change-requires known =
+    contents_first 8 _ known.patch.invariant.rest_valid (not_nil _ _ known.is_empty.ensures.value known.patch-test.is)
+
+pub merge-merge-merge-requires-clause-patch {𝓁} : merge-merge-merge-requires-clause-patch-goal {𝓁}
+merge-merge-merge-requires-clause-patch known =
+    object_payload _ _ known.patch.invariant.rest_valid (not_nil _ _ known.is_empty.ensures.value known.patch-test.is)
+      known.first-change.ensures.value known.if-tag-eq8.is
+
+pub merge-merge-merge-requires-clause-small {𝓁} : merge-merge-merge-requires-clause-small-goal {𝓁}
+merge-merge-merge-requires-clause-small known =
+    omega (shorter_rest _ _ known.first-change.ensures.value, known.seek-found.ensures.value.shorter,
+      known.patch.invariant.shorter, known.requires.small)
+
+pub merge-merge-merge-smaller {𝓁} : merge-merge-merge-smaller-goal {𝓁}
+merge-merge-merge-smaller known _ =
+    omega (first_length _ _ known.first-change.ensures.value, known.seek-found.ensures.value.shorter,
+      known.patch.invariant.shorter)
+
+pub merge-merge-finish-requires {𝓁} : merge-merge-finish-requires-goal {𝓁}
+merge-merge-finish-requires known =
+    let (x, is_x) = known.seek-found.ensures.value.base in
+    let (y, is_y) = object_payload _ _ known.patch.invariant.rest_valid
+      (not_nil _ _ known.is_empty.ensures.value known.patch-test.is) known.first-change.ensures.value known.if-tag-eq8.is in
+    (_, _, flat (merge x y),
+      started _ _ _ _ _ known.start-at.ensures.wrote (known.merge.ensures.value x y is_x is_y),
+      sym known.start-at.ensures.place, sym known.len-then-tag-eq8.ensures.value,
+      rw known.len-then-tag-eq8.ensures.value known.first-change.ensures.value.short_key,
+      omega (merge_size y x, ap length is_x.0, ap length is_y.0, first_length _ _ known.first-change.ensures.value,
+        known.seek-found.ensures.value.shorter, known.patch.invariant.shorter, known.requires.small))
+
+pub merge-merge-patch-preserved {𝓁} : merge-merge-patch-preserved-goal {𝓁}
+merge-merge-patch-preserved known =
+    let some_left = not_nil _ _ known.is_empty.ensures.value known.patch-test.is in
+    let first = known.first-change.ensures.value in
+    let spot = known.seek-found.ensures.value in
+    let before = copied_front _ _ _ _ _ _ _ _ spot.members_are known.len.ensures.value known.len-2.ensures.value
+      known.split_at.ensures.front known.extend_from_copies.ensures.value in
+    let (x, is_x) = spot.base in
+    let (y, is_y) = object_payload _ _ known.patch.invariant.rest_valid some_left first known.if-tag-eq8.is in
+    let begun = known.start-at.ensures.wrote in
+    let wrote = known.finish.ensures.value _ _ (flat (merge x y))
+      (started _ _ _ _ _ begun (known.merge.ensures.value x y is_x is_y))
+      (sym known.start-at.ensures.place) (sym known.len-then-tag-eq8.ensures.value) in
+    advance _ _ _ _ _ _ _ _ _ known.patch.invariant
+      (changed _ _ _ _ _ _ _ some_left first spot
+        (gives_merged _ (flat (merge x y)) _ known.if-tag-eq8.is
+          (λ v w is_v is_w.
+            (cancel known.borrow-start.new known.borrow-start.new _ _ refl
+              (sym (known.merge.ensures.value x y is_x is_y) ∙ known.merge.ensures.value v w is_v is_w)).1))
+        (wrote ∙ ap (λ front. front ++ one known.first-change.result.key.now 8 (flat (merge x y))) before))
+      (omega (first_length _ _ first, spot.shorter))
+
+pub merge-merge-patch-smaller {𝓁} : merge-merge-patch-smaller-goal {𝓁}
+merge-merge-patch-smaller known = omega (first_length _ _ known.first-change.ensures.value)
+
+pub merge-merge-patch-preserved-2 {𝓁} : merge-merge-patch-preserved-2-goal {𝓁}
+merge-merge-patch-preserved-2 known =
+    let some_left = not_nil _ _ known.is_empty.ensures.value known.patch-test.is in
+    let first = known.first-change.ensures.value in
+    let spot = known.seek-found.ensures.value in
+    let before = copied_front _ _ _ _ _ _ _ _ spot.members_are known.len.ensures.value known.len-2.ensures.value
+      known.split_at.ensures.front known.extend_from_copies.ensures.value in
+    let less : length known.seek-found.result.next.now + length known.first-change.result.rest.now
+        ≤ length known.patch.left.now + length known.patch.patch.now =
+      omega (first_length _ _ first, spot.shorter) in
+    elim known.if-tag-ne0.branch [
+    | inl way ↦
+        advance _ _ _ _ _ _ _ _ _ known.patch.invariant
+          (changed _ _ _ _ _ _ _ some_left first spot
+            (gives_all _ _ _ first way.if-tag-ne0.is known.if-tag-eq8.is) (way.out-is ∙ way.extend_from_copies-then-tag-ne0.ensures.value
+              ∙ ap (λ front. front ++ known.first-change.result.all.now) before))
+          less
+    | inr way ↦
+        advance _ _ _ _ _ _ _ _ _ known.patch.invariant
+          (changed _ _ _ _ _ _ _ some_left first spot (gives_nothing _ _ way.if-tag-ne0.is) (way.out-is ∙ before ∙ sym (append-nil _)))
+          less
+    ]
+
+pub merge-merge-patch-smaller-2 {𝓁} : merge-merge-patch-smaller-2-goal {𝓁}
+merge-merge-patch-smaller-2 known = omega (first_length _ _ known.first-change.ensures.value)
+
+pub merge-merge-returns {𝓁} : merge-merge-returns-goal {𝓁}
+merge-merge-returns known x y is_x is_y =
+    let (v, w, is_v, is_w, wrote) = known.patch.invariant.all x y is_x is_y in
+    let none = none_left 8 w _ is_w (is_nil _ _ known.is_empty.ensures.value known.patch-test.is) in
+    known.extend_from_copies-2.ensures.value ∙ ap (◌++◌ known.patch.out) is_v.0 ∙ (rw none at wrote)

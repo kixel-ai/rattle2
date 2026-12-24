@@ -1,4 +1,4 @@
-//! A [`Report`] that keeps what a group says, for `facade.rs` to read. `../fetch.sh` makes this a module of moq-net's
+//! A [`Report`] that keeps what a group says, for `facade.rs` to read. `../patch.sh` makes this a module of moq-net's
 //! `model/cache.rs`, and has such a report call it.
 
 use std::cell::Cell;

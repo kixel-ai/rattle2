@@ -1,5 +1,5 @@
-//! What each way costs on one thread, so without contention: for `just lock-free-bench sim` in instructions, and with
-//! `bench` in time. `threads.rs` has two and more threads.
+//! What each way costs on one thread, so without contention: for `just rs-bench lock_free`. `threads.rs` has two and more
+//! threads.
 
 use lock_free::{Costs, Secret};
 use parity_lock_free::{DESIGNS, Design, Once, Push, Read, UnderLock, derive, ring, secret};

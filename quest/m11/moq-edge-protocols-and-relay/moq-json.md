@@ -1,18 +1,19 @@
-# [L] Port and prove that moq-json converges
+# [M] Port and prove moq-json's streams and windows
 
 ## Goal
 
-A reader of a JSON track that applies what the writer sent ends with the writer's value, proven for merge patches, snapshots, streams and windows. Rust and JavaScript can then share one core.
+A reader of a JSON stream or window that applies what the writer sent ends with the writer's entries, in order, and never more than the window. [`moq_json`](/README.md#json-tracks) already has the rest of `moq-json`: values, merge patches and snapshots. Rust and JavaScript can then share one core.
 
 ## Plan
 
-- Port `diff`, `merge`, `state`, `strict`, `snapshot`, `stream` and `window` of `moq-json` to several crates of under 1,000 lines, on one JSON value type in Rattle. Text and `serde` types stay in Rust, where the diff walks a `Serializer` today. Compare the cost of building a value first.
+- Advisor: `split`. Values, merge patches and snapshots came first, in [this PR](https://github.com/kixel-ai/rattle2/pull/145), as streams and windows share only the check of a document with them.
+- Port `stream` and `window` of `moq-json` to a crate `moq_json_window` beside `moq_json`, on the documents of `moq_json_doc`. A header is `{"offset":N,"start":N,"records":[..]}`, and an operation pushes or pops. Text and `serde` types stay in `rattle-json`.
 - **Prove:**
-  - `merge(old, diff(old, new))` is `new`, for each `new` that a merge patch can express. RFC 7396 can't set a member to null, so the encoder sends a snapshot there.
-  - A reader that starts at any group, or loses one, converges at the next snapshot.
-  - A window's reader has the writer's entries, in order, and never more than the window.
-  - Depth and size have a bound, nothing panics, and every call ends.
-- Compare with `moq-json`, the `json-patch` crate and `js/json` on random values and edits. Numbers have to survive as `moq-json`'s do, so record what it promises for large integers and floats. Test the translation in debug, release, ASan, Miri and `wasm32`.
+  - A window's reader has the writer's entries, in order, and never more than the window, whichever group it starts at or loses.
+  - A stream's reader has each entry of a group once and in order.
+  - Counts, indexes and sizes have a bound, nothing panics, and every call ends.
+- Compare with `moq-json` and `js/json` on random scripts, by [`parity/json`](/parity/json) with `just parity` and `just json-js`, and test the translation in debug, release, ASan, Miri and `wasm32`.
+- By reading, not yet tested: Rust takes `"start":null` and ignores unknown members of a header, and TypeScript refuses that `start`. TypeScript takes `1.0` and `-0` as an index, and Rust refuses them. List what the comparison finds, as the README does for snapshots.
 
 ## Hosts
 

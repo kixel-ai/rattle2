@@ -62,6 +62,7 @@ word std::thread-parallelism-available_parallelism
 word std::thread-sleeping-try_sleep
 
 # What our programs have of those, and of their own
+av1_sequence: 514 functions, 452 of the library, 0 only for 64 bits
 boundary: 1981 functions, 1756 of the library, 14 only for 64 bits
   boundary::numbers::i128s
   boundary::numbers::i16s
@@ -87,7 +88,7 @@ h264_transform: 160 functions, 126 of the library, 0 only for 64 bits
 hls: 519 functions, 457 of the library, 0 only for 64 bits
 kernels: 44 functions, 42 of the library, 0 only for 64 bits
 kodecs_h264: 1012 functions, 797 of the library, 0 only for 64 bits
-kodecs_h265: 1090 functions, 772 of the library, 0 only for 64 bits
+kodecs_h265: 1127 functions, 838 of the library, 0 only for 64 bits
 kodecs_rtmp_wire: 634 functions, 525 of the library, 0 only for 64 bits
 kongest: 1129 functions, 682 of the library, 0 only for 64 bits
 kuic_base: 938 functions, 793 of the library, 0 only for 64 bits
@@ -101,9 +102,10 @@ lock_free: 627 functions, 572 of the library, 3 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64::store
 loudness: 565 functions, 561 of the library, 1 only for 64 bits
   core::num::elementary::faithful::next_one
-moq_archive: 993 functions, 778 of the library, 0 only for 64 bits
+moq_archive: 1150 functions, 795 of the library, 0 only for 64 bits
 moq_auth: 1476 functions, 1147 of the library, 0 only for 64 bits
 moq_jitter: 967 functions, 664 of the library, 0 only for 64 bits
+moq_json: 531 functions, 465 of the library, 0 only for 64 bits
 moq_model: 1925 functions, 1213 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
 moq_msf: 1139 functions, 1039 of the library, 0 only for 64 bits

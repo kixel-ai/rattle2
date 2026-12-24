@@ -1,0 +1,25 @@
+/// Why a sequence header can't be read.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub enum Error {
+    /// It ends before all of its fields.
+    Eof,
+    /// `obu_forbidden_bit` is set.
+    Forbidden,
+    /// `reduced_still_picture_header` is set, and `still_picture` isn't.
+    Reduced,
+    /// `num_ticks_per_picture_minus_1` is above 2^32 - 2, the most that AV1 allows.
+    PictureInterval,
+    /// The unit has more than [`rbsp::bits::MAX_BYTES`] bytes.
+    Budget,
+}
+
+impl From<rbsp::Error> for Error {
+    fn from(error: rbsp::Error) -> Error {
+        match error {
+            rbsp::Error::Golomb => Error::PictureInterval,
+            rbsp::Error::Budget => Error::Budget,
+            // Nothing else reads a range or the end of a unit.
+            _ => Error::Eof,
+        }
+    }
+}

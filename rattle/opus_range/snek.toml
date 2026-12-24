@@ -22,3 +22,18 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["opus_range::cases::range_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kodecs_syntax"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kodecs_syntax"
+checkout = "kodecs.syntax"
+answers = "kodecs.txt"
+count = 100000
+
+[oracle.files."kodecs.syntax"]
+"kodecs-opus/src/safe/range/decoder.rs" = "2aedc03233053a84abf44b78291e74bb1f2a2315"
+"kodecs-opus/src/safe/range/mod.rs" = "81b3c03da0ab07b8b7c2bc50f87f414d21c55606"

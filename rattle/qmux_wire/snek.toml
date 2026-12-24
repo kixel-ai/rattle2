@@ -1,1 +1,7 @@
 deps = ["kio", "kuic_base", "kuic_fields", "kuic_frame", "kuic_params"]
+
+# What it is a port of.
+[oracle.files."moq.qmux"]
+"rs/kuic/src/connection/mux/params.rs" = "2286fcf39ee3258be9f5ec2296ac086027e1c853"
+"rs/kuic/src/connection/mux/timer.rs" = "2bbd32ba8a24f8cadfa6ed3fbcf2b02ae7d5be4b"
+"rs/kuic/src/connection/mux/wire.rs" = "af0858a933292543ffcf93fcbc01208681fac629"

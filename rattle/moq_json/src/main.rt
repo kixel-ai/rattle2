@@ -1,0 +1,83 @@
+//! moq-json's values and frames: which JSON is taken, which frames bring a reader to a new value, and what a reader makes of
+//! them. Text and `serde` stay in Rust, which passes each value as a block of bytes that `moq_json_doc` describes.
+//!
+//! It is a program because only a program has the MIR that `mir2rs` translates.
+
+#![total]
+#![never_panics]
+
+mod cases;
+pub mod decoder;
+pub mod encoder;
+
+/// Why a frame or a value is refused.
+#[derive(Clone, Copy, Drop)]
+pub enum Error {
+    /// It isn't a value that `moq_json_doc` takes.
+    Refused(moq_json_doc::Refusal),
+    /// It is larger than the limit.
+    TooLarge,
+    /// A delta came before any snapshot.
+    MissingSnapshot,
+}
+
+/// The largest block of a value. Two of them, and the patch between them, have lengths of 32 bits.
+pub const MAX_BLOCK: usize = 0x4000_0000;
+
+/// Checks a block, and gives its value.
+pub fn read(block: &[u8]) -> Result<moq_json_doc::Value<'_>, moq_json_doc::Refusal>
+    ensures sound { (value : _) → result ≡ Ok value → block.now ≡ specs.spelled [] value }
+    ensures complete { specs.IsDocument block.now → (value : _) × (result ≡ Ok value) }
+{
+    moq_json_doc::read(block)
+}
+
+/// The first value of an array, and the array after it, or `None` if there is no more.
+#[inline]
+pub fn next_element<'a>(elements: moq_json_doc::Elements<'a>) -> Option<(moq_json_doc::Value<'a>, moq_json_doc::Elements<'a>)>
+    ensures some {
+        (value rest : _) → result ≡ Some (value, rest) → elements.rest.now ≡ specs.spelled [] value ++ rest.rest.now
+    }
+    ensures none { result ≡ None → elements.rest.now ≡ [] }
+{
+    let mut rest = elements;
+    let value = rest.next()?;
+    Some((value, rest))
+}
+
+/// The first key of an object with its value, and the object after them, or `None` if there is no more.
+#[inline]
+pub fn next_member<'a>(
+    members: moq_json_doc::Members<'a>,
+) -> Option<(&'a str, moq_json_doc::Value<'a>, moq_json_doc::Members<'a>)>
+    ensures some {
+        (key value rest : _) → result ≡ Some (key, value, rest)
+          → members.rest.now ≡ specs.spelled key.now value ++ rest.rest.now
+    }
+    ensures none { result ≡ None → members.rest.now ≡ [] }
+{
+    let mut rest = members;
+    let (key, value) = rest.next()?;
+    Some((key, value, rest))
+}
+
+/// The header of a value: how long its key is, its tag, and how long its payload is. There is none if a part doesn't fit.
+///
+/// The tags are 0 for null, 1 for false, 2 for true, 3 for an integer from 0 on, 4 for the bits of a negative one, 5 for
+/// those of a double, 6 for a string, 7 for an array and 8 for an object.
+#[inline]
+pub fn header(key: usize, tag: u64, payload: usize) -> Option<u64> {
+    if key >= 0x1000_0000 || tag > 8 || payload as u64 >= 0x1_0000_0000 {
+        return None;
+    }
+    Some(moq_json_doc::header(key, tag, payload))
+}
+
+/// What the steps of a script gave, as `cases.rt` describes.
+pub fn frames_cases(script: &[u8]) -> u64 {
+    cases::run(script)
+}
+
+fn main() -> u8 {
+    if frames_cases(&[1, 1, 3, 0, 0]) == 0 { 1 } else { 0 }
+}

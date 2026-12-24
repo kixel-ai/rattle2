@@ -315,6 +315,7 @@ kongest: toolchain
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
     rattle/snek.sh upstream parity/wire
+    rattle/snek.sh upstream parity/net
     quest gate parity/size/size.sh
 
 # Translate the rule of kixel-net's Agda proof, and write the cases that tie it to the router as proofs about that rule and ours. `just prove` checks them, and that the two rules are equal.

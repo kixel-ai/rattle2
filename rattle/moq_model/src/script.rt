@@ -1,7 +1,7 @@
 //! Steps for the parts that have no wire messages: `clock`, `ledger`, `paths` and `times` run them, and give all that the
 //! parts answer.
 //!
-//! `parity/wire` compiles those same files as Rust, with the real crates behind `api`. So the two run the same steps, and
+//! `parity/net` compiles those same files as Rust, with the real crates behind `api`. So the two run the same steps, and
 //! their answers have to be the same bytes.
 
 use std::fmt::{Debug, Display, Write};

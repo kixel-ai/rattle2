@@ -92,7 +92,7 @@ impl GroupIn {
                     }
                 }
                 At::Body(len) => {
-                    let count = rest.len().min(usize::try_from(len).unwrap_or(usize::MAX));
+                    let count = usize::try_from(len).map_or(rest.len(), |len| len.min(rest.len()));
                     let (body, more) = rest.split_at(count);
                     rest = more;
                     let len = len.saturating_sub(count as u64);

@@ -61,6 +61,10 @@ track-saturating|moq_track|interpreter|debug|ops.rs|format!("{a}.saturating_{nam
 track-precondition|moq_track|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 track-bounds|moq_track|interpreter|debug|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|left == right
 track-leak|moq_track|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+session-saturating|moq_session|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
+session-precondition|moq_session|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+session-bounds|moq_session|interpreter|debug|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|unsafe precondition
+session-leak|moq_session|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 route-leak|moq_route|interpreter tree_cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 kuic-remainder|kuic_base|cases|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|left == right
 kuic-less|kuic_base|cases|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|left == right

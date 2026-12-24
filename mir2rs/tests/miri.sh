@@ -32,6 +32,7 @@ if [ $# = 0 ]; then
 	tests+=(lite_cases ietf_cases announces_cases clock_cases ledger_cases paths_cases times_cases codes_cases)
 	tests+=(objects_cases options_cases ranges_cases requests_cases adverts_cases sessions_cases real_crates_agree messages_come_back unknown_versions message_cases values_cross a_datagram_is)
 	tests+=(keys_cases folded_cases tables_cases indexes_cases writes_cases loads_cases cuts_cases moq_agrees names_come_back a_loader_is a_slow_store an_object_is a_hole_is only_a_key a_cutter_waits frames_of_nothing)
+	tests+=(pair_cases)
 	tests+=(claims_cases text_cases grant_cases wire_cases lease_cases the_real_crate_agrees answers_are_text)
 	tests+=(transform_cases blocks_match the_largest_coefficients only_52 a_block_needs)
 	tests+=(varint_run_cases xor_cases the_examples_of varints_of_every the_example_of the_packet_number masks_of_every)

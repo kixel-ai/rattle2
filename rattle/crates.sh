@@ -23,7 +23,7 @@ moq_mux_core) printf '%s\n' rangemap moq_mux_core ;;
 moq_archive) printf '%s\n' kio paths kixel_net moq_coding rangemap moq_archive ;;
 moq_model) printf '%s\n' kio paths kixel_net moq_coding rangemap moq_data moq_record moq_pace moq_model ;;
 moq_track) printf '%s\n' slab rangemap track_parts moq_track ;;
-moq_session) printf '%s\n' kio paths kixel_net moq_coding moq_ietf moq_lite slab rangemap track_parts moq_track session_parts moq_session ;;
+moq_session) printf '%s\n' kio paths kixel_net moq_coding moq_ietf moq_lite slab rangemap track_parts moq_track session_parts session_tracks moq_session ;;
 moq_route) printf '%s\n' kio paths kixel_net kixel_route kixel_relay kixel_node moq_coding moq_net moq_route ;;
 *)
 	echo "crates.sh: $1 isn't a program we translate" >&2

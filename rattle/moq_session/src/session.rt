@@ -5,10 +5,10 @@
 
 ghost { use Rattle.session_parts.types as parts };
 
-use crate::publish::Publication;
+use session_tracks::publish::Publication;
 use crate::stream::{Opened, Role, Stream};
-use crate::subscribe::{Outcome, Subscription};
-use crate::wire::{VERSION, place};
+use session_tracks::subscribe::{Outcome, Subscription};
+use session_tracks::wire::{VERSION, place};
 use moq_coding::{Path, SessionError, StreamError};
 use moq_lite::{Range, Setup, Subscribe, Track};
 use moq_track::engine::Engine;

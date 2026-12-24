@@ -6,14 +6,9 @@
 
 pub mod cases;
 pub mod edge;
-mod group_in;
-mod group_out;
 mod hear;
-mod publish;
 pub mod session;
 mod stream;
-pub mod subscribe;
-mod wire;
 
 pub use cases::{pair_cases, peer_cases};
 

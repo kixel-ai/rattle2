@@ -2,10 +2,10 @@
 
 ghost { use Rattle.session_parts.types as parts };
 
-use crate::group_in::GroupIn;
-use crate::group_out::GroupOut;
-use crate::publish::Publication;
-use crate::subscribe::{Outcome, Subscription};
+use session_tracks::group_in::GroupIn;
+use session_tracks::group_out::GroupOut;
+use session_tracks::publish::Publication;
+use session_tracks::subscribe::{Outcome, Subscription};
 use moq_track::engine::Engine;
 use session_parts::half::How;
 use session_parts::inbox::Inbox;

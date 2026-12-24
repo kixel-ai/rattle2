@@ -2,7 +2,7 @@
 //! ends them when it is dropped.
 
 use crate::session::{Action, Next, Session};
-use crate::subscribe::Outcome;
+use session_tracks::subscribe::Outcome;
 use moq_coding::Order;
 use moq_lite::{Anchor, Position, Range};
 use moq_track::config::Config;

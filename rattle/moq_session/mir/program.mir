@@ -802,7 +802,7 @@ fn "moq_session::edge::impl-Endpoint::next"(_0: non_null) -> t0 {
     term t15 = moq_session::session::Action
     term t16 = track_parts::table::Id
     term t17 = moq_session::edge::Stream
-    term t18 = moq_session::subscribe::Outcome
+    term t18 = session_tracks::subscribe::Outcome
     let _1: t0
     let _2: non_null
     let _3: t2
@@ -4196,7 +4196,7 @@ fn "moq_session::session::impl-Session::bytes"(_0: non_null, _1: non_null, _2: t
     term t6 = moq_session::stream::Stream
     term t7 = track_parts::table::Table<t6>
     term t8 = moq_session::stream::Role
-    term t9 = moq_session::group_out::GroupOut
+    term t9 = session_tracks::group_out::GroupOut
     term t10 = const 0
     term t11 = [t0; t10]
     let _3: t1
@@ -4238,7 +4238,7 @@ fn "moq_session::session::impl-Session::bytes"(_0: non_null, _1: non_null, _2: t
             switch _26 {
                 9 => {
                     _11 = address_of *(_10: t8).9.0
-                    _12 = call "moq_session::group_out::impl-GroupOut::bytes"(_11, _1)
+                    _12 = call "session_tracks::group_out::impl-GroupOut::bytes"(_11, _1)
                     _25 = extract _12.0.1
                     _23 = extract _12.0.0
                     _9 = construct t1.0(_23, _25)
@@ -4669,14 +4669,14 @@ fn "moq_session::hear::impl-Session::fin"(_0: non_null, _1: non_null, _2: t0) ->
     term t5 = track_parts::table::Table<t4>
     term t6 = session_parts::inbox::Inbox
     term t7 = moq_session::stream::Role
-    term t8 = moq_session::group_in::GroupIn
+    term t8 = session_tracks::group_in::GroupIn
     term t9 = u64
     term t10 = generated_2ddfb47c19085556<t0, t9, t9>
     term t11 = moq_track::engine::Engine
-    term t12 = moq_session::subscribe::Subscription
-    term t13 = moq_session::subscribe::Outcome
+    term t12 = session_tracks::subscribe::Subscription
+    term t13 = session_tracks::subscribe::Outcome
     term t14 = moq_coding::error::StreamError
-    term t15 = moq_session::publish::Publication
+    term t15 = session_tracks::publish::Publication
     term t16 = session_parts::talk::Answers
     term t17 = moq_coding::error::SessionError
     term t18 = session_parts::talk::Once
@@ -4847,11 +4847,11 @@ fn "moq_session::hear::impl-Session::fin"(_0: non_null, _1: non_null, _2: t0) ->
                     _14 = extract _15.0.2
                     _20 = address_of *(_11: t8)
                     _21 = address_of *(_3: t4).0.1
-                    _19 = call "moq_session::group_in::impl-GroupIn::is_whole"(_20, _21)
+                    _19 = call "session_tracks::group_in::impl-GroupIn::is_whole"(_20, _21)
                     cond _19 {
                         _24 = address_of *(_1: t11)
                         _23 = address_of *(_11: t8)
-                        _25 = call "moq_session::group_in::impl-GroupIn::finish"(_23, _24)
+                        _25 = call "session_tracks::group_in::impl-GroupIn::finish"(_23, _24)
                         block {
                             block {
                                 _27 = address_of *(_0: t3)
@@ -4867,7 +4867,7 @@ fn "moq_session::hear::impl-Session::fin"(_0: non_null, _1: non_null, _2: t0) ->
                                 _28 = extract _26.1.0
                                 _31 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_13, _14)
                                 _30 = address_of *(_28: t12)
-                                _32 = call "moq_session::subscribe::impl-Subscription::account"(_30, _13, _31)
+                                _32 = call "session_tracks::subscribe::impl-Subscription::account"(_30, _13, _31)
                                 exit 1
                             }
                         }
@@ -5647,7 +5647,7 @@ fn "moq_session::session::impl-Session::new"(_0: non_null, _1: u32) -> t0 {
                 _22 = call "moq_lite::setup::Setup::impl-Default::default"()
                 store *(_20: t17) = _22
                 _19 = address_of *(_20: t17)
-                _21 = call moq_session::wire::VERSION()
+                _21 = call session_tracks::wire::VERSION()
                 _17 = address_of *(_4: t1)
                 _15 = call "session_parts::talk::impl-Once::say"<t17, t24>(_17, _18, _19, _21)
                 _41 = address_of *(_20: t17)
@@ -7082,12 +7082,12 @@ fn "moq_session::hear::impl-Session::reset"(_0: non_null, _1: non_null, _2: t0, 
     term t4 = moq_session::stream::Stream
     term t5 = track_parts::table::Table<t4>
     term t6 = moq_session::stream::Role
-    term t7 = moq_session::group_in::GroupIn
+    term t7 = session_tracks::group_in::GroupIn
     term t8 = u64
     term t9 = generated_5515cc7a453fbe40<t0, t8>
     term t10 = moq_coding::error::StreamError
     term t11 = moq_track::engine::Engine
-    term t12 = moq_session::subscribe::Outcome
+    term t12 = session_tracks::subscribe::Outcome
     term t13 = moq_coding::error::SessionError
     let _4: non_null
     let _5: t2
@@ -7262,7 +7262,7 @@ fn "moq_session::hear::impl-Session::stopped"(_0: non_null, _1: non_null, _2: t0
     term t4 = moq_session::stream::Stream
     term t5 = track_parts::table::Table<t4>
     term t6 = moq_session::stream::Role
-    term t7 = moq_session::group_out::GroupOut
+    term t7 = session_tracks::group_out::GroupOut
     term t8 = moq_coding::error::StreamError
     term t9 = moq_track::engine::Engine
     term t10 = session_parts::pipe::Pipe
@@ -7326,7 +7326,7 @@ fn "moq_session::hear::impl-Session::stopped"(_0: non_null, _1: non_null, _2: t0
         9 => {
             _9 = address_of *(_8: t6).9.0
             _10 = address_of *(_9: t7)
-            _11 = call "moq_session::group_out::impl-GroupOut::cancel"(_10, _3)
+            _11 = call "session_tracks::group_out::impl-GroupOut::cancel"(_10, _3)
         }
         7 => {
             _16 = _2
@@ -7429,12 +7429,12 @@ fn "moq_session::session::impl-Session::open"(_0: non_null, _1: non_null, _2: t2
     term t8 = session_parts::talk::Asks
     term t9 = moq_lite::ranges::Policy
     term t10 = moq_lite::subscribe::Subscribe
-    term t11 = moq_session::subscribe::Subscription
+    term t11 = session_tracks::subscribe::Subscription
     term t12 = session_parts::talk::Once
     term t13 = core::option::Option<t4>
     term t14 = kixel_net::path::Error
     term t15 = core::result::Result<t4, t14>
-    term t16 = moq_session::wire::Placed
+    term t16 = session_tracks::wire::Placed
     term t17 = core::option::Option<t16>
     term t18 = moq_session::session::Session
     term t19 = session_parts::pipe::Pipe
@@ -7622,7 +7622,7 @@ fn "moq_session::session::impl-Session::open"(_0: non_null, _1: non_null, _2: t2
                                 }
                             }
                             _26 = address_of *(_6: t3)
-                            _25 = call moq_session::wire::place(_26)
+                            _25 = call session_tracks::wire::place(_26)
                             _128 = variant_of _25
                             switch _128 {
                                 1 => {
@@ -7662,12 +7662,12 @@ fn "moq_session::session::impl-Session::open"(_0: non_null, _1: non_null, _2: t2
                             _45 = construct t10.0(_9, _36, _38, _39, _40, _41, _42, _43, _44, 0:bool)
                             store *(_13: t10) = _45
                             _48 = address_of *(_13: t10)
-                            _49 = call moq_session::wire::VERSION()
+                            _49 = call session_tracks::wire::VERSION()
                             _47 = address_of *(_11: t8)
                             _14 = call "session_parts::talk::impl-Asks::subscribe"(_47, 2:u64, _48, _49)
                             _50 = load *(_11: t8)
                             _51 = load *(_6: t3)
-                            _15 = call "moq_session::subscribe::impl-Subscription::new"(_50, _9, _5, _51)
+                            _15 = call "session_tracks::subscribe::impl-Subscription::new"(_50, _9, _5, _51)
                             _52 = call "session_parts::pipe::impl-Pipe::new"()
                             _53 = call "session_parts::talk::impl-Once::new"(_52)
                             store *(_16: t12) = _53
@@ -7679,7 +7679,7 @@ fn "moq_session::session::impl-Session::open"(_0: non_null, _1: non_null, _2: t2
                                 _63 = construct t30.0(_59, _60, _61, _3)
                                 store *(_58: t30) = _63
                                 _57 = address_of *(_58: t30)
-                                _62 = call moq_session::wire::VERSION()
+                                _62 = call session_tracks::wire::VERSION()
                                 _55 = address_of *(_16: t12)
                                 _17 = call "session_parts::talk::impl-Once::say"<t30, t48>(_55, _56, _57, _62)
                                 _125 = address_of *(_58: t30)
@@ -7925,7 +7925,7 @@ fn "moq_session::session::impl-Session::unpublish"(_0: non_null, _1: t0) -> unit
 
 fn "moq_session::session::impl-Session::unsubscribe"(_0: non_null, _1: non_null, _2: t0) -> unit {
     term t0 = track_parts::table::Id
-    term t1 = moq_session::subscribe::Outcome
+    term t1 = session_tracks::subscribe::Outcome
     term t2 = moq_session::session::Session
     term t3 = moq_track::engine::Engine
     let _3: non_null
@@ -7958,7 +7958,7 @@ fn "moq_session::session::impl-Session::update"(_0: non_null, _1: t0, _2: i8, _3
     term t3 = non_null
     term t4 = core::option::Option<t3>
     term t5 = moq_session::session::Session
-    term t6 = moq_session::subscribe::Subscription
+    term t6 = session_tracks::subscribe::Subscription
     let _4: bool
     let _5: bool
     let _6: t4
@@ -7982,7 +7982,7 @@ fn "moq_session::session::impl-Session::update"(_0: non_null, _1: t0, _2: i8, _3
         1 => {
             _8 = extract _6.1.0
             _9 = address_of *(_8: t6)
-            _5 = call "moq_session::subscribe::impl-Subscription::update"(_9, _2, _3)
+            _5 = call "session_tracks::subscribe::impl-Subscription::update"(_9, _2, _3)
         }
         0 => {
             _5 = 0:bool
@@ -8131,7 +8131,7 @@ fn "moq_session::hear::impl-Session::wrote"(_0: non_null, _1: non_null, _2: t0, 
     term t4 = moq_session::stream::Stream
     term t5 = track_parts::table::Table<t4>
     term t6 = moq_session::stream::Role
-    term t7 = moq_session::group_out::GroupOut
+    term t7 = session_tracks::group_out::GroupOut
     term t8 = moq_track::engine::Engine
     term t9 = session_parts::pipe::Pipe
     let _4: non_null
@@ -8185,7 +8185,7 @@ fn "moq_session::hear::impl-Session::wrote"(_0: non_null, _1: non_null, _2: t0, 
             _8 = address_of *(_7: t6).9.0
             _11 = address_of *(_1: t8)
             _10 = address_of *(_8: t7)
-            _12 = call "moq_session::group_out::impl-GroupOut::wrote"(_10, _11, _3)
+            _12 = call "session_tracks::group_out::impl-GroupOut::wrote"(_10, _11, _3)
         }
         otherwise => {
             block {
@@ -10433,7 +10433,7 @@ fn "moq_session::stream::impl-Stream::theirs"(_0: bool) -> t0 {
     term t8 = core::option::Option<t7>
     term t9 = u32
     term t10 = core::option::Option<t9>
-    term t11 = moq_session::subscribe::Outcome
+    term t11 = session_tracks::subscribe::Outcome
     term t12 = core::option::Option<t11>
     let _1: t0
     let _2: t2
@@ -11455,11 +11455,11 @@ fn "core::slot::impl-Slot-T::get"<t0>(_0: non_null) -> non_null {
     return _1
 }
 
-fn "moq_session::group_out::impl-GroupOut::bytes"(_0: non_null, _1: non_null) -> t1 {
+fn "session_tracks::group_out::impl-GroupOut::bytes"(_0: non_null, _1: non_null) -> t1 {
     hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
-    term t2 = moq_session::group_out::GroupOut
+    term t2 = session_tracks::group_out::GroupOut
     term t3 = session_parts::talk::Frames
     term t4 = core::option::Option<t1>
     term t5 = track_parts::table::Id
@@ -11552,7 +11552,7 @@ fn "moq_session::group_out::impl-GroupOut::bytes"(_0: non_null, _1: non_null) ->
             _5 = extract _13.1.0
             exit 1
         }
-        _18 = static_pointer "moq_session::group_out::impl-GroupOut::bytes::promoted-0"
+        _18 = static_pointer "session_tracks::group_out::impl-GroupOut::bytes::promoted-0"
         _17 = address_of *(_18: t7)
         _16 = address_of *(_17: t7)
         _36 = const_value t6
@@ -11580,7 +11580,7 @@ fn "moq_session::group_out::impl-GroupOut::bytes"(_0: non_null, _1: non_null) ->
             }
         }
         0 => {
-            _33 = static_pointer "moq_session::group_out::impl-GroupOut::bytes::promoted-1"
+            _33 = static_pointer "session_tracks::group_out::impl-GroupOut::bytes::promoted-1"
             _32 = address_of *(_33: t7)
             _31 = address_of *(_32: t7)
             _36 = const_value t6
@@ -11608,10 +11608,10 @@ fn "moq_session::stream::impl-Stream::pipe"(_0: non_null) -> t1 {
     term t5 = core::option::Option<t4>
     term t6 = session_parts::talk::Once
     term t7 = session_parts::talk::Answers
-    term t8 = moq_session::publish::Publication
-    term t9 = moq_session::subscribe::Subscription
+    term t8 = session_tracks::publish::Publication
+    term t9 = session_tracks::subscribe::Subscription
     term t10 = session_parts::talk::Asks
-    term t11 = moq_session::group_out::GroupOut
+    term t11 = session_tracks::group_out::GroupOut
     term t12 = session_parts::talk::Frames
     let _1: t1
     let _2: non_null
@@ -12862,9 +12862,9 @@ fn "session_parts::inbox::impl-Inbox::is_empty"(_0: non_null) -> bool {
     return _1
 }
 
-fn "moq_session::group_in::impl-GroupIn::is_whole"(_0: non_null, _1: non_null) -> bool {
-    term t0 = moq_session::group_in::GroupIn
-    term t1 = moq_session::group_in::At
+fn "session_tracks::group_in::impl-GroupIn::is_whole"(_0: non_null, _1: non_null) -> bool {
+    term t0 = session_tracks::group_in::GroupIn
+    term t1 = session_tracks::group_in::At
     let _2: bool
     let _3: bool
     let _4: bool
@@ -12904,8 +12904,8 @@ fn "moq_session::group_in::impl-GroupIn::is_whole"(_0: non_null, _1: non_null) -
     return _2
 }
 
-fn "moq_session::group_in::impl-GroupIn::finish"(_0: non_null, _1: non_null) -> unit {
-    term t0 = moq_session::group_in::GroupIn
+fn "session_tracks::group_in::impl-GroupIn::finish"(_0: non_null, _1: non_null) -> unit {
+    term t0 = session_tracks::group_in::GroupIn
     term t1 = track_parts::table::Id
     term t2 = moq_track::engine::Engine
     let _2: bool
@@ -12935,7 +12935,7 @@ fn "moq_session::session::impl-Session::subscription"(_0: non_null, _1: t2) -> t
     term t4 = moq_session::stream::Stream
     term t5 = track_parts::table::Table<t4>
     term t6 = moq_session::stream::Role
-    term t7 = moq_session::subscribe::Subscription
+    term t7 = session_tracks::subscribe::Subscription
     let _2: t1
     let _3: non_null
     let _4: non_null
@@ -12984,11 +12984,11 @@ fn "moq_session::session::impl-Session::subscription"(_0: non_null, _1: t2) -> t
     return _2
 }
 
-fn "moq_session::subscribe::impl-Subscription::account"(_0: non_null, _1: u64, _2: u64) -> unit {
+fn "session_tracks::subscribe::impl-Subscription::account"(_0: non_null, _1: u64, _2: u64) -> unit {
     term t0 = u64
     term t1 = generated_5515cc7a453fbe40<t0, t0>
     term t2 = core::option::Option<t1>
-    term t3 = moq_session::subscribe::Subscription
+    term t3 = session_tracks::subscribe::Subscription
     term t4 = session_parts::cover::Cover
     let _3: t2
     let _4: non_null
@@ -13010,8 +13010,8 @@ fn "moq_session::hear::impl-Session::settle"(_0: non_null, _1: non_null, _2: t0)
     term t1 = non_null
     term t2 = core::option::Option<t1>
     term t3 = moq_session::session::Session
-    term t4 = moq_session::subscribe::Subscription
-    term t5 = moq_session::subscribe::Outcome
+    term t4 = session_tracks::subscribe::Subscription
+    term t5 = session_tracks::subscribe::Outcome
     term t6 = moq_track::engine::Engine
     let _3: bool
     let _4: t2
@@ -13040,7 +13040,7 @@ fn "moq_session::hear::impl-Session::settle"(_0: non_null, _1: non_null, _2: t0)
         1 => {
             _6 = extract _4.1.0
             _7 = address_of *(_6: t4)
-            _3 = call "moq_session::subscribe::impl-Subscription::is_settled"(_7)
+            _3 = call "session_tracks::subscribe::impl-Subscription::is_settled"(_7)
         }
         0 => {
             _3 = 0:bool
@@ -13158,12 +13158,12 @@ fn "moq_coding::error::impl-StreamError::to_code"(_0: non_null) -> u32 {
 
 fn "moq_session::session::impl-Session::conclude"(_0: non_null, _1: non_null, _2: t0, _3: t1) -> unit {
     term t0 = track_parts::table::Id
-    term t1 = moq_session::subscribe::Outcome
+    term t1 = session_tracks::subscribe::Outcome
     term t2 = core::option::Option<t0>
     term t3 = non_null
     term t4 = core::option::Option<t3>
     term t5 = moq_session::session::Session
-    term t6 = moq_session::subscribe::Subscription
+    term t6 = session_tracks::subscribe::Subscription
     term t7 = core::option::Option<t1>
     term t8 = moq_track::engine::Engine
     term t9 = u64
@@ -13175,8 +13175,8 @@ fn "moq_session::session::impl-Session::conclude"(_0: non_null, _1: non_null, _2
     term t15 = moq_session::stream::Stream
     term t16 = track_parts::table::Table<t15>
     term t17 = moq_session::stream::Role
-    term t18 = moq_session::group_in::GroupIn
-    term t19 = impl "moq_session::subscribe::Outcome::impl-PartialEq"
+    term t18 = session_tracks::group_in::GroupIn
+    term t19 = impl "session_tracks::subscribe::Outcome::impl-PartialEq"
     term t20 = impl "core::ops::impl-Drop-for-T"<t9>
     term t21 = impl "core::ops::impl-Drop-for-T"<t0>
     term t22 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t9, t13>
@@ -13319,7 +13319,7 @@ fn "moq_session::session::impl-Session::conclude"(_0: non_null, _1: non_null, _2
                 _25 = address_of *(_5: t1)
                 _27 = static_pointer "moq_session::session::impl-Session::conclude::promoted-0"
                 _26 = address_of *(_27: t1)
-                _24 = call "moq_session::subscribe::Outcome::impl-PartialEq::eq"(_25, _26)
+                _24 = call "session_tracks::subscribe::Outcome::impl-PartialEq::eq"(_25, _26)
                 cond _24 {
                     block {
                         block {
@@ -14882,7 +14882,7 @@ fn "moq_lite::setup::Setup::impl-Default::default"() -> t0 {
     return _0
 }
 
-fn moq_session::wire::VERSION() -> t0 {
+fn session_tracks::wire::VERSION() -> t0 {
     hint inline
     term t0 = moq_coding::lite::Version
     let _0: t0
@@ -15081,7 +15081,7 @@ fn "moq_session::stream::impl-Stream::ours"(_0: t1, _1: t2) -> t0 {
     term t6 = core::option::Option<t2>
     term t7 = u32
     term t8 = core::option::Option<t7>
-    term t9 = moq_session::subscribe::Outcome
+    term t9 = session_tracks::subscribe::Outcome
     term t10 = core::option::Option<t9>
     let _2: t0
     let _3: t1
@@ -15457,7 +15457,7 @@ fn "moq_session::session::impl-Session::tell"(_0: non_null, _1: non_null, _2: t2
     term t7 = track_parts::table::Table<t6>
     term t8 = moq_session::stream::Opened
     term t9 = core::option::Option<t8>
-    term t10 = moq_session::subscribe::Outcome
+    term t10 = session_tracks::subscribe::Outcome
     term t11 = core::option::Option<t10>
     term t12 = u32
     term t13 = core::option::Option<t12>
@@ -15676,10 +15676,10 @@ fn "moq_session::hear::impl-Session::work"(_0: non_null, _1: non_null, _2: t0) -
     term t4 = moq_session::stream::Stream
     term t5 = track_parts::table::Table<t4>
     term t6 = moq_session::stream::Role
-    term t7 = moq_session::group_out::GroupOut
+    term t7 = session_tracks::group_out::GroupOut
     term t8 = moq_track::engine::Engine
-    term t9 = moq_session::publish::Publication
-    term t10 = moq_session::publish::Pumped
+    term t9 = session_tracks::publish::Publication
+    term t10 = session_tracks::publish::Pumped
     term t11 = moq_session::stream::Opened
     term t12 = session_parts::talk::Frames
     term t13 = session_parts::pipe::Pipe
@@ -15688,7 +15688,7 @@ fn "moq_session::hear::impl-Session::work"(_0: non_null, _1: non_null, _2: t0) -
     term t16 = moq_lite::ranges::Policy
     term t17 = core::option::Option<t0>
     term t18 = moq_lite::subscribe::Groups
-    term t19 = moq_session::publish::Lost
+    term t19 = session_tracks::publish::Lost
     term t20 = core::option::Option<t19>
     term t21 = moq_coding::error::StreamError
     let _3: u64
@@ -15787,14 +15787,14 @@ fn "moq_session::hear::impl-Session::work"(_0: non_null, _1: non_null, _2: t0) -
             _9 = address_of *(_8: t6).9.0
             _13 = address_of *(_1: t8)
             _12 = address_of *(_9: t7)
-            _10 = call "moq_session::group_out::impl-GroupOut::pump"(_12, _13, _3)
+            _10 = call "session_tracks::group_out::impl-GroupOut::pump"(_12, _13, _3)
             store *(_4: t4).0.10 = _10
         }
         7 => {
             _14 = address_of *(_8: t6).7.0
             _18 = address_of *(_1: t8)
             _17 = address_of *(_14: t9)
-            _15 = call "moq_session::publish::impl-Publication::pump"(_17, _18, _3)
+            _15 = call "session_tracks::publish::impl-Publication::pump"(_17, _18, _3)
             _68 = variant_of _15
             switch _68 {
                 0 => {
@@ -15812,12 +15812,12 @@ fn "moq_session::hear::impl-Session::work"(_0: non_null, _1: non_null, _2: t0) -
                         _25 = _2
                         _26 = load *(_14: t9).0.2
                         _28 = address_of *(_14: t9)
-                        _27 = call "moq_session::publish::impl-Publication::max_age"(_28)
-                        _29 = call "moq_session::group_out::impl-GroupOut::new"(_23, _25, _26, _20, _27, _19)
+                        _27 = call "session_tracks::publish::impl-Publication::max_age"(_28)
+                        _29 = call "session_tracks::group_out::impl-GroupOut::new"(_23, _25, _26, _20, _27, _19)
                         store *(_21: t7) = _29
                         _32 = load *(_14: t9).0.1
                         _31 = address_of *(_21: t7)
-                        _33 = call "moq_session::group_out::impl-GroupOut::name"(_31, _32)
+                        _33 = call "session_tracks::group_out::impl-GroupOut::name"(_31, _32)
                         _34 = load *(_14: t9).0.3.0.0
                         _22 = construct t11.0(0:bool, _34)
                         with_storage _37: t17 {
@@ -15852,7 +15852,7 @@ fn "moq_session::hear::impl-Session::work"(_0: non_null, _1: non_null, _2: t0) -
                                     _54 = construct t19.0(_55, _56)
                                     _53 = construct t20.1(_54)
                                     _52 = address_of *(_48: t9)
-                                    _57 = call "moq_session::publish::impl-Publication::end_group"(_52, _53)
+                                    _57 = call "session_tracks::publish::impl-Publication::end_group"(_52, _53)
                                     exit 1
                                 }
                             }
@@ -15886,7 +15886,7 @@ fn "moq_session::stream::impl-Stream::is_over"(_0: non_null) -> bool {
     term t4 = core::option::Option<t3>
     term t5 = u32
     term t6 = core::option::Option<t5>
-    term t7 = moq_session::subscribe::Outcome
+    term t7 = session_tracks::subscribe::Outcome
     term t8 = core::option::Option<t7>
     let _1: bool
     let _2: bool
@@ -16000,16 +16000,17 @@ fn "moq_session::hear::impl-Session::forget"(_0: non_null, _1: non_null, _2: t0)
     term t3 = moq_session::session::Session
     term t4 = track_parts::table::Table<t1>
     term t5 = moq_session::stream::Role
-    term t6 = moq_session::group_out::GroupOut
-    term t7 = moq_session::publish::Lost
+    term t6 = session_tracks::group_out::GroupOut
+    term t7 = session_tracks::publish::Lost
     term t8 = core::option::Option<t7>
     term t9 = generated_5515cc7a453fbe40<t0, t8>
     term t10 = non_null
     term t11 = core::option::Option<t10>
-    term t12 = moq_session::publish::Publication
+    term t12 = session_tracks::publish::Publication
     term t13 = session_parts::half::How
     term t14 = core::option::Option<t13>
     term t15 = moq_track::engine::Engine
+    term t16 = moq_coding::error::SessionError
     let _3: non_null
     let _4: t2
     let _5: non_null
@@ -16031,24 +16032,31 @@ fn "moq_session::hear::impl-Session::forget"(_0: non_null, _1: non_null, _2: t0)
     let _21: unit
     let _22: non_null
     let _23: unit
-    let _24: t14
-    let _25: t1
+    let _24: bool
+    let _25: non_null
     let _26: non_null
-    let _27: non_null
+    let _27: t1
     let _28: non_null
-    let _29: usize
-    let _30: u32
-    let _31: unit
-    let _32: raw_pointer
-    let _33: non_null
+    let _29: t14
+    let _30: non_null
+    let _31: non_null
+    let _32: t16
+    let _33: unit
     let _34: non_null
+    let _35: non_null
+    let _36: usize
+    let _37: u32
+    let _38: unit
+    let _39: raw_pointer
+    let _40: non_null
+    let _41: non_null
     with_storage _3: t1 {
         block {
             block {
                 _5 = address_of *(_0: t3).0.1
                 _4 = call "track_parts::table::impl-Table-T::take"<t1>(_5, _2)
-                _30 = variant_of _4
-                switch _30 {
+                _37 = variant_of _4
+                switch _37 {
                     1 => {
                     }
                     otherwise => {
@@ -16070,8 +16078,8 @@ fn "moq_session::hear::impl-Session::forget"(_0: non_null, _1: non_null, _2: t0)
         block {
             block {
                 _10 = address_of *(_3: t1).0.0
-                _30 = variant_at *(_10: t5)
-                switch _30 {
+                _37 = variant_at *(_10: t5)
+                switch _37 {
                     9 => {
                     }
                     otherwise => {
@@ -16088,8 +16096,8 @@ fn "moq_session::hear::impl-Session::forget"(_0: non_null, _1: non_null, _2: t0)
                     block {
                         _18 = address_of *(_0: t3)
                         _17 = call "moq_session::session::impl-Session::publication"(_18, _12)
-                        _30 = variant_of _17
-                        switch _30 {
+                        _37 = variant_of _17
+                        switch _37 {
                             1 => {
                             }
                             otherwise => {
@@ -16098,7 +16106,7 @@ fn "moq_session::hear::impl-Session::forget"(_0: non_null, _1: non_null, _2: t0)
                         }
                         _19 = extract _17.1.0
                         _20 = address_of *(_19: t12)
-                        _21 = call "moq_session::publish::impl-Publication::end_group"(_20, _13)
+                        _21 = call "session_tracks::publish::impl-Publication::end_group"(_20, _13)
                         exit 1
                     }
                 }
@@ -16107,9 +16115,19 @@ fn "moq_session::hear::impl-Session::forget"(_0: non_null, _1: non_null, _2: t0)
                 exit 1
             }
         }
-        _25 = load *(_3: t1)
-        _26 = address_of *(_1: t15)
-        _24 = call "moq_session::stream::impl-Stream::close"(_25, _26, 0:u32)
+        with_storage _26: t14 {
+            _27 = load *(_3: t1)
+            _28 = address_of *(_1: t15)
+            _29 = call "moq_session::stream::impl-Stream::close"(_27, _28, 0:u32)
+            store *(_26: t14) = _29
+            _25 = address_of *(_26: t14)
+            _24 = call "core::option::impl-Option-T::is_some"<t13>(_25)
+        }
+        cond _24 {
+            _32 = construct t16.1()
+            _31 = address_of *(_0: t3)
+            _33 = call "moq_session::session::impl-Session::fail"(_31, _32)
+        }
     }
     return 0:unit
 }
@@ -17667,7 +17685,7 @@ fn "moq_session::hear::impl-Session::greet"(_0: non_null, _1: t2, _2: t1) -> t1 
     _48 = extract _2.0.1
     _46 = extract _2.0.0
     _20 = construct t1.0(_46, _48)
-    _18 = call moq_session::group_in::number(_19, _20)
+    _18 = call session_tracks::group_in::number(_19, _20)
     _6 = extract _18.0.0
     _7 = extract _18.0.1
     block {
@@ -17878,11 +17896,11 @@ fn "moq_session::hear::impl-Session::name_group"(_0: non_null, _1: non_null, _2:
     term t18 = u64
     term t19 = impl "core::cmp::scalars::impl-Ord-for-u64"
     term t20 = std::collections::btree_map::BTreeMap<t18, t2, t19>
-    term t21 = moq_session::subscribe::Subscription
-    term t22 = moq_session::subscribe::Outcome
+    term t21 = session_tracks::subscribe::Subscription
+    term t22 = session_tracks::subscribe::Outcome
     term t23 = moq_track::engine::Engine
     term t24 = moq_session::stream::Role
-    term t25 = moq_session::group_in::GroupIn
+    term t25 = session_tracks::group_in::GroupIn
     term t26 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t18, t19>
     term t27 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t18, t19>
     let _4: t1
@@ -18034,7 +18052,7 @@ fn "moq_session::hear::impl-Session::name_group"(_0: non_null, _1: non_null, _2:
             _119 = extract _3.0.1
             _117 = extract _3.0.0
             _21 = construct t1.0(_117, _119)
-            _19 = call moq_session::group_in::head(_20, _21)
+            _19 = call session_tracks::group_in::head(_20, _21)
             _22 = extract _19.0.0
             store *(_7: t6) = _22
             _8 = extract _19.0.1
@@ -18126,7 +18144,7 @@ fn "moq_session::hear::impl-Session::name_group"(_0: non_null, _1: non_null, _2:
             }
             _55 = address_of *(_11: t21)
             _56 = load *(_9: t3).0.1
-            _54 = call "moq_session::subscribe::impl-Subscription::has"(_55, _56)
+            _54 = call "session_tracks::subscribe::impl-Subscription::has"(_55, _56)
             _53 = not bool _54
             cond _53 {
                 _59 = _2
@@ -18183,7 +18201,7 @@ fn "moq_session::hear::impl-Session::name_group"(_0: non_null, _1: non_null, _2:
                                     _94 = _10
                                     _95 = _83
                                     _97 = load *(_9: t3).0.1
-                                    _93 = call "moq_session::group_in::impl-GroupIn::new"(_94, _95, _97)
+                                    _93 = call "session_tracks::group_in::impl-GroupIn::new"(_94, _95, _97)
                                     _92 = construct t24.11(_93)
                                     _91 = address_of *(_87: t11)
                                     _96 = call "moq_session::stream::impl-Stream::put"(_91, _92)
@@ -18248,15 +18266,15 @@ fn "moq_session::hear::impl-Session::recv_group"(_0: non_null, _1: non_null, _2:
     term t6 = moq_session::stream::Stream
     term t7 = track_parts::table::Table<t6>
     term t8 = moq_session::stream::Role
-    term t9 = moq_session::group_in::GroupIn
-    term t10 = moq_session::subscribe::Subscription
+    term t9 = session_tracks::group_in::GroupIn
+    term t10 = session_tracks::subscribe::Subscription
     term t11 = unit
-    term t12 = moq_session::group_in::Broken
+    term t12 = session_tracks::group_in::Broken
     term t13 = core::result::Result<t11, t12>
     term t14 = moq_track::engine::Engine
     term t15 = session_parts::inbox::Inbox
     term t16 = moq_coding::error::StreamError
-    term t17 = moq_session::subscribe::Outcome
+    term t17 = session_tracks::subscribe::Outcome
     let _4: usize
     let _5: non_null
     let _6: non_null
@@ -18415,7 +18433,7 @@ fn "moq_session::hear::impl-Session::recv_group"(_0: non_null, _1: non_null, _2:
         _31 = construct t2.0(_55, _57)
         _27 = address_of *(_11: t9)
         _29 = address_of *(_1: t14)
-        _32 = call "moq_session::group_in::impl-GroupIn::hear"(_27, _29, _30, _31)
+        _32 = call "session_tracks::group_in::impl-GroupIn::hear"(_27, _29, _30, _31)
         store *(_25: t13) = _32
         _58 = variant_at *(_25: t13)
         switch _58 {
@@ -18719,7 +18737,7 @@ fn "moq_session::session::impl-Session::drop_group"(_0: non_null, _1: non_null, 
     term t5 = moq_session::stream::Stream
     term t6 = track_parts::table::Table<t5>
     term t7 = moq_session::stream::Role
-    term t8 = moq_session::group_in::GroupIn
+    term t8 = session_tracks::group_in::GroupIn
     term t9 = moq_track::engine::Engine
     let _4: non_null
     let _5: non_null
@@ -18779,7 +18797,7 @@ fn "moq_session::session::impl-Session::drop_group"(_0: non_null, _1: non_null, 
                 _9 = address_of *(_8: t7).11.0
                 _12 = address_of *(_1: t9)
                 _11 = address_of *(_9: t8)
-                _13 = call "moq_session::group_in::impl-GroupIn::close"(_11, _12)
+                _13 = call "session_tracks::group_in::impl-GroupIn::close"(_11, _12)
                 _17 = address_of *(_4: t1)
                 _16 = call "moq_coding::error::impl-StreamError::to_code"(_17)
                 _15 = address_of *(_5: t5)
@@ -18798,7 +18816,7 @@ fn "moq_session::hear::impl-Session::lose_group"(_0: non_null, _1: non_null, _2:
     term t1 = non_null
     term t2 = core::option::Option<t1>
     term t3 = moq_session::session::Session
-    term t4 = moq_session::subscribe::Subscription
+    term t4 = session_tracks::subscribe::Subscription
     term t5 = moq_track::engine::Engine
     let _4: t2
     let _5: non_null
@@ -18835,7 +18853,7 @@ fn "moq_session::hear::impl-Session::lose_group"(_0: non_null, _1: non_null, _2:
             _6 = extract _4.1.0
             _9 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_3, 1:u64)
             _8 = address_of *(_6: t4)
-            _10 = call "moq_session::subscribe::impl-Subscription::account"(_8, _3, _9)
+            _10 = call "session_tracks::subscribe::impl-Subscription::account"(_8, _3, _9)
             exit 1
         }
     }
@@ -18852,13 +18870,13 @@ fn "moq_session::hear::impl-Session::withdraw"(_0: non_null, _1: non_null, _2: t
     term t2 = non_null
     term t3 = core::option::Option<t2>
     term t4 = moq_session::session::Session
-    term t5 = moq_session::publish::Publication
+    term t5 = session_tracks::publish::Publication
     term t6 = moq_track::engine::Engine
     term t7 = moq_session::stream::Stream
     term t8 = track_parts::table::Table<t7>
     term t9 = core::option::Option<t0>
     term t10 = moq_session::stream::Role
-    term t11 = moq_session::group_out::GroupOut
+    term t11 = session_tracks::group_out::GroupOut
     term t12 = u32
     term t13 = impl "track_parts::table::Id::impl-PartialEq"
     let _4: non_null
@@ -18926,7 +18944,7 @@ fn "moq_session::hear::impl-Session::withdraw"(_0: non_null, _1: non_null, _2: t
                 _7 = extract _5.1.0
                 _11 = address_of *(_1: t6)
                 _10 = address_of *(_7: t5)
-                _12 = call "moq_session::publish::impl-Publication::stop"(_10, _11)
+                _12 = call "session_tracks::publish::impl-Publication::stop"(_10, _11)
                 exit 1
             }
         }
@@ -18996,7 +19014,7 @@ fn "moq_session::hear::impl-Session::withdraw"(_0: non_null, _1: non_null, _2: t
                                                         _35 = address_of *(_36: t1)
                                                         _34 = call "moq_coding::error::impl-StreamError::to_code"(_35)
                                                         _33 = address_of *(_28: t11)
-                                                        _37 = call "moq_session::group_out::impl-GroupOut::cancel"(_33, _34)
+                                                        _37 = call "session_tracks::group_out::impl-GroupOut::cancel"(_33, _34)
                                                         _38 = address_of *(_0: t4)
                                                         _39 = call "moq_session::session::impl-Session::touch"(_38, _21)
                                                     }
@@ -19024,8 +19042,8 @@ fn "moq_session::hear::impl-Session::withdraw"(_0: non_null, _1: non_null, _2: t
     }
 }
 
-fn "moq_session::group_out::impl-GroupOut::cancel"(_0: non_null, _1: u32) -> unit {
-    term t0 = moq_session::group_out::GroupOut
+fn "session_tracks::group_out::impl-GroupOut::cancel"(_0: non_null, _1: u32) -> unit {
+    term t0 = session_tracks::group_out::GroupOut
     term t1 = session_parts::talk::Frames
     term t2 = session_parts::pipe::Pipe
     let _2: non_null
@@ -19057,10 +19075,10 @@ fn "moq_session::stream::impl-Stream::pipe_mut"(_0: non_null) -> t1 {
     term t5 = core::option::Option<t4>
     term t6 = session_parts::talk::Once
     term t7 = session_parts::talk::Answers
-    term t8 = moq_session::publish::Publication
-    term t9 = moq_session::subscribe::Subscription
+    term t8 = session_tracks::publish::Publication
+    term t9 = session_tracks::subscribe::Subscription
     term t10 = session_parts::talk::Asks
-    term t11 = moq_session::group_out::GroupOut
+    term t11 = session_tracks::group_out::GroupOut
     term t12 = session_parts::talk::Frames
     let _1: t1
     let _2: non_null
@@ -19233,8 +19251,8 @@ impl "moq_lite::subscribe::Subscribe::impl-Drop" {
     method core::ops::Drop::drops_nothing<t0, t1>
 }
 
-fn moq_session::wire::place(_0: non_null) -> t1 {
-    term t0 = moq_session::wire::Placed
+fn session_tracks::wire::place(_0: non_null) -> t1 {
+    term t0 = session_tracks::wire::Placed
     term t1 = core::option::Option<t0>
     term t2 = u64
     term t3 = core::option::Option<t2>
@@ -19305,7 +19323,7 @@ fn moq_session::wire::place(_0: non_null) -> t1 {
             switch _43 {
                 0 => {
                     _9 = load *(_0: t8).0.0.1.0.0.0
-                    _12 = call moq_session::wire::whole(_9)
+                    _12 = call session_tracks::wire::whole(_9)
                     _43 = variant_of _12
                     switch _43 {
                         1 => {
@@ -19327,7 +19345,7 @@ fn moq_session::wire::place(_0: non_null) -> t1 {
                 3 => {
                     _16 = load *(_0: t8).0.0.1.0.3.0
                     _17 = load *(_0: t8).0.0.1.0.3.1
-                    _20 = call moq_session::wire::whole(_16)
+                    _20 = call session_tracks::wire::whole(_16)
                     _43 = variant_of _20
                     switch _43 {
                         1 => {
@@ -19357,7 +19375,7 @@ fn moq_session::wire::place(_0: non_null) -> t1 {
                             _25 = load *(_0: t8).0.0.1.0.2.0.1.0
                             _26 = load *(_0: t8).0.0.1.0.2.1
                             _29 = construct t5.1(_25)
-                            _28 = call moq_session::wire::ticks(_29)
+                            _28 = call session_tracks::wire::ticks(_29)
                             _27 = ne u64 _28, 0:u64
                             cond _27 {
                                 _30 = construct t1.0()
@@ -19397,7 +19415,7 @@ fn moq_session::wire::place(_0: non_null) -> t1 {
             switch _43 {
                 0 => {
                     _33 = load *(_0: t8).0.1.1.0.0.0
-                    _34 = call moq_session::wire::whole(_33)
+                    _34 = call session_tracks::wire::whole(_33)
                     _43 = variant_of _34
                     switch _43 {
                         1 => {
@@ -19522,8 +19540,8 @@ fn "session_parts::talk::impl-Asks::subscribe"(_0: non_null, _1: u64, _2: non_nu
     return _4
 }
 
-fn "moq_session::subscribe::impl-Subscription::new"(_0: t1, _1: u64, _2: t2, _3: t3) -> t0 {
-    term t0 = moq_session::subscribe::Subscription
+fn "session_tracks::subscribe::impl-Subscription::new"(_0: t1, _1: u64, _2: t2, _3: t3) -> t0 {
+    term t0 = session_tracks::subscribe::Subscription
     term t1 = session_parts::talk::Asks
     term t2 = track_parts::table::Id
     term t3 = moq_lite::ranges::Range
@@ -19537,7 +19555,7 @@ fn "moq_session::subscribe::impl-Subscription::new"(_0: t1, _1: u64, _2: t2, _3:
     term t11 = u64
     term t12 = core::option::Option<t11>
     term t13 = session_parts::cover::Cover
-    term t14 = moq_session::subscribe::Outcome
+    term t14 = session_tracks::subscribe::Outcome
     term t15 = core::option::Option<t14>
     term t16 = impl "moq_lite::ranges::Range::impl-Drop"
     term t17 = impl "core::ops::impl-Drop-for-T"<t4>
@@ -19584,7 +19602,7 @@ fn "moq_session::subscribe::impl-Subscription::new"(_0: t1, _1: u64, _2: t2, _3:
             _11 = _0
             _12 = _2
             _13 = construct t7.0()
-            _15 = call moq_session::wire::VERSION()
+            _15 = call session_tracks::wire::VERSION()
             _18 = address_of *(_6: t6)
             _17 = call "alloc::vec::impl-Vec-T-A::as_slice"<t3, t4, t5>(_18)
             _29 = extract _17.0.1
@@ -19592,10 +19610,10 @@ fn "moq_session::subscribe::impl-Subscription::new"(_0: t1, _1: u64, _2: t2, _3:
             _16 = construct t10.0(_27, _29)
             _14 = call "moq_lite::live::impl-LiveRanges::new"(_15, _16)
             _20 = address_of *(_4: t3)
-            _19 = call moq_session::subscribe::first(_20)
+            _19 = call session_tracks::subscribe::first(_20)
             _21 = construct t12.0()
             _23 = address_of *(_4: t3)
-            _22 = call moq_session::subscribe::until(_23)
+            _22 = call session_tracks::subscribe::until(_23)
             _24 = construct t12.0()
             _25 = call "session_parts::cover::impl-Cover::new"()
             _26 = construct t15.0()
@@ -19656,166 +19674,183 @@ fn "moq_session::stream::impl-Stream::close"(_0: t2, _1: non_null, _2: u32) -> t
     term t5 = core::option::Option<t4>
     term t6 = session_parts::talk::Once
     term t7 = session_parts::talk::Answers
-    term t8 = moq_session::publish::Publication
+    term t8 = session_tracks::publish::Publication
     term t9 = moq_track::engine::Engine
-    term t10 = moq_session::subscribe::Subscription
-    term t11 = moq_session::group_out::GroupOut
+    term t10 = session_tracks::subscribe::Subscription
+    term t11 = session_tracks::group_out::GroupOut
     term t12 = session_parts::talk::Frames
-    term t13 = moq_session::group_in::GroupIn
+    term t13 = session_tracks::group_in::GroupIn
     term t14 = session_parts::inbox::Inbox
-    term t15 = impl "session_parts::inbox::Inbox::impl-Drop"
+    term t15 = impl "session_tracks::group_in::GroupIn::impl-Drop"
+    term t16 = impl "session_parts::inbox::Inbox::impl-Drop"
     let _3: non_null
     let _4: t1
-    let _5: t3
+    let _5: non_null
     let _6: t5
-    let _7: t5
+    let _7: t3
     let _8: t5
-    let _9: t6
-    let _10: t4
-    let _11: t6
-    let _12: t4
-    let _13: t6
-    let _14: t4
-    let _15: t7
-    let _16: t4
-    let _17: t8
-    let _18: non_null
+    let _9: t5
+    let _10: t6
+    let _11: t4
+    let _12: t6
+    let _13: t4
+    let _14: t6
+    let _15: t4
+    let _16: t7
+    let _17: t4
+    let _18: t8
     let _19: non_null
     let _20: non_null
     let _21: non_null
-    let _22: unit
-    let _23: t4
-    let _24: t7
-    let _25: t8
-    let _26: t10
-    let _27: t4
-    let _28: t10
-    let _29: non_null
-    let _30: t11
-    let _31: t4
-    let _32: t12
-    let _33: t11
-    let _34: non_null
-    let _35: t13
-    let _36: non_null
+    let _22: non_null
+    let _23: unit
+    let _24: t4
+    let _25: t7
+    let _26: t8
+    let _27: t10
+    let _28: t4
+    let _29: t10
+    let _30: non_null
+    let _31: t11
+    let _32: t4
+    let _33: t12
+    let _34: t11
+    let _35: non_null
+    let _36: t13
     let _37: non_null
     let _38: non_null
     let _39: non_null
-    let _40: unit
-    let _41: t4
-    let _42: non_null
-    let _43: non_null
-    let _44: usize
-    let _45: u32
-    let _46: unit
-    let _47: raw_pointer
-    let _48: non_null
-    let _49: non_null
+    let _40: non_null
+    let _41: unit
+    let _42: t4
+    let _43: bool
+    let _44: non_null
+    let _45: non_null
+    let _46: usize
+    let _47: u32
+    let _48: unit
+    let _49: raw_pointer
+    let _50: non_null
+    let _51: non_null
     with_storage _3: t2 {
         store *(_3: t2) = _0
-        _5 = load *(_3: t2).0.0
-        _45 = variant_of _5
-        switch _45 {
-            0 => {
-                _7 = extract _5.0.0
-                _6 = _7
-            }
-            1 => {
-                _8 = extract _5.1.0
-                _6 = _8
-            }
-            2 => {
-                _9 = extract _5.2.0
-                _10 = call "session_parts::talk::impl-Once::into_pipe"(_9)
-                _6 = construct t5.1(_10)
-            }
-            4 => {
-                _11 = extract _5.4.0
-                _12 = call "session_parts::talk::impl-Once::into_pipe"(_11)
-                _6 = construct t5.1(_12)
-            }
-            5 => {
-                _13 = extract _5.5.0
-                _14 = call "session_parts::talk::impl-Once::into_pipe"(_13)
-                _6 = construct t5.1(_14)
-            }
-            6 => {
-                _15 = extract _5.6.0
-                _16 = call "session_parts::talk::impl-Answers::into_pipe"(_15)
-                _6 = construct t5.1(_16)
-            }
-            7 => {
-                _17 = extract _5.7.0
-                with_storage _18: t8 {
-                    store *(_18: t8) = _17
-                    _21 = address_of *(_1: t9)
-                    _20 = address_of *(_18: t8)
-                    _22 = call "moq_session::publish::impl-Publication::stop"(_20, _21)
-                    _25 = load *(_18: t8)
-                    _24 = call "moq_session::publish::impl-Publication::into_answers"(_25)
-                    _23 = call "session_parts::talk::impl-Answers::into_pipe"(_24)
-                    _6 = construct t5.1(_23)
+        with_storage _5: t3 {
+            _43 = 0:bool
+            _7 = load *(_3: t2).0.0
+            store *(_5: t3) = _7
+            _47 = variant_at *(_5: t3)
+            switch _47 {
+                0 => {
+                    _8 = load *(_5: t3).0.0
+                    _6 = _8
                 }
-            }
-            8 => {
-                _26 = extract _5.8.0
-                _28 = _26
-                _29 = address_of *(_1: t9)
-                _27 = call "moq_session::subscribe::impl-Subscription::close"(_28, _29)
-                _6 = construct t5.1(_27)
-            }
-            9 => {
-                _30 = extract _5.9.0
-                _33 = _30
-                _34 = address_of *(_1: t9)
-                _32 = call "moq_session::group_out::impl-GroupOut::close"(_33, _34)
-                _31 = call "session_parts::talk::impl-Frames::into_pipe"(_32)
-                _6 = construct t5.1(_31)
-            }
-            3, 10 => {
-                _45 = variant_of _5
-                switch _45 {
-                    3 => {
-                    }
-                    10 => {
-                    }
-                    11 => {
-                    }
-                    otherwise => {
-                        unreachable
+                1 => {
+                    _9 = load *(_5: t3).1.0
+                    _6 = _9
+                }
+                2 => {
+                    _10 = load *(_5: t3).2.0
+                    _11 = call "session_parts::talk::impl-Once::into_pipe"(_10)
+                    _6 = construct t5.1(_11)
+                }
+                4 => {
+                    _12 = load *(_5: t3).4.0
+                    _13 = call "session_parts::talk::impl-Once::into_pipe"(_12)
+                    _6 = construct t5.1(_13)
+                }
+                5 => {
+                    _14 = load *(_5: t3).5.0
+                    _15 = call "session_parts::talk::impl-Once::into_pipe"(_14)
+                    _6 = construct t5.1(_15)
+                }
+                6 => {
+                    _16 = load *(_5: t3).6.0
+                    _17 = call "session_parts::talk::impl-Answers::into_pipe"(_16)
+                    _6 = construct t5.1(_17)
+                }
+                7 => {
+                    _18 = load *(_5: t3).7.0
+                    with_storage _19: t8 {
+                        store *(_19: t8) = _18
+                        _22 = address_of *(_1: t9)
+                        _21 = address_of *(_19: t8)
+                        _23 = call "session_tracks::publish::impl-Publication::stop"(_21, _22)
+                        _26 = load *(_19: t8)
+                        _25 = call "session_tracks::publish::impl-Publication::into_answers"(_26)
+                        _24 = call "session_parts::talk::impl-Answers::into_pipe"(_25)
+                        _6 = construct t5.1(_24)
                     }
                 }
-                _6 = construct t5.0()
-            }
-            11 => {
-                _35 = extract _5.11.0
-                with_storage _36: t13 {
-                    store *(_36: t13) = _35
-                    _39 = address_of *(_1: t9)
-                    _38 = address_of *(_36: t13)
-                    _40 = call "moq_session::group_in::impl-GroupIn::close"(_38, _39)
+                8 => {
+                    _27 = load *(_5: t3).8.0
+                    _29 = _27
+                    _30 = address_of *(_1: t9)
+                    _28 = call "session_tracks::subscribe::impl-Subscription::close"(_29, _30)
+                    _6 = construct t5.1(_28)
+                }
+                9 => {
+                    _31 = load *(_5: t3).9.0
+                    _34 = _31
+                    _35 = address_of *(_1: t9)
+                    _33 = call "session_tracks::group_out::impl-GroupOut::close"(_34, _35)
+                    _32 = call "session_parts::talk::impl-Frames::into_pipe"(_33)
+                    _6 = construct t5.1(_32)
+                }
+                3, 10 => {
+                    _47 = variant_at *(_5: t3)
+                    switch _47 {
+                        3 => {
+                        }
+                        10 => {
+                        }
+                        11 => {
+                            _43 = 1:bool
+                        }
+                        otherwise => {
+                            unreachable
+                        }
+                    }
                     _6 = construct t5.0()
                 }
+                11 => {
+                    _43 = 1:bool
+                    _36 = load *(_5: t3).11.0
+                    _43 = 0:bool
+                    with_storage _37: t13 {
+                        store *(_37: t13) = _36
+                        _40 = address_of *(_1: t9)
+                        _39 = address_of *(_37: t13)
+                        _41 = call "session_tracks::group_in::impl-GroupIn::close"(_39, _40)
+                        _6 = construct t5.0()
+                        _44 = address_of *(_37: t13)
+                        _48 = call "session_tracks::group_in::GroupIn::impl-Drop::drop"(_44)
+                    }
+                }
+                otherwise => {
+                    unreachable
+                }
             }
-            otherwise => {
-                unreachable
+            _47 = variant_of _6
+            switch _47 {
+                1 => {
+                    _42 = extract _6.1.0
+                    _4 = call "session_parts::pipe::impl-Pipe::abandon"(_42, _2)
+                }
+                0 => {
+                    _4 = construct t1.0()
+                }
+                otherwise => {
+                    unreachable
+                }
             }
+            cond _43 {
+                _44 = address_of *(_5: t3).11.0
+                _48 = call "session_tracks::group_in::GroupIn::impl-Drop::drop"(_44)
+            }
+            _43 = 0:bool
         }
-        _45 = variant_of _6
-        switch _45 {
-            1 => {
-                _41 = extract _6.1.0
-                _4 = call "session_parts::pipe::impl-Pipe::abandon"(_41, _2)
-            }
-            0 => {
-                _4 = construct t1.0()
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        _42 = address_of *(_3: t2).0.1
-        _46 = call "session_parts::inbox::Inbox::impl-Drop::drop"(_42)
+        _44 = address_of *(_3: t2).0.1
+        _48 = call "session_parts::inbox::Inbox::impl-Drop::drop"(_44)
         return _4
     }
 }
@@ -20060,7 +20095,7 @@ fn "moq_session::session::Offer::impl-Drop::drop"(_0: non_null) -> unit {
     return 0:unit
 }
 
-fn "moq_session::subscribe::impl-Subscription::update"(_0: non_null, _1: i8, _2: t1) -> bool {
+fn "session_tracks::subscribe::impl-Subscription::update"(_0: non_null, _1: i8, _2: t1) -> bool {
     term t0 = u64
     term t1 = core::option::Option<t0>
     term t2 = moq_lite::ranges::Range
@@ -20074,8 +20109,8 @@ fn "moq_session::subscribe::impl-Subscription::update"(_0: non_null, _1: i8, _2:
     term t10 = alloc::vec::Vec<t7, t8, t9>
     term t11 = moq_lite::ranges::Policy
     term t12 = moq_lite::subscribe::SubscribeUpdate
-    term t13 = moq_session::subscribe::Subscription
-    term t14 = moq_session::subscribe::Outcome
+    term t13 = session_tracks::subscribe::Subscription
+    term t14 = session_tracks::subscribe::Outcome
     term t15 = core::option::Option<t14>
     term t16 = session_parts::talk::Asks
     term t17 = core::option::Option<t2>
@@ -20084,10 +20119,10 @@ fn "moq_session::subscribe::impl-Subscription::update"(_0: non_null, _1: i8, _2:
     term t20 = moq_lite::ranges::Anchor
     term t21 = core::option::Option<t20>
     term t22 = moq_coding::Order
-    term t23 = moq_session::wire::Placed
+    term t23 = session_tracks::wire::Placed
     term t24 = core::option::Option<t23>
-    term t25 = "moq_session::subscribe::impl-Subscription::update::closure-1"
-    term t26 = "moq_session::subscribe::impl-Subscription::update::closure-2"
+    term t25 = "session_tracks::subscribe::impl-Subscription::update::closure-1"
+    term t26 = "session_tracks::subscribe::impl-Subscription::update::closure-2"
     term t27 = moq_lite::ranges::Position
     term t28 = session_parts::cover::Cover
     term t29 = generated_5515cc7a453fbe40<t6, t10>
@@ -20101,10 +20136,10 @@ fn "moq_session::subscribe::impl-Subscription::update"(_0: non_null, _1: i8, _2:
     term t37 = core::option::Option<t36>
     term t38 = moq_coding::lite::Version
     term t39 = core::slice::RefSlice<t7>
-    term t40 = impl "moq_session::subscribe::impl-Subscription::update::closure-1::FnOnce"
+    term t40 = impl "session_tracks::subscribe::impl-Subscription::update::closure-1::FnOnce"
     term t41 = impl "core::ops::impl-Drop-for-T"<t25>
     term t42 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t43 = impl "moq_session::subscribe::impl-Subscription::update::closure-2::FnOnce"
+    term t43 = impl "session_tracks::subscribe::impl-Subscription::update::closure-2::FnOnce"
     term t44 = impl "core::ops::impl-Drop-for-T"<t26>
     term t45 = impl "core::cmp::scalars::impl-PartialEq-for-u64"
     term t46 = impl "core::option::Option::impl-PartialEq"<t0, t45>
@@ -20293,7 +20328,7 @@ fn "moq_session::subscribe::impl-Subscription::update"(_0: non_null, _1: i8, _2:
                                 with_storage _35: t1 {
                                     _33 = address_of *(_3: t1)
                                     _38 = address_of *(_5: t2)
-                                    _37 = call moq_session::wire::place(_38)
+                                    _37 = call session_tracks::wire::place(_38)
                                     _39 = construct t25.0()
                                     _36 = call "core::option::impl-Option-T-3::map"<t23, t0, t25, t40, t41>(_37, _39)
                                     _40 = construct t26.0()
@@ -20398,7 +20433,7 @@ fn "moq_session::subscribe::impl-Subscription::update"(_0: non_null, _1: i8, _2:
                                 _78 = construct t12.0(_73, _74, _75, _76, _77)
                                 store *(_12: t12) = _78
                                 _83 = address_of *(_12: t12)
-                                _84 = call moq_session::wire::VERSION()
+                                _84 = call session_tracks::wire::VERSION()
                                 _82 = address_of *(_0: t13).0.0
                                 _80 = call "session_parts::talk::impl-Asks::update"(_82, _83, _84)
                                 _79 = not bool _80
@@ -20437,11 +20472,11 @@ fn "moq_session::subscribe::impl-Subscription::update"(_0: non_null, _1: i8, _2:
                                         _92 = load *(_88: u64)
                                         store *(_0: t13).0.7 = _92
                                         _94 = address_of *(_6: t2)
-                                        _93 = call moq_session::subscribe::first(_94)
+                                        _93 = call session_tracks::subscribe::first(_94)
                                         store *(_0: t13).0.8 = _93
                                         store *(_0: t13).0.9 = 0:bool
                                         _96 = address_of *(_6: t2)
-                                        _95 = call moq_session::subscribe::until(_96)
+                                        _95 = call session_tracks::subscribe::until(_96)
                                         store *(_0: t13).0.12 = _95
                                         exit 1
                                     }
@@ -20937,8 +20972,8 @@ fn "moq_track::engine::impl-Engine::settle"(_0: non_null, _1: t0) -> unit {
     return 0:unit
 }
 
-fn "moq_session::group_out::impl-GroupOut::wrote"(_0: non_null, _1: non_null, _2: usize) -> unit {
-    term t0 = moq_session::group_out::GroupOut
+fn "session_tracks::group_out::impl-GroupOut::wrote"(_0: non_null, _1: non_null, _2: usize) -> unit {
+    term t0 = session_tracks::group_out::GroupOut
     term t1 = session_parts::talk::Frames
     term t2 = session_parts::pipe::Pipe
     term t3 = u8
@@ -21034,9 +21069,9 @@ fn "moq_session::group_out::impl-GroupOut::wrote"(_0: non_null, _1: non_null, _2
                 exit 0
             }
             _34 = address_of *(_0: t0)
-            _33 = call "moq_session::group_out::impl-GroupOut::cause"(_34, _1)
+            _33 = call "session_tracks::group_out::impl-GroupOut::cause"(_34, _1)
             _35 = address_of *(_0: t0)
-            _36 = call "moq_session::group_out::impl-GroupOut::give_up"(_35, _33)
+            _36 = call "session_tracks::group_out::impl-GroupOut::give_up"(_35, _33)
             exit 1
         }
     }
@@ -21094,7 +21129,7 @@ fn "session_parts::pipe::impl-Pipe::wrote"(_0: non_null, _1: usize) -> unit {
 fn "moq_session::stream::impl-Stream::has_bytes"(_0: non_null) -> bool {
     term t0 = moq_session::stream::Stream
     term t1 = moq_session::stream::Role
-    term t2 = moq_session::group_out::GroupOut
+    term t2 = session_tracks::group_out::GroupOut
     term t3 = non_null
     term t4 = core::option::Option<t3>
     let _1: bool
@@ -21116,7 +21151,7 @@ fn "moq_session::stream::impl-Stream::has_bytes"(_0: non_null) -> bool {
     switch _10 {
         9 => {
             _3 = address_of *(_2: t1).9.0
-            _1 = call "moq_session::group_out::impl-GroupOut::has_bytes"(_3)
+            _1 = call "session_tracks::group_out::impl-GroupOut::has_bytes"(_3)
         }
         otherwise => {
             _4 = call "moq_session::stream::impl-Stream::pipe"(_0)
@@ -24914,14 +24949,14 @@ fn "session_parts::talk::impl-Frames::pipe"(_0: non_null) -> non_null {
     return _1
 }
 
-static "moq_session::group_out::impl-GroupOut::bytes::promoted-0": t2 {
+static "session_tracks::group_out::impl-GroupOut::bytes::promoted-0": t2 {
     term t0 = u8
     term t1 = const 0
     term t2 = [t0; t1]
     initial construct t2.0()
 }
 
-static "moq_session::group_out::impl-GroupOut::bytes::promoted-1": t2 {
+static "session_tracks::group_out::impl-GroupOut::bytes::promoted-1": t2 {
     term t0 = u8
     term t1 = const 0
     term t2 = [t0; t1]
@@ -26157,8 +26192,8 @@ fn "session_parts::cover::impl-Cover::insert"(_0: non_null, _1: u64, _2: u64) ->
     return _3
 }
 
-fn "moq_session::subscribe::impl-Subscription::is_settled"(_0: non_null) -> bool {
-    term t0 = moq_session::subscribe::Subscription
+fn "session_tracks::subscribe::impl-Subscription::is_settled"(_0: non_null) -> bool {
+    term t0 = session_tracks::subscribe::Subscription
     term t1 = u64
     term t2 = core::option::Option<t1>
     term t3 = session_parts::cover::Cover
@@ -26188,7 +26223,7 @@ fn "moq_session::subscribe::impl-Subscription::is_settled"(_0: non_null) -> bool
     let _21: non_null
     let _22: non_null
     _4 = address_of *(_0: t0).0.13
-    _6 = static_pointer "moq_session::subscribe::impl-Subscription::is_settled::promoted-0"
+    _6 = static_pointer "session_tracks::subscribe::impl-Subscription::is_settled::promoted-0"
     _5 = address_of *(_6: t2)
     _3 = call "core::option::Option::impl-PartialEq::eq"<t1, t4>(_4, _5)
     cond _3 {
@@ -26263,24 +26298,24 @@ fn "core::convert::impl-From-u16-for-u32::from"(_0: u16) -> u32 {
     return _1
 }
 
-impl "moq_session::subscribe::Outcome::impl-PartialEq" {
+impl "session_tracks::subscribe::Outcome::impl-PartialEq" {
     trait #b93b52f7a5b1a4ee
-    term t0 = moq_session::subscribe::Outcome
-    term t1 = impl "moq_session::subscribe::Outcome::impl-PartialEq"
+    term t0 = session_tracks::subscribe::Outcome
+    term t1 = impl "session_tracks::subscribe::Outcome::impl-PartialEq"
     part t0
-    method "moq_session::subscribe::Outcome::impl-PartialEq::eq"
+    method "session_tracks::subscribe::Outcome::impl-PartialEq::eq"
     method core::cmp::PartialEq::eq_in_bulk<t0, t1>
     method core::cmp::PartialEq::contains_in_bulk<t0, t1>
 }
 
 static "moq_session::session::impl-Session::conclude::promoted-0": t0 {
-    term t0 = moq_session::subscribe::Outcome
+    term t0 = session_tracks::subscribe::Outcome
     initial construct t0.0()
 }
 
-fn "moq_session::subscribe::Outcome::impl-PartialEq::eq"(_0: non_null, _1: non_null) -> bool {
+fn "session_tracks::subscribe::Outcome::impl-PartialEq::eq"(_0: non_null, _1: non_null) -> bool {
     hint inline
-    term t0 = moq_session::subscribe::Outcome
+    term t0 = session_tracks::subscribe::Outcome
     let _2: bool
     let _3: u32
     let _4: u32
@@ -27976,10 +28011,10 @@ fn "moq_session::session::impl-Session::waker"(_0: non_null, _1: t0) -> u64 {
     }
 }
 
-fn "moq_session::group_out::impl-GroupOut::pump"(_0: non_null, _1: non_null, _2: u64) -> bool {
-    term t0 = moq_session::group_out::GroupOut
+fn "session_tracks::group_out::impl-GroupOut::pump"(_0: non_null, _1: non_null, _2: u64) -> bool {
+    term t0 = session_tracks::group_out::GroupOut
     term t1 = session_parts::talk::Frames
-    term t2 = moq_session::group_out::Measure
+    term t2 = session_tracks::group_out::Measure
     term t3 = core::option::Option<t2>
     term t4 = moq_track::read::Step
     term t5 = track_parts::table::Id
@@ -28155,7 +28190,7 @@ fn "moq_session::group_out::impl-GroupOut::pump"(_0: non_null, _1: non_null, _2:
                                         _21 = load *(_0: t0).0.10.1.0
                                         _26 = address_of *(_1: t7)
                                         _25 = address_of *(_0: t0)
-                                        _23 = call "moq_session::group_out::impl-GroupOut::scout"(_25, _26)
+                                        _23 = call "session_tracks::group_out::impl-GroupOut::scout"(_25, _26)
                                         _101 = variant_of _23
                                         switch _101 {
                                             1 => {
@@ -28200,20 +28235,20 @@ fn "moq_session::group_out::impl-GroupOut::pump"(_0: non_null, _1: non_null, _2:
                                                     store *(_0: t0).0.10 = _39
                                                     cond _30 {
                                                         _42 = address_of *(_0: t0)
-                                                        _43 = call "moq_session::group_out::impl-GroupOut::start"(_42, _36)
+                                                        _43 = call "session_tracks::group_out::impl-GroupOut::start"(_42, _36)
                                                         _46 = address_of *(_1: t7)
                                                         _47 = extract _21.0.0
                                                         _45 = address_of *(_0: t0)
-                                                        _48 = call "moq_session::group_out::impl-GroupOut::lend"(_45, _46, _47)
+                                                        _48 = call "session_tracks::group_out::impl-GroupOut::lend"(_45, _46, _47)
                                                     }
                                                 }
                                             }
                                             otherwise => {
                                                 _50 = address_of *(_0: t0)
                                                 _51 = address_of *(_1: t7)
-                                                _49 = call "moq_session::group_out::impl-GroupOut::cause"(_50, _51)
+                                                _49 = call "session_tracks::group_out::impl-GroupOut::cause"(_50, _51)
                                                 _52 = address_of *(_0: t0)
-                                                _53 = call "moq_session::group_out::impl-GroupOut::give_up"(_52, _49)
+                                                _53 = call "session_tracks::group_out::impl-GroupOut::give_up"(_52, _49)
                                             }
                                         }
                                         exit 2
@@ -28261,12 +28296,12 @@ fn "moq_session::group_out::impl-GroupOut::pump"(_0: non_null, _1: non_null, _2:
                                         cond _70 {
                                             _75 = cast u32 -> u64 _58
                                             _74 = address_of *(_0: t0)
-                                            _76 = call "moq_session::group_out::impl-GroupOut::start"(_74, _75)
+                                            _76 = call "session_tracks::group_out::impl-GroupOut::start"(_74, _75)
                                         }
                                         _79 = address_of *(_1: t7)
                                         _80 = cast u32 -> usize _58
                                         _78 = address_of *(_0: t0)
-                                        _81 = call "moq_session::group_out::impl-GroupOut::lend"(_78, _79, _80)
+                                        _81 = call "session_tracks::group_out::impl-GroupOut::lend"(_78, _79, _80)
                                     }
                                     3 => {
                                         block {
@@ -28290,16 +28325,16 @@ fn "moq_session::group_out::impl-GroupOut::pump"(_0: non_null, _1: non_null, _2:
                                             }
                                             _91 = construct t8.1()
                                             _90 = address_of *(_0: t0)
-                                            _92 = call "moq_session::group_out::impl-GroupOut::give_up"(_90, _91)
+                                            _92 = call "session_tracks::group_out::impl-GroupOut::give_up"(_90, _91)
                                         }
                                         return 0:bool
                                     }
                                     otherwise => {
                                         _94 = address_of *(_0: t0)
                                         _95 = address_of *(_1: t7)
-                                        _93 = call "moq_session::group_out::impl-GroupOut::cause"(_94, _95)
+                                        _93 = call "session_tracks::group_out::impl-GroupOut::cause"(_94, _95)
                                         _96 = address_of *(_0: t0)
-                                        _97 = call "moq_session::group_out::impl-GroupOut::give_up"(_96, _93)
+                                        _97 = call "session_tracks::group_out::impl-GroupOut::give_up"(_96, _93)
                                     }
                                 }
                             } else {
@@ -28317,11 +28352,11 @@ fn "moq_session::group_out::impl-GroupOut::pump"(_0: non_null, _1: non_null, _2:
     return _3
 }
 
-fn "moq_session::publish::impl-Publication::pump"(_0: non_null, _1: non_null, _2: u64) -> t0 {
-    term t0 = moq_session::publish::Pumped
+fn "session_tracks::publish::impl-Publication::pump"(_0: non_null, _1: non_null, _2: u64) -> t0 {
+    term t0 = session_tracks::publish::Pumped
     term t1 = moq_coding::error::StreamError
     term t2 = core::result::Result<t0, t1>
-    term t3 = moq_session::publish::Publication
+    term t3 = session_tracks::publish::Publication
     term t4 = moq_track::engine::Engine
     let _3: t0
     let _4: t2
@@ -28340,7 +28375,7 @@ fn "moq_session::publish::impl-Publication::pump"(_0: non_null, _1: non_null, _2
     let _17: non_null
     _7 = address_of *(_1: t4)
     _6 = address_of *(_0: t3)
-    _4 = call "moq_session::publish::impl-Publication::pump_or_fail"(_6, _7, _2)
+    _4 = call "session_tracks::publish::impl-Publication::pump_or_fail"(_6, _7, _2)
     _13 = variant_of _4
     switch _13 {
         0 => {
@@ -28374,11 +28409,11 @@ fn "session_parts::talk::impl-Frames::new"(_0: t1) -> t0 {
     return _1
 }
 
-fn "moq_session::publish::impl-Publication::max_age"(_0: non_null) -> t1 {
+fn "session_tracks::publish::impl-Publication::max_age"(_0: non_null) -> t1 {
     term t0 = core::time::Duration
     term t1 = core::option::Option<t0>
-    term t2 = moq_session::publish::Publication
-    term t3 = moq_session::wire::Placed
+    term t2 = session_tracks::publish::Publication
+    term t3 = session_tracks::wire::Placed
     let _1: t1
     let _2: non_null
     let _3: non_null
@@ -28392,16 +28427,16 @@ fn "moq_session::publish::impl-Publication::max_age"(_0: non_null) -> t1 {
     return _1
 }
 
-fn "moq_session::group_out::impl-GroupOut::new"(_0: t1, _1: t2, _2: t2, _3: u64, _4: t4, _5: t2) -> t0 {
-    term t0 = moq_session::group_out::GroupOut
+fn "session_tracks::group_out::impl-GroupOut::new"(_0: t1, _1: t2, _2: t2, _3: u64, _4: t4, _5: t2) -> t0 {
+    term t0 = session_tracks::group_out::GroupOut
     term t1 = session_parts::talk::Frames
     term t2 = track_parts::table::Id
     term t3 = core::time::Duration
     term t4 = core::option::Option<t3>
     term t5 = core::option::Option<t2>
-    term t6 = moq_session::group_out::Measure
+    term t6 = session_tracks::group_out::Measure
     term t7 = core::option::Option<t6>
-    term t8 = moq_session::publish::Lost
+    term t8 = session_tracks::publish::Lost
     term t9 = core::option::Option<t8>
     let _6: t0
     let _7: t1
@@ -28432,8 +28467,8 @@ fn "moq_session::group_out::impl-GroupOut::new"(_0: t1, _1: t2, _2: t2, _3: u64,
     return _6
 }
 
-fn "moq_session::group_out::impl-GroupOut::name"(_0: non_null, _1: u64) -> unit {
-    term t0 = moq_session::group_out::GroupOut
+fn "session_tracks::group_out::impl-GroupOut::name"(_0: non_null, _1: u64) -> unit {
+    term t0 = session_tracks::group_out::GroupOut
     term t1 = session_parts::talk::Frames
     term t2 = moq_lite::group::Group
     term t3 = moq_coding::lite::Version
@@ -28486,7 +28521,7 @@ fn "moq_session::group_out::impl-GroupOut::name"(_0: non_null, _1: u64) -> unit 
                 _16 = construct t2.0(_1, _14, 0:u64)
                 store *(_13: t2) = _16
                 _12 = address_of *(_13: t2)
-                _15 = call moq_session::wire::VERSION()
+                _15 = call session_tracks::wire::VERSION()
                 _11 = address_of *(_0: t0).0.0
                 _9 = call "session_parts::talk::impl-Frames::group"(_11, 0:u64, _12, _15)
                 _8 = not bool _9
@@ -28494,7 +28529,7 @@ fn "moq_session::group_out::impl-GroupOut::name"(_0: non_null, _1: u64) -> unit 
             cond _8 {
                 _19 = construct t4.1()
                 _18 = address_of *(_0: t0)
-                _20 = call "moq_session::group_out::impl-GroupOut::give_up"(_18, _19)
+                _20 = call "session_tracks::group_out::impl-GroupOut::give_up"(_18, _19)
             }
             exit 1
         }
@@ -28510,7 +28545,7 @@ fn "moq_session::session::impl-Session::publication"(_0: non_null, _1: t2) -> t1
     term t4 = moq_session::stream::Stream
     term t5 = track_parts::table::Table<t4>
     term t6 = moq_session::stream::Role
-    term t7 = moq_session::publish::Publication
+    term t7 = session_tracks::publish::Publication
     let _2: t1
     let _3: non_null
     let _4: non_null
@@ -28559,10 +28594,10 @@ fn "moq_session::session::impl-Session::publication"(_0: non_null, _1: t2) -> t1
     return _2
 }
 
-fn "moq_session::publish::impl-Publication::end_group"(_0: non_null, _1: t1) -> unit {
-    term t0 = moq_session::publish::Lost
+fn "session_tracks::publish::impl-Publication::end_group"(_0: non_null, _1: t1) -> unit {
+    term t0 = session_tracks::publish::Lost
     term t1 = core::option::Option<t0>
-    term t2 = moq_session::publish::Publication
+    term t2 = session_tracks::publish::Publication
     term t3 = alloc::alloc::Global
     term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t5 = alloc::vec::Vec<t0, t3, t4>
@@ -30167,7 +30202,7 @@ static "moq_session::hear::impl-Session::greet::promoted-0": t2 {
     initial construct t2.0()
 }
 
-fn moq_session::group_in::number(_0: non_null, _1: t3) -> t4 {
+fn session_tracks::group_in::number(_0: non_null, _1: t3) -> t4 {
     hint inline
     term t0 = u64
     term t1 = core::option::Option<t0>
@@ -30215,7 +30250,7 @@ fn moq_session::group_in::number(_0: non_null, _1: t3) -> t4 {
             _23 = extract _1.0.1
             _21 = extract _1.0.0
             _6 = construct t3.0(_21, _23)
-            _8 = call moq_session::wire::VERSION()
+            _8 = call session_tracks::wire::VERSION()
             _7 = call "moq_coding::lite::impl-Version-2::form"(_8)
             _9 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_6, _7)
             store *(_5: t6) = _9
@@ -30252,7 +30287,7 @@ fn moq_session::group_in::number(_0: non_null, _1: t3) -> t4 {
     _21 = extract _1.0.0
     _20 = construct t3.0(_21, _23)
     _19 = address_of *(_0: t5)
-    _2 = call moq_session::group_in::pieces(_19, _20)
+    _2 = call session_tracks::group_in::pieces(_19, _20)
     return _2
 }
 
@@ -30356,7 +30391,7 @@ static "moq_session::hear::impl-Session::name_group::promoted-0": t2 {
     initial construct t2.0()
 }
 
-fn moq_session::group_in::head(_0: non_null, _1: t5) -> t6 {
+fn session_tracks::group_in::head(_0: non_null, _1: t5) -> t6 {
     term t0 = moq_lite::group::Group
     term t1 = core::option::Option<t0>
     term t2 = moq_coding::coding::error::DecodeError
@@ -30454,14 +30489,14 @@ fn moq_session::group_in::head(_0: non_null, _1: t5) -> t6 {
             _65 = extract _3.0.1
             _63 = extract _3.0.0
             _7 = construct t5.0(_63, _65)
-            _9 = call moq_session::wire::VERSION()
+            _9 = call session_tracks::wire::VERSION()
             _8 = call "moq_coding::lite::impl-Version-2::form"(_9)
             _10 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_7, _8)
             store *(_6: t8) = _10
             block {
                 block {
                     _12 = address_of *(_6: t8)
-                    _13 = call moq_session::wire::VERSION()
+                    _13 = call session_tracks::wire::VERSION()
                     _11 = call moq_lite::message::decode<t0, t17, t18>(_12, _13)
                     _66 = variant_of _11
                     switch _66 {
@@ -30527,13 +30562,13 @@ fn moq_session::group_in::head(_0: non_null, _1: t5) -> t6 {
                             _65 = extract _37.0.1
                             _63 = extract _37.0.0
                             _36 = construct t5.0(_63, _65)
-                            _40 = call moq_session::wire::VERSION()
+                            _40 = call session_tracks::wire::VERSION()
                             _39 = call "moq_coding::lite::impl-Version-2::form"(_40)
                             _41 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_36, _39)
                             store *(_25: t8) = _41
                             with_storage _42: t11 {
                                 _43 = address_of *(_25: t8)
-                                _44 = call moq_session::wire::VERSION()
+                                _44 = call session_tracks::wire::VERSION()
                                 _45 = call moq_lite::message::decode<t0, t17, t18>(_43, _44)
                                 store *(_42: t11) = _45
                                 _66 = variant_at *(_42: t11)
@@ -30617,8 +30652,8 @@ static "moq_session::hear::impl-Session::name_group::promoted-3": t2 {
     initial construct t2.0()
 }
 
-fn "moq_session::subscribe::impl-Subscription::has"(_0: non_null, _1: u64) -> bool {
-    term t0 = moq_session::subscribe::Subscription
+fn "session_tracks::subscribe::impl-Subscription::has"(_0: non_null, _1: u64) -> bool {
+    term t0 = session_tracks::subscribe::Subscription
     term t1 = u64
     term t2 = core::option::Option<t1>
     let _2: bool
@@ -30659,10 +30694,10 @@ static "moq_session::hear::impl-Session::name_group::promoted-5": t2 {
     initial construct t2.0()
 }
 
-fn "moq_session::group_in::impl-GroupIn::new"(_0: t1, _1: t1, _2: u64) -> t0 {
-    term t0 = moq_session::group_in::GroupIn
+fn "session_tracks::group_in::impl-GroupIn::new"(_0: t1, _1: t1, _2: u64) -> t0 {
+    term t0 = session_tracks::group_in::GroupIn
     term t1 = track_parts::table::Id
-    term t2 = moq_session::group_in::At
+    term t2 = session_tracks::group_in::At
     let _3: t0
     let _4: t1
     let _5: t1
@@ -30689,14 +30724,14 @@ static "moq_session::hear::impl-Session::name_group::promoted-6": t2 {
     initial construct t2.0()
 }
 
-fn "moq_session::group_in::impl-GroupIn::hear"(_0: non_null, _1: non_null, _2: non_null, _3: t4) -> t2 {
+fn "session_tracks::group_in::impl-GroupIn::hear"(_0: non_null, _1: non_null, _2: non_null, _3: t4) -> t2 {
     term t0 = unit
-    term t1 = moq_session::group_in::Broken
+    term t1 = session_tracks::group_in::Broken
     term t2 = core::result::Result<t0, t1>
     term t3 = u8
     term t4 = core::slice::RefSlice<t3>
-    term t5 = moq_session::group_in::GroupIn
-    term t6 = moq_session::group_in::At
+    term t5 = session_tracks::group_in::GroupIn
+    term t6 = session_tracks::group_in::At
     term t7 = u64
     term t8 = core::option::Option<t7>
     term t9 = generated_5515cc7a453fbe40<t8, t4>
@@ -30707,10 +30742,13 @@ fn "moq_session::group_in::impl-GroupIn::hear"(_0: non_null, _1: non_null, _2: n
     term t14 = usize
     term t15 = core::num::TryFromIntError
     term t16 = core::result::Result<t14, t15>
-    term t17 = generated_5515cc7a453fbe40<t4, t4>
-    term t18 = impl "core::convert::fallible::impl-TryFrom-u64-for-usize"
-    term t19 = impl "core::ops::impl-Drop-for-T"<t14>
-    term t20 = impl "core::ops::impl-Drop-for-T"<t15>
+    term t17 = "session_tracks::group_in::impl-GroupIn::hear::closure-1"<t4>
+    term t18 = generated_5515cc7a453fbe40<t4, t4>
+    term t19 = impl "core::convert::fallible::impl-TryFrom-u64-for-usize"
+    term t20 = impl "core::ops::impl-Drop-for-T"<t14>
+    term t21 = impl "session_tracks::group_in::impl-GroupIn::hear::closure-1::FnOnce"
+    term t22 = impl "core::ops::impl-Drop-for-T"<t17>
+    term t23 = impl "core::ops::impl-Drop-for-T"<t15>
     let _4: t2
     let _5: t4
     let _6: usize
@@ -30747,10 +30785,10 @@ fn "moq_session::group_in::impl-GroupIn::hear"(_0: non_null, _1: non_null, _2: n
     let _37: t4
     let _38: t4
     let _39: u64
-    let _40: usize
+    let _40: t16
     let _41: usize
-    let _42: t16
-    let _43: t17
+    let _42: t17
+    let _43: t18
     let _44: t4
     let _45: u64
     let _46: t2
@@ -30811,7 +30849,7 @@ fn "moq_session::group_in::impl-GroupIn::hear"(_0: non_null, _1: non_null, _2: n
                             _71 = extract _5.0.0
                             _15 = construct t4.0(_71, _73)
                             _14 = address_of *(_2: t10)
-                            _12 = call moq_session::group_in::number(_14, _15)
+                            _12 = call session_tracks::group_in::number(_14, _15)
                             _10 = extract _12.0.0
                             _11 = extract _12.0.1
                             _73 = extract _11.0.1
@@ -30830,14 +30868,14 @@ fn "moq_session::group_in::impl-GroupIn::hear"(_0: non_null, _1: non_null, _2: n
                                             store *(_0: t5).0.4 = _18
                                         }
                                         1 => {
-                                            _27 = static_pointer "moq_session::group_in::impl-GroupIn::hear::promoted-0"
+                                            _27 = static_pointer "session_tracks::group_in::impl-GroupIn::hear::promoted-0"
                                             _26 = address_of *(_27: t13)
                                             _25 = address_of *(_26: t13)
                                             _73 = const_value t12
                                             _24 = construct t4.0(_25, _73)
                                             _21 = address_of *(_0: t5)
                                             _23 = address_of *(_1: t11)
-                                            _19 = call "moq_session::group_in::impl-GroupIn::write"(_21, _23, _24, 1:bool)
+                                            _19 = call "session_tracks::group_in::impl-GroupIn::write"(_21, _23, _24, 1:bool)
                                             _74 = variant_of _19
                                             switch _74 {
                                                 0 => {
@@ -30869,10 +30907,10 @@ fn "moq_session::group_in::impl-GroupIn::hear"(_0: non_null, _1: non_null, _2: n
                         }
                         1 => {
                             _35 = load *(_0: t5).0.4.1.0
-                            _40 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_5)
-                            _42 = call "core::convert::fallible::impl-TryFrom-u64-for-usize::try_from"(_35)
-                            _41 = call "core::result::impl-Result-T-E::unwrap_or"<t14, t15, t19, t20>(_42, 18446744073709551615:usize)
-                            _36 = call "core::cmp::impl-usize::min"(_40, _41)
+                            _40 = call "core::convert::fallible::impl-TryFrom-u64-for-usize::try_from"(_35)
+                            _41 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_5)
+                            _42 = construct t17.0(_5)
+                            _36 = call "core::result::impl-Result-T-E::map_or"<t14, t15, t14, t17, t20, t21, t22, t23>(_40, _41, _42)
                             _43 = call "core::slice::impl-RefSlice-a-T::split_at"<t3>(_5, _36)
                             _37 = extract _43.0.0
                             _38 = extract _43.0.1
@@ -30888,7 +30926,7 @@ fn "moq_session::group_in::impl-GroupIn::hear"(_0: non_null, _1: non_null, _2: n
                             _52 = eq u64 _39, 0:u64
                             _48 = address_of *(_0: t5)
                             _50 = address_of *(_1: t11)
-                            _46 = call "moq_session::group_in::impl-GroupIn::write"(_48, _50, _51, _52)
+                            _46 = call "session_tracks::group_in::impl-GroupIn::write"(_48, _50, _51, _52)
                             _74 = variant_of _46
                             switch _74 {
                                 0 => {
@@ -30917,7 +30955,7 @@ fn "moq_session::group_in::impl-GroupIn::hear"(_0: non_null, _1: non_null, _2: n
                             _71 = extract _5.0.0
                             _64 = construct t4.0(_71, _73)
                             _63 = address_of *(_2: t10)
-                            _61 = call moq_session::group_in::number(_63, _64)
+                            _61 = call session_tracks::group_in::number(_63, _64)
                             _59 = extract _61.0.0
                             _60 = extract _61.0.1
                             _73 = extract _60.0.1
@@ -31216,12 +31254,12 @@ fn "moq_session::hear::impl-Session::hear"(_0: non_null, _1: non_null, _2: t3) -
                             _72 = extract _21.0.1
                             _70 = extract _21.0.0
                             _20 = construct t16.0(_70, _72)
-                            _24 = call moq_session::wire::VERSION()
+                            _24 = call session_tracks::wire::VERSION()
                             _23 = call "moq_coding::lite::impl-Version-2::form"(_24)
                             _25 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_20, _23)
                             store *(_17: t11) = _25
                             _26 = address_of *(_17: t11)
-                            _27 = call moq_session::wire::VERSION()
+                            _27 = call session_tracks::wire::VERSION()
                             _28 = call moq_lite::message::decode<t12, t21, t22>(_26, _27)
                             store *(_18: t14) = _28
                             _29 = address_of *(_17: t11)
@@ -31394,8 +31432,8 @@ fn "session_parts::inbox::impl-Inbox::compact"(_0: non_null) -> unit {
     return 0:unit
 }
 
-fn "moq_session::group_in::impl-GroupIn::close"(_0: non_null, _1: non_null) -> unit {
-    term t0 = moq_session::group_in::GroupIn
+fn "session_tracks::group_in::impl-GroupIn::close"(_0: non_null, _1: non_null) -> unit {
+    term t0 = session_tracks::group_in::GroupIn
     term t1 = track_parts::table::Id
     term t2 = moq_track::engine::Engine
     let _2: bool
@@ -31456,10 +31494,10 @@ fn "moq_session::stream::impl-Stream::mute"(_0: non_null, _1: u32) -> unit {
     return 0:unit
 }
 
-fn "moq_session::publish::impl-Publication::stop"(_0: non_null, _1: non_null) -> unit {
+fn "session_tracks::publish::impl-Publication::stop"(_0: non_null, _1: non_null) -> unit {
     term t0 = track_parts::table::Id
     term t1 = core::option::Option<t0>
-    term t2 = moq_session::publish::Publication
+    term t2 = session_tracks::publish::Publication
     term t3 = moq_track::engine::Engine
     let _2: t1
     let _3: non_null
@@ -31881,7 +31919,7 @@ fn "moq_lite::track::impl-Message-a-for-Track-a::decode_msg"(_0: non_null, _1: t
     return _2
 }
 
-fn moq_session::wire::whole(_0: t2) -> t1 {
+fn session_tracks::wire::whole(_0: t2) -> t1 {
     term t0 = u64
     term t1 = core::option::Option<t0>
     term t2 = moq_lite::ranges::Position
@@ -31908,7 +31946,7 @@ fn moq_session::wire::whole(_0: t2) -> t1 {
     return _1
 }
 
-fn moq_session::wire::ticks(_0: t1) -> u64 {
+fn session_tracks::wire::ticks(_0: t1) -> u64 {
     term t0 = core::time::Duration
     term t1 = core::option::Option<t0>
     let _1: u64
@@ -32097,10 +32135,10 @@ fn "moq_lite::live::impl-LiveRanges::new"(_0: t1, _1: t3) -> t0 {
     return _2
 }
 
-fn moq_session::subscribe::first(_0: non_null) -> t1 {
+fn session_tracks::subscribe::first(_0: non_null) -> t1 {
     term t0 = u64
     term t1 = core::option::Option<t0>
-    term t2 = moq_session::wire::Placed
+    term t2 = session_tracks::wire::Placed
     term t3 = core::option::Option<t2>
     let _1: t1
     let _2: t2
@@ -32115,7 +32153,7 @@ fn moq_session::subscribe::first(_0: non_null) -> t1 {
     let _11: raw_pointer
     let _12: non_null
     let _13: non_null
-    _3 = call moq_session::wire::place(_0)
+    _3 = call session_tracks::wire::place(_0)
     _9 = variant_of _3
     switch _9 {
         1 => {
@@ -32134,8 +32172,8 @@ fn moq_session::subscribe::first(_0: non_null) -> t1 {
     return _1
 }
 
-fn moq_session::subscribe::until(_0: non_null) -> u64 {
-    term t0 = moq_session::wire::Placed
+fn session_tracks::subscribe::until(_0: non_null) -> u64 {
+    term t0 = session_tracks::wire::Placed
     term t1 = core::option::Option<t0>
     let _1: u64
     let _2: t1
@@ -32148,7 +32186,7 @@ fn moq_session::subscribe::until(_0: non_null) -> u64 {
     let _9: raw_pointer
     let _10: non_null
     let _11: non_null
-    _2 = call moq_session::wire::place(_0)
+    _2 = call session_tracks::wire::place(_0)
     _7 = variant_of _2
     switch _7 {
         1 => {
@@ -32195,6 +32233,15 @@ impl "kixel_net::identity::Identity::impl-Drop" {
     method core::ops::Drop::drops_nothing<t0, t1>
 }
 
+impl "session_tracks::group_in::GroupIn::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = session_tracks::group_in::GroupIn
+    term t1 = impl "session_tracks::group_in::GroupIn::impl-Drop"
+    part t0
+    method "session_tracks::group_in::GroupIn::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
 impl "session_parts::inbox::Inbox::impl-Drop" {
     trait #bb6fbcc5043d0a1c
     term t0 = session_parts::inbox::Inbox
@@ -32222,12 +32269,12 @@ fn "session_parts::talk::impl-Answers::into_pipe"(_0: t1) -> t0 {
     return _1
 }
 
-fn "moq_session::publish::impl-Publication::into_answers"(_0: t1) -> t0 {
+fn "session_tracks::publish::impl-Publication::into_answers"(_0: t1) -> t0 {
     term t0 = session_parts::talk::Answers
-    term t1 = moq_session::publish::Publication
+    term t1 = session_tracks::publish::Publication
     term t2 = moq_lite::live::LiveRanges
     term t3 = session_parts::cover::Cover
-    term t4 = moq_session::publish::Lost
+    term t4 = session_tracks::publish::Lost
     term t5 = alloc::alloc::Global
     term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t7 = alloc::vec::Vec<t4, t5, t6>
@@ -32261,12 +32308,12 @@ fn "moq_session::publish::impl-Publication::into_answers"(_0: t1) -> t0 {
     }
 }
 
-fn "moq_session::subscribe::impl-Subscription::close"(_0: t1, _1: non_null) -> t0 {
+fn "session_tracks::subscribe::impl-Subscription::close"(_0: t1, _1: non_null) -> t0 {
     term t0 = session_parts::pipe::Pipe
-    term t1 = moq_session::subscribe::Subscription
+    term t1 = session_tracks::subscribe::Subscription
     term t2 = session_parts::talk::Asks
     term t3 = track_parts::table::Id
-    term t4 = moq_session::subscribe::Outcome
+    term t4 = session_tracks::subscribe::Outcome
     term t5 = core::option::Option<t4>
     term t6 = moq_track::engine::Engine
     term t7 = moq_lite::live::LiveRanges
@@ -32314,9 +32361,9 @@ fn "moq_session::subscribe::impl-Subscription::close"(_0: t1, _1: non_null) -> t
     }
 }
 
-fn "moq_session::group_out::impl-GroupOut::close"(_0: t1, _1: non_null) -> t0 {
+fn "session_tracks::group_out::impl-GroupOut::close"(_0: t1, _1: non_null) -> t0 {
     term t0 = session_parts::talk::Frames
-    term t1 = moq_session::group_out::GroupOut
+    term t1 = session_tracks::group_out::GroupOut
     term t2 = track_parts::table::Id
     term t3 = core::option::Option<t2>
     term t4 = moq_track::engine::Engine
@@ -32378,6 +32425,19 @@ fn "session_parts::talk::impl-Frames::into_pipe"(_0: t1) -> t0 {
     _2 = extract _0.0.0
     _1 = _2
     return _1
+}
+
+fn "session_tracks::group_in::GroupIn::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    return 0:unit
 }
 
 fn "session_parts::pipe::impl-Pipe::abandon"(_0: t2, _1: u32) -> t1 {
@@ -32595,30 +32655,30 @@ fn "std::string::String::impl-Drop::drop"(_0: non_null) -> unit {
     return 0:unit
 }
 
-impl "moq_session::subscribe::impl-Subscription::update::closure-1::FnOnce" {
+impl "session_tracks::subscribe::impl-Subscription::update::closure-1::FnOnce" {
     trait #d94be6825ba71cb0
-    term t0 = "moq_session::subscribe::impl-Subscription::update::closure-1"
+    term t0 = "session_tracks::subscribe::impl-Subscription::update::closure-1"
     term t1 = u64
-    term t2 = moq_session::wire::Placed
+    term t2 = session_tracks::wire::Placed
     term t3 = generated_f8fa5e1c5000811a<t2>
-    term t4 = impl "moq_session::subscribe::impl-Subscription::update::closure-1::FnOnce"
+    term t4 = impl "session_tracks::subscribe::impl-Subscription::update::closure-1::FnOnce"
     part t0
     part t1
     part t3
-    method "moq_session::subscribe::impl-Subscription::update::closure-1::FnOnce::call_once"
+    method "session_tracks::subscribe::impl-Subscription::update::closure-1::FnOnce::call_once"
 }
 
-impl "moq_session::subscribe::impl-Subscription::update::closure-2::FnOnce" {
+impl "session_tracks::subscribe::impl-Subscription::update::closure-2::FnOnce" {
     trait #d94be6825ba71cb0
-    term t0 = "moq_session::subscribe::impl-Subscription::update::closure-2"
+    term t0 = "session_tracks::subscribe::impl-Subscription::update::closure-2"
     term t1 = bool
     term t2 = non_null
     term t3 = generated_f8fa5e1c5000811a<t2>
-    term t4 = impl "moq_session::subscribe::impl-Subscription::update::closure-2::FnOnce"
+    term t4 = impl "session_tracks::subscribe::impl-Subscription::update::closure-2::FnOnce"
     part t0
     part t1
     part t3
-    method "moq_session::subscribe::impl-Subscription::update::closure-2::FnOnce::call_once"
+    method "session_tracks::subscribe::impl-Subscription::update::closure-2::FnOnce::call_once"
 }
 
 impl "moq_lite::live::LiveRanges::impl-Clone" {
@@ -34959,9 +35019,9 @@ fn "session_parts::talk::impl-Frames::lend"(_0: non_null, _1: u64) -> unit {
     return 0:unit
 }
 
-fn "moq_session::group_out::impl-GroupOut::cause"(_0: non_null, _1: non_null) -> t0 {
+fn "session_tracks::group_out::impl-GroupOut::cause"(_0: non_null, _1: non_null) -> t0 {
     term t0 = moq_coding::error::StreamError
-    term t1 = moq_session::group_out::GroupOut
+    term t1 = session_tracks::group_out::GroupOut
     term t2 = core::time::Duration
     term t3 = core::option::Option<t2>
     term t4 = track_parts::table::Id
@@ -35004,13 +35064,13 @@ fn "moq_session::group_out::impl-GroupOut::cause"(_0: non_null, _1: non_null) ->
     return _2
 }
 
-fn "moq_session::group_out::impl-GroupOut::give_up"(_0: non_null, _1: t0) -> unit {
+fn "session_tracks::group_out::impl-GroupOut::give_up"(_0: non_null, _1: t0) -> unit {
     term t0 = moq_coding::error::StreamError
-    term t1 = moq_session::group_out::GroupOut
+    term t1 = session_tracks::group_out::GroupOut
     term t2 = session_parts::talk::Frames
     term t3 = core::time::Duration
     term t4 = core::option::Option<t3>
-    term t5 = moq_session::publish::Lost
+    term t5 = session_tracks::publish::Lost
     term t6 = core::option::Option<t5>
     term t7 = moq_lite::subscribe::Groups
     term t8 = session_parts::pipe::Pipe
@@ -35053,7 +35113,7 @@ fn "moq_session::group_out::impl-GroupOut::give_up"(_0: non_null, _1: t0) -> uni
         _3 = call "session_parts::pipe::impl-Pipe::is_open"(_4)
         cond _3 {
             _8 = address_of *(_2: t0)
-            _10 = static_pointer "moq_session::group_out::impl-GroupOut::give_up::promoted-0"
+            _10 = static_pointer "session_tracks::group_out::impl-GroupOut::give_up::promoted-0"
             _9 = address_of *(_10: t0)
             _7 = call "moq_coding::error::StreamError::impl-PartialEq::eq"(_8, _9)
             cond _7 {
@@ -35079,9 +35139,9 @@ fn "moq_session::group_out::impl-GroupOut::give_up"(_0: non_null, _1: t0) -> uni
     }
 }
 
-fn "moq_session::group_out::impl-GroupOut::has_bytes"(_0: non_null) -> bool {
+fn "session_tracks::group_out::impl-GroupOut::has_bytes"(_0: non_null) -> bool {
     hint inline
-    term t0 = moq_session::group_out::GroupOut
+    term t0 = session_tracks::group_out::GroupOut
     term t1 = session_parts::talk::Frames
     let _1: bool
     let _2: bool
@@ -39166,7 +39226,7 @@ fn "session_parts::cover::impl-Cover::after"(_0: non_null, _1: u64) -> t1 {
     return _2
 }
 
-static "moq_session::subscribe::impl-Subscription::is_settled::promoted-0": t1 {
+static "session_tracks::subscribe::impl-Subscription::is_settled::promoted-0": t1 {
     term t0 = u64
     term t1 = core::option::Option<t0>
     initial construct t1.1(0:u64)
@@ -41596,10 +41656,10 @@ fn "session_parts::pipe::impl-Pipe::room"(_0: non_null) -> usize {
     return _1
 }
 
-fn "moq_session::group_out::impl-GroupOut::scout"(_0: non_null, _1: non_null) -> t1 {
+fn "session_tracks::group_out::impl-GroupOut::scout"(_0: non_null, _1: non_null) -> t1 {
     term t0 = track_parts::table::Id
     term t1 = core::option::Option<t0>
-    term t2 = moq_session::group_out::GroupOut
+    term t2 = session_tracks::group_out::GroupOut
     term t3 = u64
     term t4 = core::option::Option<t3>
     term t5 = moq_track::engine::Engine
@@ -41635,7 +41695,7 @@ fn "moq_session::group_out::impl-GroupOut::scout"(_0: non_null, _1: non_null) ->
         _11 = load *(_0: t2).0.4
         _10 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_11, 1:u64)
         _14 = load *(_0: t2).0.5
-        _12 = call moq_session::wire::ticks(_14)
+        _12 = call session_tracks::wire::ticks(_14)
         _7 = address_of *(_1: t5)
         _5 = call "moq_track::read::impl-Engine::open_reader"(_7, _8, _9, _10, _12)
         store *(_0: t2).0.8 = _5
@@ -41644,8 +41704,8 @@ fn "moq_session::group_out::impl-GroupOut::scout"(_0: non_null, _1: non_null) ->
     return _2
 }
 
-fn "moq_session::group_out::impl-GroupOut::start"(_0: non_null, _1: u64) -> unit {
-    term t0 = moq_session::group_out::GroupOut
+fn "session_tracks::group_out::impl-GroupOut::start"(_0: non_null, _1: u64) -> unit {
+    term t0 = session_tracks::group_out::GroupOut
     term t1 = session_parts::talk::Frames
     term t2 = moq_coding::lite::Version
     term t3 = moq_coding::error::StreamError
@@ -41714,7 +41774,7 @@ fn "moq_session::group_out::impl-GroupOut::start"(_0: non_null, _1: u64) -> unit
                     }
                     exit 1
                 }
-                _16 = call moq_session::wire::VERSION()
+                _16 = call session_tracks::wire::VERSION()
                 _15 = address_of *(_0: t0).0.0
                 _13 = call "session_parts::talk::impl-Frames::frame"(_15, _1, _16)
                 _12 = not bool _13
@@ -41725,15 +41785,15 @@ fn "moq_session::group_out::impl-GroupOut::start"(_0: non_null, _1: u64) -> unit
             }
             _19 = construct t3.1()
             _18 = address_of *(_0: t0)
-            _20 = call "moq_session::group_out::impl-GroupOut::give_up"(_18, _19)
+            _20 = call "session_tracks::group_out::impl-GroupOut::give_up"(_18, _19)
             exit 1
         }
     }
     return 0:unit
 }
 
-fn "moq_session::group_out::impl-GroupOut::lend"(_0: non_null, _1: non_null, _2: usize) -> unit {
-    term t0 = moq_session::group_out::GroupOut
+fn "session_tracks::group_out::impl-GroupOut::lend"(_0: non_null, _1: non_null, _2: usize) -> unit {
+    term t0 = session_tracks::group_out::GroupOut
     term t1 = session_parts::talk::Frames
     term t2 = moq_coding::error::StreamError
     term t3 = u8
@@ -41798,7 +41858,7 @@ fn "moq_session::group_out::impl-GroupOut::lend"(_0: non_null, _1: non_null, _2:
             }
             _13 = construct t2.1()
             _12 = address_of *(_0: t0)
-            _14 = call "moq_session::group_out::impl-GroupOut::give_up"(_12, _13)
+            _14 = call "session_tracks::group_out::impl-GroupOut::give_up"(_12, _13)
             return 0:unit
         }
     }
@@ -41882,17 +41942,17 @@ fn "session_parts::talk::impl-Frames::finish"(_0: non_null) -> unit {
     return 0:unit
 }
 
-fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_null, _2: u64) -> t2 {
-    term t0 = moq_session::publish::Pumped
+fn "session_tracks::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_null, _2: u64) -> t2 {
+    term t0 = session_tracks::publish::Pumped
     term t1 = moq_coding::error::StreamError
     term t2 = core::result::Result<t0, t1>
     term t3 = track_parts::table::Id
-    term t4 = moq_session::publish::Publication
+    term t4 = session_tracks::publish::Publication
     term t5 = session_parts::talk::Answers
     term t6 = bool
     term t7 = core::result::Result<t6, t1>
     term t8 = core::option::Option<t3>
-    term t9 = moq_session::wire::Placed
+    term t9 = session_tracks::wire::Placed
     term t10 = core::time::Duration
     term t11 = core::option::Option<t10>
     term t12 = u64
@@ -42065,7 +42125,7 @@ fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_
                     exit 1
                 }
                 _12 = address_of *(_0: t4)
-                _11 = call "moq_session::publish::impl-Publication::name_lost"(_12)
+                _11 = call "session_tracks::publish::impl-Publication::name_lost"(_12)
                 _143 = variant_of _11
                 switch _143 {
                     0 => {
@@ -42169,7 +42229,7 @@ fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_
         }
         0 => {
             _43 = load *(_0: t4).0.6.0.3
-            _41 = call moq_session::wire::ticks(_43)
+            _41 = call session_tracks::wire::ticks(_43)
             block {
                 block {
                     _47 = load *(_0: t4).0.2
@@ -42221,7 +42281,7 @@ fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_
                                 _64 = call "moq_track::engine::impl-Engine::next_key"(_60, _63)
                                 store *(_59: t13) = _64
                                 _58 = address_of *(_59: t13)
-                                _62 = static_pointer "moq_session::publish::impl-Publication::pump_or_fail::promoted-0"
+                                _62 = static_pointer "session_tracks::publish::impl-Publication::pump_or_fail::promoted-0"
                                 _61 = address_of *(_62: t13)
                                 _57 = call "core::option::Option::impl-PartialEq::eq"<t12, t20>(_58, _61)
                             }
@@ -42232,7 +42292,7 @@ fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_
                             _68 = construct t13.1(0:u64)
                             _69 = construct t18.1()
                             _67 = address_of *(_0: t4)
-                            _65 = call "moq_session::publish::impl-Publication::resolve"(_67, _68, 0:u64, _69)
+                            _65 = call "session_tracks::publish::impl-Publication::resolve"(_67, _68, 0:u64, _69)
                             _143 = variant_of _65
                             switch _143 {
                                 0 => {
@@ -42264,11 +42324,11 @@ fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_
                     cond _76 {
                         _81 = load *(_0: t4).0.2
                         _80 = address_of *(_1: t14)
-                        _78 = call moq_session::publish::largest(_80, _81)
+                        _78 = call session_tracks::publish::largest(_80, _81)
                         _85 = construct t13.1(_75)
                         _86 = _78
                         _84 = address_of *(_0: t4)
-                        _82 = call "moq_session::publish::impl-Publication::resolve"(_84, _85, _75, _86)
+                        _82 = call "session_tracks::publish::impl-Publication::resolve"(_84, _85, _75, _86)
                         _143 = variant_of _82
                         switch _143 {
                             0 => {
@@ -42286,7 +42346,7 @@ fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_
                         }
                     }
                     _92 = address_of *(_0: t4)
-                    _91 = call "moq_session::publish::impl-Publication::pass"(_92, _75)
+                    _91 = call "session_tracks::publish::impl-Publication::pass"(_92, _75)
                     _143 = variant_of _91
                     switch _143 {
                         0 => {
@@ -42309,14 +42369,14 @@ fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_
                     cond _98 {
                         _102 = address_of *(_1: t14)
                         _101 = address_of *(_0: t4)
-                        _103 = call "moq_session::publish::impl-Publication::stop"(_101, _102)
+                        _103 = call "session_tracks::publish::impl-Publication::stop"(_101, _102)
                         _105 = construct t0.1()
                         _104 = construct t2.0(_105)
                         return _104
                     }
                     _109 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_75, 1:u64)
                     _108 = address_of *(_0: t4)
-                    _106 = call "moq_session::publish::impl-Publication::account"(_108, _75, _109)
+                    _106 = call "session_tracks::publish::impl-Publication::account"(_108, _75, _109)
                     _143 = variant_of _106
                     switch _143 {
                         0 => {
@@ -42364,7 +42424,7 @@ fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_
                     _124 = load *(_0: t4).0.6.0.2
                     _122 = call "core::cmp::impl-u64::min"(_123, _124)
                     _121 = address_of *(_0: t4)
-                    _119 = call "moq_session::publish::impl-Publication::pass"(_121, _122)
+                    _119 = call "session_tracks::publish::impl-Publication::pass"(_121, _122)
                     _143 = variant_of _119
                     switch _143 {
                         0 => {
@@ -42389,7 +42449,7 @@ fn "moq_session::publish::impl-Publication::pump_or_fail"(_0: non_null, _1: non_
                 block {
                     _133 = address_of *(_1: t14)
                     _132 = address_of *(_0: t4)
-                    _130 = call "moq_session::publish::impl-Publication::end"(_132, _133)
+                    _130 = call "session_tracks::publish::impl-Publication::end"(_132, _133)
                     _143 = variant_of _130
                     switch _143 {
                         0 => {
@@ -43994,7 +44054,7 @@ fn "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_0: non_null) -> unit 
     return 0:unit
 }
 
-fn moq_session::group_in::pieces(_0: non_null, _1: t3) -> t4 {
+fn session_tracks::group_in::pieces(_0: non_null, _1: t3) -> t4 {
     hint cold
     term t0 = u64
     term t1 = core::option::Option<t0>
@@ -44096,7 +44156,7 @@ fn moq_session::group_in::pieces(_0: non_null, _1: t3) -> t4 {
                             _40 = extract _20.0.1
                             _38 = extract _20.0.0
                             _19 = construct t3.0(_38, _40)
-                            _23 = call moq_session::wire::VERSION()
+                            _23 = call session_tracks::wire::VERSION()
                             _22 = call "moq_coding::lite::impl-Version-2::form"(_23)
                             _24 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_19, _22)
                             store *(_8: t8) = _24
@@ -44328,16 +44388,30 @@ impl "core::convert::fallible::impl-TryFrom-u64-for-usize" {
     method "core::convert::fallible::impl-TryFrom-u64-for-usize::try_from"
 }
 
-static "moq_session::group_in::impl-GroupIn::hear::promoted-0": t2 {
+impl "session_tracks::group_in::impl-GroupIn::hear::closure-1::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = "session_tracks::group_in::impl-GroupIn::hear::closure-1"<t1>
+    term t3 = usize
+    term t4 = generated_f8fa5e1c5000811a<t3>
+    term t5 = impl "session_tracks::group_in::impl-GroupIn::hear::closure-1::FnOnce"
+    part t2
+    part t3
+    part t4
+    method "session_tracks::group_in::impl-GroupIn::hear::closure-1::FnOnce::call_once"
+}
+
+static "session_tracks::group_in::impl-GroupIn::hear::promoted-0": t2 {
     term t0 = u8
     term t1 = const 0
     term t2 = [t0; t1]
     initial construct t2.0()
 }
 
-fn "moq_session::group_in::impl-GroupIn::write"(_0: non_null, _1: non_null, _2: t4, _3: bool) -> t2 {
+fn "session_tracks::group_in::impl-GroupIn::write"(_0: non_null, _1: non_null, _2: t4, _3: bool) -> t2 {
     term t0 = unit
-    term t1 = moq_session::group_in::Broken
+    term t1 = session_tracks::group_in::Broken
     term t2 = core::result::Result<t0, t1>
     term t3 = u8
     term t4 = core::slice::RefSlice<t3>
@@ -44345,7 +44419,7 @@ fn "moq_session::group_in::impl-GroupIn::write"(_0: non_null, _1: non_null, _2: 
     term t6 = core::option::Option<t5>
     term t7 = track_parts::table::Id
     term t8 = moq_track::engine::Engine
-    term t9 = moq_session::group_in::GroupIn
+    term t9 = session_tracks::group_in::GroupIn
     term t10 = moq_coding::error::StreamError
     let _4: t2
     let _5: non_null
@@ -44439,6 +44513,63 @@ fn "core::convert::fallible::impl-TryFrom-u64-for-usize::try_from"(_0: u64) -> t
     return _1
 }
 
+fn "core::result::impl-Result-T-E::map_or"<t0, t1, t2, t3, t4, t5, t6, t7>(_0: t8, _1: t2, _2: t3) -> t2 {
+    hint inline
+    term t8 = core::result::Result<t0, t1>
+    term t9 = generated_f8fa5e1c5000811a<t0>
+    let _3: non_null
+    let _4: t2
+    let _5: t0
+    let _6: t3
+    let _7: t9
+    let _8: non_null
+    let _9: t1
+    let _10: unit
+    let _11: bool
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    with_storage _3: t2 {
+        _11 = 0:bool
+        store *(_3: t2) = _1
+        _11 = 1:bool
+        _15 = variant_of _0
+        switch _15 {
+            0 => {
+                _5 = extract _0.0.0
+                _6 = _2
+                _7 = construct t9.0(_5)
+                _4 = call method t5.#d94be6825ba71cb0.0(_6, _7)
+            }
+            1 => {
+                with_storage _8: t1 {
+                    _9 = extract _0.1.0
+                    store *(_8: t1) = _9
+                    _10 = call core::mem::drop<t3, t6>(_2)
+                    _4 = load *(_3: t2)
+                    _11 = 0:bool
+                    _12 = address_of *(_8: t1)
+                    _16 = call method t7.#bb6fbcc5043d0a1c.0(_12)
+                }
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        cond _11 {
+            _12 = address_of *(_3: t2)
+            _16 = call method t4.#bb6fbcc5043d0a1c.0(_12)
+        }
+        _11 = 0:bool
+        return _4
+    }
+}
+
 impl "moq_coding::coding::error::DecodeError::impl-Drop" {
     trait #bb6fbcc5043d0a1c
     term t0 = moq_coding::coding::error::DecodeError
@@ -44511,7 +44642,7 @@ fn "moq_session::hear::impl-Session::hear_subscribe"(_0: non_null, _1: non_null,
     term t29 = core::option::Option<t28>
     term t30 = moq_session::stream::Role
     term t31 = session_parts::talk::Answers
-    term t32 = moq_session::publish::Publication
+    term t32 = session_tracks::publish::Publication
     term t33 = core::result::Result<t32, t31>
     term t34 = core::slice::RefSlice<t9>
     term t35 = moq_track::engine::Engine
@@ -44636,12 +44767,12 @@ fn "moq_session::hear::impl-Session::hear_subscribe"(_0: non_null, _1: non_null,
                 _80 = extract _20.0.1
                 _78 = extract _20.0.0
                 _19 = construct t20.0(_78, _80)
-                _23 = call moq_session::wire::VERSION()
+                _23 = call session_tracks::wire::VERSION()
                 _22 = call "moq_coding::lite::impl-Version-2::form"(_23)
                 _24 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_19, _22)
                 store *(_5: t4) = _24
                 _25 = address_of *(_5: t4)
-                _26 = call moq_session::wire::VERSION()
+                _26 = call session_tracks::wire::VERSION()
                 _6 = call moq_lite::message::decode<t5, t38, t39>(_25, _26)
                 _27 = address_of *(_5: t4)
                 _7 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_27)
@@ -44732,7 +44863,7 @@ fn "moq_session::hear::impl-Session::hear_subscribe"(_0: non_null, _1: non_null,
                                 _80 = extract _54.0.1
                                 _78 = extract _54.0.0
                                 _53 = construct t34.0(_78, _80)
-                                _49 = call "moq_session::publish::impl-Publication::new"(_50, _51, _11, _52, _53)
+                                _49 = call "session_tracks::publish::impl-Publication::new"(_50, _51, _11, _52, _53)
                                 _81 = variant_of _49
                                 switch _81 {
                                     0 => {
@@ -44933,12 +45064,12 @@ fn "moq_session::hear::impl-Session::hear_track"(_0: non_null, _1: t3) -> t2 {
             _69 = extract _16.0.1
             _67 = extract _16.0.0
             _15 = construct t14.0(_67, _69)
-            _19 = call moq_session::wire::VERSION()
+            _19 = call session_tracks::wire::VERSION()
             _18 = call "moq_coding::lite::impl-Version-2::form"(_19)
             _20 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_15, _18)
             store *(_4: t4) = _20
             _21 = address_of *(_4: t4)
-            _22 = call moq_session::wire::VERSION()
+            _22 = call session_tracks::wire::VERSION()
             _5 = call moq_lite::message::decode<t5, t29, t30>(_21, _22)
             _23 = address_of *(_4: t4)
             _6 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_23)
@@ -45033,7 +45164,7 @@ fn "moq_session::hear::impl-Session::hear_track"(_0: non_null, _1: t3) -> t2 {
                                 _54 = call moq_session::hear::info()
                                 store *(_52: t27) = _54
                                 _51 = address_of *(_52: t27)
-                                _53 = call moq_session::wire::VERSION()
+                                _53 = call session_tracks::wire::VERSION()
                                 _49 = address_of *(_40: t24)
                                 _43 = call "session_parts::talk::impl-Once::say"<t27, t35>(_49, _50, _51, _53)
                             }
@@ -45105,15 +45236,15 @@ fn "moq_session::hear::impl-Session::hear_info"(_0: non_null, _1: non_null, _2: 
     term t17 = session_parts::inbox::Inbox
     term t18 = moq_session::stream::Role
     term t19 = session_parts::talk::Once
-    term t20 = moq_session::subscribe::Subscription
+    term t20 = session_tracks::subscribe::Subscription
     term t21 = moq_coding::time::Timescale
     term t22 = core::option::Option<t21>
     term t23 = moq_lite::track::Compression
-    term t24 = moq_session::subscribe::Outcome
+    term t24 = session_tracks::subscribe::Outcome
     term t25 = moq_track::engine::Engine
     term t26 = moq_coding::error::StreamError
     term t27 = core::option::Option<t3>
-    term t28 = moq_session::group_in::GroupIn
+    term t28 = session_tracks::group_in::GroupIn
     term t29 = impl "moq_lite::track::impl-Message-a-for-TrackInfo"
     term t30 = impl "moq_lite::track::TrackInfo::impl-Drop"
     term t31 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
@@ -45250,12 +45381,12 @@ fn "moq_session::hear::impl-Session::hear_info"(_0: non_null, _1: non_null, _2: 
                 _100 = extract _18.0.1
                 _98 = extract _18.0.0
                 _17 = construct t14.0(_98, _100)
-                _21 = call moq_session::wire::VERSION()
+                _21 = call session_tracks::wire::VERSION()
                 _20 = call "moq_coding::lite::impl-Version-2::form"(_21)
                 _22 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_17, _20)
                 store *(_5: t4) = _22
                 _23 = address_of *(_5: t4)
-                _24 = call moq_session::wire::VERSION()
+                _24 = call session_tracks::wire::VERSION()
                 _6 = call moq_lite::message::decode<t5, t29, t30>(_23, _24)
                 _25 = address_of *(_5: t4)
                 _7 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_25)
@@ -45527,7 +45658,7 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
     term t16 = moq_coding::lite::Version
     term t17 = session_parts::inbox::Inbox
     term t18 = moq_session::stream::Role
-    term t19 = moq_session::publish::Publication
+    term t19 = session_tracks::publish::Publication
     term t20 = moq_lite::subscribe::RangeEdit
     term t21 = unit
     term t22 = moq_coding::error::StreamError
@@ -45619,12 +45750,12 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
             _52 = extract _15.0.1
             _50 = extract _15.0.0
             _14 = construct t14.0(_50, _52)
-            _18 = call moq_session::wire::VERSION()
+            _18 = call session_tracks::wire::VERSION()
             _17 = call "moq_coding::lite::impl-Version-2::form"(_18)
             _19 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_14, _17)
             store *(_5: t4) = _19
             _20 = address_of *(_5: t4)
-            _21 = call moq_session::wire::VERSION()
+            _21 = call session_tracks::wire::VERSION()
             _6 = call moq_lite::message::decode<t5, t26, t27>(_20, _21)
             _22 = address_of *(_5: t4)
             _7 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_22)
@@ -45673,7 +45804,7 @@ fn "moq_session::hear::impl-Session::hear_update"(_0: non_null, _1: non_null, _2
                 _36 = load *(_8: t5).0.3
                 _33 = address_of *(_9: t19)
                 _35 = address_of *(_1: t25)
-                _37 = call "moq_session::publish::impl-Publication::update"(_33, _35, _36)
+                _37 = call "session_tracks::publish::impl-Publication::update"(_33, _35, _36)
                 store *(_31: t24) = _37
                 _53 = variant_at *(_31: t24)
                 switch _53 {
@@ -45738,7 +45869,7 @@ fn "moq_session::hear::impl-Session::hear_answer"(_0: non_null, _1: non_null, _2
     term t17 = session_parts::inbox::Inbox
     term t18 = unit
     term t19 = core::result::Result<t18, t6>
-    term t20 = moq_session::subscribe::Subscription
+    term t20 = session_tracks::subscribe::Subscription
     term t21 = moq_track::engine::Engine
     term t22 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
     let _3: t2
@@ -45814,12 +45945,12 @@ fn "moq_session::hear::impl-Session::hear_answer"(_0: non_null, _1: non_null, _2
         _45 = extract _14.0.1
         _43 = extract _14.0.0
         _13 = construct t14.0(_43, _45)
-        _17 = call moq_session::wire::VERSION()
+        _17 = call session_tracks::wire::VERSION()
         _16 = call "moq_coding::lite::impl-Version-2::form"(_17)
         _18 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_13, _16)
         store *(_5: t4) = _18
         _19 = address_of *(_5: t4)
-        _20 = call moq_session::wire::VERSION()
+        _20 = call session_tracks::wire::VERSION()
         _6 = call "moq_lite::subscribe::impl-SubscribeResponse::decode"(_19, _20)
         _21 = address_of *(_5: t4)
         _7 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_21)
@@ -45857,7 +45988,7 @@ fn "moq_session::hear::impl-Session::hear_answer"(_0: non_null, _1: non_null, _2
                 _29 = extract _27.1.0
                 with_storage _32: t19 {
                     _33 = address_of *(_29: t20)
-                    _34 = call "moq_session::subscribe::impl-Subscription::hear"(_33, _8)
+                    _34 = call "session_tracks::subscribe::impl-Subscription::hear"(_33, _8)
                     store *(_32: t19) = _34
                     _31 = address_of *(_32: t19)
                     _30 = call "core::result::impl-Result-T-E::is_err"<t18, t6>(_31)
@@ -47939,9 +48070,9 @@ fn core::panicking::abort_at(_0: t1, _1: t3) -> t0 {
     return _2
 }
 
-fn "moq_session::subscribe::impl-Subscription::update::closure-1::FnOnce::call_once"(_0: t0, _1: t2) -> u64 {
-    term t0 = "moq_session::subscribe::impl-Subscription::update::closure-1"
-    term t1 = moq_session::wire::Placed
+fn "session_tracks::subscribe::impl-Subscription::update::closure-1::FnOnce::call_once"(_0: t0, _1: t2) -> u64 {
+    term t0 = "session_tracks::subscribe::impl-Subscription::update::closure-1"
+    term t1 = session_tracks::wire::Placed
     term t2 = generated_f8fa5e1c5000811a<t1>
     let _2: t1
     let _3: u64
@@ -47958,8 +48089,8 @@ fn "moq_session::subscribe::impl-Subscription::update::closure-1::FnOnce::call_o
     return _3
 }
 
-fn "moq_session::subscribe::impl-Subscription::update::closure-2::FnOnce::call_once"(_0: t0, _1: t2) -> bool {
-    term t0 = "moq_session::subscribe::impl-Subscription::update::closure-2"
+fn "session_tracks::subscribe::impl-Subscription::update::closure-2::FnOnce::call_once"(_0: t0, _1: t2) -> bool {
+    term t0 = "session_tracks::subscribe::impl-Subscription::update::closure-2"
     term t1 = non_null
     term t2 = generated_f8fa5e1c5000811a<t1>
     let _2: non_null
@@ -50012,7 +50143,7 @@ impl "moq_coding::error::StreamError::impl-PartialEq" {
     method core::cmp::PartialEq::contains_in_bulk<t0, t1>
 }
 
-static "moq_session::group_out::impl-GroupOut::give_up::promoted-0": t0 {
+static "session_tracks::group_out::impl-GroupOut::give_up::promoted-0": t0 {
     term t0 = moq_coding::error::StreamError
     initial construct t0.11()
 }
@@ -54760,16 +54891,16 @@ fn "session_parts::talk::impl-Frames::copy"(_0: non_null, _1: t1) -> bool {
     return _2
 }
 
-fn "moq_session::publish::impl-Publication::name_lost"(_0: non_null) -> t2 {
+fn "session_tracks::publish::impl-Publication::name_lost"(_0: non_null) -> t2 {
     term t0 = bool
     term t1 = moq_coding::error::StreamError
     term t2 = core::result::Result<t0, t1>
-    term t3 = moq_session::publish::Lost
+    term t3 = session_tracks::publish::Lost
     term t4 = core::option::Option<t3>
     term t5 = non_null
     term t6 = core::option::Option<t5>
     term t7 = core::slice::RefSlice<t3>
-    term t8 = moq_session::publish::Publication
+    term t8 = session_tracks::publish::Publication
     term t9 = alloc::alloc::Global
     term t10 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t11 = alloc::vec::Vec<t3, t9, t10>
@@ -54874,7 +55005,7 @@ fn "moq_session::publish::impl-Publication::name_lost"(_0: non_null) -> t2 {
                     }
                     _23 = extract _6.0.0
                     _24 = extract _6.0.1
-                    _25 = call moq_session::wire::VERSION()
+                    _25 = call session_tracks::wire::VERSION()
                     _22 = address_of *(_0: t8).0.0
                     _20 = call "session_parts::talk::impl-Answers::give_up"(_22, _23, _24, _25)
                     _19 = not bool _20
@@ -55006,20 +55137,20 @@ fn "moq_track::engine::impl-Engine::next_key"(_0: non_null, _1: t2) -> t1 {
     return _2
 }
 
-static "moq_session::publish::impl-Publication::pump_or_fail::promoted-0": t1 {
+static "session_tracks::publish::impl-Publication::pump_or_fail::promoted-0": t1 {
     term t0 = u64
     term t1 = core::option::Option<t0>
     initial construct t1.1(0:u64)
 }
 
-fn "moq_session::publish::impl-Publication::resolve"(_0: non_null, _1: t4, _2: u64, _3: t5) -> t2 {
+fn "session_tracks::publish::impl-Publication::resolve"(_0: non_null, _1: t4, _2: u64, _3: t5) -> t2 {
     term t0 = unit
     term t1 = moq_coding::error::StreamError
     term t2 = core::result::Result<t0, t1>
     term t3 = u64
     term t4 = core::option::Option<t3>
     term t5 = moq_lite::subscribe::Edge
-    term t6 = moq_session::publish::Publication
+    term t6 = session_tracks::publish::Publication
     term t7 = session_parts::cover::Cover
     term t8 = session_parts::talk::Answers
     term t9 = moq_coding::lite::Version
@@ -55102,7 +55233,7 @@ fn "moq_session::publish::impl-Publication::resolve"(_0: non_null, _1: t4, _2: u
     _26 = load *(_0: t6).0.5
     _27 = _5
     _28 = _3
-    _29 = call moq_session::wire::VERSION()
+    _29 = call session_tracks::wire::VERSION()
     _25 = address_of *(_0: t6).0.0
     _23 = call "session_parts::talk::impl-Answers::start"(_25, _26, _27, _28, _29)
     _22 = not bool _23
@@ -55118,7 +55249,7 @@ fn "moq_session::publish::impl-Publication::resolve"(_0: non_null, _1: t4, _2: u
     return _4
 }
 
-fn moq_session::publish::largest(_0: non_null, _1: t1) -> t0 {
+fn session_tracks::publish::largest(_0: non_null, _1: t1) -> t0 {
     term t0 = moq_lite::subscribe::Edge
     term t1 = track_parts::table::Id
     term t2 = u64
@@ -55248,11 +55379,11 @@ fn moq_session::publish::largest(_0: non_null, _1: t1) -> t0 {
     return _2
 }
 
-fn "moq_session::publish::impl-Publication::pass"(_0: non_null, _1: u64) -> t2 {
+fn "session_tracks::publish::impl-Publication::pass"(_0: non_null, _1: u64) -> t2 {
     term t0 = unit
     term t1 = moq_coding::error::StreamError
     term t2 = core::result::Result<t0, t1>
-    term t3 = moq_session::publish::Publication
+    term t3 = session_tracks::publish::Publication
     term t4 = usize
     term t5 = core::ops::range::RangeInclusive<t4>
     term t6 = core::option::Option<t4>
@@ -55260,7 +55391,7 @@ fn "moq_session::publish::impl-Publication::pass"(_0: non_null, _1: u64) -> t2 {
     term t8 = generated_5515cc7a453fbe40<t7, t7>
     term t9 = core::option::Option<t8>
     term t10 = session_parts::cover::Cover
-    term t11 = moq_session::publish::Lost
+    term t11 = session_tracks::publish::Lost
     term t12 = alloc::alloc::Global
     term t13 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t14 = alloc::vec::Vec<t11, t12, t13>
@@ -55368,7 +55499,7 @@ fn "moq_session::publish::impl-Publication::pass"(_0: non_null, _1: u64) -> t2 {
                                 _22 = address_of *(_0: t3).0.13
                                 _26 = call "alloc::vec::impl-Vec-T-A::push"<t11, t12, t13>(_22, _23)
                                 _28 = address_of *(_0: t3)
-                                _27 = call "moq_session::publish::impl-Publication::account"(_28, _12, _13)
+                                _27 = call "session_tracks::publish::impl-Publication::account"(_28, _12, _13)
                                 _37 = variant_of _27
                                 switch _37 {
                                     0 => {
@@ -55428,14 +55559,14 @@ fn "session_parts::cover::impl-Cover::contains"(_0: non_null, _1: u64) -> bool {
     return _2
 }
 
-fn "moq_session::publish::impl-Publication::account"(_0: non_null, _1: u64, _2: u64) -> t2 {
+fn "session_tracks::publish::impl-Publication::account"(_0: non_null, _1: u64, _2: u64) -> t2 {
     term t0 = unit
     term t1 = moq_coding::error::StreamError
     term t2 = core::result::Result<t0, t1>
     term t3 = u64
     term t4 = generated_5515cc7a453fbe40<t3, t3>
     term t5 = core::option::Option<t4>
-    term t6 = moq_session::publish::Publication
+    term t6 = session_tracks::publish::Publication
     term t7 = session_parts::cover::Cover
     let _3: t2
     let _4: bool
@@ -55468,13 +55599,13 @@ fn "moq_session::publish::impl-Publication::account"(_0: non_null, _1: u64, _2: 
     return _3
 }
 
-fn "moq_session::publish::impl-Publication::end"(_0: non_null, _1: non_null) -> t2 {
+fn "session_tracks::publish::impl-Publication::end"(_0: non_null, _1: non_null) -> t2 {
     term t0 = unit
     term t1 = moq_coding::error::StreamError
     term t2 = core::result::Result<t0, t1>
-    term t3 = moq_session::publish::Publication
+    term t3 = session_tracks::publish::Publication
     term t4 = moq_track::engine::Engine
-    term t5 = moq_session::wire::Placed
+    term t5 = session_tracks::wire::Placed
     term t6 = u64
     term t7 = core::option::Option<t6>
     term t8 = track_parts::table::Id
@@ -55563,7 +55694,7 @@ fn "moq_session::publish::impl-Publication::end"(_0: non_null, _1: non_null) -> 
     let _81: non_null
     _5 = address_of *(_1: t4)
     _4 = address_of *(_0: t3)
-    _6 = call "moq_session::publish::impl-Publication::stop"(_4, _5)
+    _6 = call "session_tracks::publish::impl-Publication::stop"(_4, _5)
     _8 = load *(_0: t3).0.9
     _9 = load *(_0: t3).0.6.0.2
     _7 = lt u64 _8, _9
@@ -55592,11 +55723,11 @@ fn "moq_session::publish::impl-Publication::end"(_0: non_null, _1: non_null) -> 
         cond _16 {
             _20 = load *(_0: t3).0.2
             _19 = address_of *(_1: t4)
-            _17 = call moq_session::publish::largest(_19, _20)
+            _17 = call session_tracks::publish::largest(_19, _20)
             _24 = construct t7.0()
             _25 = _17
             _23 = address_of *(_0: t3)
-            _21 = call "moq_session::publish::impl-Publication::resolve"(_23, _24, _10, _25)
+            _21 = call "session_tracks::publish::impl-Publication::resolve"(_23, _24, _10, _25)
             _77 = variant_of _21
             switch _77 {
                 0 => {
@@ -55613,7 +55744,7 @@ fn "moq_session::publish::impl-Publication::end"(_0: non_null, _1: non_null) -> 
                 }
             }
             _31 = address_of *(_0: t3)
-            _30 = call "moq_session::publish::impl-Publication::pass"(_31, _10)
+            _30 = call "session_tracks::publish::impl-Publication::pass"(_31, _10)
             _77 = variant_of _30
             switch _77 {
                 0 => {
@@ -55662,7 +55793,7 @@ fn "moq_session::publish::impl-Publication::end"(_0: non_null, _1: non_null) -> 
                         exit 1
                     }
                 }
-                _49 = call moq_session::wire::VERSION()
+                _49 = call session_tracks::wire::VERSION()
                 _48 = address_of *(_0: t3).0.0
                 _46 = call "session_parts::talk::impl-Answers::end"(_48, _10, _49)
                 _45 = not bool _46
@@ -55677,12 +55808,12 @@ fn "moq_session::publish::impl-Publication::end"(_0: non_null, _1: non_null) -> 
     } else {
         _55 = load *(_0: t3).0.2
         _54 = address_of *(_1: t4)
-        _52 = call moq_session::publish::largest(_54, _55)
+        _52 = call session_tracks::publish::largest(_54, _55)
         _59 = construct t7.0()
         _60 = load *(_0: t3).0.6.0.2
         _61 = _52
         _58 = address_of *(_0: t3)
-        _56 = call "moq_session::publish::impl-Publication::resolve"(_58, _59, _60, _61)
+        _56 = call "session_tracks::publish::impl-Publication::resolve"(_58, _59, _60, _61)
         _77 = variant_of _56
         switch _77 {
             0 => {
@@ -55700,7 +55831,7 @@ fn "moq_session::publish::impl-Publication::end"(_0: non_null, _1: non_null) -> 
         }
         _69 = load *(_0: t3).0.6.0.2
         _68 = address_of *(_0: t3)
-        _66 = call "moq_session::publish::impl-Publication::pass"(_68, _69)
+        _66 = call "session_tracks::publish::impl-Publication::pass"(_68, _69)
         _77 = variant_of _66
         switch _77 {
             0 => {
@@ -56761,6 +56892,31 @@ fn moq_lite::message::finish<t0, t1>(_0: non_null, _1: t3) -> t3 {
     return _2
 }
 
+fn "session_tracks::group_in::impl-GroupIn::hear::closure-1::FnOnce::call_once"(_0: t2, _1: t4) -> usize {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = "session_tracks::group_in::impl-GroupIn::hear::closure-1"<t1>
+    term t3 = usize
+    term t4 = generated_f8fa5e1c5000811a<t3>
+    let _2: usize
+    let _3: usize
+    let _4: usize
+    let _5: t1
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _2 = extract _1.0.0
+    _5 = extract _0.0.0
+    _4 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_5)
+    _3 = call "core::cmp::impl-usize::min"(_2, _4)
+    return _3
+}
+
 fn "moq_coding::coding::error::DecodeError::impl-Drop::drop"(_0: non_null) -> unit {
     hint inline
     term t0 = moq_coding::coding::error::DecodeError
@@ -56942,15 +57098,15 @@ fn "moq_session::session::impl-Session::offer"(_0: non_null, _1: non_null, _2: t
     }
 }
 
-fn "moq_session::publish::impl-Publication::new"(_0: non_null, _1: t1, _2: u64, _3: t3, _4: t5) -> t2 {
-    term t0 = moq_session::publish::Publication
+fn "session_tracks::publish::impl-Publication::new"(_0: non_null, _1: t1, _2: u64, _3: t3, _4: t5) -> t2 {
+    term t0 = session_tracks::publish::Publication
     term t1 = session_parts::talk::Answers
     term t2 = core::result::Result<t0, t1>
     term t3 = track_parts::table::Id
     term t4 = moq_lite::ranges::Range
     term t5 = core::slice::RefSlice<t4>
     term t6 = moq_lite::live::LiveRanges
-    term t7 = moq_session::wire::Placed
+    term t7 = session_tracks::wire::Placed
     term t8 = moq_coding::lite::Version
     term t9 = u64
     term t10 = generated_2ddfb47c19085556<t9, t4, t7>
@@ -56958,7 +57114,7 @@ fn "moq_session::publish::impl-Publication::new"(_0: non_null, _1: t1, _2: u64, 
     term t12 = moq_lite::ranges::Policy
     term t13 = core::option::Option<t3>
     term t14 = session_parts::cover::Cover
-    term t15 = moq_session::publish::Lost
+    term t15 = session_tracks::publish::Lost
     term t16 = alloc::alloc::Global
     term t17 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t18 = alloc::vec::Vec<t15, t16, t17>
@@ -57001,7 +57157,7 @@ fn "moq_session::publish::impl-Publication::new"(_0: non_null, _1: t1, _2: u64, 
     with_storage _6: t6 {
         with_storage _8: t4 {
             with_storage _10: t0 {
-                _11 = call moq_session::wire::VERSION()
+                _11 = call session_tracks::wire::VERSION()
                 _34 = extract _4.0.1
                 _32 = extract _4.0.0
                 _12 = construct t5.0(_32, _34)
@@ -57011,7 +57167,7 @@ fn "moq_session::publish::impl-Publication::new"(_0: non_null, _1: t1, _2: u64, 
                     block {
                         with_storage _14: t11 {
                             _15 = address_of *(_6: t6)
-                            _16 = call moq_session::publish::only(_15)
+                            _16 = call session_tracks::publish::only(_15)
                             store *(_14: t11) = _16
                             _35 = variant_at *(_14: t11)
                             switch _35 {
@@ -57045,7 +57201,7 @@ fn "moq_session::publish::impl-Publication::new"(_0: non_null, _1: t1, _2: u64, 
                 _28 = construct t0.0(_19, _2, _20, _23, _21, _7, _22, _25, 0:u64, 0:u64, 0:bool, 0:bool, _26, _27, 0:usize)
                 store *(_10: t0) = _28
                 _29 = address_of *(_10: t0)
-                _30 = call "moq_session::publish::impl-Publication::restart"(_29, _0)
+                _30 = call "session_tracks::publish::impl-Publication::restart"(_29, _0)
                 _31 = load *(_10: t0)
                 _5 = construct t2.0(_31)
             }
@@ -57144,7 +57300,7 @@ static "moq_session::hear::impl-Session::hear_info::promoted-1": t0 {
     initial construct t0.4()
 }
 
-fn "moq_session::publish::impl-Publication::update"(_0: non_null, _1: non_null, _2: t5) -> t4 {
+fn "session_tracks::publish::impl-Publication::update"(_0: non_null, _1: non_null, _2: t5) -> t4 {
     term t0 = unit
     term t1 = moq_coding::error::StreamError
     term t2 = core::result::Result<t0, t1>
@@ -57152,10 +57308,10 @@ fn "moq_session::publish::impl-Publication::update"(_0: non_null, _1: non_null, 
     term t4 = core::result::Result<t2, t3>
     term t5 = moq_lite::subscribe::RangeEdit
     term t6 = moq_lite::ranges::Range
-    term t7 = moq_session::wire::Placed
+    term t7 = session_tracks::wire::Placed
     term t8 = moq_lite::live::Applied
     term t9 = core::result::Result<t8, t3>
-    term t10 = moq_session::publish::Publication
+    term t10 = session_tracks::publish::Publication
     term t11 = moq_lite::live::LiveRanges
     term t12 = u64
     term t13 = generated_2ddfb47c19085556<t12, t6, t7>
@@ -57228,7 +57384,7 @@ fn "moq_session::publish::impl-Publication::update"(_0: non_null, _1: non_null, 
             block {
                 with_storage _13: t14 {
                     _14 = address_of *(_0: t10).0.4
-                    _15 = call moq_session::publish::only(_14)
+                    _15 = call session_tracks::publish::only(_14)
                     store *(_13: t14) = _15
                     _37 = variant_at *(_13: t14)
                     switch _37 {
@@ -57257,14 +57413,14 @@ fn "moq_session::publish::impl-Publication::update"(_0: non_null, _1: non_null, 
         store *(_0: t10).0.6 = _22
         _25 = address_of *(_1: t16)
         _24 = address_of *(_0: t10)
-        _26 = call "moq_session::publish::impl-Publication::stop"(_24, _25)
+        _26 = call "session_tracks::publish::impl-Publication::stop"(_24, _25)
         _28 = load *(_0: t10).0.5
         _27 = ne u64 _4, _28
         cond _27 {
             store *(_0: t10).0.5 = _4
             _31 = address_of *(_1: t16)
             _30 = address_of *(_0: t10)
-            _32 = call "moq_session::publish::impl-Publication::restart"(_30, _31)
+            _32 = call "session_tracks::publish::impl-Publication::restart"(_30, _31)
         }
         _33 = construct t2.0(0:unit)
         _3 = construct t4.0(_33)
@@ -57689,13 +57845,13 @@ fn "moq_lite::subscribe::impl-SubscribeResponse::decode"(_0: non_null, _1: t3) -
     return _2
 }
 
-fn "moq_session::subscribe::impl-Subscription::hear"(_0: non_null, _1: t3) -> t2 {
+fn "session_tracks::subscribe::impl-Subscription::hear"(_0: non_null, _1: t3) -> t2 {
     term t0 = unit
     term t1 = moq_coding::coding::error::DecodeError
     term t2 = core::result::Result<t0, t1>
     term t3 = moq_lite::subscribe::SubscribeResponse
     term t4 = moq_lite::subscribe::SubscribeStart
-    term t5 = moq_session::subscribe::Subscription
+    term t5 = session_tracks::subscribe::Subscription
     term t6 = moq_lite::live::LiveRanges
     term t7 = non_null
     term t8 = core::option::Option<t7>
@@ -57860,7 +58016,7 @@ fn "moq_session::subscribe::impl-Subscription::hear"(_0: non_null, _1: t3) -> t2
                             exit 0
                         }
                         _26 = address_of *(_3: t4).0.2
-                        _28 = static_pointer "moq_session::subscribe::impl-Subscription::hear::promoted-0"
+                        _28 = static_pointer "session_tracks::subscribe::impl-Subscription::hear::promoted-0"
                         _27 = address_of *(_28: t9)
                         _25 = call "moq_lite::subscribe::Edge::impl-PartialEq::eq"(_26, _27)
                         cond _25 {
@@ -57897,7 +58053,7 @@ fn "moq_session::subscribe::impl-Subscription::hear"(_0: non_null, _1: t3) -> t2
                                 _35 = load *(_0: t5).0.8.1.0
                                 _38 = call "core::cmp::impl-u64::max"(_35, _34)
                                 _37 = address_of *(_0: t5)
-                                _39 = call "moq_session::subscribe::impl-Subscription::account"(_37, _38, _6)
+                                _39 = call "session_tracks::subscribe::impl-Subscription::account"(_37, _38, _6)
                                 exit 1
                             }
                         }
@@ -57925,7 +58081,7 @@ fn "moq_session::subscribe::impl-Subscription::hear"(_0: non_null, _1: t3) -> t2
             _47 = extract _1.3.0
             _51 = extract _47.0.0
             _50 = address_of *(_0: t5)
-            _48 = call "moq_session::subscribe::impl-Subscription::lose"(_50, _51)
+            _48 = call "session_tracks::subscribe::impl-Subscription::lose"(_50, _51)
             _79 = variant_of _48
             switch _79 {
                 0 => {
@@ -57946,7 +58102,7 @@ fn "moq_session::subscribe::impl-Subscription::hear"(_0: non_null, _1: t3) -> t2
             _56 = extract _1.4.0
             _60 = extract _56.0.0
             _59 = address_of *(_0: t5)
-            _57 = call "moq_session::subscribe::impl-Subscription::lose"(_59, _60)
+            _57 = call "session_tracks::subscribe::impl-Subscription::lose"(_59, _60)
             _79 = variant_of _57
             switch _79 {
                 0 => {
@@ -57967,7 +58123,7 @@ fn "moq_session::subscribe::impl-Subscription::hear"(_0: non_null, _1: t3) -> t2
             _65 = extract _1.5.0
             _69 = extract _65.0.0
             _68 = address_of *(_0: t5)
-            _66 = call "moq_session::subscribe::impl-Subscription::lose"(_68, _69)
+            _66 = call "session_tracks::subscribe::impl-Subscription::lose"(_68, _69)
             _79 = variant_of _66
             switch _79 {
                 0 => {
@@ -69313,10 +69469,10 @@ fn "core::str::traits::impl-PartialEq-for-str::eq"(_0: non_null, _1: non_null) -
     return _2
 }
 
-fn moq_session::publish::only(_0: non_null) -> t4 {
+fn session_tracks::publish::only(_0: non_null) -> t4 {
     term t0 = u64
     term t1 = moq_lite::ranges::Range
-    term t2 = moq_session::wire::Placed
+    term t2 = session_tracks::wire::Placed
     term t3 = generated_2ddfb47c19085556<t0, t1, t2>
     term t4 = core::option::Option<t3>
     term t5 = generated_5515cc7a453fbe40<t0, t1>
@@ -69389,7 +69545,7 @@ fn moq_session::publish::only(_0: non_null) -> t4 {
         }
         _13 = load *(_3: u64)
         _14 = load *(_4: t1)
-        _16 = call moq_session::wire::place(_4)
+        _16 = call session_tracks::wire::place(_4)
         _22 = variant_of _16
         switch _22 {
             1 => {
@@ -69414,9 +69570,9 @@ fn moq_session::publish::only(_0: non_null) -> t4 {
     return _1
 }
 
-fn "moq_session::publish::impl-Publication::restart"(_0: non_null, _1: non_null) -> unit {
-    term t0 = moq_session::publish::Publication
-    term t1 = moq_session::wire::Placed
+fn "session_tracks::publish::impl-Publication::restart"(_0: non_null, _1: non_null) -> unit {
+    term t0 = session_tracks::publish::Publication
+    term t1 = session_tracks::wire::Placed
     term t2 = u64
     term t3 = core::option::Option<t2>
     term t4 = track_parts::table::Id
@@ -70616,7 +70772,7 @@ fn "moq_lite::ranges::impl-Range::follows_live"(_0: non_null) -> bool {
     return _1
 }
 
-static "moq_session::subscribe::impl-Subscription::hear::promoted-0": t0 {
+static "session_tracks::subscribe::impl-Subscription::hear::promoted-0": t0 {
     term t0 = moq_lite::subscribe::Edge
     initial construct t0.0()
 }
@@ -70665,12 +70821,12 @@ fn "moq_lite::subscribe::Edge::impl-PartialEq::eq"(_0: non_null, _1: non_null) -
     }
 }
 
-fn "moq_session::subscribe::impl-Subscription::lose"(_0: non_null, _1: t3) -> t2 {
+fn "session_tracks::subscribe::impl-Subscription::lose"(_0: non_null, _1: t3) -> t2 {
     term t0 = unit
     term t1 = moq_coding::coding::error::DecodeError
     term t2 = core::result::Result<t0, t1>
     term t3 = moq_lite::subscribe::Groups
-    term t4 = moq_session::subscribe::Subscription
+    term t4 = session_tracks::subscribe::Subscription
     let _2: t2
     let _3: bool
     let _4: bool
@@ -70699,7 +70855,7 @@ fn "moq_session::subscribe::impl-Subscription::lose"(_0: non_null, _1: t3) -> t2
     _9 = extract _1.0.0
     _10 = extract _1.0.1
     _8 = address_of *(_0: t4)
-    _11 = call "moq_session::subscribe::impl-Subscription::account"(_8, _9, _10)
+    _11 = call "session_tracks::subscribe::impl-Subscription::account"(_8, _9, _10)
     _2 = construct t2.0(0:unit)
     return _2
 }
@@ -109750,7 +109906,7 @@ type moq_session::session::Next {
 
 type moq_session::session::Action {
     term t0 = track_parts::table::Id
-    term t1 = moq_session::subscribe::Outcome
+    term t1 = session_tracks::subscribe::Outcome
     variant(t0, bool, i8)
     variant(t0)
     variant(t0)
@@ -109761,7 +109917,7 @@ type moq_session::session::Action {
     variant(u32)
 }
 
-type moq_session::subscribe::Outcome {
+type session_tracks::subscribe::Outcome {
     variant()
     variant()
     variant(u32)
@@ -109940,7 +110096,7 @@ type moq_session::stream::Stream {
     term t5 = core::option::Option<t4>
     term t6 = u32
     term t7 = core::option::Option<t6>
-    term t8 = moq_session::subscribe::Outcome
+    term t8 = session_tracks::subscribe::Outcome
     term t9 = core::option::Option<t8>
     variant(t0, t1, bool, t3, t5, t7, t9, bool, bool, bool, bool, bool, bool)
     order [0, 1, 3, 4, 5, 6, 2, 7, 8, 9, 10, 11, 12]
@@ -109966,10 +110122,10 @@ type moq_session::stream::Role {
     term t2 = session_parts::talk::Once
     term t3 = track_parts::table::Id
     term t4 = session_parts::talk::Answers
-    term t5 = moq_session::publish::Publication
-    term t6 = moq_session::subscribe::Subscription
-    term t7 = moq_session::group_out::GroupOut
-    term t8 = moq_session::group_in::GroupIn
+    term t5 = session_tracks::publish::Publication
+    term t6 = session_tracks::subscribe::Subscription
+    term t7 = session_tracks::group_out::GroupOut
+    term t8 = session_tracks::group_in::GroupIn
     variant(t1)
     variant(t1)
     variant(t2)
@@ -109984,15 +110140,15 @@ type moq_session::stream::Role {
     variant(t8)
 }
 
-type moq_session::group_out::GroupOut {
+type session_tracks::group_out::GroupOut {
     term t0 = session_parts::talk::Frames
     term t1 = track_parts::table::Id
-    term t2 = moq_session::publish::Lost
+    term t2 = session_tracks::publish::Lost
     term t3 = core::option::Option<t2>
     term t4 = core::time::Duration
     term t5 = core::option::Option<t4>
     term t6 = core::option::Option<t1>
-    term t7 = moq_session::group_out::Measure
+    term t7 = session_tracks::group_out::Measure
     term t8 = core::option::Option<t7>
     variant(t0, t1, t3, t1, u64, t5, t1, u64, t6, u64, t8, usize, usize)
 }
@@ -110044,9 +110200,9 @@ type session_parts::inbox::Inbox {
     variant(t3, usize)
 }
 
-type moq_session::group_in::GroupIn {
+type session_tracks::group_in::GroupIn {
     term t0 = track_parts::table::Id
-    term t1 = moq_session::group_in::At
+    term t1 = session_tracks::group_in::At
     variant(t0, t0, u64, u64, t1, bool)
 }
 
@@ -110054,11 +110210,11 @@ type generated_2ddfb47c19085556<t0, t1, t2> {
     variant(t0, t1, t2)
 }
 
-type moq_session::subscribe::Subscription {
+type session_tracks::subscribe::Subscription {
     term t0 = session_parts::talk::Asks
     term t1 = track_parts::table::Id
     term t2 = core::option::Option<t1>
-    term t3 = moq_session::subscribe::Outcome
+    term t3 = session_tracks::subscribe::Outcome
     term t4 = core::option::Option<t3>
     term t5 = moq_lite::live::LiveRanges
     term t6 = u64
@@ -110093,15 +110249,15 @@ type moq_coding::error::StreamError {
     variant(u32)
 }
 
-type moq_session::publish::Publication {
+type session_tracks::publish::Publication {
     term t0 = session_parts::talk::Answers
     term t1 = track_parts::table::Id
     term t2 = moq_lite::ranges::Policy
     term t3 = moq_lite::live::LiveRanges
-    term t4 = moq_session::wire::Placed
+    term t4 = session_tracks::wire::Placed
     term t5 = core::option::Option<t1>
     term t6 = session_parts::cover::Cover
-    term t7 = moq_session::publish::Lost
+    term t7 = session_tracks::publish::Lost
     term t8 = alloc::alloc::Global
     term t9 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t10 = alloc::vec::Vec<t7, t8, t9>
@@ -110328,7 +110484,7 @@ type moq_lite::subscribe::Subscribe {
     order [1, 2, 3, 4, 6, 7, 0, 5, 8, 9]
 }
 
-type moq_session::wire::Placed {
+type session_tracks::wire::Placed {
     term t0 = u64
     term t1 = core::option::Option<t0>
     term t2 = core::time::Duration
@@ -110438,7 +110594,7 @@ type std::collections::btree_map::ranges::Entries<t0, t1> {
     variant(t2, non_null, t3, t3, t2, bool)
 }
 
-type moq_session::group_in::At {
+type session_tracks::group_in::At {
     variant()
     variant(u64)
     variant()
@@ -110514,7 +110670,7 @@ type session_parts::half::Ending {
 type generated_7f443bcd057b90f4 {
 }
 
-type moq_session::publish::Pumped {
+type session_tracks::publish::Pumped {
     term t0 = track_parts::table::Id
     term t1 = moq_coding::error::StreamError
     variant()
@@ -110527,7 +110683,7 @@ type moq_lite::subscribe::Groups {
     variant(u64, u64)
 }
 
-type moq_session::publish::Lost {
+type session_tracks::publish::Lost {
     term t0 = moq_lite::subscribe::Groups
     term t1 = core::time::Duration
     term t2 = core::option::Option<t1>
@@ -110606,7 +110762,7 @@ type moq_coding::coding::error::DecodeError {
     variant()
 }
 
-type moq_session::group_in::Broken {
+type session_tracks::group_in::Broken {
     term t0 = moq_coding::error::StreamError
     variant(t0)
     variant()
@@ -110659,11 +110815,11 @@ type moq_lite::subscribe::SubscribeUpdate {
     order [0, 2, 3, 4, 1]
 }
 
-type "moq_session::subscribe::impl-Subscription::update::closure-1" {
+type "session_tracks::subscribe::impl-Subscription::update::closure-1" {
     variant()
 }
 
-type "moq_session::subscribe::impl-Subscription::update::closure-2" {
+type "session_tracks::subscribe::impl-Subscription::update::closure-2" {
     variant()
 }
 
@@ -110753,7 +110909,7 @@ type moq_coding::coding::varint::Form {
     variant()
 }
 
-type moq_session::group_out::Measure {
+type session_tracks::group_out::Measure {
     variant(usize, u64)
 }
 
@@ -110791,6 +110947,10 @@ type alloc::boxed::text::BoxStr {
 type std::sync::arc::Arc<t0> {
     term t1 = non_null
     variant(non_null)
+}
+
+type "session_tracks::group_in::impl-GroupIn::hear::closure-1"<t0> {
+    variant(t0)
 }
 
 type std::collections::ord_key::ByOrd {

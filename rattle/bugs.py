@@ -84,7 +84,8 @@ def refusals(crate):
 
 def recorded(target):
     """Inputs of a script, and what it has to give: what moq's own crates did, or if it is ours alone, the interpreter."""
-    lines = [line.split() for line in (RATTLE / PROGRAM / "moq.txt").read_text().splitlines()]
+    moq = RATTLE / PROGRAM / "moq.txt"
+    lines = [line.split() for line in moq.read_text().splitlines()] if moq.exists() else []
     if any(name == target for name, _, _ in lines):
         return lines
     texts = [(RATTLE / PROGRAM / "mir" / name).read_text().splitlines() for name in ("cases.txt", f"{target}_cases.txt")]

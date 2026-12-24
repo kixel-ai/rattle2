@@ -442,82 +442,6 @@ public_fn "moq_session::session::impl-Session::close" {
     receiver "self" "moq_session::session::Session"
     parameter "&mut Engine"
 }
-public_type moq_session::subscribe::Outcome {
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "Complete" unit
-    variant "Unsubscribed" unit
-    variant "Refused" tuple
-    field "0" "u32" private
-    send
-    sync
-}
-public_type moq_session::subscribe::Subscription {
-    field "asks" "Asks" public
-    field "id" "u64" public
-    field "track" "Id" public
-    field "info" "Option<Id>" public
-    field "has_info" "bool" public
-    field "ranges" "LiveRanges" private
-    field "range" "u64" private
-    field "asked" "Option<u64>" private
-    field "is_resolved" "bool" private
-    field "is_started" "bool" private
-    field "from" "Option<u64>" private
-    field "until" "u64" private
-    field "end" "Option<u64>" private
-    field "cover" "Cover" private
-    field "outcome" "Option<Outcome>" public
-    send
-    sync
-}
-public_fn "moq_session::subscribe::impl-Subscription::new" {
-    on "Subscription" "moq_session::subscribe::Subscription"
-    parameter "Asks"
-    parameter "u64"
-    parameter "Id"
-    parameter "Range"
-    result "Subscription" "moq_session::subscribe::Subscription"
-}
-public_fn "moq_session::subscribe::impl-Subscription::update" {
-    on "Subscription" "moq_session::subscribe::Subscription"
-    receiver "&mut self" "moq_session::subscribe::Subscription"
-    parameter "i8"
-    parameter "Option<u64>"
-    result "bool"
-}
-public_fn "moq_session::subscribe::impl-Subscription::account" {
-    on "Subscription" "moq_session::subscribe::Subscription"
-    receiver "&mut self" "moq_session::subscribe::Subscription"
-    parameter "u64"
-    parameter "u64"
-}
-public_fn "moq_session::subscribe::impl-Subscription::has" {
-    on "Subscription" "moq_session::subscribe::Subscription"
-    receiver "&self" "moq_session::subscribe::Subscription"
-    parameter "u64"
-    result "bool"
-}
-public_fn "moq_session::subscribe::impl-Subscription::hear" {
-    on "Subscription" "moq_session::subscribe::Subscription"
-    receiver "&mut self" "moq_session::subscribe::Subscription"
-    parameter "SubscribeResponse"
-    result "Result<(), DecodeError>"
-}
-public_fn "moq_session::subscribe::impl-Subscription::close" {
-    on "Subscription" "moq_session::subscribe::Subscription"
-    receiver "self" "moq_session::subscribe::Subscription"
-    parameter "&mut Engine"
-    result "Pipe"
-}
-public_fn "moq_session::subscribe::impl-Subscription::is_settled" {
-    on "Subscription" "moq_session::subscribe::Subscription"
-    receiver "&self" "moq_session::subscribe::Subscription"
-    result "bool"
-}
 crate kio
 crate paths
 crate kixel_net
@@ -529,3 +453,4 @@ crate rangemap
 crate track_parts
 crate moq_track
 crate session_parts
+crate session_tracks

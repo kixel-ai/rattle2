@@ -1,12 +1,12 @@
 //! What comes into a session: streams of the peer's, their bytes and ends, wakes, and what was written.
 
-use crate::group_in::{Broken, GroupIn, head, number};
-use crate::group_out::GroupOut;
-use crate::publish::{Lost, Publication, Pumped};
+use session_tracks::group_in::{Broken, GroupIn, head, number};
+use session_tracks::group_out::GroupOut;
+use session_tracks::publish::{Lost, Publication, Pumped};
 use crate::session::{ACCEPTS_MAX, Session};
 use crate::stream::{Opened, Role, Stream};
-use crate::subscribe::Outcome;
-use crate::wire::VERSION;
+use session_tracks::subscribe::Outcome;
+use session_tracks::wire::VERSION;
 use moq_coding::coding::{DecodeError, Decoder};
 use moq_coding::{SessionError, StreamError};
 use moq_lite::message::decode;
@@ -607,6 +607,9 @@ impl Session {
             }
             self.touch(at);
         }
-        stream.close(engine, 0);
+        if stream.close(engine, 0).is_some() {
+            // The driver never heard how its half ended, so the peer would wait for it.
+            self.fail(SessionError::Internal);
+        }
     }
 }

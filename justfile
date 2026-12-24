@@ -309,6 +309,20 @@ track-sim:
 track-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_track
 
+# Have rattle/moq_session talk with moq-net's own sessions, in both directions. It gets moq from GitHub.
+session:
+    parity/wire/fetch.sh
+    quest gate cargo test --manifest-path parity/wire/Cargo.toml --test session
+
+# Compare how many instructions a group takes from one session to another in rattle/moq_session and in moq-net, with swole.
+session-sim:
+    parity/wire/fetch.sh
+    cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench session
+
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_session, rattle/session_tracks and rattle/session_parts. `just mir moq_session` proves them.
+session-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_session
+
 # Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
 auth count="4000000":
     parity/auth/fetch.sh

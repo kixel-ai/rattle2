@@ -234,56 +234,6 @@ impl Emitter<'_, '_> {
         Scalar::integer(bits, tag.is_some_and(|it| it.is_signed()))
     }
 
-    // ---- Between the two
-
-    /// Has what C passes as our own call takes it.
-    fn from_c(
-        &mut self,
-        code: &mut Code,
-        form: &Form,
-        way: &Way,
-        registers: &[String],
-    ) -> Vec<String> {
-        match (way, registers) {
-            (Way::Parts(parts), _) if is_same(form, parts) => parts
-                .iter()
-                .zip(registers)
-                .map(|(part, it)| format!("{} {it}", part.ty))
-                .collect(),
-            (Way::Parts(parts), _) => {
-                let room = room(code, &form.layout, end(parts), 8);
-                put(code, parts, registers, &room);
-                value::passed(code, form, &room)
-            }
-            // The memory is only the callee's.
-            (Way::Address(_), [address, ..]) => value::passed(code, form, address),
-            (Way::Address(_), []) => Vec::new(),
-        }
-    }
-
-    /// Has what our own call passes as C takes it, without the types.
-    fn to_c(
-        &mut self,
-        code: &mut Code,
-        form: &Form,
-        way: &Way,
-        registers: &[String],
-    ) -> Vec<String> {
-        match way {
-            Way::Parts(parts) if is_same(form, parts) => registers.to_vec(),
-            Way::Parts(parts) => {
-                let from = memory(code, form, registers, end(parts), 8);
-                let load = |it: &Part| {
-                    let from = at(code, &from, it.offset);
-                    code.value(format_args!("load {}, ptr {from}, align 8", it.ty))
-                };
-                parts.iter().map(load).collect()
-            }
-            // The stack has nothing with a smaller alignment.
-            Way::Address(_) => vec![memory(code, form, registers, 0, 8)],
-        }
-    }
-
     // ---- C calls us
 
     /// A function of C's with this name, which passes its arguments on to ours.
@@ -323,7 +273,7 @@ impl Emitter<'_, '_> {
                 if it.slice.is_some() {
                     taken.extend(registers);
                 } else {
-                    arguments.extend(self.from_c(&mut code, &form, way, &registers));
+                    arguments.extend(ours(&mut code, &form, way, &registers));
                 }
             }
             if let (Some(align), [first, second]) = (it.slice, &taken[..]) {
@@ -365,7 +315,7 @@ impl Emitter<'_, '_> {
                 };
                 let values = match parts[..] {
                     [] => Vec::new(),
-                    _ => self.to_c(&mut code, &form, way, &registers),
+                    _ => theirs(&mut code, &form, way, &registers),
                 };
                 let typed = parts.iter().zip(values);
                 let typed: Vec<_> = typed
@@ -418,7 +368,7 @@ impl Emitter<'_, '_> {
                     planted!(self.options, SwappedSlice if it.slice.is_some() => 1 - index, index);
                 let values = match it.slice {
                     Some(_) => vec![registers[index].clone()],
-                    None => self.to_c(&mut code, &form, way, &registers),
+                    None => theirs(&mut code, &form, way, &registers),
                 };
                 for (ty, value) in types(way).into_iter().zip(values) {
                     given.push(format!("{ty} {value}"));
@@ -441,7 +391,7 @@ impl Emitter<'_, '_> {
                     put(&mut code, parts, &values, &returned);
                     code.line(format_args!("ret void"));
                 } else {
-                    let typed = self.from_c(&mut code, &form, way, &values);
+                    let typed = ours(&mut code, &form, way, &values);
                     value::returns(&mut code, &typed);
                 }
             }
@@ -477,6 +427,42 @@ fn is_same(form: &Form, parts: &[Part]) -> bool {
     };
     let c = parts.iter().map(|it| (it.offset, &it.ty));
     own.iter().map(|it| (it.0, &it.1)).eq(c)
+}
+
+/// What C passed, as our own call takes it, with the types.
+fn ours(code: &mut Code, form: &Form, way: &Way, registers: &[String]) -> Vec<String> {
+    match (way, registers) {
+        (Way::Parts(parts), _) if is_same(form, parts) => parts
+            .iter()
+            .zip(registers)
+            .map(|(part, it)| format!("{} {it}", part.ty))
+            .collect(),
+        (Way::Parts(parts), _) => {
+            let room = room(code, &form.layout, end(parts), 8);
+            put(code, parts, registers, &room);
+            value::passed(code, form, &room)
+        }
+        // The memory is only the callee's.
+        (Way::Address(_), [address, ..]) => value::passed(code, form, address),
+        (Way::Address(_), []) => Vec::new(),
+    }
+}
+
+/// What our own call passed, as C takes it, without the types.
+fn theirs(code: &mut Code, form: &Form, way: &Way, registers: &[String]) -> Vec<String> {
+    match way {
+        Way::Parts(parts) if is_same(form, parts) => registers.to_vec(),
+        Way::Parts(parts) => {
+            let from = memory(code, form, registers, end(parts), 8);
+            let load = |it: &Part| {
+                let from = at(code, &from, it.offset);
+                code.value(format_args!("load {}, ptr {from}, align 8", it.ty))
+            };
+            parts.iter().map(load).collect()
+        }
+        // The stack has nothing with a smaller alignment.
+        Way::Address(_) => vec![memory(code, form, registers, 0, 8)],
+    }
 }
 
 /// The types of the parameters that a value takes, with what LLVM has to know of each.

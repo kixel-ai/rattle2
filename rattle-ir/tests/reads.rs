@@ -97,6 +97,8 @@ fn what_c_shares() {
     let twice = "public_import c::f {\n}\npublic_import c::f {\n}\n";
     assert!(interface::parse("c", twice).is_err());
     let elsewhere = "public_fn c::f {\nsource pub fn f();\n}\n";
-    let error = interface::parse("c", elsewhere).err().expect("no import");
+    let Err(error) = interface::parse("c", elsewhere) else {
+        panic!("it is no import");
+    };
     assert!(error.contains("only an import has its source"), "{error}");
 }

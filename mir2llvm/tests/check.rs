@@ -336,9 +336,13 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
     jobs.push(seen("crossings-OtherRules", "in another way", |folder| {
         crossings(folder, Some(Mistake::OtherRules))
     }));
+    // How UndefinedBehaviorSanitizer stops the C that gets a length for an address, as that isn't aligned.
+    let trap = match cfg!(target_arch = "x86_64") {
+        true => "SIGILL",
+        false => "SIGTRAP",
+    };
     for (mistake, message) in [
-        // A length is no aligned address, which this variant traps on.
-        (Mistake::SwappedSlice, "SIGILL"),
+        (Mistake::SwappedSlice, trap),
         (Mistake::WrongSymbol, "It lacks: c_abi_crowded"),
         (Mistake::NotHidden, "mir2llvm_abort"),
     ] {

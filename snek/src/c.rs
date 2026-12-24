@@ -1,5 +1,4 @@
-//! `snek c`: libraries that C calls, which `mir2llvm` and LLVM make of proven MIR with no Rust in between. Only this module uses
-//! `mir2llvm`, so no edit to it makes a proof stale.
+//! `snek c`: libraries that C calls, which `mir2llvm` and LLVM make of proven MIR with no Rust in between.
 
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail};

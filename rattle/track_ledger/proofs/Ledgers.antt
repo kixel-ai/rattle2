@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Ledgers ⦃this_target : ThisTarget⦄ where
 
-from Rattle.track_parts.crate.needs use
+from Rattle.track_ledger.crate.needs use
     ledger-impl-Ledger-new-invariant_of-result-goal,
     ledger-impl-Ledger-sum-returns-then-account-len-goal,
     ledger-impl-Ledger-sum-returns-goal,
@@ -30,11 +30,11 @@ from Rattle.track_parts.crate.needs use
     ledger-take-returns-goal,
     ledger-give-overflow_add-sums-goal,
     ledger-give-returns-goal
-from Rattle.track_parts.crate.proofs.Sums use
+from Rattle.track_ledger.crate.proofs.Sums use
     at_found, at_past, at_push, at_set_sum, count_least, count_most, count_push, count_set, hit_most, hit_same, one_least,
     at_zeros, part_none, pushed, share_least, share_one, share_push, share_set, stamps_least, stamps_most, stamps_push, stamps_set, used_least, used_push, used_set
-from Rattle.track_parts.specs use Known, at, count_in, count_of, hit, part_of, share_of, stamp_in, stamps_of, used_by
-from Rattle.track_parts.types use ledger-Entry, ledger-Ledger
+from Rattle.track_ledger.specs use Known, at, count_in, count_of, hit, part_of, share_of, stamp_in, stamps_of, used_by
+from Rattle.track_ledger.types use ledger-Entry, ledger-Ledger
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌*◌, ◌++◌,

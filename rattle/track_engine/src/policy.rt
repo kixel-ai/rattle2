@@ -8,8 +8,8 @@ use crate::engine::{Engine, Event, ORDER_SLACK};
 use crate::parts::Lost;
 use std::collections::VecDeque;
 use track_parts::group::Shed;
-use track_parts::ledger::{Entry, FLOATING, FREE, HELD, PINNED, RECORDED};
-use track_parts::table::Id;
+use track_ledger::ledger::{Entry, FLOATING, FREE, HELD, PINNED, RECORDED};
+use track_ledger::table::Id;
 
 /// How many groups a write looks at to pay its debt, or for unused ones.
 const SCAN: usize = 4;
@@ -67,7 +67,7 @@ impl Engine {
     }
 
     #[total]
-    fn excess(&self) -> u64 {
+    pub(crate) fn excess(&self) -> u64 {
         self.ledger.used().saturating_sub(self.target())
     }
 
@@ -79,7 +79,7 @@ impl Engine {
                 it.is_edge
                     || it.pins > 0
                     || (it.floor && (it.bounded || self.floors_fit()))
-                    || (it.holders > 0 && self.holds_fit())
+                    || (it.is_held() && self.holds_fit())
             }
             None => false,
         }
@@ -209,9 +209,7 @@ impl Engine {
     fn evict(&mut self, track: Id, id: Id, lose: bool) {
         let Some(cached) = self.groups.get(id) else { return };
         let key = cached.key;
-        if let Some(it) = self.tracks.get_mut(track) {
-            it.line.remove(key);
-        }
+        self.withdraw(id, true);
         self.let_go(track, key, id);
         // Afterwards, so that what the group cost has room for it.
         if lose {
@@ -221,52 +219,39 @@ impl Engine {
 
     /// Remembers that a group was here.
     #[total]
-    fn lose(&mut self, track: Id, key: u64) {
+    pub(crate) fn lose(&mut self, track: Id, key: u64) {
         let now = self.now;
-        let grace = self.config.grace;
         let Some(it) = self.tracks.get_mut(track) else { return };
-        it.lost.insert(&(key..=key));
-        it.losses.push_back(Lost { key, at: now });
+        let grace = it.grace;
         'old: while let Some(first) = it.losses.front() {
-            if first.at.saturating_add(grace) >= now {
+            if first.at.saturating_add(grace) > now {
                 break;
             }
-            let key = first.key;
-            it.losses.pop_front();
-            it.lost.remove(&(key..=key));
+            it.forget_lost();
         }
+        it.lost.insert(key, now);
+        it.losses.push_back(Lost { key, at: now });
         self.bill_lost(track);
     }
 
     /// A group is here again.
     #[total]
     pub(crate) fn found(&mut self, track: Id, key: u64) {
-        let Some(it) = self.tracks.get_mut(track) else { return };
-        if !it.lost.contains(key) {
-            return;
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.lost.remove(&key);
         }
-        it.lost.remove(&(key..=key));
-        let mut losses = std::mem::replace(&mut it.losses, VecDeque::new());
-        'losses: while let Some(lost) = losses.pop_front() {
-            if lost.key != key {
-                it.losses.push_back(lost);
-            }
-        }
-        self.bill_lost(track);
     }
 
     /// Bills a track for the evicted groups that it remembers. It forgets the oldest if there is no room for them.
     #[total]
     fn bill_lost(&mut self, track: Id) {
         let Some(it) = self.tracks.get_mut(track) else { return };
-        'losses: while let Some(first) = it.losses.front() {
-            let key = first.key;
+        'losses: while !it.losses.is_empty() {
             let bytes = (it.losses.len() as u64).saturating_mul(self.config.lost);
             if self.ledger.change(&it.lost_bill, Entry::new(bytes, FREE, 0)) {
                 return;
             }
-            it.losses.pop_front();
-            it.lost.remove(&(key..=key));
+            it.forget_lost();
         }
         self.ledger.change(&it.lost_bill, Entry::new(0, FREE, 0));
     }
@@ -277,7 +262,9 @@ impl Engine {
         let Some(it) = self.tracks.get_mut(track) else { return };
         'gaps: while it.line.gaps() > 0 {
             let bytes = (it.line.gaps() as u64).saturating_mul(self.config.gap);
+            let before = self.ledger.entry(&it.gaps_bill).bytes;
             if self.ledger.change(&it.gaps_bill, Entry::new(bytes, FREE, 0)) {
+                it.written = it.written.saturating_add(bytes.saturating_sub(before));
                 return;
             }
             if !it.line.pop_gap(&mut self.woken) {
@@ -311,8 +298,9 @@ impl Engine {
     fn shed_lost(&mut self, track: Id, now: &mut Payment, cap: u64) {
         let Some(it) = self.tracks.get_mut(track) else { return };
         'losses: while now.debt > 0 && now.paid < cap {
-            let Some(lost) = it.losses.pop_front() else { break };
-            it.lost.remove(&(lost.key..=lost.key));
+            if !it.forget_lost() {
+                break;
+            }
             now.debt = now.debt.saturating_sub(self.config.lost);
             now.paid = now.paid.saturating_add(self.config.lost);
         }
@@ -328,7 +316,7 @@ impl Engine {
         let Some(it) = self.tracks.get(track) else { return };
         let Some(latest) = it.latest else { return };
         let Some(cached) = self.groups.get(latest) else { return };
-        if cached.group.is_open() && cached.pins == 0 && cached.holders == 0 {
+        if cached.group.is_open() && cached.pins == 0 && !cached.is_held() {
             self.shed_front(latest, now, cap);
         }
     }
@@ -360,12 +348,18 @@ impl Engine {
         freed
     }
 
+    /// How much too much the readers' records are, beside what eviction spares.
+    #[total]
+    pub(crate) fn recorded_over(&self) -> u64 {
+        self.spared().saturating_add(self.ledger.sum(RECORDED)).saturating_sub(self.target())
+    }
+
     /// Asks a track's readers to fold what they have on record, as far as that is what is too much.
     #[total]
     fn ask_to_fold(&mut self, track: Id, debt: u64) -> u64
         ensures { result ≤ debt }
     {
-        let over = self.spared().saturating_add(self.ledger.sum(RECORDED)).saturating_sub(self.target());
+        let over = self.recorded_over();
         let Some(it) = self.tracks.get_mut(track) else { return 0 };
         let bytes = it.recorded.min(over).saturating_sub(it.folding).min(debt);
         if bytes > 0 {
@@ -411,11 +405,16 @@ impl Engine {
         }
     }
 
-    /// Makes room for a write that the slabs or the budget have none for: an eighth of what can go does.
+    /// Makes room for a write that the slabs or the budget have none for. If small groups are all that keeps the slabs from
+    /// it, they move out of them, and nothing is lost. Else an eighth of what can go does. `need` is what it wants of the
+    /// budget.
     #[cold]
     #[inline(never)]
     #[total]
-    pub(crate) fn squeeze(&mut self) {
+    pub(crate) fn squeeze(&mut self, need: u64) {
+        if self.ledger.room() >= need && self.move_out() {
+            return;
+        }
         let capacity = self.config.capacity;
         let used = self.ledger.used();
         self.config.capacity = used.saturating_sub(self.reclaimable() / 8).saturating_sub(self.config.entry).min(capacity);
@@ -423,6 +422,41 @@ impl Engine {
         self.shed_rest();
         self.config.capacity = capacity;
         self.store.trim();
+    }
+
+    /// Moves groups from their slabs to the heap until an eighth of the slabs is free, the smallest groups first. False,
+    /// and nothing moves, if more than half of the slabs' room is in use, for then they are too few and not too empty.
+    ///
+    /// So a quiet track keeps what it published and no more, and what is on the heap is at most half of the slabs' room. If
+    /// this says that it was enough, the quiet ones left a slab for whoever writes.
+    #[total]
+    fn move_out(&mut self) -> bool
+        ensures { result ≡ true → 0 < self.new.config.slabs → self.new.store.in_use < self.new.config.slabs }
+    {
+        let room = self.config.slabs as u64 * self.config.slab as u64;
+        let mut held: u64 = 0;
+        'sizes: for slot in 0..self.groups.slots() {
+            let Some(id) = self.groups.at(slot) else { continue };
+            let Some(cached) = self.groups.get(id) else { continue };
+            held = held.saturating_add(cached.group.payload());
+        }
+        if held > room / 2 {
+            return false;
+        }
+        let enough = self.config.slabs - self.config.slabs.div_ceil(8);
+        'classes: for size in [self.config.slab as u64 / 64, self.config.slab as u64 / 4, u64::MAX] {
+            'groups: for slot in 0..self.groups.slots() {
+                let Some(id) = self.groups.at(slot) else { continue };
+                let Some(cached) = self.groups.get_mut(id) else { continue };
+                if cached.group.payload() <= size {
+                    cached.group.move_out(&mut self.store);
+                    if self.store.in_use() <= enough {
+                        return true;
+                    }
+                }
+            }
+        }
+        self.store.in_use() < self.config.slabs
     }
 
     /// If no whole group can pay for a write, what the tracks remember of others does, and then the front of live edges that
@@ -442,7 +476,7 @@ impl Engine {
             let Some(it) = self.tracks.get(track) else { continue };
             let Some(latest) = it.latest else { continue };
             let Some(cached) = self.groups.get(latest) else { continue };
-            if cap > 0 && cached.group.is_open() && cached.pins == 0 && cached.holders == 0 {
+            if cap > 0 && cached.group.is_open() && cached.pins == 0 && !cached.is_held() {
                 // However large the frames are, since the write can't wait.
                 self.shed(latest, Shed { end: cached.group.spare(), debt: u64::MAX, cap });
             }
@@ -463,11 +497,11 @@ impl Engine {
     /// group that no write follows never goes. Call it twice in each [`Config::expiry`](crate::config::Config).
     #[total]
     pub fn sweep(&mut self) {
-        if self.config.expiry == u64::MAX {
-            return;
-        }
+        let expires = self.config.expiry != u64::MAX;
         'tracks: for slot in 0..self.tracks.slots() {
-            if let Some(track) = self.tracks.at(slot) {
+            let Some(track) = self.tracks.at(slot) else { continue };
+            self.settle_track(track);
+            if expires {
                 self.expire(track, 0, None, true);
                 self.forget_dead(track);
             }
@@ -477,7 +511,7 @@ impl Engine {
 
     /// Notes that what was used since the last time was used now.
     #[total]
-    pub(crate) fn date(&mut self) {
+    pub fn date(&mut self) {
         let now = self.now;
         'groups: for slot in 0..self.groups.slots() {
             let Some(id) = self.groups.at(slot) else { continue };
@@ -509,7 +543,7 @@ impl Engine {
                 cached.dated = now;
             }
             let is_unused = cached.dated != u64::MAX && now.saturating_sub(cached.dated) > expiry;
-            if is_unused && !cached.is_edge && !(cached.holders > 0 && is_held) {
+            if is_unused && !cached.is_edge && !(cached.is_held() && is_held) {
                 self.evict(track, id, false);
             }
         }
@@ -538,47 +572,5 @@ impl Engine {
             }
         }
         it.longest = it.order.len().saturating_mul(2).max(ORDER_SLACK);
-    }
-
-    /// The time. It never goes back. Wakes the readers that waited for long enough.
-    #[total]
-    pub fn advance(&mut self, now: u64) {
-        self.now = self.now.max(now);
-        if self.now < self.due {
-            return;
-        }
-        let mut due = u64::MAX;
-        'tracks: for slot in 0..self.tracks.slots() {
-            if let Some(track) = self.tracks.at(slot) {
-                due = due.min(self.wake_late(track));
-            }
-        }
-        self.due = due;
-    }
-
-    /// When `advance` has something to do next.
-    #[total]
-    pub fn due(&self) -> u64 {
-        self.due
-    }
-
-    /// Wakes a track's readers whose time is up, and gives up on late groups. Gives when to look again.
-    #[total]
-    fn wake_late(&mut self, track: Id) -> u64 {
-        let now = self.now;
-        let grace = self.config.grace;
-        let Some(it) = self.tracks.get_mut(track) else { return u64::MAX };
-        if it.due > now {
-            return it.due;
-        }
-        let mut due = it.line.expire(now, grace, &mut self.woken);
-        'groups: for (_, id) in it.line.groups().iter() {
-            if let Some(cached) = self.groups.get_mut(*id) {
-                due = due.min(cached.group.expire(now, &mut self.woken));
-            }
-        }
-        it.due = due;
-        self.bill_gaps(track);
-        due
     }
 }

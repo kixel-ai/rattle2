@@ -300,6 +300,14 @@ public_fn "slab::store::impl-StreamSlab::fits" {
     parameter len "usize"
     result "bool"
 }
+public_fn "slab::store::impl-StreamSlab::in_use" {
+    doc How many slabs have readers.
+    on "StreamSlab" "slab::store::StreamSlab"
+    total
+    receiver "&self" "slab::store::StreamSlab"
+    result "u32"
+    clause "ensures"
+}
 public_fn "slab::store::impl-StreamSlab::set_size" {
     doc How large each slab is that `append` or `append_whole` opens from now on. One that is there stays as large as it is, and
     doc is used again if it is large enough.

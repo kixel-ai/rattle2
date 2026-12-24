@@ -221,6 +221,7 @@ paths = [
   "*/Cargo.toml",
   "Cargo.*",
   "generated/*/Cargo.toml",
+  "ffi/library.sh",
   "generated/build.rs",
   "generated/lib.rs",
   "generated/spike/**",

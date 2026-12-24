@@ -1,0 +1,346 @@
+-- A type has one layout, however deep Rattle looks for it.
+
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Operators use bind-some, only_if-some, the_some
+from Rattle.mir2wasm.specs.Means use Names, Reading, SameFields, SameVariants, Shaped, context_of
+from Rattle.mir2wasm.types use types-Field as FieldAt, types-Type as TypeAt
+from RattleDenotation.Context use concrete, type_layout
+from RattleLanguage.Bytes use Bytes, from_offset, range, read_number
+from RattleLanguage.Layout use Layout, arrange, composite_layout, extent_of, if_small, is_vector, layout_of, layout_within, scalar_layout, shape_by, shape_of
+from RattleLanguage.Layout.Rules use arrangement_of
+from RattleLanguage.Layout.Scalars use Niche, if_outside, niche, maybe_uninit_layout, no_niche, restricted
+from RattleLanguage.Layout.Shapes use Field as Placed, Shape, aggregate_layout, array_shape, decode_aggregate, elements
+from RattleLanguage.Options use bind, only_if, pair_up, repeat, traverse, ◌>>=◌
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Target use Target
+from RattleLanguage.Types use Concrete, Declarations, GenericArgs, array_of, instance_of, maybe_uninit_of, scalar, simd_of, variants_of
+from RattleLanguage.Value use Value
+from native.List use get_elem?, length
+from std.Bool use cond
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, get_or, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What this finds, the other finds too.
+abbrev pub Finds_more : {A B : Type 0} → (f g : A → Option B) → Type 0
+Finds_more f g = (a : _) (b : _) → f a ≡ some b → g a ≡ some b
+
+-- What is found first is what the rest goes on with.
+into : {A B : Type 0} (first : Option A) (next : A → Option B) (a : A) (b : B) → first ≡ some a → next a ≡ some b → bind first next ≡ some b
+into first next a b found is = ap (λ first. bind first next) found ∙ is
+
+traverse-more : {A B : Type 0} (f g : A → Option B) → Finds_more f g → Finds_more (traverse f) (traverse g)
+traverse-more f g more [] found is = is
+traverse-more f g more (a ∷ list) found is =
+    let (b, at_a, is) = bind-some (f a) _ found is in
+    let (rest, at_rest, is) = bind-some (traverse f list) _ found is in
+    rw (more a b at_a, traverse-more f g more list rest at_rest) is
+
+mod _ (declarations : Declarations) where
+  shape-more : (f g : Concrete → Option Layout) → Finds_more f g → Finds_more (shape_by declarations f) (shape_by declarations g)
+  shape-more f g more (array_of element count) shape is =
+      let (layout, at_element, is) = bind-some (f element) _ shape is in rw (more element layout at_element) is
+  shape-more f g more (simd_of lane count) shape is =
+      let (layout, at_lane, is) = bind-some (bind (only_if (is_vector lane count) lane) f) _ shape is in
+      let (own, at_own, at_lane) = bind-some (only_if (is_vector lane count) lane) f layout at_lane in
+      rw (at_own, more own layout at_lane) is
+  shape-more f g more (instance_of id arguments) shape is =
+      let (definition, at_id, is) = bind-some (declarations.types id) _ shape is in
+      let (variants, at_variants, is) = bind-some (variants_of declarations (instance_of id arguments)) _ shape is in
+      let (layouts, at_layouts, is) = bind-some (traverse (traverse f) variants) _ shape is in
+      into (declarations.types id) _ definition shape at_id
+        (into (variants_of declarations (instance_of id arguments)) _ variants shape at_variants
+          (into (traverse (traverse g) variants) _ layouts shape
+            (traverse-more (traverse f) (traverse g) (traverse-more f g more) variants layouts at_layouts) is))
+  shape-more f g more (scalar _) shape is = absurd cc
+  shape-more f g more _ shape is = absurd cc
+
+  composite-more : (f g : Concrete → Option Layout) → Finds_more f g
+      → Finds_more (composite_layout declarations f) (composite_layout declarations g)
+  composite-more f g more own layout is =
+      let (small, at_small, is) = bind-some (bind (shape_by declarations f own) (if_small declarations)) _ layout is in
+      let (shape, at_shape, at_small) = bind-some (shape_by declarations f own) _ small at_small in
+      rw (shape-more f g more own shape at_shape, at_small) is
+
+  -- However deep it looks.
+  pub deeper : (depth : ℕ) → Finds_more (layout_within declarations depth) (layout_within declarations (suc depth))
+  deeper zero own layout is = absurd cc
+  deeper (suc depth) (scalar ty) layout is = is
+  deeper (suc depth) (maybe_uninit_of ty) layout is =
+      let (inner, at_inner, is) = bind-some (layout_within declarations depth ty) _ layout is in rw (deeper depth ty inner at_inner) is
+  deeper (suc depth) (instance_of id arguments) layout is =
+      let (definition, at_id, is) = bind-some (declarations.types id) _ layout is in
+      let (found, at_found, is) = bind-some
+        (bind (composite_layout declarations (λ field. layout_within declarations depth field) (instance_of id arguments))
+          (λ plain. some (restricted declarations.target definition.repr.valid plain))) _ layout is in
+      let (plain, at_plain, at_found) = bind-some
+        (composite_layout declarations (λ field. layout_within declarations depth field) (instance_of id arguments)) _ found at_found in
+      into (declarations.types id) _ definition layout at_id
+        (into _ _ found layout
+          (into _ _ plain found
+            (composite-more (λ field. layout_within declarations depth field) (λ field. layout_within declarations (suc depth) field) (deeper depth)
+              (instance_of id arguments) plain at_plain) at_found) is)
+  deeper (suc depth) (array_of element count) layout is =
+      composite-more (λ field. layout_within declarations depth field) (λ field. layout_within declarations (suc depth) field) (deeper depth)
+        (array_of element count) layout is
+  deeper (suc depth) (simd_of lane count) layout is =
+      composite-more (λ field. layout_within declarations depth field) (λ field. layout_within declarations (suc depth) field) (deeper depth)
+        (simd_of lane count) layout is
+  deeper (suc depth) own layout is =
+      composite-more (λ field. layout_within declarations depth field) (λ field. layout_within declarations (suc depth) field) (deeper depth)
+        own layout is
+
+-- ---- What a layout codes
+
+-- Whatever this layout codes, an aggregate of this shape codes alike.
+pub record Like (target : Target) (own : Concrete) (shape : Shape) (layout : Layout) : Type 0 where
+  pub size : layout.size ≡ shape.size
+  pub encodes : (nans : ℕ) (v : Value) (bytes : Bytes) → layout.encode nans v ≡ some bytes → (aggregate_layout target own shape).encode nans v ≡ some bytes
+  pub decodes : (bytes : Bytes) (v : Value) → layout.decode bytes ≡ some v → decode_aggregate target own shape bytes ≡ some v
+
+mod _ (declarations : Declarations) where
+  like-composite : (field_layout : Concrete → Option Layout) (own : Concrete) (shape : Shape) (layout : Layout)
+      → shape_by declarations field_layout own ≡ some shape → composite_layout declarations field_layout own ≡ some layout
+      → Like declarations.target own shape layout
+  like-composite field_layout own shape layout at_shape is =
+      let (small, at_small, is) = bind-some (bind (shape_by declarations field_layout own) (if_small declarations)) _ layout is in
+      let (other, at_other, at_small) = bind-some (shape_by declarations field_layout own) _ small at_small in
+      let (_, same) = only_if-some _ other small at_small in
+      subst (Like declarations.target own shape) (ap (aggregate_layout declarations.target own) (the_some (sym at_shape ∙ at_other) ∙ same) ∙ the_some is)
+        (record { size = refl; encodes = λ nans v bytes is. is; decodes = λ bytes v is. is })
+
+  -- A layout for only some of the values.
+  like-restricted : (own : Concrete) (shape : Shape) (plain : Layout) (valid : Option (ℕ × ℕ)) → Like declarations.target own shape plain
+      → Like declarations.target own shape (restricted declarations.target valid plain)
+  like-restricted own shape plain none like = like
+  like-restricted own shape plain (some (first , last)) like =
+      record {
+        size = like.size;
+        encodes = λ nans v bytes is.
+          let (all, at_all, is) = bind-some (plain.encode nans v) _ bytes is in
+          like.encodes nans v bytes (at_all ∙ ap some (outside gap all bytes is));
+        decodes = λ bytes v is.
+          let (all, at_all, is) = bind-some (if_outside declarations.target gap bytes) plain.decode v is in
+          like.decodes bytes v (ap plain.decode (outside gap bytes all at_all) ∙ is);
+      }
+    where
+      gap : Niche
+      gap =
+          let count = 256 ^ plain.size in
+          let past = min (last + 1) count in
+          niche (range 0 plain.size) (range (past % count) (count - (past - first)))
+
+      outside : (gap : Niche) (bytes other : Bytes) → if_outside declarations.target gap bytes ≡ some other → bytes ≡ other
+      outside gap bytes other is =
+          let (n, _, is) = bind-some (read_number declarations.target.endianness gap.bytes.size (from_offset gap.bytes.start bytes)) _ other is in
+          (only_if-some _ bytes other is).1
+
+  -- With another niche.
+  like-niche : (own : Concrete) (shape : Shape) (layout : Layout) (gap : Niche) → Like declarations.target own shape layout
+      → Like declarations.target own shape (record layout { niche = gap })
+  like-niche own shape layout gap like = record { size = like.size; encodes = like.encodes; decodes = like.decodes }
+
+  pub like-instance : (id : ℕ) (arguments : GenericArgs) (shape : Shape) (layout : Layout) → shape_of declarations (instance_of id arguments) ≡ some shape
+      → layout_of declarations (instance_of id arguments) ≡ some layout → Like declarations.target (instance_of id arguments) shape layout
+  like-instance id arguments shape layout at_shape is =
+      let field_layout : Concrete → Option Layout = λ field. layout_within declarations declarations.limits.max_type_depth field in
+      let (definition, at_id, is) = bind-some (declarations.types id) _ layout is in
+      let (found, at_found, is) = bind-some
+        (bind (composite_layout declarations field_layout (instance_of id arguments))
+          (λ plain. some (restricted declarations.target definition.repr.valid plain))) _ layout is in
+      let (plain, at_plain, at_found) = bind-some (composite_layout declarations field_layout (instance_of id arguments)) _ found at_found in
+      subst (Like declarations.target (instance_of id arguments) shape) (the_some is)
+        (like-niche (instance_of id arguments) shape found _
+          (subst (Like declarations.target (instance_of id arguments) shape) (the_some at_found)
+            (like-restricted (instance_of id arguments) shape plain definition.repr.valid
+              (like-composite field_layout (instance_of id arguments) shape plain at_shape at_plain))))
+
+  pub like-array : (element : Concrete) (count : ℕ) (layout : Layout) → layout_of declarations (array_of element count) ≡ some layout
+      → (inner : Layout) × (layout_of declarations element ≡ some inner) × (shape_of declarations (array_of element count) ≡ some (array_shape inner count))
+        × Like declarations.target (array_of element count) (array_shape inner count) layout
+  like-array element count layout is =
+      let field_layout : Concrete → Option Layout = λ field. layout_within declarations declarations.limits.max_type_depth field in
+      let (small, at_small, _) = bind-some (bind (shape_by declarations field_layout (array_of element count)) (if_small declarations)) _ layout is in
+      let (shape, at_shape, _) = bind-some (shape_by declarations field_layout (array_of element count)) _ small at_small in
+      let (inner, at_inner, same) = bind-some (field_layout element) _ shape at_shape in
+      (inner, deeper declarations declarations.limits.max_type_depth element inner at_inner, at_shape ∙ ap some (sym (the_some same)),
+        like-composite field_layout (array_of element count) (array_shape inner count) layout (at_shape ∙ ap some (sym (the_some same))) is)
+
+-- ---- Where a table's types lie
+
+mod _ (reading : Reading) where
+  -- Fields of our table with the layouts of Rattle's.
+  abbrev pub Laid : List FieldAt → List Placed → Type 0
+  Laid [] [] = Unit {0}
+  Laid (field ∷ fields) (placed ∷ others) =
+      (type_layout (context_of reading) (reading.name field.ty) ≡ some placed.layout) × (field.offset ≡ placed.offset) × Laid fields others
+  Laid _ _ = ⊥
+
+  abbrev pub All_laid : List (List FieldAt) → List (List Placed) → Type 0
+  All_laid [] [] = Unit {0}
+  All_laid (fields ∷ variants) (placed ∷ others) = Laid fields placed × All_laid variants others
+  All_laid _ _ = ⊥
+
+  abbrev put_at : ℕ → Layout → Placed
+  put_at offset layout = record { offset = offset; layout = layout }
+
+  abbrev field_layout : Concrete → Option Layout
+  field_layout = λ field. layout_within reading.declarations reading.declarations.limits.max_type_depth field
+
+  fields_laid : (fields : List FieldAt) (offsets : List ℕ) (layouts : List Layout) (types : List Concrete) → traverse field_layout types ≡ some layouts
+      → SameFields reading fields (pair_up put_at offsets layouts) types → Laid fields (pair_up put_at offsets layouts)
+  fields_laid [] [] _ types found same = tt
+  fields_laid (_ ∷ _) [] _ types found same = absurd same
+  fields_laid [] (_ ∷ _) [] types found same = tt
+  fields_laid (_ ∷ _) (_ ∷ _) [] types found same = absurd same
+  fields_laid [] (_ ∷ _) (_ ∷ _) types found same = absurd same
+  fields_laid (_ ∷ _) (_ ∷ _) (_ ∷ _) [] found same = absurd same
+  fields_laid (field ∷ fields) (offset ∷ offsets) (layout ∷ layouts) (own ∷ types) found (is_own , same_offset , same) =
+      let (first, at_first, found) = bind-some (field_layout own) _ (layout ∷ layouts) found in
+      let (rest, at_rest, found) = bind-some (traverse field_layout types) _ (layout ∷ layouts) found in
+      let (is_first, is_rest) = heads found in
+      (into (concrete (context_of reading) (reading.name field.ty)) (layout_of reading.declarations) own layout is_own
+          (deeper reading.declarations reading.declarations.limits.max_type_depth own layout (at_first ∙ ap some is_first)),
+        same_offset, fields_laid fields offsets layouts types (at_rest ∙ ap some is_rest) same)
+    where
+      heads : {first : Layout} {rest : List Layout} → some (first ∷ rest) ≡ some (layout ∷ layouts) → (first ≡ layout) × (rest ≡ layouts)
+      heads is = (cc, cc)
+
+  variants_laid : (variants : List (List FieldAt)) (offsets : List (List ℕ)) (layouts : List (List Layout)) (types : List (List Concrete))
+      → traverse (traverse field_layout) types ≡ some layouts → SameVariants reading variants (pair_up (pair_up put_at) offsets layouts) types
+      → All_laid variants (pair_up (pair_up put_at) offsets layouts)
+  variants_laid [] [] _ types found same = tt
+  variants_laid (_ ∷ _) [] _ types found same = absurd same
+  variants_laid [] (_ ∷ _) [] types found same = tt
+  variants_laid (_ ∷ _) (_ ∷ _) [] types found same = absurd same
+  variants_laid [] (_ ∷ _) (_ ∷ _) types found same = absurd same
+  variants_laid (_ ∷ _) (_ ∷ _) (_ ∷ _) [] found same = absurd same
+  variants_laid (fields ∷ variants) (offset ∷ offsets) (layout ∷ layouts) (own ∷ types) found (here , same) =
+      let (first, at_first, found) = bind-some (traverse field_layout own) _ (layout ∷ layouts) found in
+      let (rest, at_rest, found) = bind-some (traverse (traverse field_layout) types) _ (layout ∷ layouts) found in
+      let (is_first, is_rest) = heads found in
+      (fields_laid fields offset layout own (at_first ∙ ap some is_first) here,
+        variants_laid variants offsets layouts types (at_rest ∙ ap some is_rest) same)
+    where
+      heads : {first : List Layout} {rest : List (List Layout)} → some (first ∷ rest) ≡ some (layout ∷ layouts) → (first ≡ layout) × (rest ≡ layouts)
+      heads is = (cc, cc)
+
+  shaped_laid : (it : TypeAt) (id : ℕ) (arguments : GenericArgs) (shape : Shape) → Shaped reading it (instance_of id arguments) shape
+      → All_laid it.variants shape.variants
+  shaped_laid it id arguments shape shaped =
+      let (definition, at_id, is) = bind-some (reading.declarations.types id) _ shape shaped.at_shape in
+      let (types, at_types, is) = bind-some (variants_of reading.declarations (instance_of id arguments)) _ shape is in
+      let (layouts, at_layouts, is) = bind-some (traverse (traverse field_layout) types) _ shape is in
+      let (_, same) = only_if-some _ _ shape is in
+      let offsets = (arrangement_of reading.declarations.target definition.repr (map (map extent_of) layouts)).offsets in
+      let variants_are : pair_up (pair_up put_at) offsets layouts ≡ shape.variants = ap (λ (it : Shape). it.variants) same in
+      subst (All_laid it.variants) variants_are
+        (variants_laid it.variants offsets layouts shaped.types (ap (traverse (traverse field_layout)) (the_some (sym shaped.at_types ∙ at_types)) ∙ at_layouts)
+          (subst (λ placed. SameVariants reading it.variants placed shaped.types) (sym variants_are) shaped.variants))
+
+  -- What a struct or an enum of our table is in Rattle.
+  pub record Struct (ty : ℕ) (it : TypeAt) : Type 0 where
+    pub own : Concrete
+    pub shape : Shape
+    pub layout : Layout
+    pub at_own : concrete (context_of reading) (reading.name ty) ≡ some own
+    pub at_layout : layout_of reading.declarations own ≡ some layout
+    pub size : layout.size ≡ it.layout.size
+    pub like : Like reading.declarations.target own shape layout
+    pub shaped : Shaped reading it own shape
+    pub laid : All_laid it.variants shape.variants
+
+  -- The same for an array's elements, of which it has this many.
+  pub record Array (ty element count : ℕ) : Type 0 where
+    pub own : Concrete
+    pub inner : Layout
+    pub layout : Layout
+    pub at_element : concrete (context_of reading) (reading.name element) ≡ some own
+    pub at_inner : layout_of reading.declarations own ≡ some inner
+    pub at_own : concrete (context_of reading) (reading.name ty) ≡ some (array_of own count)
+    pub at_layout : layout_of reading.declarations (array_of own count) ≡ some layout
+    pub at_shape : shape_of reading.declarations (array_of own count) ≡ some (array_shape inner count)
+    pub like : Like reading.declarations.target (array_of own count) (array_shape inner count) layout
+
+  mod _ (table : List TypeAt) (names : Names reading table) where
+    pub layout_at : (ty : ℕ) (it : TypeAt) (own : Concrete) → get_elem? table ty ≡ some it → concrete (context_of reading) (reading.name ty) ≡ some own
+        → (layout : Layout) × (layout_of reading.declarations own ≡ some layout) × (layout.size ≡ it.layout.size)
+    layout_at ty it own is at_own =
+        let (layout, at_layout, size, _) = names.layouts ty it is in
+        (layout, ap (λ found. bind found (layout_of reading.declarations)) (sym at_own) ∙ at_layout, size)
+
+    pub struct_of : (ty : ℕ) (it : TypeAt) → get_elem? table ty ≡ some it → it.element ≡ none → 0 < length it.variants → Struct ty it
+    struct_of ty it is no_element some_variant =
+        let (id, arguments, shape, at_own, shaped) = names.shapes ty it is no_element some_variant in
+        let (layout, at_layout, size) = layout_at ty it (instance_of id arguments) is at_own in
+        record {
+          own = instance_of id arguments;
+          shape = shape;
+          layout = layout;
+          at_own = at_own;
+          at_layout = at_layout;
+          size = size;
+          like = like-instance reading.declarations id arguments shape layout shaped.at_shape at_layout;
+          shaped = shaped;
+          laid = shaped_laid it id arguments shape shaped;
+        }
+
+    pub array_at : (ty element count : ℕ) (it : TypeAt) → get_elem? table ty ≡ some it → it.element ≡ some (element, count) → Array ty element count
+    array_at ty element count it is has_element =
+        let (own, at_element, at_own) = names.arrays ty element count (ap (λ (found : Option TypeAt). elim found [ some it ↦ it.element | none ↦ none ]) is ∙ has_element) in
+        let (layout, at_layout, _) = layout_at ty it (array_of own count) is at_own in
+        let (inner, at_inner, at_shape, like) = like-array reading.declarations own count layout at_layout in
+        record {
+          own = own;
+          inner = inner;
+          layout = layout;
+          at_element = at_element;
+          at_inner = at_inner;
+          at_own = at_own;
+          at_layout = at_layout;
+          at_shape = at_shape;
+          like = like;
+        }
+
+  -- One field of a variant.
+  field_at : (fields : List FieldAt) (placed : List Placed) (types : List Concrete) (index : ℕ) (field : FieldAt) (at_place : Placed) (own : Concrete)
+      → SameFields reading fields placed types → get_elem? fields index ≡ some field → get_elem? placed index ≡ some at_place
+      → get_elem? types index ≡ some own
+      → (concrete (context_of reading) (reading.name field.ty) ≡ some own) × (field.offset ≡ at_place.offset)
+  field_at [] placed types index field at_place own same is _ _ = absurd cc
+  field_at (_ ∷ _) [] types index field at_place own same is placed_is _ = absurd cc
+  field_at (_ ∷ _) (_ ∷ _) [] index field at_place own same is placed_is type_is = absurd cc
+  field_at (_ ∷ _) (_ ∷ _) (_ ∷ _) zero field at_place own (at_own , offset , _) is placed_is type_is =
+      (ap (λ (field : FieldAt). concrete (context_of reading) (reading.name field.ty)) (sym (the_some is)) ∙ at_own ∙ type_is,
+        ap (λ (field : FieldAt). field.offset) (sym (the_some is)) ∙ offset ∙ ap (λ (it : Placed). it.offset) (the_some placed_is))
+  field_at (_ ∷ fields) (_ ∷ placed) (_ ∷ types) (suc index) field at_place own (_ , _ , same) is placed_is type_is =
+      field_at fields placed types index field at_place own same is placed_is type_is
+
+  pub variant_at : (variants : List (List FieldAt)) (placed : List (List Placed)) (types : List (List Concrete)) (variant index : ℕ) (field : FieldAt)
+      (at_place : Placed) (own : Concrete) → SameVariants reading variants placed types → get_elem? (get_or (get_elem? variants variant) []) index ≡ some field
+      → bind (get_elem? placed variant) (λ fields. get_elem? fields index) ≡ some at_place
+      → bind (get_elem? types variant) (λ types. get_elem? types index) ≡ some own
+      → (concrete (context_of reading) (reading.name field.ty) ≡ some own) × (field.offset ≡ at_place.offset)
+  variant_at [] placed types variant index field at_place own same is _ _ = absurd cc
+  variant_at (_ ∷ _) [] types variant index field at_place own same is placed_is _ = absurd cc
+  variant_at (_ ∷ _) (_ ∷ _) [] variant index field at_place own same is placed_is type_is = absurd cc
+  variant_at (fields ∷ _) (placed ∷ _) (types ∷ _) zero index field at_place own (same , _) is placed_is type_is =
+      field_at fields placed types index field at_place own same is placed_is type_is
+  variant_at (_ ∷ variants) (_ ∷ placed) (_ ∷ types) (suc variant) index field at_place own (_ , same) is placed_is type_is =
+      variant_at variants placed types variant index field at_place own same is placed_is type_is
+
+-- An array's elements lie behind each other.
+pub element_place : (layout : Layout) (start count index : ℕ) (it : Placed) → get_elem? (elements layout start count) index ≡ some it
+    → it.offset ≡ start + index * layout.size
+element_place layout start zero index it is = absurd cc
+element_place layout start (suc count) zero it is = ap (λ (it : Placed). it.offset) (sym (the_some is)) ∙ omega
+element_place layout start (suc count) (suc index) it is =
+    element_place layout (start + layout.size) count index it is ∙ next
+  where
+    next : start + layout.size + index * layout.size ≡ start + suc index * layout.size
+    next = grind_qf
+
+pub element_same : {A : Type 0} (a b : A) (count index : ℕ) → get_elem? (repeat count a) index ≡ some b → a ≡ b
+element_same a b zero index is = absurd cc
+element_same a b (suc count) zero is = the_some is
+element_same a b (suc count) (suc index) is = element_same a b count index is

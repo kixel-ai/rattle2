@@ -13,6 +13,9 @@ pub mod Fields
 pub mod Switches
 pub mod Trees
 pub mod Memory
+pub mod Bytes
+pub mod Layouts
+pub mod Places
 pub mod Frames
 pub mod Statements
 pub mod Functions

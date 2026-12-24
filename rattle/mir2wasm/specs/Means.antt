@@ -1,16 +1,16 @@
 -- What a program means, by Rattle's own semantics, and what its module has to compute. `src/parse.rt` makes a program from
 -- the text of a MIR, which is only tested.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.mir2wasm.specs.Lower use
-    count_of, element_of, field_of, fields_of, holds, is_float, larger, module_of, scalar_of, scope_of, size_of, slot_of, table_of, type_of,
+    count_of, element_of, element_type, field_of, fields_of, holds, is_float, larger, module_of, scalar_of, scope_of, size_of, slot_of, table_of, type_of,
     variants_of
 from Rattle.mir2wasm.specs.Runs use Within
 from Rattle.mir2wasm.types use
     Abort, Addr, AddressOf, AnyNan, Arm, Assign, Call, Cond, Construct, Element, Exit, Extract, Field, Further, Load, Local,
     Not, Otherwise, Repeat, Return, Seq, SizeOf, Skip, Store, Strict, Switch, Unreachable, Use, VariantAt, VariantOf, WithAddr,
     WithStorage, Wrapping,
-    lower-Local as Slot, lower-Lower as Scope, mir-Arms as Arms, mir-Body as Body, mir-Function as Function,
+    layout-Tag as Tag, lower-Local as Slot, lower-Lower as Scope, mir-Arms as Arms, mir-Body as Body, mir-Function as Function,
     mir-Operand as Operand, mir-Place as Place, mir-Program as Program, mir-Rvalue as Rvalue, mir-Statement as Statement,
     mir-Step as Step, ops-Binary as BinaryOp, ops-Mode as Mode, types-Field as FieldAt, types-Scalar as Scalar,
     types-Type as TypeAt, types-Types as Types
@@ -23,11 +23,13 @@ use RattleDenotation.Program as whole
 use RattleLanguage.Syntax as mir
 from RattleIeee.Float use binary32, binary64
 from RattleIntegers.Integer use ℤ
-from RattleLanguage.Layout use Layout
+from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Layout use Layout, shape_of
+from RattleLanguage.Layout.Shapes use Field as Placed, Shape
 from RattleLanguage.Options use all, is_some
 from RattleLanguage.Syntax use AbortKind, IntTy, Term, Ty, i16, i8, u16, u32, u64, u8, user_abort, ◌⨾◌
 from RattleLanguage.Target use Target, bits64, little_endian
-from RattleLanguage.Types use Concrete, Declarations, Environment, array_of, concrete_type, instantiate, scalar
+from RattleLanguage.Types use Concrete, Declarations, Environment, GenericArgs, array_of, concrete_type, instance_of, instantiate, scalar, variants_of as variants_in
 from RattleLanguage.Value use Value, Values, aggregate, bool, byte, fits, int, next_value, no_values, ptr, unit
 from RattleMemory.Memory use Block, Memory, has_address
 from RattleOwnership.References use RefValue
@@ -173,6 +175,50 @@ pub record Reading : Type 0 where
 abbrev pub context_of : Reading → Context
 context_of it = record { declarations = it.declarations; environment = it.environment }
 
+-- The bytes that tell an enum's variants apart, the number that each variant puts there, and the variant that has none.
+abbrev pub tag_range : Option Tag → Range
+tag_range none = range 0 0
+tag_range (some tag) = range tag.offset tag.size
+
+abbrev pub tag_number : Option Tag → (variant : ℕ) → Option ℕ
+tag_number none _ = none
+tag_number (some tag) variant = elim tag.guests [
+  | none ↦ some variant
+  | some it ↦
+      cond (leb it.lowest variant && ltb variant (it.lowest + it.count) && not (eqb variant it.host))
+        (some ((it.first + (variant - it.lowest)) % 256 ^ tag.size)) none
+]
+
+abbrev pub tag_numbers : Option Tag → (count first : ℕ) → List (Option ℕ)
+tag_numbers _ zero _ = []
+tag_numbers tag (suc count) first = tag_number tag first ∷ tag_numbers tag count (suc first)
+
+abbrev pub untagged_of : Option Tag → Option ℕ
+untagged_of none = some 0
+untagged_of (some tag) = elim tag.guests [ none ↦ none | some it ↦ some it.host ]
+
+-- Our fields are as many as Rattle's, with the same types and offsets.
+abbrev pub SameFields : Reading → List FieldAt → List Placed → List Concrete → Type 0
+SameFields _ [] [] [] = Unit {0}
+SameFields reading (field ∷ fields) (placed ∷ others) (own ∷ types) =
+    (concrete (context_of reading) (reading.name field.ty) ≡ some own) × (field.offset ≡ placed.offset) × SameFields reading fields others types
+SameFields _ _ _ _ = ⊥
+
+abbrev pub SameVariants : Reading → List (List FieldAt) → List (List Placed) → List (List Concrete) → Type 0
+SameVariants _ [] [] [] = Unit {0}
+SameVariants reading (fields ∷ variants) (placed ∷ others) (own ∷ types) = SameFields reading fields placed own × SameVariants reading variants others types
+SameVariants _ _ _ _ = ⊥
+
+-- A struct or an enum of our table is this one of Rattle's, which has this shape.
+pub record Shaped (reading : Reading) (it : TypeAt) (own : Concrete) (shape : Shape) : Type 0 where
+  pub types : List (List Concrete)
+  pub at_shape : shape_of reading.declarations own ≡ some shape
+  pub at_types : variants_in reading.declarations own ≡ some types
+  pub variants : SameVariants reading it.variants shape.variants types
+  pub tag : shape.tag ≡ tag_range it.tag
+  pub tags : shape.tags ≡ tag_numbers it.tag (length it.variants) 0
+  pub untagged : shape.untagged ≡ untagged_of it.tag
+
 -- What the table of types says of them.
 pub record Names (reading : Reading) (table : List TypeAt) : Type 0 where
   pub wide : reading.declarations.target.pointer_size ≡ bits64
@@ -187,6 +233,9 @@ pub record Names (reading : Reading) (table : List TypeAt) : Type 0 where
   pub arrays : (ty element count : ℕ) → element_of table ty ≡ some (element , count)
       → (own : Concrete) × (concrete (context_of reading) (reading.name element) ≡ some own)
         × (concrete (context_of reading) (reading.name ty) ≡ some (array_of own count))
+  pub shapes : (ty : ℕ) (it : TypeAt) → get_elem? table ty ≡ some it → it.element ≡ none → 0 < length it.variants
+      → (id : ℕ) × (arguments : GenericArgs) × (shape : Shape)
+        × (concrete (context_of reading) (reading.name ty) ≡ some (instance_of id arguments)) × Shaped reading it (instance_of id arguments) shape
 
 -- ---- Values
 
@@ -287,6 +336,18 @@ pub record Kept (large stack : ℕ) (memory after : Memory) (changed : World) : 
   pub global : changed.global ≡ stack
   pub size : changed.size ≡ large
   pub live : (address : ℕ) → Live after address → Live memory address
+
+-- How many bytes a scalar has.
+abbrev pub bytes_of : Scalar → ℕ
+bytes_of Scalar.Bool = 1
+bytes_of Scalar.U8 = 1
+bytes_of Scalar.I8 = 1
+bytes_of Scalar.U16 = 2
+bytes_of Scalar.I16 = 2
+bytes_of Scalar.U32 = 4
+bytes_of Scalar.I32 = 4
+bytes_of Scalar.F32 = 4
+bytes_of _ = 8
 
 -- ---- What the proof covers
 
@@ -430,6 +491,29 @@ covers_repeat scope ty source = elim (element_of (table_of scope) ty) [
       covers_parts (table_of scope) ty && not (is_some (scalar_of (table_of scope) ty)) && covers_operand scope source element
   | none ↦ false
 ]
+
+abbrev pub is_word : Scalar → Bool
+is_word Scalar.U64 = true
+is_word Scalar.I64 = true
+is_word _ = false
+
+abbrev pub is_sized : List TypeAt → (ty : ℕ) → Bool
+is_sized table ty = is_some (get_elem? table ty) && ltb (size_of table ty) (2 ^ 64)
+
+-- Whole values are only passed over before the way goes into one. An address that wraps there does so in Rattle too.
+abbrev pub covers_steps : Scope → List Step → (ty : ℕ) → (is_inside : Bool) → Bool
+covers_steps scope [] ty _ = is_sized (table_of scope) ty
+covers_steps scope (Further count ∷ rest) ty is_inside =
+    not is_inside && is_sized (table_of scope) ty && covers_scalar scope count is_word && covers_steps scope rest ty false
+covers_steps scope (Field variant index ∷ rest) ty _ =
+    not (is_some (element_of (table_of scope) ty)) && ltb 0 (length (variants_of (table_of scope) ty))
+    && elim (field_of (table_of scope) ty variant index) [ some field ↦ covers_steps scope rest field.ty true | none ↦ false ]
+covers_steps scope (Element index ∷ rest) ty _ =
+    is_some (element_of (table_of scope) ty) && is_sized (table_of scope) (element_type (table_of scope) ty)
+    && covers_scalar scope index is_u64 && covers_steps scope rest (element_type (table_of scope) ty) true
+
+abbrev pub covers_place : Scope → Place → Bool
+covers_place scope place = covers_scalar scope place.pointer is_address && covers_steps scope place.steps place.ty false
 
 -- A value for a variable of this type.
 abbrev pub covers_value : Scope → (target : ℕ) → Rvalue → Bool

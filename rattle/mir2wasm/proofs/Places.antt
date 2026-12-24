@@ -1,0 +1,364 @@
+-- A place's code gives the address that Rattle finds, but for what the fields on the way add to it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Expressions use chain, tested
+from Rattle.mir2wasm.crate.proofs.Layouts use array_at, element_place, element_same, layout_at, struct_of, variant_at
+from Rattle.mir2wasm.crate.proofs.Locals use Stored
+from Rattle.mir2wasm.crate.proofs.Numbers use at, the
+from Rattle.mir2wasm.crate.proofs.Operators use One, bind-some, only_if-some, the_some
+from Rattle.mir2wasm.crate.proofs.Parts use is_none, only_address
+from Rattle.mir2wasm.crate.proofs.Trees use within-fault
+from Rattle.mir2wasm.crate.proofs.Values use Gives, apart, both, context_here, holds_one, not_true, operand_right, scope_here
+from Rattle.mir2wasm.specs.Lower use
+    count_of, element_of, element_type, field_of, fields_of, move_on, place_code, place_offset, place_type, push, scalar_of, size_of, steps_code, type_of,
+    variants_of
+from Rattle.mir2wasm.specs.Means use
+    Holds, Names, Reading, SameFields, SameVariants, covers_place, covers_scalar, covers_steps, holds_scalar, is_address, is_constant, is_sized, is_u64, is_word,
+    operand_of, place_of, scalar_for, step_from, steps_from, word
+from Rattle.mir2wasm.specs.Runs use Within
+from Rattle.mir2wasm.types use
+    Element, Field, Further, lower-Lower as Scope, mir-Operand as Operand, mir-Place as Place, mir-Step as Step, types-Field as FieldAt,
+    types-Scalar as Scalar, types-Type as TypeAt, types-Types as Types
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, bits_of, goes, i64, steps
+from Rattle.wasm.types use ConstI64, Numeric, code-Instr as Instr, types-Signature as Signature
+from RattleDenotation.Context use Action, Context, as_pointer, as_usize, concrete, type_layout, with_layout
+from RattleDenotation.Denotation use run_action
+from RattleDenotation.Expressions use offset_by, read, with_field, with_place
+from RattleDenotation.Intrinsics use as_word, moved_by
+from RattleDenotation.Operations use Call, Invocation, Op
+from RattleIntegers.Integer use modulo, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from RattleIntegers.Proofs.Modulo use modulo-add, modulo-lt, modulo-mul
+from RattleLanguage.Layout use Layout, layout_of, shape_of
+from RattleLanguage.Layout.Shapes use Field as Placed, Shape, array_shape, elements
+from RattleLanguage.Options use bind, is_some, only_if, repeat, ◌>>=◌
+from RattleLanguage.Syntax use AbortKind, IntTy, i16, i8, u16, u32, u64, u8
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Target use Target, address_space, bits64
+from RattleLanguage.Types use Concrete, array_of, simd_of, variants_of as variants_in
+from RattleLanguage.Value use Pointer, Value, eqb_IntTy, int, ptr, unit
+from RattleMemory.Memory use Memory
+from RattleOwnership.References use RefValue
+from RattleTrees.Node use ◌⊕◌
+from RattleTrees.Tree use Tree
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from native.List use get_elem?, length
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, get_or, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Addresses
+
+-- A step over values or elements, of which the instructions take the bits.
+moves : (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World) (start : ℕ) (n : ℤ) (size : ℕ) → size < 2 ^ 64
+    → steps calls signatures [ ConstI64 (pos size), Numeric 0x7e, Numeric 0x7c ] (at locals (i64 (bits_of 64 n) ∷ i64 (start % 2 ^ 64) ∷ stack) world)
+      ≡ goes (at locals (i64 (modulo (pos start +ℤ n *ℤ pos size) (2 ^ 64)) ∷ stack) world)
+moves calls signatures locals stack world start n size small =
+    ap (λ x. goes (at locals (i64 x ∷ stack) world)) by_parts
+  where
+    by_parts : (start % 2 ^ 64 + (bits_of 64 n * (size % 2 ^ 64)) % 2 ^ 64) % 2 ^ 64 ≡ modulo (pos start +ℤ n *ℤ pos size) (2 ^ 64)
+    by_parts =
+        ap (λ m. (start % 2 ^ 64 + m) % 2 ^ 64) (sym (modulo-mul (2 ^ 64) omega n (pos size)))
+        ∙ sym (modulo-add (2 ^ 64) omega (pos start) (n *ℤ pos size))
+
+-- What the code of a count, and of an index, puts on the stack.
+long_word : (own : IntTy) (it : Scalar) (n : ℤ) → is_word it ≡ true → scalar_for own ≡ some it → word own n ≡ i64 (bits_of 64 n)
+long_word u64 it n is kind = refl
+long_word mir.i64 it n is kind = refl
+long_word u32 Scalar.U32 n is kind = absurd (false≢true is)
+long_word _ Scalar.U64 n is kind = absurd (grind only kind)
+long_word _ Scalar.I64 n is kind = absurd (grind only kind)
+long_word _ Scalar.Bool n is kind = absurd (false≢true is)
+long_word _ _ n is kind = absurd (false≢true is)
+
+mod _ (context : Context) where
+  count_word : (it : Scalar) (v : Value) (x : wasm.Value) (n : ℤ) → is_word it ≡ true → One it v x → as_word context v ≡ some n → x ≡ i64 (bits_of 64 n)
+  count_word it (int own m) x n is (kind , _ , held) found =
+      let (_, same) = only_if-some _ m n found in held ∙ long_word own it m is kind ∙ ap (λ n. i64 (bits_of 64 n)) same
+  count_word it unit x n is one found = absurd one
+  count_word it _ x n is one found = absurd (apart found)
+
+  index_word : (v : Value) (x : wasm.Value) (i : ℕ) → One Scalar.U64 v x → as_usize context v ≡ some i → x ≡ i64 (bits_of 64 (pos i))
+  index_word (int own (pos m)) x i (kind , _ , held) found =
+      let (_, same) = only_if-some _ m i found in held ∙ long_word own Scalar.U64 (pos m) refl kind ∙ ap (λ i. i64 (bits_of 64 (pos i))) same
+  index_word (int own (negsuc m)) x i one found = absurd (apart found)
+  index_word unit x i one found = absurd one
+  index_word _ x i one found = absurd (apart found)
+
+  pointer_word : (v : Value) (x : wasm.Value) (p : Pointer) → One Scalar.Address v x → as_pointer v ≡ some p → (p.address < 2 ^ 64) × (x ≡ i64 p.address)
+  pointer_word (ptr q) x p (_ , small , held) found =
+      let same = the_some found in (subst (λ (p : Pointer). p.address < 2 ^ 64) same small, held ∙ ap (λ (p : Pointer). i64 p.address) same)
+  pointer_word unit x p one found = absurd one
+  pointer_word _ x p one found = absurd (apart found)
+
+only_word64 : (it : Scalar) → is_u64 it ≡ true → it ≡ Scalar.U64
+only_word64 Scalar.U64 is = refl
+only_word64 Scalar.Bool is = absurd (false≢true is)
+only_word64 _ is = absurd (false≢true is)
+
+-- ---- Ways
+
+mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.now.types) (vars : List ℕ) (base : wasm.Value) (frame : ℕ)
+    (callee : Invocation → Tree (Op ⊕ Call) Value) (Aborts : AbortKind → Type 0) (nest : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+    (stored : Stored types.now.types base vars values locals) where
+  abbrev table : List TypeAt
+  table = types.now.types
+
+  abbrev scope : Scope
+  scope = scope_here reading types names vars base frame
+
+  abbrev context : Context
+  context = context_here reading
+
+  abbrev Runs : ℕ → Memory → Option Action → (ℕ → Memory → Value → Type 0) → Type 0
+  Runs n memory action Holds = Within reading.declarations.target callee Aborts nest n memory (run_action action) Holds
+
+  -- What isn't undefined is there.
+  pub has : {A : Type 0} (n : ℕ) (memory : Memory) (found : Option A) (next : A → Option Action) (Holds : ℕ → Memory → Value → Type 0)
+      → Runs n memory (bind found next) Holds → (a : A) × (found ≡ some a) × Runs n memory (next a) Holds
+  has n memory (some a) next Holds runs = (a, refl, runs)
+  has n memory none next Holds runs = absurd (within-fault reading.declarations.target callee Aborts nest n memory Holds runs)
+
+  -- An operand of one variable.
+  pub scalar_read : (source : Operand) (test : Scalar → Bool) (v : Value) → covers_scalar scope source test ≡ true
+      → read context values (operand_of reading.name source) ≡ some v
+      → (it : Scalar) × (x : wasm.Value) × (test it ≡ true) × One it v x
+        × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+          → steps calls signatures (push scope source) (at locals stack world) ≡ goes (at locals (x ∷ stack) world))
+  scalar_read source test v covered is =
+      let (constant, holds) = both (is_constant table source) _ covered in
+      let (it, is_scalar, passes) = tested table (type_of scope source) test holds in
+      elim (operand_right reading types names vars base frame source values locals constant stored) [
+        | inl is_none ↦ absurd (apart (sym is_none ∙ is))
+        | inr (w, held, found, has_it, _, does) ↦
+            let (x, only, one) = holds_one table (type_of scope source) it w held is_scalar has_it in
+            (it, x, passes, subst (λ v. One it v x) (the_some (sym found ∙ is)) one,
+              λ calls signatures stack world. does calls signatures stack world ∙ ap (λ held. goes (at locals (reverse held ++ stack) world)) only)
+      ]
+
+  -- This code gives the start of a place of this type, which lies `offset` bytes behind it.
+  abbrev pub Reaches : mir.Place → (code : List Instr) (ty offset : ℕ) → Type 1
+  Reaches place code ty offset =
+      (n : ℕ) (memory : Memory) (next : Pointer → Concrete → Option Action) (Holds : ℕ → Memory → Value → Type 0)
+      → Runs n memory (with_place context values place next) Holds
+      → (pointer : Pointer) × (own : Concrete) × (start : ℕ) × (pointer.address ≡ start + offset)
+        × (concrete context (reading.name ty) ≡ some own) × Runs n memory (next pointer own) Holds
+        × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+          → steps calls signatures code (at locals stack world) ≡ goes (at locals (i64 (start % 2 ^ 64) ∷ stack) world))
+
+  at_pointer : (source : Operand) (ty : ℕ) → covers_scalar scope source is_address ≡ true
+      → Reaches (mir.deref (operand_of reading.name source) (reading.name ty)) (push scope source) ty 0
+  at_pointer source ty covered n memory next Holds runs =
+      let (pointer, is_pointer, runs) = has n memory (bind (read context values (operand_of reading.name source)) as_pointer) _ Holds runs in
+      let (v, is, is_pointer) = bind-some (read context values (operand_of reading.name source)) as_pointer pointer is_pointer in
+      let (own, at_own, runs) = has n memory (concrete context (reading.name ty)) (next pointer) Holds runs in
+      let (it, x, passes, one, does) = scalar_read source is_address v covered is in
+      let (small, held) = pointer_word context v x pointer (subst (λ it. One it v x) (only_address it passes) one) is_pointer in
+      (pointer, own, pointer.address, omega, at_own, runs, λ calls signatures stack world.
+        does calls signatures stack world ∙ ap (λ x. goes (at locals (x ∷ stack) world)) (held ∙ ap i64 (omega small)))
+
+  -- What a table's type is, and how many bytes it has.
+  sized : (ty : ℕ) → is_sized table ty ≡ true → (it : TypeAt) × (get_elem? table ty ≡ some it) × (it.layout.size ≡ size_of table ty) × (size_of table ty < 2 ^ 64)
+  sized ty covered = by_entry (get_elem? table ty) refl covered
+    where
+      by_entry : (found : Option TypeAt) → get_elem? table ty ≡ found
+          → is_some found && ltb (elim found [ some it ↦ it.layout.size | none ↦ 0 ]) (2 ^ 64) ≡ true
+          → (it : TypeAt) × (get_elem? table ty ≡ some it) × (it.layout.size ≡ size_of table ty) × (size_of table ty < 2 ^ 64)
+      by_entry none is covered = absurd (false≢true covered)
+      by_entry (some it) is covered =
+          let same : it.layout.size ≡ size_of table ty = ap (λ (found : Option TypeAt). elim found [ some it ↦ it.layout.size | none ↦ 0 ]) (sym is) in
+          (it, is, same, subst (λ n. n < 2 ^ 64) same ((ltb-eq-true_iff it.layout.size (2 ^ 64)).0 covered))
+
+  -- With this many bytes behind each other `count` times.
+  moved : (source : Operand) (ty : ℕ) (code : List Instr) (n : ℤ) (start : ℕ) (x : wasm.Value) → size_of table ty < 2 ^ 64 → x ≡ i64 (bits_of 64 n)
+      → ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+        → steps calls signatures code (at locals stack world) ≡ goes (at locals (i64 (start % 2 ^ 64) ∷ stack) world))
+      → ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+        → steps calls signatures (push scope source) (at locals stack world) ≡ goes (at locals (x ∷ stack) world))
+      → (calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+      → steps calls signatures (code ++ move_on scope source ty) (at locals stack world)
+        ≡ goes (at locals (i64 (modulo (pos start +ℤ n *ℤ pos (size_of table ty)) (2 ^ 64)) ∷ stack) world)
+  moved source ty code n start x small is does reads calls signatures stack world =
+      chain calls signatures code (move_on scope source ty) _ _ _ (does calls signatures stack world)
+        (chain calls signatures (push scope source) _ _ _ _
+          (reads calls signatures (i64 (start % 2 ^ 64) ∷ stack) world ∙ ap (λ x. goes (at locals (x ∷ i64 (start % 2 ^ 64) ∷ stack) world)) is)
+          (moves calls signatures locals stack world start n (size_of table ty) small))
+
+  over : (place : mir.Place) (code : List Instr) (ty : ℕ) (source : Operand) → is_sized table ty ≡ true → covers_scalar scope source is_word ≡ true
+      → Reaches place code ty 0 → Reaches (mir.further place (operand_of reading.name source)) (code ++ move_on scope source ty) ty 0
+  over place code ty source is_here covered reaches n memory next Holds runs =
+      let (count, is_count, runs) = has n memory (bind (read context values (operand_of reading.name source)) (as_word context)) _ Holds runs in
+      let (v, is, is_count) = bind-some (read context values (operand_of reading.name source)) (as_word context) count is_count in
+      let (pointer, own, start, at_start, at_own, runs, does) = reaches n memory _ Holds runs in
+      let (entry, at_entry, same_size, small) = sized ty is_here in
+      let (layout, at_layout, size) = layout_at reading table names ty entry own at_entry at_own in
+      let runs : Runs n memory (next (moved_by context pointer (count *ℤ pos layout.size)) own) Holds = rw at_layout at runs in
+      let (it, x, passes, one, reads) = scalar_read source is_word v covered is in
+      let word_is = count_word context it v x count passes one is_count in
+      let past = modulo (pos start +ℤ count *ℤ pos (size_of table ty)) (2 ^ 64) in
+      let address_is : modulo (pos pointer.address +ℤ count *ℤ pos layout.size) (address_space reading.declarations.target) ≡ past + 0 =
+        rw (names.wide, at_start, size ∙ same_size) (ap (λ start. modulo (pos start +ℤ count *ℤ pos (size_of table ty)) (2 ^ 64)) (no_more start) ∙ sym (no_more past)) in
+      (moved_by context pointer (count *ℤ pos layout.size), own, past, address_is, at_own, runs, λ calls signatures stack world.
+        moved source ty code count start x small word_is does reads calls signatures stack world
+        ∙ ap (λ x. goes (at locals (i64 x ∷ stack) world))
+          (sym (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (pos start +ℤ count *ℤ pos (size_of table ty))))))
+    where
+      no_more : (n : ℕ) → n + 0 ≡ n
+      no_more n = omega
+
+  -- What a field's own type and offset are, in our table and in Rattle's.
+  with_field-right : (pointer : Pointer) (own : Concrete) (layout : Layout) (shape : Shape) (kinds : List (List Concrete)) (variant index n : ℕ) (memory : Memory)
+      (next : Pointer → Concrete → Option Action) (Holds : ℕ → Memory → Value → Type 0)
+      → layout_of reading.declarations own ≡ some layout → shape_of reading.declarations own ≡ some shape
+      → variants_in reading.declarations own ≡ some kinds → Runs n memory (with_field context values variant index next pointer own) Holds
+      → (placed : Placed) × (kind : Concrete) × (bind (get_elem? shape.variants variant) (λ fields. get_elem? fields index) ≡ some placed)
+        × (bind (get_elem? kinds variant) (λ types. get_elem? types index) ≡ some kind)
+        × Runs n memory (next (offset_by pointer placed.offset) kind) Holds
+  with_field-right pointer own layout shape kinds variant index n memory next Holds at_layout at_shape at_kinds runs =
+      let runs = rw (at_layout, at_shape) at runs in
+      let (placed, is_placed, runs) = has n memory (bind (get_elem? shape.variants variant) (λ fields. get_elem? fields index)) _ Holds runs in
+      let runs = rw at_kinds at runs in
+      let (kind, is_kind, runs) = has n memory (bind (get_elem? kinds variant) (λ types. get_elem? types index)) _ Holds runs in
+      (placed, kind, is_placed, is_kind, runs)
+
+  -- Into one of its fields.
+  into_field : (place : mir.Place) (code : List Instr) (ty offset variant index : ℕ) (field : FieldAt)
+      → not (is_some (element_of table ty)) ≡ true → ltb 0 (length (variants_of table ty)) ≡ true → field_of table ty variant index ≡ some field
+      → Reaches place code ty offset → Reaches (mir.field_of place variant index) code field.ty (offset + field.offset)
+  into_field place code ty offset variant index field no_element some_variant at_field reaches n memory next Holds runs =
+      let (pointer, own, start, at_start, at_own, runs, does) = reaches n memory (with_field context values variant index next) Holds runs in
+      by_entry (get_elem? table ty) refl no_element some_variant at_field pointer own start at_start at_own runs does
+    where
+      by_entry : (found : Option TypeAt) → get_elem? table ty ≡ found
+          → not (is_some (elim found [ some it ↦ it.element | none ↦ none ])) ≡ true
+          → ltb 0 (length (elim found [ some it ↦ it.variants | none ↦ [] ])) ≡ true
+          → get_elem? (get_or (get_elem? (elim found [ some it ↦ it.variants | none ↦ [] ]) variant) []) index ≡ some field
+          → (pointer : Pointer) (own : Concrete) (start : ℕ) → pointer.address ≡ start + offset → concrete context (reading.name ty) ≡ some own
+          → Runs n memory (with_field context values variant index next pointer own) Holds
+          → ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+            → steps calls signatures code (at locals stack world) ≡ goes (at locals (i64 (start % 2 ^ 64) ∷ stack) world))
+          → (pointer : Pointer) × (own : Concrete) × (start : ℕ) × (pointer.address ≡ start + (offset + field.offset))
+            × (concrete context (reading.name field.ty) ≡ some own) × Runs n memory (next pointer own) Holds
+            × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+              → steps calls signatures code (at locals stack world) ≡ goes (at locals (i64 (start % 2 ^ 64) ∷ stack) world))
+      by_entry none is no_element some_variant at_field pointer own start at_start at_own runs does = absurd (false≢true some_variant)
+      by_entry (some it) is no_element some_variant at_field pointer own start at_start at_own runs does =
+          let entry = struct_of reading table names ty it is (is_none it.element (not_true _ no_element)) ((ltb-eq-true_iff 0 (length it.variants)).0 some_variant) in
+          let runs = subst (λ own. Runs n memory (with_field context values variant index next pointer own) Holds) (the_some (sym at_own ∙ entry.at_own)) runs in
+          let (placed, kind, is_placed, is_kind, runs) = with_field-right pointer entry.own entry.layout entry.shape entry.shaped.types variant index n memory
+            next Holds entry.at_layout entry.shaped.at_shape entry.shaped.at_types runs in
+          let (at_kind, same_offset) = variant_at reading it.variants entry.shape.variants entry.shaped.types variant index field placed kind
+            entry.shaped.variants at_field is_placed is_kind in
+          (offset_by pointer placed.offset, kind, start, omega (at_start, same_offset), at_kind, runs, does)
+
+  -- To one of its elements.
+  into_element : (place : mir.Place) (code : List Instr) (ty offset element count : ℕ) (source : Operand)
+      → element_of table ty ≡ some (element, count) → is_sized table element ≡ true → covers_scalar scope source is_u64 ≡ true
+      → Reaches place code ty offset → Reaches (mir.element_of place (operand_of reading.name source)) (code ++ move_on scope source element) element offset
+  into_element place code ty offset element count source has_element is_here covered reaches n memory next Holds runs =
+      let (index, is_index, runs) = has n memory (bind (read context values (operand_of reading.name source)) (as_usize context)) _ Holds runs in
+      let (v, is, is_index) = bind-some (read context values (operand_of reading.name source)) (as_usize context) index is_index in
+      let (pointer, own, start, at_start, at_own, runs, does) = reaches n memory _ Holds runs in
+      let (entry, at_entry, same_size, small) = sized element is_here in
+      let (it, x, passes, one, reads) = scalar_read source is_u64 v covered is in
+      let word_is = index_word context v x index (subst (λ it. One it v x) (only_word64 it passes) one) is_index in
+      let (entry_here, at_here, is_array) = of_entry (get_elem? table ty) refl has_element in
+      let array = array_at reading table names ty element count entry_here at_here is_array in
+      let runs = subst (λ own. Runs n memory (steps_into index next pointer own) Holds) (the_some (sym at_own ∙ array.at_own)) runs in
+      let (placed, kind, is_placed, is_kind, runs) = with_field-right pointer (array_of array.own count) array.layout (array_shape array.inner count) [ repeat count array.own ]
+        0 index n memory next Holds array.at_layout array.at_shape refl runs in
+      let (inner, at_inner, inner_size) = layout_at reading table names element entry array.own at_entry array.at_element in
+      let size_is : array.inner.size ≡ size_of table element = ap (λ (it : Layout). it.size) (the_some (sym array.at_inner ∙ at_inner)) ∙ inner_size ∙ same_size in
+      let far : placed.offset ≡ index * size_of table element =
+        element_place array.inner 0 count index placed is_placed ∙ from_zero (index * array.inner.size) ∙ ap (λ size. index * size) size_is in
+      (offset_by pointer placed.offset, kind, start + index * size_of table element, omega (at_start, far),
+        array.at_element ∙ ap some (element_same array.own kind count index is_kind), runs, λ calls signatures stack world.
+          moved source element code (pos index) start x small word_is does reads calls signatures stack world)
+    where
+      from_zero : (n : ℕ) → 0 + n ≡ n
+      from_zero n = omega
+
+      steps_into : ℕ → (Pointer → Concrete → Option Action) → Pointer → Concrete → Option Action
+      steps_into index next pointer = elim [
+        | array_of element count ↦ with_field context values 0 index next pointer (array_of element count)
+        | simd_of lane count ↦ with_field context values 0 index next pointer (simd_of lane count)
+        | _ ↦ none
+      ]
+
+      of_entry : (found : Option TypeAt) → get_elem? table ty ≡ found → elim found [ some it ↦ it.element | none ↦ none ] ≡ some (element, count)
+          → (it : TypeAt) × (get_elem? table ty ≡ some it) × (it.element ≡ some (element, count))
+      of_entry none is has = absurd (apart has)
+      of_entry (some it) is has = (it, is, has)
+
+  -- A whole way, by its steps.
+  abbrev Along : List Step → Type 1
+  Along way =
+      (place : mir.Place) (code : List Instr) (ty offset : ℕ) (is_inside : Bool) → covers_steps scope way ty is_inside ≡ true
+      → (is_inside ≡ false → offset ≡ 0) → Reaches place code ty offset
+      → Reaches (steps_from reading.name place way) (code ++ steps_code scope way ty) (place_type table way ty) (offset + place_offset table way ty)
+
+  by_steps : (way : List Step) → Along way
+  by_steps [] place code ty offset is_inside covered starts reaches =
+      subst (λ (it : List Instr × ℕ). Reaches place it.0 ty it.1) (λ i. (sym (append-nil code) i, no_more offset i)) reaches
+    where
+      no_more : (n : ℕ) → n ≡ n + 0
+      no_more n = omega
+  by_steps (Further source ∷ way) place code ty offset true covered starts reaches = absurd (false≢true covered)
+  by_steps (Further source ∷ way) place code ty offset false covered starts reaches =
+      let (covered, others) = both (is_sized table ty && covers_scalar scope source is_word) _ covered in
+      let (is_here, covered) = both (is_sized table ty) _ covered in
+      let none_yet = starts refl in
+      let reaches : Reaches place code ty 0 = subst (Reaches place code ty) none_yet reaches in
+      subst (λ (it : List Instr × ℕ). Reaches (steps_from reading.name place (Further source ∷ way)) it.0 (place_type table way ty) it.1)
+        (λ i. (append_assoc code (move_on scope source ty) (steps_code scope way ty) i, sym none_yet i + place_offset table way ty))
+        (by_steps way (mir.further place (operand_of reading.name source)) (code ++ move_on scope source ty) ty 0 false others (λ _. refl)
+          (over place code ty source is_here covered reaches))
+  by_steps (Field variant index ∷ way) place code ty offset is_inside covered starts reaches =
+      let (known, covered) = both (not (is_some (element_of table ty)) && ltb 0 (length (variants_of table ty))) _ covered in
+      let (no_element, some_variant) = both (not (is_some (element_of table ty))) _ known in
+      by_field (by_steps way) (field_of table ty variant index) refl no_element some_variant covered
+    where
+      by_field : Along way → (found : Option FieldAt) → field_of table ty variant index ≡ found → not (is_some (element_of table ty)) ≡ true
+          → ltb 0 (length (variants_of table ty)) ≡ true → elim found [ some field ↦ covers_steps scope way field.ty true | none ↦ false ] ≡ true
+          → Reaches (steps_from reading.name place (Field variant index ∷ way)) (code ++ steps_code scope (Field variant index ∷ way) ty)
+            (place_type table (Field variant index ∷ way) ty) (offset + place_offset table (Field variant index ∷ way) ty)
+      by_field rest none is no_element some_variant covered = absurd (false≢true covered)
+      by_field rest (some field) is no_element some_variant covered =
+          rw is (subst (Reaches (steps_from reading.name place (Field variant index ∷ way)) (code ++ steps_code scope way field.ty) (place_type table way field.ty))
+            (added offset field.offset (place_offset table way field.ty))
+            (rest (mir.field_of place variant index) code field.ty (offset + field.offset) true covered (λ is. absurd (false≢true (sym is)))
+              (into_field place code ty offset variant index field no_element some_variant is reaches)))
+        where
+          added : (a b c : ℕ) → a + b + c ≡ a + (b + c)
+          added a b c = omega
+  by_steps (Element source ∷ way) place code ty offset is_inside covered starts reaches =
+      let (covered, others) = both (is_some (element_of table ty) && is_sized table (element_type table ty) && covers_scalar scope source is_u64) _ covered in
+      let (covered, is_index) = both (is_some (element_of table ty) && is_sized table (element_type table ty)) _ covered in
+      let (has_element, is_here) = both (is_some (element_of table ty)) _ covered in
+      by_element (by_steps way) (element_of table ty) refl has_element is_here is_index others
+    where
+      by_element : Along way → (found : Option (ℕ × ℕ)) → element_of table ty ≡ found → is_some found ≡ true
+          → is_sized table (elim found [ some (element , _) ↦ element | none ↦ 0 ]) ≡ true → covers_scalar scope source is_u64 ≡ true
+          → covers_steps scope way (elim found [ some (element , _) ↦ element | none ↦ 0 ]) true ≡ true
+          → Reaches (steps_from reading.name place (Element source ∷ way)) (code ++ steps_code scope (Element source ∷ way) ty)
+            (place_type table (Element source ∷ way) ty) (offset + place_offset table (Element source ∷ way) ty)
+      by_element rest none is has_element is_here covered others = absurd (false≢true has_element)
+      by_element rest (some (element , count)) is has_element is_here covered others =
+          rw is (subst (λ code. Reaches (steps_from reading.name place (Element source ∷ way)) code (place_type table way element) (offset + place_offset table way element))
+            (append_assoc code (move_on scope source element) (steps_code scope way element))
+            (rest (mir.element_of place (operand_of reading.name source)) (code ++ move_on scope source element) element offset true others
+              (λ is. absurd (false≢true (sym is))) (into_element place code ty offset element count source is is_here covered reaches)))
+
+  pub place_right : (place : Place) → covers_place scope place ≡ true
+      → Reaches (place_of reading.name place) (place_code scope place) (place_type table place.steps place.ty) (place_offset table place.steps place.ty)
+  place_right place covered =
+      let (pointer, others) = both (covers_scalar scope place.pointer is_address) _ covered in
+      subst (Reaches (place_of reading.name place) (place_code scope place) (place_type table place.steps place.ty)) (from_zero (place_offset table place.steps place.ty))
+        (by_steps place.steps (mir.deref (operand_of reading.name place.pointer) (reading.name place.ty)) (push scope place.pointer) place.ty 0 false others (λ _. refl)
+          (at_pointer place.pointer place.ty pointer))
+    where
+      from_zero : (n : ℕ) → 0 + n ≡ n
+      from_zero n = omega

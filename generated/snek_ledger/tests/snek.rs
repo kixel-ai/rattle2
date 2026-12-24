@@ -116,10 +116,58 @@ fn has_all(plan: &Plan, id: StepId, files: &Outputs) -> bool {
     wanted.len() == files.len() && wanted.iter().all(|it| files.contains_key(it))
 }
 
+/// The plan with one step that no proof has, or that is one all the same.
+fn spoiled(plan: &Plan, random: &mut Random) -> Plan {
+    let steps: Vec<_> = plan.steps().collect();
+    let (id, step) = steps[random.below(steps.len())];
+    let mut step = step.clone();
+    let words = [
+        "--trial",
+        "--no-callees",
+        "--only",
+        "--unproved",
+        "--axiom",
+        "--image",
+        "--foreign-stack",
+        "--trial=1",
+        "-",
+        "--untracked",
+        "a/file",
+        "",
+    ];
+    match random.below(8) {
+        0 => step.kept = Some("/proofs/cache".to_owned()),
+        1 => step.command[0] = "bash".to_owned(),
+        2 => step.command.truncate(random.below(2)),
+        3 => step.has_checkout ^= true,
+        _ => {
+            let at = 2 + random.below(step.command.len().max(3) - 2);
+            let at = at.min(step.command.len());
+            let word = words[random.below(words.len())].to_owned();
+            step.command.insert(at, word);
+        }
+    }
+    plan.replaced(id, step)
+}
+
 /// Says to the ledger what the session was told, and compares all that both know.
 fn compare(plan: &Plan, session: &Session<'_>, world: &World, aims: &[Aim], seen: &mut Seen) {
     let mut transcript = Transcript::new(plan, &toolchain());
     let mut counts = Vec::new();
+    // A session never hears of a step that waits, and the ledger refuses to.
+    let waits = |it: &plan::Step| {
+        it.inputs
+            .values()
+            .any(|it| matches!(it, plan::From::Step(_)))
+    };
+    let early = plan.steps().find(|it| waits(it.1));
+    if let Some((id, step)) = early {
+        let files = step
+            .outputs
+            .iter()
+            .map(|it| (it.clone(), simulate::file(it)));
+        transcript.tells(id, &Told::Passed(files.collect()));
+    }
     let keys = |id| {
         session
             .resolved(id)
@@ -147,11 +195,17 @@ fn compare(plan: &Plan, session: &Session<'_>, world: &World, aims: &[Aim], seen
         counts.push((id, true));
     }
     plan.steps().for_each(|it| transcript.asks(it.0));
+    // Nor does either hear of a step twice.
+    if let Some((id, _)) = counts.first() {
+        transcript.tells(*id, &Told::Failed);
+    }
+    let heard = counts.len();
     aims.iter().for_each(|it| transcript.settles(it));
 
     let out = snek_ledger::replay(&transcript.bytes);
     let left: &[u8] = &out;
     let mut answers = Answers { left, plan };
+    assert!(early.is_none() || answers.byte() == 0);
     for (id, is_whole) in counts {
         assert!(keys(id).is_some());
         assert_eq!(answers.keys(), keys(id));
@@ -160,6 +214,7 @@ fn compare(plan: &Plan, session: &Session<'_>, world: &World, aims: &[Aim], seen
     for (id, step) in plan.steps() {
         assert_eq!(answers.keys(), keys(id), "{}", step.name());
     }
+    assert!(heard == 0 || answers.byte() == 0);
     for aim in aims {
         let standing = settle(session, aim);
         assert!(
@@ -217,6 +272,8 @@ fn both_say_the_same_of_every_run() {
         let names: Vec<String> = plan.steps().map(|it| it.1.name()).collect();
         for round in 0..12 {
             let mut world = World::default();
+            let wrong = spoiled(plan, &mut random);
+            let plan = if round % 2 == 0 { plan } else { &wrong };
             for _ in 0..3 {
                 // Most rounds go wrong somewhere, and the next run has the cache of the one before.
                 let mut some = |chance: usize| -> BTreeSet<String> {

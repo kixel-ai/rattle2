@@ -425,7 +425,7 @@ pub struct Printing {
 }
 
 /// The steps, each after those that it needs, and what they show.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Plan {
     steps: Vec<Step>,
     index: BTreeMap<Step, StepId>,
@@ -639,6 +639,17 @@ impl Plan {
     /// What outlives the run.
     pub fn exports(&self) -> &[Export] {
         &self.exports
+    }
+
+    /// The same plan with another step in this place, to see that a plan which is wrong shows nothing.
+    pub fn replaced(&self, id: StepId, step: Step) -> Self {
+        let mut plan = self.clone();
+        if let Some(it) = plan.steps.get_mut(id.0) {
+            plan.index.remove(it);
+            plan.index.insert(step.clone(), id);
+            *it = step;
+        }
+        plan
     }
 
     fn push(&mut self, step: Step) -> StepId {

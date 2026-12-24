@@ -361,7 +361,7 @@ const OPTIONS: [&str; 20] = [
 /// Those that it has besides if it takes contracts of foreign functions as given.
 const ASSUMING: [&str; 3] = ["--image", "--foreign-stack", "--axiom"];
 
-/// Whether this runs a step of Rattle's that proves, from nothing but its inputs, and is called what it runs.
+/// Whether this runs a step of Rattle's that proves, and is called what it runs.
 fn is_proof(step: &Step, may_assume: bool) -> bool {
     let is_known = |it: &String| {
         !it.starts_with('-')
@@ -371,10 +371,7 @@ fn is_proof(step: &Step, may_assume: bool) -> bool {
     let [rattle, first, rest @ ..] = step.command.as_slice() else {
         return false;
     };
-    rattle == RATTLE
-        && step.kind.proof() == Some(first)
-        && rest.iter().all(is_known)
-        && step.kept.is_none()
+    rattle == RATTLE && step.kind.proof() == Some(first) && rest.iter().all(is_known)
 }
 
 /// Whether the steps are only those of a proof, with the last ones of each crate, and with all that those read. One that takes
@@ -400,7 +397,9 @@ fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> bool {
         && steps.len() == needs.len()
         && steps.iter().all(|it| {
             let is_conditional = matches!(aim.claim, Claim::Conditional { .. });
-            is_proof(it, is_conditional) || is_conditional && it.kind.serves_foreign()
+            // What is in a folder that an earlier run left is in no key.
+            it.kept.is_none()
+                && (is_proof(it, is_conditional) || is_conditional && it.kind.serves_foreign())
         })
         && crates.into_iter().all(|it| {
             // Either of the last two reads the theorem.

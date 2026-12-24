@@ -29,7 +29,13 @@ UNIT = [
     ("plan.rs", "            match foreign.is_empty() {", "            match foreign.is_empty() || true {"),
     ("plan.rs", "let foreign = below.iter().chain(own).filter(|it| it.is_foreign);", "let foreign = below.iter().take(0).chain(own).filter(|it| it.is_foreign);"),
     ("plan.rs", "        let claim = Claim::Conditional {\n            foreign: declaring,\n            axioms: Some((joined, list)),\n        };", "        let _ = (declaring, list);\n        let claim = Claim::Proven { mir: None };"),
-    ("ledger.rs", "it.kind.proves() || is_conditional && it.kind.serves_foreign()", "it.kind.proves() || it.kind.serves_foreign()"),
+    ("ledger.rs", "|| is_conditional && it.kind.serves_foreign())", "|| it.kind.serves_foreign())"),
+    # A trial that is called a theorem, and what no key has.
+    ("ledger.rs", "        && rest.iter().all(is_known)", "        && (rest.iter().all(is_known) || true)"),
+    ("ledger.rs", "        && step.kind.proof() == Some(first)\n", ""),
+    ("ledger.rs", "|| may_assume && ASSUMING", "|| ASSUMING"),
+    ("ledger.rs", "it.kept.is_none()\n                && (is_proof", "(is_proof"),
+    ("ledger.rs", ".filter(|_| aim.needs.contains(&it.0))", ".filter(|_| true)"),
     ("ledger.rs", "it.list != Some(Digest::of(list.as_bytes())) || axioms.is_empty()", "axioms.is_empty()"),
     ("ledger.rs", "it.list != Some(Digest::of(list.as_bytes())) || axioms.is_empty()", "it.list != Some(Digest::of(list.as_bytes()))"),
     # The foreign code of a program, and what its proof takes as given of it.

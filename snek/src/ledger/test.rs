@@ -270,10 +270,8 @@ fn what_a_step_runs_says_whether_it_is_a_proof() {
             // Under the name of a theorem, a trial is still none.
             if step.kind == Kind::Trial {
                 let kind = Kind::Theorem;
-                let kept = None;
                 let named = Step {
                     kind,
-                    kept,
                     ..step.clone()
                 };
                 assert!(!is_proof(&named, true));
@@ -296,17 +294,28 @@ fn what_a_step_runs_says_whether_it_is_a_proof() {
         other.command.push(word.to_owned());
         assert!(!is_proof(&other, true), "{word}");
     }
-    let kept = Some("/proofs/cache".to_owned());
-    assert!(!is_proof(
-        &Step {
-            kept,
-            ..theorem.clone()
-        },
-        true
-    ));
     let mut other = theorem.clone();
     other.command[0] = "bash".to_owned();
     assert!(!is_proof(&other, true));
+}
+
+#[test]
+fn no_step_of_a_proof_starts_from_what_an_earlier_run_left() {
+    for (crates, mode) in [
+        (&[library("a"), program("c")], &PROVE),
+        (&calling(), &declared(|_| {})),
+    ] {
+        let whole = plan(crates, mode);
+        for id in &whole.aims().last().unwrap().needs {
+            let mut step = whole.step(*id).unwrap().clone();
+            step.kept = Some("/proofs/cache".to_owned());
+            let other = whole.replaced(*id, step);
+            let mut world = World::default();
+            let session = world.run(&other, Policy::Reuse, 3, &mut Random(1));
+            let standing = settle(&session, other.aims().last().unwrap());
+            assert!(!standing.is_good(), "{standing:?}");
+        }
+    }
 }
 
 #[test]

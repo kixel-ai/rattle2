@@ -64,7 +64,8 @@ pub fn exports(folder: &Path) -> Result<(Vec<String>, BTreeMap<String, String>)>
 pub fn write(folder: &Path, out: &Path, is_debug: bool) -> Result<()> {
     let failed = |error| format!("{}: {error}", folder.display());
     let (exports, _) = exports(folder)?;
-    let output = generate(folder, &exports, is_debug).map_err(failed)?;
+    let (mir, interface) = (proof::mir(folder)?, proof::interface(folder)?);
+    let output = generate(&mir, &interface, &exports, is_debug).map_err(failed)?;
     for (name, text) in output.files {
         let path = out.join(name);
         let failed = |error| format!("can't write {}: {error}", path.display());
@@ -76,16 +77,30 @@ pub fn write(folder: &Path, out: &Path, is_debug: bool) -> Result<()> {
     Ok(())
 }
 
-/// The TypeScript of the crate in this folder that exports the functions at these paths.
-pub fn generate(folder: &Path, exports: &[String], is_debug: bool) -> Result<Output> {
-    let text = proof::interface(folder)?;
-    let mir = proof::mir(folder)?;
+/// The TypeScript of the crate that has this MIR and this interface, with the functions at these paths as its exports.
+pub fn generate(mir: &str, interface: &str, exports: &[String], is_debug: bool) -> Result<Output> {
+    on_a_deep_stack(|| crate_of(mir, interface, exports, is_debug))
+}
+
+/// What a function's pointers lead to is found through all that it calls, a stack frame for each.
+fn on_a_deep_stack<T: Send>(run: impl FnOnce() -> Result<T> + Send) -> Result<T> {
+    std::thread::scope(|scope| {
+        let deep = std::thread::Builder::new().stack_size(1 << 28);
+        let thread = deep.spawn_scoped(scope, run);
+        let thread = thread.map_err(|error| format!("can't start a thread: {error}"))?;
+        thread
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+fn crate_of(mir: &str, interface: &str, exports: &[String], is_debug: bool) -> Result<Output> {
     let first = exports.first().ok_or("there is nothing to export")?;
     let (name, _) = first
         .split_once("::")
         .ok_or("an export has to be a path that starts at its crate")?;
-    let interface = interface::parse(name, &text)?;
-    let program = parse::parse(&mir)?;
+    let interface = interface::parse(name, interface)?;
+    let program = parse::parse(mir)?;
     let mut types = Types::new(&program);
     if !types.has_own_heap() {
         return Err("no translation for a program with an allocator of its own".into());
@@ -125,6 +140,10 @@ pub fn generate(folder: &Path, exports: &[String], is_debug: bool) -> Result<Out
 /// Translates the functions at these paths, whose pointers have to say themselves what they lead to. Tests want this, for MIR
 /// of their own. The exports have the functions' paths as names, with a `_` for all that a name can't have.
 pub fn translate(mir: &str, entries: &[&str], is_debug: bool) -> Result<Vec<(String, String)>> {
+    on_a_deep_stack(|| module_of(mir, entries, is_debug))
+}
+
+fn module_of(mir: &str, entries: &[&str], is_debug: bool) -> Result<Vec<(String, String)>> {
     let program = parse::parse(mir)?;
     let mut types = Types::new(&program);
     let mut emitter = Emitter::new(&mut types, is_debug);

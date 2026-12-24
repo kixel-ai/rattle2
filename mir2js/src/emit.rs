@@ -476,7 +476,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 false => Ok("0".into()),
             };
         };
-        let slots = plant!(unit.slots, "copy-size" => 1) as i64;
+        let slots = plant!(unit.slots, "js-copy-size" => 1) as i64;
         let own = unit.bytes as i64;
         let mut texts = Vec::new();
         for (name, times) in &bytes.terms {

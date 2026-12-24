@@ -212,7 +212,7 @@ fn comparison(op: Binary, leaf: Leaf, a: &str, b: &str) -> Option<String> {
         Leaf::Bool => format!("Number({a}) {less} Number({b})"),
         _ => format!("{a} {less} {b}"),
     };
-    let less = plant!(("<", "lt"), "less" => ("<=", "le"));
+    let less = plant!(("<", "lt"), "js-less" => ("<=", "le"));
     let is_wide = matches!(leaf, Leaf::Wide(_));
     Some(match op {
         Binary::Eq if is_wide => format!("rs.eq({a}, {b})"),
@@ -298,14 +298,14 @@ fn small(op: Binary, int: Int, a: &str, b: &str, is_debug: bool) -> Result<Strin
         Ok(match mode {
             Mode::Strict => strict(
                 int,
-                plant!(exact, "strict" => format!("{a} {sign} {b} + 1")),
+                plant!(exact, "js-strict" => format!("{a} {sign} {b} + 1")),
                 is_debug,
             ),
             Mode::Wrapping if sign == '*' => wrap(int, &format!("Math.imul({a}, {b})")),
             Mode::Wrapping => wrap(int, &exact),
             Mode::Saturating => plant!(
                 format!("rs.clamp({exact}, {least}, {greatest})"),
-                "saturating" => wrap(int, &exact),
+                "js-saturating" => wrap(int, &exact),
             ),
             Mode::AnyNan => return no_rule("the operator", op, Leaf::Small(int)),
         })
@@ -400,7 +400,7 @@ fn float_binary(op: Binary, format: Format, a: &str, b: &str) -> Result<String> 
     Ok(match op {
         Binary::Add(mode) if has_rule(mode) => by('+'),
         Binary::Sub(mode) if has_rule(mode) => {
-            plant!(by('-'), "float" => float(format, format!("{b} - {a}")))
+            plant!(by('-'), "js-float" => float(format, format!("{b} - {a}")))
         }
         Binary::Mul(mode) if has_rule(mode) => by('*'),
         Binary::Div(mode) if has_rule(mode) => by('/'),

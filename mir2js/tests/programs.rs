@@ -380,3 +380,18 @@ fn memory_and_control() {
         }"#;
     compare(include_str!("run/memory.mir"), &["moved", "copied", "swept", "chosen", "left"], main);
 }
+
+/// The runtime's own arithmetic, on every pair of its edges.
+#[test]
+fn wide_integers_at_their_edges() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mir = "fn f(_0: u64) -> u64 { return _0 }";
+    for is_debug in [false, true] {
+        let module = folder.path().join(is_debug.to_string());
+        run::write(&module, &mir2js::translate(mir, &["f"], is_debug).expect("TypeScript"));
+        for engine in run::ENGINES {
+            let printed = run::script(engine, "wide.mjs", &[&module]);
+            assert!(printed.trim().parse::<usize>().is_ok_and(|it| it > 100_000), "{printed}");
+        }
+    }
+}

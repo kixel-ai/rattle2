@@ -37,7 +37,7 @@ export function at(block: Block, i: number): number {
 /** How many values of `size` bytes there are in this many bytes. */
 export function units(bytes: Wide, size: number): number {
 	const count = index(bytes) / size;
-	if (DEBUG && !Number.isInteger(count)) fail(`${bytes} bytes aren't a whole number of ${size}`);
+	if (!Number.isInteger(count)) fail(`${bytes} bytes aren't a whole number of ${size}`);
 	return count;
 }
 

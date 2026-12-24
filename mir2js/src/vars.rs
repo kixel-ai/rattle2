@@ -130,6 +130,19 @@ impl Vars {
         }
     }
 
+    /// Says that something goes on from there by values of this, so what this leads to has to be just that, over and over.
+    pub fn count_by(&mut self, var: Var, unit: &Unit) -> Result<()> {
+        if let Some(it) = self.target(var).filter(|it| it.unit != *unit) {
+            return Err(format!(
+                "a pointer to {} goes on by {}",
+                shown(&it.unit),
+                shown(unit)
+            ));
+        }
+        self.count(var);
+        Ok(())
+    }
+
     /// The same variables for another call, which may lead to other types where these are still open.
     pub fn copy(&mut self, vars: &[Var]) -> Vec<Var> {
         let mut known = HashMap::new();

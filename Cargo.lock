@@ -734,12 +734,18 @@ dependencies = [
 name = "mir2js"
 version = "0.0.0"
 dependencies = [
+ "boundary",
+ "comb",
+ "kuic_base",
  "mir2rs",
  "rattle-ir",
+ "record",
  "serde",
  "serde_json",
+ "spike",
  "tempfile",
  "toml",
+ "varint",
 ]
 
 [[package]]

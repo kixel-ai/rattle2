@@ -344,7 +344,11 @@ impl Body<'_, '_, '_> {
             Statement::Block(body) => self.scope(false, body)?,
             Statement::Loop(body) => self.scope(true, body)?,
             Statement::Exit(depth) => {
-                let depth = plant!(*depth, "exit-depth" => depth.saturating_sub(1));
+                // A jump back to a loop would never end, so the mistake is only one out of it.
+                let depth = plant!(*depth, "js-exit-depth" => match self.scopes.iter().rev().nth(depth.saturating_sub(1)) {
+                    Some((false, _)) => depth.saturating_sub(1),
+                    _ => *depth,
+                });
                 let scope = self.scopes.iter().rev().nth(depth);
                 let &(is_loop, label) = scope.ok_or("an exit leaves the function")?;
                 self.line(match is_loop {
@@ -583,6 +587,7 @@ impl Body<'_, '_, '_> {
             }
             let byte = self.intern(Type::Int(Int::U8));
             self.leads_to(var, byte, &[])?;
+            self.count_by(var, byte)?;
             return Ok(Address {
                 block: block.clone(),
                 kind: Kind::Numbers,
@@ -616,7 +621,7 @@ impl Body<'_, '_, '_> {
                         }
                         at.index.more += self.form(element)?.slots * *number as u64;
                         at.ty = element;
-                        self.count(&at);
+                        self.count(&at)?;
                         continue;
                     }
                     let field = form.fields.get(*variant).and_then(|it| it.get(*number));
@@ -624,7 +629,7 @@ impl Body<'_, '_, '_> {
                     let own = self.form(field.ty)?.pointers;
                     at.index.more += plant!(
                         field.slot,
-                        "field-slot" => if *number > 0 { field.slot - 1 } else { field.slot }
+                        "js-field-slot" => if *number > 0 { field.slot - 1 } else { field.slot }
                     );
                     at.ty = field.ty;
                     at.vars = at.vars[field.pointer..field.pointer + own].to_vec();
@@ -645,9 +650,17 @@ impl Body<'_, '_, '_> {
     }
 
     /// Notes that something goes from one of these to the next, so that a pointer can't lead to a larger type.
-    fn count(&mut self, at: &Address) {
-        if let Some(var) = at.whole {
-            self.emitter.vars.count(var);
+    fn count(&mut self, at: &Address) -> Result<()> {
+        match at.whole {
+            Some(var) => self.count_by(var, at.ty),
+            None => Ok(()),
+        }
+    }
+
+    fn count_by(&mut self, var: Var, ty: Id) -> Result<()> {
+        match self.emitter.unit(ty)? {
+            Some(unit) => self.emitter.vars.count_by(var, &unit),
+            None => Ok(()),
         }
     }
 
@@ -659,7 +672,7 @@ impl Body<'_, '_, '_> {
         if !is_word {
             return Err("an index isn't a `usize` or an `isize`".into());
         }
-        self.count(at);
+        self.count(at)?;
         if slots == 0 {
             return Ok(());
         }
@@ -690,7 +703,7 @@ impl Body<'_, '_, '_> {
             _ => at.block.clone(),
         };
         let pointer = self.intern(Type::RawPointer);
-        let index = plant!(at.index.at(0), "slice-offset" => match at.index.text {
+        let index = plant!(at.index.at(0), "js-slice-offset" => match at.index.text {
             Some(_) => at.index.more.to_string(),
             None => at.index.at(0),
         });
@@ -745,7 +758,7 @@ impl Body<'_, '_, '_> {
                     };
                     plant!(
                         format!("rs.{name}({block}, {index}, {slots})"),
-                        "shared-array" => match (index.as_str(), is_numbers) {
+                        "js-shared-array" => match (index.as_str(), is_numbers) {
                             ("0", true) => format!("rs.numbers({block})"),
                             _ => format!("rs.{name}({block}, {index}, {slots})"),
                         }
@@ -829,6 +842,7 @@ impl Body<'_, '_, '_> {
             Bulk::Fill => {
                 let byte = self.intern(Type::Int(Int::U8));
                 self.leads_to(to.vars[0], byte, &[])
+                    .and_then(|()| self.count_by(to.vars[0], byte))
                     .map_err(|it| format!("no translation for a fill but of bytes: {it}"))?;
                 let count = self.slots(to.vars[0], &size.parts[0])?;
                 let (to, value) = (to.parts.join(", "), &second.parts[0]);
@@ -1116,7 +1130,7 @@ impl Body<'_, '_, '_> {
         }
         let mut result = self.zero(ty)?;
         if form.has_tag {
-            result.parts[0] = plant!(variant, "enum-tag" => variant ^ 1).to_string();
+            result.parts[0] = plant!(variant, "js-enum-tag" => variant ^ 1).to_string();
         }
         for (field, value) in fields.iter().zip(values) {
             self.same(value.ty, field.ty)?;
@@ -1260,7 +1274,7 @@ impl Body<'_, '_, '_> {
                     let more = format!("Number({})", carry.parts[0]);
                     let [second, again] = ops::overflowing(sign, ty, &name, &more);
                     (result, over) = (
-                        plant!(second, "carry-in" => name),
+                        plant!(second, "js-carry-in" => name),
                         format!("({over}) !== ({again})"),
                     );
                 }
@@ -1393,6 +1407,7 @@ impl Body<'_, '_, '_> {
             (Intrinsic::SystemCall(name), [bytes, size]) if name == "report" => {
                 let byte = self.intern(Type::Int(Int::U8));
                 self.leads_to(bytes.vars[0], byte, &[])?;
+                self.count_by(bytes.vars[0], byte)?;
                 let bytes = bytes.parts.join(", ");
                 self.line(format!("rs.report({bytes}, {});", size.parts[0]));
                 one(isize, "0".into())

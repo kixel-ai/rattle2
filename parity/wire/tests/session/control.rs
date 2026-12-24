@@ -266,7 +266,11 @@ fn their_token_gives_them_our_track_until_it_expires() {
     run(async {
         let (session, mut driver, _) = dialled(Client::new(), Rights::none()).await;
         let track = driver.endpoint.open_track().unwrap();
-        assert!(driver.endpoint.publish("a/b", "i", "video", Info::new(), track));
+        assert!(
+            driver
+                .endpoint
+                .publish("a/b", "i", "video", Info::new(), track)
+        );
         write_ours(&mut driver.endpoint, track, 0);
         let remote = session.consume_broadcast("a/b").unwrap();
         let all = || Subscription::default().with_ranges([Range::ALL]);
@@ -327,7 +331,11 @@ fn their_token_is_refused_or_withdrawn() {
     run(async {
         let (session, mut driver, _) = dialled(Client::new(), Rights::none()).await;
         let track = driver.endpoint.open_track().unwrap();
-        assert!(driver.endpoint.publish("a/b", "i", "video", Info::new(), track));
+        assert!(
+            driver
+                .endpoint
+                .publish("a/b", "i", "video", Info::new(), track)
+        );
         write_ours(&mut driver.endpoint, track, 0);
 
         let credential = session.auth().add("bad").unwrap();

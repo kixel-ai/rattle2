@@ -15,7 +15,7 @@ use std::task::Poll;
 const LOST: u64 = 800;
 
 /// The sessions of this one pass on what others announced if it `forwards`.
-fn producer(forwards: bool) -> Producer {
+pub(super) fn producer(forwards: bool) -> Producer {
     let mut config = origin::Config::default();
     config.proxy = forwards;
     let (producer, driver) = Producer::new(config);
@@ -23,7 +23,7 @@ fn producer(forwards: bool) -> Producer {
     producer
 }
 
-fn config(id: u64, forwards: bool) -> Config {
+pub(super) fn config(id: u64, forwards: bool) -> Config {
     Config {
         limits: Limits {
             streams: 256,
@@ -40,7 +40,7 @@ fn config(id: u64, forwards: bool) -> Config {
     }
 }
 
-fn endpoint(id: u64, forwards: bool) -> Endpoint {
+pub(super) fn endpoint(id: u64, forwards: bool) -> Endpoint {
     let config = config(id, forwards);
     Endpoint::with_config(1 << 20, 4096, 256, config, Rights::all(), None, None)
 }
@@ -53,7 +53,7 @@ fn rights(subscribe: &[&str], publish: &[&str]) -> Rights {
 }
 
 /// Who dials, how many bytes a stream holds, and whether both sides forward, so that they trade routes.
-const WAYS: [(bool, usize, bool); 6] = [
+pub(super) const WAYS: [(bool, usize, bool); 6] = [
     (true, 1 << 20, false),
     (false, 1 << 20, false),
     (true, 60, false),
@@ -93,7 +93,7 @@ impl Shown {
     }
 }
 
-fn route(origin: &Producer, path: &str, identity: &str, epoch: u64) -> Route {
+pub(super) fn route(origin: &Producer, path: &str, identity: &str, epoch: u64) -> Route {
     let identity: Identity = identity.parse().unwrap();
     let options = RouteOptions::default().with_identity(identity, epoch);
     origin.route(path, options).unwrap()
@@ -232,7 +232,11 @@ fn their_relay_carries_what_we_announce_to_us() {
 }
 
 /// Drives both of our ends until `done` says that the second is.
-async fn both(first: &mut Driver, second: &mut Driver, mut done: impl FnMut(&mut Driver) -> bool) {
+pub(super) async fn both(
+    first: &mut Driver,
+    second: &mut Driver,
+    mut done: impl FnMut(&mut Driver) -> bool,
+) {
     std::future::poll_fn(|cx| {
         first.poll(cx);
         second.poll(cx);

@@ -6,9 +6,12 @@ mod announce;
 mod control;
 #[path = "../src/driver.rs"]
 mod driver;
+#[path = "session/tracks.rs"]
+mod tracks;
 
 use driver::{Driver, Outcome};
 use moq_net::frame::Frame;
+use moq_net::session::Limits;
 use moq_net::track::{Range, Subscription};
 use moq_net::transport::memory;
 use moq_net::{Client, Error, Server, Session, StreamError, Version, origin, track};
@@ -78,6 +81,17 @@ async fn link(
     room: usize,
     endpoint: Endpoint,
 ) -> (Session, Driver) {
+    limited(theirs, is_client, room, endpoint, Limits::default()).await
+}
+
+/// The same with limits on what our end may have there.
+async fn limited(
+    theirs: Theirs<'_>,
+    is_client: bool,
+    room: usize,
+    endpoint: Endpoint,
+    limits: Limits,
+) -> (Session, Driver) {
     let version: Version = "moq-lite-07".parse().unwrap();
     let mut config = memory::Config::default();
     config.protocol = Some(version.alpn().to_string());
@@ -87,7 +101,9 @@ async fn link(
     let now = kio::clock::now();
     let connecting = async {
         if is_client {
-            let mut client = Client::new().with_versions(version.into());
+            let mut client = Client::new()
+                .with_versions(version.into())
+                .with_limits(limits);
             if let Some(it) = theirs.publish {
                 client = client.with_publisher(it.consume());
             }
@@ -96,7 +112,9 @@ async fn link(
             }
             client.connect(now, transport).await.unwrap()
         } else {
-            let mut server = Server::new().with_versions(version.into());
+            let mut server = Server::new()
+                .with_versions(version.into())
+                .with_limits(limits);
             if let Some(it) = theirs.publish {
                 server = server.with_publisher(it.consume());
             }
@@ -423,7 +441,11 @@ fn they_get_our_track() {
         run(async {
             let (session, mut driver) = connect(None, is_client, room).await;
             let track = driver.endpoint.open_track().unwrap();
-            assert!(driver.endpoint.publish("a/b", "i", "video", Info::new(), track));
+            assert!(
+                driver
+                    .endpoint
+                    .publish("a/b", "i", "video", Info::new(), track)
+            );
             for key in 0..2 {
                 write_ours(&mut driver.endpoint, track, key);
             }
@@ -456,7 +478,11 @@ fn they_join_our_live_edge_and_ask_for_less() {
     run(async {
         let (session, mut driver) = connect(None, false, 1 << 20).await;
         let track = driver.endpoint.open_track().unwrap();
-        assert!(driver.endpoint.publish("a/b", "i", "video", Info::new(), track));
+        assert!(
+            driver
+                .endpoint
+                .publish("a/b", "i", "video", Info::new(), track)
+        );
         for key in 0..3 {
             write_ours(&mut driver.endpoint, track, key);
         }
@@ -493,7 +519,11 @@ fn they_start_at_a_time() {
         run(async {
             let (session, mut driver) = connect(None, false, 1 << 20).await;
             let track = driver.endpoint.open_track().unwrap();
-            assert!(driver.endpoint.publish("a/b", "i", "video", Info::new(), track));
+            assert!(
+                driver
+                    .endpoint
+                    .publish("a/b", "i", "video", Info::new(), track)
+            );
             for key in [10, 20, 30] {
                 write_ours(&mut driver.endpoint, track, key);
             }
@@ -527,7 +557,7 @@ fn we_refuse_what_we_have_not() {
             .err()
             .unwrap();
         assert!(
-            matches!(error, Error::Stream(StreamError::NotFound)),
+            matches!(error, Error::Stream(StreamError::Unroutable)),
             "{error}"
         );
         assert_eq!(driver.closed, None);

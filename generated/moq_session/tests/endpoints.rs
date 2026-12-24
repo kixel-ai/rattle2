@@ -2,7 +2,8 @@
 //! leaves open, and once was wrong.
 
 use moq_session::{
-    Config, Endpoint, Event, Info, Limits, Origin, Probing, Reader, Rights, Start, Step, Stream, Track,
+    Config, Endpoint, Event, Info, Limits, Origin, Probing, Reader, Rights, Start, Step, Stream,
+    Track,
 };
 
 /// The code of a group that took too long.

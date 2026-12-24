@@ -3,7 +3,7 @@
 
 use crate::session::{Action, Next, Options, STREAMS_MAX, Session};
 use crate::stream::Notice;
-use kixel_net::{Prefix, Prefixes};
+use kixel_net::{Identity as Name, Prefix, Prefixes};
 use moq_coding::SessionError;
 use moq_lite::ProbeLevel;
 use session_control::access::Rights as Held;
@@ -12,7 +12,6 @@ use session_tracks::subscribe::Outcome;
 use kio::clock::Instant;
 use kixel_node::Node;
 use kixel_node::node::Filing;
-use kixel_net::identity::wire::decoded;
 use kixel_route::{Attr, Broadcast, Change, Claim, NodeName};
 use moq_coding::{NodeId, Order, Path};
 use moq_coding::Timescale;
@@ -59,6 +58,35 @@ impl Token {
     /// What tells it from any other that this endpoint has or had.
     pub fn serial(self) -> u64 {
         self.0
+    }
+}
+
+/// What tells one run of a broadcast from the others of its path. Two are equal if both `as_str` and `is_minted` are.
+///
+/// A session mints one for a broadcast that came to it without any, from a peer of an older protocol. Only
+/// [`Endpoint::identity`] gives such a one, and whoever asks for that broadcast or announces it to others has to pass it on as
+/// it is.
+#[derive(Drop)]
+pub struct Identity(pub(crate) Name);
+
+impl Identity {
+    /// The one that a publisher chose. `None` if it is empty, or longer than 256 bytes.
+    pub fn named(text: &str) -> Option<Identity> {
+        Some(Identity(text.parse().ok()?))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+
+    /// Whether a session made it up, and no publisher. One of the same text that isn't minted is another.
+    pub fn is_minted(&self) -> bool {
+        self.0.is_minted()
+    }
+
+    /// Another handle of the same one. It counts a reference, and copies no text.
+    pub fn copy(&self) -> Identity {
+        Identity(self.0.clone())
     }
 }
 
@@ -254,14 +282,6 @@ const UNNAMED: u64 = u64::MAX;
 
 /// In nanoseconds.
 const MILLISECOND: u64 = 1_000_000;
-
-/// The broadcast of these names, if they are some.
-fn broadcast(path: &str, identity: &str) -> Option<Broadcast> {
-    match (Path::new(path), decoded(identity, false)) {
-        (Ok(path), Ok(identity)) => Some((path, identity)),
-        _ => None,
-    }
-}
 
 /// The instant so many milliseconds after the start.
 fn at(millis: u64) -> Instant {
@@ -606,18 +626,20 @@ impl Endpoint {
 
     // ---- The tracks that it publishes and subscribes to
 
-    /// Offers a track of a broadcast to the peer. False if the broadcast isn't one or has a track of that name or 256 already, or
-    /// if what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
+    /// Offers a track of a broadcast to the peer. False if the path isn't one, the broadcast has a track of that name or 256
+    /// already, or what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
     ///
-    /// A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path.
-    pub fn publish(&mut self, path: &str, identity: &str, name: &str, info: Info, track: Track) -> bool {
+    /// A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path that
+    /// is announced, even if that has no track yet, so publish the tracks of a new run before announcing it. If none is
+    /// announced, it gets the newest.
+    pub fn publish(&mut self, path: &str, identity: &Identity, name: &str, info: Info, track: Track) -> bool {
         let Some(info) = info.offered() else { return false };
         self.offer(path, identity, name, Offered::Track(info), Some(track.0))
     }
 
     /// Lists a track of datagrams, with its priority and the units per second of their times if they have any. Nobody can get
     /// its datagrams from this side yet. False as for `publish`.
-    pub fn publish_datagrams(&mut self, path: &str, identity: &str, name: &str, priority: i8, timescale: Option<u64>) -> bool {
+    pub fn publish_datagrams(&mut self, path: &str, identity: &Identity, name: &str, priority: i8, timescale: Option<u64>) -> bool {
         let timescale = match timescale {
             Some(it) => match Timescale::new(it) {
                 Ok(it) => Some(it),
@@ -628,33 +650,33 @@ impl Endpoint {
         self.offer(path, identity, name, Offered::Datagrams(DatagramsInfo { priority, timescale }), None)
     }
 
-    fn offer(&mut self, path: &str, identity: &str, name: &str, info: Offered, track: Option<Id>) -> bool {
-        let Some((path, identity)) = broadcast(path, identity) else { return false };
+    fn offer(&mut self, path: &str, identity: &Identity, name: &str, info: Offered, track: Option<Id>) -> bool {
+        let Ok(path) = Path::new(path) else { return false };
         let Some(it) = self.it_mut() else { return false };
-        it.session.publish(&path, &identity, name, info, track)
+        it.session.publish(&path, &identity.0, name, info, track)
     }
 
     /// Lists it no more, as it finished or for another reason. False if it wasn't listed.
-    pub fn unpublish_datagrams(&mut self, path: &str, identity: &str, name: &str, is_finished: bool) -> bool {
-        let Some((path, identity)) = broadcast(path, identity) else { return false };
+    pub fn unpublish_datagrams(&mut self, path: &str, identity: &Identity, name: &str, is_finished: bool) -> bool {
+        let Ok(path) = Path::new(path) else { return false };
         let Some(it) = self.it_mut() else { return false };
-        it.session.unpublish_datagrams(&path, &identity, name, is_finished)
+        it.session.unpublish_datagrams(&path, &identity.0, name, is_finished)
     }
 
     /// Says whether the tracks that are offered are all that a broadcast has, as they are until this says otherwise. One that
     /// takes its tracks from elsewhere may not know. False if there is no such broadcast.
-    pub fn set_complete(&mut self, path: &str, identity: &str, is_complete: bool) -> bool {
-        let Some((path, identity)) = broadcast(path, identity) else { return false };
+    pub fn set_complete(&mut self, path: &str, identity: &Identity, is_complete: bool) -> bool {
+        let Ok(path) = Path::new(path) else { return false };
         let Some(it) = self.it_mut() else { return false };
-        it.session.set_complete(&path, &identity, is_complete)
+        it.session.set_complete(&path, &identity.0, is_complete)
     }
 
     /// Asks the peer which tracks a broadcast has, and goes on hearing of changes. Without an identity, the peer chooses one of
     /// that path. `None` if it isn't one, or there are too many streams.
-    pub fn list(&mut self, path: &str, identity: Option<&str>) -> Option<Stream> {
+    pub fn list(&mut self, path: &str, identity: Option<&Identity>) -> Option<Stream> {
         let path = Path::new(path).ok()?;
         let identity = match identity {
-            Some(it) => Some(decoded(it, false).ok()?),
+            Some(it) => Some(it.0.clone()),
             None => None,
         };
         let it = self.it_mut()?;
@@ -733,8 +755,8 @@ impl Endpoint {
     // ---- Announcements
 
     /// Announces a broadcast to a peer that wants its path. `epoch` says which run of its publisher this is, and grows with each.
-    /// Another path or identity is another broadcast. False if either isn't one.
-    pub fn announce(&mut self, path: &str, identity: &str, epoch: u64) -> bool {
+    /// Another path or identity is another broadcast. False if the path isn't one.
+    pub fn announce(&mut self, path: &str, identity: &Identity, epoch: u64) -> bool {
         let claim = Claim {
             item: Attr { epoch, above: 0 },
             cost: 0,
@@ -748,15 +770,15 @@ impl Endpoint {
     }
 
     /// Announces it no more: it ended. Its tracks have to be taken back too, or a peer that knows of it can still have them.
-    pub fn unannounce(&mut self, path: &str, identity: &str) -> bool {
+    pub fn unannounce(&mut self, path: &str, identity: &Identity) -> bool {
         self.own(path, identity, Change::Ended)
     }
 
-    fn own(&mut self, path: &str, identity: &str, change: Change) -> bool {
-        let Some((path, identity)) = broadcast(path, identity) else { return false };
+    fn own(&mut self, path: &str, identity: &Identity, change: Change) -> bool {
+        let Ok(path) = Path::new(path) else { return false };
         let Some(it) = self.it_mut() else { return false };
-        it.session.announce(&path, &identity, matches!(change, Change::Live(_)));
-        it.node.own(Filing::default(), (path, identity), change);
+        it.session.announce(&path, &identity.0, matches!(change, Change::Live(_)));
+        it.node.own(Filing::default(), (path, identity.0.clone()), change);
         it.session.reroute();
         true
     }
@@ -794,11 +816,11 @@ impl Endpoint {
         }
     }
 
-    /// Its identity.
-    pub fn identity(&self) -> &str {
+    /// Its identity. It counts a reference, and copies no text. `None` if `announced` gave nothing yet.
+    pub fn identity(&self) -> Option<Identity> {
         match &self.last {
-            Some((_, identity)) => identity.as_str(),
-            None => "",
+            Some((_, identity)) => Some(Identity(identity.clone())),
+            None => None,
         }
     }
 

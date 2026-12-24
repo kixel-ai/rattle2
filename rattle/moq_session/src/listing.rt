@@ -100,7 +100,7 @@ impl Session {
 
     // ---- What a peer asks for
 
-    /// The broadcast that a request names, if the peer may have it. Without an identity, it is the newest of its path.
+    /// The broadcast that a request names, if the peer may have it. Without an identity, it is as [`Shelves::find`] says.
     fn shelf(&self, path: &Path, identity: Option<&Identity>, node: Option<NodeName>) -> Result<(&Shelf, Permit), StreamError>
         ensures {
             (shelf : _) (permit : _) → result ≡ Ok (shelf, permit)

@@ -1,8 +1,6 @@
 //! What Rattle's interpreter and the translation both run, to compare them. Each says 0 as soon as something is wrong.
 
-use crate::edge::{
-    Announced, Config, Endpoint, Estimate, Event, Group, Info, Limits, Origin, Probing, Reader, Rights, Start, Step, Stream, Track,
-};
+use crate::edge::{Announced, Config, Endpoint, Estimate, Event, Group, Identity, Info, Limits, Origin, Probing, Reader, Rights, Start, Step, Stream, Track};
 
 /// Bytes that say what to do, and 0 after the last.
 pub(crate) struct Script<'a> {
@@ -421,7 +419,8 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
     let Some(publisher) = pair.end(0) else { return 0 };
     let Some(source) = publisher.open_track() else { return 0 };
     if setup % 16 != 0 {
-        publisher.publish("a/b", "i", "video", Info::new(), source);
+        let Some(identity) = Identity::named("i") else { return 0 };
+        publisher.publish("a/b", &identity, "video", Info::new(), source);
     }
     let mut key: u64 = 0;
     let mut group: Option<Group> = None;
@@ -615,11 +614,12 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
     let mut now: u64 = 0;
     end.set_estimate(Estimate { bitrate: Some(1000), rtt: Some(10) });
     end.want_estimate(true);
-    end.announce("a", "i", 1);
-    end.announce("c/d", "i", 2);
+    let Some(identity) = Identity::named("i") else { return 0 };
+    end.announce("a", &identity, 1);
+    end.announce("c/d", &identity, 2);
     end.want("b");
     let Some(source) = end.open_track() else { return 0 };
-    end.publish("a", "i", "v", Info::new(), source);
+    end.publish("a", &identity, "v", Info::new(), source);
     if let Some(group) = end.begin(source, 0) {
         write(&mut end, group, 0, 0, 70, 0);
     }

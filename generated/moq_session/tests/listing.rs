@@ -2,7 +2,7 @@
 //! protocol.
 
 use moq_session::{
-    Config, Endpoint, Event, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream,
+    Config, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream,
 };
 
 /// Why the endpoint closes the connection.
@@ -51,6 +51,10 @@ fn remove(name: &str) -> Vec<u8> {
 
 fn finish(name: &str) -> Vec<u8> {
     about(2, 0, name, &[])
+}
+
+fn named(text: &str) -> Identity {
+    Identity::named(text).unwrap()
 }
 
 /// A TRACKS, with the identity and the node that it names.
@@ -157,7 +161,8 @@ impl Peer {
 
     /// Our side lists a broadcast. Gives the stream, of which the peer read the TRACKS.
     fn list(&mut self, identity: Option<&str>) -> Stream {
-        let stream = self.end.list("a", identity).unwrap();
+        let pinned = identity.map(named);
+        let stream = self.end.list("a", pinned.as_ref()).unwrap();
         let said = self.read(stream, usize::MAX);
         assert_eq!(said, tracks("a", identity.unwrap_or(""), &[0]));
         stream
@@ -246,7 +251,7 @@ fn a_peer_tells_what_its_tracks_say_of_themselves() {
         priority: -2,
         ..plain()
     };
-    assert!(other.publish("a", "one", "v", info, track));
+    assert!(other.publish("a", &named("one"), "v", info, track));
     let mut other = Peer::with(other, SETUP);
     let answer = other.ask(&tracks("a", "", &[0]));
     let said = other.read(answer, usize::MAX);
@@ -479,19 +484,22 @@ fn we_tell_what_we_have() {
             peer.end.open_track().unwrap(),
             peer.end.open_track().unwrap(),
         );
-        assert!(peer.end.publish("a", "one", "v", plain(), first));
-        assert!(peer.end.publish_datagrams("a", "one", "v", 0, Some(1000)));
+        assert!(peer.end.publish("a", &named("one"), "v", plain(), first));
+        assert!(
+            peer.end
+                .publish_datagrams("a", &named("one"), "v", 0, Some(1000))
+        );
         let stream = peer.ask(&tracks("a", "one", &[0]));
         let all = [add("v"), about(0, 1, "v", DATAGRAMS), SYNCED.into()];
         assert_eq!(peer.read(stream, usize::MAX), all.concat());
-        assert!(peer.end.publish("a", "one", "w", plain(), second));
+        assert!(peer.end.publish("a", &named("one"), "w", plain(), second));
         peer.end.finish_track(first);
         // It is there for as long as it is offered.
         assert_eq!(peer.read(stream, usize::MAX), add("w"));
         peer.end.unpublish(first);
         peer.end.close_track(second);
-        assert!(peer.end.unpublish_datagrams("a", "one", "v", true));
-        assert!(!peer.end.unpublish_datagrams("a", "one", "v", true));
+        assert!(peer.end.unpublish_datagrams("a", &named("one"), "v", true));
+        assert!(!peer.end.unpublish_datagrams("a", &named("one"), "v", true));
         assert_eq!(
             peer.read(stream, usize::MAX),
             [finish("v"), remove("w"), about(2, 1, "v", &[])].concat()
@@ -505,14 +513,14 @@ fn we_tell_what_we_have() {
 #[test]
 fn we_tell_that_a_broadcast_ended() {
     let mut peer = Peer::new(SETUP);
-    assert!(peer.end.announce("a", "one", 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
     let stream = peer.ask(&tracks("a", "one", &[0]));
     assert_eq!(peer.read(stream, usize::MAX), SYNCED);
-    assert!(peer.end.announce("a", "one", 2));
+    assert!(peer.end.announce("a", &named("one"), 2));
     peer.drive();
     assert_eq!(peer.end_of(stream), None);
-    assert!(peer.end.unannounce("a", "one"));
-    assert!(peer.end.announce("a", "one", 3));
+    assert!(peer.end.unannounce("a", &named("one")));
+    assert!(peer.end.announce("a", &named("one"), 3));
     peer.drive();
     assert_eq!(peer.end_of(stream), Some(0));
 }
@@ -523,25 +531,28 @@ fn we_tell_that_we_lost_count() {
         let mut peer = Peer::new(setup);
         let is_known = setup == RESYNC;
         let marker = |it: &'static [u8]| if is_known { it } else { &[] };
-        assert!(!peer.end.set_complete("a", "one", false));
-        assert!(peer.end.announce("a", "one", 1));
-        assert!(peer.end.set_complete("a", "one", false));
+        assert!(!peer.end.set_complete("a", &named("one"), false));
+        assert!(peer.end.announce("a", &named("one"), 1));
+        assert!(peer.end.set_complete("a", &named("one"), false));
         let stream = peer.ask(&tracks("a", "", &[0]));
         // Nobody may think that there are no tracks.
         assert_eq!(peer.read(stream, usize::MAX), []);
-        assert!(peer.end.publish_datagrams("a", "one", "v", 0, Some(1000)));
-        assert!(peer.end.set_complete("a", "one", true));
+        assert!(
+            peer.end
+                .publish_datagrams("a", &named("one"), "v", 0, Some(1000))
+        );
+        assert!(peer.end.set_complete("a", &named("one"), true));
         let all = [&about(0, 1, "v", DATAGRAMS)[..], SYNCED].concat();
         assert_eq!(peer.read(stream, usize::MAX), all);
-        assert!(peer.end.set_complete("a", "one", false));
+        assert!(peer.end.set_complete("a", &named("one"), false));
         assert_eq!(peer.read(stream, usize::MAX), marker(INCOMPLETE));
-        assert!(peer.end.unpublish_datagrams("a", "one", "v", false));
+        assert!(peer.end.unpublish_datagrams("a", &named("one"), "v", false));
         assert_eq!(peer.read(stream, usize::MAX), about(1, 1, "v", &[]));
-        assert!(peer.end.set_complete("a", "one", true));
+        assert!(peer.end.set_complete("a", &named("one"), true));
         assert_eq!(peer.read(stream, usize::MAX), marker(SYNCED));
         // What came and went before the peer read any is no news.
-        assert!(peer.end.set_complete("a", "one", false));
-        assert!(peer.end.set_complete("a", "one", true));
+        assert!(peer.end.set_complete("a", &named("one"), false));
+        assert!(peer.end.set_complete("a", &named("one"), true));
         assert_eq!(peer.read(stream, usize::MAX), []);
     }
 }
@@ -555,7 +566,7 @@ fn what_a_peer_never_read_is_forgotten() {
     for it in 0..few {
         assert!(
             peer.end
-                .publish_datagrams("a", "one", &name(it), 0, Some(1000))
+                .publish_datagrams("a", &named("one"), &name(it), 0, Some(1000))
         );
     }
     let stream = peer.ask(&tracks("a", "one", &[0]));
@@ -564,18 +575,18 @@ fn what_a_peer_never_read_is_forgotten() {
     for it in few..many {
         assert!(
             peer.end
-                .publish_datagrams("a", "one", &name(it), 0, Some(1000))
+                .publish_datagrams("a", &named("one"), &name(it), 0, Some(1000))
         );
         peer.drive();
         assert!(
             peer.end
-                .unpublish_datagrams("a", "one", &name(it), it % 2 == 0)
+                .unpublish_datagrams("a", &named("one"), &name(it), it % 2 == 0)
         );
         peer.drive();
     }
     assert!(
         peer.end
-            .publish_datagrams("a", "one", "last", 0, Some(1000))
+            .publish_datagrams("a", &named("one"), "last", 0, Some(1000))
     );
     assert_eq!(peer.end.held(), held);
     let mut wanted: Vec<u8> = (0..few)
@@ -591,12 +602,21 @@ fn what_a_peer_never_read_is_forgotten() {
 fn a_name_that_comes_again_was_gone() {
     let mut peer = Peer::new(SETUP);
     let long = "x".repeat(4096);
-    assert!(peer.end.publish_datagrams("a", "one", &long, 0, Some(1000)));
-    assert!(peer.end.announce("a", "one", 1));
+    assert!(
+        peer.end
+            .publish_datagrams("a", &named("one"), &long, 0, Some(1000))
+    );
+    assert!(peer.end.announce("a", &named("one"), 1));
     let stream = peer.ask(&tracks("a", "one", &[0]));
     for _ in 0..3 {
-        assert!(peer.end.unpublish_datagrams("a", "one", &long, false));
-        assert!(peer.end.publish_datagrams("a", "one", &long, 0, Some(1000)));
+        assert!(
+            peer.end
+                .unpublish_datagrams("a", &named("one"), &long, false)
+        );
+        assert!(
+            peer.end
+                .publish_datagrams("a", &named("one"), &long, 0, Some(1000))
+        );
         peer.drive();
     }
     let said = peer.read(stream, usize::MAX);
@@ -631,7 +651,7 @@ fn we_refuse_what_we_have_not() {
         ];
         for (request, code) in requests {
             let mut peer = Peer::with(endpoint(origin, Rights::all()), SETUP);
-            assert!(peer.end.announce("a", "one", 1));
+            assert!(peer.end.announce("a", &named("one"), 1));
             let stream = peer.ask(&request);
             assert_eq!(peer.end_of(stream), code, "{request:?} to {me:?}");
             assert_eq!(peer.closed, None);
@@ -640,7 +660,7 @@ fn we_refuse_what_we_have_not() {
     // Whoever may not know hears the same of any.
     for path in ["a", "b"] {
         let mut peer = Peer::with(endpoint(Origin::new(7), Rights::none()), SETUP);
-        assert!(peer.end.announce("a", "one", 1));
+        assert!(peer.end.announce("a", &named("one"), 1));
         let stream = peer.ask(&tracks(path, "", &[0]));
         assert_eq!(peer.end_of(stream), Some(UNAUTHORIZED));
     }
@@ -658,9 +678,9 @@ fn a_track_is_found_by_its_broadcast() {
         priority,
         ..plain()
     };
-    assert!(peer.end.publish("a", "one", "v", info(1), old));
-    assert!(peer.end.publish("a", "two", "v", info(2), new));
-    assert!(peer.end.publish("a", "two", "w", info(3), new));
+    assert!(peer.end.publish("a", &named("one"), "v", info(1), old));
+    assert!(peer.end.publish("a", &named("two"), "v", info(2), new));
+    assert!(peer.end.publish("a", &named("two"), "w", info(3), new));
     // Without an identity it is the newest that has the path.
     for (identity, name, priority) in [("", "v", 130), ("one", "v", 129), ("two", "w", 131)] {
         let stream = peer.ask(&request(
@@ -679,11 +699,51 @@ fn a_track_is_found_by_its_broadcast() {
     }
 }
 
+/// Without an identity, the newest of those that are announced has a path. If there is none, the newest has it.
+#[test]
+fn a_request_without_an_identity_gets_the_newest_announced() {
+    let mut peer = Peer::new(SETUP);
+    fn found(peer: &mut Peer) -> Option<u8> {
+        let stream = peer.ask(&request(6, "a", "", &[0], b"\x01v"));
+        match peer.end_of(stream) {
+            Some(code) => {
+                assert_eq!(code, NOT_FOUND);
+                None
+            }
+            // The priority starts at 128.
+            None => Some(peer.read(stream, usize::MAX)[1] - 128),
+        }
+    }
+    let track = peer.end.open_track().unwrap();
+    let info = |priority| Info {
+        priority,
+        ..plain()
+    };
+    let [one, two, three] = ["one", "two", "three"].map(named);
+    assert!(peer.end.publish("a", &one, "v", info(1), track));
+    assert_eq!(found(&mut peer), Some(1));
+    assert!(peer.end.publish("a", &two, "v", info(2), track));
+    assert_eq!(found(&mut peer), Some(2), "none is announced");
+    assert!(peer.end.announce("a", &one, 1));
+    assert_eq!(found(&mut peer), Some(1), "the other is still filled");
+    assert!(peer.end.announce("a", &two, 1));
+    assert_eq!(found(&mut peer), Some(2));
+    assert!(peer.end.unannounce("a", &one));
+    assert!(peer.end.announce("a", &one, 2));
+    assert_eq!(found(&mut peer), Some(2), "it keeps its place");
+    assert!(peer.end.announce("a", &three, 1));
+    assert_eq!(found(&mut peer), None, "it has no track yet");
+    for (gone, left) in [(&three, 2), (&two, 1), (&one, 2)] {
+        assert!(peer.end.unannounce("a", gone));
+        assert_eq!(found(&mut peer), Some(left));
+    }
+}
+
 #[test]
 fn a_newer_listing_takes_the_place_of_an_older_one() {
     let mut peer = Peer::new(SETUP);
-    assert!(peer.end.announce("a", "one", 1));
-    assert!(peer.end.announce("b", "one", 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
+    assert!(peer.end.announce("b", &named("one"), 1));
     let first = peer.ask(&tracks("a", "", &[0]));
     let other = peer.ask(&tracks("b", "", &[0]));
     let second = peer.ask(&tracks("a", "one", &[0]));
@@ -705,7 +765,7 @@ fn a_newer_listing_takes_the_place_of_an_older_one() {
 #[test]
 fn a_peer_asks_once() {
     let ask = |peer: &mut Peer| {
-        assert!(peer.end.announce("a", "one", 1));
+        assert!(peer.end.announce("a", &named("one"), 1));
         peer.ask(&tracks("a", "", &[0]))
     };
     let mut peer = Peer::new(SETUP);
@@ -731,7 +791,7 @@ fn a_peer_asks_once() {
 #[test]
 fn a_listing_ends_with_the_rights_to_it() {
     let mut peer = Peer::new(SETUP);
-    assert!(peer.end.announce("a", "one", 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
     let stream = peer.ask(&tracks("a", "", &[0]));
     assert_eq!(peer.end.bytes(stream), SYNCED);
     let mut rights = Rights::none();
@@ -749,24 +809,24 @@ fn a_listing_ends_with_the_rights_to_it() {
 #[test]
 fn a_track_can_finish_before_it_is_offered() {
     let mut peer = Peer::new(SETUP);
-    assert!(peer.end.announce("a", "one", 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
     let stream = peer.ask(&tracks("a", "", &[0]));
     let track = peer.end.open_track().unwrap();
     peer.end.finish_track(track);
     for name in ["v", "w"] {
-        assert!(peer.end.publish("a", "one", name, plain(), track));
+        assert!(peer.end.publish("a", &named("one"), name, plain(), track));
         peer.end.unpublish(track);
         // Nobody read of it.
         assert_eq!(
             peer.read(stream, usize::MAX),
             SYNCED[..if name == "v" { 2 } else { 0 }]
         );
-        assert!(peer.end.publish("a", "one", name, plain(), track));
+        assert!(peer.end.publish("a", &named("one"), name, plain(), track));
         assert_eq!(peer.read(stream, usize::MAX), add(name));
         peer.end.unpublish(track);
         assert_eq!(peer.read(stream, usize::MAX), finish(name));
     }
-    assert!(peer.end.publish("a", "one", "v", plain(), track));
+    assert!(peer.end.publish("a", &named("one"), "v", plain(), track));
     assert_eq!(peer.read(stream, usize::MAX), add("v"));
     peer.end.close_track(track);
     assert_eq!(peer.read(stream, usize::MAX), finish("v"));
@@ -776,12 +836,12 @@ fn a_track_can_finish_before_it_is_offered() {
 #[test]
 fn a_listing_holds_no_session_open() {
     let mut peer = Peer::new(SETUP);
-    assert!(peer.end.announce("a", "one", 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
     let stream = peer.ask(&tracks("a", "", &[0]));
     let late = peer.end.accept(true).unwrap();
     // It has to know what the rest of a request is for.
     let track = peer.end.open_track().unwrap();
-    assert!(peer.end.publish("a", "one", "v", plain(), track));
+    assert!(peer.end.publish("a", &named("one"), "v", plain(), track));
     let info = peer.end.accept(true).unwrap();
     let request = request(6, "a", "", &[0], b"\x01v");
     peer.say(info, &request[..3]);
@@ -824,24 +884,26 @@ fn some_tracks_cannot_be_offered() {
     ];
     for info in wrong {
         assert!(
-            !end.publish("a", "one", "v", info, track),
+            !end.publish("a", &named("one"), "v", info, track),
             "{:?}",
             info.max_age
         );
     }
-    assert!(!end.publish("a", "one", &"x".repeat(4097), plain(), track));
-    assert!(!end.publish("a", "", "v", plain(), track));
-    assert!(!end.publish_datagrams("a", "one", "v", 0, Some(0)));
-    assert!(!end.publish_datagrams("a", "one", "v", 0, Some(u64::MAX)));
+    assert!(!end.publish("a", &named("one"), &"x".repeat(4097), plain(), track));
+    for (length, is_one) in [(0, false), (1, true), (256, true), (257, false)] {
+        assert_eq!(Identity::named(&"x".repeat(length)).is_some(), is_one);
+    }
+    assert!(!end.publish_datagrams("a", &named("one"), "v", 0, Some(0)));
+    assert!(!end.publish_datagrams("a", &named("one"), "v", 0, Some(u64::MAX)));
     for it in 0..128 {
         let name = format!("{it}");
-        assert!(end.publish("a", "one", &name, plain(), track));
-        assert!(!end.publish("a", "one", &name, plain(), track));
-        assert!(end.publish_datagrams("a", "one", &name, 0, None));
+        assert!(end.publish("a", &named("one"), &name, plain(), track));
+        assert!(!end.publish("a", &named("one"), &name, plain(), track));
+        assert!(end.publish_datagrams("a", &named("one"), &name, 0, None));
     }
     // That is as many as one broadcast has.
-    assert!(!end.publish("a", "one", "v", plain(), track));
-    assert!(end.publish("a", "two", "v", plain(), track));
+    assert!(!end.publish("a", &named("one"), "v", plain(), track));
+    assert!(end.publish("a", &named("two"), "v", plain(), track));
     end.unpublish(track);
-    assert!(end.publish("a", "one", "v", plain(), track));
+    assert!(end.publish("a", &named("one"), "v", plain(), track));
 }

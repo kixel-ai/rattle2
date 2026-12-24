@@ -21,7 +21,7 @@ from Rattle.moq_session.crate.given use
     session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude_one-given, session-impl-Session-held-given,
     session-impl-Session-evicted-given, session-impl-Session-is_quiet-given,
     naming-number-given, naming-impl-Scene-agree-given, naming-impl-Scene-read-given, naming-impl-Scene-read_one-given,
-    naming-impl-Scene-rest-given, naming-impl-Scene-unlist-given, naming-list_cases-given,
+    naming-impl-Scene-found-given, naming-impl-Scene-rest-given, naming-impl-Scene-unlist-given, naming-list_cases-given,
     listing-impl-Session-hear_tracks-given, listing-impl-Session-lose-given, listing-impl-Session-meet_listings-given,
     listing-impl-Session-unpublish-given, listing-impl-Session-wake_listings-given,
     track_ledger-table-Table-is_parametric-goal
@@ -234,6 +234,9 @@ life-life_cases = record {
 
 abbrev pub naming-number {𝓁} : naming-number-given {𝓁, _}
 naming-number = record { names = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-found {𝓁} : naming-impl-Scene-found-given {𝓁, _}
+naming-impl-Scene-found = record { shows = λ _. 0 ≤ 0; }
 
 abbrev pub naming-impl-Scene-unlist {𝓁} : naming-impl-Scene-unlist-given {𝓁, _}
 naming-impl-Scene-unlist = record { mirrors = λ _. 0 ≤ 0; }

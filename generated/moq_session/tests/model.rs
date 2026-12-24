@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use moq_session::{
-    Announced, Config, Endpoint, Event, Info, Limits, Listed, Origin, Probing, Reader, Rights,
-    Start, Step, Stream, Token, Track,
+    Announced, Config, Endpoint, Event, Identity, Info, Limits, Listed, Origin, Probing, Reader,
+    Rights, Start, Step, Stream, Token, Track,
 };
 
 const PUBLISHER: usize = 0;
@@ -66,6 +66,10 @@ enum Bug {
     LostNews(u8),
     /// The same of its answer to a TRACKS.
     LostTracks(u8),
+}
+
+fn named(text: &str) -> Identity {
+    Identity::named(text).unwrap()
 }
 
 /// What an application does with announcements. Every broadcast has the path as its identity too.
@@ -404,7 +408,7 @@ impl End {
         if !scene.has_track {
         } else if side == PUBLISHER {
             if scene.is_offered {
-                assert!(end.publish("a", "a", "v", Info::new(), track));
+                assert!(end.publish("a", &named("a"), "v", Info::new(), track));
             }
             for key in 0..scene.before {
                 group(&mut end, track, key, scene.size);
@@ -465,7 +469,7 @@ impl End {
                     .update(self.subscription.expect("it did"), 1, Some(*end));
             }
             Input::Say(Say::List) => {
-                let stream = self.end.list("a", Some("a")).expect("room");
+                let stream = self.end.list("a", Some(&named("a"))).expect("room");
                 self.listings.push(Listing::new(stream));
             }
             Input::Say(Say::Unlist) => {
@@ -572,8 +576,8 @@ impl End {
 
 fn say(end: &mut Endpoint, it: &Say) -> bool {
     match *it {
-        Say::Announce(path, epoch) => end.announce(path, path, epoch),
-        Say::Unannounce(path) => end.unannounce(path, path),
+        Say::Announce(path, epoch) => end.announce(path, &named(path), epoch),
+        Say::Unannounce(path) => end.unannounce(path, &named(path)),
         Say::Want(path) => end.want(path),
         Say::Unwant(path) => end.unwant(path),
         Say::Permit { subscribe, publish } => {
@@ -588,9 +592,9 @@ fn say(end: &mut Endpoint, it: &Say) -> bool {
             end.leave();
             true
         }
-        Say::Offer(name) => end.publish_datagrams("a", "a", name, 0, Some(1000)),
-        Say::Withhold(name) => end.unpublish_datagrams("a", "a", name, false),
-        Say::Complete(is_complete) => end.set_complete("a", "a", is_complete),
+        Say::Offer(name) => end.publish_datagrams("a", &named("a"), name, 0, Some(1000)),
+        Say::Withhold(name) => end.unpublish_datagrams("a", &named("a"), name, false),
+        Say::Complete(is_complete) => end.set_complete("a", &named("a"), is_complete),
         Say::List | Say::Unlist => unreachable!("it is for its application"),
     }
 }

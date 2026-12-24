@@ -148,13 +148,14 @@ impl Shelves {
         None
     }
 
-    /// The broadcast with this identity, or else the newest of the path.
+    /// The broadcast with this identity. Without one, it is the newest of the path that is announced, as in `moq-net`, so one
+    /// that is still being filled hides no other. If none is announced, it is the newest.
     pub fn find(&self, path: &Path, identity: Option<&Identity>) -> Option<&Shelf> {
-        let mut found = None;
+        let mut found: Option<&Shelf> = None;
         'shelves: for it in self.all.get(path)?.iter() {
             let is_it = match identity {
                 Some(identity) => it.identity == *identity,
-                None => true,
+                None => it.is_announced || matches!(found, None) || matches!(found, Some(other) if !other.is_announced),
             };
             if is_it {
                 found = Some(it);

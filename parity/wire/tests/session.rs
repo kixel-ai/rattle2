@@ -27,7 +27,11 @@ use common::*;
 use driver::{Driver, Outcome};
 use moq_net::track::{Range, Subscription};
 use moq_net::{Error, StreamError, track};
-use moq_session::{Info, Start};
+use moq_session::{Identity, Info, Start};
+
+fn named(text: &str) -> Identity {
+    Identity::named(text).unwrap()
+}
 
 #[test]
 fn we_get_their_track() {
@@ -185,7 +189,7 @@ fn they_get_our_track() {
             assert!(
                 driver
                     .endpoint
-                    .publish("a/b", "i", "video", Info::new(), track)
+                    .publish("a/b", &named("i"), "video", Info::new(), track)
             );
             for key in 0..2 {
                 write_ours(&mut driver.endpoint, track, key);
@@ -222,7 +226,7 @@ fn they_join_our_live_edge_and_ask_for_less() {
         assert!(
             driver
                 .endpoint
-                .publish("a/b", "i", "video", Info::new(), track)
+                .publish("a/b", &named("i"), "video", Info::new(), track)
         );
         for key in 0..3 {
             write_ours(&mut driver.endpoint, track, key);
@@ -263,7 +267,7 @@ fn they_start_at_a_time() {
             assert!(
                 driver
                     .endpoint
-                    .publish("a/b", "i", "video", Info::new(), track)
+                    .publish("a/b", &named("i"), "video", Info::new(), track)
             );
             for key in [10, 20, 30] {
                 write_ours(&mut driver.endpoint, track, key);

@@ -1,7 +1,7 @@
 //! What is about the session itself: tokens and what they give, probes, and how it goes away. Time is tokio's, and passes at
 //! once when nobody has anything to do.
 
-use super::{Ours, during, origin, published, read_theirs, until, write_ours, write_theirs};
+use super::{Ours, during, named, origin, published, read_theirs, until, write_ours, write_theirs};
 use crate::driver::{Driver, Outcome};
 use bytes::Bytes;
 use moq_net::auth::Grant;
@@ -269,7 +269,7 @@ fn their_token_gives_them_our_track_until_it_expires() {
         assert!(
             driver
                 .endpoint
-                .publish("a/b", "i", "video", Info::new(), track)
+                .publish("a/b", &named("i"), "video", Info::new(), track)
         );
         write_ours(&mut driver.endpoint, track, 0);
         let remote = session.consume_broadcast("a/b").unwrap();
@@ -334,7 +334,7 @@ fn their_token_is_refused_or_withdrawn() {
         assert!(
             driver
                 .endpoint
-                .publish("a/b", "i", "video", Info::new(), track)
+                .publish("a/b", &named("i"), "video", Info::new(), track)
         );
         write_ours(&mut driver.endpoint, track, 0);
 

@@ -2,7 +2,8 @@
 //! keeps a list by what it hears, which has to be that of the first in the end.
 
 use crate::cases::{Pair, Script, fold};
-use crate::edge::{Config, Endpoint, Event, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream, Track};
+use crate::edge::{Config, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream, Track};
+use kixel_net::identity::wire::{decoded, minted};
 use moq_coding::{SessionError, StreamError};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,8 +11,13 @@ fn path(number: usize) -> &'static str {
     if number % 2 == 0 { "a" } else { "a/b" }
 }
 
-fn identity(number: usize) -> &'static str {
-    if number % 2 == 0 { "i" } else { "j" }
+/// The second has the same text, but a session minted it.
+fn identity(number: usize) -> Identity {
+    let is_minted = number % 2 == 1;
+    match decoded("i", is_minted) {
+        Ok(it) => Identity(it),
+        Err(_) => Identity(minted(0)),
+    }
 }
 
 fn name(number: usize) -> &'static str {
@@ -46,6 +52,8 @@ fn is_datagrams(kind: Kind) -> bool {
 /// What a broadcast has, with the priority of each track, which tells it from others of its name.
 #[derive(Drop)]
 struct Show {
+    /// It came after those with a lower one.
+    number: usize,
     is_announced: bool,
     is_complete: bool,
     tracks: BTreeMap<Sort, (i8, Option<Track>)>,
@@ -111,6 +119,8 @@ struct Scene {
     mirrors: Vec<Mirror>,
     /// The listings that have news.
     ready: Vec<Stream>,
+    /// The number of the next broadcast.
+    next: usize,
     /// How many tracks a listing may have.
     most: usize,
     /// There was a time when the second end had no rights.
@@ -118,6 +128,32 @@ struct Scene {
 }
 
 impl Scene {
+    /// The broadcast of these names, which starts if there is none, as in the first end.
+    fn show(&mut self, key: Key) -> &mut Show {
+        let number = self.next;
+        self.next = number.saturating_add(1);
+        self.shows.entry(key).or_insert(Show { number, is_announced: false, is_complete: true, tracks: BTreeMap::new() })
+    }
+
+    /// What a new listing of a path gets: the newest that is announced, or else the newest.
+    fn found(&self, path: usize, identity: Option<usize>) -> Option<&Show> {
+        let mut found: Option<&Show> = None;
+        'shows: for (key, it) in self.shows.iter() {
+            let is_named = match identity {
+                Some(id) => key.1 == id,
+                None => true,
+            };
+            let is_later = match found {
+                Some(other) => (other.is_announced, other.number) < (it.is_announced, it.number),
+                None => true,
+            };
+            if key.0 == path && is_named && is_later {
+                found = Some(it);
+            }
+        }
+        found
+    }
+
     /// Forgets a broadcast that is over, as the first end does.
     fn sweep(&mut self, key: Key) {
         let is_over = match self.shows.get(&key) {
@@ -141,19 +177,18 @@ impl Scene {
         let (path, identity, name) = (path(key.0), identity(key.1), name(sort.1));
         let mut track = None;
         let is_offered = if sort.0 {
-            end.publish_datagrams(path, identity, name, priority, Some(1000))
+            end.publish_datagrams(path, &identity, name, priority, Some(1000))
         } else {
             track = end.open_track();
             let Some(it) = track else { return false };
-            let is_offered = end.publish(path, identity, name, Info { priority, ..Info::new() }, it);
+            let is_offered = end.publish(path, &identity, name, Info { priority, ..Info::new() }, it);
             if !is_offered {
                 end.close_track(it);
             }
             is_offered
         };
         if is_offered && is_new {
-            let show = self.shows.entry(key).or_insert(Show { is_announced: false, is_complete: true, tracks: BTreeMap::new() });
-            show.tracks.insert(sort, (priority, track));
+            self.show(key).tracks.insert(sort, (priority, track));
         }
         is_offered == is_new
     }
@@ -178,7 +213,7 @@ impl Scene {
                 end.close_track(it);
                 true
             }
-            None => end.unpublish_datagrams(path(key.0), identity(key.1), name(sort.1), is_finished),
+            None => end.unpublish_datagrams(path(key.0), &identity(key.1), name(sort.1), is_finished),
         }
     }
 
@@ -186,11 +221,10 @@ impl Scene {
         let Some(end) = self.pair.end(0) else { return };
         let (path, identity) = (path(key.0), identity(key.1));
         if is_announced {
-            end.announce(path, identity, epoch);
-            let show = self.shows.entry(key).or_insert(Show { is_announced, is_complete: true, tracks: BTreeMap::new() });
-            show.is_announced = true;
+            end.announce(path, &identity, epoch);
+            self.show(key).is_announced = true;
         } else {
-            end.unannounce(path, identity);
+            end.unannounce(path, &identity);
             if let Some(show) = self.shows.get_mut(&key) {
                 show.is_announced = false;
             }
@@ -204,7 +238,7 @@ impl Scene {
             None => None,
         };
         let Some(end) = self.pair.end(1) else { return };
-        if let Some(stream) = end.list(path(path_number), of) {
+        if let Some(stream) = end.list(path(path_number), of.as_ref()) {
             self.mirrors.push(Mirror { stream, path: path_number, identity: id, tracks: BTreeMap::new(), is_synced: false, end: None });
         }
     }
@@ -318,6 +352,7 @@ pub fn list_cases(bytes: &[u8]) -> u64 {
         lacks: BTreeSet::new(),
         mirrors: Vec::new(),
         ready: Vec::new(),
+        next: 0,
         most,
         was_barred: false,
     };
@@ -346,7 +381,7 @@ pub fn list_cases(bytes: &[u8]) -> u64 {
             7 => {
                 let is_complete = more / 4 % 2 == 0;
                 let Some(end) = scene.pair.end(0) else { return 0 };
-                let is_there = end.set_complete(path(key.0), identity(key.1), is_complete);
+                let is_there = end.set_complete(path(key.0), &identity(key.1), is_complete);
                 if let Some(show) = scene.shows.get_mut(&key) {
                     show.is_complete = is_complete;
                     is_there
@@ -392,21 +427,21 @@ pub fn list_cases(bytes: &[u8]) -> u64 {
     if !scene.rest() || !scene.agree() {
         return 0;
     }
-    // Whoever asks now gets all, or hears why not.
+    // Whoever asks now gets all, or hears why not. The last two name no identity.
     scene.unlist(0);
-    'fresh: for at in 0..4 {
-        let key = (at / 2, at % 2);
+    'fresh: for at in 0..6 {
+        let (path, id) = if at < 4 { (at / 2, Some(at % 2)) } else { (at - 4, None) };
         // The streams of the last ones are over first.
         if !scene.rest() {
             return 0;
         }
-        scene.list(key.0, Some(key.1));
+        scene.list(path, id);
         if !scene.rest() || !scene.agree() {
             return 0;
         }
         let Some(it) = scene.mirrors.get(0) else { return 0 };
-        let is_right = match scene.shows.get(&key) {
-            Some(show) => it.end.is_none() || show.tracks.len() > most,
+        let is_right = match scene.found(path, id) {
+            Some(show) => it.end.is_none() && it.is_of(show) || show.tracks.len() > most,
             None => it.end == Some(StreamError::Unroutable.to_code()),
         };
         if !is_right {

@@ -29,9 +29,9 @@ pub(crate) const LENT_MUT: u64 = 1;
 const PUBLISHED: u64 = 2;
 /// One use in progress through the value's `&mut` loan, which a direct use waits out before it
 /// ends the loan.
-const USER: u64 = 4;
-/// The bits counting uses in progress, up to 1023 at once.
-const USERS: u64 = 0x3FF * USER;
+pub(crate) const USER: u64 = 4;
+/// The bits counting uses in progress, up to 1023 at once. All of them are of one use that has the loan alone.
+pub(crate) const USERS: u64 = 0x3FF * USER;
 /// One epoch, in a node's state, where the epoch sits above the rest: 52 bits, which no
 /// process bumps one node through.
 const EPOCH: u64 = USERS + USER;
@@ -244,10 +244,11 @@ impl Node {
     }
 
     /// Enter a use through the value's `&mut` loan at `at`, holding the value's lock shared:
-    /// until [`Self::leave`], no direct use ends the loan.
-    pub fn enter(&self, at: u64) -> Result<(), Status> {
-        let entered =
-            self.update(|now| (lent(now) == at && now & USERS != USERS).then_some(now + USER));
+    /// until [`Self::leave`], no direct use ends the loan. `users` is [`USER`] for one that others may run beside, or
+    /// [`USERS`] for one that has the loan alone.
+    pub fn enter(&self, at: u64, users: u64) -> Result<(), Status> {
+        let entered = self
+            .update(|now| (lent(now) == at && now & USERS <= USERS - users).then_some(now + users));
         match entered {
             Ok(_) => Ok(()),
             Err(now) if lent(now) == at => Err(Status::Borrowed),
@@ -256,8 +257,8 @@ impl Node {
     }
 
     /// End a use [`Self::enter`] began.
-    pub fn leave(&self) {
-        self.state.fetch_sub(USER, Release);
+    pub fn leave(&self, users: u64) {
+        self.state.fetch_sub(users, Release);
     }
 
     /// Move to the next epoch, lent mutably if `loan` is [`LENT_MUT`]: the state a borrow of that loan names.

@@ -46,6 +46,16 @@ fn unnamed(status: Status) -> Status {
     status
 }
 
+/// The runtime's abort, which no model reaches.
+fn fail(what: &str, why: &str) -> ! {
+    panic!("{what}: {why}")
+}
+
+/// The runtime's address of what it lends, which never is empty here.
+fn address<T>(items: *const [T]) -> *const T {
+    items.cast()
+}
+
 /// The runtime's table of shared borrows, made anew each run, with one slot, which `borrow.rs`'s models have more of.
 fn table() -> &'static Table<'static> {
     loom::lazy_static! {
@@ -101,7 +111,7 @@ mod refs;
 
 use borrow::{EXCLUSIVE, TAKEN, Table};
 use lend::{Lend, Node};
-use refs::Ref;
+use refs::{Lent, LentMut, Ref};
 
 /// The shared borrow of a value's node that a use of a borrow takes, as the runtime's `lib.rs` has it.
 impl Node {
@@ -132,11 +142,7 @@ impl Value {
     /// A borrow of the value at `state`.
     fn at(&self, state: u64) -> Ref {
         let node = self.node;
-        Ref::new(
-            self.value.with(|value| value.cast()),
-            0,
-            Lend { node, state },
-        )
+        Ref::new(self.value.with(|value| value), Lend { node, state })
     }
 
     /// The glue of a `&self` call that returns a `&` of the value.
@@ -190,13 +196,25 @@ impl Value {
     /// Read the value through `lent`, a borrow of it.
     fn read(&self, lent: Ref) -> Result<u64, Status> {
         // SAFETY: the runtime made the borrow, and a node's memory stays a node's.
-        let _held = unsafe { lent.hold() }?;
+        let _held = unsafe { Lent::<u64>::of(lent, lent.ptr.cast()) }?;
         let read = || self.value.with(|value| unsafe { *value });
         let first = read();
         // loom would run no other thread here, as it orders only what touches one atomic.
         yield_now();
         assert_eq!(first, read(), "the value changed during a use");
         Ok(first)
+    }
+
+    /// Add one to the value through `lent`, a `&mut` loan of it, if no other use has that.
+    fn add(&self, lent: Ref) -> Result<(), Status> {
+        let lent = Ref { len: 1, ..lent };
+        // SAFETY: as in `read`.
+        let _held = unsafe { LentMut::<u64>::slice(lent, "add") }?;
+        let add = || self.value.with_mut(|value| unsafe { *value += 1 });
+        add();
+        yield_now();
+        add();
+        Ok(())
     }
 
     /// [`Self::read`] on another thread.
@@ -302,6 +320,22 @@ fn loan_use_against_direct_use() {
     });
 }
 
+/// Two uses through one `&mut` loan race: one has it alone, so the other is refused, or comes after.
+#[test]
+fn loan_use_against_another() {
+    model(|| {
+        let lender = Value::new(0);
+        let lent = lender.lend_mut();
+        let (other, sent) = (lender.clone(), Sent(lent));
+        let other = thread::spawn(move || other.add(sent.get()));
+        let all = [lender.add(lent), other.join().unwrap()];
+        assert!(all.contains(&Ok(())), "{all:?}");
+        let refused = all.iter().filter(|it| **it == Err(Status::Borrowed));
+        let (refused, value) = (refused.count() as u64, lender.read(lent).unwrap());
+        assert_eq!(value, 4 - 2 * refused);
+    });
+}
+
 /// Two direct uses race to end a loan that a third use is stale of: one ends it, and none is refused by the other.
 #[test]
 fn direct_uses_end_a_loan_once() {
@@ -343,7 +377,7 @@ fn one_invalidation_per_published_epoch() {
         let fresh = Value::new(0);
         assert!(std::ptr::eq(fresh.node, value.node));
         for old in [first, next, after] {
-            assert!(!fresh.node.stands(old.epoch_and_kind));
+            assert!(!fresh.node.stands(old.epoch));
         }
     });
 }

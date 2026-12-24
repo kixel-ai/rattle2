@@ -25,13 +25,15 @@ leaf-drop | collect::test::what_the_glue_drops | !facts
 leaf-partial | leaves | it takes a lock, so nothing proves
 loan-first | collect::test::borrows_that_no_crate_needs | Function {
 object-sync | handles.c | error[E0277]
-enum-discriminant | handles.c | error[E0080]
-argument-swap | boundary.c | of boundary.s calls.txt, plain: this isn.t so
-free-items | boundary.c | LeakSanitizer
-free-inside | moq_wire.c | LeakSanitizer
-variant-number | boundary.c | of boundary.s calls.txt, plain: this isn.t so
-early-end | handles.c | lends: this isn.t so
-end-first | handles.c | heap-use-after-free
+enum-discriminant | handles.c | values: this isn.t so
+silent-copy | handles.c | stays: this isn.t so
+used-after-move | handles.c | moves: this isn.t so
+freed-twice | handles.c | heap-use-after-free
+never-freed | handles.c | holds: this isn.t so
+lent-forever | handles.c | heap-use-after-free
+early-end | handles.c | borrows: this isn.t so
+wrong-variant | boundary.c | of boundary.s calls.txt: this isn.t so
+swapped-variants | boundary.c | is no variant
 cpp-argument-swap | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
 cpp-tag | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
 cpp-status | handles.cpp | moves: this isn.t so
@@ -71,7 +73,7 @@ one() {
 	elif [[ "$test" = *.c || "$test" = *.cpp ]]; then
 		MIR2RS_PLANTED=$mistake PROGRAMS=$test timeout -k 5 600 snek-ffi/test.sh --no-default-features --features "$features" >"$out/$mistake" 2>&1 || status=$?
 	else
-		(cd snek-ffi && MIR2RS_PLANTED=$mistake timeout -k 5 600 cargo test -q -p snek-ffi --features planted "$test" -- --exact) >"$out/$mistake" 2>&1 || status=$?
+		(cd snek-ffi && MIR2RS_PLANTED=$mistake timeout -k 5 600 cargo test -q -p snek-ffi --features planted --target-dir ../.tmp/target-planted "$test" -- --exact) >"$out/$mistake" 2>&1 || status=$?
 	fi
 	seen "$status" "$message" "$out/$mistake" && echo "seen: $mistake" && return
 	echo "no test sees $mistake, or for another reason than '$message':" >&2
@@ -80,7 +82,7 @@ one() {
 }
 
 # The same tests see nothing wrong without a mistake.
-cargo test -q -p snek-ffi --features planted >"$out/right" 2>&1 || { cat "$out/right" >&2 && exit 1; }
+cargo test -q -p snek-ffi --features planted --target-dir .tmp/target-planted >"$out/right" 2>&1 || { cat "$out/right" >&2 && exit 1; }
 failed=0
 while IFS='|' read -r mistake test message; do
 	read -r mistake <<<"$mistake"

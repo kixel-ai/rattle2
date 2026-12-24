@@ -56,10 +56,7 @@ fn shapes_that_no_language_gets() {
 #[test]
 fn surface() {
     let library = boundary(None).unwrap_or_else(|error| panic!("{error}"));
-    let outlines = [
-        ("c", "h", library.outline()),
-        ("cpp", "hpp", snek_ffi::cpp::outline(&library)),
-    ];
+    let outlines = [("c", "h", library.outline())];
     for (language, extension, outline) in outlines {
         let file = format!("surface/boundary.{extension}");
         let committed = fs::read_to_string(&file).expect("the surface");

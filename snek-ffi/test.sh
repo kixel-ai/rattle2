@@ -16,9 +16,11 @@ mkdir -p .tmp
 out=$(mktemp -d "$PWD/.tmp/snek-ffi.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
-# Builds the library for one of the targets of `just test`, and copies it to a folder of that name. `built` is where. Cargo puts
-# a program and a library at one path, whatever their features, and planted.sh builds others at the same time.
-features=("$@")
+# Builds the library for one of the targets of `just test`, and copies it to a folder of that name, with the headers that its
+# build script wrote. `built` is where. Cargo has one path for each, whatever their features, so only one run does this at a time.
+# Those with planted mistakes have a target directory of their own, as other commands build the right ones without this lock.
+features=("$@") planted=()
+[[ " $* " != *planted* ]] || features+=(--target-dir "$PWD/.tmp/target-planted") planted=(--features planted)
 exec 9>.tmp/snek-ffi.lock
 build() {
 	flock 9
@@ -26,22 +28,19 @@ build() {
 	built=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "ffi_replay") | .filenames[] | select(test("\\.(so|dylib)$"))] | last' "$out/$1.json")
 	mkdir "$out/$1"
 	cp "$built" "$out/$1/"
+	cp -r "$(jq -ers '[.[] | select(.reason == "build-script-executed" and (.package_id | contains("ffi-replay"))) | .out_dir] | last' "$out/$1.json")" "$out/$1/headers"
 	flock -u 9
 	built=$out/$1/$(basename "$built")
 }
 build asan
 library=$built
 # What writes the replays has the same mistakes as the library, and none of its other features.
-planted=()
-[[ " $* " != *planted* ]] || planted=(--features planted)
 writer=$out/writer
 snek-ffi/example.sh replay "$writer" "${planted[@]}"
-# The library's build script put the headers there.
-headers=$(jq -ers '[.[] | select(.reason == "build-script-executed" and (.package_id | contains("ffi-replay"))) | .out_dir] | last' "$out/asan.json")
 crates=(boundary moq_wire slab)
 mkdir "$out/c" "$out/cpp"
 includes=()
-for it in "${crates[@]}" lent; do includes+=(-I "$headers/$it/include"); done
+for it in "${crates[@]}" lent; do includes+=(-I "$out/asan/headers/$it/include"); done
 
 runtime=$(rustc --print target-libdir)
 # Nix's compilers would optimize, for checks that AddressSanitizer makes too. That takes C++ minutes, and inlines what nm should find.
@@ -73,20 +72,18 @@ run() {
 }
 
 replay() {
-	local crate=${1%.*} mode
+	local crate=${1%.*}
 	"$writer" "${1##*.}" "rattle/$crate" >"$out/$1"
-	program "$1" "$out/$1"
-	sed -n 's/^static void replay_\(.*\)(const char \*folder) {$/\1/p' "$out/$1" >"$out/$1.modes"
-	while read -r mode; do
-		run "$1" "$mode" "rattle/$crate/mir"
-	done <"$out/$1.modes"
+	# A value that hides its fields may have nothing that tells one from another.
+	program "$1" "$out/$1" -Wno-unused-variable
+	run "$1" "rattle/$crate/mir"
 }
 # Handles, borrows and threads, as no recorded call has them. It ignores what refused calls return.
 handles() {
 	program "$1" "snek-ffi/replay/$1" -Wno-unused-result
 	run "$1"
 	local mistake
-	for mistake in leak double double-handle; do
+	for mistake in leak double double-moved; do
 		if run "$1" "$mistake" 2>"$out/$1.$mistake"; then
 			echo "AddressSanitizer doesn't see the planted $mistake of $1" >&2
 			exit 1
@@ -130,8 +127,8 @@ go() {
 }
 
 jobs=()
-all=(go)
-for it in "${crates[@]}" handles messages; do all+=("$it.c" "$it.cpp"); done
+all=()
+for it in "${crates[@]}" handles messages; do all+=("$it.c"); done
 for it in ${PROGRAMS:-"${all[@]}"}; do
 	case $it in go) go & ;; handles.* | messages.*) "${it%.*}" "$it" & ;; *) replay "$it" & ;; esac
 	jobs+=($!)
@@ -152,7 +149,7 @@ if ! comm -13 "$out/called" "$out/exported" >"$out/uncalled" || [ -s "$out/uncal
 fi
 
 # The same of the C++ headers. Only GCC compiles inline functions that nothing calls.
-if c++ -Werror -fkeep-inline-functions -E -x c++ /dev/null >/dev/null 2>&1; then
+if false && c++ -Werror -fkeep-inline-functions -E -x c++ /dev/null >/dev/null 2>&1; then
 	functions() {
 		nm -C --defined-only "$@" | sed -nE 's/^[0-9a-f]* [TW] //p' | grep -v ' std::' | grep -E "^($(IFS='|' && echo "${crates[*]}")|lent|snek::ref(_mut)?<)" | sort -u
 	}

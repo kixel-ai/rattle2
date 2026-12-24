@@ -1,8 +1,8 @@
 //! The C header of an [`Abi`].
 
-use crate::abi::{Abi, Back, Export, Lent, Output, Sig, Ty, owned};
-use crate::ir::{Arg, Field, Function, Int, Mutability, Receiver, Type};
-use crate::name::{escape, join, member};
+use crate::abi::{Abi, Own, Sig, Ty};
+use crate::ir::{Arg, Field, Form, Function, Int, Receiver, Type};
+use crate::name::{escape, join, member, parameter};
 use std::collections::BTreeSet;
 
 /// A header, and the hash of all that it declares, which the library returns from `<library>_contract`.
@@ -10,6 +10,9 @@ pub struct Header {
     pub text: String,
     pub contract: u64,
 }
+
+/// The types that every header shares.
+pub const STD: &str = include_str!("../../snek-std/include/snek/std.h");
 
 pub fn header(abi: &Abi) -> Header {
     let mut writer = Writer {
@@ -19,7 +22,8 @@ pub fn header(abi: &Abi) -> Header {
     };
     writer.write();
     let body = writer.out;
-    let contract = fnv(&body);
+    // A library made with another snek/std.h is another one too.
+    let contract = fnv(&(STD.to_string() + &body));
     let library = &abi.prefix;
     let upper = library.to_uppercase();
     let crates = abi.api.crates.join(", ");
@@ -32,10 +36,6 @@ pub fn header(abi: &Abi) -> Header {
 #define {upper}_H
 
 #include "snek/std.h"
-
-#if SNEK_STD_ABI != 1
-#error "{library}.h needs snek/std.h of ABI 1"
-#endif
 
 /** Marks a function whose result the caller must use, since dropping it leaks or loses something. */
 #ifndef {upper}_MUST_USE
@@ -129,54 +129,52 @@ impl Writer<'_> {
     fn write(&mut self) {
         let abi = self.abi;
         let api = abi.api;
-        let library = abi.prefix.clone();
-        let must_use = format!("{}_MUST_USE", library.to_uppercase());
+        let library = &abi.prefix;
         self.line(format!(
-            "/** The number of the ABI of snek/std.h that the library was built with: SNEK_STD_ABI, or else no other call is safe. */
-uint32_t {library}_std_abi(void);
-
-/** What a status says broke. */
+            "/** What a status says broke. */
 const char *{library}_status_message(snek_status status);
 
 /** The C function whose call or returned value held the borrow that this thread's last failed status met: NULL if none is
  * known, or for a status but SNEK_STATUS_EXCLUSIVE and SNEK_STATUS_BORROWED. */
 const char *{library}_status_holder(void);
 
-/** Free a buffer that any library made. */
-void {library}_buf_free(snek_buf buf);
-
-/** An owned copy of view's bytes, such as what a closure returns to Rust. */
-{must_use} snek_buf {library}_buf_copy(snek_buf view);
-
-/** A second owner of an owned buffer's bytes. */
-{must_use} snek_buf {library}_buf_clone(snek_buf buf);
-
-/** An owned copy of the bytes that a borrow leads to. */
-{must_use} snek_buf {library}_ref_bytes(snek_bytes_ref borrowed, snek_status *status);
-
-/** A borrow of an owned buffer's bytes, of any range of them, for a _ref function that takes a `[u8]`. A use of it fails with
- * SNEK_STATUS_OUTLIVED once the buffer is freed or moved into a call. It aborts for a view, or a buffer that another library
- * made: copy it with {library}_buf_copy first. */
-{must_use} snek_bytes_ref {library}_buf_as_ref(snek_buf buf);
-
-/** As {library}_buf_as_ref, for a `str`. It checks once that the bytes are UTF-8, and aborts if they aren't. */
-{must_use} snek_str_ref {library}_str_as_ref(snek_buf buf);
+/* A `T *` is a handle: the caller owns it, and frees it once with T_free, whatever became of its value. A function that takes a
+ * `T *` where Rust takes a `T` moves the value out, and leaves the handle empty. Every later use of it fails with
+ * SNEK_STATUS_MOVED. Any thread may use a handle, but none while another frees it.
+ *
+ * A `T_ref` is a borrow, `&T`: a value with nothing to free, of which a copy is the same borrow. T_as_ref makes one of a handle,
+ * and functions lend them. Each use checks it, and fails with SNEK_STATUS_OUTLIVED once what lent it was changed, moved out or
+ * freed. Only text and lists of numbers can be read in place, through ptr and len, which nothing checks: only until then. Of
+ * any other, len is how many items it has, and only Rust follows ptr. Nobody but Rust fills in node and epoch. Where a function
+ * takes or gives an `Option`, a null handle or a null ptr is none.
+ *
+ * Every other struct is a plain value, which is copied as C copies it.
+ *
+ * The comment of each function says what passing its values copies and allocates. What the crate's own code does comes on top. */
 "
         ));
         for i in 0..api.objects.len() {
             let name = abi.object(i);
             self.line(format!("typedef struct {name} {name};"));
-            if abi.refable(i) {
-                let [shared, exclusive] = ["ref", "mut"].map(|it| join(&name, it));
-                self.line(format!(
-                    "typedef struct {shared} {{ snek_ref raw; }} {shared};\n\
-                     typedef struct {exclusive} {{ {shared} shared; }} {exclusive};"
-                ));
+            let form = &api.objects[i].form;
+            let item = match (form, form.block()) {
+                (Form::String, _) => "char".to_string(),
+                (_, Some(item)) => declare(&abi.ty(item), "", abi),
+                _ => "void".into(),
+            };
+            let borrow = |name: String, ptr: String| {
+                format!(
+                    "typedef struct {name} {{\n\t{ptr} *ptr;\n\tsize_t len;\n\tconst void *node;\n\tuint64_t epoch;\n}} {name};\n"
+                )
+            };
+            self.line(borrow(join(&name, "ref"), format!("const {item}")));
+            if form.is_bytes() {
+                self.line("/** `&mut [u8]`: a borrow whose bytes the caller may change, until it uses what lent it. */");
+                self.line(borrow(join(&name, "mut"), item));
             }
         }
-        self.line("");
 
-        for (i, it) in api.enums.iter().enumerate().filter(|(_, it)| it.plain()) {
+        for (i, it) in api.enums.iter().enumerate().filter(|(_, it)| it.is_bare()) {
             let name = abi.enumeration(i);
             let mut text = format!("{}typedef enum {name} {{\n", comment(&it.docs, ""));
             for v in &it.variants {
@@ -185,60 +183,37 @@ void {library}_buf_free(snek_buf buf);
             }
             self.line(format!("{text}}} {name};\n"));
         }
-        let made = (abi.lists.keys())
-            .chain(abi.arrays.keys())
-            .chain(abi.options.keys())
-            .chain(abi.tuples.keys())
-            .chain(abi.results.keys());
-        for name in made {
-            self.structure(&Ty::Struct(name.clone()));
+        for ty in abi.structs.values() {
+            self.structure(ty);
         }
         for i in 0..api.records.len() {
-            self.structure(&abi.ty(&Type::Record(i)));
+            self.structure(&Type::Record(i));
         }
         for i in 0..api.enums.len() {
-            self.structure(&abi.ty(&Type::Enum(i)));
-        }
-        for output in abi.outputs.values() {
-            self.slot(output);
+            self.structure(&Type::Enum(i));
         }
 
         for (i, it) in api.objects.iter().enumerate() {
-            let name = abi.object(i);
-            self.line(format!(
-                "{}/** Free the handle, and drop its value if it still has one. */",
-                comment(&format!("{}\n\n{}", it.path.join("::"), it.docs), "")
-            ));
-            self.type_functions(&Type::Object(i));
-            if abi.refable(i) {
-                self.line(format!(
-                    "/** A borrow of the handle's value, as a _ref function takes it. It is checked as the handle is on each call, and lives as
- * the handle does. A mutable borrow's shared field is for a call that takes a `&T`. */
-static inline {name}_ref {name}_as_ref(const {name} *self) {{
-	{name}_ref borrowed = {{ {{ self, 0, NULL, 0 }} }};
-	return borrowed;
-}}
-static inline {name}_mut {name}_as_mut({name} *self) {{
-	{name}_mut borrowed = {{ {{ {{ self, 0, NULL, 1 }} }} }};
-	return borrowed;
-}}"
-                ));
+            let about = format!("{}\n\n{}", it.path.join("::"), it.docs);
+            for (n, (own, sig)) in abi.own(i).into_iter().enumerate() {
+                let about = if n == 0 { about.as_str() } else { "" };
+                self.own(i, own, &sig, about);
             }
             self.functions(&it.methods, Some(&Type::Object(i)));
         }
         for (i, it) in api.records.iter().enumerate() {
-            self.value(Type::Record(i), &it.methods);
+            self.functions(&it.methods, Some(&Type::Record(i)));
         }
         for (i, it) in api.enums.iter().enumerate() {
-            self.value(Type::Enum(i), &it.methods);
+            self.functions(&it.methods, Some(&Type::Enum(i)));
         }
         self.functions(&api.functions, None);
     }
 
-    /// A value struct, after the structs that its fields hold.
-    fn structure(&mut self, ty: &Ty) {
+    /// The struct of a plain value, after the structs that its fields hold.
+    fn structure(&mut self, ty: &Type) {
         let abi = self.abi;
-        let Ty::Struct(name) = ty else { return };
+        let Ty::Struct(name) = abi.ty(ty) else { return };
         if !self.defined.insert(name.clone()) {
             return;
         }
@@ -248,73 +223,45 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
                 comment(docs, "")
             )
         };
-        if let Some(n) = abi.arrays.get(name) {
-            let n = (*n).max(1);
-            return self.line(whole("", &format!("\tuint8_t items[{n}];\n")));
-        }
-        if let Some(item) = abi.lists.get(name) {
-            let item = abi.ty(item);
-            self.structure(&item);
-            let ptr = match &item {
-                Ty::Handle { name, .. } => format!("{name} *const *ptr"),
-                item => decl(&Ty::In(Box::new(item.clone())), "ptr"),
-            };
-            let free = join(name, "free");
-            let docs = format!(
-                "Items. Passed in, an array that Rust reads during the call and never frees, but in a `&mut self` receiver, which Rust \
-                 writes back.\nReturned, an array to free once with {free}, which frees its first len items too: set len to 0 first to keep \
-                 them.\nA null ptr is None."
-            );
-            let fields = format!("\t{ptr};\n\tsize_t len;\n\tvoid *owner;\n");
-            return self.line(whole(&docs, &fields) + &format!("\nvoid {free}({name} vec);\n"));
-        }
-        if let Some(inner) = abi.options.get(name) {
-            let inner = abi.ty(inner);
-            self.structure(&inner);
-            let value = match inner {
+        let mut part = |ty: &Type, field: &str| {
+            self.structure(ty);
+            match abi.ty(ty) {
                 Ty::Void => String::new(),
-                inner => format!("\t{};\n", decl(&inner, "value")),
-            };
-            return self.line(whole("", &format!("\tbool some;\n{value}")));
-        }
-        if let Some((ok, err)) = abi.results.get(name) {
-            let mut fields = "\tbool ok;\n".to_string();
-            for (ty, field) in [(ok, "value"), (err, "error")] {
-                let ty = abi.ty(ty);
-                if ty != Ty::Void {
-                    self.structure(&ty);
-                    fields += &format!("\t{};\n", decl(&ty, field));
-                }
+                ty => format!("\t{};\n", declare(&ty, field, abi)),
             }
-            return self.line(whole(
-                "Its value if ok, or else its error. The other is zeroed.",
-                &fields,
-            ));
-        }
-        if let Some(elements) = abi.tuples.get(name) {
-            let mut fields = String::new();
-            for (n, ty) in elements.iter().enumerate() {
-                let ty = abi.ty(ty);
-                self.structure(&ty);
-                fields += &format!("\t{};\n", decl(&ty, &format!("_{n}")));
-            }
-            return self.line(whole("", &fields));
-        }
-        if let Some(i) = (0..abi.api.records.len()).find(|i| abi.record(*i) == *name) {
-            let record = &abi.api.records[i];
-            let fields = match &record.opaque {
-                Some(it) => format!(
-                    "\t/** Its bytes, which only Rust reads: copy it, but never make or change one. */\n\t{} opaque[{}];\n",
-                    c_unit(it.unit()),
-                    it.units()
-                ),
-                None => self.fields(&record.fields),
-            };
-            return self.line(whole(&record.docs, &fields));
-        }
-        let Some(i) = (0..abi.api.enums.len()).find(|i| abi.enumeration(*i) == *name) else {
-            return;
         };
+        let (docs, fields) = match ty {
+            Type::Array(n, it) => ("", part(it, &format!("items[{n}]"))),
+            Type::Option(it) => ("", "\tbool some;\n".to_string() + &part(it, "value")),
+            Type::Result(ok, err) => (
+                "Its value if ok, or else its error.",
+                "\tbool ok;\n".to_string() + &part(ok, "value") + &part(err, "error"),
+            ),
+            Type::Tuple(all) => {
+                let all = all.iter().enumerate();
+                ("", all.map(|(n, it)| part(it, &format!("_{n}"))).collect())
+            }
+            Type::Record(i) => {
+                let record = &abi.api.records[*i];
+                let fields = match &record.opaque {
+                    Some(it) => format!(
+                        "\t/** Its bytes, which only Rust reads: copy it, but never make, change or compare one. */\n\tuint{}_t opaque[{}];\n",
+                        8 * it.unit(),
+                        it.units()
+                    ),
+                    None => self.fields(&record.fields),
+                };
+                (record.docs.as_str(), fields)
+            }
+            Type::Enum(i) => return self.tagged(*i, &name),
+            _ => return,
+        };
+        self.line(whole(docs, &fields));
+    }
+
+    /// The struct of an enum with data: a tag, and a union of what each variant has.
+    fn tagged(&mut self, i: usize, name: &str) {
+        let abi = self.abi;
         let it = &abi.api.enums[i];
         let tag = join(name, "tag");
         let mut tags = String::new();
@@ -333,9 +280,9 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
             ));
         }
         self.line(format!("typedef enum {tag} {{\n{tags}}} {tag};\n"));
-        self.line(whole(
-            &it.docs,
-            &format!("\t{tag} tag;\n\tunion {{\n{members}\t}};\n"),
+        let docs = comment(&it.docs, "");
+        self.line(format!(
+            "{docs}typedef struct {name} {{\n\t{tag} tag;\n\tunion {{\n{members}\t}};\n}} {name};\n"
         ));
     }
 
@@ -343,52 +290,70 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
     fn fields(&mut self, fields: &[Field]) -> String {
         let mut text = String::new();
         for it in fields {
-            let ty = self.abi.ty(&it.ty);
-            self.structure(&ty);
+            self.structure(&it.ty);
             text += &comment(&it.docs, "\t");
-            text += &format!("\t{};\n", decl(&ty, &escape(&it.name)));
+            text += &format!(
+                "\t{};\n",
+                declare(&self.abi.ty(&it.ty), &escape(&it.name), self.abi)
+            );
         }
         text
     }
 
-    /// Where a closure sets its output.
-    fn slot(&mut self, output: &Output) {
-        let abi = self.abi;
-        let slot = join(&abi.output(output), "slot");
-        self.line(format!("typedef struct {slot} {slot};"));
-        let set = abi.slot_set(output);
-        let fail = abi.slot_fail(output);
-        let other = (fail.as_ref()).map_or(String::new(), |it| format!(", or else {}", it.name));
-        self.line(comment(
-            &format!(
-                "What a closure returns. It calls {}{other} once with the slot that it got, before it returns.\n\
-                 The value is taken as a parameter that is taken by value is.",
-                set.name
+    /// A function that an object has for its handle.
+    fn own(&mut self, i: usize, own: Own, sig: &Sig, about: &str) {
+        let name = self.abi.object(i);
+        let item = self.abi.api.objects[i].form.block();
+        let item = item.map_or(String::new(), |it| named(&self.abi.ty(it), self.abi));
+        let (docs, body) = match own {
+            Own::Free => (format!("{about}\n\nFree the handle, and drop its value if it still has one."), None),
+            Own::AsRef if sig.has_status() => (
+                "A borrow of all of it. Copies and allocates nothing.".to_string(),
+                None,
             ),
-            "",
-        )
-        .trim_end());
-        for sig in [Some(set), fail].into_iter().flatten() {
-            self.line(prototype(&sig, None));
-        }
-        self.line("");
-    }
-
-    fn value(&mut self, ty: Type, methods: &[Function]) {
-        self.type_functions(&ty);
-        self.functions(methods, Some(&ty));
-    }
-
-    fn type_functions(&mut self, ty: &Type) {
-        for sig in self.abi.type_functions(ty) {
-            let is_kept = matches!(sig.ret, Ty::Handle { .. } | Ty::Buf);
-            if sig.name.ends_with("_drop") {
-                self.line(
-                    "/** Drop the value now, and leave the handle to be freed: a later call fails as moved, and a second drop does nothing. */",
-                );
+            Own::AsRef => (
+                "A borrow of the handle's value, which is checked as the handle is, and lives as the handle does. Copies and allocates nothing."
+                    .to_string(),
+                Some("{ self, 0, NULL, 0 }".to_string()),
+            ),
+            Own::AsMut => (
+                "A borrow of all of it, whose bytes the caller may change until it uses the handle again. Copies and allocates nothing."
+                    .to_string(),
+                None,
+            ),
+            Own::View => (
+                format!(
+                    "A borrow of the caller's own, which nothing checks: it has to stay as it is for as long as anything borrows from it. Copies \
+                     and allocates nothing. {name}_clone makes one that Rust owns."
+                ),
+                Some(format!("{{ ptr ? ptr : (const {item} *)(const void *)\"\", len, (const void *)1, 0 }}")),
+            ),
+            Own::ViewMut => (
+                format!("As {name}_view, for a function to change. Nothing else may use the bytes meanwhile."),
+                Some(format!("{{ ptr ? ptr : ({item} *)(void *)\"\", len, (const void *)1, 0 }}")),
+            ),
+            Own::ViewText => (
+                format!(
+                    "Borrow the caller's own text, and give whether it is UTF-8. Nothing checks after that: it has to stay as it is for as long as \
+                     anything borrows from it. Copies and allocates nothing. {name}_clone makes one that Rust owns."
+                ),
+                None,
+            ),
+        };
+        self.out += &comment(&docs, "");
+        let is_given = own != Own::Free;
+        match body {
+            None => {
+                self.line(prototype(sig, is_given.then_some(&*self.abi.prefix), self.abi) + "\n")
             }
-            let library = is_kept.then_some(&*self.abi.prefix);
-            self.line(prototype(&sig, library));
+            Some(value) => {
+                let head = prototype(sig, None, self.abi);
+                let head = head.trim_end_matches(';');
+                let ret = named(&sig.ret, self.abi);
+                self.line(format!(
+                    "static inline {head} {{\n\t{ret} borrowed = {value};\n\treturn borrowed;\n}}\n"
+                ));
+            }
         }
     }
 
@@ -400,161 +365,95 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
 
     fn function(&mut self, function: &Function, owner: Option<&Type>) {
         let abi = self.abi;
-        let plain = abi.export(function, owner);
-        let twin = abi.twin(function, owner);
+        let sig = abi.sig(function, owner);
         let mut docs = function.docs.clone();
-        let named = |lent: bool| if lent { "a `snek_ref`" } else { "a copy" };
-        for (n, param) in function.params.iter().enumerate() {
-            let name = crate::name::parameter(&param.name);
-            if param.ty.written() && plain.is_some() {
-                docs += &format!(
-                    "\n\nRust writes what the call left in `{name}` through `{}`, whatever the call returns. The caller keeps what it \
-                     passed, but for an owned buffer, which Rust takes, and frees what Rust wrote as a returned value.",
-                    Abi::written(param)
-                );
-            }
-            if let Type::Closure(closure) = param.ty.base() {
-                docs += &format!(
-                    "\n\nRust calls `{name}` with `{}` during the call only. What it passes lives until `{name}` returns: free none of it.",
-                    Abi::data(param)
-                );
-                if let Some(output) = abi.closure_output(closure) {
-                    let set = abi.slot_set(&output).name;
-                    let fail = abi.slot_fail(&output);
-                    let fail = fail.map_or(String::new(), |it| format!(" or {}", it.name));
-                    docs += &format!(
-                        "\nBefore it returns, it must set its last argument once with {set}{fail}."
-                    );
-                } else if abi.owns(&closure.ok)
-                    || closure.err.as_ref().is_some_and(|it| abi.owns(it))
-                {
-                    docs += &format!(
-                        "\nA buffer that it returns is Rust's: {}_buf_copy makes one.",
-                        abi.prefix
-                    );
+        for it in &function.params {
+            if let Type::Closure(closure) = it.ty.base() {
+                let (name, data) = (parameter(&it.name), Abi::data(it));
+                docs += &format!("\n\nRust calls `{name}` with `{data}` during the call only.");
+                let has_handles = (closure
+                    .params
+                    .iter()
+                    .chain([&closure.ok])
+                    .chain(&closure.err))
+                .any(|it| it.some().is_object());
+                if has_handles {
+                    docs += " It gets handles of its own, to free, and gives Rust the ones that it returns.";
                 }
             }
-            let is_moved = matches!(&param.ty, Type::Object(i) if !abi.api.objects[*i].copy)
-                || matches!(&param.ty, Type::Option(it) if matches!(**it, Type::Object(_)));
-            if is_moved {
-                docs += &format!("\n\nIt moves the value out of `{name}`: free the handle after.");
-            }
-            let _ = n;
         }
-        if function.receiver == Some(Receiver::Owned)
-            && matches!(owner, Some(Type::Object(i)) if !abi.api.objects[*i].copy)
+        docs += "\n\n";
+        docs += &abi.api.costs(function, &parameter).join(" ");
+        if let Some(arg) = function.keeps() {
+            let name = match arg {
+                Arg::Param(n) => parameter(&function.params[n].name),
+                _ => "self".into(),
+            };
+            docs += &format!(
+                "\nWhat it returns keeps `{name}` borrowed until it is freed. Freeing `{name}` before is fine."
+            );
+        }
+        if function.receiver == Some(Receiver::Mut)
+            && function.slots().any(|it| it.0.some().is_ref())
         {
-            docs += "\n\nIt moves the value out of `self`: free the handle after.";
-        }
-        if function.keeps() {
-            docs += "\n\nWhat it returns borrows from its arguments: they stay borrowed until its value drops.";
-        }
-        if let Some(export) = &plain {
-            let is_copied = |ty: &Type| {
-                matches!(ty, Type::Ref(..))
-                    || matches!(ty, Type::Option(it) if matches!(**it, Type::Ref(..)))
-            };
-            if function.slots().any(|(ty, _)| is_copied(ty)) {
-                docs += &format!("\n\nIt returns {} of what it borrows.", named(false));
-            }
-            self.out += &comment(&docs, "");
-            self.prototypes(export, function, false);
-        }
-        let Some(twin) = twin else { return };
-        let mut docs = match &plain {
-            Some(it) => format!("As {}, with checked borrows.", it.call.name),
-            None => format!("{docs}\n\nIt has only this form, as what it returns can't be copied."),
-        };
-        for ((_, loan), back) in function.slots().zip(&twin.returns) {
-            let Some(Back { m, lent, optional }) = back else {
-                continue;
-            };
-            let what = match lent {
-                Lent::Object(i) => abi.object(*i),
-                Lent::Str => "text".into(),
-                Lent::Bytes => "bytes".into(),
-            };
-            let how = match m {
-                Mutability::Not => "a borrow",
-                Mutability::Mut => "a mutable borrow",
-            };
-            docs += &match loan.lender {
-                Some(Arg::Static) => {
-                    format!(" It returns {how} of {what} that lives as long as the program.")
-                }
-                _ => format!(
-                    " It returns {how} of {what} lent from what it borrows: a later use fails with SNEK_STATUS_OUTLIVED once that moved on."
-                ),
-            };
-            if *optional {
-                docs += " A null ptr is None.";
-            }
+            docs += "\nAny use of `self` ends what it lends.";
         }
         self.out += &comment(&docs, "");
-        self.prototypes(&twin.export, function, twin.returns[0].is_some());
-    }
-
-    fn prototypes(&mut self, export: &Export, function: &Function, is_lent: bool) {
-        let abi = self.abi;
-        let is_kept = match &export.call.ret {
-            Ty::Handle { .. } | Ty::Buf => true,
-            Ty::Struct(_) => !is_lent && abi.owns(&owned(&function.ok)),
-            Ty::Bool => function.err.is_some(),
-            _ => false,
-        };
-        let library = is_kept.then_some(&*abi.prefix);
-        self.line(prototype(&export.call, library));
+        let is_kept =
+            matches!(sig.ret, Ty::Handle { .. }) || sig.ret == Ty::Bool && function.err.is_some();
+        self.line(prototype(&sig, is_kept.then_some(&*abi.prefix), abi) + "\n");
     }
 }
 
 /// The declaration of a function, whose result a caller must use if it gives the library's name.
-fn prototype(sig: &Sig, library: Option<&str>) -> String {
+fn prototype(sig: &Sig, library: Option<&str>, abi: &Abi) -> String {
     let must_use = library.map_or(String::new(), |it| {
         format!("{}_MUST_USE ", it.to_uppercase())
     });
-    let params: Vec<String> = sig.params.iter().map(|(name, ty)| decl(ty, name)).collect();
+    let params = sig.params.iter().map(|(name, ty)| declare(ty, name, abi));
+    let params: Vec<String> = params.collect();
     let params = match params.is_empty() {
         true => "void".to_string(),
         false => params.join(", "),
     };
-    let whole = decl(&sig.ret, &format!("{}({params})", sig.name));
+    let whole = declare(&sig.ret, &format!("{}({params})", sig.name), abi);
     format!("{must_use}{whole};")
 }
 
+/// `ty` by itself.
+fn named(ty: &Ty, abi: &Abi) -> String {
+    declare(ty, "", abi).trim_end().to_string()
+}
+
 /// `ty` declaring `name`: a parameter, a field or, with an empty name, a type.
-pub fn decl(ty: &Ty, name: &str) -> String {
+pub fn declare(ty: &Ty, name: &str, abi: &Abi) -> String {
     let space = |it: &str| match name.is_empty() {
         true => it.to_string(),
         false => format!("{it} {name}"),
     };
-    let std = |it: &str| space(&crate::abi::std_c(it));
     match ty {
         Ty::Void => space("void"),
         Ty::Bool => space("bool"),
         Ty::Int(int) => space(c_int(*int)),
         Ty::F32 => space("float"),
         Ty::F64 => space("double"),
-        Ty::Buf => std("buf"),
-        Ty::U128 => std("u128"),
-        Ty::Struct(it) | Ty::Enum(it) | Ty::Ref(it) => space(it),
-        Ty::Handle { name: it, constant } => match constant {
-            true => format!("const {it} *{name}"),
-            false => format!("{it} *{name}"),
-        },
-        Ty::BytesRef => std("bytes_ref"),
-        Ty::BytesMut => std("bytes_mut"),
-        Ty::StrRef => std("str_ref"),
-        Ty::BytesArg => std("bytes_arg"),
-        Ty::StrArg => std("str_arg"),
-        Ty::Slot(it) => format!("{it} *{name}"),
-        Ty::Status => std("status"),
-        Ty::Out(inner) | Ty::InOut(inner) => decl(inner, &format!("*{name}")),
-        Ty::In(inner) => format!("const {}", decl(inner, &format!("*{name}"))),
+        Ty::U128 => space("snek_u128"),
+        Ty::Status => space("snek_status"),
+        Ty::Struct(it) | Ty::Enum(it) => space(it),
+        Ty::Ref(i) => space(&join(&abi.object(*i), "ref")),
+        Ty::Mut(i) => space(&join(&abi.object(*i), "mut")),
+        Ty::Handle { object, constant } => {
+            let constant = if *constant { "const " } else { "" };
+            format!("{constant}{} *{name}", abi.object(*object))
+        }
+        Ty::Out(it) | Ty::InOut(it) => declare(it, &format!("*{name}"), abi),
+        Ty::In(it) => format!("const {}", declare(it, &format!("*{name}"), abi)),
+        Ty::Text => format!("const char *{name}"),
         Ty::Fn(params, ret) => {
             let params: Vec<String> = (["void *data".to_string()].into_iter())
-                .chain(params.iter().map(|it| decl(it, "")))
+                .chain(params.iter().map(|it| declare(it, "", abi)))
                 .collect();
-            decl(ret, &format!("(*{name})({})", params.join(", ")))
+            declare(ret, &format!("(*{name})({})", params.join(", ")), abi)
         }
         Ty::Data => format!("void *{name}"),
     }
@@ -569,9 +468,10 @@ pub fn comment(docs: &str, indent: &str) -> String {
     // Neither may be inside a C comment.
     let docs = docs.replace("*/", "* /").replace("/*", "/ *");
     let mut out = String::new();
-    for (n, line) in docs.lines().enumerate() {
+    let mut lines: Vec<&str> = docs.lines().map(str::trim_end).collect();
+    lines.dedup_by(|one, other| one.is_empty() && other.is_empty());
+    for (n, line) in lines.into_iter().enumerate() {
         let lead = if n == 0 { "/**" } else { " *" };
-        let line = line.trim_end();
         let space = if line.is_empty() { "" } else { " " };
         // A `\` at a line's end would join it to the next.
         let line = line.trim_end_matches('\\');
@@ -579,16 +479,6 @@ pub fn comment(docs: &str, indent: &str) -> String {
     }
     out.truncate(out.len() - 1);
     out + " */\n"
-}
-
-/// The C type of each unit that an opaque value's struct holds, of `bytes` bytes.
-fn c_unit(bytes: u64) -> &'static str {
-    match bytes {
-        1 => "uint8_t",
-        2 => "uint16_t",
-        4 => "uint32_t",
-        _ => "uint64_t",
-    }
 }
 
 pub fn c_int(int: Int) -> &'static str {

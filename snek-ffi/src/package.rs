@@ -94,10 +94,7 @@ pub fn files(library: &Library) -> Result<Files> {
     let made = header::header(&abi);
     Ok(vec![
         (format!("include/{}.h", abi.prefix), made.text),
-        (
-            "include/snek/std.h".into(),
-            include_str!("../../snek-std/include/snek/std.h").into(),
-        ),
+        ("include/snek/std.h".into(), header::STD.into()),
         ("glue.rs".into(), glue::glue(&abi, made.contract)),
     ])
 }

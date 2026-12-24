@@ -1,17 +1,14 @@
-//! The runtime that the C glue of every crate shares: buffers, handles and lent functions across the C ABI. It is rust2's
+//! The runtime that the glue of every crate shares: handles, borrows of what they have, and lent functions. It is rust2's
 //! runtime, without its futures, for values that any thread may use and borrows of one handle. A library has one borrow table,
-//! whatever crates it is made of.
+//! whatever crates it is made of, and shares nothing with another library in the process.
 //!
-//! It isn't an API for code of your own: only the glue calls it. A function whose soundness rests on what the C side gave
-//! it, such as a handle, a buffer or a callback, is `unsafe`, and its `# Safety` section states the contract of the C ABI,
-//! which the glue passes on to C at each call.
-//!
-//! A buffer crosses between two libraries in one process through its owner's [`Vtable`]: each library frees, shares and
-//! reads only its own owners directly, and any other through that owner's vtable, whose layout [`ABI`] numbers.
+//! It isn't an API for code of your own: only the glue calls it. A function whose soundness rests on what the other side gave
+//! it, such as a handle or a callback, is `unsafe`, and its `# Safety` section states the contract, which the glue passes on
+//! at each call.
 //!
 //! A handle borrowed or moved in a way that Rust's rules forbid fails the call with a [`Status`], before any code of the
-//! crate runs. Any other broken contract across the ABI, such as a null handle or invalid UTF-8, aborts with a message that
-//! names the C function: there is no Rust caller to return an error to.
+//! crate runs. Any other broken contract, such as a null handle, aborts with a message that names the function: there is no
+//! Rust caller to return an error to.
 
 #![allow(
     unused_unsafe,
@@ -28,10 +25,11 @@
 
 use std::cell::{Cell, UnsafeCell};
 use std::ffi::{CStr, c_char, c_void};
+use std::hash::{BuildHasher, Hash, RandomState};
 use std::mem::MaybeUninit;
 use std::ops::{Deref, DerefMut};
-use std::sync::Arc;
 use std::sync::atomic::{self, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 
 mod borrow;
 mod lend;
@@ -43,10 +41,9 @@ use lend::Node;
 /// the nodes it holds.
 #[cfg(test)]
 pub use lend::{jam as jam_nodes, pooled};
-pub use refs::{BytesRef, Lent, OWNED_MUT, Ref, StrRef};
+pub use refs::{Lent, LentMut, Ref};
 // A lock in a static apart, since loom makes one anew each run.
 use std::sync::Mutex as StaticMutex;
-use std::sync::OnceLock;
 
 /// Abort with a message naming the C function whose contract was broken.
 #[cold]
@@ -58,8 +55,8 @@ pub fn fail(what: &str, msg: &str) -> ! {
 /// Why a call's check of a handle failed: a borrow or move Rust's borrow checker would
 /// refuse. The call returns before any Rust code runs, so every value is as it was, though a
 /// direct use the call checked before it failed may have ended a `&mut` borrow lent from its
-/// value, as any use of the value ends it in Rust. No status is 4 or 7, which were of values
-/// that stay on one thread.
+/// value, as any use of the value ends it in Rust. No status is 4, 5 or 7, which older
+/// headers had.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub enum Status {
@@ -70,20 +67,12 @@ pub enum Status {
     /// Another call or returned value borrows the value, so it cannot be borrowed exclusively or
     /// moved out.
     Borrowed = 3,
-    /// A shared borrow is used as a `&mut` one.
-    Lent = 5,
     /// A borrow is invalid: what lent it was borrowed exclusively, moved out, or freed since.
     Outlived = 6,
 }
 
 impl Status {
-    const ALL: [Self; 5] = [
-        Self::Moved,
-        Self::Exclusive,
-        Self::Borrowed,
-        Self::Lent,
-        Self::Outlived,
-    ];
+    const ALL: [Self; 4] = [Self::Moved, Self::Exclusive, Self::Borrowed, Self::Outlived];
 
     /// What broke, as a binding's error says it after the function's name.
     pub fn message(self) -> &'static str {
@@ -95,7 +84,6 @@ impl Status {
 			Self::Moved => c"a handle's value was moved out",
 			Self::Exclusive => c"a handle is borrowed exclusively",
 			Self::Borrowed => c"a handle is already borrowed",
-			Self::Lent => c"a shared borrow is used as a &mut one",
 			Self::Outlived => {
 				c"a borrow is invalid, as what lent it was borrowed exclusively, moved out, or freed since: get it again"
 			}
@@ -177,117 +165,7 @@ pub unsafe fn failed<R>(out: *mut i32, status: Status, what: &str) -> R {
     }
 }
 
-/// The number of this runtime's ABI: the layout of every type it shares between libraries and of
-/// [`Vtable`], and their contracts. Each library returns it from `<prefix>_std_abi`, which a caller checks once as it
-/// loads; a breaking change to any of them bumps it.
-pub const ABI: u32 = 1;
-
-/// What every owner of a returned [`Buf`] points at first: the functions of the library
-/// that made it, through which any other library in the process frees, shares, or reads
-/// it. Each is safe to call on any thread, as a library's own `buf_free` is.
-#[repr(C)]
-pub struct Vtable {
-    /// The [`ABI`] the owning library was built with; the only field a library of another
-    /// ABI may read.
-    pub abi: u32,
-    /// Free the owner, as its library's `buf_free` does.
-    pub free: unsafe extern "C" fn(owner: *mut c_void),
-    /// A second owner of the same bytes, as its library's `buf_clone` makes.
-    pub share: unsafe extern "C" fn(owner: *mut c_void) -> *mut c_void,
-    /// The whole buffer the owner holds, still owned by it.
-    pub view: unsafe extern "C" fn(owner: *mut c_void) -> Buf,
-}
-
-/// This library's owner of a returned buffer: its vtable, then the bytes, and once a
-/// `snek_ref` borrows them, the lender node that borrow names.
-#[repr(C)]
-struct Owner {
-    vtable: &'static Vtable,
-    bytes: bytes::Bytes,
-    /// Made by the first `<prefix>_buf_as_ref`, so a buffer no borrow names takes no node.
-    node: OnceLock<&'static Node>,
-}
-
-/// This library's vtable, a `static` so that its address, which tells an owner of this
-/// library from another's, is one.
-static VTABLE: Vtable = Vtable {
-    abi: ABI,
-    free: owner_free,
-    share: owner_share,
-    view: owner_view,
-};
-
-impl Owner {
-    fn new(bytes: bytes::Bytes) -> *mut c_void {
-        Box::into_raw(Box::new(Self {
-            vtable: &VTABLE,
-            bytes,
-            node: OnceLock::new(),
-        }))
-        .cast()
-    }
-
-    /// The node a borrow of its bytes names. Its bytes never change while it lives, so only
-    /// its drop, as the buffer is freed or moved into a call, ends a borrow.
-    fn node(&self) -> &'static Node {
-        self.node.get_or_init(Node::make)
-    }
-
-    /// The owner `owner` points at, if this library made it; else its library's vtable.
-    ///
-    /// # Safety
-    /// `owner` came from some library's `Buf`, and is not yet freed.
-    unsafe fn of<'a>(owner: *mut c_void, what: &str) -> Result<&'a Self, &'static Vtable> {
-        if owner.addr() & 1 != 0 {
-            fail(what, "a copy-only string cannot be shared, lent or taken");
-        }
-        // SAFETY: the caller's contract: every owner starts with a pointer to its vtable.
-        let vtable = unsafe { *owner.cast::<*const Vtable>() };
-        if std::ptr::eq(vtable, &VTABLE) {
-            // SAFETY: this library's, so an `Owner`.
-            return Ok(unsafe { &*owner.cast::<Self>() });
-        }
-        // Only the ABI number is read before it matches: another ABI's vtable may be shorter.
-        // SAFETY: every ABI's vtable starts with its number.
-        let abi = unsafe { vtable.cast::<u32>().read() };
-        if abi != ABI {
-            fail(
-                what,
-                &format!("a buffer's library has std ABI {abi}, and this one {ABI}"),
-            );
-        }
-        // SAFETY: a vtable of this ABI, which lives as long as its library.
-        Err(unsafe { &*vtable })
-    }
-}
-
-impl Drop for Owner {
-    fn drop(&mut self) {
-        if let Some(node) = self.node.get() {
-            // No use holds the bytes as their owner goes, as none races a free.
-            if node.borrow.take(&TABLE, TAKEN).is_err() {
-                fail(
-                    "a buffer's owner",
-                    "it was freed or moved into a call while a use of a snek_ref of it held it",
-                );
-            }
-            // SAFETY: the lock is taken, and the owner going was the node's one holder.
-            unsafe { node.free() };
-        }
-    }
-}
-
-unsafe extern "C" fn owner_free(owner: *mut c_void) {
-    // SAFETY: the vtable's contract: an owner of this library, freed once.
-    drop(unsafe { Box::from_raw(owner.cast::<Owner>()) });
-}
-
-unsafe extern "C" fn owner_share(owner: *mut c_void) -> *mut c_void {
-    // SAFETY: the vtable's contract: an owner of this library, not yet freed.
-    Owner::new(unsafe { &*owner.cast::<Owner>() }.bytes.clone())
-}
-
-/// Where an empty buffer or array Rust hands a caller points: a real address, never the
+/// Where an empty text or list that Rust lends points: a real address, never the
 /// dangling one an empty slice has, which a garbage collector scanning the caller's stack, as
 /// Go's does, rejects as no pointer at all. Aligned for any element.
 #[repr(align(16))]
@@ -295,365 +173,11 @@ struct Empty([u8; 16]);
 
 static EMPTY: Empty = Empty([0; 16]);
 
-/// The address of `items` that Rust hands a caller: [`EMPTY`]'s where there are none.
-fn address<T>(items: &[T]) -> *const T {
-    match items.is_empty() {
-        true => (&raw const EMPTY).cast(),
-        false => items.as_ptr(),
-    }
-}
-
-unsafe extern "C" fn owner_view(owner: *mut c_void) -> Buf {
-    // SAFETY: the vtable's contract: an owner of this library, not yet freed.
-    let bytes = &unsafe { &*owner.cast::<Owner>() }.bytes;
-    Buf {
-        ptr: address(bytes),
-        len: bytes.len(),
-        owner,
-    }
-}
-
-/// Another library's owner, held by a `Bytes` that frees it through its vtable once the
-/// last of them drops.
-struct Foreign {
-    owner: *mut c_void,
-    free: unsafe extern "C" fn(*mut c_void),
-    ptr: *const u8,
-    len: usize,
-}
-
-// SAFETY: a vtable's functions run on any thread, and the bytes never change while owned.
-unsafe impl Send for Foreign {}
-
-impl AsRef<[u8]> for Foreign {
-    fn as_ref(&self) -> &[u8] {
-        match self.len {
-            0 => &[],
-            // SAFETY: the owner's bytes, which live until it is freed.
-            len => unsafe { std::slice::from_raw_parts(self.ptr, len) },
-        }
-    }
-}
-
-impl Drop for Foreign {
-    fn drop(&mut self) {
-        // SAFETY: the owner is this one's, freed once.
-        unsafe { (self.free)(self.owner) }
-    }
-}
-
-/// Bytes across the ABI. Returned, an owned buffer the caller frees once. Passed in by
-/// value, one with an owner is Rust's, which it takes without a copy, through the owner's
-/// [`Vtable`] when another library made it, and one without is a view it copies or borrows
-/// for the call; behind a pointer, as an array's items are, it is only read. A null `ptr`
-/// is `None`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Buf {
-    pub ptr: *const u8,
-    pub len: usize,
-    pub owner: *mut c_void,
-}
-
-impl Buf {
-    pub const NONE: Self = Self {
-        ptr: std::ptr::null(),
-        len: 0,
-        owner: std::ptr::null_mut(),
-    };
-
-    pub fn is_none(&self) -> bool {
-        self.ptr.is_null()
-    }
-
-    /// The bytes a caller passed in, which it keeps, borrowed no longer than the buffer
-    /// is, so nothing kept past the call can hold them.
-    ///
-    /// # Safety
-    /// `ptr` points at `len` readable bytes while `self` lives.
-    pub unsafe fn bytes(&self, what: &str) -> &[u8] {
-        match (self.ptr.is_null(), self.len) {
-            (_, 0) => &[],
-            (true, _) => fail(what, "a buffer has a length but no pointer"),
-            // SAFETY: the caller's contract.
-            (false, len) => unsafe { std::slice::from_raw_parts(self.ptr, len) },
-        }
-    }
-
-    /// Take an owned buffer or share its range when the caller keeps it. Copy a view.
-    ///
-    /// # Safety
-    /// As [`Self::bytes`]. Any non-null owner came from a library's [`Self::owned`] and is live for the call. With `take`, nothing
-    /// else frees that owner.
-    pub unsafe fn bytes_in(self, what: &str, take: bool) -> bytes::Bytes {
-        if self.owner.is_null() {
-            // SAFETY: the caller lends readable bytes for the call.
-            return bytes::Bytes::copy_from_slice(unsafe { self.bytes(what) });
-        }
-        if take {
-            // SAFETY: the caller transfers this owner.
-            return unsafe { self.take(what) };
-        }
-        // SAFETY: the caller keeps the owner live through this read.
-        self.range(unsafe { self.shared(what) }, what)
-    }
-
-    /// As [`Self::bytes_in`], as a `Vec`, which reuses an owner's allocation it alone holds.
-    ///
-    /// # Safety
-    /// As [`Self::bytes_in`].
-    pub unsafe fn vec_in(self, what: &str, take: bool) -> Vec<u8> {
-        match take && !self.owner.is_null() {
-            // SAFETY: the caller's contract.
-            true => Vec::from(unsafe { self.take(what) }),
-            // SAFETY: the caller's contract.
-            false => unsafe { self.bytes(what) }.to_vec(),
-        }
-    }
-
-    /// As [`Self::vec_in`], checked to be UTF-8.
-    ///
-    /// # Safety
-    /// As [`Self::bytes_in`].
-    pub unsafe fn string_in(self, what: &str, take: bool) -> String {
-        // SAFETY: the caller's contract.
-        let bytes = unsafe { self.vec_in(what, take) };
-        match String::from_utf8(bytes) {
-            Ok(s) => s,
-            Err(_) => fail(what, "a string is not UTF-8"),
-        }
-    }
-
-    /// The bytes a caller passed in for the call alone: taken where it has an owner, which
-    /// they free after, else borrowed.
-    ///
-    /// # Safety
-    /// As [`Self::bytes_in`] taking.
-    pub unsafe fn hold<'a>(self, what: &str) -> Hold<'a> {
-        match !self.owner.is_null() {
-            // SAFETY: the caller's contract; a view lives as long as the call.
-            false => Hold::Lent(unsafe {
-                std::slice::from_raw_parts(self.bytes(what).as_ptr(), self.len)
-            }),
-            // SAFETY: the caller's contract.
-            true => Hold::Owned(unsafe { self.take(what) }),
-        }
-    }
-
-    /// The bytes an owned buffer holds, taken from its owner: `ptr` and `len` may be any
-    /// range of them, as a caller slices a buffer Rust returned. Another library's stay in
-    /// place, freed through its vtable once the last `Bytes` sharing them drops.
-    ///
-    /// # Safety
-    /// `owner` came from some library's [`Self::owned`], and is freed by nothing else.
-    unsafe fn take(self, what: &str) -> bytes::Bytes {
-        // SAFETY: the caller's contract.
-        let bytes = match unsafe { Owner::of(self.owner, what) } {
-            Ok(_) => {
-                // SAFETY: this library's, taken once.
-                let mut owner = unsafe { Box::from_raw(self.owner.cast::<Owner>()) };
-                std::mem::take(&mut owner.bytes)
-            }
-            Err(vtable) => {
-                // SAFETY: the caller's contract.
-                let whole = unsafe { (vtable.view)(self.owner) };
-                bytes::Bytes::from_owner(Foreign {
-                    owner: self.owner,
-                    free: vtable.free,
-                    ptr: whole.ptr,
-                    len: whole.len,
-                })
-            }
-        };
-        self.range(bytes, what)
-    }
-
-    /// The caller may have narrowed the buffer while its owner still spans all the bytes.
-    fn range(self, bytes: bytes::Bytes, what: &str) -> bytes::Bytes {
-        let start = (self.ptr as usize).wrapping_sub(bytes.as_ptr() as usize);
-        match self.len {
-            0 => bytes::Bytes::new(),
-            // Whole, as is: a slice of bytes made from a `Vec` would allocate to share them.
-            len if start == 0 && len == bytes.len() => bytes,
-            _ if start <= bytes.len() && self.len <= bytes.len() - start => {
-                bytes.slice(start..start + self.len)
-            }
-            _ => fail(what, "a buffer's bytes are not its owner's"),
-        }
-    }
-
-    /// A second owner of an owned buffer's bytes, sharing them: what a caller passes Rust
-    /// while it keeps the buffer.
-    ///
-    /// # Safety
-    /// `owner` came from some library's [`Self::owned`], and is not yet freed.
-    pub unsafe fn share(self, what: &str) -> Self {
-        if self.owner.is_null() {
-            fail(what, "a buffer has no owner to share");
-        }
-        // SAFETY: the caller's contract.
-        let owner = match unsafe { Owner::of(self.owner, what) } {
-            Ok(owner) => Owner::new(owner.bytes.clone()),
-            // SAFETY: the caller's contract.
-            Err(vtable) => unsafe { (vtable.share)(self.owner) },
-        };
-        Self { owner, ..self }
-    }
-
-    /// The whole of the bytes an owned buffer's owner holds, shared with it, which stays the
-    /// caller's.
-    ///
-    /// # Safety
-    /// As [`Self::share`].
-    pub unsafe fn shared(&self, what: &str) -> bytes::Bytes {
-        // SAFETY: the caller's contract.
-        match unsafe { Owner::of(self.owner, what) } {
-            Ok(owner) => owner.bytes.clone(),
-            // SAFETY: the caller's contract; the second owner is the `Bytes`'.
-            Err(_) => unsafe { Self::of_owner(self.share(what).owner).take(what) },
-        }
-    }
-
-    /// The string a caller passed in, which it keeps.
-    ///
-    /// # Safety
-    /// As [`Self::bytes`].
-    pub unsafe fn str(&self, what: &str) -> &str {
-        // SAFETY: the caller's contract.
-        let bytes = unsafe { self.bytes(what) };
-        match std::str::from_utf8(bytes) {
-            Ok(s) => s,
-            Err(_) => fail(what, "a string is not UTF-8"),
-        }
-    }
-
-    /// A view of bytes Rust keeps, for a callback to read during its call.
-    pub fn view(bytes: &[u8]) -> Self {
-        Self {
-            ptr: address(bytes),
-            len: bytes.len(),
-            owner: std::ptr::null_mut(),
-        }
-    }
-
-    /// Bytes handed to the caller, which frees them.
-    pub fn owned(bytes: bytes::Bytes) -> Self {
-        let ptr = address(&bytes);
-        let len = bytes.len();
-        let owner = Owner::new(bytes);
-        Self { ptr, len, owner }
-    }
-
-    pub fn string(string: String) -> Self {
-        Self::owned(string.into())
-    }
-
-    pub fn vec(vec: Vec<u8>) -> Self {
-        Self::owned(vec.into())
-    }
-
-    /// The buffer `owner` holds, as [`Self::owned`] returned it.
-    ///
-    /// # Safety
-    /// `owner` came from some library's [`Self::owned`], and is not yet freed.
-    pub unsafe fn of_owner(owner: *mut c_void) -> Self {
-        // SAFETY: the caller's contract.
-        match unsafe { Owner::of(owner, "of_owner") } {
-            Ok(own) => Self {
-                ptr: address(&own.bytes),
-                len: own.bytes.len(),
-                owner,
-            },
-            // SAFETY: the caller's contract.
-            Err(vtable) => unsafe { (vtable.view)(owner) },
-        }
-    }
-
-    /// A `&[u8]` of an owned buffer's bytes, `ptr` and `len` any range of them as a caller
-    /// slices one, naming its owner, so a use after the buffer is freed or moved into a call
-    /// fails with [`Status::Outlived`]: what `<prefix>_buf_as_ref` makes.
-    ///
-    /// # Safety
-    /// `owner` is null or came from some library's [`Self::owned`], and is not yet freed.
-    pub unsafe fn lend(self, what: &str) -> BytesRef {
-        if self.owner.is_null() {
-            fail(
-                what,
-                "a buffer with no owner lends no snek_ref: copy it with buf_copy first",
-            );
-        }
-        // SAFETY: the caller's contract.
-        let Ok(owner) = (unsafe { Owner::of(self.owner, what) }) else {
-            fail(
-                what,
-                "a buffer another library made lends no snek_ref here: copy it with buf_copy first",
-            )
-        };
-        let start = (self.ptr as usize).wrapping_sub(owner.bytes.as_ptr() as usize);
-        let ptr = match self.len {
-            0 => address::<u8>(&[]),
-            len if start <= owner.bytes.len() && len <= owner.bytes.len() - start => self.ptr,
-            _ => fail(what, "a buffer's bytes are not its owner's"),
-        };
-        BytesRef {
-            raw: Ref::new(ptr.cast(), self.len, owner.node().lend()),
-        }
-    }
-
-    /// A `&str` of an owned buffer's bytes, as [`Self::lend`] makes a `&[u8]`, checked to be
-    /// UTF-8 here, once, so no use checks them again: what `<prefix>_str_as_ref` makes.
-    ///
-    /// # Safety
-    /// As [`Self::lend`].
-    pub unsafe fn lend_str(self, what: &str) -> StrRef {
-        // SAFETY: the caller's contract.
-        let bytes = unsafe { self.lend(what) };
-        // SAFETY: `lend` checked the range is the owner's, which the caller's contract keeps.
-        let text = unsafe { std::slice::from_raw_parts(bytes.raw.ptr.cast::<u8>(), bytes.raw.len) };
-        if std::str::from_utf8(text).is_err() {
-            fail(what, "a string is not UTF-8");
-        }
-        StrRef { bytes }
-    }
-
-    /// Free a buffer Rust returned, through its library's vtable; a view or `None` frees
-    /// nothing.
-    ///
-    /// # Safety
-    /// A view, or a buffer from some library's [`Self::owned`], freed once.
-    pub unsafe fn free(self) {
-        if self.owner.is_null() {
-            return;
-        }
-        // SAFETY: the caller's contract.
-        match unsafe { Owner::of(self.owner, "buf_free") } {
-            // SAFETY: the caller's contract.
-            Ok(_) => drop(unsafe { Box::from_raw(self.owner.cast::<Owner>()) }),
-            // SAFETY: the caller's contract.
-            Err(vtable) => unsafe { (vtable.free)(self.owner) },
-        }
-    }
-}
-
-/// Bytes passed in for a call: a view borrowed for it, or a buffer Rust took, freed after.
-pub enum Hold<'a> {
-    Lent(&'a [u8]),
-    Owned(bytes::Bytes),
-}
-
-impl Hold<'_> {
-    pub fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Lent(bytes) => bytes,
-            Self::Owned(bytes) => bytes,
-        }
-    }
-
-    pub fn str(&self, what: &str) -> &str {
-        match std::str::from_utf8(self.bytes()) {
-            Ok(s) => s,
-            Err(_) => fail(what, "a string is not UTF-8"),
-        }
+/// The address of `items` that Rust lends: [`EMPTY`]'s where there are none.
+fn address<T>(items: *const [T]) -> *const T {
+    match items.len() {
+        0 => (&raw const EMPTY).cast(),
+        _ => items.cast(),
     }
 }
 
@@ -678,67 +202,10 @@ impl U128 {
     }
 }
 
-/// `Vec<T>` across the ABI, as an array of its elements' C values. Passed in, a view Rust
-/// copies each element out of and never frees. Returned, an array the caller frees once,
-/// with what its first `len` elements hold. A null `ptr` is `None`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct List<T> {
-    pub ptr: *const T,
-    pub len: usize,
-    pub owner: *mut c_void,
-}
-
-impl<T: Copy> List<T> {
-    pub const NONE: Self = Self {
-        ptr: std::ptr::null(),
-        len: 0,
-        owner: std::ptr::null_mut(),
-    };
-
-    pub fn is_none(&self) -> bool {
-        self.ptr.is_null()
-    }
-
-    /// The elements a caller passed in, which it keeps.
-    ///
-    /// # Safety
-    /// `ptr` points at `len` readable elements while `self` lives.
-    pub unsafe fn items(&self, what: &str) -> &[T] {
-        match (self.ptr.is_null(), self.len) {
-            (_, 0) => &[],
-            (true, _) => fail(what, "an array has a length but no pointer"),
-            // SAFETY: the caller's contract.
-            (false, len) => unsafe { std::slice::from_raw_parts(self.ptr, len) },
-        }
-    }
-
-    /// Elements handed to the caller, which frees them.
-    pub fn owned(items: Vec<T>) -> Self {
-        let items = Box::new(items);
-        Self {
-            ptr: address(&items),
-            len: items.len(),
-            owner: Box::into_raw(items).cast(),
-        }
-    }
-
-    /// Free an array Rust returned, after `each` frees what each of its first `len`
-    /// elements holds: a binding that took the elements frees the array with `len` 0.
-    ///
-    /// # Safety
-    /// `owner` is null or came from [`Self::owned`], and is freed once.
-    pub unsafe fn free(self, what: &str, each: impl Fn(T)) {
-        if self.owner.is_null() {
-            return;
-        }
-        // SAFETY: the caller's contract.
-        let items = unsafe { Box::from_raw(self.owner.cast::<Vec<T>>()) };
-        if !std::ptr::eq(self.ptr, address(&items)) || self.len > items.len() {
-            fail(what, "an array is not as Rust returned it");
-        }
-        items[..self.len].iter().copied().for_each(each);
-    }
+/// A hash of `value`, which is another in each process, so that no peer can choose values that share one.
+pub fn hash<T: Hash + ?Sized>(value: &T) -> u64 {
+    static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    STATE.hash_one(value)
 }
 
 /// Columns of [`TABLE`]: threads borrowing at once before two share one.
@@ -782,39 +249,6 @@ fn column() -> usize {
         .unwrap_or(0)
 }
 
-/// A handle of a `Copy` value that nothing borrows for longer than a call, so no use of it is checked.
-pub struct Plain<T>(std::marker::PhantomData<T>);
-
-impl<T: Copy + Send + Sync + 'static> Plain<T> {
-    /// Own a copy until the caller frees its handle.
-    pub fn new(value: T) -> *const c_void {
-        Arc::into_raw(Arc::new(value)).cast()
-    }
-
-    /// Read a live handle for this call.
-    ///
-    /// # Safety
-    /// The handle came from this type and stays live for the borrow.
-    pub unsafe fn peek<'a>(handle: *const c_void, what: &str) -> Peek<'a, T> {
-        if handle.is_null() {
-            fail(what, "a handle is null");
-        }
-        // SAFETY: the caller keeps this Arc count alive.
-        Peek(unsafe { &*handle.cast::<T>() })
-    }
-
-    /// Release the caller's count.
-    ///
-    /// # Safety
-    /// The handle is null or a live handle of this type, released once.
-    pub unsafe fn free(handle: *const c_void) {
-        if !handle.is_null() {
-            // SAFETY: the caller returns the count from `new` exactly once.
-            drop(unsafe { Arc::from_raw(handle.cast::<T>()) });
-        }
-    }
-}
-
 /// A value behind a handle: shared through an `Arc`, and borrowed as Rust borrows it, with
 /// the borrow checked at run time by its [`Node`]. A value that is not `Sync` is borrowed by one
 /// call at a time.
@@ -835,39 +269,8 @@ pub struct Object<T> {
 pub struct Loan(#[expect(dead_code, reason = "held for its drop")] Arc<dyn Send + Sync>);
 
 impl Loan {
-    /// A loan of what `lender` holds: a [`SharedArc`] or a [`Kept`].
-    pub fn new(lender: impl Send + Sync + 'static) -> Self {
+    pub fn new<T: Send + Sync + 'static>(lender: SharedArc<T>) -> Self {
         Self(Arc::new(lender))
-    }
-}
-
-/// A value of the caller's that Rust copied, for a returned value to borrow: it stays where it is until this drops.
-pub struct Kept<T: ?Sized>(std::ptr::NonNull<T>);
-
-// SAFETY: it owns the value, as a `Box` does.
-unsafe impl<T: ?Sized + Send> Send for Kept<T> {}
-// SAFETY: as above.
-unsafe impl<T: ?Sized + Sync> Sync for Kept<T> {}
-
-impl<T: ?Sized> Kept<T> {
-    pub fn new(value: impl Into<Box<T>>) -> Self {
-        Self(std::ptr::NonNull::from(Box::leak(value.into())))
-    }
-
-    /// The value, borrowed for as long as the caller says.
-    ///
-    /// # Safety
-    /// The borrow ends before this drops.
-    pub unsafe fn lent<'a>(&self) -> &'a T {
-        // SAFETY: it lives until this drops, by the caller's contract after the borrow.
-        unsafe { self.0.as_ref() }
-    }
-}
-
-impl<T: ?Sized> Drop for Kept<T> {
-    fn drop(&mut self) {
-        // SAFETY: `new` leaked it, and nothing borrows it any more.
-        drop(unsafe { Box::from_raw(self.0.as_ptr()) });
     }
 }
 
@@ -1065,20 +468,6 @@ impl<T> Object<T> {
         Ok(Shared { object, ticket })
     }
 
-    /// Borrow the value shared for a call, uncounted: no export borrows a value of its type
-    /// exclusively, moves it out, or lends it, and it is `Sync`, so no borrow can conflict
-    /// with this one, which costs no atomic operation.
-    ///
-    /// # Safety
-    /// As [`Self::borrow`], for such a type alone.
-    pub unsafe fn peek<'a>(handle: *const c_void, what: &str) -> Peek<'a, T>
-    where
-        T: Sync,
-    {
-        // SAFETY: the caller's contract.
-        Peek(unsafe { &*Self::get(handle, what).value() })
-    }
-
     /// Borrow a value that is not `Sync` shared for a call: for one call at a time, whatever its thread. It ends no borrow lent
     /// from the value but a `&mut` one, as any shared use does.
     ///
@@ -1150,9 +539,9 @@ impl<T> Object<T> {
     ///
     /// # Safety
     /// As [`Self::borrow`], kept alive until `takes` commits or drops.
-    pub unsafe fn reserve<'a>(
+    pub unsafe fn reserve<'a, const N: usize>(
         handle: *const c_void,
-        takes: &mut Takes<'a>,
+        takes: &mut Takes<'a, N>,
         what: &str,
     ) -> Result<(), Status> {
         // SAFETY: the caller's contract.
@@ -1174,36 +563,13 @@ impl<T> Object<T> {
         drop(unsafe { (*(*handle.cast::<Self>()).loan.get()).take() });
     }
 
-    /// Borrow a `Copy` value shared until `takes` drops, so [`Self::held`] copies it out
-    /// once the call's moves commit, and no check after them can fail. A `Copy` type has no
-    /// `Cell` in it, so any number of threads may copy one that isn't `Sync`.
+    /// The value that [`Self::reserve`] reserved, to look at before the call commits to move it.
     ///
     /// # Safety
-    /// As [`Self::reserve`].
-    pub unsafe fn hold<'a>(
-        handle: *const c_void,
-        takes: &mut Takes<'a>,
-        what: &str,
-    ) -> Result<(), Status>
-    where
-        T: Copy,
-    {
-        // SAFETY: the caller's contract.
-        let node = unsafe { Self::get(handle, what) }.node;
-        takes.held.push((node, node.shared()?));
-        Ok(())
-    }
-
-    /// A copy of the value [`Self::hold`] borrowed.
-    ///
-    /// # Safety
-    /// It borrowed `handle`'s value into a `Takes` not yet dropped.
-    pub unsafe fn held(handle: *const c_void) -> T
-    where
-        T: Copy,
-    {
-        // SAFETY: the caller's contract: the borrow excludes every write.
-        unsafe { *(*handle.cast::<Self>()).value() }
+    /// It did so for `handle`'s value, which nothing has moved out yet.
+    pub unsafe fn reserved<'a>(handle: *const c_void) -> &'a T {
+        // SAFETY: the caller's contract: RESERVED excludes every other access.
+        unsafe { &*(*handle.cast::<Self>()).value() }
     }
 
     /// Move out the value [`Self::reserve`] reserved for a call whose `Takes` committed, leaving
@@ -1217,6 +583,39 @@ impl<T> Object<T> {
         object.node.bump();
         // SAFETY: TAKEN excludes every other access, and the value is never read again.
         unsafe { (*object.value.get()).assume_init_read() }
+    }
+
+    /// Move out the value of a handle that a callback gave, and free the handle.
+    ///
+    /// # Safety
+    /// As [`Self::borrow`], and `handle` isn't used again.
+    pub unsafe fn into_value(handle: *const c_void, what: &str) -> T {
+        let mut takes = Takes::<1>::default();
+        // SAFETY: the caller's contract.
+        check(unsafe { Self::reserve(handle, &mut takes, what) }, what);
+        takes.commit();
+        // SAFETY: it did so, and this is the one read.
+        let value = unsafe { Self::taken(handle) };
+        // SAFETY: the caller's contract.
+        unsafe { Self::free(handle) };
+        value
+    }
+
+    /// Borrow a slice or text of the value for as long as no use of the value ends the borrow.
+    ///
+    /// # Safety
+    /// As [`Self::borrow`].
+    pub unsafe fn lend<U>(
+        handle: *const c_void,
+        what: &str,
+        part: impl FnOnce(&T) -> &[U],
+    ) -> Result<Ref, Status>
+    where
+        T: Sync,
+    {
+        // SAFETY: the caller's contract.
+        let value = unsafe { Self::borrow(handle, what) }?;
+        Ok(Ref::slice(part(&value), value.lends()))
     }
 
     /// Drop the value now, as a move out would, leaving the handle to be freed. A later use fails
@@ -1281,67 +680,34 @@ impl<T> Drop for Object<T> {
     }
 }
 
-/// The values a call reserved to move out, given back unless it commits: so a call whose
-/// later check fails moved nothing. A call's first few allocate nothing. It also holds the
-/// `Copy` values the call copies out borrowed until it drops, after they are copied.
-#[derive(Default)]
-pub struct Takes<'a> {
-    first: [Option<&'a Borrow>; 2],
-    rest: Vec<&'a Borrow>,
-    held: Vec<(&'static Node, Ticket)>,
+/// The values a call reserved to move out, at most `N`, given back unless it commits: so a call whose later check fails moved
+/// nothing.
+pub struct Takes<'a, const N: usize>([Option<&'a Borrow>; N]);
+
+impl<const N: usize> Default for Takes<'_, N> {
+    fn default() -> Self {
+        Self([None; N])
+    }
 }
 
-impl<'a> Takes<'a> {
+impl<'a, const N: usize> Takes<'a, N> {
     fn push(&mut self, state: &'a Borrow) {
-        match self.first.iter_mut().find(|slot| slot.is_none()) {
-            Some(slot) => *slot = Some(state),
-            None => self.rest.push(state),
-        }
+        let slot = self.0.iter_mut().find(|it| it.is_none());
+        *slot.expect("the glue counts them") = Some(state);
     }
 
     /// Mark every value reserved moved out, for the call to move out.
     pub fn commit(&mut self) {
-        for state in self
-            .first
-            .iter_mut()
-            .filter_map(Option::take)
-            .chain(self.rest.drain(..))
-        {
+        for state in self.0.iter_mut().filter_map(Option::take) {
             state.set(TAKEN);
         }
     }
 }
 
-impl Drop for Takes<'_> {
+impl<const N: usize> Drop for Takes<'_, N> {
     fn drop(&mut self) {
-        for state in self.first.iter().flatten().chain(&self.rest) {
+        for state in self.0.iter().flatten() {
             state.set(0);
-        }
-        for (node, ticket) in self.held.drain(..) {
-            node.release(ticket);
-        }
-    }
-}
-
-/// Frees the buffers C handed Rust in arguments a call has not lifted yet, unless the call
-/// lifts them: so a call a check refuses leaks none of what it was given.
-pub struct Unlifted<F: FnOnce()>(Option<F>);
-
-impl<F: FnOnce()> Unlifted<F> {
-    pub fn new(release: F) -> Self {
-        Self(Some(release))
-    }
-
-    /// The call passed its checks and lifts the arguments, which then own the buffers.
-    pub fn lifted(mut self) {
-        self.0 = None;
-    }
-}
-
-impl<F: FnOnce()> Drop for Unlifted<F> {
-    fn drop(&mut self) {
-        if let Some(release) = self.0.take() {
-            release();
         }
     }
 }
@@ -1375,16 +741,6 @@ impl<T> Deref for Shared<'_, T> {
 impl<T> Drop for Shared<'_, T> {
     fn drop(&mut self) {
         self.object.node.release(self.ticket);
-    }
-}
-
-/// [`Object::peek`]'s borrow, which ends with nothing to release.
-pub struct Peek<'a, T>(&'a T);
-
-impl<T> Deref for Peek<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        self.0
     }
 }
 
@@ -1453,7 +809,7 @@ impl<T> Drop for Exclusive<'_, T> {
     }
 }
 
-/// A call's shared borrow of a value C passes as a `snek_ref`: of an owned handle, which the
+/// A call's shared borrow of a value that crosses as a [`Ref`]: of an owned handle, which the
 /// call borrows as it would the handle, or of a borrow Rust lent, whose lender it holds.
 pub enum Used<'a, T> {
     Shared(Shared<'a, T>),
@@ -1464,7 +820,7 @@ impl<T> Object<T> {
     /// Borrow the value of `r` shared for a call.
     ///
     /// # Safety
-    /// `r` is an owned handle's `snek_ref` of this type, which [`Self::borrow`]'s contract
+    /// `r` is an owned handle's [`Ref`] of this type, which [`Self::borrow`]'s contract
     /// covers, or a borrow Rust lent of a `T`, which [`Ref::hold`]'s does.
     pub unsafe fn used<'a>(r: Ref, what: &str) -> Result<Used<'a, T>, Status>
     where
@@ -1489,19 +845,6 @@ impl<T> Object<T> {
         // SAFETY: the caller's contract.
         unsafe { Self::borrow_alone(r.ptr, what) }
     }
-
-    /// Borrow the value of `r` exclusively for a call: a `&T`, an owned handle's
-    /// `<T>_as_ref` made or one Rust lent, fails with [`Status::Lent`].
-    ///
-    /// # Safety
-    /// As [`Self::used`].
-    pub unsafe fn used_mut<'a>(r: Ref, what: &str) -> Result<Exclusive<'a, T>, Status> {
-        match r.is_owned_mut() {
-            // SAFETY: the caller's contract.
-            true => unsafe { Self::borrow_mut(r.ptr, what) },
-            false => Err(Status::Lent),
-        }
-    }
 }
 
 impl<T> Used<'_, T> {
@@ -1510,6 +853,15 @@ impl<T> Used<'_, T> {
         match self {
             Used::Shared(shared) => shared.lends(),
             Used::Lent(lent) => lent.lends(),
+        }
+    }
+
+    /// The borrow that the value holds, for a clone of it to share.
+    pub fn loan(&self) -> Option<Loan> {
+        match self {
+            Used::Shared(shared) => shared.loan(),
+            // No value that borrows is ever lent.
+            Used::Lent(_) => None,
         }
     }
 }
@@ -1522,121 +874,6 @@ impl<T> Deref for Used<'_, T> {
             Used::Lent(lent) => lent,
         }
     }
-}
-
-impl<'a> Lent<'a, [u8]> {
-    /// Borrow the bytes `r` names for a call.
-    ///
-    /// # Safety
-    /// `r` is a borrow Rust lent of `r.raw.len` bytes, as [`Ref::hold`]'s contract says.
-    pub unsafe fn bytes(r: BytesRef, what: &str) -> Result<Self, Status> {
-        let r = r.raw;
-        if r.is_owned() {
-            fail(
-                what,
-                "a borrow of bytes names no lender, as no `_ref` function or buf_as_ref returns",
-            );
-        }
-        // SAFETY: the caller's contract.
-        unsafe { Self::of(r, std::ptr::slice_from_raw_parts(r.ptr.cast(), r.len)) }
-    }
-}
-
-impl<'a> Lent<'a, str> {
-    /// Borrow the text `r` names for a call, checked to be UTF-8 as it was made, not here.
-    ///
-    /// # Safety
-    /// As [`Lent::bytes`], and `r` is a `snek_str_ref` `<prefix>_str_as_ref` or a `_ref`
-    /// function returning a `&str` made, so its bytes are UTF-8.
-    pub unsafe fn text(r: StrRef, what: &str) -> Result<Self, Status> {
-        // SAFETY: the caller's contract, which also says that they are UTF-8.
-        Ok(unsafe { Lent::bytes(r.bytes, what)?.map(|it| std::str::from_utf8_unchecked(it)) })
-    }
-}
-
-/// `snek_bytes_arg`: a `&[u8]` for one call, as a view of the caller's bytes or a checked borrow.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct BytesArg {
-    pub is_view: bool,
-    pub value: BytesArgValue,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub union BytesArgValue {
-    pub view: Buf,
-    pub loan: BytesRef,
-}
-
-/// `snek_str_arg`: a `&str` for one call, as [`BytesArg`] is a `&[u8]`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct StrArg {
-    pub is_view: bool,
-    pub value: StrArgValue,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub union StrArgValue {
-    pub view: Buf,
-    pub loan: StrRef,
-}
-
-/// The value of a [`BytesArg`] or a [`StrArg`] during its call.
-pub enum Lifted<'a, T: ?Sized> {
-    View(&'a T),
-    Loan(Lent<'a, T>),
-}
-
-impl<T: ?Sized> Deref for Lifted<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        match self {
-            Self::View(view) => view,
-            Self::Loan(loan) => loan,
-        }
-    }
-}
-
-impl BytesArg {
-    /// Borrow the bytes for a call.
-    ///
-    /// # Safety
-    /// Its view's bytes stay readable and unchanged for `'a`, or its loan is as [`Lent::bytes`] needs it.
-    pub unsafe fn lift<'a>(&'a self, what: &str) -> Result<Lifted<'a, [u8]>, Status> {
-        Ok(match self.is_view {
-            // SAFETY: the caller set the member that `is_view` names.
-            true => Lifted::View(unsafe { self.value.view.bytes(what) }),
-            // SAFETY: as above.
-            false => Lifted::Loan(unsafe { Lent::bytes(self.value.loan, what) }?),
-        })
-    }
-}
-
-impl StrArg {
-    /// Borrow the text for a call.
-    ///
-    /// # Safety
-    /// As [`BytesArg::lift`].
-    pub unsafe fn lift<'a>(&'a self, what: &str) -> Result<Lifted<'a, str>, Status> {
-        Ok(match self.is_view {
-            // SAFETY: the caller set the member that `is_view` names.
-            true => Lifted::View(unsafe { self.value.view.str(what) }),
-            // SAFETY: as above.
-            false => Lifted::Loan(unsafe { Lent::text(self.value.loan, what) }?),
-        })
-    }
-}
-
-/// A copy of the bytes a `Ref<str>` or `Ref<[u8]>` borrows, as `to_string` or `to_vec` makes.
-///
-/// # Safety
-/// `r` is a borrow Rust lent of `r.raw.len` bytes, as [`Ref::hold`]'s contract says.
-pub unsafe fn ref_bytes(r: BytesRef, what: &str) -> Result<Buf, Status> {
-    // SAFETY: the caller's contract.
-    Ok(Buf::vec(unsafe { Lent::bytes(r, what) }?.to_vec()))
 }
 
 pub struct SharedArc<T> {
@@ -1691,36 +928,6 @@ impl<T> Drop for SharedArc<T> {
     }
 }
 
-/// Where a foreign closure sets its output once before returning,
-/// through the setter the header declares beside it. C sees an opaque type per output.
-pub struct Slot<T> {
-    value: Option<T>,
-}
-
-impl<T> Slot<T> {
-    /// Lend a fresh slot for one synchronous closure call and take its owned output.
-    pub fn call(what: &str, invoke: impl FnOnce(*mut Self)) -> T {
-        let mut slot = Self { value: None };
-        invoke(&raw mut slot);
-        slot.value
-            .unwrap_or_else(|| fail(what, "a closure set no output"))
-    }
-
-    /// Set the output of the closure or poll `slot` is lent to.
-    ///
-    /// # Safety
-    /// `slot` is null or a slot lent exclusively to the caller for this call, of exactly
-    /// this output type. The caller must finish writing before returning.
-    pub unsafe fn set(slot: *mut Self, value: T, what: &str) {
-        // SAFETY: the caller's contract.
-        let slot = unsafe { slot.as_mut() }.unwrap_or_else(|| fail(what, "an output slot is null"));
-        if slot.value.is_some() {
-            fail(what, "an output slot is set twice");
-        }
-        slot.value = Some(value);
-    }
-}
-
 /// The data of a function C lends for a call, which Rust only passes back to it.
 #[derive(Clone, Copy)]
 pub struct Data(*mut c_void);
@@ -1738,16 +945,5 @@ impl Data {
     /// The pointer, through a method so a closure captures `Data` whole, not its field.
     pub fn get(self) -> *mut c_void {
         self.0
-    }
-}
-
-/// Write `value` through `out` if the caller wants it, or drop it.
-///
-/// # Safety
-/// `out` is null or points where a `T` goes.
-pub unsafe fn write<T>(out: *mut c_void, value: impl FnOnce() -> T) {
-    if !out.is_null() {
-        // SAFETY: the caller's contract.
-        unsafe { out.cast::<T>().write(value()) };
     }
 }

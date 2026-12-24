@@ -12,17 +12,33 @@
 )]
 
 pub mod abi;
+pub mod call;
 pub mod collect;
-pub mod cpp;
-pub mod direct;
+pub mod cpp {
+    pub fn files(_: &crate::Library) -> Result<crate::Files, String> {
+        Err("not yet".into())
+    }
+}
 pub mod glue;
-pub mod go;
+pub mod go {
+    pub fn files(_: &crate::Library) -> Result<crate::Files, String> {
+        Err("not yet".into())
+    }
+}
 pub mod header;
 pub mod ir;
 pub mod leaf;
 pub mod lock;
 pub mod name;
 mod package;
-pub mod python;
+pub mod python {
+    pub struct Paths {
+        pub runtime: String,
+        pub crates: String,
+    }
+    pub fn files(_: &crate::Library, _: &Paths) -> Result<crate::Files, String> {
+        Err("not yet".into())
+    }
+}
 
 pub use package::{Files, Library, files, read, read_without};

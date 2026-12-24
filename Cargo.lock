@@ -1737,7 +1737,6 @@ dependencies = [
 name = "snek-std"
 version = "0.0.0"
 dependencies = [
- "bytes",
  "loom",
 ]
 

@@ -1,6 +1,6 @@
 // What C may do with handles, borrows and threads that no recorded call does, and what it may not.
 //
-// `leak` and `double` make a mistake that AddressSanitizer has to see, or a test that passes with it says nothing.
+// `leak`, `double` and `double-moved` make a mistake that AddressSanitizer has to see, or a test that passes with it says nothing.
 
 #include "boundary.h"
 #include "lent.h"
@@ -11,7 +11,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define TEXT(text) view(text, sizeof(text) - 1)
+#define BYTES(library, text) library##_Bytes_view((const uint8_t *)text, sizeof(text) - 1)
+#define SAYS(borrow, text) SAME(borrow, text, sizeof(text) - 1)
 #define FAILS(call, why) \
 	do { \
 		status = 0; \
@@ -37,47 +38,132 @@
 		CHECK(WIFSIGNALED(how) && WTERMSIG(how) == SIGABRT); \
 	} while (0)
 
-static void moves(void) {
+static boundary_Journal *journal_of(uint8_t byte) {
 	boundary_Journal *journal = boundary_Journal_new();
-	boundary_Journal_push(journal, 7, &status);
+	boundary_Journal_push(journal, byte, &status);
+	CHECK(status == 0);
+	return journal;
+}
+
+static void moves(void) {
+	boundary_Journal *journal = journal_of(7);
 	(void)boundary_Journal_finish(journal, &status);
 	CHECK(status == 0);
-	FAILS(boundary_Journal_bytes(journal, &status), SNEK_STATUS_MOVED);
+	FAILS(boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status), SNEK_STATUS_MOVED);
 	FAILS(boundary_Journal_finish(journal, &status), SNEK_STATUS_MOVED);
+	FAILS(boundary_Journal_push(journal, 7, &status), SNEK_STATUS_MOVED);
 	CHECK(strlen(boundary_status_message(SNEK_STATUS_MOVED)) > 0);
-	boundary_Journal_drop(journal, &status);
-	CHECK(status == 0);
 	ABORTS(boundary_Journal_push(journal, 7, NULL));
+	ABORTS(boundary_Journal_push(NULL, 7, &status));
 	boundary_Journal_free(journal);
+	boundary_Journal_free(NULL);
 
 	// A call that is refused takes nothing.
-	boundary_Journal *one = boundary_Journal_new();
-	boundary_Journal *other = boundary_Journal_new();
+	boundary_Journal *one = boundary_Journal_new(), *other = boundary_Journal_new();
 	boundary_Reader *reader = boundary_Journal_reader(one, &status);
 	FAILS(boundary_Journal_append(one, other, &status), SNEK_STATUS_BORROWED);
+	FAILS(boundary_Journal_append(other, other, &status), SNEK_STATUS_BORROWED);
 	boundary_Journal_push(other, 7, &status);
 	CHECK(status == 0);
 	boundary_Reader_free(reader);
 	boundary_Journal_free(one);
 	boundary_Journal_free(other);
+
+	// Bytes, text and lists move as any other does.
+	boundary_Bytes *bytes = boundary_Bytes_clone(BYTES(boundary, "ab"), &status);
+	boundary_Bytes_ref lent = boundary_Bytes_as_ref(bytes, &status);
+	boundary_Event *event = boundary_Event_new_data(bytes, &status);
+	CHECK(status == 0);
+	FAILS(boundary_Bytes_as_ref(bytes, &status), SNEK_STATUS_MOVED);
+	FAILS(boundary_Event_new_data(bytes, &status), SNEK_STATUS_MOVED);
+	FAILS(boundary_hash(lent, &status), SNEK_STATUS_OUTLIVED);
+	boundary_Bytes_free(bytes);
+	// It isn't that variant, and stays.
+	boundary_Journal *journal_out;
+	boundary_Signal signal;
+	CHECK(!boundary_Event_into_noted(event, &journal_out, &signal, &status) && status == 0);
+	CHECK(boundary_Event_which(boundary_Event_as_ref(event), &status) == BOUNDARY_EVENT_KIND_DATA);
+	bytes = boundary_Event_into_data(event, &status);
+	CHECK(status == 0 && SAYS(boundary_Bytes_as_ref(bytes, &status), "ab"));
+	FAILS(boundary_Event_which(boundary_Event_as_ref(event), &status), SNEK_STATUS_MOVED);
+	boundary_Event_free(event);
+	boundary_Bytes_free(bytes);
+}
+
+#define LARGE 50021
+#define COSTS(count, call) \
+	do { \
+		allocations = larges = 0; \
+		call; \
+		CHECK(status == 0 && allocations == (count) && larges == 0); \
+	} while (0)
+// What goes from one call into another stays where it is, and costs one handle, as the header says.
+static void stays(void) {
+	char *own = malloc(LARGE);
+	uint32_t *numbers = malloc(LARGE * sizeof *numbers);
+	CHECK(own && numbers);
+	memset(own, 'x', LARGE);
+	for (uint32_t n = 0; n < LARGE; n++) numbers[n] = n;
+	boundary_String_ref view;
+	CHECK(boundary_String_view(own, LARGE, &view));
+	// Handles share what tells that a borrow has ended. Enough of them are ready after this.
+	boundary_Journal *ready[64];
+	for (int n = 0; n < 64; n++) ready[n] = boundary_Journal_new();
+	for (int n = 0; n < 64; n++) boundary_Journal_free(ready[n]);
+	count_allocations(LARGE);
+
+	boundary_String *name = boundary_String_clone(view, &status);
+	CHECK(status == 0 && allocations == 2 && larges == 1);
+	boundary_Bytes *body = boundary_Bytes_clone(boundary_Bytes_view((uint8_t *)own, LARGE), &status);
+	boundary_Vec_u32 *levels = boundary_Vec_u32_clone(boundary_Vec_u32_view(numbers, LARGE), &status);
+	CHECK(status == 0 && allocations == 6 && larges == 3);
+	const void *const at_name = boundary_String_as_ref(name, &status).ptr;
+	const void *const at_body = boundary_Bytes_as_ref(body, &status).ptr;
+	const void *const at_levels = boundary_Vec_u32_as_ref(levels, &status).ptr;
+
+	// A message of them, through a call of the crate's and back.
+	boundary_Vec_Sample *samples = boundary_Vec_Sample_new(0);
+	boundary_Kind *kind;
+	COSTS(1, kind = boundary_Kind_new_levels(levels, (boundary_tuple_u8_bool){1, true}, &status));
+	boundary_Message *message;
+	COSTS(1, message = boundary_Message_from_fields(name, (boundary_array_u8_4){{1, 2, 3, 4}}, body, samples, kind,
+				 (boundary_option_tuple_u16_Column){.some = false}, &status));
+	boundary_Message_ref lent = boundary_Message_as_ref(message);
+	COSTS(0, CHECK(boundary_Message_get_name(lent, &status).ptr == at_name));
+	COSTS(0, CHECK(boundary_Message_get_body(lent, &status).ptr == at_body));
+	COSTS(0, CHECK(boundary_Kind_get_levels_levels(boundary_Message_get_kind(lent, &status), &status).ptr == at_levels));
+	boundary_String *name_out;
+	boundary_Bytes *body_out;
+	boundary_Kind *kind_out;
+	COSTS(3, boundary_Message_into_parts(message, &name_out, &body_out, &kind_out, &status));
+	CHECK(boundary_String_as_ref(name_out, &status).ptr == at_name);
+	CHECK(boundary_Bytes_as_ref(body_out, &status).ptr == at_body);
+	boundary_Vec_u32 *levels_out;
+	boundary_tuple_u8_bool pair;
+	COSTS(1, CHECK(boundary_Kind_into_levels(kind_out, &levels_out, &pair, &status)));
+	boundary_Vec_u32_ref all = boundary_Vec_u32_as_ref(levels_out, &status);
+	CHECK(all.ptr == at_levels && all.len == LARGE && all.ptr[LARGE - 1] == LARGE - 1);
+
+	count_allocations(SIZE_MAX);
+	boundary_String_free(name), boundary_String_free(name_out);
+	boundary_Bytes_free(body), boundary_Bytes_free(body_out);
+	boundary_Vec_u32_free(levels), boundary_Vec_u32_free(levels_out);
+	boundary_Vec_Sample_free(samples);
+	boundary_Kind_free(kind), boundary_Kind_free(kind_out);
+	boundary_Message_free(message);
+	free(own), free(numbers);
 }
 
 // A reader keeps its journal borrowed until it drops, and alive even if C frees its handle.
 static void holds(void) {
-	boundary_Journal *journal = boundary_Journal_new();
-	boundary_Journal_push(journal, 7, &status);
+	boundary_Journal *journal = journal_of(7);
 	boundary_Journal_push(journal, 8, &status);
 	boundary_Reader *reader = boundary_Journal_reader(journal, &status);
 	CHECK(status == 0);
-	FAILS(boundary_Journal_push(journal, 9, &status), SNEK_STATUS_BORROWED);
 	boundary_Journal_push(journal, 9, &status);
-	CHECK(strcmp(boundary_status_holder(), "boundary_Journal_reader") == 0);
-	status = 0;
+	CHECK(status == SNEK_STATUS_BORROWED && strcmp(boundary_status_holder(), "boundary_Journal_reader") == 0);
 	FAILS(boundary_Journal_finish(journal, &status), SNEK_STATUS_BORROWED);
-	snek_buf bytes = boundary_Journal_bytes(journal, &status);
-	CHECK(same(bytes, TEXT("\7\10")));
-	boundary_buf_free(bytes);
-	boundary_Reader_drop(reader, &status);
+	CHECK(SAYS(boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status), "\7\10"));
 	boundary_Reader_free(reader);
 	boundary_Journal_push(journal, 9, &status);
 	CHECK(status == 0);
@@ -85,32 +171,34 @@ static void holds(void) {
 	reader = boundary_Journal_reader(journal, &status);
 	boundary_Journal_free(journal);
 	boundary_option_u8 next = boundary_Reader_next(reader, &status);
-	CHECK(next.some && next.value == 7);
-	snek_buf rest = boundary_Reader_rest(reader, &status);
-	CHECK(same(rest, TEXT("\10\11")));
-	boundary_buf_free(rest);
+	CHECK(status == 0 && next.some && next.value == 7);
+	boundary_Bytes_ref rest = boundary_Reader_rest(boundary_Reader_as_ref(reader), &status);
+	CHECK(status == 0 && SAYS(rest, "\10\11"));
 	boundary_Reader_free(reader);
+	FAILS(boundary_hash(rest, &status), SNEK_STATUS_OUTLIVED);
 
-	// It has a copy of bytes that C lent for the call.
-	char text[] = "\6day";
-	boundary_Slip *slip = boundary_slip(view(text, 4));
-	memset(text, 0, sizeof text);
-	boundary_option_tuple_bytes_Stamp written = boundary_Slip_into_written(slip, &status);
-	CHECK(written.some && same(written.value._0, TEXT("day")) && written.value._1.day == 6);
-	boundary_buf_free(written.value._0);
+	// As a slip does the bytes that it is made of, and so does its clone.
+	boundary_Bytes *bytes = boundary_Bytes_clone(BYTES(boundary, "\6day"), &status);
+	boundary_Slip *slip = boundary_slip(bytes, &status), *clone = boundary_Slip_clone(boundary_Slip_as_ref(slip), &status);
+	CHECK(status == 0);
 	boundary_Slip_free(slip);
-	boundary_Slip *blank = boundary_Slip_new_blank();
-	CHECK(boundary_Slip_which(blank, &status) == 0 && !boundary_Slip_into_written(blank, &status).some);
-	boundary_Slip_free(blank);
+	FAILS(boundary_Bytes_as_mut(bytes, &status), SNEK_STATUS_BORROWED);
+	CHECK(SAYS(boundary_Slip_get_written_to(boundary_Slip_as_ref(clone), &status), "day"));
+	// The call that takes it ends the borrow, though C still has its handle.
+	(void)boundary_slip_number(clone, &status);
+	boundary_reverse(boundary_Bytes_as_mut(bytes, &status), &status);
+	CHECK(status == 0 && SAYS(boundary_Bytes_as_ref(bytes, &status), "yad\6"));
+	boundary_Slip_free(clone);
+	boundary_Bytes_free(bytes);
 }
 
 static lent_Page *page;
-static lent_Word *word;
+static lent_Tail *tail;
 static void let_go(void *data) {
 	snek_status status = 0;
-	// The call has the word, and the word has the page.
-	lent_Word_drop(word, &status);
-	CHECK(status == SNEK_STATUS_BORROWED);
+	// The call has the tail, and the tail has the page.
+	(void)lent_Tail_rest(lent_Tail_as_ref(tail), &status);
+	CHECK(status == SNEK_STATUS_MOVED);
 	status = 0;
 	lent_Page_push(page, 1, &status);
 	CHECK(status == SNEK_STATUS_BORROWED);
@@ -119,107 +207,99 @@ static void let_go(void *data) {
 }
 // What borrows from a page that C frees first.
 static void lends(void) {
-	page = lent_Page_new_ref((snek_bytes_arg){.is_view = true, .view = TEXT("\1\2\3")}, &status);
-	lent_Page_push_ref(lent_Page_as_mut(page), 4, &status);
-	CHECK(!lent_Page_word(page, 5, &status) && !lent_Page_tail(page, 5, &status) && status == 0);
+	page = lent_Page_new(BYTES(lent, "\1\2\3"), &status);
+	lent_Page_push(page, 4, &status);
+	CHECK(!lent_Page_tail(page, 5, &status) && status == 0);
 	// One that wasn't made holds nothing.
 	lent_Page_push(page, 5, &status);
 	CHECK(status == 0);
-	word = lent_Page_word(page, 1, &status);
-	lent_Word *other = lent_Word_clone(word, &status);
+	tail = lent_Page_tail(page, 1, &status);
+	lent_Tail *other = lent_Tail_clone(lent_Tail_as_ref(tail), &status);
 	int count = 0;
-	snek_buf all = lent_Page_bytes(page, &status);
-	CHECK(same(all, TEXT("\1\2\3\4\5")));
-	lent_buf_free(all);
-	CHECK(lent_sum_after(word, let_go, &count, &status) == 14 && status == 0 && count == 1);
-	lent_Word_drop(word, &status);
-	CHECK(status == 0);
-	lent_Word_free(word);
-	snek_buf bytes = lent_Word_bytes(other, &status);
-	CHECK(same(bytes, TEXT("\2\3\4\5")));
-	lent_buf_free(bytes);
-	lent_Word_free(other);
-
-	page = lent_Page_new(TEXT("page"));
-	lent_Tail *tail = lent_Page_tail(page, 1, &status);
-	bytes = lent_Tail_rest(tail, &status);
-	CHECK(same(bytes, TEXT("age")));
-	lent_buf_free(bytes);
-	FAILS(lent_Page_push(page, 1, &status), SNEK_STATUS_BORROWED);
-	lent_Page_free(page);
-	// It ends the last borrow of the page, after it copied what it returns.
-	bytes = lent_Tail_finish(tail, &status);
-	CHECK(status == 0 && same(bytes, TEXT("age")));
-	lent_buf_free(bytes);
+	CHECK(SAYS(lent_Page_bytes(lent_Page_as_ref(page), &status), "\1\2\3\4\5"));
+	CHECK(lent_sum_after(tail, let_go, &count, &status) == 14 && status == 0 && count == 1);
 	lent_Tail_free(tail);
-
-	// It ends the borrow, though C still has its handle.
-	page = lent_Page_new(TEXT("page"));
-	tail = lent_Page_tail(page, 1, &status);
-	lent_buf_free(lent_Tail_finish(tail, &status));
-	lent_Page_push(page, 1, &status);
-	CHECK(status == 0);
-	lent_Tail_free(tail);
-	tail = lent_Page_tail(page, 1, &status);
-	lent_Tail_drop(tail, &status);
-	lent_Page_drop(page, &status);
-	CHECK(status == 0);
-	lent_Tail_free(tail);
-	lent_Page_free(page);
+	CHECK(SAYS(lent_Tail_rest(lent_Tail_as_ref(other), &status), "\2\3\4\5"));
+	lent_Tail_free(other);
 }
 
+// A call that has a borrow holds what lent it, until it is over.
+static bool is_held(void *journal, uint8_t byte) {
+	snek_status status = 0;
+	boundary_Journal_push(journal, byte, &status);
+	return status == SNEK_STATUS_BORROWED;
+}
 static void borrows(void) {
-	boundary_Journal *journal = boundary_Journal_new();
-	boundary_Journal_push(journal, 7, &status);
-	snek_bytes_ref bytes = boundary_Journal_bytes_ref(boundary_Journal_as_ref(journal), &status);
-	CHECK(bytes.raw.len == 1 && *(const uint8_t *)bytes.raw.ptr == 7);
-	CHECK(boundary_hash_ref((snek_bytes_arg){.is_view = false, .loan = bytes}, &status) == boundary_hash(TEXT("\7")));
-	CHECK(status == 0);
+	boundary_Journal *journal = journal_of(7);
+	boundary_Bytes_ref bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
+	CHECK(SAYS(bytes, "\7"));
+	CHECK(boundary_count_if(bytes, is_held, journal, &status) == 1 && status == 0);
+	CHECK(boundary_hash(bytes, &status) == boundary_hash(BYTES(boundary, "\7"), &status) && status == 0);
 	boundary_Journal_push(journal, 8, &status);
-	FAILS(boundary_ref_bytes(bytes, &status), SNEK_STATUS_OUTLIVED);
+	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
 
-	// C writes through this one, and Rust reads it.
-	snek_bytes_mut place = boundary_Journal_bytes_mut_ref(boundary_Journal_as_mut(journal), &status);
-	CHECK(status == 0);
-	((uint8_t *)place.shared.raw.ptr)[1] = 9;
-	snek_buf copy = boundary_ref_bytes(place.shared, &status);
-	CHECK(same(copy, TEXT("\7\11")));
-	boundary_buf_free(copy);
-	FAILS(boundary_Journal_push_ref((boundary_Journal_mut){boundary_Journal_as_ref(journal)}, 1, &status), SNEK_STATUS_LENT);
-	bytes = boundary_Journal_bytes_ref(boundary_Journal_as_ref(journal), &status);
+	// C writes through this one, and Rust reads it, until something else uses the journal.
+	boundary_Bytes_mut place = boundary_Journal_bytes_mut(journal, &status);
+	CHECK(status == 0 && place.len == 2);
+	place.ptr[1] = 9;
+	boundary_reverse(place, &status);
+	CHECK(status == 0 && SAYS(place, "\11\7"));
+	bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
+	CHECK(SAYS(bytes, "\11\7"));
+	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
 	boundary_Journal_free(journal);
-	FAILS(boundary_ref_bytes(bytes, &status), SNEK_STATUS_OUTLIVED);
+	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
+	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
+	// A shared borrow is no `&mut`.
+	boundary_Bytes *own = boundary_Bytes_zeroed(2);
+	bytes = boundary_Bytes_as_ref(own, &status);
+	place = (boundary_Bytes_mut){(uint8_t *)own, 2, bytes.node, bytes.epoch};
+	ABORTS(boundary_reverse(place, &status));
+	ABORTS(boundary_hash((boundary_Bytes_ref){0}, &status));
+	boundary_Bytes_free(own);
 
+	// One of a part lasts as long as the whole.
 	boundary_Column column;
-	CHECK(boundary_Column_try_from_u32(3, &column));
-	CHECK(boundary_Column_into_u32(&column) == 3);
-	boundary_Journal *inside = boundary_Journal_new();
-	boundary_Journal_push(inside, 5, &status);
-	boundary_Shelf *shelf = boundary_Shelf_from_parts(inside, column, &status);
+	CHECK(boundary_Column_try_from_u32(3, &column) && boundary_Column_into_u32(column) == 3);
+	journal = journal_of(5);
+	boundary_Shelf *shelf = boundary_Shelf_from_fields(journal, column, &status);
 	CHECK(status == 0);
-	boundary_Journal_free(inside);
-	boundary_Shelf_into_parts(shelf, &inside, &column, &status);
+	boundary_Journal_free(journal);
+	boundary_Journal_ref inside = boundary_Shelf_get_journal(boundary_Shelf_as_ref(shelf), &status);
+	bytes = boundary_Journal_bytes(inside, &status);
+	CHECK(status == 0 && SAYS(bytes, "\5"));
+	boundary_Vec_Shelf *shelves = boundary_Vec_Shelf_new(1);
+	boundary_Vec_Shelf_push(shelves, shelf, &status);
 	CHECK(status == 0);
-	copy = boundary_Journal_bytes(inside, &status);
-	CHECK(same(copy, TEXT("\5")));
-	boundary_buf_free(copy);
-	boundary_Journal_free(inside);
+	FAILS(boundary_Journal_bytes(inside, &status), SNEK_STATUS_OUTLIVED);
+	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
 	boundary_Shelf_free(shelf);
+	boundary_Vec_Shelf_ref all = boundary_Vec_Shelf_as_ref(shelves, &status);
+	inside = boundary_Shelf_get_journal(boundary_Vec_Shelf_get(all, 0, &status), &status);
+	CHECK(status == 0 && all.len == 1 && SAYS(boundary_Journal_bytes(inside, &status), "\5"));
+	ABORTS(boundary_Vec_Shelf_get(all, 1, &status));
+	boundary_Vec_Shelf_free(shelves);
+	FAILS(boundary_Journal_bytes(inside, &status), SNEK_STATUS_OUTLIVED);
+
+	// C has nothing to point at for none.
+	CHECK(boundary_hash(boundary_Bytes_view(NULL, 0), &status) == boundary_hash(BYTES(boundary, ""), &status) && status == 0);
+	boundary_String_ref text;
+	CHECK(boundary_String_view(NULL, 0, &text) && !boundary_String_view("\377", 1, &text));
 }
 
 static lent_Tally *tally;
 static void nothing(void *data) { ++*(int *)data; }
 static void *refused(void *data) {
 	snek_status status = 0;
-	(void)lent_Tally_add(tally, nothing, data, &status);
+	(void)lent_Tally_add(lent_Tally_as_ref(tally), nothing, data, &status);
 	CHECK(status == SNEK_STATUS_BORROWED);
 	return NULL;
 }
 static void beside(void *data) {
 	snek_status status = 0;
 	(void)refused(data);
-	(void)lent_Tally_page_ref(lent_Tally_as_ref(tally), &status);
-	CHECK(status == SNEK_STATUS_BORROWED && strstr(lent_status_holder(), "lent_Tally_add"));
+	(void)lent_Tally_page(lent_Tally_as_ref(tally), &status);
+	CHECK(status == SNEK_STATUS_BORROWED);
 	pthread_t thread;
 	CHECK(pthread_create(&thread, NULL, refused, data) == 0);
 	CHECK(pthread_join(thread, NULL) == 0);
@@ -227,54 +307,28 @@ static void beside(void *data) {
 }
 // One call at a time uses what isn't `Sync`, on any thread, and lends a part of it that is.
 static void alone(void) {
-	page = lent_Page_new(TEXT("page"));
+	page = lent_Page_new(BYTES(lent, "page"), &status);
 	tally = lent_Tally_new(page, &status);
 	CHECK(status == 0);
 	lent_Page_free(page);
 	int count = 0;
-	CHECK(lent_Tally_add(tally, beside, &count, &status) == 1 && status == 0 && count == 1);
-	CHECK(lent_Tally_add_ref(lent_Tally_as_ref(tally), beside, &count, &status) == 2 && status == 0 && count == 2);
+	const lent_Tally_ref own = lent_Tally_as_ref(tally);
+	CHECK(lent_Tally_add(own, beside, &count, &status) == 1 && status == 0 && count == 1);
 
-	lent_Page_ref lent = lent_Tally_page_ref(lent_Tally_as_ref(tally), &status);
-	CHECK(lent_Tally_add(tally, nothing, &count, &status) == 3);
-	snek_bytes_ref bytes = lent_Page_bytes_ref(lent, &status);
-	snek_buf copy = lent_ref_bytes(bytes, &status);
-	CHECK(status == 0 && same(copy, TEXT("page")));
-	lent_buf_free(copy);
-	FAILS(lent_Page_push_ref((lent_Page_mut){lent}, 1, &status), SNEK_STATUS_LENT);
+	lent_Page_ref lent = lent_Tally_page(own, &status);
+	CHECK(lent_Tally_add(own, nothing, &count, &status) == 2 && status == 0 && count == 2);
+	lent_Bytes_ref bytes = lent_Page_bytes(lent, &status);
+	CHECK(status == 0 && SAYS(bytes, "page"));
 	// This one lasts until the next use of the tally, and ends the one before.
-	lent_Page_ref renewed = lent_Tally_renewed_ref(lent_Tally_as_mut(tally), &status);
-	FAILS(lent_Page_bytes_ref(lent, &status), SNEK_STATUS_OUTLIVED);
-	FAILS(lent_ref_bytes(bytes, &status), SNEK_STATUS_OUTLIVED);
-	bytes = lent_Page_bytes_ref(renewed, &status);
-	CHECK(status == 0 && bytes.raw.len == 0);
-	CHECK(lent_Tally_add(tally, nothing, &count, &status) == 4 && status == 0);
-	FAILS(lent_Page_bytes_ref(renewed, &status), SNEK_STATUS_OUTLIVED);
-	FAILS(lent_ref_bytes(bytes, &status), SNEK_STATUS_OUTLIVED);
-	lent = lent_Tally_page_ref(lent_Tally_as_ref(tally), &status);
-	lent_Tally_drop(tally, &status);
-	CHECK(status == 0);
-	FAILS(lent_Page_bytes_ref(lent, &status), SNEK_STATUS_OUTLIVED);
+	lent_Page_ref renewed = lent_Tally_renewed(tally, &status);
+	FAILS(lent_Page_bytes(lent, &status), SNEK_STATUS_OUTLIVED);
+	bytes = lent_Page_bytes(renewed, &status);
+	CHECK(status == 0 && bytes.len == 0);
+	CHECK(lent_Tally_add(own, nothing, &count, &status) == 3 && status == 0);
+	FAILS(lent_Page_bytes(renewed, &status), SNEK_STATUS_OUTLIVED);
+	lent = lent_Tally_page(own, &status);
 	lent_Tally_free(tally);
-	FAILS(lent_Page_bytes_ref(lent, &status), SNEK_STATUS_OUTLIVED);
-}
-
-static void buffers(void) {
-	snek_buf buf = boundary_buf_copy(TEXT("n\303\251 7"));
-	snek_buf clone = boundary_buf_clone(buf);
-	snek_str_ref text = boundary_str_as_ref(buf);
-	boundary_option_u32 digit = boundary_first_digit_ref((snek_str_arg){.is_view = false, .loan = text}, &status);
-	CHECK(status == 0 && digit.some && digit.value == 7);
-	snek_bytes_ref bytes = boundary_buf_as_ref(buf);
-	boundary_buf_free(buf);
-	FAILS(boundary_ref_bytes(bytes, &status), SNEK_STATUS_OUTLIVED);
-	CHECK(same(clone, TEXT("n\303\251 7")));
-	// Any library frees any other's.
-	lent_buf_free(clone);
-	ABORTS(boundary_first_digit(TEXT("\377")));
-	snek_buf bad = boundary_buf_copy(TEXT("\377"));
-	ABORTS(boundary_str_as_ref(bad));
-	boundary_buf_free(bad);
+	FAILS(lent_Page_bytes(lent, &status), SNEK_STATUS_OUTLIVED);
 }
 
 static void values(void) {
@@ -282,84 +336,86 @@ static void values(void) {
 	CHECK(!boundary_Column_try_from_u32(1000, &column));
 	boundary_Code code;
 	boundary_NoCode why;
-	CHECK(!boundary_Code_try_from_bytes(TEXT("\1\2\3"), &code, &why));
+	CHECK(!boundary_Code_try_from_bytes(BYTES(boundary, "\1\2\3"), &code, &why, &status) && status == 0);
 	CHECK(why.tag == BOUNDARY_NOCODE_LENGTH && why.length._0 == 3);
-	CHECK(boundary_NoCode_eq(&why, &why));
-	shows(boundary_NoCode_debug(&why), boundary_buf_free);
-	CHECK(boundary_Code_try_from_bytes_ref((snek_bytes_arg){.is_view = true, .view = TEXT("\2\11")}, &code, &why, &status));
+	CHECK(boundary_Code_try_from_bytes(BYTES(boundary, "\2\11"), &code, &why, &status) && status == 0);
 	CHECK(!boundary_Code_try_from_array_u8_2((boundary_array_u8_2){{9, 2}}, &code, &why));
 	CHECK(why.tag == BOUNDARY_NOCODE_ORDER && why.order.low == 9 && why.order.high == 2);
 	CHECK(boundary_Code_try_from_array_u8_2((boundary_array_u8_2){{2, 9}}, &code, &why));
-	uint8_t low, gap;
-	boundary_Code_into_tuple_u8_u8(&code, &low, &gap);
-	CHECK(low == 2 && gap == 7);
+	boundary_tuple_u8_u8 parts = boundary_Code_into_tuple_u8_u8(code);
+	CHECK(parts._0 == 2 && parts._1 == 7);
 	// The numbers that Rattle's source gives them.
 	CHECK(BOUNDARY_REFUSED_SHORT == 3 && BOUNDARY_REFUSED_UNKNOWN == 7);
-	boundary_Refused none = (boundary_Refused)4;
-	ABORTS(boundary_Refused_eq(&none, &none));
+	ABORTS(boundary_Refused_debug((boundary_Refused)4));
+	ABORTS(boundary_Signal_size((boundary_Signal){.tag = (boundary_Signal_tag)99}));
 
-	boundary_Event *event = boundary_Event_new_data(TEXT("ab"));
-	CHECK(boundary_Event_which(event, &status) == 1);
-	CHECK(boundary_Event_which_ref(boundary_Event_as_ref(event), &status) == 1);
-	boundary_Event_drop(event, &status);
-	FAILS(boundary_Event_which(event, &status), SNEK_STATUS_MOVED);
-	boundary_Event_free(event);
-	event = boundary_Event_new_data(TEXT("ab"));
-	// It isn't that variant, and is gone.
-	CHECK(!boundary_Event_into_noted(event, &status).some && status == 0);
-	FAILS(boundary_Event_which(event, &status), SNEK_STATUS_MOVED);
-	boundary_Event_free(event);
+	// What differs in one field isn't equal, whatever the padding has.
+	boundary_Stamp one, other;
+	memset(&one, 0, sizeof one), memset(&other, 0xff, sizeof other);
+	one.is_paid = other.is_paid = true, one.day = other.day = 4;
+	CHECK(boundary_Stamp_eq(one, other) && boundary_Stamp_hash(one) == boundary_Stamp_hash(other));
+	other.day = 5;
+	CHECK(!boundary_Stamp_eq(one, other));
+	boundary_Vec_u32_ref numbers = boundary_Vec_u32_view((const uint32_t[]){1, 2}, 2);
+	CHECK(!boundary_Vec_u32_eq(numbers, boundary_Vec_u32_view((const uint32_t[]){1, 3}, 2), &status) && status == 0);
 }
 
-// What C makes of parts, and takes apart again.
-static void parts(void) {
-	boundary_Journal *journal = boundary_Journal_new();
-	boundary_Signal signal = {.tag = BOUNDARY_SIGNAL_LEVEL, .level = {2}};
-	boundary_Event *event = boundary_Event_new_noted(journal, signal, &status);
+// A list that goes by value, and one that another value keeps.
+static void lists(void) {
+	lent_Vec_Mark *marks = lent_Vec_Mark_new(0);
+	lent_Vec_Mark_push(marks, lent_Mark_new(3), &status);
+	lent_Vec_Mark_push(marks, lent_Mark_new(4), &status);
+	CHECK(status == 0 && lent_Vec_Mark_as_ref(marks, &status).len == 2);
+	lent_Marks *all = lent_Marks_of(marks, &status);
 	CHECK(status == 0);
-	boundary_Journal_free(journal);
-	boundary_option_tuple_Journal_Signal noted = boundary_Event_into_noted(event, &status);
-	CHECK(noted.some && noted.value._1.tag == BOUNDARY_SIGNAL_LEVEL && noted.value._1.level._0 == 2);
-	boundary_Journal_free(noted.value._0);
-	boundary_Event_free(event);
-	event = boundary_Event_new_data(TEXT("ab"));
-	snek_buf data = boundary_Event_into_data(event, &status);
-	CHECK(same(data, TEXT("ab")));
-	boundary_buf_free(data);
-	boundary_Event_free(event);
-
-	boundary_Slip *slip = boundary_Slip_new_written(TEXT("here"), (boundary_Stamp){true, 4});
-	CHECK(boundary_slip_number(slip, &status) == boundary_hash(TEXT("here")) * 31 + 5);
-	boundary_Slip_free(slip);
-
-	// It has copies of them, so they can go first.
-	const lent_Mark *marks[] = {lent_Mark_new(3), lent_Mark_new(4)};
-	lent_Marks *all = lent_Marks_of((lent_vec_Mark){.ptr = (void *)marks, .len = 2}, &status);
-	lent_Mark *mark = lent_Mark_clone(marks[0], &status);
-	lent_Mark_free((lent_Mark *)marks[0]);
-	lent_Mark_free((lent_Mark *)marks[1]);
-	CHECK(lent_Marks_sum(all, &status) == 7 && status == 0);
-	// The array is C's own, so this frees nothing.
-	lent_vec_Mark_free((lent_vec_Mark){.ptr = (void *)marks, .len = 2});
-	lent_Marks_drop(all, &status);
-	FAILS(lent_Marks_sum(all, &status), SNEK_STATUS_MOVED);
+	FAILS(lent_Vec_Mark_push(marks, lent_Mark_new(5), &status), SNEK_STATUS_BORROWED);
+	lent_Vec_Mark_free(marks);
+	CHECK(lent_Marks_sum(lent_Marks_as_ref(all), &status) == 7 && status == 0);
 	lent_Marks_free(all);
-	lent_Mark_free(mark);
+	lent_Bytes *bytes = lent_Bytes_zeroed(2);
+	lent_Bytes_mut place = lent_Bytes_as_mut(bytes, &status);
+	place.ptr[0] = 1;
+	CHECK(status == 0 && SAYS(lent_Bytes_as_ref(bytes, &status), "\1\0"));
+	lent_Bytes_free(bytes);
 }
 
 // One that isn't `Sync` can go to another thread.
 static void *elsewhere(void *counter) {
 	snek_status status = 0;
-	CHECK(boundary_Counter_add(counter, 2, &status) == 3 && status == 0);
+	CHECK(boundary_Counter_add(boundary_Counter_as_ref(counter), 2, &status) == 3 && status == 0);
 	boundary_Counter_free(counter);
+	return NULL;
+}
+// A borrow that a thread uses while others take what lent it is one of what was there, or fails.
+static boundary_Journal *shared;
+static void *uses(void *data) {
+	const boundary_Bytes_ref *lent = data;
+	for (int n = 0; n < 2000; n++) {
+		snek_status status = 0;
+		uint64_t hash = boundary_hash(*lent, &status);
+		CHECK(status == SNEK_STATUS_OUTLIVED || status == SNEK_STATUS_EXCLUSIVE || (status == 0 && hash == 7 * 31 + 7));
+	}
 	return NULL;
 }
 static void threads(void) {
 	boundary_Counter *counter = boundary_Counter_new();
-	CHECK(boundary_Counter_add(counter, 1, &status) == 1);
+	CHECK(boundary_Counter_add(boundary_Counter_as_ref(counter), 1, &status) == 1);
 	pthread_t thread;
 	CHECK(pthread_create(&thread, NULL, elsewhere, counter) == 0);
 	CHECK(pthread_join(thread, NULL) == 0);
+
+	shared = journal_of(0);
+	const boundary_Bytes_ref lent = boundary_Journal_bytes(boundary_Journal_as_ref(shared), &status);
+	pthread_t all[4];
+	for (int n = 0; n < 4; n++) CHECK(pthread_create(&all[n], NULL, uses, (void *)&lent) == 0);
+	do {
+		status = 0;
+		boundary_Journal_push(shared, 1, &status);
+	} while (status == SNEK_STATUS_BORROWED);
+	CHECK(status == 0);
+	for (int n = 0; n < 4; n++) CHECK(pthread_join(all[n], NULL) == 0);
+	FAILS(boundary_hash(lent, &status), SNEK_STATUS_OUTLIVED);
+	boundary_Journal_free(shared);
 }
 
 int main(int argc, char **argv) {
@@ -368,24 +424,24 @@ int main(int argc, char **argv) {
 	if (strcmp(mode, "leak") == 0) {
 		CHECK(boundary_Journal_new());
 	} else if (strcmp(mode, "double") == 0) {
-		snek_buf buf = boundary_buf_copy(TEXT("freed twice"));
-		boundary_buf_free(buf);
-		boundary_buf_free(buf);
-	} else if (strcmp(mode, "double-handle") == 0) {
 		boundary_Journal *journal = boundary_Journal_new();
 		boundary_Journal_free(journal);
 		boundary_Journal_free(journal);
+	} else if (strcmp(mode, "double-moved") == 0) {
+		boundary_Bytes *bytes = boundary_Bytes_zeroed(2);
+		boundary_Event_free(boundary_Event_new_data(bytes, &status));
+		boundary_Bytes_free(bytes);
+		boundary_Bytes_free(bytes);
 	} else {
-		LIBRARY(lent);
-		CHECK(lent_contract() == LENT_CONTRACT && lent_std_abi() == SNEK_STD_ABI);
+		CHECK(lent_contract() == LENT_CONTRACT && strlen(lent_status_message(1)) > 0 && !lent_status_holder());
 		at = "moves", moves();
+		at = "stays", stays();
 		at = "holds", holds();
 		at = "lends", lends();
 		at = "borrows", borrows();
 		at = "alone", alone();
-		at = "buffers", buffers();
 		at = "values", values();
-		at = "parts", parts();
+		at = "lists", lists();
 		at = "threads", threads();
 	}
 	return 0;

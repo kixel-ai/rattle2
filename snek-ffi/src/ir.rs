@@ -1,10 +1,13 @@
 //! The API of a proven crate, as each generator reads it: what safe Rust can call of the crate that `mir2rs` makes, with
 //! no language's names or calling convention decided yet.
 //!
+//! A type is one of two kinds. A *plain* one has no memory of its own and borrows nothing, such as a number or a struct of
+//! numbers, and crosses by value. Any other is an [`Object`]: a handle to a value that stays Rust's, whether the crate has a
+//! name for its type or not, as for a `String`. A borrow leads to an object, or to a part of one.
+//!
 //! Every item keeps its Rust path, so a generator names it by its own rule and refuses it by that name.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 
 /// What one library exports.
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
@@ -18,12 +21,12 @@ pub struct Api {
 }
 
 impl Api {
-    /// The path of an exported record, enum or object, which its names come from.
+    /// The path of a record, enum or object, which its names come from.
     pub fn path(&self, ty: &Type) -> Option<&Path> {
         match ty {
             Type::Record(i) => Some(&self.records[*i].path),
             Type::Enum(i) => Some(&self.enums[*i].path),
-            Type::Object(i) => Some(&self.objects[*i].path),
+            Type::Object(i) | Type::Slice(i) => Some(&self.objects[*i].path),
             _ => None,
         }
     }
@@ -31,29 +34,32 @@ impl Api {
     /// The same, but for every doc comment.
     pub fn without_docs(&self) -> Self {
         let mut api = self.clone();
-        let plain = |variants: &mut Vec<Variant>| {
-            for it in variants {
+        let fields = |it: &mut Vec<Field>| it.iter_mut().for_each(|it| it.docs.clear());
+        let quiet = |it: &mut Vec<Function>| it.iter_mut().for_each(|it| it.docs.clear());
+        let variants = |it: &mut Vec<Variant>| {
+            for it in it {
                 it.docs.clear();
-                it.fields.iter_mut().for_each(|it| it.docs.clear());
+                fields(&mut it.fields);
             }
-        };
-        let quiet = |functions: &mut Vec<Function>| {
-            functions.iter_mut().for_each(|it| it.docs.clear());
         };
         for it in &mut api.records {
             it.docs.clear();
-            it.fields.iter_mut().for_each(|it| it.docs.clear());
+            fields(&mut it.fields);
             quiet(&mut it.methods);
         }
         for it in &mut api.enums {
             it.docs.clear();
-            plain(&mut it.variants);
+            variants(&mut it.variants);
             quiet(&mut it.methods);
         }
         for it in &mut api.objects {
             it.docs.clear();
-            plain(&mut it.variants);
             quiet(&mut it.methods);
+            match &mut it.form {
+                Form::Struct(it) => fields(it),
+                Form::Enum(it) => variants(it),
+                _ => {}
+            }
         }
         quiet(&mut api.functions);
         api
@@ -61,144 +67,81 @@ impl Api {
 
     /// Every function, with the type that it is a method of.
     pub fn all(&self) -> impl Iterator<Item = (Option<Type>, &Function)> {
-        let records = (self.records.iter().enumerate())
-            .flat_map(|(i, r)| r.methods.iter().map(move |f| (Some(Type::Record(i)), f)));
-        let enums = (self.enums.iter().enumerate())
-            .flat_map(|(i, e)| e.methods.iter().map(move |f| (Some(Type::Enum(i)), f)));
-        let objects = (self.objects.iter().enumerate())
-            .flat_map(|(i, o)| o.methods.iter().map(move |f| (Some(Type::Object(i)), f)));
-        records
-            .chain(enums)
-            .chain(objects)
-            .chain(self.functions.iter().map(|f| (None, f)))
+        fn of(ty: Type, all: &[Function]) -> impl Iterator<Item = (Option<Type>, &Function)> {
+            all.iter().map(move |it| (Some(ty.clone()), it))
+        }
+        let records = self.records.iter().enumerate();
+        let enums = self.enums.iter().enumerate();
+        let objects = self.objects.iter().enumerate();
+        (records.flat_map(|(i, it)| of(Type::Record(i), &it.methods)))
+            .chain(enums.flat_map(|(i, it)| of(Type::Enum(i), &it.methods)))
+            .chain(objects.flat_map(|(i, it)| of(Type::Object(i), &it.methods)))
+            .chain(self.functions.iter().map(|it| (None, it)))
     }
 
-    /// Each object whose handle a call borrows or moves as it lifts a value of `ty`, into `out`: its own, and those that its
-    /// records and enums hold. `seen` holds the records and enums already walked, as `(is_enum, index)`.
-    pub fn handles(&self, ty: &Type, out: &mut Vec<usize>, seen: &mut Vec<(bool, usize)>) {
+    /// What a shared borrow of a value of this type gives: a plain one itself, and of any other a borrow.
+    pub fn lent(&self, ty: &Type) -> Type {
+        let borrow = |it| Type::Ref(Mutability::Not, Box::new(it));
         match ty {
-            Type::Object(i) => out.push(*i),
-            Type::Option(inner) | Type::Ref(_, inner) | Type::List(_, inner) => {
-                self.handles(inner, out, seen)
+            Type::Option(it) if !ty.is_plain() => Type::Option(Box::new(self.lent(it))),
+            Type::Object(i) if self.objects[*i].form.is_sliced() => borrow(Type::Slice(*i)),
+            it @ Type::Object(_) => borrow(it.clone()),
+            it => it.clone(),
+        }
+    }
+
+    /// What a call copies, allocates or moves, for its documentation. Of what the crate's own code does, this says nothing.
+    pub fn costs(&self, function: &Function, name: &dyn Fn(&str) -> String) -> Vec<String> {
+        let mut all = Vec::new();
+        let own = (function.receiver == Some(Receiver::Owned)).then_some("self");
+        let moved = |ty: &Type| ty.some().is_object();
+        let owned: Vec<String> = (own.map(|it| it.to_string()).into_iter())
+            .chain((function.params.iter().filter(|it| moved(&it.ty))).map(|it| name(&it.name)))
+            .collect();
+        if !owned.is_empty() && !matches!(function.access, Access::Eq | Access::Hash) {
+            all.push(format!(
+                "Moves {} into the call, with no copy.",
+                owned.join(" and ")
+            ));
+        }
+        match &function.access {
+            Access::Clone => all
+                .push("Copies all of it, with an allocation for each part that has memory.".into()),
+            Access::Zeroed | Access::New => all.push("Allocates the room.".into()),
+            Access::Push => {
+                all.push("May allocate more room, and then moves what is there.".into())
             }
-            Type::Result(ok, err) => {
-                self.handles(ok, out, seen);
-                self.handles(err, out, seen);
-            }
-            Type::Tuple(elements) => elements.iter().for_each(|ty| self.handles(ty, out, seen)),
-            Type::Record(i) if !seen.contains(&(false, *i)) => {
-                seen.push((false, *i));
-                (self.records[*i].fields.iter()).for_each(|f| self.handles(&f.ty, out, seen));
-            }
-            Type::Enum(i) if !seen.contains(&(true, *i)) => {
-                seen.push((true, *i));
-                (self.enums[*i].variants.iter().flat_map(|v| &v.fields))
-                    .for_each(|f| self.handles(&f.ty, out, seen));
-            }
+            Access::Debug => all.push("Allocates the text.".into()),
             _ => {}
         }
-    }
-
-    /// Whether a shared borrow may cross as a copy of what it leads to, if no longer loan needs its place.
-    pub fn auto_copy(&self, ty: &Type) -> bool {
-        match ty {
-            Type::Record(i) => self.records[*i].traits.auto_copy(),
-            Type::Enum(i) => self.enums[*i].traits.auto_copy(),
-            Type::Object(i) => self.objects[*i].copy && !self.objects[*i].traits.borrows,
-            Type::List(Collection::Array(_), inner) | Type::Option(inner) => self.auto_copy(inner),
-            Type::Tuple(fields) => fields.iter().all(|ty| self.auto_copy(ty)),
-            Type::Result(ok, err) => self.auto_copy(ok) && self.auto_copy(err),
-            Type::Unit
-            | Type::Bool
-            | Type::Int(_)
-            | Type::U128
-            | Type::I128
-            | Type::F32
-            | Type::F64
-            | Type::Array(_) => true,
-            _ => false,
-        }
-    }
-
-    /// Whether a shared parameter can borrow a caller's value just for this call.
-    pub fn call_view(&self, function: &Function, n: usize) -> bool {
-        let Type::Ref(Mutability::Not, inner) = &function.params[n].ty else {
-            return false;
-        };
-        if function
+        let handles = function
             .slots()
-            .any(|(_, loan)| loan.lender == Some(Arg::Param(n)))
-        {
-            return false;
+            .filter(|it| it.0.some().is_object())
+            .count();
+        match handles {
+            0 => {}
+            1 => all.push("Allocates a handle for what it gives.".into()),
+            _ => all.push(format!(
+                "Allocates up to {handles} handles for what it gives."
+            )),
         }
-        match &**inner {
-            Type::Str | Type::Slice => true,
-            Type::Record(_) | Type::List(Collection::Slice, _) => {
-                !self.auto_copy(inner) && self.view_value(inner, &mut HashSet::new())
-            }
-            _ => false,
+        if function.slots().any(|it| it.0.some().is_ref()) {
+            all.push("What it lends is not a copy.".into());
         }
-    }
-
-    /// Whether all of a value can be read without moving a handle, borrowing hidden storage or running foreign code.
-    fn view_value(&self, ty: &Type, seen: &mut HashSet<(bool, usize)>) -> bool {
-        match ty {
-            Type::Record(i) => {
-                let record = &self.records[*i];
-                !record.traits.borrows
-                    && (!seen.insert((false, *i))
-                        || record.fields.iter().all(|f| self.view_value(&f.ty, seen)))
-            }
-            Type::Enum(i) => {
-                let e = &self.enums[*i];
-                !e.traits.borrows
-                    && (!seen.insert((true, *i))
-                        || (e.variants.iter().flat_map(|v| &v.fields))
-                            .all(|f| self.view_value(&f.ty, seen)))
-            }
-            Type::List(_, t) | Type::Option(t) => self.view_value(t, seen),
-            Type::Result(ok, err) => self.view_value(ok, seen) && self.view_value(err, seen),
-            Type::Tuple(parts) => parts.iter().all(|t| self.view_value(t, seen)),
-            Type::String | Type::Vec => true,
-            Type::Object(_) => false,
-            _ => self.auto_copy(ty),
+        if function.rebuilds {
+            all.push("Moves each item of a list to a new block, as Rust and MIR lay them out in their own ways.".into());
         }
-    }
-
-    /// Whether a value of `ty` holds a float anywhere. A language that compares it itself must then use IEEE `==`, as Rust
-    /// does: NaN isn't equal to itself, and -0.0 is equal to 0.0.
-    pub fn holds_float(&self, ty: &Type) -> bool {
-        self.floats(ty, &mut HashSet::new())
-    }
-
-    fn floats(&self, ty: &Type, seen: &mut HashSet<(bool, usize)>) -> bool {
-        match ty {
-            Type::F32 | Type::F64 => true,
-            Type::Option(inner) | Type::Ref(_, inner) | Type::List(_, inner) => {
-                self.floats(inner, seen)
-            }
-            Type::Result(ok, err) => self.floats(ok, seen) || self.floats(err, seen),
-            Type::Tuple(elements) => elements.iter().any(|e| self.floats(e, seen)),
-            // A type already seen is being looked through, so it adds nothing new.
-            Type::Record(i) => {
-                seen.insert((false, *i))
-                    && (self.records[*i].fields.iter()).any(|f| self.floats(&f.ty, seen))
-            }
-            Type::Enum(i) => {
-                seen.insert((true, *i))
-                    && (self.enums[*i].variants.iter())
-                        .flat_map(|v| &v.fields)
-                        .any(|f| self.floats(&f.ty, seen))
-            }
-            _ => false,
+        if all.is_empty() {
+            all.push("Copies and allocates nothing.".into());
         }
+        all
     }
 }
 
 /// A Rust path from its crate on, such as `["slab", "Cache", "push"]`.
 pub type Path = Vec<String>;
 
-/// A struct whose fields are all `pub`, or a `Copy` type that C can't see inside: a value, copied across.
+/// A plain struct: one whose fields are all `pub`, or a `Copy` type that only Rust sees inside.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Record {
     pub path: Path,
@@ -208,26 +151,20 @@ pub struct Record {
     /// Whether its fields are positional, named `0`, `1`, ...
     pub tuple: bool,
     pub methods: Vec<Function>,
-    pub traits: Traits,
-    /// For a `Copy` type with private fields, which has no `fields`: its bytes, which only Rust reads or writes.
+    /// For a type with private fields, which has no `fields`: room for its bytes, which every language copies and none reads.
+    /// Some may be padding, so no language may compare them either.
     pub opaque: Option<Opaque>,
 }
 
-/// A `Copy` type held as its bytes, which every language copies and none reads. It has no padding.
+/// The largest size and alignment that a type has on any target.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Opaque {
-    /// The size and alignment that Rattle's layout gives it, which the glue asserts of Rust's.
     pub size: u64,
     pub align: u64,
 }
 
 impl Opaque {
-    /// Whether it fits a 64-bit word, in which a language may hold it with no allocation.
-    pub fn word(&self) -> bool {
-        self.size <= 8
-    }
-
-    /// The bytes of each unit its C struct holds it in, by its alignment, at most 8.
+    /// The bytes of each unit that its C struct holds it in, by its alignment, at most 8.
     pub fn unit(&self) -> u64 {
         self.align.clamp(1, 8)
     }
@@ -235,11 +172,6 @@ impl Opaque {
     /// How many units its C struct holds: at least one, as C has no empty struct.
     pub fn units(&self) -> u64 {
         self.size.div_ceil(self.unit()).max(1)
-    }
-
-    /// How many 64-bit words hold its C struct.
-    pub fn words(&self) -> u64 {
-        (self.units() * self.unit()).div_ceil(8)
     }
 }
 
@@ -252,7 +184,7 @@ pub struct Field {
     pub ty: Type,
 }
 
-/// An enum: a value, copied across. Without fields in any variant, it is a plain enumeration.
+/// A plain enum. Without fields in any variant, it is an enumeration.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Enum {
     pub path: Path,
@@ -260,7 +192,8 @@ pub struct Enum {
     pub docs: String,
     pub variants: Vec<Variant>,
     pub methods: Vec<Function>,
-    pub traits: Traits,
+    /// The object whose variants it names, if the crate itself has no such type.
+    pub of: Option<usize>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -268,7 +201,7 @@ pub struct Variant {
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub docs: String,
-    /// Its discriminant, for an enum without fields.
+    /// Its discriminant, or its place in an enum with fields.
     pub discriminant: i128,
     pub fields: Vec<Field>,
     pub tuple: bool,
@@ -276,55 +209,58 @@ pub struct Variant {
 
 impl Enum {
     /// Whether no variant has fields.
-    pub fn plain(&self) -> bool {
+    pub fn is_bare(&self) -> bool {
         self.variants.iter().all(|v| v.fields.is_empty())
     }
 }
 
-/// Any other type: a handle to a value that the foreign side never sees inside, shared behind an `Arc`, whose receivers
-/// borrow it as Rust's do, checked at run time.
+/// A type that owns memory, borrows, or drops: a handle to a value that stays Rust's.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Object {
+    /// One that the crate has no name for has a name made of its parts', such as `Vec_u64`.
     pub path: Path,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub docs: String,
+    pub form: Form,
     /// Whether it is `Sync`: if not, one call at a time uses it, whatever its thread. Each is `Send`.
     pub sync: bool,
-    /// Whether it is `Copy`, but has padding: taken by value, it is copied out of its handle rather than moved out.
-    pub copy: bool,
     /// How many lifetime parameters it has, each `'static` in the glue.
     pub lifetimes: usize,
-    /// For an enum its variants, or for a struct of `pub` fields one variant of the struct's name: what an
-    /// [`Access::Make`], [`Access::Which`] or [`Access::Take`] of it works on. Of any other type, none.
-    pub variants: Vec<Variant>,
     pub methods: Vec<Function>,
-    pub traits: Traits,
 }
 
-/// The std traits that a type's impls export.
-#[derive(Default, Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Traits {
-    pub copy: bool,
-    /// Whether it has a lifetime.
-    pub borrows: bool,
-    pub clone: bool,
-    pub eq: bool,
-    pub debug: bool,
+/// What an [`Object`] is in Rust.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Form {
+    /// A type of the crate that hides its fields.
+    Hidden,
+    Struct(Vec<Field>),
+    Enum(Vec<Variant>),
+    Tuple(Vec<Type>),
+    /// `[T; N]`
+    Array(usize, Type),
+    String,
+    /// `Vec<T>`
+    List(Type),
 }
 
-impl Traits {
-    fn auto_copy(self) -> bool {
-        self.copy && !self.borrows
+impl Form {
+    /// Whether a borrow of it is a `str` or a slice, which has a length.
+    pub fn is_sliced(&self) -> bool {
+        matches!(self, Self::String | Self::List(_))
     }
-}
 
-/// The borrow in one slot of what a call returns.
-#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Loan {
-    /// What it borrows from, the one argument whose lifetime the slot's type names, or `'static`. None if it borrows nothing.
-    pub lender: Option<Arg>,
-    /// Whether it is of an object that isn't `Clone`, so that no copy of it can cross.
-    pub strict: bool,
+    /// The item of a list of numbers that every language reads where they lie.
+    pub fn block(&self) -> Option<&Type> {
+        match self {
+            Self::List(it @ (Type::Int(_) | Type::F32 | Type::F64)) => Some(it),
+            _ => None,
+        }
+    }
+
+    pub fn is_bytes(&self) -> bool {
+        *self == Self::List(Type::Int(Int::U8))
+    }
 }
 
 /// A function or method.
@@ -340,9 +276,11 @@ pub struct Function {
     pub ok: Type,
     /// The error of a `Result` it returns.
     pub err: Option<Type>,
-    /// Whether what it returns is an object that borrows from its arguments: C owns a handle that keeps a shared borrow of
-    /// the lender, or a copy of it, until its value drops.
+    /// Whether what it returns is an object that borrows from its arguments: its handle keeps a shared borrow of the lender,
+    /// which has to be a handle too, until its value drops.
     pub holds: bool,
+    /// Whether the crate's Rust makes a new block for a list that it takes or gives.
+    pub rebuilds: bool,
     /// Whether Rattle proved that it ends, and that it never panics.
     pub total: bool,
     /// Whether no code that it can reach is foreign, a callback or a Rust stand-in, nor may the glue drop another value around
@@ -351,23 +289,27 @@ pub struct Function {
     /// Whether no code that it can reach waits, loops, allocates or frees. See [`crate::leaf`].
     ///
     /// As `no_foreign_callback`, it is about the crate's own code and what that drops, and not about what a binding does to
-    /// pass values: C's copies what crosses, allocates handles, and takes the locks of the allocator and of the runtime's
-    /// pools. No thread holds one of those while it runs anything but an allocation, and a check of a borrow fails rather than
-    /// waits, so a caller that keeps a lock of its own can wait for them. Each binding has to see to that for its own glue.
+    /// pass values: C's allocates handles, and takes the locks of the allocator and of the runtime's pools. No thread holds one
+    /// of those while it runs anything but an allocation, and a check of a borrow fails rather than waits, so a caller that keeps
+    /// a lock of its own can wait for them. Each binding has to see to that for its own glue.
     pub no_block: bool,
-    /// One entry per slot of what it returns: of a tuple each element, or else the value, and then the error, if any.
-    pub loans: Vec<Loan>,
+    /// One entry per slot of what it returns: of a tuple each element, or else the value, and then the error, if any. It is what
+    /// the slot borrows from: the one argument whose lifetime its type names, or `'static`.
+    pub loans: Vec<Option<Arg>>,
     /// What the glue calls.
     pub access: Access,
 }
 
-/// What an exported function does in Rust.
+/// What an exported function does in Rust. All but the first are of the glue's making, and only `From` and `Into` of the
+/// crate's.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Access {
     /// It calls the function at its path.
     Call,
     /// It is `From` or `TryFrom` of its type, whose one parameter is the source.
-    From { fallible: bool },
+    From {
+        fallible: bool,
+    },
     /// It is `From` of its receiver for the type that it returns.
     Into,
     /// It makes its type of the fields of this variant, or of a struct's.
@@ -376,30 +318,53 @@ pub enum Access {
     Which,
     /// It takes its receiver apart into the fields of this variant, if it is that, or into a struct's.
     Take(Option<String>),
+    /// It lends one field of this variant, if its receiver is that, or of a struct, or gives a plain one.
+    Get(Option<String>, usize),
+    /// A list without items, and room for as many as it says.
+    New,
+    /// A list of this many zeros.
+    Zeroed,
+    Push,
+    Pop,
+    /// It lends the item at an index, or gives a plain one.
+    Item,
+    Clone,
+    Eq,
+    Hash,
+    Debug,
 }
 
 impl Function {
-    /// What it returns: the success slots in order, followed by the error, each with its loan.
-    pub fn slots(&self) -> impl Iterator<Item = (&Type, &Loan)> {
-        let ok = match &self.ok {
-            Type::Tuple(fields) => fields.as_slice(),
+    /// What it returns if it doesn't fail, each by itself.
+    pub fn oks(&self) -> &[Type] {
+        match &self.ok {
+            Type::Tuple(all) if !self.ok.is_plain() => all,
+            Type::Option(it) if self.is_group() => match &**it {
+                Type::Tuple(all) => all,
+                _ => unreachable!("a group is a tuple"),
+            },
             ty => std::slice::from_ref(ty),
-        };
-        ok.iter().chain(&self.err).zip(&self.loans)
+        }
+    }
+
+    /// Whether it returns an `Option` of a tuple that isn't plain, whose parts cross by themselves.
+    pub fn is_group(&self) -> bool {
+        matches!(&self.ok, Type::Option(it) if matches!(**it, Type::Tuple(_)) && !it.is_plain())
+    }
+
+    /// What it returns: the success slots in order, followed by the error, each with what it borrows from.
+    pub fn slots(&self) -> impl Iterator<Item = (&Type, Option<Arg>)> {
+        (self.oks().iter().chain(&self.err)).zip(self.loans.iter().copied())
     }
 
     pub fn name(&self) -> &str {
         self.path.last().map_or("", String::as_str)
     }
 
-    /// Whether what it returns keeps an argument borrowed.
-    pub fn keeps(&self) -> bool {
-        self.holds && (self.loans.iter()).any(|it| !matches!(it.lender, None | Some(Arg::Static)))
-    }
-
-    /// Whether only its `_ref` twin can cross: it returns a borrow that no copy stands for.
-    pub fn strict(&self) -> bool {
-        self.loans.iter().any(|it| it.strict)
+    /// The one argument whose borrow what it returns keeps.
+    pub fn keeps(&self) -> Option<Arg> {
+        let lender = self.loans.iter().flatten().find(|it| **it != Arg::Static);
+        lender.copied().filter(|_| self.holds)
     }
 }
 
@@ -425,6 +390,18 @@ pub enum Receiver {
     Owned,
 }
 
+impl Receiver {
+    /// The type of `self`, of a method of `owner`.
+    pub fn of(self, api: &Api, owner: &Type) -> Type {
+        match self {
+            Self::Ref if owner.is_plain() => Type::Ref(Mutability::Not, Box::new(owner.clone())),
+            Self::Ref => api.lent(owner),
+            Self::Mut => Type::Ref(Mutability::Mut, Box::new(owner.clone())),
+            Self::Owned => owner.clone(),
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Param {
     pub name: String,
@@ -443,51 +420,33 @@ pub enum Type {
     I128,
     F32,
     F64,
-    /// `str`, only behind a reference.
-    Str,
-    String,
-    /// `[u8]`, only behind a reference.
-    Slice,
-    /// `Vec<u8>`
-    Vec,
-    /// `[u8; N]`, which C passes by value in a struct of its `N` bytes.
-    Array(usize),
-    /// Items of any type but `u8`, which C passes and returns as an array.
-    List(Collection, Box<Type>),
+    /// `[T; N]` of plain items.
+    Array(usize, Box<Type>),
+    /// Of a plain value, or of an object or a borrow, whose null is none.
     Option(Box<Type>),
-    /// A `Result` inside another type or as a parameter: a struct of whether it is `Ok`, its value and its error. A function's
-    /// or a closure's own `Result` is its [`Function::ok`] and [`Function::err`] instead.
+    /// A plain `Result` inside another type or as a parameter. A function's or a closure's own is its [`Function::ok`] and
+    /// [`Function::err`] instead.
     Result(Box<Type>, Box<Type>),
-    Ref(Mutability, Box<Type>),
+    /// A plain tuple of one element or more, or what a function returns.
+    Tuple(Vec<Type>),
     Record(usize),
     Enum(usize),
     Object(usize),
-    /// `&dyn Fn` or `&mut dyn FnMut`, only as a parameter: a C function and its data, lent for the call.
+    /// What a borrow of this object leads to, if that is a `str` or a slice.
+    Slice(usize),
+    Ref(Mutability, Box<Type>),
+    /// `&dyn Fn` or `&mut dyn FnMut`, only as a parameter: a function and its data, lent for the call.
     Closure(Box<Closure>),
-    /// A tuple of one element or more.
-    Tuple(Vec<Type>),
 }
 
-/// A [`Type::Closure`]: what it takes and returns.
+/// A [`Type::Closure`]: what it takes and returns, each a plain value or an object of its own.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct Closure {
     pub is_mut: bool,
-    /// Each value it takes. C may only read it, until the closure returns.
     pub params: Vec<Type>,
     pub ok: Type,
     /// The error of a `Result` it returns.
     pub err: Option<Type>,
-}
-
-/// The Rust collection that a [`Type::List`] is.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum Collection {
-    /// `Vec<T>`
-    Vec,
-    /// `[T]`, only behind a reference.
-    Slice,
-    /// `[T; N]`, whose count the glue checks.
-    Array(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -540,70 +499,56 @@ impl Int {
 pub fn each(ty: &Type, f: &mut dyn FnMut(&Type)) {
     f(ty);
     match ty {
-        Type::List(_, inner) | Type::Option(inner) | Type::Ref(_, inner) => each(inner, f),
+        Type::Array(_, it) | Type::Option(it) | Type::Ref(_, it) => each(it, f),
         Type::Result(ok, err) => {
             each(ok, f);
             each(err, f);
         }
-        Type::Closure(closure) => {
-            for ty in closure
-                .params
-                .iter()
-                .chain([&closure.ok])
-                .chain(&closure.err)
-            {
+        Type::Closure(it) => {
+            for ty in it.params.iter().chain([&it.ok]).chain(&it.err) {
                 each(ty, f);
             }
         }
-        Type::Tuple(elements) => elements.iter().for_each(|it| each(it, f)),
+        Type::Tuple(all) => all.iter().for_each(|it| each(it, f)),
         _ => {}
     }
 }
 
 impl Type {
-    /// Whether it crosses as one C scalar, which no code but the glue's lifts or lowers.
-    pub fn scalar(&self) -> bool {
-        matches!(self, Type::Bool | Type::Int(_) | Type::F32 | Type::F64)
+    /// Whether it has no memory of its own and borrows nothing, so that it crosses by value.
+    pub fn is_plain(&self) -> bool {
+        let mut is_plain = true;
+        each(self, &mut |it| {
+            is_plain &= !matches!(
+                it,
+                Self::Object(_) | Self::Slice(_) | Self::Ref(..) | Self::Closure(_)
+            );
+        });
+        is_plain
     }
 
-    /// Whether a parameter of this type is a value C passes in that Rust writes back through an out pointer: `&mut` of
-    /// anything but an object, whose handle it borrows, or a callback.
-    pub fn written(&self) -> bool {
-        matches!(self, Type::Ref(Mutability::Mut, inner) if !matches!(**inner, Type::Object(_) | Type::Closure(_)))
+    pub fn is_object(&self) -> bool {
+        matches!(self, Self::Object(_))
+    }
+
+    /// Whether it is a borrow of an object or a part of one.
+    pub fn is_ref(&self) -> bool {
+        matches!(self, Self::Ref(..)) && !self.base().is_plain()
+    }
+
+    /// What an `Option` that isn't plain is of, or the type itself.
+    pub fn some(&self) -> &Type {
+        match self {
+            Self::Option(it) if !it.is_plain() => it,
+            ty => ty,
+        }
     }
 
     /// The type behind any reference.
     pub fn base(&self) -> &Type {
         match self {
-            Type::Ref(_, inner) => inner.base(),
+            Self::Ref(_, it) => it.base(),
             ty => ty,
-        }
-    }
-
-    /// The element of a list that crosses as one block of its C values, which a binding holds as the language's primitive
-    /// array: a fixed-width integer or a float. `usize` and `isize` differ in width by target, so no one array type holds
-    /// them on every target.
-    pub fn block(&self) -> Option<&Type> {
-        match self {
-            Type::List(_, inner) => match &**inner {
-                Type::Int(Int::Usize | Int::Isize) => None,
-                Type::Int(_) | Type::F32 | Type::F64 => Some(inner),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
-    /// What the buffer C passes for this type holds, in whatever form Rust takes it: a string or bytes, or an `Option` of one,
-    /// which C passes as a null buffer.
-    pub fn buffer(&self) -> Option<Type> {
-        match self.base() {
-            Type::Str | Type::String => Some(Type::String),
-            Type::Slice | Type::Vec => Some(Type::Vec),
-            // An `Option` of an `Option` is a struct of whether it is `Some`, not a buffer.
-            Type::Option(inner) if matches!(inner.base(), Type::Option(_)) => None,
-            Type::Option(inner) => inner.buffer().map(|it| Type::Option(Box::new(it))),
-            _ => None,
         }
     }
 }

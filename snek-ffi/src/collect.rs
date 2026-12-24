@@ -1,14 +1,14 @@
 //! Fills an [`Api`] with what safe Rust can call of the crate that `mir2rs` makes of a proven one. `mir2rs` says what that is, so
-//! this only decides how each item crosses: what a value is, what stays behind a handle, and what a result borrows. It refuses the
+//! this only decides how each item crosses: what is plain, what stays behind a handle, and what a result borrows. It refuses the
 //! rest by name.
 
 use crate::ir::{
-    Access, Api, Arg, Closure, Collection, Enum, Field, Function, Int, Loan, Mutability, Object,
-    Opaque, Param, Receiver, Record, Traits, Type, Variant,
+    Access, Api, Arg, Closure, Enum, Field, Form, Function, Int, Mutability, Object, Opaque, Param,
+    Receiver, Record, Type, Variant,
 };
 use crate::leaf::{Leaf, Walk};
 use crate::name::{join, single, snake};
-use mir2rs::api::{self, Form, Kind, Named};
+use mir2rs::api::{self, Form as Shape, Kind, Named};
 use rattle_ir::plant;
 use rattle_ir::surface::{Callback, Surface};
 use rattle_ir::syntax::Format;
@@ -51,11 +51,10 @@ fn convert(name: &str, made: &api::Api, leaves: &HashMap<&str, Leaf>) -> Result<
             ..Api::default()
         },
     };
-    collector.sort()?;
+    let of_type = |it: &Named, error| format!("no C form of the type {}: {error}", it.name);
+    collector.sort();
     for it in &made.types {
-        collector
-            .named(it)
-            .map_err(|error| format!("no C form of the type {}: {error}", it.name))?;
+        collector.named(it).map_err(|error| of_type(it, error))?;
     }
     for it in &made.functions {
         collector
@@ -69,9 +68,13 @@ fn convert(name: &str, made: &api::Api, leaves: &HashMap<&str, Leaf>) -> Result<
             .map_err(|error| format!("no C form of `From<{from}> for {to}`: {error}"))?;
     }
     for it in &made.types {
-        collector
-            .variants(it)
-            .map_err(|error| format!("no C form of the type {}: {error}", it.name))?;
+        collector.derived(it).map_err(|error| of_type(it, error))?;
+    }
+    // Each may have lists and tuples that nothing else has.
+    let mut i = 0;
+    while i < collector.api.objects.len() {
+        collector.parts(i)?;
+        i += 1;
     }
     Ok(collector.api)
 }
@@ -79,7 +82,7 @@ fn convert(name: &str, made: &api::Api, leaves: &HashMap<&str, Leaf>) -> Result<
 struct Collector<'a> {
     name: &'a str,
     made: &'a api::Api,
-    /// How each type crosses, by its name.
+    /// How each type of the crate crosses, by its name.
     types: HashMap<&'a str, Type>,
     api: Api,
 }
@@ -94,10 +97,18 @@ struct Raw {
     access: Access,
 }
 
+/// What Rust can do with a value of a type.
+#[derive(Clone, Copy)]
+struct Traits {
+    clone: bool,
+    eq: bool,
+}
+
 impl<'a> Collector<'a> {
-    /// Decides what each type is. A type that holds an object is one too, as its handle then has both.
-    fn sort(&mut self) -> Result<()> {
-        let mut objects: Vec<&str> = Vec::new();
+    /// Decides which types are plain, and names each. One that holds an object isn't plain, nor one that lends a part of itself,
+    /// as a value that crosses as a copy has no place to lend from.
+    fn sort(&mut self) {
+        let mut objects: Vec<&str> = self.made.functions.iter().flat_map(lenders).collect();
         loop {
             let before = objects.len();
             for it in &self.made.types {
@@ -109,20 +120,41 @@ impl<'a> Collector<'a> {
                 break;
             }
         }
-        let (mut records, mut enums, mut handles) = (0, 0, 0);
         for it in &self.made.types {
-            let (count, make): (&mut usize, fn(usize) -> Type) =
-                if objects.contains(&it.name.as_str()) {
-                    (&mut handles, Type::Object)
-                } else if it.is_enum {
-                    (&mut enums, Type::Enum)
-                } else {
-                    (&mut records, Type::Record)
-                };
-            self.types.insert(&it.name, make(*count));
-            *count += 1;
+            let (path, docs) = (self.path(&[&it.name]), text(&it.docs));
+            let methods = Vec::new();
+            let ty = if objects.contains(&it.name.as_str()) {
+                self.api.objects.push(Object {
+                    path,
+                    docs,
+                    form: Form::Hidden,
+                    sync: plant!(it.is_sync, "object-sync" => true),
+                    lifetimes: it.lifetimes.len(),
+                    methods,
+                });
+                Type::Object(self.api.objects.len() - 1)
+            } else if it.is_enum {
+                self.api.enums.push(Enum {
+                    path,
+                    docs,
+                    variants: Vec::new(),
+                    methods,
+                    of: None,
+                });
+                Type::Enum(self.api.enums.len() - 1)
+            } else {
+                self.api.records.push(Record {
+                    path,
+                    docs,
+                    fields: Vec::new(),
+                    tuple: false,
+                    methods,
+                    opaque: None,
+                });
+                Type::Record(self.api.records.len() - 1)
+            };
+            self.types.insert(&it.name, ty);
         }
-        Ok(())
     }
 
     fn path(&self, parts: &[&str]) -> Vec<String> {
@@ -134,79 +166,54 @@ impl<'a> Collector<'a> {
         self.made.types.iter().find(|it| it.name == name)
     }
 
+    /// Fills in what a type has.
     fn named(&mut self, it: &Named) -> Result<()> {
-        let path = self.path(&[&it.name]);
-        let docs = text(&it.docs);
-        let traits = traits(it);
+        let mut variants = self.variants(it)?;
         match self.types.get(it.name.as_str()) {
-            Some(Type::Object(_)) => {
+            Some(&Type::Object(i)) => {
                 if !it.is_send {
                     return Err(
                         "it isn't `Send`, and no handle has a value that stays on one thread"
                             .into(),
                     );
                 }
-                let object = Object {
-                    path,
-                    docs,
-                    sync: plant!(it.is_sync, "object-sync" => true),
-                    copy: it.is_copy,
-                    lifetimes: it.lifetimes.len(),
-                    variants: Vec::new(),
-                    methods: Vec::new(),
-                    traits,
+                self.api.objects[i].form = match (it.is_enum, variants.is_empty()) {
+                    (_, true) => Form::Hidden,
+                    (true, _) => Form::Enum(variants),
+                    (false, _) => Form::Struct(variants.remove(0).fields),
                 };
-                self.api.objects.push(object);
             }
-            Some(Type::Enum(_)) => {
-                let variants = self.fields(it)?;
-                self.api.enums.push(Enum {
-                    path,
-                    docs,
-                    variants,
-                    methods: Vec::new(),
-                    traits,
-                });
-            }
-            _ => {
-                let opaque = match &*it.kind {
-                    Kind::Opaque(_) => it.dense.map(|(size, align)| Opaque { size, align }),
-                    Kind::Value(_) => None,
-                };
-                let only = self.fields(it)?.pop();
-                let (fields, tuple) = only.map_or((Vec::new(), false), |it| (it.fields, it.tuple));
-                if fields.is_empty() && opaque.is_none() {
-                    return Err(format!(
-                        "`{}` has no fields, and C has no such struct",
-                        it.name
-                    ));
+            Some(&Type::Enum(i)) => self.api.enums[i].variants = variants,
+            Some(&Type::Record(i)) => {
+                let record = &mut self.api.records[i];
+                if let Some(only) = variants.pop() {
+                    (record.fields, record.tuple) = (only.fields, only.tuple);
                 }
-                self.api.records.push(Record {
-                    path,
-                    docs,
-                    fields,
-                    tuple,
-                    methods: Vec::new(),
-                    traits,
-                    opaque,
-                });
+                if let Kind::Opaque(_) = &*it.kind {
+                    record.opaque = it.room.map(|(size, align)| Opaque { size, align });
+                }
+                if record.fields.is_empty() && record.opaque.is_none() {
+                    let name = &it.name;
+                    return Err(format!("`{name}` has no fields, and C has no such struct"));
+                }
             }
+            _ => {}
         }
         Ok(())
     }
 
     /// The variants of an enum, or the one of a struct.
-    fn fields(&self, it: &Named) -> Result<Vec<Variant>> {
+    fn variants(&mut self, it: &Named) -> Result<Vec<Variant>> {
         let Kind::Value(value) = &*it.kind else {
             return Ok(Vec::new());
         };
-        let is_plain = value.variants.iter().all(|(.., parts)| parts.is_empty());
+        let is_bare = value.variants.iter().all(|(.., parts)| parts.is_empty());
         let mut variants = Vec::new();
         for (n, (name, form, parts)) in value.variants.iter().enumerate() {
             let mut fields = Vec::new();
             for part in parts {
                 let ty = (self.ty(&part.surface))
-                    .and_then(|it| plain_value(&it).map(|()| it))
+                    .and_then(|ty| self.check_part(&ty, !it.lifetimes.is_empty()).map(|()| ty))
                     .map_err(|error| format!("its field `{}`: {error}", part.name))?;
                 fields.push(Field {
                     name: part.name.clone(),
@@ -214,7 +221,7 @@ impl<'a> Collector<'a> {
                     ty,
                 });
             }
-            let number = it.numbers.get(n).filter(|_| is_plain);
+            let number = it.numbers.get(n).filter(|_| is_bare);
             let own = number.map_or(n as i128, |it| i128::from(*it));
             let discriminant = plant!(own, "enum-discriminant" => n as i128);
             if i32::try_from(own).is_err() {
@@ -225,7 +232,7 @@ impl<'a> Collector<'a> {
                 docs: it.variant_docs.get(n).map_or(String::new(), |it| text(it)),
                 discriminant,
                 fields,
-                tuple: *form != Form::Named,
+                tuple: *form != Shape::Named,
             });
         }
         Ok(variants)
@@ -233,17 +240,7 @@ impl<'a> Collector<'a> {
 
     // ---- Types
 
-    fn ty(&self, surface: &Surface) -> Result<Type> {
-        let boxed = |it: &Surface| self.ty(it).map(Box::new);
-        let is_byte = |it: &Surface| *it == Surface::Scalar("u8".into());
-        let reference = |is_mut: bool, ty: Type| {
-            let m = if is_mut {
-                Mutability::Mut
-            } else {
-                Mutability::Not
-            };
-            Type::Ref(m, Box::new(ty))
-        };
+    fn ty(&mut self, surface: &Surface) -> Result<Type> {
         Ok(match surface {
             Surface::Unit => Type::Unit,
             Surface::Scalar(name) => match name.as_str() {
@@ -256,29 +253,54 @@ impl<'a> Collector<'a> {
             Surface::Float(Format::F64) | Surface::MaybeNan(Format::F64) => Type::F64,
             Surface::Slice {
                 is_mut, element, ..
-            } => reference(
-                *is_mut,
-                match is_byte(element) {
-                    true => Type::Slice,
-                    false => Type::List(Collection::Slice, boxed(element)?),
-                },
-            ),
-            Surface::Str { .. } => reference(false, Type::Str),
-            Surface::Vec(element) if is_byte(element) => Type::Vec,
-            Surface::Vec(element) => Type::List(Collection::Vec, boxed(element)?),
-            Surface::String => Type::String,
+            } => reference(*is_mut, Type::Slice(self.list(element)?)),
+            Surface::Str { .. } => reference(false, Type::Slice(self.object(Form::String))),
+            Surface::Vec(element) => Type::Object(self.list(element)?),
+            Surface::String => Type::Object(self.object(Form::String)),
             Surface::Array { element, len } => {
                 let len = usize::try_from(*len).map_err(|it| it.to_string())?;
-                match is_byte(element) {
-                    true => Type::Array(len),
-                    false => Type::List(Collection::Array(len), boxed(element)?),
+                match self.ty(element)? {
+                    Type::Unit => return Err(NO_UNIT.into()),
+                    it if it.is_plain() && len == 0 => {
+                        return Err("C has no array without items".into());
+                    }
+                    it if it.is_plain() => Type::Array(len, Box::new(it)),
+                    it => {
+                        self.check_part(&it, false)?;
+                        Type::Object(self.object(Form::Array(len, it)))
+                    }
                 }
             }
             Surface::Tuple(all) => {
-                Type::Tuple(all.iter().map(|it| self.ty(it)).collect::<Result<_>>()?)
+                let all = self.all(all)?;
+                if all.contains(&Type::Unit) {
+                    return Err(NO_UNIT.into());
+                }
+                match all.iter().all(Type::is_plain) {
+                    true => Type::Tuple(all),
+                    false => {
+                        all.iter().try_for_each(|it| self.check_part(it, false))?;
+                        Type::Object(self.object(Form::Tuple(all)))
+                    }
+                }
             }
-            Surface::Option(it) => Type::Option(boxed(it)?),
-            Surface::Result(ok, err) => Type::Result(boxed(ok)?, boxed(err)?),
+            Surface::Option(it) => match self.ty(it)? {
+                it @ Type::Option(_) if !it.is_plain() => {
+                    return Err("C has no `Option` of an `Option` that isn't plain".into());
+                }
+                it => Type::Option(Box::new(it)),
+            },
+            Surface::Result(ok, err) => {
+                let both = [self.ty(ok)?, self.ty(err)?];
+                if !both.iter().all(Type::is_plain) {
+                    return Err(
+                        "C has a `Result` that isn't plain only as all that a function returns"
+                            .into(),
+                    );
+                }
+                let [ok, err] = both.map(Box::new);
+                Type::Result(ok, err)
+            }
             Surface::Named {
                 name, lifetimes, ..
             } => {
@@ -291,24 +313,76 @@ impl<'a> Collector<'a> {
                 let found = self.types.get(name.as_str()).cloned();
                 found.ok_or(format!("{name} isn't one of the crate's types"))?
             }
-            Surface::Reference { is_mut, target, .. } => reference(*is_mut, self.ty(target)?),
+            Surface::Reference { is_mut, target, .. } => match self.ty(target)? {
+                Type::Unit => return Err(NO_UNIT.into()),
+                it if it.is_plain() || it.is_object() => reference(*is_mut, it),
+                _ => return Err(NO_NESTED.into()),
+            },
             Surface::Callback(it) => reference(it.is_mut, self.closure(it)?),
         })
     }
 
-    fn closure(&self, it: &Callback) -> Result<Type> {
-        let mut params = Vec::new();
-        for surface in &it.parameters {
-            let ty = self.ty(surface)?;
-            let is_view = matches!(&ty, Type::Ref(Mutability::Not, it) if matches!(**it, Type::Str | Type::Slice));
-            if !is_view {
-                self.closure_value(&ty)?;
-            }
-            params.push(ty);
+    fn all(&mut self, all: &[Surface]) -> Result<Vec<Type>> {
+        all.iter().map(|it| self.ty(it)).collect()
+    }
+
+    fn list(&mut self, element: &Surface) -> Result<usize> {
+        let item = self.ty(element)?;
+        if item == Type::Unit {
+            return Err(NO_UNIT.into());
         }
-        let result = self.ty(&it.result)?;
-        self.closure_value(&result)?;
-        let (ok, err) = split(result);
+        self.check_part(&item, false)?;
+        Ok(self.object(Form::List(item)))
+    }
+
+    /// The object of a type that the crate has no name for.
+    fn object(&mut self, form: Form) -> usize {
+        let known = self.api.objects.iter().position(|it| it.form == form);
+        if let Some(i) = known.filter(|_| !matches!(form, Form::Hidden | Form::Struct(_))) {
+            return i;
+        }
+        let parts: Vec<&Type> = match &form {
+            Form::List(it) | Form::Array(_, it) => vec![it],
+            Form::Tuple(all) => all.iter().collect(),
+            _ => Vec::new(),
+        };
+        let is_sync = |it: &&Type| match it.some() {
+            Type::Object(i) => self.api.objects[*i].sync,
+            _ => true,
+        };
+        let sync = parts.iter().all(is_sync);
+        let keys: Vec<String> = parts.iter().map(|it| self.key(it)).collect();
+        let (name, docs) = match &form {
+            Form::String => ("String".to_string(), "Text: a `String`."),
+            it if it.is_bytes() => ("Bytes".to_string(), "Bytes: a `Vec<u8>`."),
+            Form::List(_) => (format!("Vec_{}", keys[0]), "A `Vec`."),
+            Form::Array(n, _) => (format!("Array_{}_{n}", keys[0]), "An array."),
+            _ => (format!("Tuple_{}", keys.join("_")), "A tuple."),
+        };
+        self.api.objects.push(Object {
+            path: self.path(&[&name]),
+            docs: docs.into(),
+            form,
+            sync,
+            lifetimes: 0,
+            methods: Vec::new(),
+        });
+        self.api.objects.len() - 1
+    }
+
+    fn closure(&mut self, it: &Callback) -> Result<Type> {
+        let params = self.all(&it.parameters)?;
+        let (ok, err) = match &*it.result {
+            Surface::Result(ok, err) => (self.ty(ok)?, Some(self.ty(err)?)),
+            ok => (self.ty(ok)?, None),
+        };
+        if params.contains(&Type::Unit) {
+            return Err(NO_UNIT.into());
+        }
+        for it in params.iter().chain([&ok]).chain(&err) {
+            self.check_part(it, false)
+                .map_err(|error| format!("what its callback takes or gives: {error}"))?;
+        }
         Ok(Type::Closure(Box::new(Closure {
             is_mut: it.is_mut,
             params,
@@ -317,75 +391,65 @@ impl<'a> Collector<'a> {
         })))
     }
 
-    fn closure_value(&self, ty: &Type) -> Result<()> {
-        if *ty != Type::Unit {
-            plain_value(ty)?;
-        }
-        match self.objects(ty)[..] {
-            [] if !has_reference(ty) => Ok(()),
-            [] => Err(
-                "its callback takes or gives a reference that isn't a `&[u8]` or a `&str`".into(),
-            ),
-            [i, ..] => Err(format!(
-                "its callback takes or gives {}, which C only has a handle of",
-                self.object(i).name()
-            )),
+    /// Checks what a field, an item or a value of a callback is. Only a type with a lifetime has a borrow in it.
+    fn check_part(&self, ty: &Type, is_borrowing: bool) -> Result<()> {
+        match ty.some() {
+            it if it.is_plain() => Ok(()),
+            Type::Object(i) if self.api.objects[*i].lifetimes > 0 => {
+                let name = self.api.objects[*i].name();
+                Err(format!("it has {name}, which borrows, inside another type"))
+            }
+            Type::Object(_) => Ok(()),
+            Type::Ref(Mutability::Not, it) if is_borrowing && !it.is_plain() => Ok(()),
+            _ => Err(NO_NESTED.into()),
         }
     }
 
-    /// Each object in a value of `ty`.
-    fn objects(&self, ty: &Type) -> Vec<usize> {
-        let mut found = Vec::new();
-        self.api.handles(ty, &mut found, &mut Vec::new());
-        found
-    }
-
-    fn object(&self, i: usize) -> &Object {
-        &self.api.objects[i]
-    }
-
-    /// Whether a copy of a borrowed `ty` can be made.
-    fn is_clone(&self, ty: &Type) -> bool {
-        match ty {
-            Type::Record(i) => self.api.records[*i].traits.clone,
-            Type::Enum(i) => self.api.enums[*i].traits.clone,
-            Type::Object(i) => self.object(*i).traits.clone,
-            Type::List(_, it) | Type::Option(it) => self.is_clone(it),
-            Type::Result(ok, err) => self.is_clone(ok) && self.is_clone(err),
-            Type::Tuple(all) => all.iter().all(|it| self.is_clone(it)),
-            Type::Ref(m, _) => *m == Mutability::Not,
-            _ => true,
-        }
-    }
-
-    /// The name of `ty` in that of a conversion.
+    /// The name of `ty` in that of a conversion, or of a type made of it.
     fn key(&self, ty: &Type) -> String {
-        let all = |all: &[Type]| {
-            let keys: Vec<String> = all.iter().map(|it| self.key(it)).collect();
-            keys.join("_")
+        key(&self.api, ty)
+    }
+
+    fn traits(&self, ty: &Type) -> Traits {
+        let all = Traits {
+            clone: true,
+            eq: true,
+        };
+        let and = |parts: Vec<&Type>| {
+            parts.into_iter().fold(all, |all, it| {
+                let it = self.traits(it);
+                Traits {
+                    clone: all.clone && it.clone,
+                    eq: all.eq && it.eq,
+                }
+            })
         };
         match ty {
-            Type::Unit => "unit".into(),
-            Type::Bool => "bool".into(),
-            Type::Int(it) => it.rust().into(),
-            Type::U128 => "u128".into(),
-            Type::I128 => "i128".into(),
-            Type::F32 => "f32".into(),
-            Type::F64 => "f64".into(),
-            Type::Str | Type::String => "string".into(),
-            Type::Slice | Type::Vec => "bytes".into(),
-            Type::Array(n) => format!("array_u8_{n}"),
-            Type::List(Collection::Array(n), it) => format!("array_{}_{n}", self.key(it)),
-            Type::List(_, it) => format!("vec_{}", self.key(it)),
-            Type::Option(it) => format!("option_{}", self.key(it)),
-            Type::Result(ok, err) => format!("result_{}_{}", self.key(ok), self.key(err)),
-            Type::Ref(_, it) => self.key(it),
-            Type::Tuple(elements) => format!("tuple_{}", all(elements)),
-            Type::Closure(_) => "closure".into(),
-            ty => {
-                let path = self.api.path(ty).map(|it| it[1..].join("_"));
-                single(&path.unwrap_or_default())
-            }
+            Type::F32 | Type::F64 => Traits { eq: false, ..all },
+            Type::Array(_, it) | Type::Option(it) | Type::Ref(_, it) => self.traits(it),
+            Type::Result(ok, err) => and(vec![ok, err]),
+            Type::Tuple(parts) => and(parts.iter().collect()),
+            Type::Object(i) | Type::Slice(i) => match &self.api.objects[*i].form {
+                Form::String => all,
+                Form::List(it) | Form::Array(_, it) => self.traits(it),
+                Form::Tuple(parts) => and(parts.iter().collect()),
+                _ => self.traits_of(ty),
+            },
+            Type::Record(_) | Type::Enum(_) => self.traits_of(ty),
+            _ => all,
+        }
+    }
+
+    /// Those of a type that the crate has a name for.
+    fn traits_of(&self, ty: &Type) -> Traits {
+        let made = self.api.path(ty).and_then(|it| self.made(it.last()?));
+        let clone = |it: &Named| match &*it.kind {
+            Kind::Value(value) => value.traits.clone,
+            Kind::Opaque(_) => false,
+        };
+        Traits {
+            clone: made.is_some_and(|it| it.is_copy || clone(it)),
+            eq: made.is_some_and(|it| it.is_eq),
         }
     }
 
@@ -408,30 +472,20 @@ impl<'a> Collector<'a> {
         })?;
         function.total = it.is_total;
         // The walk of its MIR sees nothing of what the glue drops around it.
-        let leaf =
-            leaf.filter(|_| plant!(!self.is_dropping(owner, &function), "leaf-drop" => true));
-        let leaf = leaf.unwrap_or(Leaf {
-            no_foreign_callback: false,
-            no_block: false,
-        });
-        function.no_foreign_callback = leaf.no_foreign_callback;
-        function.no_block = leaf.no_block;
+        let is_dropping = self.is_dropping(owner, &function);
+        let leaf = leaf.filter(|_| plant!(!is_dropping, "leaf-drop" => true));
+        function.no_foreign_callback = leaf.is_some_and(|it| it.no_foreign_callback);
+        function.no_block = leaf.is_some_and(|it| it.no_block);
         self.add(owner, function)
     }
 
     /// Whether the glue may drop another value in a call. One that takes what borrows ends that borrow, which may be the last
     /// use of the lender.
     fn is_dropping(&self, owner: Option<&str>, function: &Function) -> bool {
-        let receiver = owner.and_then(|it| self.types.get(it));
-        let receiver = receiver.filter(|_| function.receiver.is_some());
-        // A copy leaves the borrow to its handle.
-        let ends = |ty: &Type| {
-            let mut objects = self.objects(ty).into_iter();
-            !has_reference(ty)
-                && objects.any(|i| self.object(i).traits.borrows && !self.object(i).copy)
-        };
-        function.params.iter().any(|it| ends(&it.ty))
-            || (function.receiver == Some(Receiver::Owned) && receiver.is_some_and(ends))
+        let own = owner.and_then(|it| self.types.get(it));
+        let own = own.filter(|_| function.receiver == Some(Receiver::Owned));
+        let mut taken = function.params.iter().map(|it| &it.ty).chain(own);
+        taken.any(|it| matches!(it.some(), Type::Object(i) if self.api.objects[*i].lifetimes > 0))
     }
 
     fn add(&mut self, owner: Option<&str>, function: Function) -> Result<()> {
@@ -439,14 +493,19 @@ impl<'a> Collector<'a> {
             self.api.functions.push(function);
             return Ok(());
         };
-        let methods = match self.types.get(name) {
-            Some(Type::Record(i)) => &mut self.api.records[*i].methods,
-            Some(Type::Enum(i)) => &mut self.api.enums[*i].methods,
-            Some(Type::Object(i)) => &mut self.api.objects[*i].methods,
-            _ => return Err(format!("{name} isn't one of the crate's types")),
-        };
-        methods.push(function);
+        let ty = self.types.get(name).cloned();
+        let ty = ty.ok_or(format!("{name} isn't one of the crate's types"))?;
+        self.methods(&ty).push(function);
         Ok(())
+    }
+
+    fn methods(&mut self, ty: &Type) -> &mut Vec<Function> {
+        match ty {
+            Type::Record(i) => &mut self.api.records[*i].methods,
+            Type::Enum(i) => &mut self.api.enums[*i].methods,
+            Type::Object(i) => &mut self.api.objects[*i].methods,
+            _ => &mut self.api.functions,
+        }
     }
 
     /// `From` or `TryFrom`, as a function of the type that it makes, or else of the one that it takes.
@@ -458,21 +517,18 @@ impl<'a> Collector<'a> {
             Some(error) => Surface::Result(Box::new(it.to.clone()), Box::new(error.clone())),
         };
         if let Surface::Named { name, .. } = &it.to {
-            let is_fallible = it.error.is_some();
-            let verb = if is_fallible { "try_from" } else { "from" };
-            let docs = match is_fallible {
-                true => format!("A `{name}` of `value`, if it is one."),
-                false => format!("The `{name}` of `value`."),
+            let fallible = it.error.is_some();
+            let (verb, docs) = match fallible {
+                true => ("try_from", format!("A `{name}` of `value`, if it is one.")),
+                false => ("from", format!("The `{name}` of `value`.")),
             };
             let function = self.finish(Raw {
-                path: self.path(&[name, &join(verb, &self.key(&from))]),
+                path: self.path(&[name, &join(verb, &snake(&self.key(&from)))]),
                 docs,
                 receiver: None,
                 params: vec![("value".into(), it.from.clone())],
                 result,
-                access: Access::From {
-                    fallible: is_fallible,
-                },
+                access: Access::From { fallible },
             })?;
             return self.add(Some(name), function);
         }
@@ -480,7 +536,7 @@ impl<'a> Collector<'a> {
             return Err("neither is one of the crate's own types, passed by value".into());
         };
         let function = self.finish(Raw {
-            path: self.path(&[name, &join("into", &self.key(&to))]),
+            path: self.path(&[name, &join("into", &snake(&self.key(&to)))]),
             docs: format!("What `{}` makes of it.", it.to.rust()),
             receiver: Some(it.from.clone()),
             params: Vec::new(),
@@ -490,107 +546,8 @@ impl<'a> Collector<'a> {
         self.add(Some(name), function)
     }
 
-    /// What makes an object of its public fields, and what takes it apart again.
-    fn variants(&mut self, it: &Named) -> Result<()> {
-        let (Some(&Type::Object(i)), Kind::Value(value)) =
-            (self.types.get(it.name.as_str()), &*it.kind)
-        else {
-            return Ok(());
-        };
-        let variants = self.fields(it)?;
-        let own = Surface::Named {
-            name: it.name.clone(),
-            lifetimes: it.lifetimes.clone(),
-            is_self: false,
-            path: None,
-        };
-        let mut functions = Vec::new();
-        if it.is_enum {
-            let all = variants.iter().enumerate();
-            let all: Vec<String> = all.map(|(n, it)| format!("{n} is {}", it.name)).collect();
-            functions.push(Raw {
-                path: self.path(&[&it.name, "which"]),
-                docs: format!("Which variant it is: {}.", all.join(", ")),
-                receiver: Some(Surface::Reference {
-                    lifetime: None,
-                    is_mut: false,
-                    target: Box::new(own.clone()),
-                }),
-                params: Vec::new(),
-                result: Surface::Scalar("u32".into()),
-                access: Access::Which,
-            });
-        }
-        for ((name, form, parts), variant) in value.variants.iter().zip(&variants) {
-            let access = it.is_enum.then(|| name.clone());
-            let (make, take) = match it.is_enum {
-                true => (join("new", &snake(name)), join("into", &snake(name))),
-                false => ("from_parts".to_string(), "into_parts".to_string()),
-            };
-            let params = parts.iter().map(|it| {
-                let name = match (form, parts.len()) {
-                    (Form::Tuple, 1) => "value".into(),
-                    (Form::Tuple, _) => format!("value{}", it.name),
-                    _ => it.name.clone(),
-                };
-                (name, it.surface.clone())
-            });
-            functions.push(Raw {
-                path: self.path(&[&it.name, &make]),
-                docs: match it.is_enum {
-                    true => format!("A new `{}::{name}`.\n\n{}", it.name, variant.docs)
-                        .trim_end()
-                        .into(),
-                    false => format!("A new `{}` of its fields.", it.name),
-                },
-                receiver: None,
-                params: params.collect(),
-                result: own.clone(),
-                access: Access::Make(access.clone()),
-            });
-            let mut fields: Vec<Surface> = parts.iter().map(|it| it.surface.clone()).collect();
-            let fields = match (fields.len(), fields.pop()) {
-                (_, None) => continue,
-                (1, Some(it)) => it,
-                (_, Some(last)) => {
-                    fields.push(last);
-                    Surface::Tuple(fields)
-                }
-            };
-            functions.push(Raw {
-                path: self.path(&[&it.name, &take]),
-                docs: match (it.is_enum, self.object(i).copy) {
-                    (true, true) => {
-                        format!("The fields of `{}::{name}`, or none if it is another variant.", it.name)
-                    }
-                    (true, false) => format!(
-                        "The fields of `{0}::{name}`, or none if it is another variant, which is then lost: ask {0}'s `which` first.",
-                        it.name
-                    ),
-                    (false, _) => "Its fields.".into(),
-                },
-                receiver: Some(own.clone()),
-                params: Vec::new(),
-                result: match it.is_enum {
-                    true => Surface::Option(Box::new(fields)),
-                    false => fields,
-                },
-                access: Access::Take(access),
-            });
-        }
-        self.api.objects[i].variants = variants;
-        for it in functions {
-            let name = it.path.join("::");
-            let function = self
-                .finish(it)
-                .map_err(|error| format!("{name}: {error}"))?;
-            self.api.objects[i].methods.push(function);
-        }
-        Ok(())
-    }
-
     /// Decides how each part of a function crosses, or refuses it.
-    fn finish(&self, raw: Raw) -> Result<Function> {
+    fn finish(&mut self, raw: Raw) -> Result<Function> {
         let receiver = match &raw.receiver {
             None => None,
             Some(Surface::Reference { is_mut: true, .. }) => Some(Receiver::Mut),
@@ -599,46 +556,57 @@ impl<'a> Collector<'a> {
         };
         let mut params = Vec::new();
         for (name, surface) in &raw.params {
-            let ty = self.ty(surface)?;
-            self.check_param(&ty)
+            let ty = self
+                .ty(surface)
+                .and_then(|ty| self.check_param(ty))
                 .map_err(|error| format!("its parameter `{name}`: {error}"))?;
-            params.push(Param {
-                name: name.clone(),
-                ty,
-            });
+            let name = name.clone();
+            params.push(Param { name, ty });
         }
-        let result = self.ty(&raw.result)?;
-        self.check_result(&result)
-            .map_err(|error| format!("its result: {error}"))?;
 
-        // Which argument each lifetime of the result is of.
-        let lifetimes = Lifetimes::new(raw.receiver.as_ref(), &raw.params);
+        // A tuple isn't one value where it is all that a function returns.
         let (ok, err) = match &raw.result {
             Surface::Result(ok, err) => (&**ok, Some(&**err)),
             ok => (ok, None),
         };
-        let slots = match ok {
-            Surface::Tuple(all) => all.iter().collect(),
-            ok => vec![ok],
+        let tuple = match ok {
+            Surface::Tuple(all) => Some((all, false)),
+            Surface::Option(it) => match &**it {
+                Surface::Tuple(all) => Some((all, true)),
+                _ => None,
+            },
+            _ => None,
         };
-        let (ok_ty, err_ty) = split(result);
+        let in_result = |error: String| format!("its result: {error}");
+        let mut slots: Vec<&Surface> = vec![ok];
+        let mut ok_ty = None;
+        if let Some((all, is_option)) = tuple {
+            let parts = self.all(all).map_err(in_result)?;
+            if parts.contains(&Type::Unit) {
+                return Err(in_result(NO_UNIT.into()));
+            }
+            let is_plain = parts.iter().all(Type::is_plain);
+            let whole = Type::Tuple(parts);
+            ok_ty = Some(match is_option {
+                true => Type::Option(Box::new(whole)),
+                false => whole,
+            });
+            if !is_plain {
+                slots = all.iter().collect();
+            }
+        }
+        let ok_ty = match ok_ty {
+            Some(it) => it,
+            None => self.ty(ok).map_err(in_result)?,
+        };
+        let err_ty = err.map(|it| self.ty(it)).transpose().map_err(in_result)?;
+
+        // Which argument each lifetime of the result is of.
+        let lifetimes = Lifetimes::new(raw.receiver.as_ref(), &raw.params);
         let mut loans = Vec::new();
         for slot in slots.into_iter().chain(err) {
             let ty = self.ty(slot)?;
-            let borrow = match &ty {
-                Type::Option(it) => &**it,
-                ty => ty,
-            };
-            let strict = match borrow {
-                Type::Ref(_, it) if matches!(**it, Type::Object(_)) => !self.is_clone(it),
-                _ => false,
-            };
-            if !strict && !self.copies(&ty) {
-                return Err(format!(
-                    "its result borrows `{}`, which has no `Clone` to copy it with",
-                    slot.rust()
-                ));
-            }
+            self.check_slot(&ty).map_err(in_result)?;
             let lenders = lifetimes.lenders(slot);
             if let [one, two, ..] = lenders[..] {
                 let name = |it| match it {
@@ -653,177 +621,485 @@ impl<'a> Collector<'a> {
             }
             // Its caller can choose a lifetime that no argument has, so it can be `'static` too.
             let is_static = || (!lifetimes_of(slot).is_empty()).then_some(Arg::Static);
-            loans.push(Loan {
-                lender: lenders.first().copied().or_else(is_static),
-                strict,
-            });
+            loans.push(lenders.first().copied().or_else(is_static));
         }
 
-        let holder = match &ok_ty {
-            Type::Option(it) => &**it,
-            ty => ty,
-        };
-        let holds = matches!(holder, Type::Object(i) if self.object(*i).traits.borrows);
-        let borrowing = |ty: &Type| {
-            self.objects(ty)
-                .iter()
-                .any(|i| self.object(*i).traits.borrows)
-        };
-        let elsewhere = err_ty.as_ref().is_some_and(borrowing) || (!holds && borrowing(&ok_ty));
-        if elsewhere {
-            return Err("its result has a type that borrows inside another".into());
-        }
-        if holds {
-            for loan in &loans {
-                self.check_lender(&raw, &params, loan.lender, holder)?;
-            }
-        }
-        Ok(Function {
+        let mut function = Function {
             path: raw.path,
             docs: raw.docs,
             receiver,
             params,
             ok: ok_ty,
             err: err_ty,
-            holds,
+            holds: false,
+            rebuilds: false,
             total: false,
             no_foreign_callback: false,
             no_block: false,
             loans,
             access: raw.access,
-        })
+        };
+        let borrows = |ty: &Type| match ty.some() {
+            Type::Object(i) if self.api.objects[*i].lifetimes > 0 => Some(*i),
+            _ => None,
+        };
+        let holder = borrows(&function.ok);
+        if holder.is_none() && function.slots().any(|it| borrows(it.0).is_some()) {
+            return Err("its result has a type that borrows inside another".into());
+        }
+        if function.err.as_ref().and_then(borrows).is_some() {
+            return Err("its result has a type that borrows inside another".into());
+        }
+        if let Some(i) = holder {
+            if !self.api.objects[i].sync {
+                return Err("it isn't `Sync`, and borrows".into());
+            }
+            function.holds = true;
+        }
+        for loan in &function.loans {
+            self.check_lender(&raw.receiver, &function.params, *loan, function.holds)?;
+        }
+        let surfaces = raw.params.iter().map(|it| &it.1);
+        function.rebuilds = (surfaces.chain(&raw.receiver).chain([&raw.result]))
+            .any(|it| self.is_rebuilt(it, &mut Vec::new()));
+        Ok(function)
     }
 
-    /// Whether what `ty` borrows can cross as a copy.
-    fn copies(&self, ty: &Type) -> bool {
-        match ty {
-            Type::Ref(_, it) => self.is_clone(it),
-            Type::Option(it) | Type::List(_, it) => self.copies(it),
-            Type::Result(ok, err) => self.copies(ok) && self.copies(err),
-            Type::Tuple(all) => all.iter().all(|it| self.copies(it)),
-            _ => true,
+    fn check_param(&self, ty: Type) -> Result<Type> {
+        match &ty {
+            Type::Unit => Err("C has no `()` to pass".into()),
+            Type::Option(it) if !ty.is_plain() => match &**it {
+                Type::Ref(_, it) if matches!(**it, Type::Closure(_)) => {
+                    Err("C has no optional callback".into())
+                }
+                Type::Ref(Mutability::Not, it) if it.is_plain() => {
+                    Err("C has no optional borrow of a plain value".into())
+                }
+                Type::Ref(Mutability::Mut, _) => Err("C has no optional `&mut`".into()),
+                _ => Ok(ty),
+            },
+            _ => Ok(ty),
         }
     }
 
-    fn check_param(&self, ty: &Type) -> Result<()> {
-        let own = match ty {
-            Type::Option(it) if has_reference(it) => &**it,
-            ty => ty,
-        };
-        let is_optional = !std::ptr::eq(own, ty);
-        if let Type::Ref(_, it) = own
-            && matches!(**it, Type::Closure(_))
-        {
-            return match is_optional {
-                true => Err("C has no optional callback".into()),
-                false => Ok(()),
-            };
-        }
-        let (is_borrow, value) = match own {
-            Type::Ref(_, it) => (true, &**it),
-            ty => (false, ty),
-        };
-        if *value == Type::Unit {
-            return Err("C has no `()` to pass".into());
-        }
-        if !matches!(value, Type::Str | Type::Slice) {
-            plain_value(value)?;
-        }
-        if has_reference(value) {
-            return Err("it has a reference inside another type".into());
-        }
-        if matches!(value, Type::Object(_)) {
+    /// Checks one part of what a function returns.
+    fn check_slot(&self, ty: &Type) -> Result<()> {
+        let Type::Ref(m, it) = ty.some() else {
             return Ok(());
+        };
+        if let Type::Closure(_) = **it {
+            return Err("C can't take a callback back".into());
         }
-        if is_optional && matches!(own, Type::Ref(Mutability::Mut, _)) {
-            return Err("C has no optional `&mut` of a value".into());
+        let (Type::Object(i) | Type::Slice(i)) = **it else {
+            return match (m, ty) {
+                (Mutability::Mut, _) => Err("it borrows a plain value as a `&mut`".into()),
+                _ => Ok(()),
+            };
+        };
+        let object = &self.api.objects[i];
+        let why = if object.lifetimes > 0 {
+            ", which borrows itself"
+        } else if !object.sync {
+            ", which isn't `Sync`"
+        } else if *m == Mutability::Mut && !object.form.is_bytes() {
+            " as a `&mut`"
+        } else {
+            return Ok(());
+        };
+        Err(format!("it borrows {}{why}", object.name()))
+    }
+
+    /// Checks that `lender` can lend what a call returns: each use of a borrow checks that its lender, a value behind a handle,
+    /// is as it was. If the call `holds` it, a handle of what it returns keeps a shared borrow of it for as long as it lives.
+    fn check_lender(
+        &self,
+        receiver: &Option<Surface>,
+        params: &[Param],
+        lender: Option<Arg>,
+        holds: bool,
+    ) -> Result<()> {
+        let (name, ty) = match lender {
+            None | Some(Arg::Static) => return Ok(()),
+            Some(Arg::Receiver) => {
+                let (target, m) = match receiver {
+                    Some(Surface::Reference { is_mut, target, .. }) => (&**target, Some(*is_mut)),
+                    Some(it) => (it, None),
+                    None => return Err("its result borrows from no argument".into()),
+                };
+                let own = match target {
+                    Surface::Named { name, .. } => self.types.get(name.as_str()).cloned(),
+                    _ => None,
+                };
+                let own = own.unwrap_or(Type::Unit);
+                ("self", m.map_or(own.clone(), |it| reference(it, own)))
+            }
+            Some(Arg::Param(n)) => (params[n].name.as_str(), params[n].ty.clone()),
+        };
+        let why = match ty.some() {
+            Type::Ref(_, it) if it.is_plain() => "which is plain, and crosses as a copy",
+            Type::Ref(Mutability::Mut, _) if holds => "which it has as a `&mut`",
+            Type::Ref(_, it) => match **it {
+                Type::Object(i) if holds && self.api.objects[i].lifetimes > 0 => {
+                    "which borrows itself"
+                }
+                Type::Object(i) | Type::Slice(i) if holds && !self.api.objects[i].sync => {
+                    "which isn't `Sync`"
+                }
+                _ if holds && ty.some() != &ty => "which is optional",
+                _ => return Ok(()),
+            },
+            _ => "which the call takes",
+        };
+        Err(format!("its result borrows from `{name}`, {why}"))
+    }
+
+    /// Whether a value has a list whose items `mir2rs` converts one by one, as they are laid out in another way in MIR.
+    fn is_rebuilt(&self, surface: &Surface, seen: &mut Vec<String>) -> bool {
+        match surface {
+            Surface::Vec(it) if !self.is_exact(it) => true,
+            Surface::Named { name, .. } if !seen.contains(name) => {
+                seen.push(name.clone());
+                let Some(Kind::Value(value)) = self.made(name).map(|it| &*it.kind) else {
+                    return false;
+                };
+                let mut parts = value.variants.iter().flat_map(|(.., parts)| parts);
+                parts.any(|it| self.is_rebuilt(&it.surface, seen))
+            }
+            it => (it.parts().iter()).any(|it| self.is_rebuilt(it, seen)),
         }
-        for i in self.objects(value) {
-            let object = self.object(i);
-            let name = object.name();
-            if is_borrow && !object.copy {
-                return Err(format!("it borrows what holds {name}, which isn't `Copy`"));
+    }
+
+    fn is_exact(&self, surface: &Surface) -> bool {
+        match surface {
+            Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) | Surface::Scalar(_) => true,
+            Surface::Array { element, .. } => self.is_exact(element),
+            Surface::Named { name, .. } => {
+                match self.made(name).map(|it| (it.is_enum, &*it.kind)) {
+                    Some((false, Kind::Opaque(_))) => true,
+                    Some((false, Kind::Value(it))) => it.order.is_some(),
+                    _ => false,
+                }
             }
-            if object.traits.borrows && !object.copy {
-                return Err(format!("it has {name}, which borrows, inside another type"));
-            }
+            _ => false,
+        }
+    }
+
+    // ---- What the glue adds
+
+    /// A function that the glue writes itself, without the crate's code.
+    fn made_up(&self, owner: &[String], name: &str, docs: &str, access: Access) -> Function {
+        let is_short = !matches!(
+            access,
+            Access::Clone | Access::Eq | Access::Hash | Access::Debug | Access::Zeroed
+        );
+        let receiver = match access {
+            Access::Make(_) | Access::New | Access::Zeroed => None,
+            Access::Push | Access::Pop => Some(Receiver::Mut),
+            Access::Take(_) => Some(Receiver::Owned),
+            _ => Some(Receiver::Ref),
+        };
+        Function {
+            path: owner.iter().cloned().chain([name.to_string()]).collect(),
+            docs: docs.into(),
+            receiver,
+            params: Vec::new(),
+            ok: Type::Unit,
+            err: None,
+            holds: false,
+            rebuilds: false,
+            total: true,
+            no_foreign_callback: true,
+            no_block: is_short,
+            loans: vec![None],
+            access,
+        }
+    }
+
+    /// What Rattle derives for a type of the crate.
+    fn derived(&mut self, it: &Named) -> Result<()> {
+        let ty = self.types[it.name.as_str()].clone();
+        let debug = matches!(&*it.kind, Kind::Value(value) if value.traits.debug);
+        if debug {
+            let path = self.path(&[&it.name]);
+            let mut function = self.made_up(
+                &path,
+                "debug",
+                "What Rust's `{:?}` writes of it.",
+                Access::Debug,
+            );
+            function.ok = Type::Object(self.object(Form::String));
+            self.methods(&ty).push(function);
+        }
+        if !ty.is_object() {
+            self.compared(&ty);
         }
         Ok(())
     }
 
-    fn check_result(&self, ty: &Type) -> Result<()> {
-        if !matches!(ty, Type::Unit) {
-            let (ok, err) = split(ty.clone());
-            for it in std::iter::once(ok).chain(err) {
-                // A slot of its own, which `()` leaves out.
-                if it != Type::Unit {
-                    plain_value(match &it {
-                        Type::Ref(_, it) => it,
-                        it => it,
-                    })?;
-                }
-            }
+    /// `==` and a hash, where Rattle derives them.
+    fn compared(&mut self, ty: &Type) {
+        if !self.traits(ty).eq {
+            return;
         }
-        let mut found = Ok(());
-        crate::ir::each(ty, &mut |it| match it {
-            Type::Closure(_) => found = Err("C can't take a callback back".to_string()),
-            Type::Ref(m, it) => {
-                for i in self.objects(it) {
-                    let object = self.object(i);
-                    // A `Copy` one crosses as its copy, and one in another value as its clone.
-                    let is_lent = matches!(**it, Type::Object(_)) && !object.copy;
-                    let why = if object.traits.borrows {
-                        ", which borrows itself"
-                    } else if is_lent && !object.sync {
-                        ", which isn't `Sync`"
-                    } else if is_lent && *m == Mutability::Mut {
-                        " as a `&mut`"
-                    } else {
-                        continue;
-                    };
-                    found = Err(format!("it borrows {}{why}", object.name()));
-                }
-            }
-            _ => {}
-        });
-        found
+        let path = self.api.path(ty).cloned().unwrap_or_default();
+        let docs = "Whether the two are equal.";
+        let mut eq = self.made_up(&path, "eq", docs, Access::Eq);
+        eq.params = vec![Param {
+            name: "other".into(),
+            ty: Receiver::Ref.of(&self.api, ty),
+        }];
+        eq.ok = Type::Bool;
+        let docs = "A hash, the same for any two that are equal, and another in each process.";
+        let mut hash = self.made_up(&path, "hash", docs, Access::Hash);
+        hash.ok = Type::Int(Int::U64);
+        self.methods(ty).extend([eq, hash]);
     }
 
-    /// A handle of what the call returns keeps a borrow of this for as long as it lives, which only some can give.
-    fn check_lender(
-        &self,
-        raw: &Raw,
-        params: &[Param],
-        lender: Option<Arg>,
-        holder: &Type,
-    ) -> Result<()> {
-        if let Type::Object(i) = holder
-            && !self.object(*i).sync
-        {
-            return Err("it isn't `Sync`, and borrows".into());
-        }
-        let own;
-        let (name, ty) = match lender {
-            None | Some(Arg::Static) => return Ok(()),
-            Some(Arg::Receiver) => {
-                own = raw
-                    .receiver
-                    .as_ref()
-                    .map_or(Ok(Type::Unit), |it| self.ty(it))?;
-                ("self", &own)
+    /// The functions that make an object of its parts, look at them, and take it apart again.
+    fn parts(&mut self, i: usize) -> Result<()> {
+        let Object {
+            path,
+            form,
+            lifetimes,
+            ..
+        } = self.api.objects[i].clone();
+        let own = Type::Object(i);
+        let mut all = Vec::new();
+        let numbered = |parts: Vec<Type>| {
+            let fields = parts.into_iter().enumerate().map(|(n, ty)| Field {
+                name: n.to_string(),
+                docs: String::new(),
+                ty,
+            });
+            fields.collect::<Vec<_>>()
+        };
+        match form {
+            Form::Hidden => {}
+            Form::Struct(fields) => all = self.shape(i, None, &fields)?,
+            Form::Tuple(parts) => all = self.shape(i, None, &numbered(parts))?,
+            Form::Array(n, item) if n <= 12 => {
+                all = self.shape(i, None, &numbered(vec![item; n]))?;
             }
-            Some(Arg::Param(n)) => (params[n].name.as_str(), &params[n].ty),
+            Form::Array(..) => return Err(format!("C has no {}, of so many parts", path[1])),
+            Form::Enum(variants) => {
+                let kinds = Enum {
+                    path: path.iter().cloned().chain(["Kind".to_string()]).collect(),
+                    docs: format!("Which variant a `{}` is.", path[1]),
+                    variants: (variants.iter().enumerate())
+                        .map(|(n, it)| Variant {
+                            discriminant: n as i128,
+                            fields: Vec::new(),
+                            tuple: false,
+                            ..it.clone()
+                        })
+                        .collect(),
+                    methods: Vec::new(),
+                    of: Some(i),
+                };
+                self.api.enums.push(kinds);
+                let mut which = self.made_up(&path, "which", "Which variant it is.", Access::Which);
+                which.ok = Type::Enum(self.api.enums.len() - 1);
+                all.push(which);
+                for it in &variants {
+                    all.extend(self.shape(i, Some(it), &it.fields)?);
+                }
+            }
+            Form::List(_) if self.api.objects[i].form.block().is_some() => {
+                let docs = "One of `len` zeros.";
+                let mut zeroed = self.made_up(&path, "zeroed", docs, Access::Zeroed);
+                zeroed.params = vec![number("len")];
+                zeroed.ok = own.clone();
+                all.push(zeroed);
+            }
+            Form::List(item) => {
+                let docs = "One without items, and with room for `room` of them.";
+                let mut new = self.made_up(&path, "new", docs, Access::New);
+                new.params = vec![number("room")];
+                new.ok = own.clone();
+                let mut push = self.made_up(&path, "push", "Adds `item` at its end.", Access::Push);
+                push.params = vec![Param {
+                    name: "item".into(),
+                    ty: item.clone(),
+                }];
+                let docs = "Takes its last item, if it has any.";
+                let mut pop = self.made_up(&path, "pop", docs, Access::Pop);
+                pop.ok = Type::Option(Box::new(match &item {
+                    it @ Type::Option(_) if !it.is_plain() => Type::Tuple(vec![it.clone()]),
+                    it => it.clone(),
+                }));
+                let docs = "The item at `index`. It aborts if there is none: compare `index` with its length first.";
+                let mut get = self.made_up(&path, "get", docs, Access::Item);
+                get.params = vec![number("index")];
+                get.ok = self.api.lent(&item);
+                get.loans = vec![(!get.ok.is_plain()).then_some(Arg::Receiver)];
+                all.extend([new, push, pop, get]);
+            }
+            Form::String => {}
+        }
+        if self.traits(&own).clone {
+            let mut clone = self.made_up(&path, "clone", "Another that is equal.", Access::Clone);
+            clone.ok = own.clone();
+            all.push(clone);
+        }
+        for it in &all {
+            for (slot, _) in it.slots() {
+                let about = |error| format!("no C form of {}: {error}", it.path.join("::"));
+                self.check_slot(slot).map_err(about)?;
+            }
+        }
+        self.api.objects[i].methods.extend(all);
+        if lifetimes == 0 {
+            self.compared(&own);
+        }
+        Ok(())
+    }
+
+    /// What makes a struct, a tuple or one variant of an enum, what gives each field, and what takes it apart.
+    fn shape(&mut self, i: usize, of: Option<&Variant>, fields: &[Field]) -> Result<Vec<Function>> {
+        let path = self.api.objects[i].path.clone();
+        let is_borrowing = self.api.objects[i].lifetimes > 0;
+        let own = &path[1];
+        let variant = of.map(|it| it.name.clone());
+        let what = match &variant {
+            Some(it) => format!("{own}::{it}"),
+            None => own.clone(),
         };
-        let why = match ty {
-            Type::Ref(Mutability::Not, it) => match **it {
-                Type::Object(i) if self.object(i).traits.borrows => "which borrows itself",
-                Type::Object(i) if !self.object(i).sync => "which isn't `Sync`",
-                _ => return Ok(()),
-            },
-            Type::Ref(Mutability::Mut, _) => "which it has as a `&mut`",
-            _ => "which isn't a reference",
+        let part = variant.as_ref().map(|it| snake(it));
+        let mut all = Vec::new();
+
+        let (make, docs) = match (&part, of) {
+            (Some(part), Some(it)) => (
+                join("new", part),
+                format!("A new `{what}`.\n\n{}", it.docs)
+                    .trim_end()
+                    .to_string(),
+            ),
+            _ => (
+                "from_fields".to_string(),
+                format!("A new `{what}` of its fields."),
+            ),
         };
-        Err(format!("its result borrows from `{name}`, {why}"))
+        let mut new = self.made_up(&path, &make, &docs, Access::Make(variant.clone()));
+        new.params = (fields.iter())
+            .map(|it| Param {
+                name: match it.name.parse::<usize>() {
+                    Ok(_) if fields.len() == 1 => "value".into(),
+                    Ok(n) => format!("value{n}"),
+                    Err(_) => it.name.clone(),
+                },
+                ty: it.ty.clone(),
+            })
+            .collect();
+        new.ok = Type::Object(i);
+        new.holds = is_borrowing;
+        if is_borrowing {
+            let borrows = |it: &(usize, &Field)| it.1.ty.some().is_ref();
+            let lenders: Vec<usize> = (fields.iter().enumerate().filter(borrows))
+                .map(|it| it.0)
+                .collect();
+            if let [one, two, ..] = lenders[..] {
+                return Err(format!(
+                    "`{what}` borrows with both `{}` and `{}`, and a borrow is of one value",
+                    fields[one].name, fields[two].name
+                ));
+            }
+            new.loans = vec![Some(
+                lenders.first().map_or(Arg::Static, |n| Arg::Param(*n)),
+            )];
+        }
+        all.push(new);
+
+        for (n, it) in fields.iter().enumerate() {
+            let name = match (&part, it.name.as_str()) {
+                (Some(part), "0") if fields.len() == 1 => join("get", part),
+                (Some(part), name) => join(&join("get", part), name),
+                (None, name) => join("get", name),
+            };
+            let docs = match &variant {
+                Some(it) => format!("Of a `{it}`, or none if it is another variant."),
+                None => format!("Its `{}`.", it.name),
+            };
+            let docs = format!("{docs}\n\n{}", it.docs).trim_end().to_string();
+            let mut get = self.made_up(&path, &name, &docs, Access::Get(variant.clone(), n));
+            let lent = self.api.lent(&it.ty);
+            get.ok = match (&variant, lent) {
+                (Some(_), lent @ Type::Option(_)) | (None, lent) => lent,
+                (Some(_), lent) => Type::Option(Box::new(lent)),
+            };
+            get.loans = vec![(!get.ok.is_plain()).then_some(Arg::Receiver)];
+            all.push(get);
+        }
+        if is_borrowing || fields.is_empty() {
+            return Ok(all);
+        }
+
+        let (take, docs) = match &part {
+            Some(part) => (
+                join("into", part),
+                format!(
+                    "The fields of a `{what}`. If it is another variant, this gives none, and it stays as it is."
+                ),
+            ),
+            None => ("into_fields".to_string(), "Its fields.".to_string()),
+        };
+        let mut take = self.made_up(&path, &take, &docs, Access::Take(variant.clone()));
+        let types: Vec<Type> = fields.iter().map(|it| it.ty.clone()).collect();
+        let whole = match &types[..] {
+            [it] if !(variant.is_some() && matches!(it, Type::Option(_))) => it.clone(),
+            _ => Type::Tuple(types),
+        };
+        take.ok = match variant {
+            Some(_) => Type::Option(Box::new(whole)),
+            None => whole,
+        };
+        take.loans = vec![None; take.oks().len()];
+        all.push(take);
+        Ok(all)
+    }
+}
+
+const NO_UNIT: &str = "C has no value for a `()` in it";
+const NO_NESTED: &str = "it has a reference inside another type";
+
+fn number(name: &str) -> Param {
+    Param {
+        name: name.into(),
+        ty: Type::Int(Int::Usize),
+    }
+}
+
+fn reference(is_mut: bool, ty: Type) -> Type {
+    let m = match is_mut {
+        true => Mutability::Mut,
+        false => Mutability::Not,
+    };
+    Type::Ref(m, Box::new(ty))
+}
+
+/// The name of a type in that of another item.
+pub fn key(api: &Api, ty: &Type) -> String {
+    let all = |all: &[Type]| {
+        let keys: Vec<String> = all.iter().map(|it| key(api, it)).collect();
+        keys.join("_")
+    };
+    match ty {
+        Type::Unit => "unit".into(),
+        Type::Bool => "bool".into(),
+        Type::Int(it) => it.rust().into(),
+        Type::U128 => "u128".into(),
+        Type::I128 => "i128".into(),
+        Type::F32 => "f32".into(),
+        Type::F64 => "f64".into(),
+        Type::Array(n, it) => format!("array_{}_{n}", key(api, it)),
+        Type::Option(it) => format!("option_{}", key(api, it)),
+        Type::Result(ok, err) => format!("result_{}_{}", key(api, ok), key(api, err)),
+        Type::Ref(_, it) => key(api, it),
+        Type::Tuple(parts) => format!("tuple_{}", all(parts)),
+        Type::Closure(_) => "closure".into(),
+        ty => {
+            let path = api.path(ty).map(|it| it[1..].join("_"));
+            single(&path.unwrap_or_default())
+        }
     }
 }
 
@@ -833,71 +1109,43 @@ impl Object {
     }
 }
 
-/// Whether a type has to stay behind a handle: Rust alone may see inside it, or it borrows, or holds one of `objects`.
+/// The types of the arguments that a function's result borrows from.
+fn lenders(it: &api::Function) -> Vec<&str> {
+    let arguments = Lifetimes::new(it.receiver.as_ref(), &it.parameters);
+    let lenders = arguments.lenders(&it.result).into_iter();
+    let surfaces = lenders.filter_map(|arg| match arg {
+        Arg::Receiver => it.receiver.as_ref(),
+        Arg::Param(n) => it.parameters.get(n).map(|it| &it.1),
+        Arg::Static => None,
+    });
+    let names = surfaces.filter_map(|it| match it {
+        Surface::Reference { target, .. } => match &**target {
+            Surface::Named { name, .. } => Some(name.as_str()),
+            _ => None,
+        },
+        _ => None,
+    });
+    names.collect()
+}
+
+/// Whether a type has to stay behind a handle: it owns memory, borrows, or drops, or holds one of `objects`.
 fn is_object(it: &Named, objects: &[&str]) -> bool {
-    if !it.lifetimes.is_empty() || !it.is_send || !it.is_sync {
+    if !it.lifetimes.is_empty() || !it.is_send {
         return true;
     }
     match &*it.kind {
-        Kind::Opaque(_) => it.dense.is_none(),
+        Kind::Opaque(_) => !it.is_copy,
         Kind::Value(value) => (value.variants.iter())
             .flat_map(|(.., parts)| parts)
-            .any(|part| holds(&part.surface, objects)),
+            .any(|part| owns(&part.surface, objects)),
     }
 }
 
-fn holds(surface: &Surface, objects: &[&str]) -> bool {
-    matches!(surface, Surface::Named { name, .. } if objects.contains(&name.as_str()))
-        || surface.parts().iter().any(|it| holds(it, objects))
-}
-
-fn traits(it: &Named) -> Traits {
-    let own = match &*it.kind {
-        Kind::Value(value) => Some(value.traits),
-        Kind::Opaque(_) => None,
-    };
-    Traits {
-        copy: it.is_copy,
-        borrows: !it.lifetimes.is_empty(),
-        clone: it.is_copy || own.is_some_and(|it| it.clone),
-        eq: own.is_some_and(|it| it.partial_eq),
-        debug: own.is_some_and(|it| it.debug),
-    }
-}
-
-/// Refuses a `()` or a callback where C would need a value of it.
-fn plain_value(ty: &Type) -> Result<()> {
-    let no_unit = |it: &Type| match it {
-        Type::Unit => Err("C has no value for a `()` in it".to_string()),
-        it => plain_value(it),
-    };
-    let maybe_unit = |it: &Type| match it {
-        Type::Unit => Ok(()),
-        it => plain_value(it),
-    };
-    match ty {
-        Type::Unit => Err("C has no value for a `()` in it".into()),
-        Type::Closure(_) => Err("C has a callback only as a parameter".into()),
-        Type::List(_, it) => no_unit(it),
-        Type::Tuple(all) => all.iter().try_for_each(no_unit),
-        Type::Ref(_, it) => plain_value(it),
-        Type::Option(it) => maybe_unit(it),
-        Type::Result(ok, err) => maybe_unit(ok).and_then(|()| maybe_unit(err)),
-        _ => Ok(()),
-    }
-}
-
-fn has_reference(ty: &Type) -> bool {
-    let mut found = false;
-    crate::ir::each(ty, &mut |it| found |= matches!(it, Type::Ref(..)));
-    found
-}
-
-/// What a function returns if it doesn't fail, and what if it does.
-fn split(ty: Type) -> (Type, Option<Type>) {
-    match ty {
-        Type::Result(ok, err) => (*ok, Some(*err)),
-        ok => (ok, None),
+fn owns(surface: &Surface, objects: &[&str]) -> bool {
+    match surface {
+        Surface::Vec(_) | Surface::String => true,
+        Surface::Named { name, .. } if objects.contains(&name.as_str()) => true,
+        it => it.parts().iter().any(|it| owns(it, objects)),
     }
 }
 

@@ -21,20 +21,33 @@ static snek_status status;
 // A test need not use each of these.
 #define HELPER __attribute__((unused)) static
 
-HELPER snek_buf view(const char *text, size_t len) {
-	return (snek_buf){.ptr = (const uint8_t *)text, .len = len};
+// Whether a borrow leads to these bytes.
+#define SAME(borrow, bytes, count) ((borrow).ptr && (borrow).len == (count) && memcmp((borrow).ptr, bytes, count) == 0)
+
+HELPER bool same_wide(snek_u128 one, snek_u128 other) {
+	return one.lo == other.lo && one.hi == other.hi;
 }
-HELPER bool same(snek_buf one, snek_buf other) {
-	return one.ptr && other.ptr && one.len == other.len && memcmp(one.ptr, other.ptr, one.len) == 0;
+// Of AddressSanitizer's runtime, whose own header not every compiler comes with.
+#ifdef __cplusplus
+extern "C"
+#endif
+int __sanitizer_install_malloc_and_free_hooks(
+	void (*)(const volatile void *, size_t), void (*)(const volatile void *));
+// How many times anyone allocated, and how many of those were for `least` bytes or more.
+static size_t allocations, larges, least_large;
+HELPER void allocates(const volatile void *place, size_t size) {
+	(void)place;
+	allocations++;
+	larges += size >= least_large;
 }
-HELPER void both(snek_buf one, snek_buf other, void (*release)(snek_buf)) {
-	CHECK(same(one, other));
-	release(one);
-	release(other);
-}
-HELPER void shows(snek_buf text, void (*release)(snek_buf)) {
-	CHECK(text.ptr && text.len > 0);
-	release(text);
+HELPER void frees(const volatile void *place) { (void)place; }
+// Counts from now on, on one thread only.
+HELPER void count_allocations(size_t least) {
+	static bool is_counting;
+	least_large = least;
+	allocations = larges = 0;
+	if (!is_counting) CHECK(__sanitizer_install_malloc_and_free_hooks(allocates, frees));
+	is_counting = true;
 }
 HELPER float float_of(uint32_t bits) {
 	float it;
@@ -59,7 +72,7 @@ HELPER uint64_t bits_of_double(double it) {
 
 // The first cases of a file, which the interpreter answered in another. The crates' own tests try all of them.
 #define CASES 64
-HELPER void cases(const char *folder, const char *name, uint64_t (*answer)(snek_buf)) {
+HELPER void cases(const char *folder, const char *name, uint64_t (*answer)(const uint8_t *, size_t)) {
 	char path[4096], *line[2] = {NULL, NULL};
 	size_t size[2] = {0, 0}, count = 0;
 	FILE *files[2];
@@ -74,31 +87,16 @@ HELPER void cases(const char *folder, const char *name, uint64_t (*answer)(snek_
 		uint8_t *bytes = malloc(len + 1);
 		CHECK(bytes);
 		for (size_t i = 0; i < len; i++) CHECK(sscanf(line[0] + 2 * i, "%2hhx", &bytes[i]) == 1);
-		CHECK(answer((snek_buf){.ptr = bytes, .len = len}) == strtoull(line[1], NULL, 10));
+		CHECK(answer(bytes, len) == strtoull(line[1], NULL, 10));
 		free(bytes);
 	}
 	CHECK(count > 0);
 	for (int i = 0; i < 2; i++) free(line[i]), fclose(files[i]);
 }
-// The same function with a checked borrow, which this makes a plain one of.
-HELPER uint64_t (*borrowing)(snek_bytes_arg, snek_status *);
-HELPER uint64_t with_view(snek_buf bytes) {
-	uint64_t it = borrowing((snek_bytes_arg){.is_view = true, .view = bytes}, &status);
-	CHECK(status == 0);
-	return it;
-}
-HELPER void cases_ref(const char *folder, const char *name, uint64_t (*answer)(snek_bytes_arg, snek_status *)) {
-	borrowing = answer;
-	cases(folder, name, with_view);
-}
-
-// What each library has for text and buffers of its own.
-#define LIBRARY(name) \
-	do { \
-		CHECK(strlen(name##_status_message(SNEK_STATUS_MOVED)) > 0 && !name##_status_holder()); \
-		snek_buf one = name##_buf_copy(view("text", 4)), other = name##_buf_clone(one); \
-		both(name##_ref_bytes(name##_str_as_ref(one).bytes, &status), name##_ref_bytes(name##_buf_as_ref(other), &status), name##_buf_free); \
+// `function` of a library, as `cases` calls it.
+#define ANSWERS(function, library) \
+	static uint64_t function##_of(const uint8_t *ptr, size_t len) { \
+		uint64_t it = function(library##_Bytes_view(ptr, len), &status); \
 		CHECK(status == 0); \
-		name##_buf_free(one); \
-		name##_buf_free(other); \
-	} while (0)
+		return it; \
+	}

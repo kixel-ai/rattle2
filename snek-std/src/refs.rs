@@ -1,73 +1,87 @@
-//! Borrows C holds between calls, each one C value, [`Ref`], which every use checks against the one value that lent it. A use
-//! holds that value's node shared while it runs, and checks its state, so a borrow whose lender changed through `&mut`, moved
-//! out, or dropped fails with [`Status::Outlived`] before the call reads it. A use through a `&mut` loan enters it, and a direct
-//! use of the lender, which ends the loan, fails while one is in progress.
+//! Borrows that the other side holds between calls, each one C value, [`Ref`], which every use checks against the one value that
+//! lent it. A use holds that value's node shared while it runs, and checks its state, so a borrow whose lender changed through
+//! `&mut`, moved out, or dropped fails with [`Status::Outlived`] before the call reads it. A use through a `&mut` loan enters it,
+//! and a direct use of the lender, which ends the loan, fails while one is in progress.
 
 use std::ffi::c_void;
-use std::ops::Deref;
+use std::ops::{Deref, DerefMut};
 
-use super::lend::{LENT_MUT, Lend, Node};
-use super::{Status, Ticket, unnamed};
+use super::lend::{LENT_MUT, Lend, Node, USER, USERS};
+use super::{Status, Ticket, address, fail, unnamed};
 
-/// [`Ref::epoch_and_kind`] of an owned handle's borrow that is a `&mut T`, as `<T>_as_mut`
-/// makes: one without it, as `<T>_as_ref` makes, is a `&T`, which no `&mut` use takes.
-pub const OWNED_MUT: u64 = 1;
-
-/// `snek_ref`: a borrow C holds, as a value with nothing to free. `node` names what lent it: null for a borrow of an owned
-/// handle, whose `ptr` is the handle itself, as `<T>_as_ref` makes, and whose `epoch_and_kind` is [`OWNED_MUT`] for a
-/// `&mut T`, as `<T>_as_mut` makes, else 0; or as a [`Lend`] has it, with the state that it lent at as `epoch_and_kind`. `len`
-/// is a `str`'s or a slice's length, 0 for others.
+/// A borrow, as a value with nothing to free. `node` names what lent it: null for a borrow of an owned handle, whose `ptr` is
+/// the handle itself, as `<T>_as_ref` makes; or as a [`Lend`] has it, with the state that it lent at as `epoch`. `len` is a
+/// `str`'s or a slice's length, 0 for others. A null `ptr` is `None`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ref {
     pub ptr: *const c_void,
     pub len: usize,
     pub node: *const c_void,
-    pub epoch_and_kind: u64,
-}
-
-// As `snek/std.h` lays out `snek_ref`, whose epoch is 64 bits on every target, aligned as C aligns
-// a `uint64_t` there: to 4 on i686.
-const _: () = assert!(
-    std::mem::offset_of!(Ref, epoch_and_kind)
-        == (3 * size_of::<usize>()).next_multiple_of(align_of::<u64>())
-);
-
-/// `snek_bytes_ref`: a borrowed byte slice.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BytesRef {
-    pub raw: Ref,
-}
-
-/// `snek_str_ref`: a [`Ref`] of a `str`, whose bytes are UTF-8. Only `<prefix>_str_as_ref`,
-/// which checks them once, and a `_ref` function returning a `&str` make one, so C's types
-/// keep a `&[u8]` borrow from passing as a `&str`, and a use checks no bytes again.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StrRef {
-    pub bytes: BytesRef,
+    pub epoch: u64,
 }
 
 impl Ref {
-    /// `None` of an `Option<&T>` a `_ref` function returns: a null `ptr`, which no use takes.
-    pub fn none() -> Self {
+    pub const NONE: Self = Self {
+        ptr: std::ptr::null(),
+        len: 0,
+        node: std::ptr::null(),
+        epoch: 0,
+    };
+
+    /// A borrow of an owned handle.
+    pub fn owned(handle: *const c_void) -> Self {
         Self {
-            ptr: std::ptr::null(),
-            len: 0,
-            node: std::ptr::null(),
-            epoch_and_kind: 0,
+            ptr: handle,
+            ..Self::NONE
         }
     }
 
-    /// A borrow of `ptr`, `len` long, lent from `lend`. Its referent is `Sync`.
-    pub fn new(ptr: *const c_void, len: usize, lend: Lend) -> Self {
+    /// A borrow of a value, lent from `lend`. A `&` or a `&mut` becomes the pointer that this takes, and ends with that, so that
+    /// `lend` can come from the value's own lender.
+    pub fn new<T>(value: *const T, lend: Lend) -> Self {
         Self {
-            ptr,
-            len,
+            ptr: value.cast(),
+            len: 0,
             node: lend.node.cast(),
-            epoch_and_kind: lend.state,
+            epoch: lend.state,
         }
+    }
+
+    pub fn slice<T>(items: *const [T], lend: Lend) -> Self {
+        Self {
+            ptr: address(items).cast(),
+            len: items.len(),
+            node: lend.node.cast(),
+            epoch: lend.state,
+        }
+    }
+
+    /// The other side may write through this one.
+    pub fn slice_mut<T>(items: *mut [T], lend: Lend) -> Self {
+        Self::slice(items.cast_const(), lend)
+    }
+
+    pub fn text(text: *const str, lend: Lend) -> Self {
+        Self::slice(text as *const [u8], lend)
+    }
+
+    /// Text that the caller has, and keeps where it is, or `None` if it isn't UTF-8.
+    ///
+    /// # Safety
+    /// `ptr` points at `len` readable bytes.
+    pub unsafe fn view(ptr: *const u8, len: usize) -> Option<Self> {
+        let bytes = match len {
+            0 => &[],
+            // SAFETY: the caller's contract.
+            len => unsafe { std::slice::from_raw_parts(ptr, len) },
+        };
+        let text = std::str::from_utf8(bytes).ok()?;
+        Some(Self::text(text, Lend::STATIC))
+    }
+
+    pub fn is_none(self) -> bool {
+        self.ptr.is_null()
     }
 
     /// Whether this borrows an owned handle, `ptr`, which a use checks as the handle.
@@ -75,23 +89,23 @@ impl Ref {
         self.node.is_null()
     }
 
-    /// Whether this borrows an owned handle as `&mut T`, as `<T>_as_mut` makes.
-    pub fn is_owned_mut(self) -> bool {
-        self.is_owned() && self.epoch_and_kind & OWNED_MUT != 0
-    }
-
-    /// Hold the value that lent this borrow, for a shared use of what it leads to.
+    /// Hold the value that lent this borrow, for a use of what it leads to: a shared one, or with [`USERS`] the only one of a
+    /// `&mut`.
     ///
     /// # Safety
     /// This is a borrow Rust made, not an owned handle's, and no use races the free of the value
     /// that lent it.
-    pub unsafe fn hold(self) -> Result<Held, Status> {
+    unsafe fn hold(self, users: u64) -> Result<Held, Status> {
         let lend = Lend {
             node: self.node.cast(),
-            state: self.epoch_and_kind,
+            state: self.epoch,
         };
         let Some(node) = lend.node() else {
-            return Ok(Held { lend, ticket: None });
+            return Ok(Held {
+                lend,
+                users,
+                ticket: None,
+            });
         };
         // A use after the value's free fails here, before it takes the lock of the next one.
         if !node.stands(lend.state) {
@@ -103,21 +117,35 @@ impl Ref {
             status => status,
         })?;
         let checked = match lend.state & LENT_MUT != 0 {
-            true => node.enter(lend.state).map_err(unnamed),
+            true => node.enter(lend.state, users).map_err(unnamed),
             false if node.stands(lend.state) => Ok(()),
             false => Err(Status::Outlived),
         };
         checked.inspect_err(|_| node.release(ticket))?;
         Ok(Held {
             lend,
+            users,
             ticket: Some((node, ticket)),
         })
+    }
+
+    /// The length and the start of a slice, or an abort if this isn't a borrow of one.
+    fn parts<T>(self, what: &str) -> (*const T, usize) {
+        if self.is_none() || self.is_owned() {
+            fail(what, "a borrow is null, or none that Rust or a view made");
+        }
+        match self.len {
+            // Where a caller's empty one points needs no alignment.
+            0 => (std::ptr::NonNull::dangling().as_ptr(), 0),
+            len => (self.ptr.cast(), len),
+        }
     }
 }
 
 /// What one use of a borrow holds, given back as it drops: nothing for a `'static` one.
-pub struct Held {
+struct Held {
     lend: Lend,
+    users: u64,
     ticket: Option<(&'static Node, Ticket)>,
 }
 
@@ -125,7 +153,7 @@ impl Drop for Held {
     fn drop(&mut self) {
         if let Some((node, ticket)) = self.ticket {
             if self.lend.state & LENT_MUT != 0 {
-                node.leave();
+                node.leave(self.users);
             }
             node.release(ticket);
         }
@@ -143,18 +171,10 @@ impl<'a, T: ?Sized> Lent<'a, T> {
     /// As for [`Ref::hold`], and `value` is where `r` leads, a `T` that any thread may share.
     pub(super) unsafe fn of(r: Ref, value: *const T) -> Result<Self, Status> {
         // SAFETY: the caller's contract.
-        let held = unsafe { r.hold() }?;
+        let held = unsafe { r.hold(USER) }?;
         // SAFETY: held, its lender stands, so the value does.
         let value = unsafe { &*value };
         Ok(Self { held, value })
-    }
-
-    /// A part of the value, or the same as another type.
-    pub(super) fn map<U: ?Sized>(self, part: impl FnOnce(&'a T) -> &'a U) -> Lent<'a, U> {
-        Lent {
-            value: part(self.value),
-            held: self.held,
-        }
     }
 
     /// What a borrow that this call returns, lent from the value, names: the same lender, as a `&T` is `Copy`.
@@ -163,9 +183,73 @@ impl<'a, T: ?Sized> Lent<'a, T> {
     }
 }
 
+impl<T> Lent<'_, [T]> {
+    /// Borrow a slice for a call.
+    ///
+    /// # Safety
+    /// `r` is a borrow that Rust lent of a `[T]`, or a view of the caller's, whose items stay as they are until the call returns.
+    pub unsafe fn slice(r: Ref, what: &str) -> Result<Self, Status> {
+        let (ptr, len) = r.parts(what);
+        // SAFETY: the caller's contract.
+        unsafe { Self::of(r, std::ptr::slice_from_raw_parts(ptr, len)) }
+    }
+}
+
+impl Lent<'_, str> {
+    /// Borrow text for a call, checked to be UTF-8 as it was made, not here.
+    ///
+    /// # Safety
+    /// As [`Lent::slice`], and [`Ref::view`] made a view, which checked it.
+    pub unsafe fn text(r: Ref, what: &str) -> Result<Self, Status> {
+        let (ptr, len) = r.parts::<u8>(what);
+        // SAFETY: the caller's contract. A `str` is laid out as its bytes.
+        unsafe { Self::of(r, std::ptr::slice_from_raw_parts(ptr, len) as *const str) }
+    }
+}
+
 impl<T: ?Sized> Deref for Lent<'_, T> {
     type Target = T;
     fn deref(&self) -> &T {
+        self.value
+    }
+}
+
+/// A call's exclusive borrow of a slice that a `&mut` loan or a view of the caller's leads to.
+pub struct LentMut<'a, T> {
+    held: Held,
+    value: &'a mut [T],
+}
+
+impl<T> LentMut<'_, T> {
+    /// # Safety
+    /// As [`Lent::slice`], and it was lent as a `&mut`, or nothing else uses the caller's items until the call returns.
+    pub unsafe fn slice(r: Ref, what: &str) -> Result<Self, Status> {
+        let (ptr, len) = r.parts::<T>(what);
+        if r.node != Lend::STATIC.node.cast() && r.epoch & LENT_MUT == 0 {
+            fail(what, "a shared borrow is used as a `&mut`");
+        }
+        // SAFETY: the caller's contract.
+        let held = unsafe { r.hold(USERS) }?;
+        // SAFETY: held, its lender stands, and no other use of the loan runs.
+        let value = unsafe { std::slice::from_raw_parts_mut(ptr.cast_mut(), len) };
+        Ok(Self { held, value })
+    }
+
+    /// What a borrow that this call returns, lent from the slice, names.
+    pub fn lends(&self) -> Lend {
+        self.held.lend
+    }
+}
+
+impl<T> Deref for LentMut<'_, T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        self.value
+    }
+}
+
+impl<T> DerefMut for LentMut<'_, T> {
+    fn deref_mut(&mut self) -> &mut [T] {
         self.value
     }
 }

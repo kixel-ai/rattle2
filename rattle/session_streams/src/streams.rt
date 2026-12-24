@@ -2,6 +2,7 @@
 
 ghost { use Rattle.session_parts.specs as shares };
 ghost { use Rattle.session_parts.types as parts };
+ghost { use Rattle.track_ledger.specs as tables };
 
 use crate::stream::{Opened, Role, Stream};
 use session_parts::half::How;
@@ -112,7 +113,9 @@ impl<R, N> Streams<R, N> {
     }
 
     #[inline]
-    pub fn get(&self, id: Id) -> Option<&Stream<R, N>> {
+    pub fn get(&self, id: Id) -> Option<&Stream<R, N>>
+        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ tables.value_at self.now.table.places id }
+    {
         self.table.get(id)
     }
 

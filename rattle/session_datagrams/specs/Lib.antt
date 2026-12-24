@@ -1,0 +1,29 @@
+-- When a datagram may go, or be taken.
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.lite_parts.types use talk-Once
+from Rattle.moq_coding.types use LeadingOnes, Lite07
+from Rattle.moq_lite.specs use datagram
+from Rattle.session_datagrams.types use take-Taking
+from RattleGenerated.Prelude use None, length
+from std.Bool use false, true
+from std.List use List
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+-- The subscriber had all of its DATAGRAMS_INFO, and the stream goes on.
+abbrev pub Live : talk-Once → Type 0
+Live it = (it.said ≡ true) × (it.pen.pipe.ends ≡ false) × (length it.pen.pipe.out - it.pen.pipe.sent ≡ 0)
+
+-- The bytes of one datagram.
+abbrev pub Says : List ℕ → (subscribe timestamp : ℕ) → List ℕ → Type 0
+Says bytes subscribe timestamp payload =
+  bytes ≡ datagram Lite07 LeadingOnes (record { subscribe = subscribe; sequence = None; timestamp = timestamp; payload = record { now = payload } })
+
+-- They are some datagram of this subscription.
+pub data Tells (bytes : List ℕ) (subscribe : ℕ) : Type 0 where
+  tells : (timestamp : ℕ) (payload : List ℕ) → Says bytes subscribe timestamp payload → Tells bytes subscribe
+
+-- DATAGRAMS_INFO came, and the subscription isn't over.
+abbrev pub Takes : take-Taking → Type 0
+Takes it = (it.info ≢ None) × (it.outcome ≡ None)

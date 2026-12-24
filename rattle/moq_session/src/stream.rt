@@ -12,6 +12,8 @@ use session_control::probe::{Ask, Report};
 use lite_parts::announce::Says;
 use session_parts::half::How;
 use session_parts::pipe::{Pipe, Silent};
+use session_datagrams::serve::Serving;
+use session_datagrams::take::Taking;
 use session_lists::{Hearing, Listing};
 use lite_parts::talk::{Answers, Frames, Once};
 use session_streams::stream::{self as streams, Role as _};
@@ -75,6 +77,12 @@ pub enum Role {
     Listing(Listing, Held),
     /// Those of one of the peer's.
     Hearing(Hearing),
+    /// The peer will say DATAGRAMS.
+    DatagramsAsked(Once),
+    /// The peer has a subscription to a track of datagrams.
+    DatagramsOut(Serving, Held),
+    /// We have one.
+    DatagramsIn(Taking),
 }
 
 /// What a stream sends of a broadcast.
@@ -100,6 +108,8 @@ pub enum Notice {
     Target,
     /// It said more of the tracks of a broadcast.
     Listed,
+    /// It said what a track of datagrams is.
+    DatagramsInfo,
 }
 
 /// What the application has to hear of a stream.
@@ -136,6 +146,9 @@ impl streams::Role for Role {
             Role::Listed(it) => Some(it),
             Role::Listing(it, _) => Some(it.pipe()),
             Role::Hearing(it) => Some(it.pipe()),
+            Role::DatagramsAsked(it) => Some(it.pipe()),
+            Role::DatagramsOut(it, _) => Some(it.pipe()),
+            Role::DatagramsIn(it) => Some(it.pipe()),
             Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => None,
         }
     }
@@ -157,6 +170,9 @@ impl streams::Role for Role {
             Role::Listed(it) => Some(it),
             Role::Listing(it, _) => Some(it.pipe_mut()),
             Role::Hearing(it) => Some(it.pipe_mut()),
+            Role::DatagramsAsked(it) => Some(it.pipe_mut()),
+            Role::DatagramsOut(it, _) => Some(it.pipe_mut()),
+            Role::DatagramsIn(it) => Some(it.pipe_mut()),
             Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => None,
         }
     }
@@ -171,10 +187,12 @@ impl streams::Role for Role {
         }
     }
 
-    /// The application has to hear how a listing ended.
+    /// The application has to hear how a listing ended, and the tracks of datagrams that nobody reads or writes one any more.
     fn is_over(&self) -> bool {
         match self {
             Role::Hearing(it) => it.is_over(),
+            Role::DatagramsOut(it, _) => it.is_over(),
+            Role::DatagramsIn(it) => it.is_over(),
             _ => true,
         }
     }
@@ -199,6 +217,12 @@ impl Role {
                 it.answers.pipe().pending()
             }
             Role::Listing(it, held) => {
+                if !is_permitted(held.permit, access) {
+                    return &[];
+                }
+                it.pipe().pending()
+            }
+            Role::DatagramsOut(it, held) => {
                 if !is_permitted(held.permit, access) {
                     return &[];
                 }
@@ -253,6 +277,9 @@ impl Role {
             Role::Listed(it) => Some(it),
             Role::Listing(it, _) => Some(it.into_pipe()),
             Role::Hearing(it) => Some(it.into_pipe()),
+            Role::DatagramsAsked(it) => Some(it.into_pipe()),
+            Role::DatagramsOut(it, _) => Some(it.into_pipe()),
+            Role::DatagramsIn(it) => Some(it.into_pipe()),
             Role::SetupIn(_) | Role::Group | Role::RoutesIn => None,
             Role::GroupIn(it) => {
                 let mut it = it;
@@ -267,7 +294,7 @@ impl Role {
     }
 }
 
-fn is_permitted(permit: Option<Permit>, access: &Access) -> bool
+pub(crate) fn is_permitted(permit: Option<Permit>, access: &Access) -> bool
     ensures { result ≡ true → specs.Permitted access.now permit }
 {
     match permit {

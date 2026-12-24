@@ -101,7 +101,7 @@ impl Datagrams {
 
     #[total]
     pub fn open_track(&mut self) -> Option<Id> {
-        match self.tracks.insert(Held::new()) {
+        match self.tracks.insert(Held::new(self.limits)) {
             Ok(id) => Some(id),
             Err(held) => {
                 held.end_of(&mut self.store, &mut self.woken);
@@ -135,7 +135,7 @@ impl Datagrams {
         };
         if let Some(held) = self.tracks.get_mut(track) {
             if held.has_room() {
-                held.push(piece, time, self.now, self.limits, &mut self.store, &mut self.woken);
+                held.push(piece, time, self.now, &mut self.store, &mut self.woken);
                 return Sent::Held;
             }
         }
@@ -149,7 +149,7 @@ impl Datagrams {
         'tracks: for slot in 0..self.tracks.slots() {
             if let Some(id) = self.tracks.at(slot) {
                 if let Some(held) = self.tracks.get_mut(id) {
-                    held.trim(self.now, self.limits, &mut self.store);
+                    held.trim(self.now, &mut self.store);
                 }
             }
         }
@@ -246,9 +246,9 @@ impl Datagrams {
             held.unpark(parked.ticket, reader.slot(), &mut self.woken);
         }
         let from = drop_hand(it, held);
-        let Some(place) = held.find(from, self.now, self.limits) else {
+        let Some(place) = held.find(from, self.now) else {
             // With nothing to give, what is old still goes.
-            held.trim(self.now, self.limits, &mut self.store);
+            held.trim(self.now, &mut self.store);
             match held.ended() {
                 Some(End::Finished) => return Got::End,
                 Some(End::Failed) => return Got::Failed,
@@ -261,7 +261,7 @@ impl Datagrams {
         held.pass(from, place);
         it.next = place.saturating_add(1);
         it.holds = true;
-        held.trim(self.now, self.limits, &mut self.store);
+        held.trim(self.now, &mut self.store);
         match held.get(place) {
             Some((time, piece)) => Got::Datagram { time, len: piece.len() },
             None => Got::Failed,
@@ -291,7 +291,7 @@ impl Datagrams {
             held.pass(from, held.next());
             held.rank(it.priority, None);
             held.readers = held.readers.saturating_sub(1);
-            held.trim(self.now, self.limits, &mut self.store);
+            held.trim(self.now, &mut self.store);
         }
         self.forget(it.track);
     }

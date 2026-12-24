@@ -1,12 +1,17 @@
 pub from Rattle.core.specs.Unsafe.Slot use IsFull
 from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
 from Rattle.kio.types use clock-Instant
-from Rattle.moq_session.types use GroupOut, Publication, Listing,
+from Rattle.moq_session.types use GroupOut, Publication, Listing, DatagramsIn, DatagramsOut, datagrams-Leaving,
     session-Session, session-Next, Do, Done, Close, Idle, stream-Role
+from Rattle.moq_session.types use stream-News
+from Rattle.session_datagrams.specs use Live, Takes
+pub from Rattle.session_datagrams.specs use Tells
+from Rattle.session_streams.types use stream-Stream
+pub from Rattle.track_ledger.specs use value_at
 from Rattle.session_control.types use Until, access-Access, access-Permit, leave-Course, leave-Leave
 from Rattle.session_parts.types use timers-Timers
 from Rattle.std.specs.btree use entries
-from RattleGenerated.Prelude use Bool, None, Option, Some, length, ⊤, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, length, ⊤, ◌≡◌, ◌⊎◌
 from std.Bool use false, true
 from std.Path use ap
 
@@ -34,7 +39,28 @@ abbrev pub MaySend : access-Access → stream-Role → Type 0
 MaySend access (GroupOut _ permit) = Permitted access permit
 MaySend access (Publication _ held) = Permitted access held.permit
 MaySend access (Listing _ held) = Permitted access held.permit
+MaySend access (DatagramsOut _ held) = Permitted access held.permit
 MaySend _ _ = ⊤
+
+-- ---- Datagrams
+
+-- These bytes are a datagram for the subscription that a stream has. That had its answer and goes on, and the peer may have
+-- its track, as the rights are now.
+abbrev pub Serves : access-Access → List ℕ → Option (stream-Stream stream-Role stream-News) → Type 0
+Serves access bytes (Some (record { role = DatagramsOut it held; .. })) = Live it.info × Permitted access held.permit × Tells bytes it.id
+Serves _ _ _ = ⊥
+
+abbrev pub Goes_to : session-Session → List ℕ → Option datagrams-Leaving → Type 0
+Goes_to _ _ None = ⊥
+Goes_to it bytes (Some leaving) = Serves it.access bytes (value_at it.streams.table.places leaving.stream)
+
+abbrev pub Leaves : session-Session → List ℕ → Type 0
+Leaves it bytes = (it.is_closed ≡ false) × (it.closing ≡ None) × Goes_to it bytes it.feeds.leaving
+
+-- A subscription of ours takes datagrams.
+abbrev pub Accepts : Option (stream-Stream stream-Role stream-News) → Type 0
+Accepts (Some (record { role = DatagramsIn it; .. })) = Takes it
+Accepts _ = ⊥
 
 -- Nothing is left to say of announcements, and they go by the rights as they are, unless the session ends.
 abbrev pub Goes : session-Session → Type 0

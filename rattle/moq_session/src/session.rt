@@ -8,6 +8,7 @@ ghost { use Rattle.session_parts.types as parts };
 ghost { use Rattle.session_streams.types as table };
 
 use session_tracks::publish::Publication;
+use crate::datagrams::Feeds;
 use crate::stream::{News, Notice, Role, Stream};
 use session_control::access::{Access, Rights};
 use session_control::leave::{Leave, Why};
@@ -104,7 +105,8 @@ pub struct Session {
     pub(crate) me: Option<NodeName>,
     /// Our subscriptions by their Subscribe IDs.
     pub(crate) subscriptions: BTreeMap<u64, Id>,
-    subscribe: u64,
+    /// The next of these, also for tracks of datagrams.
+    pub(crate) subscribe: u64,
     pub(crate) heard_setup: bool,
     /// The time, and when a stream goes on by itself. Groups whose time is up aren't among these, as the engine has it.
     pub(crate) timers: Timers,
@@ -140,6 +142,8 @@ pub struct Session {
     pub(crate) regions: Option<u64>,
     /// When the peer has to have read some of our Announce Stream.
     pub(crate) stall: Option<Instant>,
+    /// What all subscriptions to tracks of datagrams share.
+    pub(crate) feeds: Feeds,
     ghost agreed: { specs.Agreed timers access leave },
     /// No change of the rights is forgotten.
     ghost heeded: { specs.Heeded is_routing regions access },
@@ -180,6 +184,7 @@ impl Session {
             is_routing: true,
             regions: None,
             stall: None,
+            feeds: Feeds::new(),
         };
         let mut hello = session.routes.setup(node.me());
         session.me = hello.node;
@@ -491,6 +496,7 @@ impl Session {
             is_routing: _,
             regions: _,
             stall: _,
+            feeds: _,
         } = self;
         let mut streams = streams.into_table();
         'streams: while let Some(stream) = streams.pop() {
@@ -558,6 +564,7 @@ impl Session {
     {
         if !self.is_closed && self.closing.is_none() {
             self.closing = Some(error);
+            self.feeds.is_due = true;
         }
     }
 
@@ -579,7 +586,7 @@ impl Session {
     fn conclude_one(&mut self, engine: &mut Engine, id: Id, outcome: Outcome) -> Option<u64>
         ensures keeps { specs.Keeps self.old self.new }
     {
-        let it = self.subscription(id)?;
+        let Some(it) = self.subscription(id) else { return self.conclude_datagrams(id, outcome) };
         if it.outcome.is_some() {
             return None;
         }

@@ -11,6 +11,7 @@ from Rattle.moq_session.crate.given use
     control-impl-Session-set_estimate-given,
     control-impl-Session-peer_target-given,
     control-impl-Session-owes-given,
+    datagrams-impl-Session-feed-given, datagrams-impl-Session-is_used-given, datagrams-impl-Session-urgent-given,
     life-impl-Ledger-allows-given,
     life-impl-Ledger-clear-given,
     life-decide-given,
@@ -21,11 +22,11 @@ from Rattle.moq_session.crate.given use
     naming-number-given, naming-impl-Scene-agree-given, naming-impl-Scene-read-given, naming-impl-Scene-read_one-given,
     naming-impl-Scene-found-given, naming-impl-Scene-rest-given, naming-impl-Scene-unlist-given, naming-list_cases-given,
     listing-impl-Session-hear_tracks-given, listing-impl-Session-lose-given, listing-impl-Session-meet_listings-given,
-    listing-impl-Session-unpublish-given, listing-impl-Session-wake_listings-given,
+    listing-impl-Session-unpublish-given, listing-impl-Session-unpublish_datagrams-given, listing-impl-Session-wake_listings-given,
     track_ledger-table-Table-is_parametric-goal
-from Rattle.moq_session.specs use Keeps, Whole
+from Rattle.moq_session.specs use Keeps, Tells, Whole
 from native.List use length-map
-from RattleGenerated.Prelude use length, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Some, length, ◌-◌, ◌≡◌, ◌≤◌
 
 -- A bound on how many there are says nothing of what they are.
 pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
@@ -69,6 +70,9 @@ session-impl-Session-is_quiet = record { streams = λ _. 0 ≤ 0; }
 
 abbrev pub listing-impl-Session-unpublish {𝓁} : listing-impl-Session-unpublish-given {𝓁, _}
 listing-impl-Session-unpublish = record { gone = λ now. Whole now.self.old; }
+
+abbrev pub listing-impl-Session-unpublish_datagrams {𝓁} : listing-impl-Session-unpublish_datagrams-given {𝓁, _}
+listing-impl-Session-unpublish_datagrams = record { gone = λ now. Whole now.self.old; }
 
 abbrev pub listing-impl-Session-lose {𝓁} : listing-impl-Session-lose-given {𝓁, _}
 listing-impl-Session-lose = record { streams = λ now. Whole now.self.old; }
@@ -157,6 +161,20 @@ abbrev pub life-life_cases {𝓁} : life-life_cases-given {𝓁, _}
 life-life_cases = record {
   steps = λ _. 0 ≤ 0;
   steps-measure = λ now. now.left;
+}
+
+-- ---- Datagrams
+
+abbrev pub datagrams-impl-Session-is_used {𝓁} : datagrams-impl-Session-is_used-given {𝓁, _}
+datagrams-impl-Session-is_used = record { streams = λ _. 0 ≤ 0; }
+
+abbrev pub datagrams-impl-Session-urgent {𝓁} : datagrams-impl-Session-urgent-given {𝓁, _}
+datagrams-impl-Session-urgent = record { streams = λ _. 0 ≤ 0; }
+
+abbrev pub datagrams-impl-Session-feed {𝓁} : datagrams-impl-Session-feed-given {𝓁, _}
+datagrams-impl-Session-feed = record {
+  streams = λ now. Whole now.self.old
+    × ((it : _) → now.self.old.feeds.leaving ≡ Some it → Tells now.self.old.feeds.body.bytes it.subscribe);
 }
 
 -- ---- What two ends say of their tracks

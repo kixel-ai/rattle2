@@ -1,0 +1,39 @@
+//! The halves of a moq-lite subscription to a track of datagrams, and the body of each datagram.
+//!
+//! They write with a [`Pen`](session_parts::pipe::Pen), and take the tracks by `&mut`. `moq_session` gives each its stream, and
+//! decides which of the peer's subscriptions gets the next datagram.
+#![total]
+
+pub mod body;
+pub mod serve;
+pub mod take;
+
+use track_ledger::table::Id;
+
+/// A track of datagrams, until it ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DatagramTrack(Id);
+
+impl DatagramTrack {
+    pub fn new(id: Id) -> DatagramTrack {
+        DatagramTrack(id)
+    }
+
+    pub fn id(self) -> Id {
+        self.0
+    }
+}
+
+/// A reader of one, until it is closed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DatagramReader(Id);
+
+impl DatagramReader {
+    pub fn new(id: Id) -> DatagramReader {
+        DatagramReader(id)
+    }
+
+    pub fn id(self) -> Id {
+        self.0
+    }
+}

@@ -274,7 +274,7 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 |---|---:|---:|---|---|
 | `lite`: tokens, probes, bandwidth, GOAWAY, and who may open what | 2,497 | [`session_control`](/rattle/session_control) | | [Done](/README.md#sessions) |
 | `lite`: announcements of version 07 in both directions | 3,094 | [`session_answer`](/rattle/session_answer), [`session_asks`](/rattle/session_asks), [`session_routes`](/rattle/session_routes) | | [Done](/README.md#sessions), in 2,526 lines |
-| `lite`: what tracks a broadcast has, in both directions | 198 | [`session_lists`](/rattle/session_lists) | [`moq_session`](/rattle/moq_session) | [Done](/README.md#sessions), in 891 lines |
+| `lite`: what tracks a broadcast has, in both directions | 198 | [`session_lists`](/rattle/session_lists) | [`moq_session`](/rattle/moq_session) | [Done](/README.md#sessions), in 895 lines |
 | `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | After [the newest group first](https://github.com/kixel-ai/rattle2/issues/206) |
 | `lite`: groups with timestamps and compression | 1,536 | 1 | the engine, [`moq_data`](/rattle/moq_data) | Yes |
 | `lite`: fetches, fills and what a track says of itself | 2,107 | 1 to 2 | the engine | Yes |

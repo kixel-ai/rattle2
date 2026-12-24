@@ -818,6 +818,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_priority"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_relay"
 version = "0.0.0"
 dependencies = [

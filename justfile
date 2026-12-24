@@ -181,7 +181,7 @@ relay-process *args:
     parity/relay/fetch.sh
     cd .tmp/relay/moq && nix develop --command quest gate {{ justfile_directory() }}/parity/relay/process.sh {{ args }}
 
-# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, with the pinned Rattle. Compare its axioms with the committed ones, and run it.
+# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, given just the committed axioms, as `just ci` does too. Then run it.
 native-ffi: toolchain
     quest gate rattle/native_ffi.sh
 
@@ -368,6 +368,23 @@ session-sim:
 auth count="4000000":
     parity/auth/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- {{ count }}
+
+# Compare rattle/moq_msf with moq's own crates on this many random inputs of each kind. It gets moq from GitHub.
+msf count="4000000":
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- {{ count }}
+
+# Record what moq's own crates answer, which `just ci` compares with rattle/moq_msf. Then run `just mir moq_msf`.
+msf-record:
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- record >.tmp/msf/moq.txt
+    mv .tmp/msf/moq.txt rattle/moq_msf/moq.txt
+
+# List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
+msf-js count="200000":
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- catalogs {{ count }} >.tmp/msf/catalogs.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/msf/compare.ts .tmp/msf/catalogs.jsonl .tmp/msf/moq/js
 
 # Record what moq's own crate answers, which `just ci` compares with rattle/moq_auth. Then run `just mir moq_auth`.
 auth-record:

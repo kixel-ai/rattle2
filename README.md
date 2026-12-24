@@ -52,6 +52,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
 | What [`moq_auth`](#authorization) lets a token do at a path, the scope of its key allows too, in the same role | **Proven** by Rattle, about its MIR, [as below](#authorization) |
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
+| What a track of an [MSF catalog](#msf-catalogs) is, and that a name stands for one track. Init data that is written is read again | **Proven** by Rattle, about [`moq_msf`](rattle/moq_msf)'s MIR, [as below](#msf-catalogs) |
+| `moq_msf` decides the same as moq's Rust. moq's TypeScript [doesn't always](#where-moqs-rust-and-typescript-differ) | **Tested**, [as below](#msf-catalogs) |
 | [A relay that is replaced or stopped](#a-relay-that-leaves) gives each session one GOAWAY and one deadline, stops accepting only once its successor has confirmed all sockets, and ends a link's old connection only once the new one serves | **Proven** by Rattle, about its MIR, for any number of sessions, sockets and links |
 | Two relays that hand sockets over never leave one without an owner, whichever of them is killed when | **Tested**, on every small schedule, [but for what no step can prevent](#a-relay-that-leaves) |
 | It does the same as `moq-relay` | **Tested**, [as below](#a-relay-that-leaves) |
@@ -936,7 +938,7 @@ A native relay needs a TLS stack, an AEAD, and many datagrams in one system call
 | The executable: Rattle's compiler, the link, libc, and the foreign code | Trusted. With an axiom, a verdict is only about the MIR |
 | No packet number is used twice with one key, which would [give away what it sealed](#the-key-that-seals) | **Proven,** if the same axioms hold, and `rustls` makes a nonce of the numbers as QUIC says. The benchmark, which sends nothing and isn't proven, does use them again |
 
-**A false contract is proven all the same,** such as one by which `send` always sends everything. Only the tests can refute it. `just ci` fails if a declaration and the list differ, and `just native-ffi` compares the list with the verdict's own.
+**A false contract is proven all the same,** such as one by which `send` always sends everything. Only the tests can refute it. `just ci` proves the program too, and fails if the list isn't the verdict's own.
 
 **What it adds to the trust.** Rattle's part of the executable has 0.2 MB, and the foreign image 5.3 MB. That is 20 crates that others wrote, with 930,000 lines, of which `rind` has 670,000 and 3.8 MB. The C has 2 KB.
 
@@ -1877,6 +1879,61 @@ What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137
 
 Not ported: a lease that reconnects, and the two phases in which a whole cluster shuts down.
 
+## MSF catalogs
+
+A broadcast lists its tracks in a catalog, as JSON. [`moq_msf`](rattle/moq_msf) ports what moq's [`moq-msf`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-msf/src/lib.rs) and [the reader in `moq-mux`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-mux/src/catalog/msf/consumer.rs) decide about it: which are valid, and which of their tracks a player can choose. It takes and gives plain values. moq doesn't use it yet.
+
+| [Function](rattle/moq_msf/src) | **Proven** by Rattle, about the MIR |
+|---|---|
+| All of them | Each ends and none panics or overflows, on any values |
+| `read` finds each track's init data, which may be in a list that tracks share | It accepts exactly the catalogs where no two entries have one identifier, each reference leads to an inline entry, a track that says its data twice says the same, and the data has at most 32 MiB in all. It gives each track that data |
+| `write` moves init data into that list | `read` accepts it and gives each track the same data, if that has at most 32 MiB in all |
+| `list` says what each track is | Of the tracks with one name at most one is listed, the last. It is listed exactly if its role, codec and packaging say so. The join interval is the longest group of the audio and video, if each says one above 0 |
+| `Packaging` and `Role` | Each name has one meaning, and what is written reads as the same |
+| `read_group` and `write_group` | A whole number of milliseconds up to 2^53 - 1 reads back as it was written. Any other duration is written as the next whole millisecond, or refused if that is too large |
+| `fits` and `renditions_fit` | At most 1 MiB of JSON, and 256 tracks with a role, a whole MPEG-2 multiplex aside |
+
+**Not proven, only tested:** which reason a refusal gives, which namespaces lead somewhere and where, which names are reserved, versions, durations and frame rates that are floats, where an audio track's numbers come from, and that `list` refuses only what it must.
+
+**It does the same as moq's own crates**, by [`just msf`](parity/msf/src): on 4 million random inputs of each of three kinds, and on 32 MiB of init data and a byte more. [1,481 inputs](rattle/moq_msf/moq.txt) are recorded, where Rattle's interpreter and our Rust give the same answers.
+
+What stays in Rust, and is trusted: JSON, base64, how a `jitter` or `delay` is read, whether a codec's text is valid, and what an init segment says.
+
+### Where moq's Rust and TypeScript differ
+
+`moq_msf` does what the Rust does. `just msf-js` asks both about moq's fuzz seeds, its shared `catalog-names.json` and 200,000 random catalogs. We reported [what we found](https://github.com/moq-dev/moq/issues/13513), with an input for each:
+
+| | Rust | TypeScript |
+|---|---|---|
+| Audio outside CMAF with no sample rate or channels, and no init data for a codec that is known | Refuses | Assumes 48 kHz and 2 channels |
+| The same, with a malformed OpusHead or AudioSpecificConfig | Refuses | Assumes 48 kHz and 2 channels |
+| CMAF without init data | Refuses | Leaves out the track |
+| CMAF with init data that is no init segment, or one without the video's codec | Refuses | Lists the track |
+| Video or audio with init data that isn't base64 | Refuses | Leaves out CMAF, and lists any other |
+| Base64 without its padding | Refuses | Reads it |
+| Video or audio with no codec | Refuses | Leaves out the track |
+| A malformed video codec | Refuses | Lists the track |
+| A count too large for its type | Refuses | Reads it |
+| A count with a fraction, even `1.0` | Refuses | Reads `1.0`, and refuses others only in the size, sample rate or bitrate of a track that it lists |
+| `null` for an optional member | Reads it as absent | Refuses |
+| `mpeg2tsPcrPid` outside 1 to 8190 | Reads it | Refuses |
+| `mpeg2tsMuxRate` or `generatedAt` over 2^53 - 1 | Reads it | Refuses |
+| `bitrate`, `jitter` or `delay` over 2^53 - 1, in a track that is listed | Reads it | Refuses |
+| Text with the codec `""` | Lists the track | Refuses |
+| Video with the codec `""` and a size of 0 | Refuses | Leaves out the track |
+| `maxGroupDuration` of all audio and video | The longest is the catalog's join interval, `sync.interval` | Ignored |
+| Video or audio with the codec `""` | Lists the track | Leaves it out |
+| Text in a packaging that has no container | Lists it, with an unknown container | Leaves it out |
+| Role `""` with a codec of text | Lists it as text | Leaves it out |
+| CMAF text with the `initData` `""` | Lists it | Leaves it out |
+| Video with the `initData` `""` | An empty description | No description |
+| `delay` 0 | 0 | Absent |
+| `channelConfig` over 32 bits | No number, so from the init data | 4294967296 channels |
+| CMAF audio with no sample rate or channels | From the init segment | Assumes 48 kHz and 2 channels |
+| Writing over 32 MiB of init data | [Writes what it then refuses](https://github.com/moq-dev/moq/issues/13512) | Refuses |
+
+A refusal is of the whole catalog.
+
 ## Straight to WebAssembly
 
 [`rattle/mir2wasm`](rattle/mir2wasm) is a spike: a compiler from MIR to WebAssembly, written in Rattle itself. It takes `mirtext`'s text and writes a module, without `mir2rs`, `rustc` or LLVM. **Nothing ships it**, and `mir2rs` stays the one backend.
@@ -2130,7 +2187,7 @@ just prune --dry-run               # say what is old in the cache of proofs, or 
 just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each --dep is a crate of native Rattle that it uses
 ```
 
-A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`. What rests on contracts of [foreign code](#foreign-calls) says so, and never just `proven`.
+A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`. What rests on contracts of [foreign code](#foreign-calls) says `conditional`, with the names of a program's axioms or of the crates that declare a library's, and never `proven`.
 
 **A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and it checks each file against its hash when it reads it. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
 
@@ -2153,7 +2210,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `snek` finds the crates by these files, so a new one edits no shared list. A port also pins its commit in the [root's](snek.toml), unless it is there already. The file has what the crate uses, and `[rs]` if Rust is made of its MIR: [what Rust can call, what Rattle's interpreter runs, and where that Rust is tested](rattle/worker/snek.toml). An unknown key is an error, and so are proofs without the file. The root's pins Rattle, its standard library and each commit that we ported from. A crate sees only what it names and what those use in turn, so an edit to any other makes no proof of it stale. `snek` doesn't complain if a crate uses one that it only has through another.
 
-A program that calls [foreign code](#foreign-calls) needs `--image` and `--axiom` for its verdict, which no `snek.toml` can say yet. So `just prove` without a name, and `just ci`, prove the foreign crates below `native_ffi`, given their contracts, and say that they leave out the program. `just native-ffi` proves that.
+**`[foreign]` is for a program that calls [foreign code](#foreign-calls)**, [such as `native_ffi`](rattle/native_ffi/snek.toml). It names the script that links that code with what Rattle writes, all files that this comes from, the committed list of axioms, and the stack that the code gets. `just prove` then links the image, proves the program with it, and fails if the verdict took other axioms than the list has. Both are steps like any other, so they run only after an edit, and one of the code, the script, the list or a declaration makes the proof `stale`. That script runs outside of `snek`'s sandbox, so it could read a file that `[foreign]` doesn't name, and nobody would notice an edit of that one. For a program without a `snek.toml`, there are `--foreign`, `--image` and `--axiom`.
 
 **`snek rs` is the Rust/LLVM backend for bootstrapping**, beside Rattle's own compiler, whose binaries `just prove --executable` makes. `snek rs emit` writes the Rust that a build makes, which only tests check. Both call the [`mir2rs`](mir2rs/src/lib.rs) library, and nothing that proves does. So an edit to the translator makes tests run again, and never a proof.
 
@@ -2205,7 +2262,7 @@ just ffi-bugs                   # check that TypeScript, Python and C each notic
 just ffi-js                     # compare the same calls with moq's own TypeScript, and list how that differs (needs the network)
 just fanout                     # prove rattle/fanout, and run it
 just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
-just native-ffi                 # prove rattle/native_ffi, compare its axioms, and run it
+just native-ffi                 # prove rattle/native_ffi, given its axioms, and run it
 just native-ffi-bench bench     # time calls between Rattle and foreign code beside Rust alone, or count instructions (sim)
 just native-relay               # prove rattle/native_relay, compile it at -O3, and test it over loopback
 just native-relay-bench         # compare its instructions and time for each frame with the same cores through mir2rs and rustc
@@ -2227,6 +2284,9 @@ just archive                    # compare the archive core with moq's own on ran
 just archive-record             # record moq's answers again, for `just ci` to compare with
 just auth                       # compare moq_auth with moq's own crate on every short path and prefix, and on random inputs
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with
+just msf                        # compare moq_msf with moq's own crates on random inputs
+just msf-record                 # record what moq's own crates answer again, for `just ci` to compare with
+just msf-js                     # list where moq's own Rust and TypeScript differ on random MSF catalogs (needs the network)
 just handoff                    # compare how a relay hands over, drains and changes a link's token with moq-relay on random scripts
 just handoff-record             # record what moq-relay does again, for `just ci` to compare with
 just kodecs                     # compare the kodecs parsers with kodecs' own crates on random inputs

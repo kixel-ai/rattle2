@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# Proves rattle/native_ffi with the pinned Rattle, links it with its foreign code, compares the axioms of its verdict with
-# the committed ones, and runs it.
+# Proves rattle/native_ffi with the pinned Rattle, given the axioms in its folder, and runs it.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-rattle/snek.sh prove --foreign native_ffi
-rattle/native_cargo.sh image cargo build --release
-rattle/snek.sh prove --image .tmp/native/image/target/release/native-image --axiom native_crypto --axiom native_udp native_ffi
-# The committed list also says why each one holds.
-if ! diff <(grep -v '^    // Why: ' rattle/native_ffi/native_ffi.verdict.axioms) .tmp/proofs/native_ffi.axioms; then
-	echo "The axioms changed. Read each, say why it holds, and test it in native/tests/contracts." >&2
-	exit 1
-fi
+rattle/snek.sh prove native_ffi
 rattle/sandbox.sh --offline --read-proofs /proofs/native_ffi

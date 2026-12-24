@@ -168,7 +168,7 @@ TARGETS = {
         runtime="simd",
     ),
     # For undefined behavior that no other target sees, and for leaks.
-    "miri": Target(cargo=f"{TESTS}/miri.sh", triple=INTERPRETED, without=frozenset(), runtime="", is_miri=True),
+    "miri": Target(cargo=f"{TESTS}/miri.sh", triple=INTERPRETED, runtime="", is_miri=True),
     # That has the vector registers of SSE2. This is the loops that a target without any gets.
     "miri-scalar": Target(
         cargo=f"{TESTS}/miri.sh",

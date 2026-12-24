@@ -1704,7 +1704,10 @@ No contract speaks of defaults, or of what a log may show, such as a credential.
 | Three moq-transport messages | 6,684 | 6,477 | −3% |
 | Scripts of paths and prefixes | 4,371,469 | 3,945,270 | −10% |
 | Live ranges | 10,303,754 | 8,490,087 | −18% |
-| The ledger | 5,662,498 | 5,291,501 | −7% |
+| The ledger | 5,746,257 | 5,111,744 | −11% |
+| Its steps for 2,000 groups in order | 1,226,093 | 946,180 | −23% |
+| The same, with 10 in 256 late | 1,466,850 | 1,154,774 | −21% |
+| With 100 in 256 late | 3,176,041 | 2,228,933 | −30% |
 | Object properties | 5,492,464 | 4,032,679 | −27% |
 | Namespace requests | 6,628,572 | 6,359,130 | −4% |
 
@@ -1933,8 +1936,9 @@ Each change alone, by `swole sim`. A row of the first table is measured on top o
 | Share a path's text with its last head, and work out a size before making the text | Namespace requests | 6,844,497 to 6,359,130 (−7%) |
 | Write a namespace's fields from the path, with no `Vec` for each | moq-transport messages | 6,777 to 6,477 (−4%) |
 | Look a reader and its group up fewer times for each frame | Tracks with 1, 64 and 512 readers | −2% to −7%, −11% to −18%, −12% to −19% |
+| Move only the end of a run of groups that grows, and not take the run out of three trees and put it back | The ledger's steps with 0, 10 and 100 in 256 late | −52%, −49%, −34% |
 
-Without the script's change, object properties would take 6% fewer than moq's. The ledger, `kongest` and `slab` have none of these, and take what they took.
+Without the script's change, object properties would take 6% fewer than moq's. `kongest` and `slab` have none of these, and take what they took.
 
 What we tried and left out:
 

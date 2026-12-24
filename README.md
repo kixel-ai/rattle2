@@ -2518,7 +2518,7 @@ These don't do the same work. `moq-net` locks, since its readers may be on other
 
 This is for groups with nothing missing between them. Where one may still come between any two, each is a run of its own until the engine gives those up. Each group that is given then takes about 1,200 instructions more for every such run whose groups are still in the cache.
 
-So [`session_tracks`](#sessions) keeps its own search, which costs less, until it [serves any ranges](/quest/m11/moq-lite-session/ranges-served.md). It wouldn't get shorter by itself: it tells the peer each run of groups that it left out, which `track_subscriber` doesn't say.
+So [`session_tracks`](#sessions) keeps its own search, which costs less, until it serves more than one range. It wouldn't get shorter by itself: it tells the peer each run of groups that it left out, which `track_subscriber` doesn't say.
 
 ### What each lever is worth
 

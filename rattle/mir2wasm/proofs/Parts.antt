@@ -152,7 +152,7 @@ only_u64 Scalar.U64 is = refl
 only_u64 Scalar.Bool is = absurd (false≢true is)
 only_u64 _ is = absurd (false≢true is)
 
-only_address : (it : Scalar) → is_address it ≡ true → it ≡ Scalar.Address
+pub only_address : (it : Scalar) → is_address it ≡ true → it ≡ Scalar.Address
 only_address Scalar.Address is = refl
 only_address Scalar.Bool is = absurd (false≢true is)
 only_address _ is = absurd (false≢true is)

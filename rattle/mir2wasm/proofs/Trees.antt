@@ -2,14 +2,16 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.mir2wasm.specs.Runs use Performs, Within, WithinNode
-from RattleDenotation.Denotation use aborting, or_fault, reserving
+from RattleDenotation.Context use performs
+from RattleDenotation.Denotation use aborting, or_fault, reserving, run_action
 from RattleDenotation.Operations use
-    Call, Invocation, Op, Room, abort, atomic, await_reply, fence, find_thread_local, on_world, plain, remap_pages, reserve, spawn,
+    Call, Invocation, Op, Room, abort, atomic, await_reply, fence, find_thread_local, on_memory, on_world, plain, remap_pages, reserve, spawn,
     system_call, wait, wake
+from RattleLanguage.MemoryOp use MemoryAnswer, MemoryOp
 from RattleLanguage.Syntax use AbortKind
 from RattleLanguage.Target use Target
 from RattleLanguage.Value use Value
-from RattleMemory.Memory use Memory, perform_memory
+from RattleMemory.Memory use Memory, MemoryChoice, perform_memory
 from RattleMemory.Result use Result, done, impossible, undefined
 from RattleTrees.Node use Node, choose, fault, graft, op, ret, ◌⊕◌
 from RattleTrees.Proofs.Tree use again, iterate_unfold, root-bind, root-node, trigger-bind
@@ -175,6 +177,16 @@ mod _ (target : Target) (callee : Invocation → Tree (Op ⊕ Call) Value) (Abor
         → Within target callee Aborts calls n memory (aborting kind) Holds → Aborts kind
     within-aborting zero memory kind Holds it = absurd (within-node 0 memory _ Holds it)
     within-aborting (suc n) memory kind Holds it = within-node (suc n) memory _ Holds it
+
+  -- An operation on memory takes a step, whatever the machine chooses.
+  pub within-memory : (calls n : ℕ) (memory : Memory) (o : MemoryOp) (result : MemoryAnswer o → Option Value) (Holds : ℕ → Memory → Value → Type 0)
+      → Within target callee Aborts calls n memory (run_action (performs (on_memory o) result)) Holds
+      → (left : ℕ) × (left ≤ n) × ((choice : MemoryChoice o)
+        → Performs (perform_memory target o choice memory) (λ it. (v : Value) × (result it.0 ≡ some v) × Holds left it.1 v))
+  within-memory calls zero memory o result Holds it = absurd (within-node calls 0 memory _ Holds it)
+  within-memory calls (suc n) memory o result Holds it =
+      (n, omega, λ choice. performs-map (perform_memory target o choice memory)
+        (λ after holds. within-or_fault calls n after.1 (result after.0) Holds holds) (within-node calls (suc n) memory _ Holds it choice))
 
   -- A call takes a step, and one of the calls that may be inside each other.
   pub within-call : {A : Type 0} (calls n : ℕ) (memory : Memory) (invocation : Invocation) (next : Value → Tree (Op ⊕ Call) A)

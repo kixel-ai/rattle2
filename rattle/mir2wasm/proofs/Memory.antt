@@ -1,0 +1,388 @@
+-- What one operation on Rattle's memory does to the module's memory that mirrors it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Operators use the_some
+from Rattle.mir2wasm.crate.proofs.Values use both
+from Rattle.mir2wasm.specs.Means use Clear, Live, Mirrors
+from Rattle.mir2wasm.specs.Runs use Performs
+from Rattle.wasm.specs.Run use World
+from RattleLanguage.Bytes use Bytes, Range, end_of, from_offset, in_range, is_inside, overlap, overwrite, range
+from RattleLanguage.MemoryOp use MemoryAnswer, allocate_stack, free_stack, load, store
+from RattleLanguage.Options use all, any
+from RattleLanguage.Target use Target, address_space, bits64
+from RattleLanguage.Value use BlockId, Pointer, Provenance, byte, to_block, uninit
+from RattleMemory.Memory use
+    Block, BlockKind, Memory, access, allocate, block_id, deallocate, has_address, is_clear_of, is_stack, load_bytes, new_block, perform_memory,
+    pointer_into, stack, store_bytes, write_block
+from RattleMemory.Result use Result, assume, done, impossible, require, required, undefined, ◌>>=◌
+from native.Bool use all_below, all_below_of_forall, eqb, eqb-eq-true_iff, leb, ltb
+from native.List use get_elem?, length, set
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Results
+
+performs-bind : {A B : Type 0} (first : Result A) (next : A → Result B) (P : B → Type 0) → Performs (first >>= next) P
+    → Performs first (λ a. Performs (next a) P)
+performs-bind (done a) next P it = it
+performs-bind undefined next P it = it
+performs-bind impossible next P it = it
+
+required-done : {A : Type 0} (found : Option A) (P : A → Type 0) → Performs (required found) P → (a : A) × (found ≡ some a) × P a
+required-done (some a) P it = (a, refl, it)
+required-done none P it = absurd it
+
+require-done : (holds : Bool) (P : Unit {0} → Type 0) → Performs (require holds) P → (holds ≡ true) × P tt
+require-done true P it = (refl, it)
+require-done false P it = absurd it
+
+require-then : {A : Type 0} (holds : Bool) (next : Result A) (P : A → Type 0) → Performs (require holds >>= λ _. next) P
+    → (holds ≡ true) × Performs next P
+require-then true next P it = (refl, it)
+require-then false next P it = absurd it
+
+assume-done : (holds : Bool) (P : Unit {0} → Type 0) → holds ≡ true → Performs (assume holds) P → P tt
+assume-done true P is it = it
+assume-done false P is it = absurd (false≢true is)
+
+-- ---- Blocks
+
+no_hole : (holes : List Range) (at size i : ℕ) → i < size → any (overlap (range at size)) holes ≡ false
+    → any (λ hole. in_range hole (at + i)) holes ≡ false
+no_hole [] at size i small none_is = refl
+no_hole (hole ∷ holes) at size i small none_is =
+    grind_qf (none_is, small, λ (rest : any (overlap (range at size)) holes ≡ false). no_hole holes at size i small rest)
+
+get-set : (memory : Memory) (id other : ℕ) (old new : Block) → get_elem? memory id ≡ some old
+    → get_elem? (set memory id new) other ≡ cond (eqb other id) (some new) (get_elem? memory other)
+get-set [] zero other old new found = absurd cc
+get-set [] (suc _) other old new found = absurd cc
+get-set (_ ∷ _) zero zero old new found = refl
+get-set (_ ∷ _) zero (suc _) old new found = grind_qf
+get-set (_ ∷ _) (suc _) zero old new found = grind_qf
+get-set (_ ∷ rest) (suc id) (suc other) old new found = grind_qf only (get-set rest id other old new found)
+
+get-add : (memory : Memory) (other : ℕ) (new : Block)
+    → get_elem? (memory ++ [ new ]) other ≡ cond (eqb other (length memory)) (some new) (get_elem? memory other)
+get-add [] zero new = refl
+get-add [] (suc _) new = grind_qf
+get-add (_ ∷ _) zero new = grind_qf
+get-add (_ ∷ rest) (suc other) new = grind_qf only (get-add rest other new)
+
+-- One of these is changed, and no other.
+was_set : (memory : Memory) (id other : ℕ) (old new block : Block) → get_elem? memory id ≡ some old
+    → get_elem? (set memory id new) other ≡ some block
+    → ((other ≡ id) × (new ≡ block)) ⊎ ((other ≡ id → ⊥) × (get_elem? memory other ≡ some block))
+was_set memory id other old new block found is = by_same (eqb other id) refl (sym (get-set memory id other old new found) ∙ is)
+  where
+    by_same : (same : Bool) → eqb other id ≡ same → cond same (some new) (get_elem? memory other) ≡ some block
+        → ((other ≡ id) × (new ≡ block)) ⊎ ((other ≡ id → ⊥) × (get_elem? memory other ≡ some block))
+    by_same true same is = inl ((eqb-eq-true_iff other id).0 same, the_some is)
+    by_same false same is = inr ((λ is. false≢true (sym same ∙ (eqb-eq-true_iff other id).1 is)), is)
+
+was_added : (memory : Memory) (other : ℕ) (new block : Block) → get_elem? (memory ++ [ new ]) other ≡ some block
+    → ((other ≡ length memory) × (new ≡ block)) ⊎ (get_elem? memory other ≡ some block)
+was_added memory other new block is = by_same (eqb other (length memory)) refl (sym (get-add memory other new) ∙ is)
+  where
+    by_same : (same : Bool) → eqb other (length memory) ≡ same → cond same (some new) (get_elem? memory other) ≡ some block
+        → ((other ≡ length memory) × (new ≡ block)) ⊎ (get_elem? memory other ≡ some block)
+    by_same true same is = inl ((eqb-eq-true_iff other (length memory)).0 same, the_some is)
+    by_same false same is = inr is
+
+-- What a pointer accesses.
+access-done : (memory : Memory) (pointer : Pointer) (size : ℕ) (P : BlockId × Block → Type 0) → Performs (access memory pointer size) P
+    → (id : ℕ) × (block : Block) × (block_id pointer ≡ some id) × (get_elem? memory id ≡ some block)
+      × (block.live ≡ true) × (is_inside (range pointer.address size) block.addresses ≡ true)
+      × ((i : ℕ) → i < size → has_address block (pointer.address + i) ≡ true) × P (id, block)
+access-done memory pointer size P it =
+    let (id, is_id, it) = required-done (block_id pointer) _ (performs-bind (required (block_id pointer)) _ P it) in
+    let (block, is_block, it) = required-done (get_elem? memory id) _ (performs-bind (required (get_elem? memory id)) _ P it) in
+    let (inside, it) = require-done _ _ (performs-bind (require (block.live && is_inside (range pointer.address size) block.addresses)) _ P it) in
+    let (no_holes, it) = require-done _ _ (performs-bind (require (not (any (overlap (range pointer.address size)) block.holes))) _ P it) in
+    let (live, inside) = both block.live _ inside in
+    (id, block, is_id, is_block, live, inside, λ i small. has block live inside no_holes i small, it)
+  where
+    has : (block : Block) → block.live ≡ true → is_inside (range pointer.address size) block.addresses ≡ true
+        → not (any (overlap (range pointer.address size)) block.holes) ≡ true → (i : ℕ) → i < size
+        → has_address block (pointer.address + i) ≡ true
+    has block live inside no_holes i small =
+        let hole = no_hole block.holes pointer.address size i small (grind_qf only no_holes) in
+        let is_in : in_range block.addresses (pointer.address + i) ≡ true = grind_qf (inside, small) in
+        rw (live, is_in, hole) refl
+
+-- ---- Loads and stores
+
+no_less : (i : ℕ) → i ≡ i - 0
+no_less i = omega
+
+pub overwrite-in : (r : Range) (new old : Bytes) (i : ℕ) → in_range r i ≡ true → overwrite r new old i ≡ new (i - r.start)
+overwrite-in r new old i within = rw within refl
+
+pub overwrite-out : (r : Range) (new old : Bytes) (i : ℕ) → in_range r i ≡ false → overwrite r new old i ≡ old i
+overwrite-out r new old i outside = rw outside refl
+
+-- The module's memory has these bytes from an address on, where they have a value.
+abbrev pub Agrees : (memory : ℕ → ℕ) (at size : ℕ) → Bytes → Type 0
+Agrees memory at size bytes = (i n : ℕ) (provenance : Provenance) → i < size → bytes i ≡ byte n provenance → memory (at + i) ≡ n
+
+pub load-right : (target : Target) (memory : Memory) (world : World) (pointer : Pointer) (size align : ℕ) (P : Bytes × Memory → Type 0)
+    → Mirrors memory world → Performs (perform_memory target (load pointer size align) tt memory) P
+    → (bytes : Bytes) × P (bytes, memory) × Agrees world.memory pointer.address size bytes × (0 < size → pointer.address + size ≤ world.size)
+load-right target memory world pointer size align P mirrors it =
+    by_size (eqb size 0) refl
+      (require-then (eqb (pointer.address % align) 0) loaded (λ bytes. P (bytes, memory))
+        (performs-bind (load_bytes memory pointer size align) (λ bytes. done (bytes, memory)) P it)).1
+  where
+    loaded : Result Bytes
+    loaded =
+        cond (eqb size 0) (done λ _. uninit) (access memory pointer size >>= λ (found : BlockId × Block).
+          done (overwrite (range 0 size) (from_offset pointer.address found.1.contents) λ _. uninit))
+
+    by_size : (is_empty : Bool) → eqb size 0 ≡ is_empty
+        → Performs (cond is_empty (done λ _. uninit) (access memory pointer size >>= λ (found : BlockId × Block).
+            done (overwrite (range 0 size) (from_offset pointer.address found.1.contents) λ _. uninit))) (λ bytes. P (bytes, memory))
+        → (bytes : Bytes) × P (bytes, memory) × Agrees world.memory pointer.address size bytes × (0 < size → pointer.address + size ≤ world.size)
+    by_size true empty it =
+        ((λ _. uninit), it, λ i n provenance small. absurd (omega (small, (eqb-eq-true_iff size 0).0 empty)),
+          λ some_size. absurd (omega (some_size, (eqb-eq-true_iff size 0).0 empty)))
+    by_size false _ it =
+        let (id, block, _, is_block, _, _, has, it) =
+          access-done memory pointer size _ (performs-bind (access memory pointer size) _ _ it) in
+        (overwrite (range 0 size) (from_offset pointer.address block.contents) (λ _. uninit), it,
+          λ i n provenance small is.
+            let within : in_range (range 0 size) i ≡ true = grind_qf small in
+            mirrors.same id (pointer.address + i) n block provenance is_block (has i small)
+              (ap (λ i. block.contents (pointer.address + i)) (no_less i)
+                ∙ sym (overwrite-in (range 0 size) (from_offset pointer.address block.contents) (λ _. uninit) i within) ∙ is),
+          λ some_size.
+            let last = mirrors.inside id (pointer.address + (size - 1)) block is_block (has (size - 1) omega) in omega (last, some_size))
+
+-- What a store leaves of the module's memory.
+pub record Writes (world changed : World) (at size : ℕ) (bytes : Bytes) : Type 0 where
+  pub global : changed.global ≡ world.global
+  pub size_is : changed.size ≡ world.size
+  pub outside : (address : ℕ) → in_range (range at size) address ≡ false → changed.memory address ≡ world.memory address
+  pub inside : Agrees changed.memory at size bytes
+  pub small : (address : ℕ) → changed.memory address < 256
+
+pub store-right : (target : Target) (memory : Memory) (world : World) (pointer : Pointer) (size align : ℕ) (bytes : Bytes)
+    (P : Unit {0} × Memory → Type 0)
+    → Mirrors memory world → Performs (perform_memory target (store pointer size align bytes) tt memory) P
+    → (after : Memory) × P (tt, after) × (0 < size → pointer.address + size ≤ world.size)
+      × ((changed : World) → Writes world changed pointer.address size bytes
+        → Mirrors after changed × ((address : ℕ) → Live after address → Live memory address))
+store-right target memory world pointer size align bytes P mirrors it =
+    by_size (eqb size 0) refl
+      (require-then (eqb (pointer.address % align) 0) stored (λ after. P (tt, after))
+        (performs-bind (store_bytes memory pointer size align bytes) (λ after. done (tt, after)) P it)).1
+  where
+    stored : Result Memory
+    stored = cond (eqb size 0) (done memory) (access memory pointer size >>= write_block memory pointer size bytes)
+
+    by_size : (is_empty : Bool) → eqb size 0 ≡ is_empty
+        → Performs (cond is_empty (done memory) (access memory pointer size >>= write_block memory pointer size bytes)) (λ after. P (tt, after))
+        → (after : Memory) × P (tt, after) × (0 < size → pointer.address + size ≤ world.size)
+          × ((changed : World) → Writes world changed pointer.address size bytes
+            → Mirrors after changed × ((address : ℕ) → Live after address → Live memory address))
+    by_size true empty it =
+        let nothing = (eqb-eq-true_iff size 0).0 empty in
+        (memory, it, λ some_size. absurd (omega (some_size, nothing)), λ changed writes.
+          (record {
+            small = omega (writes.size_is, mirrors.small);
+            bytes = writes.small;
+            inside = λ id address block found has. omega (writes.size_is, mirrors.inside id address block found has);
+            same = λ id address n block provenance found has is.
+              writes.outside address (grind_qf nothing) ∙ mirrors.same id address n block provenance found has is;
+            apart = mirrors.apart;
+          }, λ address live. live))
+    by_size false _ it =
+        let (id, block, _, is_block, _, _, has, it) =
+          access-done memory pointer size _ (performs-bind (access memory pointer size) _ _ it) in
+        let new = record block { contents = overwrite (range pointer.address size) bytes block.contents } in
+        let (_, it) = require-then block.writable (done (set memory id new)) (λ after. P (tt, after)) it in
+        (set memory id new, it, λ some_size.
+            let last = mirrors.inside id (pointer.address + (size - 1)) block is_block (has (size - 1) omega) in omega (last, some_size),
+          λ changed writes. changes id block is_block has changed writes)
+      where
+        changes : (id : ℕ) (block : Block) → get_elem? memory id ≡ some block
+            → ((i : ℕ) → i < size → has_address block (pointer.address + i) ≡ true)
+            → (changed : World) → Writes world changed pointer.address size bytes
+            → Mirrors (set memory id (record block { contents = overwrite (range pointer.address size) bytes block.contents })) changed
+              × ((address : ℕ)
+                → Live (set memory id (record block { contents = overwrite (range pointer.address size) bytes block.contents })) address
+                → Live memory address)
+        changes id block is_block has changed writes =
+            (record {
+              small = omega (writes.size_is, mirrors.small);
+              bytes = writes.small;
+              inside = λ other address it found has.
+                let (old, was, had) = before other address it found has in omega (writes.size_is, mirrors.inside other address old was had);
+              same = same;
+              apart = λ i j address a b at_i at_j in_a in_b.
+                let (a, was_a, in_a) = before i address a at_i in_a in
+                let (b, was_b, in_b) = before j address b at_j in_b in
+                mirrors.apart i j address a b was_a was_b in_a in_b;
+            }, λ address (other, it, found, has). let (old, was, had) = before other address it found has in (other, old, was, had))
+          where
+            before : (other address : ℕ) (it : Block) → get_elem? (set memory id (record block { contents = overwrite (range pointer.address size) bytes block.contents })) other ≡ some it
+                → has_address it address ≡ true → (old : Block) × (get_elem? memory other ≡ some old) × (has_address old address ≡ true)
+            before other address it found has = elim (was_set memory id other block _ it is_block found) [
+              | inl (same, is) ↦
+                  (block, ap (get_elem? memory) same ∙ is_block, ap (λ (it : Block). has_address it address) is ∙ has)
+              | inr (_, was) ↦ (it, was, has)
+            ]
+
+            same : (other address n : ℕ) (it : Block) (provenance : Provenance)
+                → get_elem? (set memory id (record block { contents = overwrite (range pointer.address size) bytes block.contents })) other ≡ some it
+                → has_address it address ≡ true → it.contents address ≡ byte n provenance → changed.memory address ≡ n
+            same other address n it provenance found in_it is = elim (was_set memory id other block _ it is_block found) [
+              | inl (is_same, is_it) ↦
+                  in_block (in_range (range pointer.address size) address) refl
+                    (ap (λ (it : Block). has_address it address) is_it ∙ in_it) (ap (λ (it : Block). it.contents address) is_it ∙ is)
+              | inr (differs, was) ↦
+                  writes.outside address (elsewhere differs was (in_range (range pointer.address size) address) refl)
+                  ∙ mirrors.same other address n it provenance was in_it is
+            ]
+              where
+                in_block : (within : Bool) → in_range (range pointer.address size) address ≡ within → has_address block address ≡ true
+                    → elim within [ true ↦ bytes (address - pointer.address) | false ↦ block.contents address ] ≡ byte n provenance
+                    → changed.memory address ≡ n
+                in_block true within has is =
+                    ap changed.memory (grind_qf within)
+                    ∙ writes.inside (address - pointer.address) n provenance (grind_qf within) is
+                in_block false within has is = writes.outside address within ∙ mirrors.same id address n block provenance is_block has is
+
+                elsewhere : (other ≡ id → ⊥) → get_elem? memory other ≡ some it → (within : Bool)
+                    → in_range (range pointer.address size) address ≡ within → in_range (range pointer.address size) address ≡ false
+                elsewhere differs was false within = within
+                elsewhere differs was true within =
+                    absurd (differs (mirrors.apart other id address it block was is_block in_it
+                      (ap (has_address block) (grind_qf within) ∙ has (address - pointer.address) (grind_qf within))))
+
+-- ---- A frame's variables
+
+abbrev pub new_at : (address size : ℕ) → Block
+new_at address size = new_block stack (range address size) (λ _. uninit)
+
+all-found : (test : Block → Bool) (memory : Memory) → ((id : ℕ) (block : Block) → get_elem? memory id ≡ some block → test block ≡ true)
+    → all test memory ≡ true
+all-found test [] each = refl
+all-found test (block ∷ memory) each = rw (each 0 block refl, all-found test memory (λ id. each (suc id))) refl
+
+mod _ (memory : Memory) (address size : ℕ) (clear : Clear memory address (address + size)) where
+  is_clear : (id : ℕ) (block : Block) → get_elem? memory id ≡ some block → is_clear_of (range address size) block ≡ true
+  is_clear id block found = by_overlap (block.live && overlap block.addresses (range address size))
+    where
+      each : (i : ℕ) → i < size → (has : Bool) → has_address block (address + i) ≡ has → not has ≡ true
+      each i small true has = absurd (clear (address + i) omega omega (id, block, found, has))
+      each i small false _ = refl
+
+      by_overlap : (overlaps : Bool)
+          → elim overlaps [ true ↦ all_below size (λ i. not (has_address block (address + i))) | false ↦ true ] ≡ true
+      by_overlap true = all_below_of_forall size _ (λ i small. each i small (has_address block (address + i)) refl)
+      by_overlap false = refl
+
+  pub allocate-right : (target : Target) (align : ℕ) (P : Pointer × Memory → Type 0) → target.pointer_size ≡ bits64
+      → 0 < address → address % align ≡ 0 → address + size < 2 ^ 64
+      → Performs (perform_memory target (allocate_stack size align) address memory) P
+      → P (pointer_into (length memory) address, memory ++ [ new_at address size ])
+  allocate-right target align P wide some_address aligned small it =
+      assume-then (all (is_clear_of (range address size)) memory) (all-found _ memory is_clear)
+        (assume-then (ltb (address + size) (address_space target)) (rw wide (grind_qf small))
+          (assume-then (ltb 0 address && eqb (address % align) 0) (grind_qf (some_address, aligned)) it))
+    where
+      assume-then : {next : Result (Pointer × Memory)} (holds : Bool) → holds ≡ true → Performs (assume holds >>= λ _. next) P → Performs next P
+      assume-then true is it = it
+      assume-then false is it = absurd (false≢true is)
+
+  in_new : (it : Block) (at : ℕ) → new_at address size ≡ it → has_address it at ≡ true → (address ≤ at) × (at < address + size)
+  in_new it at is has =
+      let has : has_address (new_at address size) at ≡ true = ap (λ (it : Block). has_address it at) is ∙ has in
+      (grind_qf only has, grind_qf only has)
+
+  -- Another block, which has no value yet.
+  pub allocated : (world : World) → Mirrors memory world → address + size ≤ world.size → Mirrors (memory ++ [ new_at address size ]) world
+  allocated world mirrors room = record {
+    small = mirrors.small;
+    bytes = mirrors.bytes;
+    inside = λ id at it found has. elim (was_added memory id (new_at address size) it found) [
+      | inl (_, is) ↦ let within = in_new it at is has in omega (within, room)
+      | inr was ↦ mirrors.inside id at it was has
+    ];
+    same = λ id at n it provenance found has is. elim (was_added memory id (new_at address size) it found) [
+      | inl (_, is_new) ↦ absurd (no_byte n provenance (ap (λ (it : Block). it.contents at) is_new ∙ is))
+      | inr was ↦ mirrors.same id at n it provenance was has is
+    ];
+    apart = λ i j at a b at_i at_j in_a in_b. elim (was_added memory i (new_at address size) a at_i) [
+      | inl (last_i, is_a) ↦ elim (was_added memory j (new_at address size) b at_j) [
+        | inl (last_j, _) ↦ last_i ∙ sym last_j
+        | inr was_b ↦ let within = in_new a at is_a in_a in absurd (clear at within.0 within.1 (j, b, was_b, in_b))
+      ]
+      | inr was_a ↦ elim (was_added memory j (new_at address size) b at_j) [
+        | inl (last_j, is_b) ↦ let within = in_new b at is_b in_b in absurd (clear at within.0 within.1 (i, a, was_a, in_a))
+        | inr was_b ↦ mirrors.apart i j at a b was_a was_b in_a in_b
+      ]
+    ]
+  }
+    where
+      no_byte : (n : ℕ) (p : Provenance) → uninit ≡ byte n p → ⊥
+      no_byte n p is = cc
+
+  -- An address of the new memory is one of the old one or in the new block.
+  pub live_after : (at : ℕ) → Live (memory ++ [ new_at address size ]) at → (Live memory at) ⊎ ((address ≤ at) × (at < address + size))
+  live_after at (id, it, found, has) = elim (was_added memory id (new_at address size) it found) [
+    | inl (_, is) ↦ inr (in_new it at is has)
+    | inr was ↦ inl (id, it, was, has)
+  ]
+
+pub free-right : (target : Target) (memory : Memory) (world : World) (pointer : Pointer) (size : ℕ) (P : Unit {0} × Memory → Type 0)
+    → Mirrors memory world → Performs (perform_memory target (free_stack pointer size) tt memory) P
+    → (freed : Memory) × P (tt, freed) × Mirrors freed world
+      × ((address : ℕ) → Live freed address → Live memory address × ((address < pointer.address) ⊎ (pointer.address + size ≤ address)))
+free-right target memory world pointer size P mirrors it =
+    let (id, block, _, is_block, _, _, has, it) =
+      access-done memory pointer size (λ found. Performs (freeing found) (λ after. P (tt, after)))
+        (performs-bind (access memory pointer size) freeing (λ after. P (tt, after))
+          (performs-bind (deallocate memory pointer size is_stack) (λ after. done (tt, after)) P it)) in
+    let (_, it) = require-then (eqb size block.addresses.size && is_stack block.kind) (done (set memory id (record block { live = false })))
+      (λ after. P (tt, after)) it in
+    (set memory id (record block { live = false }), it, still id block is_block, λ address (other, at, found, in_at).
+      let (differs, was) = others id block is_block other address at found in_at in
+      ((other, at, was, in_at), outside id block is_block has other address at differs was in_at (ltb address pointer.address) refl
+        (leb (pointer.address + size) address) refl))
+  where
+    freeing : BlockId × Block → Result Memory
+    freeing found = require (eqb size found.1.addresses.size && is_stack found.1.kind) >>= λ _. done (set memory found.0 (record found.1 { live = false }))
+
+    others : (id : ℕ) (block : Block) → get_elem? memory id ≡ some block → (other address : ℕ) (at : Block)
+        → get_elem? (set memory id (record block { live = false })) other ≡ some at → has_address at address ≡ true
+        → (other ≡ id → ⊥) × (get_elem? memory other ≡ some at)
+    others id block is_block other address at found has = elim (was_set memory id other block _ at is_block found) [
+      | inl (_, is) ↦ absurd (false≢true (ap (λ (it : Block). has_address it address) is ∙ has))
+      | inr was ↦ was
+    ]
+
+    still : (id : ℕ) (block : Block) → get_elem? memory id ≡ some block → Mirrors (set memory id (record block { live = false })) world
+    still id block is_block = record {
+      small = mirrors.small;
+      bytes = mirrors.bytes;
+      inside = λ other address at found has. mirrors.inside other address at (others id block is_block other address at found has).1 has;
+      same = λ other address n at provenance found has is.
+        mirrors.same other address n at provenance (others id block is_block other address at found has).1 has is;
+      apart = λ i j address a b at_i at_j in_a in_b.
+        mirrors.apart i j address a b (others id block is_block i address a at_i in_a).1 (others id block is_block j address b at_j in_b).1 in_a in_b;
+    }
+
+    outside : (id : ℕ) (block : Block) → get_elem? memory id ≡ some block
+        → ((i : ℕ) → i < size → has_address block (pointer.address + i) ≡ true)
+        → (other address : ℕ) (at : Block) → (other ≡ id → ⊥) → get_elem? memory other ≡ some at → has_address at address ≡ true
+        → (below : Bool) → ltb address pointer.address ≡ below → (above : Bool) → leb (pointer.address + size) address ≡ above
+        → (address < pointer.address) ⊎ (pointer.address + size ≤ address)
+    outside id block is_block has other address at differs was in_at true below above is_above = inl (grind_qf only below)
+    outside id block is_block has other address at differs was in_at false below true above = inr (grind_qf only above)
+    outside id block is_block has other address at differs was in_at false below false above =
+        absurd (differs (mirrors.apart other id address at block was is_block in_at
+          (ap (has_address block) (grind_qf (below, above)) ∙ has (address - pointer.address) (grind_qf (below, above)))))

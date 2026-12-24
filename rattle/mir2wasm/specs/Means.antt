@@ -470,9 +470,16 @@ abbrev pub some_keys : Scalar → (keys : List ℕ) → Bool
 some_keys _ [] = false
 some_keys it keys = all_keys it keys
 
+-- The frame's top is aligned to 16 bytes.
+abbrev pub is_frame_align : (align : ℕ) → Bool
+is_frame_align align = eqb align 1 || (eqb align 2 || (eqb align 4 || (eqb align 8 || eqb align 16)))
+
+abbrev pub covers_storage : List TypeAt → (ty : ℕ) → Bool
+covers_storage table ty = elim (get_elem? table ty) [ some it ↦ is_frame_align it.layout.align | none ↦ false ]
+
 mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (result : ℕ) where
   abbrev mutual
-    -- It uses no memory and no float, makes no struct, and calls only functions that do the same.
+    -- It uses no float, reads and writes no memory, and calls only functions that do the same.
     pub covers_statement : Statement → Bool
     covers_statement (Assign local value) =
         covers_type (table_of scope) (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value
@@ -482,6 +489,9 @@ mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (r
           | some it ↦ covers_all scope sources (take it.params it.locals) && eqb it.result (slot_of scope local).ty
           | none ↦ false
         ]
+    covers_statement (WithStorage local ty body) =
+        covers_type (table_of scope) (slot_of scope local).ty && holds_scalar (table_of scope) (slot_of scope local).ty is_address
+        && covers_storage (table_of scope) ty && covers_body body
     covers_statement (Cond condition on_true on_false) =
         is_constant (table_of scope) condition && covers_body on_true && covers_body on_false
     covers_statement (Switch source arms) =

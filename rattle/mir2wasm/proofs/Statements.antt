@@ -1,25 +1,25 @@
 -- A statement's code goes where the statement does.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.mir2wasm.crate.proofs.Expressions use Evaluates, chain
-from Rattle.mir2wasm.crate.proofs.Parts use is_direct, value_right
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Expressions use Evaluates, chain, tested
+from Rattle.mir2wasm.crate.proofs.Parts use is_direct, only_address, value_right
 from Rattle.mir2wasm.crate.proofs.Fields use construct_right
-from Rattle.mir2wasm.crate.proofs.Frames use Framed, Stack, crowded, framed-after, has_stack, kept-refl, kept-trans, mirrors-global
+from Rattle.mir2wasm.crate.proofs.Frames use Framed, Stack, crowded, reserved, framed-after, has_stack, kept-refl, kept-trans, mirrors-global
 from Rattle.mir2wasm.crate.proofs.Locals use Focus, Stored, at_top, focus, sets_right
+from Rattle.mir2wasm.crate.proofs.Memory use allocate-right, allocated, free-right, live_after, new_at
 from Rattle.mir2wasm.crate.proofs.Numbers use at, eq_words, the, wide-same
 from Rattle.mir2wasm.crate.proofs.Operators use bind-some, only_if-some, small_width, the_some
 from Rattle.mir2wasm.crate.proofs.Switches use any_right
 from Rattle.mir2wasm.crate.proofs.Trees use
     Turned, within-aborting, within-again, within-bind, within-call, within-fault, within-iterate, within-less, within-or_fault,
-    within-pure, within-reserving
-from Rattle.mir2wasm.crate.proofs.Values use apart, both, context_here, holds-length, operand_right, scope_here, slot_at
+    within-memory, within-pure, within-reserving
+from Rattle.mir2wasm.crate.proofs.Values use apart, both, context_here, count_one, holds-length, operand_right, scope_here, slot_at
 from Rattle.mir2wasm.specs.Lower use
-    frame_of, frame_of_arms, frame_of_statement, larger,
-    all_vals, arms_code, assign, body_code, constant, construct, count_of, depth_of, is_any, leaves_of, push, push_all, scalar_of,
+    align_up, all_vals, arms_code, assign, body_code, constant, construct, count_of, depth_of, frame_address, frame_of, frame_of_arms, frame_of_statement, is_any, larger, leaves_of, push, push_all, reserve, scalar_of,
     set_local, sets, signature_of, slot_of, statement_code, type_of, val_of, value_code, vals_of
 from Rattle.mir2wasm.specs.Means use
-    Crowded, HasStack, HoldAll, Holds, Kept, Mirrors, Names, Reading, arms_of, body_of, covers_all, covers_arms, covers_body, covers_construct, covers_operand, covers_statement, covers_type,
-    covers_value, holds_scalar, is_constant, operand_of, parts_in, rvalue_of, scalar_for, some_keys, statement_of, whole_of, word
+    Clear, Crowded, HasStack, HoldAll, Holds, Kept, Mirrors, Names, Reading, arms_of, body_of, covers_all, covers_arms, covers_body, covers_construct, covers_operand, covers_statement, covers_storage, covers_type,
+    covers_value, holds_scalar, is_address, is_constant, is_frame_align, operand_of, parts_in, rvalue_of, scalar_for, some_keys, statement_of, whole_of, word
 from Rattle.mir2wasm.specs.Runs use Within
 from Rattle.mir2wasm.types use
     Abort, Addr, AddressOf, Arm, Assign, Cond, Construct, Exit, Extract, Load, Not, Otherwise, Repeat, Return, Seq, SizeOf, Skip,
@@ -31,20 +31,22 @@ from Rattle.wasm.specs.Run use Calls, World, gives, goes, i32, i64, jumps, leave
 from Rattle.wasm.types use
     Branch, GlobalSet, InBlock, InIf, LocalGet, InLoop, Numeric, Plain, Then, code-Code as Code, code-Instr as Instr, types-Signature as Signature
 from RattleIntegers.Integer use ℤ
-from RattleDenotation.Context use Action, Context, as_bits, as_bool, concrete, gives as gives_value, has_type
+from RattleDenotation.Context use Action, Context, as_bits, as_bool, concrete, gives as gives_value, has_type, performs, type_layout
 from RattleDenotation.Denotation use
     Flow, after_block, after_iteration, and_then, exiting, finish_with, normally, or_fault, returning, run_action, run_arms, run_body,
     run_rvalue, run_statement, write
-from RattleDenotation.Expressions use evaluate, read, update
-from RattleDenotation.Operations use Call, Invocation, Op, call
+from RattleDenotation.Expressions use begin_storage, end_storage, evaluate, read, update
+from RattleDenotation.Operations use Call, Invocation, Op, call, on_memory
 use RattleDenotation.Program as whole
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.MemoryOp use allocate_stack, free_stack
 from RattleLanguage.Options use bind, find, is_some, only_if, traverse
 from RattleLanguage.Syntax use AbortKind, IntTy, Ty, user_abort
 use RattleLanguage.Syntax as mir
 from RattleLanguage.Target use Target
 from RattleLanguage.Types use Concrete, Declarations
-from RattleLanguage.Value use Value, aggregate, bool, fits, int, to_bits, to_values, unit
-from RattleMemory.Memory use Memory
+from RattleLanguage.Value use Value, aggregate, bool, fits, int, ptr, to_bits, to_values, unit
+from RattleMemory.Memory use Memory, pointer_into
 from RattleOwnership.References use RefValue
 from RattleTrees.Node use ret, ◌⊕◌
 from RattleTrees.Proofs.Tree use again
@@ -249,26 +251,47 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
     then_right labels Post n used rest memory world wasm.Outcome.unfinished next framed ends _ = ends
     then_right labels Post n used rest memory world wasm.Outcome.stuck next framed ends _ = ends
 
-    -- What is known where a value goes into its variable.
-    abbrev Written : (local : ℕ) (v : Value) (values : ℕ → Option Value) (locals : List wasm.Value) (n : ℕ) (after : Memory)
-        (Post : ℕ → Memory → Flow → Type 0) → Type 0
-    Written local v values locals n after Post =
+    -- What is known of a variable that a value goes into.
+    abbrev Into : (local : ℕ) (v : Value) (values : ℕ → Option Value) (locals : List wasm.Value) → Type 0
+    Into local v values locals =
         (ty : ℕ) × (it : Focus table base vars values locals local ty 0) × (slot_of scope local ≡ record { ty = ty; first = length it.before })
-        × (has_type context v (reading.name ty) ≡ true) × Post n after (normally (update values local v))
+        × (has_type context v (reading.name ty) ≡ true)
 
-    written : (local : ℕ) (v : Value) (values : ℕ → Option Value) (locals : List wasm.Value) (n : ℕ) (after : Memory)
-        (Post : ℕ → Memory → Flow → Type 0) → Stored table base vars values locals
-        → Runs n after (finish_with context (map reading.name vars) values local v) Post → Written local v values locals n after Post
-    written local v values locals n after Post stored runs =
-        let (flow, found, ended) = within-or_fault target callee Aborts nest n after _ Post runs in
-        let (changed, written, is_flow) = bind-some (write context (map reading.name vars) values local v) _ flow found in
+    was_written : (local : ℕ) (v : Value) (values changed : ℕ → Option Value) (locals : List wasm.Value) → Stored table base vars values locals
+        → write context (map reading.name vars) values local v ≡ some changed → Into local v values locals × (update values local v ≡ changed)
+    was_written local v values changed locals stored written =
         let (ty, at_type, typed) = bind-some (get_elem? (map reading.name vars) local) _ changed written in
         let (fits_type, is_changed) = only_if-some (has_type context v ty) (update values local v) changed typed in
         let (own_type, at_own, is_type) = get-map reading.name vars local ty at_type in
         let it = focus table base vars values locals local own_type 0 at_own stored in
-        (own_type, it, slot_at reading types names vars base frame values locals local _ it,
-          subst (λ ty. has_type context v ty ≡ true) (sym is_type) fits_type,
-          subst (Post n after) (sym (ap normally is_changed ∙ the_some is_flow)) ended)
+        ((own_type, it, slot_at reading types names vars base frame values locals local _ it,
+          subst (λ ty. has_type context v ty ≡ true) (sym is_type) fits_type), is_changed)
+
+    written : (local : ℕ) (v : Value) (values : ℕ → Option Value) (locals : List wasm.Value) (n : ℕ) (after : Memory)
+        (Post : ℕ → Memory → Flow → Type 0) → Stored table base vars values locals
+        → Runs n after (finish_with context (map reading.name vars) values local v) Post
+        → Into local v values locals × Post n after (normally (update values local v))
+    written local v values locals n after Post stored runs =
+        let (flow, found, ended) = within-or_fault target callee Aborts nest n after _ Post runs in
+        let (changed, is_written, is_flow) = bind-some (write context (map reading.name vars) values local v) _ flow found in
+        let (to, is_changed) = was_written local v values changed locals stored is_written in
+        (to, subst (Post n after) (sym (ap normally is_changed ∙ the_some is_flow)) ended)
+
+    set_right : (local : ℕ) (v : Value) (held : List wasm.Value) (values : ℕ → Option Value) (locals stack : List wasm.Value) (world : World)
+        (calls : Calls) (signatures : List Signature) (to : Into local v values locals) → length held ≡ count_of table to.0
+        → steps calls signatures (set_local scope local) (at locals (reverse held ++ stack) world)
+          ≡ goes (at (to.1.before ++ (held ++ to.1.after)) stack world)
+    set_right local v held values locals stack world calls signatures (ty , it , here , _) size =
+        let all : length (reverse held) ≡ count_of table ty = length-reverse held ∙ size in
+        subst (λ slot. steps calls signatures (sets slot.first (count_of table slot.ty)) (at locals (reverse held ++ stack) world)
+              ≡ goes (at (it.before ++ (held ++ it.after)) stack world))
+          (sym here)
+          (subst
+            (λ (goal : ℕ × List wasm.Value × List wasm.Value).
+              steps calls signatures (sets (length it.before) goal.0) (at goal.1 (reverse held ++ stack) world)
+              ≡ goes (at (it.before ++ (goal.2 ++ it.after)) stack world))
+            (λ i. (all i, sym it.is i, reverse-reverse held i))
+            (sets_right calls signatures world (reverse held) it.own it.before it.after stack (it.size ∙ sym all)))
 
     -- A value on the stack goes into its variable.
     puts_right : (local : ℕ) (v : Value) (held : List wasm.Value) (values : ℕ → Option Value) (locals stack : List wasm.Value)
@@ -279,22 +302,12 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
         → Runs n after (finish_with context (map reading.name vars) values local v) Post
         → Ends labels Post memory (steps calls signatures (set_local scope local) (at locals (reverse held ++ stack) world))
     puts_right local v held values locals stack labels n memory after world Post calls signatures stored kept holds size runs =
-        let (ty, it, here, _, ended) = written local v values locals n after Post stored runs in
+        let (to, ended) = written local v values locals n after Post stored runs in
+        let (ty, it, here, _) = to in
         let count_here : length held ≡ count_of table ty = subst (λ slot. length held ≡ count_of table slot.ty) here size in
         let holds_here : Holds table ty v held = subst (λ slot. Holds table slot.ty v held) here holds in
-        let all : length (reverse held) ≡ count_of table ty = length-reverse held ∙ count_here in
-        let after_code : steps calls signatures (sets (length it.before) (count_of table ty)) (at locals (reverse held ++ stack) world)
-              ≡ goes (at (it.before ++ (held ++ it.after)) stack world) =
-            subst
-              (λ (goal : ℕ × List wasm.Value × List wasm.Value).
-                steps calls signatures (sets (length it.before) goal.0) (at goal.1 (reverse held ++ stack) world)
-                ≡ goes (at (it.before ++ (goal.2 ++ it.after)) stack world))
-              (λ i. (all i, sym it.is i, reverse-reverse held i))
-              (sets_right calls signatures world (reverse held) it.own it.before it.after stack (it.size ∙ sym all)) in
-        subst (λ slot. Ends labels Post memory (steps calls signatures (sets slot.first (count_of table slot.ty)) (at locals (reverse held ++ stack) world)))
-          (sym here)
-          (subst (Ends labels Post memory) (sym after_code)
-            (n, after, update values local v, ended, it.change v held count_here holds_here, kept))
+        subst (Ends labels Post memory) (sym (set_right local v held values locals stack world calls signatures to count_here))
+          (n, after, update values local v, ended, it.change v held count_here holds_here, kept)
 
     -- Only a `fetch` is run in another way than its action.
     plain_action : (value : Rvalue) (action : Option Action) → run_rvalue target (rvalue_of reading.name value) action ≡ run_action action
@@ -417,7 +430,7 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
               by_parts none _ runs = absurd (within-fault target callee Aborts nest n memory _ runs)
               by_parts (some vs) found runs =
                   let v = aggregate own variant (to_values vs) in
-                  let (own_ty, it, here, _, ended) =
+                  let ((own_ty, it, here, _), ended) =
                     written local v values locals n memory Post stored (within-pure target callee Aborts nest n memory v _ runs) in
                   let same : own_ty ≡ ty = sym (ap (λ (slot : Slot). slot.ty) here) ∙ to in
                   let (held, hold, held_size, does) = operands_right sources (parts_in table ty variant) values locals vs all_covered stored found in
@@ -620,6 +633,145 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
               resumes wasm.Ended.unfinished returned = returned
               resumes wasm.Ended.stuck returned = returned
 
+      -- What is left to run once the body has ended, and once the frame's variable has its address.
+      abbrev Frees : (ty : ℕ) (Post : ℕ → Memory → Flow → Type 0) (pointer : Value) → ℕ → Memory → Flow → Type 0
+      Frees ty Post pointer left after flow = Runs left after (run_action (end_storage context (reading.name ty) pointer) >>= λ _. pure flow) Post
+
+      abbrev Starts : (local ty : ℕ) (body : Body) (values : ℕ → Option Value) (Post : ℕ → Memory → Flow → Type 0) → ℕ → Memory → Value → Type 0
+      Starts local ty body values Post left after pointer =
+          Runs left after
+            (or_fault (write context (map reading.name vars) values local pointer) >>= λ inner.
+              run_body context (map reading.name vars) (body_of reading.name body) inner >>= λ flow.
+                run_action (end_storage context (reading.name ty) pointer) >>= λ _. pure flow) Post
+
+      -- A variable of the frame, which is free again however the body ends.
+      storage_right : (local ty : ℕ) (body : Body) (labels : List Bool) (used : ℕ) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ)
+          (memory : Memory) (world : World) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+          → covers_type table (slot_of scope local).ty ≡ true → holds_scalar table (slot_of scope local).ty is_address ≡ true
+          → covers_storage table ty ≡ true → reserve table ty used ≤ frame → 0 < frame
+          → n ≤ bound → Stored table base vars values locals → Frames used memory world
+          → Runs n memory (run_statement context (map reading.name vars) (statement_of reading.name (WithStorage local ty body)) values) Post
+          → ((Post : ℕ → Memory → Flow → Type 0) (n : ℕ) (memory : Memory) (world : World) (values : ℕ → Option Value) (locals : List wasm.Value)
+            → n ≤ bound → Stored table base vars values locals → Frames (reserve table ty used) memory world
+            → Runs n memory (run_body context (map reading.name vars) (body_of reading.name body) values) Post
+            → Ends labels Post memory (runs_code (body_code scope body labels (reserve table ty used)) (at locals stack world)))
+          → Ends labels Post memory (runs_code (statement_code scope (WithStorage local ty body) labels used) (at locals stack world))
+      storage_right local ty body labels used Post n memory world values locals stack typed is_pointer covered fits_in has_frame small stored framed runs once =
+          by_entry (get_elem? table ty) refl covered fits_in (within-bind target callee Aborts nest n memory _ _ Post runs)
+        where
+          address_right : (address : ℕ) → address ≡ top - reserve table ty used
+              → steps calls signatures (frame_address scope (reserve table ty used) ++ Numeric 0xad ∷ set_local scope local) (at locals stack world)
+                ≡ steps calls signatures (set_local scope local) (at locals (i64 address ∷ stack) world)
+          address_right address at_place =
+              rw (at_top table base vars values locals stored, base_is has_frame)
+                (ap (λ x. steps calls signatures (set_local scope local) (at locals (i64 x ∷ stack) world))
+                  (grind_qf (at_place, fits_in, stack_is.small, stack_is.room has_frame)))
+
+          frees_it : (layout : Layout) → type_layout context (reading.name ty) ≡ some layout → (address : ℕ)
+              → Clear memory address (address + layout.size) → (left : ℕ) (after : Memory) (flow : Flow) (stack : ℕ) (changed : World)
+              → Frees ty Post (ptr (pointer_into (length memory) address)) left after flow
+              → Kept large stack (memory ++ [ new_at address layout.size ]) after changed
+              → (less : ℕ) × (freed : Memory) × Post less freed flow × Kept large stack memory freed changed
+          frees_it layout at_layout address clear left after flow stack changed runs kept =
+              let runs = within-bind target callee Aborts nest left after _ _ Post runs in
+              let (less, _, chosen) = within-memory target callee Aborts nest left after
+                (free_stack (pointer_into (length memory) address) layout.size) (λ _. some unit)
+                (λ left after _. Runs left after (pure flow) Post) (rw at_layout at runs) in
+              let (freed, (v, _, runs), mirrors, live) = free-right target after changed (pointer_into (length memory) address) layout.size
+                (λ it. (v : Value) × (some unit ≡ some v) × Runs less it.1 (pure flow) Post) kept.mirrors (chosen tt) in
+              (less, freed, within-pure target callee Aborts nest less freed flow Post runs, record {
+                mirrors = mirrors;
+                global = kept.global;
+                size = kept.size;
+                live = λ a still.
+                  let (was, away) = live a still in
+                  elim (live_after memory address layout.size clear a (kept.live a was)) [
+                    | inl before ↦ before
+                    | inr (starts, ends) ↦ elim away [ inl below ↦ absurd (omega (below, starts)) | inr above ↦ absurd (omega (above, ends)) ]
+                  ];
+              })
+
+          goes_on : (layout : Layout) → type_layout context (reading.name ty) ≡ some layout → (address : ℕ)
+              → Clear memory address (address + layout.size) → (left : ℕ) → left ≤ n
+              → (to : Into local (ptr (pointer_into (length memory) address)) values locals)
+              → Runs left (memory ++ [ new_at address layout.size ])
+                (run_body context (map reading.name vars) (body_of reading.name body) (update values local (ptr (pointer_into (length memory) address))))
+                (Frees ty Post (ptr (pointer_into (length memory) address)))
+              → Frames (reserve table ty used) (memory ++ [ new_at address layout.size ]) world → address ≡ top - reserve table ty used
+              → Ends labels Post memory (runs_code (statement_code scope (WithStorage local ty body) labels used) (at locals stack world))
+          goes_on layout at_layout address clear left less (own_ty , it , here , fits_type) runs framed_after at_place =
+              let p = pointer_into (length memory) address in
+              let (scalar, to_scalar, is_scalar) = tested table (slot_of scope local).ty is_address is_pointer in
+              let to_scalar : scalar_of table (slot_of scope local).ty ≡ some Scalar.Address = to_scalar ∙ ap some (only_address scalar is_scalar) in
+              let below : address < 2 ^ 64 = omega (at_place, stack_is.small) in
+              let holds : Holds table own_ty (ptr p) [ i64 address ] =
+                subst (λ (slot : Slot). Holds table slot.ty (ptr p) [ i64 address ]) here (to_scalar, below, refl) in
+              let size : 1 ≡ count_of table own_ty =
+                sym (count_one table (slot_of scope local).ty Scalar.Address typed to_scalar) ∙ ap (λ (slot : Slot). count_of table slot.ty) here in
+              subst (λ first. Ends labels Post memory (wasm.and_then first (runs_code (body_code scope body labels (reserve table ty used)))))
+                (sym (address_right address at_place ∙ set_right local (ptr p) [ i64 address ] values locals stack world calls signatures (own_ty, it, here, fits_type) size))
+                (ends-map labels (Frees ty Post (ptr p)) Post (memory ++ [ new_at address layout.size ]) memory _ (frees_it layout at_layout address clear)
+                  (once (Frees ty Post (ptr p)) left (memory ++ [ new_at address layout.size ]) world (update values local (ptr p)) (it.before ++ ([ i64 address ] ++ it.after))
+                    (omega (less, small)) (it.change (ptr p) [ i64 address ] size holds) framed_after runs))
+
+          by_entry : (found : Option TypeAt) → get_elem? table ty ≡ found
+              → elim found [ some it ↦ is_frame_align it.layout.align | none ↦ false ] ≡ true
+              → elim found [ some it ↦ align_up (used + it.layout.size) it.layout.align | none ↦ 0 ] ≤ frame
+              → Runs n memory (run_action (begin_storage context (reading.name ty))) (Starts local ty body values Post)
+              → Ends labels Post memory (runs_code (statement_code scope (WithStorage local ty body) labels used) (at locals stack world))
+          by_entry none is covered room runs = absurd (false≢true covered)
+          by_entry (some entry) is covered room runs =
+              let (layout, at_layout, same_size, same_align) = names.layouts ty entry is in
+              let (own, at_own, of_own) = bind-some (concrete context (reading.name ty)) (layout_of reading.declarations) layout at_layout in
+              by_layout entry is covered room layout at_layout same_size same_align
+                (subst (λ action. Runs n memory (run_action action) (Starts local ty body values Post)) (begins own layout at_own of_own) runs)
+            where
+              begins : (own : Concrete) (layout : Layout) → concrete context (reading.name ty) ≡ some own → layout_of reading.declarations own ≡ some layout
+                  → begin_storage context (reading.name ty)
+                    ≡ performs (on_memory (allocate_stack layout.size layout.align)) (λ pointer. some (ptr pointer))
+              begins own layout at_own of_own = rw (at_own, of_own) refl
+
+              by_layout : (entry : TypeAt) → get_elem? table ty ≡ some entry → is_frame_align entry.layout.align ≡ true
+                  → align_up (used + entry.layout.size) entry.layout.align ≤ frame
+                  → (layout : Layout) → type_layout context (reading.name ty) ≡ some layout → layout.size ≡ entry.layout.size
+                  → layout.align ≡ entry.layout.align
+                  → Runs n memory (run_action (performs (on_memory (allocate_stack layout.size layout.align)) λ pointer. some (ptr pointer))) (Starts local ty body values Post)
+                  → Ends labels Post memory (runs_code (statement_code scope (WithStorage local ty body) labels used) (at locals stack world))
+              by_layout entry is aligns room layout at_layout same_size same_align runs =
+                  let distance = align_up (used + entry.layout.size) entry.layout.align in
+                  let distance_is : reserve table ty used ≡ distance = rw is refl in
+                  let address = top - distance in
+                  let (below, aligned) = reserved entry.layout.align aligns top (used + entry.layout.size) stack_is.aligned
+                    (omega (room, stack_is.room has_frame)) in
+                  let high : 16 ≤ address = omega (room, stack_is.room has_frame) in
+                  let clear : Clear memory address (address + layout.size) =
+                    λ a first past live. framed.clear a (omega (first, high)) (omega (past, same_size, below, room, stack_is.room has_frame)) live in
+                  let inside : address + layout.size ≤ world.size = omega (same_size, below, room, stack_is.room has_frame, stack_is.inside, framed.size) in
+                  let (left, less, chosen) = within-memory target callee Aborts nest n memory (allocate_stack layout.size layout.align)
+                    (λ pointer. some (ptr pointer)) (Starts local ty body values Post) runs in
+                  let (v, is_v, runs) = allocate-right memory address layout.size clear target layout.align
+                    (λ it. (v : Value) × (some (ptr it.0) ≡ some v) × Starts local ty body values Post left it.1 v) names.wide (omega high)
+                    (ap (λ align. address % align) same_align ∙ aligned) (omega (same_size, below, room, stack_is.room has_frame, stack_is.small)) (chosen address) in
+                  let after = memory ++ [ new_at address layout.size ] in
+                  let p = pointer_into (length memory) address in
+                  let runs = subst (Starts local ty body values Post left after) (sym (the_some is_v)) runs in
+                  let (inner, is_written, runs) = within-or_fault target callee Aborts nest left after _ _ (within-bind target callee Aborts nest left after _ _ Post runs) in
+                  let (to, is_inner) = was_written local (ptr p) values inner locals stored is_written in
+                  let framed_after : Frames (reserve table ty used) after world = record {
+                    mirrors = allocated memory address layout.size clear world framed.mirrors inside;
+                    global = framed.global;
+                    size = framed.size;
+                    clear = λ a first past live. elim (live_after memory address layout.size clear a live) [
+                      | inl before ↦ framed.clear a first (omega (past, distance_is, below)) before
+                      | inr (starts, _) ↦ absurd (omega (past, starts, distance_is))
+                    ];
+                  } in
+                  goes_on layout at_layout address clear left less to
+                    (subst (λ inner. Runs left after (run_body context (map reading.name vars) (body_of reading.name body) inner)
+                        (Frees ty Post (ptr p))) (sym is_inner)
+                      (within-bind target callee Aborts nest left after _ _ Post runs))
+                    framed_after (rw is refl)
+
       -- An `if` goes where a branch of the tree does.
       branch_right : (test : List Instr) (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ) (memory : Memory) (world : World)
           (locals stack : List wasm.Value) (b : Bool) (on_true on_false : Code) (true_tree false_tree : Tree (Op ⊕ Call) Flow)
@@ -725,7 +877,19 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
         statement_right Unreachable labels used Post n memory world values locals stack covered fits_in room small stored framed runs =
             absurd (within-fault target callee Aborts nest n memory Post runs)
         statement_right (Store _ _) labels used Post n memory world values locals stack covered _ _ _ _ _ _ = absurd (false≢true covered)
-        statement_right (WithStorage _ _ _) labels used Post n memory world values locals stack covered _ _ _ _ _ _ = absurd (false≢true covered)
+        statement_right (WithStorage local ty body) labels used Post n memory world values locals stack covered fits_in room small stored framed runs =
+            let (others, body_covered) = both
+              (covers_type table (slot_of scope local).ty && holds_scalar table (slot_of scope local).ty is_address && covers_storage table ty)
+              (covers_body functions is_covered scope result body) covered in
+            let (others, storage) = both (covers_type table (slot_of scope local).ty && holds_scalar table (slot_of scope local).ty is_address) _ others in
+            let (typed, is_pointer) = both (covers_type table (slot_of scope local).ty) _ others in
+            let distance = reserve table ty used in
+            let room_here = larger-left (larger distance 1) (frame_of table body distance) frame room in
+            storage_right local ty body labels used Post n memory world values locals stack typed is_pointer storage
+              (larger-left distance 1 frame room_here) (larger-right distance 1 frame room_here) small stored framed runs
+              (λ Post n memory world values locals small stored framed runs.
+                body_right body labels distance Post n memory world values locals stack body_covered (larger-left distance 1 frame room_here)
+                  (larger-right (larger distance 1) (frame_of table body distance) frame room) small stored framed runs)
 
         pub body_right : (body : Body) (labels : List Bool) (used : ℕ) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ)
             (memory : Memory) (world : World) (values : ℕ → Option Value) (locals stack : List wasm.Value)

@@ -1,9 +1,12 @@
 -- What a function's body keeps true of memory and of the stack.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.mir2wasm.specs.Means use Clear, Crowded, HasStack, Kept, Live, Mirrors
+from Rattle.mir2wasm.specs.Lower use align_up
+from Rattle.mir2wasm.specs.Means use Clear, Crowded, HasStack, Kept, Live, Mirrors, is_frame_align
 from Rattle.wasm.specs.Run use World
 from RattleMemory.Memory use Memory
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- The caller's stack ends at `top`, and the function takes this much of it.
@@ -70,3 +73,33 @@ crowded most fewer top frame global small is (some_room , full) = (some_room, mo
 pub mirrors-global : (memory : Memory) (world : World) (global : ℕ) → Mirrors memory world → Mirrors memory (record world { global = global })
 mirrors-global memory world global it =
     record { small = it.small; bytes = it.bytes; inside = it.inside; same = it.same; apart = it.apart }
+
+-- ---- A variable of the frame
+
+by_align : (P : ℕ → Type 0) (align : ℕ) → is_frame_align align ≡ true → P 1 → P 2 → P 4 → P 8 → P 16 → P align
+by_align P align is one two four eight sixteen = by_tests (eqb align 1) (eqb align 2) (eqb align 4) (eqb align 8) (eqb align 16) refl refl refl refl refl is
+  where
+    at : (n : ℕ) → P n → eqb align n ≡ true → P align
+    at n p same = subst P (sym ((eqb-eq-true_iff align n).0 same)) p
+
+    by_tests : (a b c d e : Bool) → eqb align 1 ≡ a → eqb align 2 ≡ b → eqb align 4 ≡ c → eqb align 8 ≡ d → eqb align 16 ≡ e
+        → a || (b || (c || (d || e))) ≡ true → P align
+    by_tests true b c d e is_a is_b is_c is_d is_e is = at 1 one is_a
+    by_tests false true c d e is_a is_b is_c is_d is_e is = at 2 two is_b
+    by_tests false false true d e is_a is_b is_c is_d is_e is = at 4 four is_c
+    by_tests false false false true e is_a is_b is_c is_d is_e is = at 8 eight is_d
+    by_tests false false false false true is_a is_b is_c is_d is_e is = at 16 sixteen is_e
+    by_tests false false false false false is_a is_b is_c is_d is_e is = absurd (false≢true is)
+
+-- It is below what is in use, and is aligned.
+pub reserved : (align : ℕ) → is_frame_align align ≡ true → (top needed : ℕ) → top % 16 ≡ 0 → align_up needed align ≤ top
+    → (needed ≤ align_up needed align) × ((top - align_up needed align) % align ≡ 0)
+reserved align is =
+    by_align (λ align. (top needed : ℕ) → top % 16 ≡ 0 → align_up needed align ≤ top
+        → (needed ≤ align_up needed align) × ((top - align_up needed align) % align ≡ 0))
+      align is
+      (λ top needed aligned inside. (grind_qf, grind_qf))
+      (λ top needed aligned inside. (grind_qf, grind_qf))
+      (λ top needed aligned inside. (grind_qf, grind_qf))
+      (λ top needed aligned inside. (grind_qf, grind_qf))
+      (λ top needed aligned inside. (grind_qf, grind_qf))

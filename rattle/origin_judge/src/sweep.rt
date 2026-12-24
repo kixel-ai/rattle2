@@ -1,0 +1,130 @@
+//! Whether a stream that seems silent still comes by another of its routes. Its tracks' standbys look at each of those in turn.
+
+use std::collections::BTreeSet;
+
+use crate::lag::USUAL;
+
+/// How long a route has to agree to report.
+pub fn setup(budget: u64) -> u64 {
+    budget.saturating_mul(2).max(USUAL)
+}
+
+/// What a judge asked its probes for: to look at each other route of the stream. It waits for none that came later.
+#[derive(Drop)]
+pub struct Sweep {
+    number: u64,
+    asked: BTreeSet<u64>,
+}
+
+impl Sweep {
+    pub fn new(number: u64, asked: BTreeSet<u64>) -> Sweep {
+        Sweep { number, asked }
+    }
+
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
+    /// Whether each one that it asked is done, but for those that have left. Each is here with the last sweep that it did.
+    pub fn is_done(&mut self, probes: &[(u64, u64)]) -> bool {
+        let mut present = BTreeSet::new();
+        let mut is_done = true;
+        'probes: for (probe, swept) in probes {
+            if self.asked.contains(probe) {
+                if *swept < self.number {
+                    is_done = false;
+                }
+                present.insert(*probe);
+            }
+        }
+        self.asked = present;
+        is_done
+    }
+}
+
+/// The route that a standby watches.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub struct Watched {
+    pub route: u64,
+    /// When the standby was sent there.
+    pub sent: u64,
+    /// When the route agreed to report, if it did.
+    pub accepted: Option<u64>,
+}
+
+/// What a standby does next, that looks at each route.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// It has looked at all.
+    Done,
+    /// It is done with this route.
+    Move,
+    /// It is done with this route then.
+    Until(u64),
+    /// Nothing, until it watches a route or the copy has what it owes.
+    Wait,
+}
+
+/// How far a standby is.
+#[derive(Drop)]
+pub struct Tour {
+    number: u64,
+    /// The routes that it has yet to look at. None before it has begun.
+    left: Option<BTreeSet<u64>>,
+}
+
+impl Tour {
+    /// For the sweep of this number.
+    pub fn new(number: u64) -> Tour {
+        Tour { number, left: None }
+    }
+
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
+    pub fn is_done(&self) -> bool {
+        match &self.left {
+            Some(left) => left.is_empty(),
+            None => false,
+        }
+    }
+
+    /// `routes` are those that the standby takes turns on, and `watched` the one where it is. `owes`: that one has a frame that the copy
+    /// lacks, so the stream isn't silent.
+    pub fn step(&mut self, routes: &[u64], watched: Option<Watched>, owes: bool, budget: u64, now: u64) -> Next {
+        if self.is_done() {
+            return Next::Done;
+        }
+        let mut left = BTreeSet::new();
+        'routes: for route in routes {
+            let is_left = match &self.left {
+                Some(left) => left.contains(route),
+                None => true,
+            };
+            if is_left {
+                left.insert(*route);
+            }
+        }
+        let mut next = Next::Wait;
+        if let Some(watched) = watched {
+            let until = match watched.accepted {
+                Some(accepted) => accepted.saturating_add(budget),
+                None => watched.sent.saturating_add(setup(budget)),
+            };
+            if !owes && until <= now {
+                left.remove(&watched.route);
+            }
+            if !left.contains(&watched.route) {
+                next = Next::Move;
+            } else if !owes {
+                next = Next::Until(until);
+            }
+        }
+        if left.is_empty() {
+            next = Next::Done;
+        }
+        self.left = Some(left);
+        next
+    }
+}

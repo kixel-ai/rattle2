@@ -475,6 +475,11 @@ impl Table {
         found
     }
 
+    /// Whether a verdict against this stream counts here.
+    pub fn is_silenced(&self, path: &Path, identity: &Identity) -> bool {
+        against(&self.in_force(path, Nodes::Any), identity).is_some()
+    }
+
     /// One stream at this path is silent, and another goes on. From now on, that one is the better.
     pub fn demote(&mut self, path: &Path, silent: Identity, live: Identity) -> bool {
         if !self.is_exact(path, &silent, false) || !self.is_exact(path, &live, false) {

@@ -1,0 +1,266 @@
+//! Whether the copy that a track is read from lags behind another route's copy of the same stream.
+//!
+//! The other copy gives only the headers of its frames. Each frame that it reports and the first copy lacks is owed from then on. If one is
+//! owed for longer than the readers put up with, the copy lags. Silence alone never proves that.
+
+/// How old a frame may get for a reader who doesn't say, or says none.
+pub const USUAL: u64 = 2_000_000_000;
+
+/// How often a patience doubles at most.
+pub const DOUBLINGS: u32 = 16;
+
+/// How many runs of frames may be owed. A later one takes the place of the last.
+pub const MOST: usize = 256;
+
+/// Frames that are reported within this part of the budget count as one run.
+const GRAIN: u64 = 64;
+
+/// What a lag is judged by: the widest budget of the readers, where the largest number is no limit.
+pub fn budget(widest: u64) -> u64
+    ensures { result ≢ 0 }
+{
+    if widest == 0 || widest == u64::MAX { USUAL } else { widest }
+}
+
+/// A span that doubles so many times.
+pub fn doubled(span: u64, times: u32) -> u64 {
+    span.saturating_mul(1 << times.min(DOUBLINGS))
+}
+
+/// The frames `first` to `last` of a group, which the copy lacks.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub struct Owed {
+    pub group: u64,
+    pub first: u64,
+    pub last: u64,
+    /// When the first of them was reported, and the last.
+    pub at: u64,
+    pub latest: u64,
+}
+
+/// What the copy says of some frames of a group.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub struct Debt {
+    /// The first one that it lacks and may still get.
+    pub lacking: Option<u64>,
+    /// It got some of them, and didn't just skip them.
+    pub is_delivered: bool,
+}
+
+/// How far a copy is: its newest group and how many frames it has of that.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub struct Reach {
+    pub group: u64,
+    pub frames: usize,
+}
+
+/// For how long the copy has been behind.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+enum Stall {
+    Clear,
+    Owed(u64),
+    /// It skipped what it owed. The group in place of that may be reported only later, so this goes on for a while.
+    Gap { since: u64, cleared: u64 },
+}
+
+/// What comes of a look at both copies.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// The copy lags. It says so only once.
+    Lagged,
+    /// Neither copy got on for too long, or the other one has ended.
+    Quiet,
+    /// Nothing before this time, unless one of the copies gets on.
+    Until(u64),
+    Over,
+}
+
+/// One track, with the copy that is read and that of the other route.
+#[derive(Drop)]
+pub struct Lag {
+    owed: Vec<Owed>,
+    budget: u64,
+    /// How many frames were reported.
+    reports: u64,
+    /// The copy got one that it owed, since the last look.
+    is_delivered: bool,
+    /// How often the patience has doubled.
+    doublings: u32,
+    /// When either copy got on last, and how far both were then.
+    moved: u64,
+    reach: Option<Reach>,
+    read: u64,
+    stall: Stall,
+    is_over: bool,
+    /// When the other route agreed to report.
+    accepted: Option<u64>,
+}
+
+impl Lag {
+    pub fn new(budget: u64, doublings: u32, now: u64) -> Lag {
+        Lag {
+            owed: Vec::new(),
+            budget,
+            reports: 0,
+            is_delivered: false,
+            doublings,
+            moved: now,
+            reach: None,
+            read: 0,
+            stall: Stall::Clear,
+            is_over: false,
+            accepted: None,
+        }
+    }
+
+    /// What the copy has to be asked about, before each look.
+    pub fn owed(&self) -> &[Owed] {
+        &self.owed
+    }
+
+    /// Whether the stream still comes by the other route, however quiet the copy is.
+    pub fn owes(&self) -> bool {
+        !self.owed.is_empty()
+    }
+
+    pub fn accepted(&self) -> Option<u64> {
+        self.accepted
+    }
+
+    /// The readers put up with this now.
+    pub fn ask(&mut self, budget: u64) {
+        self.budget = budget;
+    }
+
+    /// The other route agreed to report. It gets the whole patience from now on.
+    pub fn accept(&mut self, now: u64) {
+        if self.accepted.is_none() {
+            self.accepted = Some(now);
+            self.moved = now;
+        }
+    }
+
+    /// The other route has this frame. `debt` is what the copy says of it, if there is one yet.
+    pub fn report(&mut self, group: u64, frame: u64, debt: Option<Debt>, now: u64) {
+        self.reports = self.reports.saturating_add(1);
+        if let Some(debt) = debt {
+            if debt.is_delivered {
+                self.is_delivered = true;
+            }
+            let is_owed = match debt.lacking {
+                Some(lacking) => lacking <= frame,
+                None => false,
+            };
+            if !is_owed {
+                return;
+            }
+        }
+        let span = self.budget / GRAIN;
+        if let Some(run) = self.owed.last_mut() {
+            if run.group == group && run.last.checked_add(1) == Some(frame) && now.saturating_sub(run.at) <= span {
+                run.last = frame;
+                run.latest = now;
+                return;
+            }
+        }
+        if self.owed.len() >= MOST {
+            self.owed.pop();
+        }
+        self.owed.push(Owed { group, first: frame, last: frame, at: now, latest: now });
+    }
+
+    /// The copy says this of each run that is [`owed`](Lag::owed), in their order.
+    pub fn settle(&mut self, debts: &[Debt]) {
+        let mut left = Vec::new();
+        // Frames come in order, so a group that lacks one lacks each later one.
+        let mut lacks: Option<u64> = None;
+        let mut index: usize = 0;
+        'owed: for run in &self.owed {
+            let mut run = *run;
+            let debt = debts.get(index);
+            index = index.saturating_add(1);
+            if lacks == Some(run.group) {
+                left.push(run);
+                continue;
+            }
+            let Some(debt) = debt else {
+                left.push(run);
+                continue;
+            };
+            if debt.is_delivered {
+                self.is_delivered = true;
+            }
+            let Some(lacking) = debt.lacking else { continue; };
+            if lacking > run.last {
+                continue;
+            }
+            if lacking > run.first {
+                run.first = lacking;
+                // As if all the rest was reported last, so a lag is never judged early.
+                run.at = run.latest;
+            }
+            lacks = Some(run.group);
+            left.push(run);
+        }
+        self.owed = left;
+    }
+
+    /// Judges what was seen. `reach` is how far the copy is, `is_ended` says that the other route reports nothing more, and `settling`
+    /// that a sweep waits for that route until then, so this isn't quiet before.
+    pub fn look(&mut self, reach: Option<Reach>, is_ended: bool, settling: Option<u64>, now: u64) -> Look {
+        if self.is_over {
+            return Look::Over;
+        }
+        let has_moved = reach.is_some() && reach != self.reach;
+        let is_past = match self.stall {
+            Stall::Gap { since: _, cleared } => cleared.saturating_add(self.budget) <= now,
+            _ => false,
+        };
+        if self.is_delivered || has_moved || is_past {
+            self.stall = Stall::Clear;
+        }
+        self.is_delivered = false;
+        let lag = match self.owed.first() {
+            Some(run) => {
+                let since = match self.stall {
+                    Stall::Clear => run.at,
+                    Stall::Owed(since) => since,
+                    Stall::Gap { since, .. } => since,
+                };
+                self.stall = Stall::Owed(since);
+                Some(since.saturating_add(self.budget))
+            }
+            None => {
+                if let Stall::Owed(since) = self.stall {
+                    self.stall = Stall::Gap { since, cleared: now };
+                }
+                None
+            }
+        };
+        if let Some(lag) = lag {
+            if lag <= now {
+                self.is_over = true;
+                return Look::Lagged;
+            }
+        }
+        let settling = match settling {
+            Some(at) => at,
+            None => 0,
+        };
+        let is_news = reach != self.reach || self.reports != self.read;
+        if !is_ended && is_news {
+            self.moved = now;
+            self.reach = reach;
+            self.read = self.reports;
+        } else if self.moved.saturating_add(doubled(self.budget, self.doublings)) <= now && settling <= now {
+            self.moved = now;
+            self.doublings = self.doublings.saturating_add(1);
+            return Look::Quiet;
+        }
+        let quiet = self.moved.saturating_add(doubled(self.budget, self.doublings)).max(settling);
+        Look::Until(match lag {
+            Some(lag) => lag.min(quiet),
+            None => quiet,
+        })
+    }
+}

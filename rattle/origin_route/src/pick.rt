@@ -63,15 +63,23 @@ fn is_detour(closest: &BTreeSet<(u64, Identity)>, route: &Route) -> bool {
     !says.is_primary && says.node.is_some() && closest.contains(&(says.showing, says.identity.clone()))
 }
 
-/// The first of these, which all may serve the path. It need not serve it, and then hides the others.
-pub fn first<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route> {
+/// Those of these that no later run of their publisher has replaced, and that aren't a longer way to a claim whose closest way is here.
+pub fn current<'a>(all: &[&'a Route]) -> Vec<&'a Route> {
     let latest = epochs(all);
     let closest = closest(all, &latest);
-    let mut first: Option<(&'a Route, Place)> = None;
+    let mut found = Vec::new();
     'all: for &route in all {
-        if is_old(&latest, route) || is_detour(&closest, route) {
-            continue;
+        if !is_old(&latest, route) && !is_detour(&closest, route) {
+            found.push(route);
         }
+    }
+    found
+}
+
+/// The first of these, which all may serve the path. It need not serve it, and then hides the others.
+pub fn first<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route> {
+    let mut first: Option<(&'a Route, Place)> = None;
+    'all: for route in current(all) {
         let at = place(path, route);
         let is_first = match &first {
             Some((_, best)) => is_before(&at, best),

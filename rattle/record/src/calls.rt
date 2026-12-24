@@ -1,0 +1,429 @@
+//! Records single calls, for every language to replay: a line of JSON has the function, its arguments and its result.
+//!
+//! A script calls each function through `call!`. Rattle's interpreter runs the script, and what it writes is a crate's
+//! `mir/calls.txt`. The tests in `generated/` compile this file and the script as Rust, so both have to mean the same there.
+//!
+//! - A function has the name that it has in Rust: `cut`, or `Journal::push`.
+//! - An integer of 64 bits or more is a string of its decimal digits, since JSON's numbers are often floats. `usize` is one.
+//! - Bytes are a string of hexadecimal digits, and other lists are arrays. A tuple is an array too.
+//! - `None` and `()` are `null`, and `Some(it)` is what `it` is, or `{"Some": it}` if that can be `null` too. A `Result` is `{"Ok": it}` or `{"Err": it}`.
+//! - A struct is an object of its public fields. A variant is its name, or an object from its name to what it holds.
+//! - A value that is made of another by a `From` or `TryFrom` is what it is made of.
+//! - Any other value, whose fields are private, is `{"object": name}`. The call that makes it says the name first.
+//! - A callback is `{"callback": [...]}`, with a list for each call that it got: its arguments, and then what it returned.
+//! - `after` has what `&mut` arguments are after the call, but for objects.
+//!
+//! A line `{"drop": name}` drops an object. The others are dropped after the last line.
+
+use std::marker::PhantomData;
+
+/// What was recorded, and what stands for the next values that can't be seen.
+pub struct Log<Here> {
+    here: PhantomData<Here>,
+    text: String,
+    hidden: Vec<String>,
+    given: Vec<String>,
+    is_after: bool,
+    is_digits: bool,
+}
+
+impl<Here> Log<Here> {
+    pub fn empty() -> Log<Here> {
+        Log { here: PhantomData, text: String::new(), hidden: Vec::new(), given: Vec::new(), is_after: false, is_digits: false }
+    }
+
+    pub fn into_text(self) -> String {
+        let Log { text, .. } = self;
+        text
+    }
+
+    /// Starts a line. Rust and Rattle put different spaces into the text of a path.
+    pub fn call(&mut self, function: &str) {
+        self.text.push_str("{\"call\":\"");
+        for it in function.chars() {
+            if it != ' ' {
+                self.text.push(it);
+            }
+        }
+        self.text.push_str("\",\"args\":[");
+        self.is_after = false;
+    }
+
+    /// Records that an object is dropped, which the script does next.
+    pub fn drops(&mut self, name: &str) {
+        self.text.push_str("{\"drop\":");
+        self.quoted(name);
+        self.text.push_str("}\n");
+    }
+
+    pub fn argument<T: Show<Here>>(&mut self, it: T) -> T {
+        self.item(&it);
+        it
+    }
+
+    pub fn returned<T: Show<Here>>(&mut self, it: T) -> T {
+        self.text.push_str("],\"result\":");
+        self.hidden = std::mem::take(&mut self.given);
+        it.show(self);
+        it
+    }
+
+    /// What a `&mut` argument is now.
+    pub fn after<T: Show<Here>>(&mut self, it: &T) {
+        if !self.is_after {
+            self.text.push_str(",\"after\":[");
+            self.is_after = true;
+        }
+        self.item(it);
+    }
+
+    pub fn end(&mut self) {
+        self.text.push_str(if self.is_after { "]}\n" } else { "}\n" });
+    }
+
+    /// Names the next object that a call gives or leaves in an argument, or says which of the known ones it is.
+    pub fn gives(&mut self, name: &str) {
+        self.given.push(object(name));
+    }
+
+    /// An object that a call before this one gave.
+    pub fn object<T>(&mut self, name: &str, it: T) -> T {
+        self.hidden.push(object(name));
+        it
+    }
+
+    /// An argument that is a callback. The text of `calls` has an `item` for each call that it got.
+    pub fn callback(&mut self, calls: &str) {
+        self.comma();
+        self.text.push_str("{\"callback\":[");
+        self.text.push_str(calls);
+        self.text.push_str("]}");
+    }
+
+    /// A value that is made of another.
+    pub fn made<S: Show<Here>, T>(&mut self, source: &S, it: T) -> T {
+        let mut log = Log::empty();
+        source.show(&mut log);
+        self.hidden.push(log.into_text());
+        it
+    }
+
+    /// Writes a value that can't be seen. If the script didn't say how, that is no JSON, so a test sees it.
+    pub fn hidden(&mut self) {
+        if self.hidden.is_empty() {
+            self.text.push_str("<a value that has no name>");
+        } else {
+            let text = self.hidden.remove(0);
+            self.text.push_str(&text);
+        }
+    }
+
+    pub fn raw(&mut self, text: &str) {
+        self.text.push_str(text);
+    }
+
+    pub fn quoted(&mut self, text: &str) {
+        self.text.push('"');
+        for it in text.chars() {
+            match it {
+                '"' => self.text.push_str("\\\""),
+                '\\' => self.text.push_str("\\\\"),
+                '\n' => self.text.push_str("\\n"),
+                _ if (it as u32) < 32 => {
+                    self.text.push_str("\\u00");
+                    self.byte((it as u32) as u8);
+                }
+                _ => self.text.push(it),
+            }
+        }
+        self.text.push('"');
+    }
+
+    fn byte(&mut self, it: u8) {
+        for digit in [it / 16, it % 16] {
+            self.text.push(char::from_digit(digit as u32, 16).unwrap_or('?'));
+        }
+    }
+
+    pub fn bracket(&mut self, it: char) {
+        self.text.push(it);
+    }
+
+    fn comma(&mut self) {
+        if !self.text.is_empty() && !self.text.ends_with('[') && !self.text.ends_with('{') {
+            self.text.push(',');
+        }
+    }
+
+    /// One of a list.
+    pub fn item<T: Show<Here>>(&mut self, it: &T) {
+        self.comma();
+        it.show(self);
+    }
+
+    pub fn field<T: Show<Here>>(&mut self, name: &str, it: &T) {
+        self.key(name);
+        it.show(self);
+    }
+
+    pub fn key(&mut self, name: &str) {
+        self.comma();
+        self.quoted(name);
+        self.text.push(':');
+    }
+}
+
+fn object(name: &str) -> String {
+    let mut text = String::from("{\"object\":\"");
+    text.push_str(name);
+    text.push_str("\"}");
+    text
+}
+
+/// A value that a line can have. `Here` is a type of the script's own, so that it can say how another crate's values are
+/// written.
+pub trait Show<Here> {
+    fn show(&self, log: &mut Log<Here>);
+
+    /// Whether a list of them is a string of hexadecimal digits.
+    fn is_byte() -> bool {
+        false
+    }
+
+    /// Whether one of them can be `null`.
+    fn is_null() -> bool {
+        false
+    }
+}
+
+fn show_all<Here, T: Show<Here>>(items: &[T], log: &mut Log<Here>) {
+    let (first, last) = if T::is_byte() { ('"', '"') } else { ('[', ']') };
+    log.bracket(first);
+    for it in items.iter() {
+        if T::is_byte() {
+            log.is_digits = true;
+            it.show(log);
+            log.is_digits = false;
+        } else {
+            log.item(it);
+        }
+    }
+    log.bracket(last);
+}
+
+macro_rules! small {
+    ($($Integer:ident)+) => {$(
+        impl<Here> Show<Here> for $Integer {
+            fn show(&self, log: &mut Log<Here>) {
+                log.raw(&self.to_string());
+            }
+        }
+    )+};
+}
+
+macro_rules! wide {
+    ($($Integer:ident)+) => {$(
+        impl<Here> Show<Here> for $Integer {
+            fn show(&self, log: &mut Log<Here>) {
+                log.quoted(&self.to_string());
+            }
+        }
+    )+};
+}
+
+small! { u16 u32 i8 i16 i32 }
+wide! { u64 u128 usize i64 i128 isize }
+
+impl<Here> Show<Here> for u8 {
+    fn show(&self, log: &mut Log<Here>) {
+        if log.is_digits {
+            log.byte(*self);
+        } else {
+            log.raw(&self.to_string());
+        }
+    }
+
+    fn is_byte() -> bool {
+        true
+    }
+}
+
+impl<Here> Show<Here> for bool {
+    fn show(&self, log: &mut Log<Here>) {
+        log.raw(if *self { "true" } else { "false" });
+    }
+}
+
+impl<Here> Show<Here> for () {
+    fn show(&self, log: &mut Log<Here>) {
+        log.raw("null");
+    }
+
+    fn is_null() -> bool {
+        true
+    }
+}
+
+impl<Here> Show<Here> for char {
+    fn show(&self, log: &mut Log<Here>) {
+        let mut text = String::new();
+        text.push(*self);
+        log.quoted(&text);
+    }
+}
+
+impl<Here> Show<Here> for &str {
+    fn show(&self, log: &mut Log<Here>) {
+        log.quoted(self);
+    }
+}
+
+impl<Here> Show<Here> for String {
+    fn show(&self, log: &mut Log<Here>) {
+        log.quoted(self.as_str());
+    }
+}
+
+impl<Here, T: Show<Here>> Show<Here> for &[T] {
+    fn show(&self, log: &mut Log<Here>) {
+        show_all(self, log);
+    }
+}
+
+impl<Here, T: Show<Here>> Show<Here> for &mut [T] {
+    fn show(&self, log: &mut Log<Here>) {
+        show_all(self, log);
+    }
+}
+
+impl<Here, T: Show<Here>, const N: usize> Show<Here> for [T; N] {
+    fn show(&self, log: &mut Log<Here>) {
+        show_all(self.as_slice(), log);
+    }
+}
+
+impl<Here, T: Show<Here>> Show<Here> for Vec<T> {
+    fn show(&self, log: &mut Log<Here>) {
+        show_all(self.as_slice(), log);
+    }
+}
+
+impl<Here, T: Show<Here>> Show<Here> for &T {
+    fn show(&self, log: &mut Log<Here>) {
+        (**self).show(log);
+    }
+
+    fn is_null() -> bool {
+        T::is_null()
+    }
+}
+
+impl<Here, T: Show<Here>> Show<Here> for &mut T {
+    fn show(&self, log: &mut Log<Here>) {
+        (**self).show(log);
+    }
+}
+
+impl<Here, T: Show<Here>> Show<Here> for Option<T> {
+    fn show(&self, log: &mut Log<Here>) {
+        match self {
+            Some(it) if T::is_null() => {
+                log.bracket('{');
+                log.field("Some", it);
+                log.bracket('}');
+            }
+            Some(it) => it.show(log),
+            None => log.raw("null"),
+        }
+    }
+
+    fn is_null() -> bool {
+        true
+    }
+}
+
+impl<Here, T: Show<Here>, E: Show<Here>> Show<Here> for Result<T, E> {
+    fn show(&self, log: &mut Log<Here>) {
+        log.bracket('{');
+        match self {
+            Ok(it) => log.field("Ok", it),
+            Err(it) => log.field("Err", it),
+        }
+        log.bracket('}');
+    }
+}
+
+macro_rules! tuple {
+    ($($T:ident $at:tt),+) => {
+        impl<Here, $($T: Show<Here>),+> Show<Here> for ($($T),+) {
+            fn show(&self, log: &mut Log<Here>) {
+                log.bracket('[');
+                $(log.item(&self.$at);)+
+                log.bracket(']');
+            }
+        }
+    };
+}
+
+tuple! { A 0, B 1 }
+tuple! { A 0, B 1, C 2 }
+tuple! { A 0, B 1, C 2, D 3 }
+tuple! { A 0, B 1, C 2, D 3, E 4 }
+
+/// Calls a function and records it: `call!(log, cut(&bytes, 3))`. After a `;` come the `&mut` arguments to look at again,
+/// as in `call!(log, encode(signal, &mut bytes); bytes)`.
+#[macro_export]
+macro_rules! call {
+    ($log:ident, $($name:ident)::+ ( $($value:expr),* $(,)? ) $(; $($after:expr),+)?) => {{
+        $log.call(stringify!($($name)::+));
+        let result = $($name)::+($(match $value { it => $log.argument(it) }),*);
+        let result = $log.returned(result);
+        $($($log.after(&$after);)+)?
+        $log.end();
+        result
+    }};
+}
+
+/// Says how values of a type are written, in a script that has a `struct Here` and imports `Log` and `Show`: `shown! { struct Size { width, height } }`,
+/// `shown! { enum Shape { Dot, Line(length), Box { width, height } } }`, or `shown! { hidden Journal }` for one with
+/// private fields.
+#[macro_export]
+macro_rules! shown {
+    (struct $Name:ident $(<$life:lifetime>)? { $($field:ident),* $(,)? }) => {
+        impl $(<$life>)? Show<Here> for $Name $(<$life>)? {
+            fn show(&self, log: &mut Log<Here>) {
+                log.bracket('{');
+                $(log.field(stringify!($field), &self.$field);)*
+                log.bracket('}');
+            }
+        }
+    };
+    (enum $Name:ident $(<$life:lifetime>)? { $($Variant:ident $(($only:ident))? $([$($item:ident),+])? $({$($field:ident),+})?),* $(,)? }) => {
+        impl $(<$life>)? Show<Here> for $Name $(<$life>)? {
+            fn show(&self, log: &mut Log<Here>) {
+                match self {
+                    $($Name::$Variant $(($only))? $(($($item),+))? $({$($field),+})? => {
+                        let is_unit = true $(&& { let _ = $only; false })? $(&& { $(let _ = $item;)+ false })? $(&& { $(let _ = $field;)+ false })?;
+                        if is_unit {
+                            log.quoted(stringify!($Variant));
+                        } else {
+                            log.bracket('{');
+                            log.key(stringify!($Variant));
+                            $($only.show(log);)?
+                            $(log.bracket('['); $(log.item($item);)+ log.bracket(']');)?
+                            $(log.bracket('{'); $(log.field(stringify!($field), $field);)+ log.bracket('}');)?
+                            log.bracket('}');
+                        }
+                    })*
+                }
+            }
+        }
+    };
+    (hidden $($Name:ident $(<$life:lifetime>)?),+ $(,)?) => {$(
+        impl $(<$life>)? Show<Here> for $Name $(<$life>)? {
+            fn show(&self, log: &mut Log<Here>) {
+                log.hidden();
+            }
+        }
+    )+};
+}

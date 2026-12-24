@@ -1,0 +1,48 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/h264_transform` compile this same file as Rust.
+
+use crate::{Coefficients, Levels, Qp, forward4x4, quant4x4, satd4x4, scalar_forward4x4, scalar_quant4x4, scalar_satd4x4};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Coefficients, Levels, Qp }
+
+pub fn text() -> String {
+    let mut log: Log<Here> = Log::empty();
+    let src = [
+        9, 200, 31, 4, 90, // Each row has a byte that isn't in the block.
+        255, 0, 255, 0, 90, 12, 13, 14, 15, 90, 0, 128, 64, 32,
+    ];
+    let pred = [8, 7, 6, 5, 4, 3, 2, 1, 0, 255, 0, 255, 100, 101, 102, 103];
+    call!(log, satd4x4(&src, 5, &pred, 4));
+    call!(log, scalar_satd4x4(&src, 5, &pred, 4));
+    call!(log, satd4x4(&src, 6, &pred, 4));
+    call!(log, scalar_satd4x4(&src, 5, &pred, 5));
+    call!(log, forward4x4(&src, 6, &pred, 4));
+    call!(log, scalar_forward4x4(&src, 6, &pred, 4));
+    log.gives("coefficients");
+    if let Some(it) = call!(log, forward4x4(&src, 5, &pred, 4)) {
+        call!(log, Coefficients::raster(log.object("coefficients", &it)));
+        for (value, skip_dc) in [(0, false), (28, true), (51, false)] {
+            if let Ok(qp) = Qp::try_from(value) {
+                let it = log.object("coefficients", &it);
+                log.gives("levels");
+                let levels = call!(log, quant4x4(it, log.made(&value, qp), skip_dc));
+                call!(log, Levels::scan(log.object("levels", &levels)));
+                call!(log, Levels::nonzero(log.object("levels", &levels)));
+            }
+        }
+    }
+    log.gives("scalar coefficients");
+    if let Some(it) = call!(log, scalar_forward4x4(&src, 5, &pred, 4)) {
+        call!(log, Coefficients::raster(log.object("scalar coefficients", &it)));
+        if let Ok(qp) = Qp::try_from(28) {
+            let it = log.object("scalar coefficients", &it);
+            log.gives("scalar levels");
+            let levels = call!(log, scalar_quant4x4(it, log.made(&28u8, qp), true));
+            call!(log, Levels::scan(log.object("scalar levels", &levels)));
+            call!(log, Levels::nonzero(log.object("scalar levels", &levels)));
+        }
+    }
+    log.into_text()
+}

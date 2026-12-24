@@ -5,6 +5,7 @@
 
 #![total]
 
+mod calls;
 mod cases;
 
 ghost { from std.Option use none };
@@ -231,9 +232,18 @@ pub fn filter_into(buf: &[MaybeNan<f32>], comb: Comb<'_>, out: &mut [MaybeNan<f3
     Ok(())
 }
 
+/// Prints `mir/calls.txt`.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::text());
+}
+
 /// Reaches all of them, since a verdict keeps only what `main` uses.
 #[partial]
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     // No window, both of `Tapset::Wide`, periods of 15, and 10 samples from 20.
     let case = [2, 0, 0, 15, 0, 15, 0, 20, 0, 10, 0, 0, 63, 0, 63, 1, 2, 3, 4];
     let tapset = Tapset::try_from(2).map_or(3, u8::from);

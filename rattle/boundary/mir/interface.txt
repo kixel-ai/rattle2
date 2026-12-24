@@ -44,6 +44,8 @@ public_fn boundary::aliases::halvings {
     result "u32"
     clause "total_if"
 }
+public_impl boundary::calls "Show<Here>" for "Column"
+public_impl boundary::calls "Show<Here>" for "Scale"
 public_type boundary::crossing::Acked {
     doc A packet that arrived. `unused` needs its invariant.
     derive "Clone"
@@ -946,6 +948,32 @@ public_type boundary::Column {
 }
 public_impl boundary "TryFrom < u32 >" for "Column"
 public_impl boundary "From < Column >" for "u32"
+public_impl boundary "Show < Here >" for "Journal"
+public_impl boundary "Show < Here >" for "Reader < 'a >"
+public_impl boundary "Show < Here >" for "Counter"
+public_impl boundary "Show < Here >" for "Vault"
+public_impl boundary "Show < Here >" for "Shared"
+public_impl boundary "Show < Here >" for "Loan"
+public_impl boundary "Show < Here >" for "Address"
+public_impl boundary "Show < Here >" for "Acked"
+public_impl boundary "Show < Here >" for "Noisy"
+public_impl boundary "Show < Here >" for "Code"
+public_impl boundary "Show < Here >" for "Bag"
+public_impl boundary "Show < Here >" for "Weight"
+public_impl boundary "Show < Here >" for "Route"
+public_impl boundary "Show < Here >" for "Sample"
+public_impl boundary "Show < Here >" for "Wide"
+public_impl boundary "Show < Here >" for "Message"
+public_impl boundary "Show < Here >" for "Shelf"
+public_impl boundary "Show < Here >" for "Stamp"
+public_impl boundary "Show < Here >" for "Signal"
+public_impl boundary "Show < Here >" for "Refused"
+public_impl boundary "Show < Here >" for "Only"
+public_impl boundary "Show < Here >" for "Event"
+public_impl boundary "Show < Here >" for "Part < 'a >"
+public_impl boundary "Show < Here >" for "Kind"
+public_impl boundary "Show < Here >" for "Fault"
+public_impl boundary "Show < Here >" for "Slip < 'a >"
 crate clock
 crate codec
 crate parcel
@@ -1018,3 +1046,4 @@ public_type parcel::post::Slip {
     sync
     implements "Clone"
 }
+crate record

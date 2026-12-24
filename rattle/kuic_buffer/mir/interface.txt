@@ -24,6 +24,7 @@ public_type kuic_buffer::assembler::Assembler {
 public_fn "kuic_buffer::assembler::impl-Assembler::new" {
     doc For a stream whose peer may send at most `window` bytes more than were read.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     parameter window "u64"
     result "Assembler" "kuic_buffer::assembler::Assembler"
     clause "ensures"
@@ -32,6 +33,7 @@ public_fn "kuic_buffer::assembler::impl-Assembler::new" {
 public_fn "kuic_buffer::assembler::impl-Assembler::insert" {
     doc Keeps the bytes that are new. False, and nothing changes, if the last is beyond the window.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&mut self" "kuic_buffer::assembler::Assembler"
     parameter offset "u64"
     parameter bytes "&[u8]"
@@ -43,6 +45,7 @@ public_fn "kuic_buffer::assembler::impl-Assembler::insert" {
 public_fn "kuic_buffer::assembler::impl-Assembler::read" {
     doc Takes the next bytes, at most `max`, and fewer if they are in two pieces. `None` if the next one didn't come yet.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&mut self" "kuic_buffer::assembler::Assembler"
     parameter max "usize"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
@@ -53,6 +56,7 @@ public_fn "kuic_buffer::assembler::impl-Assembler::read_into" {
     doc Takes the next bytes to the front of `out`, and returns how many: fewer than `out` has only if the next one didn't
     doc come yet. It allocates only while the bytes are in one window, and when the list of free slabs must grow.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&mut self" "kuic_buffer::assembler::Assembler"
     parameter out "&mut [u8]"
     result "usize"
@@ -65,6 +69,7 @@ public_fn "kuic_buffer::assembler::impl-Assembler::read_into" {
 public_fn "kuic_buffer::assembler::impl-Assembler::bytes_read" {
     doc How many bytes were read.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&self" "kuic_buffer::assembler::Assembler"
     result "u64"
     clause "ensures"
@@ -72,6 +77,7 @@ public_fn "kuic_buffer::assembler::impl-Assembler::bytes_read" {
 public_fn "kuic_buffer::assembler::impl-Assembler::buffered" {
     doc How many bytes came and weren't read yet, each once.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&self" "kuic_buffer::assembler::Assembler"
     result "u64"
     clause "ensures"
@@ -80,12 +86,14 @@ public_fn "kuic_buffer::assembler::impl-Assembler::buffered" {
 public_fn "kuic_buffer::assembler::impl-Assembler::allocated" {
     doc Bytes on the heap for payload.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&self" "kuic_buffer::assembler::Assembler"
     result "u64"
 }
 public_fn "kuic_buffer::assembler::impl-Assembler::unread_before" {
     doc How many bytes before `end` weren't read yet, whether they came or not.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&self" "kuic_buffer::assembler::Assembler"
     parameter end "u64"
     result "u64"
@@ -94,6 +102,7 @@ public_fn "kuic_buffer::assembler::impl-Assembler::unread_before" {
 public_fn "kuic_buffer::assembler::impl-Assembler::is_contiguous_to" {
     doc Whether every byte up to `end` that wasn't read is there.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&self" "kuic_buffer::assembler::Assembler"
     parameter end "u64"
     result "bool"
@@ -103,6 +112,7 @@ public_fn "kuic_buffer::assembler::impl-Assembler::is_contiguous_to" {
 public_fn "kuic_buffer::assembler::impl-Assembler::truncate" {
     doc Forgets the bytes at `end` or later.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&mut self" "kuic_buffer::assembler::Assembler"
     parameter end "u64"
     clause "ensures"
@@ -111,27 +121,32 @@ public_fn "kuic_buffer::assembler::impl-Assembler::truncate" {
 public_fn "kuic_buffer::assembler::impl-Assembler::clear" {
     doc Forgets all bytes.
     on "Assembler" "kuic_buffer::assembler::Assembler"
+    total
     receiver "&mut self" "kuic_buffer::assembler::Assembler"
     clause "ensures"
     clause "ensures"
 }
 public_fn kuic_buffer::edge::ack {
+    total
     parameter it "&mut SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
     parameter start "u64"
     parameter end "u64"
 }
 public_fn kuic_buffer::edge::retransmit {
+    total
     parameter it "&mut SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
     parameter start "u64"
     parameter end "u64"
 }
 public_fn kuic_buffer::edge::unacked {
+    total
     parameter it "&SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
     parameter start "u64"
     parameter end "u64"
     result "bool"
 }
 public_fn kuic_buffer::edge::duplicate {
+    total
     parameter it "&SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
     parameter start "u64"
     parameter end "u64"
@@ -140,16 +155,19 @@ public_fn kuic_buffer::edge::duplicate {
 }
 public_fn "kuic_buffer::edge::impl-Frame::start" {
     on "Frame" "kuic_buffer::send_buffer::Frame"
+    total
     receiver "&self" "kuic_buffer::send_buffer::Frame"
     result "u64"
 }
 public_fn "kuic_buffer::edge::impl-Frame::end" {
     on "Frame" "kuic_buffer::send_buffer::Frame"
+    total
     receiver "&self" "kuic_buffer::send_buffer::Frame"
     result "u64"
 }
 public_fn "kuic_buffer::edge::impl-Frame::encode_length" {
     on "Frame" "kuic_buffer::send_buffer::Frame"
+    total
     receiver "&self" "kuic_buffer::send_buffer::Frame"
     result "bool"
 }
@@ -198,6 +216,7 @@ public_type kuic_buffer::send_buffer::Frame {
 }
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::new" {
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     result "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
     clause "ensures"
 }
@@ -205,6 +224,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::write" {
     doc Puts bytes at the end of the stream, and returns how many of them. It takes all, unless the stream would have
     doc 2^62 or the store 2^32 slabs.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
     parameter bytes "&[u8]"
     result "usize"
@@ -216,6 +236,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::write" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::ack" {
     doc The peer has these. Whatever wasn't sent or was cut off is ignored.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
     parameter range "Range<u64>"
     clause "ensures"
@@ -227,6 +248,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::poll_transmit" {
     doc What to send next in `space` bytes, which have to be 16 at least: what was lost, and then what is new. It counts as
     doc sent from now on.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
     parameter space "usize"
     result "Frame" "kuic_buffer::send_buffer::Frame"
@@ -241,6 +263,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::poll_transmit" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::unacked" {
     doc Whether any of these isn't in the front that the peer has.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     parameter range "Range<u64>"
     result "bool"
@@ -249,6 +272,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::unacked" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::duplicate" {
     doc What `poll_transmit` would give for these if they were lost, without that they count as lost.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     parameter range "Range<u64>"
     parameter space "usize"
@@ -259,6 +283,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::get" {
     doc The bytes from `start` on, up to `end` or as far as they are in one piece. Empty only if there are none, as
     doc `start` was cut off or the peer has it.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     parameter start "u64"
     parameter end "u64"
@@ -270,6 +295,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::get" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::truncate" {
     doc Forgets the bytes at `end` or later. The stream then ends there.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
     parameter end "u64"
     clause "ensures"
@@ -282,6 +308,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::truncate" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::retransmit" {
     doc Sends these again, but for what the peer has. Whatever wasn't sent or was cut off is ignored.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
     parameter range "Range<u64>"
     clause "ensures"
@@ -290,6 +317,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::retransmit" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::offset" {
     doc Where the next write begins.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "u64"
     clause "ensures"
@@ -297,6 +325,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::offset" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::sent" {
     doc How far the stream was sent.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "u64"
     clause "ensures"
@@ -304,6 +333,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::sent" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::acked" {
     doc The peer has everything before this.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "u64"
     clause "ensures"
@@ -311,6 +341,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::acked" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::is_fully_acked" {
     doc Whether the peer has it all.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "bool"
     clause "ensures"
@@ -318,6 +349,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::is_fully_acked" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::has_unsent_data" {
     doc Whether `poll_transmit` has anything.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "bool"
     clause "ensures"
@@ -325,6 +357,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::has_unsent_data" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::buffered" {
     doc How many bytes it keeps.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "u64"
     clause "ensures"
@@ -332,6 +365,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::buffered" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::acks" {
     doc What the peer has after `acked`, of these.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "&RangeSet" "kuic_base::range_set::RangeSet"
     clause "ensures"
@@ -339,6 +373,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::acks" {
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::allocated" {
     doc Bytes on the heap for payload.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "u64"
 }

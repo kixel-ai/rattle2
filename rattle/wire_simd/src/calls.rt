@@ -1,0 +1,33 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/wire_simd` compile this same file as Rust.
+
+use crate::{Read, mask, read_varints, scalar_mask, scalar_read_varints};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Read }
+
+pub fn text() -> String {
+    let mut log: Log<Here> = Log::empty();
+    // One of each length, then one that its end cuts short, and more bytes than a vector has.
+    let bytes = [0x25, 0x7b, 0xbd, 0x9d, 0x7f, 0x3e, 0x7d, 0xc2, 0x19, 0x7c, 0x5e, 0xff, 0x14, 0xe8, 0x8c, 0x40, 1, 2, 3, 0xc0];
+    // What is after the numbers that it read can be anything, so there is room for no more.
+    let mut values = [0u64; 7];
+    log.gives("read");
+    let read = call!(log, read_varints(&bytes, &mut values); values);
+    call!(log, Read::count(log.object("read", &read)));
+    call!(log, Read::used(log.object("read", &read)));
+    let mut values = [0u64; 7];
+    log.gives("scalar");
+    let read = call!(log, scalar_read_varints(&bytes, &mut values); values);
+    call!(log, Read::count(log.object("scalar", &read)));
+    call!(log, Read::used(log.object("scalar", &read)));
+
+    let mut long = [0u8; 40];
+    call!(log, mask(&mut long, 0x01020304); long);
+    call!(log, scalar_mask(&mut long, 0x01020304); long);
+    let mut short = [1, 2, 3];
+    call!(log, mask(&mut short, 0xffeeddcc); short);
+    call!(log, scalar_mask(&mut short, 0xffeeddcc); short);
+    log.into_text()
+}

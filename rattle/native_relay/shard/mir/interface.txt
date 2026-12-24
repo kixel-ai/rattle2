@@ -2,9 +2,12 @@ public_type shard::home::Home {
     derive "Drop"
     field "router" "Router" private
     field "tracks" "BTreeMap<Name, (u32, Key)>" private
+    alias "Key"
     field "published" "BTreeMap<Key, Vec<(Name, u32)>>" private
     doc What each publisher publishes.
+    alias "Key"
     field "known" "BTreeSet<Key>" private
+    alias "Key"
     field "next" "u32" private
     send
     sync
@@ -21,7 +24,7 @@ public_type shard::home::Answer {
     field "0" "u32" private
     variant "New" tuple
     field "0" "u32" private
-    field "1" "Key" private
+    field "1" "u64" private
     send
     sync
     implements "Clone"
@@ -36,8 +39,8 @@ public_fn "shard::home::impl-Home::claim" {
     doc A peer announces a broadcast, or takes it back.
     on "Home" "shard::home::Home"
     receiver "&mut self" "shard::home::Home"
-    parameter peer "Key"
-    parameter broadcast "Broadcast" "kixel_net::path::Path" "kixel_net::identity::Identity"
+    parameter peer "u64"
+    parameter broadcast "(Path, Identity)" "kixel_net::path::Path" "kixel_net::identity::Identity"
     parameter change "Change" "kixel_route::msg::Change"
     result "Result<(), Error>" "kixel_route::Error"
 }
@@ -52,7 +55,7 @@ public_fn "shard::home::impl-Home::gone" {
     doc Forgets a peer, and gives the tracks that it published.
     on "Home" "shard::home::Home"
     receiver "&mut self" "shard::home::Home"
-    parameter peer "Key"
+    parameter peer "u64"
     result "Vec<u32>" "alloc::vec::Vec"
 }
 public_fn "shard::home::impl-Home::tick" {
@@ -83,7 +86,7 @@ public_type shard::note::Name {
     derive "Eq"
     derive "PartialOrd"
     derive "Ord"
-    field "broadcast" "Broadcast" public
+    field "broadcast" "(Path, Identity)" public
     field "track" "Arc<str>" public
     field "is_datagrams" "bool" public
     doc Whether it asks for datagrams, which are another track.
@@ -101,7 +104,7 @@ public_type shard::note::Note {
     variant "Claim" named
     doc To the home worker: this peer announced a broadcast, or no longer does.
     field "peer" "u64" private
-    field "broadcast" "Broadcast" private
+    field "broadcast" "(Path, Identity)" private
     field "change" "Change" private
     variant "Gone" named
     doc To the home worker: this peer is gone, which had announced something.
@@ -148,10 +151,12 @@ public_type shard::note::Batch {
 }
 public_fn "shard::note::impl-Batch::new" {
     on "Batch" "shard::note::Batch"
+    total
     result "Batch" "shard::note::Batch"
 }
 public_fn "shard::note::impl-Batch::is_empty" {
     on "Batch" "shard::note::Batch"
+    total
     receiver "&self" "shard::note::Batch"
     result "bool"
 }
@@ -235,27 +240,32 @@ public_type shard::peer::Input {
 }
 public_fn "shard::peer::impl-Input::new" {
     on "Input" "shard::peer::Input"
+    total
     result "Input" "shard::peer::Input"
 }
 public_fn "shard::peer::impl-Input::as_slice" {
     on "Input" "shard::peer::Input"
+    total
     receiver "&self" "shard::peer::Input"
     result "&[u8]"
 }
 public_fn "shard::peer::impl-Input::is_empty" {
     on "Input" "shard::peer::Input"
+    total
     receiver "&self" "shard::peer::Input"
     result "bool"
 }
 public_fn "shard::peer::impl-Input::extend" {
     doc False, and nothing is kept, if that is more than a record can have.
     on "Input" "shard::peer::Input"
+    total
     receiver "&mut self" "shard::peer::Input"
     parameter bytes "&[u8]"
     result "bool"
 }
 public_fn "shard::peer::impl-Input::clear" {
     on "Input" "shard::peer::Input"
+    total
     receiver "&mut self" "shard::peer::Input"
 }
 public_type shard::peer::Output {
@@ -277,11 +287,13 @@ public_type shard::peer::Output {
 }
 public_fn "shard::peer::impl-Output::new" {
     on "Output" "shard::peer::Output"
+    total
     result "Output" "shard::peer::Output"
 }
 public_fn "shard::peer::impl-Output::control" {
     doc A record for the peer, after all that is there. False if that would be too much.
     on "Output" "shard::peer::Output"
+    total
     receiver "&mut self" "shard::peer::Output"
     parameter record "&[u8]"
     result "bool"
@@ -289,24 +301,28 @@ public_fn "shard::peer::impl-Output::control" {
 public_fn "shard::peer::impl-Output::takes_request" {
     doc Whether the relay may ask the peer for something, which leaves room for what it has to answer.
     on "Output" "shard::peer::Output"
+    total
     receiver "&self" "shard::peer::Output"
     result "bool"
 }
 public_fn "shard::peer::impl-Output::takes_group" {
     doc Whether another group can come: the last one is out, or was copied.
     on "Output" "shard::peer::Output"
+    total
     receiver "&self" "shard::peer::Output"
     result "bool"
 }
 public_fn "shard::peer::impl-Output::settle" {
     doc Moves what has to be said to the front, once no group is in the way.
     on "Output" "shard::peer::Output"
+    total
     receiver "&mut self" "shard::peer::Output"
 }
 public_fn "shard::peer::impl-Output::group" {
     doc A reader's group for the subscription `id`, whose tail this is. True if the group was copied, so that its reader is
     doc done with it already.
     on "Output" "shard::peer::Output"
+    total
     receiver "&mut self" "shard::peer::Output"
     parameter reader "Reader" "worker::engine::Reader"
     parameter id "u64"
@@ -317,23 +333,27 @@ public_fn "shard::peer::impl-Output::keep" {
     doc Copies the rest of the group, so that its reader is done with it. False if there is none, or it is too long, which no
     doc group is.
     on "Output" "shard::peer::Output"
+    total
     receiver "&mut self" "shard::peer::Output"
     parameter rest "&[u8]"
     result "bool"
 }
 public_fn "shard::peer::impl-Output::front" {
     on "Output" "shard::peer::Output"
+    total
     receiver "&self" "shard::peer::Output"
     result "&[u8]"
 }
 public_fn "shard::peer::impl-Output::body" {
     on "Output" "shard::peer::Output"
+    total
     receiver "&self" "shard::peer::Output"
     result "Option<(Reader, usize)>" "worker::engine::Reader"
 }
 public_fn "shard::peer::impl-Output::wrote" {
     doc So many bytes went out, of a group that has `len` left. Gives the reader whose group is out.
     on "Output" "shard::peer::Output"
+    total
     receiver "&mut self" "shard::peer::Output"
     parameter count "usize"
     parameter len "usize"
@@ -373,7 +393,7 @@ public_type shard::peer::Peer {
     doc Its last Subscribe ID, for the next one has to be higher.
     field "asks" "VecDeque<(u32, Name)>" public
     doc Tracks of its own that the relay has yet to ask it for.
-    field "claims" "Vec<Option<Broadcast>>" public
+    field "claims" "Vec<Option<(Path, Identity)>>" public
     doc What it announced, by its Announce ID.
     send
     sync
@@ -381,6 +401,7 @@ public_type shard::peer::Peer {
 }
 public_fn "shard::peer::impl-Peer::new" {
     on "Peer" "shard::peer::Peer"
+    total
     parameter key "u64"
     parameter address "u32"
     result "Peer" "shard::peer::Peer"
@@ -413,6 +434,7 @@ public_type shard::state::Shard {
     doc Where each peer is that has a key.
     field "senders" "BTreeMap<Address, u32>" private
     doc Which peer sends datagrams from where.
+    alias "Address"
     field "tracks" "Vec<Track>" private
     field "owners" "Vec<Option<Owner>>" private
     field "home" "Option<Home>" private
@@ -490,6 +512,7 @@ public_type shard::wire::Kind {
 }
 public_fn shard::wire::open {
     doc A record's kind and the rest of it. `None` if it is empty, or of a kind that we don't know.
+    total
     parameter record "&[u8]"
     result "Option<(Kind, &[u8])>" "shard::wire::Kind"
 }
@@ -511,12 +534,14 @@ public_type shard::wire::Length {
     drop "shard::wire::Length::impl-Drop::drop"
 }
 public_fn shard::wire::length {
+    total
     parameter bytes "&[u8]"
     result "Length" "shard::wire::Length"
     clause "ensures"
 }
 public_fn shard::wire::record {
     doc Appends a record. False, and nothing is written, if a message in it can't be.
+    total
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     parameter kind "Kind" "shard::wire::Kind"
     parameter write "Body<'_>" "shard::wire::Body"
@@ -566,6 +591,7 @@ public_type shard::wire::Part {
 }
 public_fn shard::wire::group {
     doc Reads a group's stream, after its type.
+    total
     lifetime "'a"
     parameter r "&mut Decoder<'a>" "moq_coding::coding::decode::Decoder"
     result "Result<Part<'a>, DecodeError>" "shard::wire::Part" "moq_coding::coding::error::DecodeError"
@@ -573,6 +599,7 @@ public_fn shard::wire::group {
 public_fn shard::wire::head {
     doc Appends all of a record with a group that comes before the group's tail. False, and nothing is written, if the tail is
     doc not one that `group` gave.
+    total
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     parameter subscribe "u64"
     parameter tail "&[u8]"
@@ -580,11 +607,13 @@ public_fn shard::wire::head {
 }
 public_fn shard::wire::datagram {
     doc A datagram without its type and Subscribe ID, which a relay replaces.
+    total
     parameter bytes "&[u8]"
     result "Result<(u64, &[u8]), DecodeError>" "moq_coding::coding::error::DecodeError"
 }
 public_fn shard::wire::put_datagram {
     doc Writes a datagram with the rest that `datagram` gave. False if it doesn't fit.
+    total
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     parameter subscribe "u64"
     parameter tail "&[u8]"
@@ -703,7 +732,7 @@ public_type kixel_route::claim::Claim {
     derive "Eq"
     field "item" "Attr" public
     doc What the publisher says of it, such as its Epoch.
-    field "cost" "Metric" public
+    field "cost" "u64" public
     doc From the announcing node to the publisher: 0 for its own endpoint.
     field "priority" "i8" public
     doc The lowest link priority between the two.
@@ -713,7 +742,7 @@ public_type kixel_route::claim::Claim {
     doc No way to the publisher reaches it from the node that told it, which keeps it, as its reader shows it, while the
     doc claim may return. Set only on a claim told to an endpoint or scoped neighbour, and on one a scoped neighbour's
     doc adopter announces.
-    field "chain" "Vec<Id>" public
+    field "chain" "Vec<NodeId>" public
     doc Each relay it entered or left a routing domain by, the first first: the one that announced it, then each grant's
     doc exporter and adopter, a relay that is both named once.
     field "marked" "bool" public

@@ -58,5 +58,5 @@ public_fn spike::tally {
     parameter bytes "&[u8]"
     result "u64"
 }
-public_impl spike "Show" for "Summable < 'a >"
-crate calls
+public_impl spike "Show < Here >" for "Summable < 'a >"
+crate record

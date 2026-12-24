@@ -1,0 +1,69 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/comb` compile this same file as Rust.
+
+use crate::{Comb, Fade, Filter, Sample, Tapset, Window, comb, fade, filter, filter_in_place, filter_into};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Comb<'a>, Fade<'a>, Filter, Window<'a> }
+
+impl Show<Here> for Tapset {
+    fn show(&self, log: &mut Log<Here>) {
+        u8::from(*self).show(log);
+    }
+}
+
+/// A float is its bits.
+impl Show<Here> for Sample {
+    fn show(&self, log: &mut Log<Here>) {
+        self.to_bits().show(log);
+    }
+}
+
+pub fn text() -> String {
+    let mut log: Log<Here> = Log::empty();
+    let (half, quarter, one): (Sample, Sample, Sample) = (0.5f32.into(), (-0.25f32).into(), 1.0f32.into());
+    log.gives("old");
+    let old = call!(log, filter(3, half, Tapset::Narrow));
+    log.gives("new");
+    let new = call!(log, filter(17, quarter, Tapset::Wide));
+
+    // At once from one filter to the other.
+    let from = log.object("old", old);
+    let to = log.object("new", new);
+    log.gives("fade");
+    let at_once = call!(log, fade(from, to, None));
+    call!(log, comb(log.object("fade", at_once), 18, 4));
+    log.gives("comb");
+    if let Some(it) = call!(log, comb(log.object("fade", at_once), 19, 4)) {
+        let mut buf = [half; 23];
+        buf[2] = quarter;
+        buf[20] = one;
+        let mut out = [one; 5];
+        call!(log, filter_into(&buf, log.object("comb", it), &mut out); out);
+        call!(log, filter_in_place(&mut buf, log.object("comb", it)); buf);
+        let mut short = [one; 3];
+        call!(log, filter_into(&buf, log.object("comb", it), &mut short); short);
+        call!(log, filter_in_place(&mut short, log.object("comb", it)); short);
+    }
+
+    // Slowly, over a window.
+    let mut weights = [half; 120];
+    weights[0] = one;
+    if let Ok(window) = Window::try_from(&weights[..]) {
+        let from = log.object("old", old);
+        let to = log.object("new", new);
+        let window = log.made(&&weights[..], Some(window));
+        log.gives("slow fade");
+        let slow = call!(log, fade(from, to, window));
+        call!(log, comb(log.object("slow fade", slow), 19, 119));
+        log.gives("slow comb");
+        if let Some(it) = call!(log, comb(log.object("slow fade", slow), 19, 121)) {
+            let mut buf = [half; 140];
+            buf[0] = quarter;
+            buf[30] = one;
+            call!(log, filter_in_place(&mut buf, log.object("slow comb", it)); buf);
+        }
+    }
+    log.into_text()
+}

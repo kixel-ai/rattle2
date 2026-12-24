@@ -107,7 +107,7 @@ pub fn tally(bytes: &[u8]) -> u64 {
 /// Prints `mir/calls.txt`.
 #[unconfined]
 fn recorded() {
-    print!("{}", calls::text());
+    record::print(&calls::text());
 }
 
 /// Reaches all of them, since a verdict keeps only what `main` uses.

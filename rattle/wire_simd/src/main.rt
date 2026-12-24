@@ -5,6 +5,7 @@
 #![never_panics]
 #![total]
 
+mod calls;
 mod cases;
 mod scalar;
 mod vectors;
@@ -61,7 +62,17 @@ pub fn scalar_mask(bytes: &mut [u8], key: u32)
     scalar::mask(bytes, key.to_be_bytes(), 0)
 }
 
+/// Prints `mir/calls.txt`.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::text());
+}
+
 /// Reaches all of them, since a verdict keeps only what `main` uses.
+#[partial]
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     if cases::varints_cases(&[1, 2, 3, 4]) == cases::mask_cases(&[1, 2, 3, 4, 5, 6]) { 1 } else { 0 }
 }

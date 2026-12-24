@@ -1,9 +1,10 @@
-//! What a packet costs in the translation, beside `kuic`'s own code, for `just kuic-streams-bench`.
+//! What a packet costs in the translation, beside `kuic`'s own code, for `just rs-bench kuic_streams`.
 //!
 //! Each flow runs with some packets and with twice as many. The difference is what each packet costs both endpoints once the flow
 //! is steady, with what the script around them does, which is the same on both sides.
 
 use std::fmt;
+use std::sync::atomic::Ordering;
 
 use swole::bench;
 
@@ -120,6 +121,8 @@ fn packets(it: Case) -> (u64, u64) {
 }
 
 fn main() {
+    // Their windows never fill.
+    kuic::edge::COUNTS_SLABS.store(false, Ordering::Relaxed);
     // Both have to do the same work.
     for it in cases() {
         let [kuic, port] = [By::Kuic, By::Port].map(|by| packets(Case { by, ..it }));

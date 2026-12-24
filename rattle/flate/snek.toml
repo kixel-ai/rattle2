@@ -16,3 +16,25 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare. They read its cases in Rust, so it isn't translated.
 interpreted = ["flate::cases::flate_cases"]
+
+# What `snek rs bench` compares it with: zlib-rs, on moq's compressed tracks.
+[[rs.benches]]
+package = "parity/flate"
+name = "flate"
+pairs = [
+  [
+    "write[*/Ours]",
+    "write[*/ZlibRs]",
+  ],
+  [
+    "read[*/Ours]",
+    "read[*/ZlibRs]",
+  ],
+]
+
+# What compares it with zlib-rs, in both directions. It takes moq's tracks from moq's own encoders.
+[oracle]
+harness = "parity/flate"
+checkout = "moq.wire"
+answers = "frames.txt"
+count = 40000

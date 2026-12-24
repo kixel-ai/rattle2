@@ -6,3 +6,8 @@ deps = [
   "qmux_order",
   "rangemap",
 ]
+
+# What it is a port of.
+[oracle.files."moq.qmux"]
+"rs/kuic/src/connection/streams/recv.rs" = "da254157554149f30f307abcc3b5283f49492a58"
+"rs/kuic/src/connection/streams/send.rs" = "33f0f4afeb66f19ca03a1e5d8ce3b48a5d5b932b"

@@ -9,3 +9,7 @@ deps = [
   "qmux_order",
   "qmux_streams",
 ]
+
+# What it is a port of.
+[oracle.files."moq.quic-streams"]
+"rs/kuic/src/connection/streams/send.rs" = "33f0f4afeb66f19ca03a1e5d8ce3b48a5d5b932b"

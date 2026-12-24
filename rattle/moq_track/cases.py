@@ -1,4 +1,4 @@
-"""Prints inputs, each as hexadecimal: every other one in `moq.txt`, which `just track-record` wrote with the answers of
+"""Prints inputs, each as hexadecimal: every other one in `moq.txt`, which `just record moq_track` wrote with the answers of
 moq-net's cache, and random ones for `engine_cases`. The interpreter runs both functions on all of them."""
 
 import pathlib

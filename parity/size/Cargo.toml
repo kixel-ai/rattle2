@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just size` needs moq's repository, which `../wire/fetch.sh` downloads.
+# Not a member of the root's workspace: only `just size` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]

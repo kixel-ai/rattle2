@@ -1,4 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just kuic-streams-record` wrote with kuic's own answers, each as hexadecimal."""
+"""Prints the inputs in `moq.txt`, which `just record kuic_streams` wrote with kuic's own answers, each as hexadecimal."""
 
 import pathlib
 

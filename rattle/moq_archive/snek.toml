@@ -1,1 +1,12 @@
 deps = ["rangemap", "moq_coding"]
+
+# What it is a port of. `moq_archive_objects` has the Rust of both, and what compares it.
+[oracle.files."moq.archive"]
+"rs/moq-archive/src/consumer/index.rs" = "98b820d0187720893cefb09e8948596427121f17"
+"rs/moq-archive/src/consumer/index/model.rs" = "c1993fffc5fca7cd968f662f5b7a965c39a7a975"
+"rs/moq-archive/src/consumer/mod.rs" = "fc9294ff9d09a87fa8302f497fe79f5a94e45c79"
+"rs/moq-archive/src/consumer/track.rs" = "0a3f41de62d3c4cb465b3555fe3b541236ac2c6a"
+"rs/moq-archive/src/layout.rs" = "e5a0033acaac734e277f4d19b661a33e7e15d769"
+"rs/moq-archive/src/path.rs" = "2f5488fd8698aa549e8a9eba0d34e7ca5ebe8cab"
+"rs/moq-archive/src/producer/mod.rs" = "5a038a81fe0d9d3646f6ca426f5dee0b2c5870e6"
+"rs/moq-archive/src/producer/model.rs" = "d79e6cf577e07deb397bbbb3de889528d6f7f2ff"

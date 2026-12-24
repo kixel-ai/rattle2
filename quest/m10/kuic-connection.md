@@ -20,7 +20,7 @@ The quest's advisor ruled `split` into three PRs, as each lands something that i
   - `replace_inner`'s raw pointers become `Option::take` or a `Slot`.
 - **Prove** `#![never_panics]` on any datagram, that every call ends, that nothing is sent beyond the limits for congestion and unvalidated addresses, that we follow a peer's new key phase only after a packet of it was opened, and start one of our own only as [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001#section-6.1) allows, and that a closed connection stays closed. The streams' crates already prove the limits for flow.
 - **Check two endpoints** in a `klaw` model over a transport that loses, repeats and reorders: the handshake ends, lost data arrives in the end, and a key update on both sides at once settles. See it catch a planted lost probe and a planted early key update. This is tested within the model's bounds, and not proven.
-- Compare with `kuic` in its own simulator, in the lockstep way of [`kongest`](/README.md#inside-moq): both get the same events and have to give the same datagrams, timers and errors. Its flows fill the send window, so `kuic` has to count by [our slabs](/parity/kuic_streams/kuic/slabs.rs) in every profile, and not only with debug assertions. Test the translation in debug, release, ASan and Miri.
+- Compare with `kuic` in its own simulator, in the lockstep way of [`kongest`](/README.md#inside-moq): both get the same events and have to give the same datagrams, timers and errors. Its flows fill the send window, so `kuic` has to charge it for [our slabs](/parity/kuic_streams/kuic/slabs.rs), as in the comparison of the streams. Test the translation in debug, release, ASan and Miri.
 - Prove the crates bottom-up, so that each rests only on contracts that hold.
 
 ## Hosts

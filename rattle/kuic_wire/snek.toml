@@ -26,3 +26,14 @@ interpreted = [
   "kuic_wire::script::parameters_cases",
   "kuic_wire::leaf::leaf_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kuic_wire"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kuic_wire"
+ported = ["moq.quic-base", "moq.quic-wire"]
+answers = "moq.txt"
+count = 2000000

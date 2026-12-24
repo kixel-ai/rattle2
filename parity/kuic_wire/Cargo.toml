@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just kuic-wire` needs moq's files, which `parity/kuic/fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity kuic_wire` needs moq's files, which `snek` gets.
 [workspace]
 
 [package]
@@ -15,6 +15,13 @@ rand = "0.10.5"
 rand_pcg = "0.10.3"
 thiserror = "2"
 tinyvec = { version = "1.1", features = ["alloc"] }
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "cases"
+harness = false
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [

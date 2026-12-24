@@ -6,3 +6,8 @@ deps = [
   "kongest",
   "kuic_resend",
 ]
+
+# What it is a port of.
+[oracle.files."moq.quic-recovery"]
+"rs/kuic/src/connection/sent_packets.rs" = "7489e6e5a2a773eab5d9cb3e7ad1c0f29090ac15"
+"rs/kuic/src/connection/slots.rs" = "5c237722ea8727ab02ee0ee15e54b2d85bca30a2"

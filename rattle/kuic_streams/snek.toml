@@ -77,3 +77,19 @@ interpreted = [
   "kuic_streams::script::pair_cases",
   "kuic_streams::script::wire_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kuic_streams"
+
+[[rs.benches]]
+package = "parity/kuic_streams"
+name = "streams"
+pairs = [["packets[*/port]", "packets[*/kuic]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kuic_streams"
+checkout = "moq.quic-streams"
+answers = "moq.txt"
+count = 1000000

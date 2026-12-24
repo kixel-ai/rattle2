@@ -5,7 +5,10 @@
 use std::{
     collections::{BTreeMap, VecDeque},
     num::NonZeroU64,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     task::{Poll, Waker},
     time::Duration,
 };
@@ -39,6 +42,14 @@ pub fn log(word: u64) {
             log.push(word);
         }
     });
+}
+
+/// Whether the send window counts the port's slabs, without which the two write different amounts once it is full. A benchmark
+/// that never fills it can do without, so that `kuic` isn't charged for the count.
+pub static COUNTS_SLABS: AtomicBool = AtomicBool::new(true);
+
+pub(super) fn counts_slabs() -> bool {
+    COUNTS_SLABS.load(Ordering::Relaxed)
 }
 
 #[derive(Copy, Clone, Eq, PartialEq)]

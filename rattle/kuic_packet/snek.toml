@@ -1,1 +1,5 @@
 deps = ["history", "kuic_base", "kuic_fields"]
+
+# What it is a port of.
+[oracle.files."moq.quic-wire"]
+"rs/kuic/src/packet.rs" = "b5a8612de5bc7a859fa7fe9241c898fe2c229869"

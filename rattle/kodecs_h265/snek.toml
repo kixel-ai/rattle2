@@ -31,3 +31,28 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["kodecs_h265::cases::stream_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kodecs"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kodecs"
+checkout = "kodecs.parsers"
+answers = "kodecs.txt"
+count = 100000
+
+[oracle.files."kodecs.parsers"]
+"kodecs-h265/src/bits.rs" = "34d6e3998cb1f84a95de76323ea7f75914ae8771"
+"kodecs-h265/src/error.rs" = "4b619c89ba84a0d0eb1b9044719e1f1e6cf3b7ff"
+"kodecs-h265/src/hrd.rs" = "47e1cdea00898b6dddb268e5b912e8395f346c86"
+"kodecs-h265/src/nal.rs" = "082bfa48a4de2f408b35dc8fb374189756d97b3a"
+"kodecs-h265/src/parser.rs" = "da1270afa2793350e1e2021588b4ff5568f8bda8"
+"kodecs-h265/src/pps.rs" = "90e3aab39e928dfc56806ae6008a7a2508e75aa3"
+"kodecs-h265/src/ptl.rs" = "41bb45a53d43fc4edf9549b4d5f1bb99aefa8833"
+"kodecs-h265/src/rps.rs" = "2cf2ea5b922f5b7bf1632f958cba4429a2e32cfa"
+"kodecs-h265/src/scaling.rs" = "44a70434f815ec08be0c23f5e1e52e02114fe97f"
+"kodecs-h265/src/slice.rs" = "4c511f0fbe6f19064ac5eba1c5a81b597f98a9e6"
+"kodecs-h265/src/sps.rs" = "fb100bce59eef97361771a1634632fd8b7becdbd"
+"kodecs-h265/src/vps.rs" = "1f304718c3f2fedda8f8e110d5a78ca2fa41e4ec"

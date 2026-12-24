@@ -129,15 +129,15 @@ fn shrink(real: Run, port: Run, mut script: Vec<u8>) -> Vec<u8> {
     script
 }
 
-/// Runs `count / 8` scripts of each, up to `longest` bytes long.
+/// Runs `count` scripts of each, up to `longest` bytes long.
 pub fn fuzz(scripts: &[(&str, Run, Run)], count: u64, longest: usize) {
-    let threads = 8;
+    let threads = 2;
     std::thread::scope(|scope| {
         for (index, (name, real, port)) in scripts.iter().copied().enumerate() {
-            for part in 0..threads / 4 {
+            for part in 0..threads {
                 scope.spawn(move || {
                     let mut random = Pcg64Mcg::seed_from_u64(index as u64 * 100 + part);
-                    for _ in 0..count / 8 / (threads / 4) {
+                    for _ in 0..count / threads {
                         let mut script = vec![0; random.random_range(0..longest)];
                         random.fill_bytes(&mut script);
                         if fails(real, port, &script) {
@@ -158,8 +158,7 @@ pub fn fuzz(scripts: &[(&str, Run, Run)], count: u64, longest: usize) {
         }
     });
     println!(
-        "scripts: the same answers to {} of each of {:?}",
-        count / 8,
+        "scripts: the same answers to {count} of each of {:?}",
         scripts.iter().map(|it| it.0).collect::<Vec<_>>()
     );
 }

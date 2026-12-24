@@ -15,7 +15,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 - **The first verdict is only memory safety.** Overflow, a bad index and `unwrap` on `None` panic, a cast truncates, and a loop may never end.
 - Use `.rt` and not `.rs`, which can hold no contract, and which `mirtext` doesn't read. Keep the crate's root to `mod` lines, since a root in the dialect counts as doing any IO.
 - The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust. `mir2rs` makes `Arc<Mutex>`, `Waker` and `Drop` as well, but moq's `priority.rs` came out 1.4 to 2.1 times as slow as moq's.
-- **Keep `#[derive(thiserror::Error)]`,** and pass `--dep rattle/thiserror`. [It](thiserror/src/lib.rt) takes `#[error(..)]`, `#[from]` and `#[source]` as they are, but no field named by `.0` after the text. Outside the dialect, the type also derives `Drop`.
+- **Keep `#[derive(thiserror::Error)]`,** and pass `--dep rattle/thiserror`. [It](thiserror/src/lib.rt) takes `#[error(..)]`, `#[from]` and `#[source]` as they are, but no `#[from]` on a field with a name, and no field named by `.0` after the text. Outside the dialect, the type also derives `Drop`.
 
 ## Work in this order
 
@@ -275,7 +275,8 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | Fewer threads for a proof | As much CPU with 1 as with 4. |
 | `grind` with a callee's clause that starts `(rest : List ℕ) →` | It finds no instance. Name it: `let one = known.varint.ensures.inverse x [] .. in`. |
 | `--processor x86-64-v4` | It only picks the code of an `asm fn`, and we have none. |
-| `NAME-short_slices`, `Model`'s `given`, `facts`, `spec defaults`, `#[may_dangle]`, `X-first_value`, `#[dyn_form]` | No port has a place for one yet. |
+| `NAME-short_slices`, `Model`'s `given`, `facts`, `spec defaults`, a `spec` of many triples, `Brand`, `#[may_dangle]`, `X-first_value`, `#[dyn_form]`, `#[tail_form]`, `ArcTail` | Not tried: no port has a place for one yet. |
+| `tools/frames` | Not tried: it takes another patched compiler. |
 | `Prim.Axiom.{lem,ac}` | No proof of ours needs them. A verdict lists each axiom, so keep to none. |
 
 ## Pitfalls

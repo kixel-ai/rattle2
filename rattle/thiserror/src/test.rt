@@ -29,6 +29,8 @@ enum Outer {
     Inner(#[from] Inner),
     #[error("io: {0:?}")]
     Other(#[source] Inner),
+    #[error("why: {0}")]
+    Why(/** A doc is no mark. */ Inner),
     #[error("failed to open {0}")]
     Open(&'static str, #[source] Inner),
     #[error("at {place}")]
@@ -44,12 +46,12 @@ struct Unit;
 
 #[derive(Debug, Drop, Error)]
 #[error("refused: {0}")]
-struct Refused(#[from] Inner);
+struct Refused(#[from] pub Inner);
 
 #[derive(Debug, Drop, Error)]
 #[error("limit {max} of {count}")]
 struct Limit {
-    max: usize,
+    pub max: usize,
     count: usize,
 }
 
@@ -87,6 +89,7 @@ fn a_source_comes_from_its_mark_or_name() {
     assert!(shown(&asked().unwrap_err()) == "app code=7");
     assert!(shown(&Outer::Inner(Inner::Cancel)) == "no error");
     assert!(shown(&Outer::Other(Inner::App(9))) == "io: App(9) < app code=9");
+    assert!(shown(&Outer::Why(Inner::Cancel)) == "why: no error");
     assert!(shown(&Outer::Open("it", Inner::Cancel)) == "failed to open it < no error");
     assert!(shown(&Outer::At { place: 3, why: Inner::Cancel }) == "at 3 < no error");
     assert!(shown(&Outer::Named { source: Inner::Cancel, place: 4 }) == "at 4: no error < no error");

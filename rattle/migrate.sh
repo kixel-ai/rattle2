@@ -7,6 +7,7 @@
 #
 # With --rust, it only resolves conditions and leaves out tests, and keeps the rest in Rattle's dialect of Rust: overflow and a
 # bad index panic, and types need no `Drop`. Most files are then proven memory-safe as they are, but may still panic.
+# It marks only the files directly in src/, so mark one in src/bin/ or below a `mod` with braces by hand.
 #
 # Each --dep is the folder of a crate of native Rattle that FROM uses, such as an earlier TO, after those that it uses
 # itself. They are proven with TO, and stay as they are. If TO is in rattle/, its new `snek.toml` names them.

@@ -1,6 +1,6 @@
 #![dialect(Rust)]
 
-//! What Rattle's interpreter, the translation and moq-net's own queue all run, to compare them.
+//! What Rattle's interpreter and the translation both run, to compare them. `churn` is only for timing.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

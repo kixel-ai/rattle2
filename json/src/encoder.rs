@@ -7,7 +7,7 @@ use crate::block::Block;
 use crate::{Error, Value, write};
 
 /// The largest block that the core takes.
-const MAX_BLOCK: usize = 1 << 30;
+pub(crate) const MAX_BLOCK: usize = 1 << 30;
 
 /// How an [`Encoder`] groups its frames.
 #[derive(Clone, Copy, Debug)]

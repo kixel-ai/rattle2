@@ -1,0 +1,26 @@
+-- A reader of a stream has each entry of a group once and in order.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_window.specs.Lemmas.Converges use Full, both, full_entries, same_length
+from Rattle.moq_json_window.specs.Stream use Collects, refuses, starts, takes
+from Rattle.moq_json_window.specs.Window use Matches
+from native.List use length
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- Each place has the entry of its index, or nothing.
+pub in_order : (log : List (List ℕ)) (places : List (Option (List ℕ))) → Collects log places → Matches places log
+in_order _ _ starts = tt
+in_order _ _ (takes log places block before _) = both places [ some block ] log [ block ] (in_order log places before) (refl, tt)
+in_order _ _ (refuses log places block before) = both places [ none ] log [ block ] (in_order log places before) tt
+
+-- So the index of the next is how many frames came.
+pub numbered : (log : List (List ℕ)) (places : List (Option (List ℕ))) → Collects log places → length places ≡ length log
+numbered log places so_far = same_length places log (in_order log places so_far)
+
+-- If none was refused, these are all of the entries.
+pub all_there : (log : List (List ℕ)) (places : List (Option (List ℕ))) → Collects log places → Full places
+    → places ≡ map some log
+all_there log places so_far full = full_entries places log (in_order log places so_far) full

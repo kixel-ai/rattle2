@@ -1,0 +1,39 @@
+//! moq-json's streams and windows of values: which frames bring a reader to a writer's entries, and what a reader makes of them.
+//! Text and `serde` stay in Rust, which passes each frame as a block of bytes that `moq_json_doc` describes.
+//!
+//! `moq_json` is the program that has the Rust of this.
+
+#![total]
+#![never_panics]
+
+pub mod decoder;
+pub mod encoder;
+mod frame;
+pub mod stream;
+
+pub use moq_json_doc::{Elements, Members, Refusal, Value};
+
+/// Why a frame or an entry is refused.
+#[derive(Clone, Copy, Drop)]
+pub enum WindowError {
+    /// It isn't a value that `moq_json_doc` takes.
+    Refused(Refusal),
+    /// It is a value, but not a frame of a window.
+    NotAFrame,
+    /// It is larger than the limit, or makes the window longer than its limit.
+    TooLarge,
+    /// An index would be larger than [`MAX_INDEX`].
+    TooFar,
+    /// A header is older than what was read.
+    Backwards,
+    /// More entries are popped than there are.
+    TooFew,
+    /// A push or a pop came before any header, or after a frame of its group that was refused.
+    MissingHeader,
+}
+
+/// The largest index, up to which JavaScript has each integer.
+pub const MAX_INDEX: u64 = 0x1f_ffff_ffff_ffff;
+
+/// How deep an entry may be. A header has it inside an object and an array.
+pub const MAX_DEPTH: usize = 125;

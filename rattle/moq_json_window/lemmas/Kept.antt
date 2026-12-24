@@ -1,0 +1,190 @@
+-- What the encoder keeps goes with the writer.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.specs.Document use IsKey, Members, Valid, add, end, flat, height, one
+from Rattle.moq_json_doc.specs.Reading use Is, IsWithin
+from Rattle.moq_json_window.specs.Frames use Frame, entries_of, header, pop, push
+from Rattle.moq_json_window.specs.Staging use Keeps, Later, Stages
+from Rattle.moq_json_window.specs.Window use Sends, Writer, most_index
+from Rattle.moq_json_window.types use Op, Restate, encoder-Staged as Kind, encoder-Place as Place
+from native.List use drop, drop-append_of_le, drop-drop, length, length-append, length-drop
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Entries one after the other
+
+both_of : Members → Members → Members
+both_of end more = more
+both_of (add key tag bytes inner rest) more = add key tag bytes inner (both_of rest more)
+
+flat_both : (m more : Members) → flat (both_of m more) ≡ flat m ++ flat more
+unfolding both_of
+flat_both end more = refl
+flat_both (add key tag bytes inner rest) more =
+    ap (◌++◌ (one key tag (bytes ++ flat inner))) (flat_both rest more)
+    ∙ sym (append_assoc (one key tag (bytes ++ flat inner)) (flat rest) (flat more))
+
+valid_both : (m more : Members) → Valid 7 m → Valid 7 more → Valid 7 (both_of m more)
+unfolding both_of
+valid_both end more _ valid = valid
+valid_both (add key tag bytes inner rest) more (short, small, is_key, value, inside, after) valid =
+    (short, small, record { element = is_key.element; text = λ is. absurd (omega is); ascends = λ is. absurd (omega is); },
+      value, inside, valid_both rest more after valid)
+
+height_both : (depth : ℕ) (m more : Members) → height m ≤ depth → height more ≤ depth → height (both_of m more) ≤ depth
+unfolding both_of
+height_both depth end more _ low = low
+height_both depth (add key tag bytes inner rest) more low low' =
+    let rest_low = height_both depth rest more (grind only low) low' in
+    grind only (low, rest_low)
+
+entries_both : (m more : Members) → entries_of (both_of m more) ≡ entries_of m ++ entries_of more
+unfolding both_of
+entries_both end more = refl
+entries_both (add _ tag bytes inner rest) more = ap (◌∷◌ (one [] tag (bytes ++ flat inner))) (entries_both rest more)
+
+joined_entries : (m more : Members) (bytes bytes' : List ℕ) → Is 7 125 m bytes → Is 7 125 more bytes'
+    → (all : Members) × Is 7 125 all (bytes ++ bytes') × (entries_of all ≡ entries_of m ++ entries_of more)
+joined_entries m more bytes bytes' (is, valid, low) (is', valid', low') =
+    (both_of m more, (ap₂ (λ a b. a ++ b) is is' ∙ sym (flat_both m more), valid_both m more valid valid', height_both 125 m more low low'),
+      entries_both m more)
+
+-- An entry is a list of one.
+one_entry : (entry : List ℕ) → IsWithin 125 entry → (m : Members) × Is 7 125 m entry × (entries_of m ≡ [ entry ])
+one_entry entry (tag, bytes, inner, is) =
+    (add [] tag bytes inner end, is,
+      ap (λ entry. [ entry ]) (sym (is.0 ∙ append-nil (one [] tag (bytes ++ flat inner)))))
+
+-- ---- The window after an edit
+
+pub popped : Writer → Place → Writer
+popped writer next = record { log = writer.log; offset = next.offset; }
+
+pub pushed_on : Writer → Place → (entry : List ℕ) → Writer
+pushed_on writer next entry = record { log = writer.log ++ [ entry ]; offset = next.offset; }
+
+pub keeps_popped : (kept : List ℕ) (now next : Place) (last : ℕ) (writer : Writer) (pushes : Bool)
+    → Keeps kept now last writer → Later kept now next last pushes → Keeps kept next last (popped writer next)
+unfolding popped
+keeps_popped kept now next last writer pushes keeps later =
+    let (left, are, say) = later.leaves keeps.entries keeps.are in
+    record {
+      entries = left;
+      are = are;
+      say = say ∙ ap (drop (next.start - now.start)) keeps.say ∙ drop-drop (next.start - now.start) now.start writer.log
+        ∙ ap (λ n. drop n writer.log) {y = next.start} (omega (later.forward));
+      gone = later.gone.1;
+      offset = refl;
+      ordered = later.ordered;
+      last_is = keeps.last_is;
+    }
+
+pub keeps_pushed : (kept entry : List ℕ) (now next : Place) (last : ℕ) (writer : Writer) (pushes : Bool)
+    → Keeps kept now last writer → Later kept now next last pushes → IsWithin 125 entry
+    → Keeps (kept ++ entry) next (last + 1) (pushed_on writer next entry)
+unfolding popped pushed_on
+keeps_pushed kept entry now next last writer pushes keeps later is_entry =
+    let before = keeps_popped kept now next last writer pushes keeps later in
+    let (m, is, one_is) = one_entry entry is_entry in
+    let (all, are, say) = joined_entries before.entries m (drop next.gone kept) entry before.are is in
+    record {
+      entries = all;
+      are = subst (Is 7 125 all) (sym (drop-append_of_le next.gone kept entry before.gone)) are;
+      say = say ∙ ap₂ (λ a b. a ++ b) before.say one_is
+        ∙ sym (drop-append_of_le next.start writer.log [ entry ] (omega (before.ordered.1, before.last_is)));
+      gone = omega (before.gone, length-append kept entry);
+      offset = refl;
+      ordered = (before.ordered.0, omega (before.ordered.1));
+      last_is = length-append writer.log [ entry ] ∙ ap (λ n. n + 1) before.last_is;
+    }
+
+pub keeps_tidy : (kept : List ℕ) (place : Place) (last : ℕ) (writer : Writer) → Keeps kept place last writer
+    → Keeps (drop place.gone kept) (record { gone = 0; start = place.start; offset = place.offset; }) last writer
+keeps_tidy kept place last writer keeps = record {
+  entries = keeps.entries;
+  are = keeps.are;
+  say = keeps.say;
+  gone = omega;
+  offset = keeps.offset;
+  ordered = keeps.ordered;
+  last_is = keeps.last_is;
+}
+
+-- ---- The frame for it
+
+pub sends_pop : (kind : Kind) (kept entry : List ℕ) (now next : Place) (last : ℕ) (writer : Writer)
+    → Keeps kept now last writer → Later kept now next last false → last ≤ most_index
+    → (frame : Frame) × Stages kind kept entry now next false frame × Sends writer frame (popped writer next)
+unfolding popped
+sends_pop Restate kept entry now next last writer keeps later small =
+    let after = keeps_popped kept now next last writer false keeps later in
+    (header next.offset next.start (entries_of after.entries ++ []), (after.entries, after.are, refl),
+      (record {
+        more = [];
+        appends = sym (append-nil writer.log);
+        forward = omega (keeps.offset, later.forward.1);
+        inside = omega (after.ordered, after.last_is);
+      }, refl, after.ordered.0, omega (after.ordered.1, after.last_is),
+        append-nil (entries_of after.entries) ∙ after.say, omega (after.last_is, small)))
+sends_pop Op kept entry now next last writer keeps later small =
+    let after = keeps_popped kept now next last writer false keeps later in
+    (pop (next.offset - now.offset), refl, (refl, omega (keeps.offset, later.forward.1), omega (after.ordered, after.last_is)))
+
+pub sends_push : (kind : Kind) (kept entry : List ℕ) (now next : Place) (last : ℕ) (writer : Writer)
+    → Keeps kept now last writer → Later kept now next last true → IsWithin 125 entry → last < most_index
+    → (frame : Frame) × Stages kind kept entry now next true frame × Sends writer frame (pushed_on writer next entry)
+unfolding popped pushed_on
+sends_push Restate kept entry now next last writer keeps later is_entry small =
+    let before = keeps_popped kept now next last writer true keeps later in
+    let after = keeps_pushed kept entry now next last writer true keeps later is_entry in
+    (header next.offset next.start (entries_of before.entries ++ [ entry ]), (before.entries, before.are, refl),
+      (record {
+        more = [ entry ];
+        appends = refl;
+        forward = omega (keeps.offset, later.forward.1);
+        inside = omega (after.ordered, after.last_is);
+      }, refl, after.ordered.0, omega (after.ordered.1, after.last_is),
+        ap (λ entries. entries ++ [ entry ]) before.say
+          ∙ sym (drop-append_of_le next.start writer.log [ entry ] (omega (before.ordered.1, before.last_is))),
+        omega (after.last_is, small)))
+sends_push Op kept entry now next last writer keeps later is_entry small =
+    let after = keeps_pushed kept entry now next last writer true keeps later is_entry in
+    (push entry, refl, (refl, later.same refl ∙ keeps.offset, omega (after.last_is, small)))
+
+-- After a commit, the writer did what the frame says.
+pub commits : (kind : Kind) (kept entry : List ℕ) (now next : Place) (last : ℕ) (pushes : Bool) (writer : Writer)
+    → Keeps kept now last writer → Later kept now next last pushes → (pushes ≡ true → IsWithin 125 entry × (last < most_index))
+    → last ≤ most_index
+    → (frame : Frame) × (after : Writer) × Stages kind kept entry now next pushes frame × Sends writer frame after
+      × Keeps (kept ++ cond pushes entry []) next (last + cond pushes 1 0) after
+commits kind kept entry now next last true writer keeps later adds small =
+    let (is_entry, less) = adds refl in
+    let (frame, stages, sends) = sends_push kind kept entry now next last writer keeps later is_entry less in
+    (frame, pushed_on writer next entry, stages, sends, keeps_pushed kept entry now next last writer true keeps later is_entry)
+commits kind kept entry now next last false writer keeps later _ small =
+    let (frame, stages, sends) = sends_pop kind kept entry now next last writer keeps later small in
+    (frame, popped writer next, stages, sends,
+      subst (λ kept. Keeps kept next (last + 0) (popped writer next)) (sym (append-nil kept))
+        (subst (λ last. Keeps kept next last (popped writer next)) {x = last} omega (keeps_popped kept now next last writer false keeps later)))
+
+pub tidied : (kept kept' : List ℕ) (place : Place) (gone last : ℕ) (writer : Writer) → Keeps kept place last writer
+    → ((kept' ≡ drop place.gone kept) × (gone ≡ 0)) ⊎ ((kept' ≡ kept) × (gone ≡ place.gone))
+    → Keeps kept' (record { gone = gone; start = place.start; offset = place.offset; }) last writer
+tidied kept kept' place gone last writer keeps (inl (kept_is, gone_is)) =
+    rw (kept_is, gone_is) (keeps_tidy kept place last writer keeps)
+tidied kept kept' place gone last writer keeps (inr (kept_is, gone_is)) = rw (kept_is, gone_is) (record {
+  entries = keeps.entries;
+  are = keeps.are;
+  say = keeps.say;
+  gone = keeps.gone;
+  offset = keeps.offset;
+  ordered = keeps.ordered;
+  last_is = keeps.last_is;
+})
+
+pub how_many : (kept : List ℕ) (place : Place) (last : ℕ) (writer : Writer) → (keeps : Keeps kept place last writer)
+    → length (entries_of keeps.entries) ≡ last - place.start
+how_many kept place last writer keeps = ap length keeps.say ∙ length-drop place.start writer.log ∙ omega (keeps.last_is)

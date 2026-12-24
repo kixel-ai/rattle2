@@ -65,6 +65,11 @@ impl Leave {
         self.said || self.heard.is_some()
     }
 
+    /// Whether we did.
+    pub fn is_said(&self) -> bool {
+        self.said
+    }
+
     /// Notes our GOAWAY. False if it can't be said: only one may be, and only a server may name a URI.
     pub fn say(&mut self, uri: &str) -> bool
         ensures { (self.new.course ≡ self.old.course) × (self.new.now ≡ self.old.now) }

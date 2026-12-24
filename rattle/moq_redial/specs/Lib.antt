@@ -1,0 +1,9 @@
+-- The names that the crate's clauses use.
+
+pub mod Loops
+pub mod Pacing
+pub mod Places
+pub mod Theorems
+unfoldable pub from Loops use *
+unfoldable pub from Pacing use *
+unfoldable pub from Places use *

@@ -1,20 +1,111 @@
-//! Every reference to bytes that a worker has, in one table: the groups in its logs, and what its readers hold while they
-//! send. So one invariant says that none is lost or given back twice.
+//! The bytes of every group that a worker has, in one table: those in its logs, and those that its readers send. So one
+//! invariant says that none is lost or given back twice, and how many bytes there are.
+//!
+//! A group lies in a slab with others, which is free again once all of them are gone. So a few small ones that stay could
+//! keep every slab. If no slab is free, groups move from their slabs to the heap, the smallest first.
 
 use slab::store::{SliceRef, StreamSlab};
 
 /// A place for one group. The tag is its number.
-#[derive(Drop)]
+#[derive(Clone, Copy)]
 pub(crate) struct Cell {
     tag: u64,
-    piece: Option<SliceRef>,
+    block: Option<usize>,
+}
+
+/// Where a group's bytes are.
+#[derive(Drop)]
+pub(crate) enum Place {
+    /// It has none, for there is no group.
+    Empty,
+    Slab(SliceRef),
+    /// For good, so each byte is moved once at most.
+    Heap(Vec<u8>),
+}
+
+impl Place {
+    /// How many bytes it has.
+    #[inline]
+    #[total]
+    fn len(&self) -> u64
+        ensures { result ≡ specs.size_of self.now }
+    {
+        match self {
+            Place::Empty => 0,
+            Place::Slab(piece) => piece.len() as u64,
+            Place::Heap(bytes) => bytes.len() as u64,
+        }
+    }
+
+    /// And how many on the heap.
+    #[inline]
+    #[total]
+    fn moved(&self) -> u64
+        ensures { result ≡ specs.heap_of self.now }
+    {
+        match self {
+            Place::Heap(bytes) => bytes.len() as u64,
+            _ => 0,
+        }
+    }
+
+    #[inline]
+    #[total]
+    fn release(self, store: &mut StreamSlab)
+        ensures gives { specs.Releases store.old.slabs store.new.slabs self }
+        ensures bounds { specs.SameBounds store.old store.new }
+    {
+        match self {
+            Place::Slab(piece) => store.release(piece),
+            _ => {}
+        }
+    }
+}
+
+/// A group's bytes, once for all cells that have it.
+#[derive(Drop)]
+pub(crate) struct Block {
+    place: Place,
+    /// How many cells have it.
+    cells: usize,
+}
+
+/// What became of a group.
+#[derive(Clone, Copy)]
+pub(crate) enum Put {
+    Stored,
+    /// There is no such cell.
+    NoCell,
+    /// It doesn't fit in a slab.
+    TooLarge,
+    /// All slabs are in use, and the groups have more than half of the bytes that these take. Else the groups move out of them.
+    Full,
+    /// Memory ran out.
+    NoMemory,
+}
+
+/// What `move_up_to` stopped for.
+#[derive(Clone, Copy)]
+enum Moved {
+    Enough,
+    /// None of such a size is in a slab any more.
+    All,
+    NoMemory,
 }
 
 #[derive(Drop)]
 pub(crate) struct Shelf {
     store: StreamSlab,
     cells: Vec<Cell>,
-    ghost accounted: { specs.AllOut store.slabs cells },
+    blocks: Vec<Block>,
+    /// Those that no cell has. Only a guess, as `vacant` looks at the block.
+    free: Vec<usize>,
+    /// The bytes of all groups, each counted once.
+    live: u64,
+    /// And of those on the heap.
+    moved: u64,
+    ghost sound: { specs.Sound store.slabs cells blocks live moved },
+    ghost few: { 2 * moved ≤ store.size * store.limit },
 }
 
 impl Shelf {
@@ -22,126 +113,223 @@ impl Shelf {
     pub fn new(slab: u32, slabs: u32) -> Shelf
         ensures { result.cells ≡ [] }
     {
-        Shelf { store: StreamSlab::new(slab, slabs), cells: Vec::new() }
+        Shelf { store: StreamSlab::new(slab, slabs), cells: Vec::new(), blocks: Vec::new(), free: Vec::new(), live: 0, moved: 0 }
     }
 
+    /// Bytes on the heap for payload.
     #[total]
     pub fn allocated(&self) -> u64 {
-        self.store.allocated()
+        self.store.allocated().saturating_add(self.moved)
     }
 
     /// One more empty cell, at the end.
     #[total]
     pub fn grow(&mut self) -> usize
-        ensures { (index : ℕ) → specs.reads self.new.store.slabs self.new.cells index ≡ specs.reads self.old.store.slabs self.old.cells index }
+        ensures { (index : ℕ) → specs.reads self.new index ≡ specs.reads self.old index }
     {
         let index = self.cells.len();
-        self.cells.push(Cell { tag: 0, piece: None });
+        self.cells.push(Cell { tag: 0, block: None });
         index
     }
 
-    /// Copies a group in, in place of what was there. False if there is no room, and then the cell is empty.
+    /// Copies a group in, in place of what was there. If it isn't stored, the cell is empty.
+    ///
+    /// So as long as the groups have at most half of the bytes that the slabs may take, only a lack of memory loses one that
+    /// fits in a slab, however the groups lie in the slabs and whoever reads them.
     #[total]
-    pub fn put(&mut self, index: usize, tag: u64, bytes: &[u8]) -> bool
-        ensures wrote {
-            result ≡ true → specs.reads self.new.store.slabs self.new.cells index ≡ Some (tag, bytes.now)
+    pub fn put(&mut self, index: usize, tag: u64, bytes: &[u8]) -> Put
+        ensures wrote { result ≡ types.shelf-Put.Stored → specs.reads self.new index ≡ Some (tag, bytes.now) }
+        ensures others { (other : ℕ) → other ≢ index → specs.reads self.new other ≡ specs.reads self.old other }
+        ensures no_cell { result ≡ types.shelf-Put.NoCell → length self.old.cells ≤ index }
+        ensures too_large { result ≡ types.shelf-Put.TooLarge → self.old.store.size < length bytes.now }
+        ensures full {
+            result ≡ types.shelf-Put.Full
+            → (self.old.store.limit ≡ 0) ⊎ (self.old.store.size * self.old.store.limit < 2 * specs.live self.old.blocks)
         }
-        ensures others {
-            (other : ℕ) → other ≢ index
-            → specs.reads self.new.store.slabs self.new.cells other ≡ specs.reads self.old.store.slabs self.old.cells other
-        }
+        ensures bounds { specs.Bounded self.old self.new }
     {
         if index >= self.cells.len() {
-            return false;
+            return Put::NoCell;
         }
-        let piece = self.store.append_whole(bytes);
-        let is_whole = piece.is_some();
-        place(&mut self.store, &mut self.cells, index, Cell { tag, piece });
-        is_whole
+        self.clear(index);
+        if !self.store.fits(bytes.len()) {
+            return Put::TooLarge;
+        }
+        let Some(live) = self.live.checked_add(bytes.len() as u64) else { return Put::Full };
+        let piece = match self.store.append_whole(bytes) {
+            Some(piece) => piece,
+            None => {
+                let had_memory = self.make_room();
+                match self.store.append_whole(bytes) {
+                    Some(piece) => piece,
+                    None => return if had_memory && !self.store.is_short() { Put::Full } else { Put::NoMemory },
+                }
+            }
+        };
+        let block = vacant(&mut self.blocks, &mut self.free);
+        self.blocks[block] = Block { place: Place::Slab(piece), cells: 1 };
+        self.cells[index] = Cell { tag, block: Some(block) };
+        self.live = live;
+        Put::Stored
     }
 
-    /// One more reader of the group in `from`, with no copy, in place of what was in `to`. False, and nothing changes, if
-    /// another group is there by now.
+    /// Moves groups from their slabs to the heap until an eighth of the slabs in use is free, the smallest groups first.
+    /// Nothing moves if all groups together have more than half of the bytes that the slabs may take, for then the slabs are
+    /// too few and not too empty. So what is on the heap is at most half of that. False if there was no memory for it.
+    ///
+    /// Each time an eighth of the slabs has to fill up before the next one, so this costs little for each group.
+    #[cold]
+    #[inline(never)]
+    #[total]
+    fn make_room(&mut self) -> bool
+        ensures reads { (index : ℕ) → specs.reads self.new index ≡ specs.reads self.old index }
+        ensures cells { self.new.cells ≡ self.old.cells }
+        ensures live { self.new.live ≡ self.old.live }
+        ensures room {
+            result ≡ true → 0 < self.old.store.limit → 2 * self.old.live ≤ self.old.store.size * self.old.store.limit
+            → self.new.store.in_use < self.new.store.limit
+        }
+        ensures bounds { specs.Bounded self.old self.new }
+    {
+        let size = self.store.size();
+        if self.live > size as u64 * self.store.limit() as u64 / 2 {
+            return true;
+        }
+        let in_use = self.store.in_use().min(self.store.limit());
+        let enough = in_use - in_use.div_ceil(8);
+        match self.move_up_to(size / 64, enough) {
+            Moved::Enough => return true,
+            Moved::NoMemory => return false,
+            Moved::All => {}
+        }
+        match self.move_up_to(size / 4, enough) {
+            Moved::Enough => return true,
+            Moved::NoMemory => return false,
+            Moved::All => {}
+        }
+        match self.move_up_to(u32::MAX, enough) {
+            Moved::Enough | Moved::All => true,
+            Moved::NoMemory => false,
+        }
+    }
+
+    /// Moves groups of at most `size` bytes to the heap, until at most `enough` slabs are in use.
+    #[total]
+    fn move_up_to(&mut self, size: u32, enough: u32) -> Moved
+        requires few { 2 * self.old.live ≤ self.old.store.size * self.old.store.limit }
+        ensures moves { specs.Moves self.old self.new }
+        ensures enough { result ≡ types.shelf-Moved.Enough → self.new.store.in_use ≤ enough }
+        ensures all { result ≡ types.shelf-Moved.All → size ≡ 2 ^ 32 - 1 → self.new.store.in_use ≡ 0 }
+    {
+        'blocks: for index in 0..self.blocks.len() {
+            let Place::Slab(piece) = &self.blocks[index].place else { continue };
+            if piece.len() > size {
+                continue;
+            }
+            let Some(bytes) = self.store.get(piece) else { continue };
+            let mut own = Vec::new();
+            if own.try_extend_from_copies(bytes).is_err() {
+                return Moved::NoMemory;
+            }
+            self.moved += own.len() as u64;
+            let place = std::mem::replace(&mut self.blocks[index].place, Place::Heap(own));
+            place.release(&mut self.store);
+            if self.store.in_use() <= enough {
+                return Moved::Enough;
+            }
+        }
+        Moved::All
+    }
+
+    /// One more reader of the group in `from`, with no copy, in the empty cell `to`. False if another group is in `from` by
+    /// now, or if `to` has one.
     #[total]
     pub fn share(&mut self, from: usize, tag: u64, to: usize) -> bool
         ensures shares {
             result ≡ true
-            → (specs.reads self.new.store.slabs self.new.cells to ≡ specs.reads self.old.store.slabs self.old.cells from)
-                × ((bytes : _) → specs.reads self.old.store.slabs self.old.cells from ≡ Some bytes → bytes.0 ≡ tag)
+            → (specs.reads self.new to ≡ specs.reads self.old from)
+                × ((bytes : _) → specs.reads self.old from ≡ Some bytes → bytes.0 ≡ tag)
         }
-        ensures others {
-            (other : ℕ) → other ≢ to
-            → specs.reads self.new.store.slabs self.new.cells other ≡ specs.reads self.old.store.slabs self.old.cells other
-        }
+        ensures others { (other : ℕ) → other ≢ to → specs.reads self.new other ≡ specs.reads self.old other }
     {
-        if to >= self.cells.len() {
-            return false;
-        }
         let Some(source) = self.cells.get(from) else { return false };
         if source.tag != tag {
             return false;
         }
-        let Some(piece) = &source.piece else { return false };
-        let Some(piece) = self.store.slice(piece, 0, piece.len()) else { return false };
-        place(&mut self.store, &mut self.cells, to, Cell { tag, piece: Some(piece) });
+        let Some(block) = source.block else { return false };
+        let Some(target) = self.cells.get_mut(to) else { return false };
+        if target.block.is_some() {
+            return false;
+        }
+        *target = Cell { tag, block: Some(block) };
+        self.blocks[block].cells += 1;
         true
     }
 
     /// Gives back what is in a cell.
     #[total]
     pub fn clear(&mut self, index: usize)
-        ensures others {
-            (other : ℕ) → other ≢ index
-            → specs.reads self.new.store.slabs self.new.cells other ≡ specs.reads self.old.store.slabs self.old.cells other
-        }
+        ensures others { (other : ℕ) → other ≢ index → specs.reads self.new other ≡ specs.reads self.old other }
+        ensures cells { length self.new.cells ≡ length self.old.cells }
+        ensures empty { (cell : _) → specs.cell_at self.new.cells index ≡ Some cell → cell.block ≡ None }
+        ensures live { self.new.live ≤ self.old.live }
+        ensures bounds { specs.Bounded self.old self.new }
     {
-        if index < self.cells.len() {
-            place(&mut self.store, &mut self.cells, index, Cell { tag: 0, piece: None });
+        let Some(cell) = self.cells.get_mut(index) else { return };
+        let Some(block) = cell.block else { return };
+        *cell = Cell { tag: 0, block: None };
+        let shared = &mut self.blocks[block];
+        shared.cells -= 1;
+        if shared.cells > 0 {
+            return;
         }
+        let place = std::mem::replace(&mut shared.place, Place::Empty);
+        self.free.push(block);
+        self.live -= place.len();
+        self.moved -= place.moved();
+        place.release(&mut self.store);
     }
 
     /// The bytes of this group, if it is still there.
     #[inline]
     #[total]
     pub fn get(&self, index: usize, tag: u64) -> Option<&[u8]>
-        ensures {
-            (bytes : _) → result ≡ Some bytes
-            → specs.reads self.now.store.slabs self.now.cells index ≡ Some (tag, bytes.now)
-        }
+        ensures { (bytes : _) → result ≡ Some bytes → specs.reads self.now index ≡ Some (tag, bytes.now) }
     {
         let cell = self.cells.get(index)?;
         if cell.tag != tag {
             return None;
         }
-        let Some(piece) = &cell.piece else { return None };
-        self.store.get(piece)
+        match &self.blocks[cell.block?].place {
+            Place::Empty => None,
+            Place::Slab(piece) => self.store.get(piece),
+            Place::Heap(bytes) => Some(bytes.as_slice()),
+        }
     }
 
     #[inline]
     #[total]
     pub fn has(&self, index: usize, tag: u64) -> bool {
         match self.cells.get(index) {
-            Some(cell) => cell.tag == tag && cell.piece.is_some(),
+            Some(cell) => cell.tag == tag && cell.block.is_some(),
             None => false,
         }
     }
 }
 
-/// Puts a new cell in place of an old one, whose piece goes back to the store.
+/// A block that no cell has: one that was used, or a new one.
 #[total]
-fn place(store: &mut StreamSlab, cells: &mut Vec<Cell>, index: usize, cell: Cell)
-    requires inside { index < length cells.old }
-    requires held { specs.Out store.old.slabs (specs.owned cell ++ specs.pieces_of cells.old) }
-    ensures accounts { specs.AllOut store.new.slabs cells.new }
-    ensures here { specs.reads store.new.slabs cells.new index ≡ specs.read store.old.slabs cell }
-    ensures others {
-        (other : ℕ) → other ≢ index
-        → specs.reads store.new.slabs cells.new other ≡ specs.reads store.old.slabs cells.old other
-    }
+fn vacant(blocks: &mut Vec<Block>, free: &mut Vec<usize>) -> usize
+    requires { specs.Unread blocks.old }
+    ensures blocks { (blocks.new ≡ blocks.old) ⊎ (blocks.new ≡ blocks.old ++ [ specs.nothing ]) }
+    ensures here { specs.block_at blocks.new result ≡ Some specs.nothing }
 {
-    let Cell { tag: _, piece } = std::mem::replace(&mut cells[index], cell);
-    match piece {
-        Some(piece) => store.release(piece),
-        None => {}
+    if let Some(index) = free.pop() {
+        if let Some(Block { cells: 0, .. }) = blocks.get(index) {
+            return index;
+        }
     }
+    let index = blocks.len();
+    blocks.push(Block { place: Place::Empty, cells: 0 });
+    index
 }

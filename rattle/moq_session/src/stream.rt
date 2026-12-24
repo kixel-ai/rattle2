@@ -11,6 +11,7 @@ use track_engine::engine::Engine;
 use session_control::access::{Access, Permit};
 use session_control::answer::Answer;
 use session_control::probe::{Ask, Report};
+use session_parts::announce::Says;
 use session_parts::control::Silent;
 use session_parts::half::How;
 use session_parts::inbox::Inbox;
@@ -65,6 +66,10 @@ pub enum Role {
     GoawayOut(Once),
     /// The peer's, and whether it came.
     GoawayIn(Silent, bool),
+    /// What we announce, and what we want of the peer's announcements.
+    RoutesOut(Says),
+    /// The same of the peer's.
+    RoutesIn,
 }
 
 /// What the application has to hear of a stream.
@@ -182,7 +187,8 @@ impl Stream {
             Role::Report(it) => Some(it.pipe()),
             Role::Ask(it) => Some(it.pipe()),
             Role::GoawayIn(it, _) => Some(it.pipe()),
-            Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) => None,
+            Role::RoutesOut(it) => Some(it.pipe()),
+            Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => None,
         }
     }
 
@@ -199,7 +205,8 @@ impl Stream {
             Role::Report(it) => Some(it.pipe_mut()),
             Role::Ask(it) => Some(it.pipe_mut()),
             Role::GoawayIn(it, _) => Some(it.pipe_mut()),
-            Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) => None,
+            Role::RoutesOut(it) => Some(it.pipe_mut()),
+            Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => None,
         }
     }
 
@@ -343,7 +350,8 @@ impl Stream {
             Role::Report(it) => Some(it.into_pipe()),
             Role::Ask(it) => Some(it.into_pipe()),
             Role::GoawayIn(it, _) => Some(it.into_pipe()),
-            Role::SetupIn(_) | Role::Group => None,
+            Role::RoutesOut(it) => Some(it.into_pipe()),
+            Role::SetupIn(_) | Role::Group | Role::RoutesIn => None,
             Role::GroupIn(it) => {
                 let mut it = it;
                 it.close(engine);

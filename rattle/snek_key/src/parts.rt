@@ -1,0 +1,26 @@
+//! A list of byte strings as one, which no other list gives: each part's length comes before it.
+
+/// Adds one more part to the text.
+#[inline]
+pub fn put(text: &mut Vec<u8>, part: &[u8])
+    ensures { text.new ≡ text.old ++ specs.part part.now }
+    ensures fits { length part.now < 2 ^ 64 }
+{
+    let length = part.len();
+    text.extend_from_copies(&(length as u64).to_le_bytes());
+    text.extend_from_copies(part);
+}
+
+/// The text of these parts.
+pub fn frame(parts: &[Vec<u8>]) -> Vec<u8>
+    ensures { result ≡ specs.frame parts.now }
+    ensures fits { specs.AllFit parts.now }
+{
+    let mut text = Vec::new();
+    let mut i = 0;
+    'parts: while i < parts.len() {
+        put(&mut text, &parts[i]);
+        i += 1;
+    }
+    text
+}

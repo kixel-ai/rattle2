@@ -6,15 +6,16 @@ The part of `snek` that decides what is `proven` is itself proven: no `trial` or
 
 ## Plan
 
-- Port `snek`'s sans-IO core: the manifest, the graph of crates and its schedule, cache keys, the ledger, and the parser of AnTT's goals. Its modules import no file system, process or clock, so the shell around them can change by itself.
+- **Done:** [the keys](/rattle/snek_key) and [the ledger](/rattle/snek_ledger), with [what `proven` says](/README.md#the-ledger-in-rattle). The Rust still decides everything.
+- **Port the rest of the sans-IO core**, in PRs of their own and crates near 1,000 lines: the schedule (`session.rs`), the parser of AnTT's goals (`goals.rs`), the manifest, and the plan (`plan.rs`). Its modules import no file system, process or clock, so the shell around them can change by itself.
 - **Prove:**
-  - An entry is reported as `proven` only if a verdict finished on exactly the inputs that its key names. A trial, an unproved run and a changed input never lead there.
-  - Two sets of inputs have the same key only if their hashes collide, stated as `Collide a b` for the two that differ, or it says nothing.
   - The schedule starts each crate once, after those below it, and always ends.
   - A goal that doesn't parse is an error, and is never dropped.
-- **Starting processes:** Rattle's library can't yet. So use about 40 lines of C around `posix_spawn` and `waitpid`, which take the arguments as one buffer. Its contract is an axiom, and the verdict then covers the MIR and not the executable. Keep it in the shell and not in the core, and delete it once Rattle has `std::process`. A child inherits ignored signals, so reset them.
+  - The plan names every file that a step can read, and for a claim every step that it needs. The ledger's theorem trusts it for both.
+- **Records of earlier runs** (`stale` in `status`, and `explain`) and the names of axioms are still only in the Rust ledger. `stale` must never lead to `proven`.
+- **Starting processes:** `std::os::linux` has `pidfd_open` and no `fork`, `clone`, `execve` or `waitid`. So use about 40 lines of C around `posix_spawn` and `waitpid`, which take the arguments as one buffer. Its contract is an axiom, and the verdict then covers the MIR and not the executable. Keep it in the shell and not in the core, and delete it once Rattle has `std::process`. A child inherits ignored signals, so reset them.
 - **Coexistence with Rust subcommands:** `mir2rs`, `snek rs`, `snek test`, `snek bench`, `snek ffi`, `snek js`, and hosts without Rattle stay in Rust. The native Rattle binary owns the proof-core decisions (`prove`, `check`, `status`, `explain` on x86-64 Linux), invoked directly or dispatched by the Rust `snek` CLI so one command still serves every subcommand.
-- Run both versions on the same recorded runs and negative unit tests (a ledger that mistakes a trial for a verdict, a key that drops an option), and compare every answer. Switch the default on x86-64 Linux only once they agree and the native one is no slower for an unchanged run.
+- Compare every answer of both versions on the same recorded and random runs, and plant mistakes in each part, [as the ledger's test does](/parity/tests/ledger/main.rs). It compares what `snek rs` makes of the ledger, and Rattle's own binary is still to be compared. Switch the default on x86-64 Linux only once they agree on everything and the native one is no slower for an unchanged run.
 
 ## Related
 

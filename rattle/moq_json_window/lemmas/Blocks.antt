@@ -1,0 +1,181 @@
+-- What the members of a frame's block are.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.moq_json_doc.specs.Document use IsValue, Members, Valid, add, end, flat, height, one
+from Rattle.moq_json_doc.specs.Lemmas.Checking use container_value, cut_of, has_first
+from Rattle.moq_json_doc.specs.Lemmas.Contents use Next, document_value, next_of, nothing
+from Rattle.moq_json_doc.specs.Lemmas.Documents use root_of, unique
+from Rattle.moq_json_doc.specs.Lemmas.Headers use first_length, one_length, same_number
+from Rattle.moq_json_doc.specs.Reading use HasFirst, Holds, Is, IsDocument, IsFirst
+from Rattle.moq_json_doc.specs.Values use Contents
+from Rattle.moq_json_doc.types use member-Member as Member
+from Rattle.moq_json_window.specs.Frames use Fields, Says, entries_of, field, named, offset_key, place, placed, records_key, start_key
+from Rattle.moq_json_window.specs.Parsed use Counting, Found, HasFields, Seeking, Skipping
+from Rattle.moq_json_window.types use frame-Fields as Found_fields
+from native.Bool use eqb
+from native.List use drop, drop-drop, length, length-append, length-eq-zero_iff, lengths
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub is_nil : (empty : Bool) (list : List ℕ) → empty ≡ eqb (length list) 0 → empty ≡ true → list ≡ []
+is_nil empty list is so = (length-eq-zero_iff list).0 (grind only (is, so))
+
+pub not_nil : (empty : Bool) (list : List ℕ) → empty ≡ eqb (length list) 0 → empty ≡ false → length list ≢ 0
+not_nil empty list is so nil = grind only (is, so, nil)
+
+-- What is in a container.
+pub inside_of : (container : ℕ) (it : Member) → Holds 126 it → it.tag ≡ container → 7 ≤ container
+    → (m : Members) × Is container 126 m it.payload.now × Is it.tag 126 m it.payload.now
+inside_of container it holds tag nested =
+    let is : it.payload.now ≡ flat holds.inner =
+      holds.payload ∙ ap (λ bytes. bytes ++ flat holds.inner) (holds.value.nested (omega (tag, nested))) in
+    (holds.inner, (is, subst (λ tag. Valid tag holds.inner) tag holds.inside, holds.deep), (is, holds.inside, holds.deep))
+
+pub contents_of : (container : ℕ) (it : Member) → Holds 126 it → it.tag ≡ container → 7 ≤ container
+    → Contents container it.payload.now
+contents_of container it holds tag nested =
+    let (m, is, _) = inside_of container it holds tag nested in (m, is)
+
+-- The members in a frame are what its value holds.
+pub same_members : (container : ℕ) (block : List ℕ) (it : Member) (m : Members)
+    → IsDocument block → IsFirst block it → Is 7 127 (add [] container [] m end) block → 7 ≤ container
+    → (it.tag ≡ container) × Is container 126 m it.payload.now
+same_members container block it m document found is nested =
+    let root = root_of block (add [] container [] m end) it document found is in
+    let (_, _, holds) = document_value block it document found in
+    let tag : container ≡ it.tag = ap tag_of root.is in
+    let members : m ≡ root.inner = ap inner_of root.is in
+    let bytes : [] ≡ root.bytes = ap bytes_of root.is in
+    let payload : it.payload.now ≡ flat m = root.payload ∙ ap₂ (λ bytes inner. bytes ++ flat inner) (sym bytes) (sym members) in
+    let inside : Valid it.tag m = subst (λ inner. Valid it.tag inner) (sym members) root.inside in
+    let low : height m ≤ 126 = rw members (omega (root.deep (omega (tag, nested)))) in
+    (sym tag, (payload, subst (λ tag. Valid tag m) (sym tag) inside, low))
+  where
+    tag_of : Members → ℕ
+    tag_of end = 0
+    tag_of (add _ tag _ _ _) = tag
+    inner_of : Members → Members
+    inner_of end = end
+    inner_of (add _ _ _ inner _) = inner
+    bytes_of : Members → List ℕ
+    bytes_of end = []
+    bytes_of (add _ _ bytes _ _) = bytes
+
+-- And the other way.
+pub whole : (container : ℕ) (block : List ℕ) (it : Member) (m : Members)
+    → IsDocument block → IsFirst block it → it.tag ≡ container → 7 ≤ container → Is container 126 m it.payload.now
+    → Is 7 127 (add [] container [] m end) block
+whole container block it m document found tag nested (is, valid, low) =
+    let (bare, alone, holds) = document_value block it document found in
+    (found.is ∙ rw (bare, alone, tag, is) refl,
+      (omega, subst (λ bytes. length bytes < 0x100000000) is found.short_payload,
+        record { element = λ _. refl; text = λ is. absurd (omega is); ascends = λ is. absurd (omega is); },
+        container_value container m nested (omega (holds.value.known, tag)), valid, tt),
+      grind only low)
+
+pub no_first : (m : Members) (container : ℕ) → Is container 126 m [] → m ≡ end
+no_first m container (is, _, _) = nothing m (sym is)
+
+-- ---- Seeking a key
+
+pub seek_next : (all key rest : List ℕ) (it : Member) → Contents 8 rest × Seeking all key rest → length rest ≢ 0 → IsFirst rest it
+    → text_eq it.key.now key ≡ false → Contents 8 it.rest.now × Seeking all key it.rest.now
+seek_next all key rest it (valid, seeking) some_left found other =
+    ((next_of 8 rest it valid some_left found).rest, λ m is.
+      let (left, is_left, same) = seeking m is in
+      let cut = cut_of 8 126 left rest it is_left some_left found in
+      (cut.rest, cut.left, same ∙ ap (field key) cut.is ∙ rw other refl))
+
+pub seek_found : (all key rest : List ℕ) (it : Member) → Contents 8 rest × Seeking all key rest → length rest ≢ 0 → IsFirst rest it
+    → text_eq it.key.now key ≡ true → (m : Members) → Is 8 126 m all → Found (field key m) (some it)
+seek_found all key rest it (valid, seeking) some_left found same_key m is =
+    let (left, is_left, same) = seeking m is in
+    let cut = cut_of 8 126 left rest it is_left some_left found in
+    (same ∙ ap (field key) cut.is ∙ rw same_key (ap (λ payload. some (it.tag, payload)) (sym cut.payload)),
+      (next_of 8 rest it valid some_left found).holds)
+
+pub seek_missed : (all key rest : List ℕ) → Seeking all key rest → rest ≡ [] → (m : Members) → Is 8 126 m all
+    → field key m ≡ none
+seek_missed all key rest seeking empty m is =
+    let (left, is_left, same) = seeking m is in
+    same ∙ ap (field key) (nothing left (sym is_left.0 ∙ empty))
+
+-- ---- Places in an array
+
+pub placed_first : (m : Members) (bytes : List ℕ) (it : Member) → Is 7 126 m bytes → length bytes ≢ 0 → IsFirst bytes it
+    → (rest : Members) × Is 7 126 rest it.rest.now × (place 0 m ≡ some (it.tag, it.payload.now))
+      × ((n : ℕ) → place (suc n) m ≡ place n rest) × (entries_of m ≡ one [] it.tag it.payload.now ∷ entries_of rest)
+placed_first m bytes it is some_left found =
+    let cut = cut_of 7 126 m bytes it is some_left found in
+    (cut.rest, cut.left,
+      ap (place 0) cut.is ∙ ap (λ payload. some (it.tag, payload)) (sym cut.payload),
+      λ n. ap (place (suc n)) cut.is,
+      ap entries_of cut.is ∙ ap (λ payload. one [] it.tag payload ∷ entries_of cut.rest) (sym cut.payload))
+
+pub place_missed : (n : ℕ) (m : Members) (bytes : List ℕ) → Is 7 126 m bytes → bytes ≡ [] → place n m ≡ none
+place_missed n m bytes (is, _, _) empty = ap (place n) (nothing m (sym is ∙ empty))
+
+pub place_there : (m : Members) (bytes : List ℕ) → Is 7 126 m bytes → length bytes ≢ 0 → place 0 m ≢ none
+place_there end bytes (is, _, _) some_left _ = some_left (ap length is)
+place_there (add _ _ _ _ _) bytes is some_left missed = grind only missed
+
+-- ---- Counting entries
+
+pub no_entries : (m : Members) (bytes : List ℕ) → Is 7 126 m bytes → bytes ≡ [] → entries_of m ≡ []
+no_entries m bytes (is, _, _) empty = ap entries_of (nothing m (sym is ∙ empty))
+
+pub some_entry : (m : Members) (bytes : List ℕ) → Is 7 126 m bytes → 0 < length (entries_of m) → length bytes ≢ 0
+some_entry m bytes is some_left nil = omega (some_left, ap length (no_entries m bytes is ((length-eq-zero_iff bytes).0 nil)))
+
+pub count_next : (all rest : List ℕ) (count : ℕ) (it : Member) → Counting all rest count → length rest ≢ 0 → IsFirst rest it
+    → Counting all it.rest.now (count + 1)
+count_next all rest count it so_far some_left found = record {
+  valid = (next_of 7 rest it so_far.valid some_left found).rest;
+  counted = λ m is.
+    let (left, is_left, counted) = so_far.counted m is in
+    let (after, is_after, _, _, entries) = placed_first left rest it is_left some_left found in
+    (after, is_after, counted ∙ ap (λ n. count + n) (ap length entries) ∙ omega);
+  small = omega (so_far.small, first_length rest it found);
+}
+
+pub skip_first : (all : List ℕ) (count : ℕ) → ((m : Members) → Is 7 126 m all → count ≤ length (entries_of m))
+    → Skipping all all count count
+skip_first all count enough = record {
+  some_left = omega;
+  skipped = λ m is. (record {
+    left = m;
+    is = is;
+    entries = ap (λ n. drop n (entries_of m)) {x = 0} omega;
+    low = omega;
+    front = [];
+    splits = sym is.0;
+  }, enough m is);
+}
+
+pub skip_next : (all rest : List ℕ) (count left : ℕ) (it : Member) → Skipping all rest count left → 0 < left → length rest ≢ 0
+    → IsFirst rest it → Skipping all it.rest.now count (left - 1)
+skip_next all rest count left it so_far more some_left found = record {
+  some_left = omega (so_far.some_left);
+  skipped = λ m is.
+    let (at, enough) = so_far.skipped m is in
+    let cut = cut_of 7 126 at.left rest it at.is some_left found in
+    let parts : entries_of at.left ≡ one [] it.tag it.payload.now ∷ entries_of cut.rest =
+      ap entries_of cut.is ∙ ap (λ payload. one [] it.tag payload ∷ entries_of cut.rest) (sym cut.payload) in
+    let one_less : height cut.rest ≤ height at.left = rw cut.is grind in
+    (record {
+      left = cut.rest;
+      is = cut.left;
+      entries = ap (drop 1) (sym parts ∙ at.entries) ∙ drop-drop 1 (count - left) (entries_of m)
+        ∙ ap (λ n. drop n (entries_of m)) {y = count - (left - 1)} (omega (more, so_far.some_left));
+      low = omega (one_less, at.low);
+      front = at.front ++ one it.key.now it.tag it.payload.now;
+      splits = at.splits ∙ ap (◌++◌ at.front) found.is
+        ∙ sym (append_assoc at.front (one it.key.now it.tag it.payload.now) it.rest.now);
+    }, omega (enough, ap length parts));
+}

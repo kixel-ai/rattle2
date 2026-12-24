@@ -4,6 +4,10 @@ version = "0.0.0"
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+# It has none, and `cargo test` starts rustdoc without the build lock, so another Cargo may be writing what that reads.
+doctest = false
+
 [features]
 # The mistakes of mir2rs/tests/planted.py, which the environment picks from. Only that test turns it on.
 planted = []

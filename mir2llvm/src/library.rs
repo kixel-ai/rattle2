@@ -248,7 +248,8 @@ impl Library<'_> {
         let is_there = |it: &&String| {
             system.contains(it.as_str())
                 || self.host.contains(*it)
-                || (options.is_sanitized && (it.starts_with("__asan_") || *it == "__dso_handle"))
+                || (options.is_sanitized
+                    && (it.starts_with("__asan_") || LINKER_NAMES.contains(&it.as_str())))
                 || (target.is_windows() && WINDOWS_NAMES.contains(&it.as_str()))
         };
         let missing: Vec<&str> = undefined
@@ -292,6 +293,13 @@ fn system(options: &Options) -> Vec<Part> {
     }
     all
 }
+
+/// What a linker makes for AddressSanitizer: the library's own address, and the ends of its list of variables.
+const LINKER_NAMES: [&str; 3] = [
+    "__dso_handle",
+    "__start_asan_globals",
+    "__stop_asan_globals",
+];
 
 /// The names of [`WINDOWS`].
 const WINDOWS_NAMES: [&str; 2] = ["__chkstk", "_fltused"];

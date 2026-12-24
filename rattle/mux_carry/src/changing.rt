@@ -1,0 +1,105 @@
+//! What a declared track may take on when its catalog or its codec's record changes: its decoder was set up by the sample entry, so
+//! that has to stay the same but for what only advises.
+
+use crate::reading::{find, next, Found, Reader};
+use crate::sample::descriptor;
+use mux_init::boxes::{put_box, put_long};
+
+const MINF: u32 = 0x6d69_6e66;
+const STBL: u32 = 0x7374_626c;
+const STSD: u32 = 0x7374_7364;
+const MP4A: u32 = 0x6d70_3461;
+const ESDS: u32 = 0x6573_6473;
+const BTRT: u32 = 0x6274_7274;
+const OPUS: u32 = 0x4f70_7573;
+const DOPS: u32 = 0x644f_7073;
+const PASP: u32 = 0x7061_7370;
+const FLAC: u32 = 0x664c_6143;
+const AC_3: u32 = 0x6163_2d33;
+const EC_3: u32 = 0x6563_2d33;
+
+fn put_part(out: &mut Vec<u8>, part: &[u8]) {
+    put_long(out, part.len() as u64);
+    out.extend_from_slice(part);
+}
+
+/// An `esds` without its bitrates.
+fn of_esds(out: &mut Vec<u8>, body: &[u8]) -> Option<()> {
+    let mut it = Reader { rest: body };
+    put_part(out, it.take(4)?);
+    let mut stream = Reader { rest: descriptor(&mut it, 3)? };
+    put_part(out, stream.take(3)?);
+    let mut decoder = Reader { rest: descriptor(&mut stream, 4)? };
+    // What it is, and how large its buffer.
+    put_part(out, decoder.take(5)?);
+    let _rates = decoder.take(8)?;
+    put_part(out, decoder.rest);
+    put_part(out, stream.rest);
+    Some(())
+}
+
+/// A `dOps` without what only an encoder knows: how many samples warm the decoder up, and the rate of the input.
+fn of_dops(out: &mut Vec<u8>, body: &[u8]) -> Option<()> {
+    let mut it = Reader { rest: body };
+    put_part(out, it.take(2)?);
+    let _skip_and_rate = it.take(6)?;
+    put_part(out, it.rest);
+    Some(())
+}
+
+/// The sample entries of `handler`, as `stsd` has them.
+fn entries(handler: &[u8]) -> Option<&[u8]> {
+    find(find(find(handler, MINF)?, STBL)?, STSD)
+}
+
+/// What of a track's sample entry has to stay the same. `is_guess` says that nobody stated the head of its Opus.
+fn fixed(handler: &[u8], is_guess: bool) -> Option<Vec<u8>> {
+    let (fields, entry) = entries(handler)?.split_at_checked(8)?;
+    let mut rest = entry;
+    let entry: Found<'_> = next(&mut rest)?;
+    let mut out = Vec::new();
+    put_part(&mut out, fields);
+    put_long(&mut out, entry.kind as u64);
+    let is_video = !matches!(entry.kind, OPUS | MP4A | FLAC | AC_3 | EC_3);
+    let (fields, boxes) = entry.body.split_at_checked(if is_video { 78 } else { 28 })?;
+    put_part(&mut out, fields);
+    let mut rest = boxes;
+    'boxes: while let Some(it) = next(&mut rest) {
+        if is_video && it.kind == PASP || entry.kind == MP4A && it.kind == BTRT {
+            continue 'boxes;
+        }
+        put_long(&mut out, it.kind as u64);
+        match it.kind {
+            ESDS => of_esds(&mut out, it.body)?,
+            DOPS if is_guess => of_dops(&mut out, it.body)?,
+            _ => put_part(&mut out, it.body),
+        }
+    }
+    Some(out)
+}
+
+/// Whether a decoder that was set up for the first track reads the second one too.
+pub fn is_same(one: &[u8], other: &[u8], is_guess: bool) -> bool {
+    match (fixed(one, is_guess), fixed(other, is_guess)) {
+        (Some(one), Some(other)) => one == other,
+        _ => false,
+    }
+}
+
+/// The same boxes, where the ones of this kind have this body.
+fn with(data: &[u8], kind: u32, body: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut rest = data;
+    'boxes: while let Some(it) = next(&mut rest) {
+        put_box(&mut out, it.kind, if it.kind == kind { body } else { it.body })?;
+    }
+    Some(out)
+}
+
+/// The boxes `handler` of a track, with the sample entry of another.
+pub fn with_entry(handler: &[u8], other: &[u8]) -> Option<Vec<u8>> {
+    let minf = find(handler, MINF)?;
+    let stbl = with(find(minf, STBL)?, STSD, entries(other)?)?;
+    let minf = with(minf, STBL, stbl.as_slice())?;
+    with(handler, MINF, minf.as_slice())
+}

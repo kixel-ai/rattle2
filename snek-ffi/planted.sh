@@ -72,9 +72,11 @@ while IFS='|' read -r mistake test message; do
 		one "$mistake" "$test" "$message" </dev/null || failed=1
 	fi
 done <<<"$mistakes"
-# None is left out.
+# None is left out, here or by the planted.sh of a language.
 if [ $# = 0 ]; then
-	grep -rhoE 'plant!\(' snek-ffi/src | wc -l >"$out/planted"
-	[ "$(grep -c '|' <<<"$mistakes")" = "$(cat "$out/planted")" ] || { echo "planted.sh doesn't have each mistake of snek-ffi/src" >&2 && failed=1; }
+	cat snek-ffi/src/*.rs snek-ffi/src/*/*.rs | python3 -c 'import re, sys; print(*re.findall(r"plant!\(.*?\"([a-z-]+)\" =>", sys.stdin.read(), re.S), sep="\n")' >"$out/names"
+	while read -r mistake; do
+		grep -qE "^$mistake \|" snek-ffi/planted.sh snek-ffi/*/planted.sh || { echo "no planted.sh has $mistake" >&2 && failed=1; }
+	done <"$out/names"
 fi
 exit "$failed"

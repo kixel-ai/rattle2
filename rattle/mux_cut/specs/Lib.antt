@@ -41,6 +41,10 @@ SameHeld old new = timing_sizes new ≡ timing_sizes old
 abbrev pub info_of : Muxer → (sequence : ℕ) → Info
 info_of it sequence = record { track = it.track; timescale = it.timescale; sequence = sequence; is_video = it.is_video; }
 
+-- What a file says of a track in each fragment. The rest may change with its catalog.
+abbrev pub track_of : Muxer → Info
+track_of it = info_of it 0
+
 -- A fragment of frames with these sizes and this payload, that decodes from `base` on.
 abbrev pub IsWritten : Info → (base : ℕ) → (sizes_ payload : List ℕ) → Written → Type 0
 IsWritten info base sizes_ payload it =

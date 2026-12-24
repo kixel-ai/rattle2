@@ -56,11 +56,23 @@ pub(super) fn share() -> usize {
     SHARE.get()
 }
 
+pub(super) fn set_share(share: Option<u64>) {
+    SHARE.set(share.map_or(super::INIT_SHARE, |it| it as usize));
+}
+
+/// A broadcast that has nothing.
+pub(super) fn source() -> crate::Source {
+    SOURCE.with(Clone::clone)
+}
+
 /// `poll_next_chunk` calls this in place of `ExportSource::poll_event`.
 pub(super) fn poll_event(
     name: &str,
     source: &mut ExportSource,
 ) -> Poll<crate::Result<Option<Event>>> {
+    if let Some(event) = super::catalogs::poll_event(name, source) {
+        return event;
+    }
     ARRIVED.with_borrow_mut(
         |arrived| match arrived.get_mut(name).and_then(VecDeque::pop_front) {
             Some((event, describes)) => {
@@ -128,8 +140,8 @@ impl Stream {
         let empty = crate::container::Frame::new(moq_net::Timestamp::ZERO, bytes::Bytes::new());
         assert_eq!(crate::container::consumer::frame_cost(&empty), 120);
         ARRIVED.with_borrow_mut(HashMap::clear);
-        SHARE.set(share.map_or(super::INIT_SHARE, |it| it as usize));
-        let source = SOURCE.with(Clone::clone);
+        set_share(share);
+        let source = source();
         let cap = cap.map(Duration::from_nanos);
         let mut export = Export::new(source.clone(), Silent).with_fragment_duration(cap);
         for (index, it) in tracks.iter().enumerate() {

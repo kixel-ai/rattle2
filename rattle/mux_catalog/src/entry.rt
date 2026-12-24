@@ -1,0 +1,313 @@
+//! One track of an export: which subscription it has, and what the init segment says of it.
+
+use crate::rendition::{self, Declared, Rendition};
+use crate::tracks::{Act, Listed, Refusal};
+use moq_mux_core::time::Timescale;
+
+/// The duty to keep a subscription, or where one stopped. It's linear, so that losing one doesn't compile.
+pub struct Handle {
+    id: u64,
+}
+
+impl Handle {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// The subscription's number, of which there is nothing left to keep.
+    pub fn close(self) -> u64 {
+        let Handle { id } = self;
+        id
+    }
+}
+
+/// Where a subscription starts.
+pub enum Origin {
+    New,
+    /// After what this one delivered, which failed or read another track.
+    Continued(Handle),
+    /// Where this one stopped.
+    Resumed(Handle),
+}
+
+/// What a subscription knows of its track.
+#[derive(Clone, Drop)]
+pub struct Learnt {
+    /// The codec's record: the catalog's, or one that was made of the first keyframe.
+    pub record: Option<Vec<u8>>,
+    /// How large its pictures are.
+    pub size: Option<(u32, u32)>,
+    /// It lacks no record.
+    pub is_ready: bool,
+    /// The record was made of the catalog's codec string and size, so it changes with them.
+    pub is_derived: bool,
+}
+
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub(crate) enum State {
+    Reading,
+    /// The track ended.
+    Ended,
+    /// The track failed.
+    Lost,
+}
+
+pub(crate) struct Subscription {
+    pub(crate) handle: Handle,
+    pub(crate) state: State,
+    pub(crate) place: u64,
+    pub(crate) learnt: Learnt,
+    /// It read something.
+    pub(crate) is_read: bool,
+}
+
+pub(crate) enum Phase {
+    Subscribed(Subscription),
+    /// The rendition left the catalog, and may return.
+    Departed(Handle),
+    Stopped,
+}
+
+impl Phase {
+    pub(crate) fn subscription(&self) -> Option<&Subscription> {
+        match self {
+            Phase::Subscribed(it) => Some(it),
+            Phase::Departed(_) | Phase::Stopped => None,
+        }
+    }
+
+    pub(crate) fn state(&self) -> Option<State> {
+        match self {
+            Phase::Subscribed(it) => Some(it.state),
+            Phase::Departed(_) | Phase::Stopped => None,
+        }
+    }
+
+    pub(crate) fn close(self, acts: &mut Vec<Act>) {
+        match self {
+            Phase::Subscribed(it) => {
+                let Subscription { handle, .. } = it;
+                acts.push(Act::Close(handle));
+            }
+            Phase::Departed(handle) => acts.push(Act::Close(handle)),
+            Phase::Stopped => {}
+        }
+    }
+}
+
+pub(crate) struct Entry {
+    pub(crate) name: Vec<u8>,
+    /// Its place in the order.
+    pub(crate) lane: usize,
+    /// Its number in the file, and its ticks per second. These never change.
+    pub(crate) number: u32,
+    pub(crate) scale: Timescale,
+    pub(crate) config: Rendition,
+    pub(crate) phase: Phase,
+    pub(crate) declared: Option<Declared>,
+    /// The group that its clock last started with.
+    pub(crate) group: Option<u64>,
+    /// The last catalog has it.
+    pub(crate) is_active: bool,
+    /// It left, and all that it read is written.
+    pub(crate) is_aside: bool,
+    /// It failed since the last pass.
+    pub(crate) is_failed: bool,
+}
+
+/// What becomes of a track that reads what it did.
+#[derive(Clone, Copy, Drop)]
+pub(crate) enum Mark {
+    /// The next catalog doesn't have it yet.
+    Unlisted,
+    Aside,
+    Survived,
+}
+
+impl Entry {
+    /// A new track, with its first subscription.
+    pub(crate) fn new(number: u32, scale: Timescale, lane: usize, id: u64, it: Listed) -> Entry
+        ensures { result.number ≡ number }
+    {
+        let Listed { name, place, config, fresh } = it;
+        Entry {
+            name,
+            lane,
+            number,
+            scale,
+            config,
+            phase: Phase::Subscribed(Subscription { handle: Handle { id }, state: State::Reading, place, learnt: fresh, is_read: false }),
+            declared: None,
+            group: None,
+            is_active: true,
+            is_aside: false,
+            is_failed: false,
+        }
+    }
+
+    pub(crate) fn mark(&mut self, it: Mark)
+        ensures { specs.Turns self.old self.new }
+    {
+        match it {
+            Mark::Unlisted => self.is_active = false,
+            Mark::Aside => self.is_aside = true,
+            Mark::Survived => self.is_failed = false,
+        }
+    }
+
+    /// Changes what it reads. Whoever takes its handle does so before.
+    pub(crate) fn turn(&mut self, phase: Phase, acts: &mut Vec<Act>)
+        ensures { specs.Turns self.old self.new }
+    {
+        std::mem::replace(&mut self.phase, phase).close(acts);
+    }
+
+    /// What it read until now. It reads nothing from now on.
+    pub(crate) fn take(&mut self) -> Phase
+        ensures { specs.Turns self.old self.new }
+    {
+        std::mem::replace(&mut self.phase, Phase::Stopped)
+    }
+
+    /// The last catalog has it, by this name.
+    pub(crate) fn list(&mut self, name: Vec<u8>)
+        requires { (name ≡ self.old.name) ⊎ specs.IsFree self.old.phase }
+        ensures { specs.Turns self.old self.new }
+    {
+        self.name = name;
+        self.is_active = true;
+        self.is_aside = false;
+    }
+
+    /// Goes on with the subscription `id`. Gives where that starts.
+    pub(crate) fn reopen(&mut self, id: u64, place: u64, learnt: Learnt) -> Origin
+        ensures { specs.Turns self.old self.new }
+    {
+        let subscription = Subscription { handle: Handle { id }, state: State::Reading, place, learnt, is_read: false };
+        match std::mem::replace(&mut self.phase, Phase::Subscribed(subscription)) {
+            Phase::Subscribed(it) => {
+                let Subscription { handle, .. } = it;
+                Origin::Continued(handle)
+            }
+            Phase::Departed(handle) => Origin::Resumed(handle),
+            Phase::Stopped => Origin::New,
+        }
+    }
+
+    /// Takes on what the catalog says of it.
+    pub(crate) fn configure(&mut self, config: Rendition, fresh: Learnt) -> Result<(), Refusal>
+        ensures { specs.Turns self.old self.new }
+    {
+        if config.is_video() != self.config.is_video() {
+            return Err(Refusal::Changed);
+        }
+        if config.is_video() {
+            if let Phase::Subscribed(it) = &mut self.phase {
+                if it.learnt.is_derived {
+                    if !fresh.is_derived {
+                        return Err(Refusal::Changed);
+                    }
+                    it.learnt.record = fresh.record;
+                }
+            }
+        }
+        self.config = config;
+        Ok(())
+    }
+
+    /// Declares it if its catalog and its subscription say enough, which is true then. One that was declared has to stay what it was.
+    pub(crate) fn describe(&mut self) -> Result<bool, Refusal>
+        ensures { specs.Turns self.old self.new }
+    {
+        let Some(subscription) = self.phase.subscription() else { return Ok(false) };
+        let Some(config) = resolved(&self.config, &subscription.learnt) else { return Ok(false) };
+        let new = rendition::declared(self.number, self.scale.units(), &config).map_err(Refusal::Declare)?;
+        self.declared = Some(match self.declared.take() {
+            Some(old) => changed(old, new, config.is_video())?,
+            None => new,
+        });
+        Ok(true)
+    }
+
+    /// Notes what its subscription read, and what that knows now if it changed.
+    pub(crate) fn read(&mut self, learnt: Option<Learnt>)
+        ensures { specs.Turns self.old self.new }
+    {
+        if let Phase::Subscribed(it) = &mut self.phase {
+            it.is_read = true;
+            if let Some(learnt) = learnt {
+                it.learnt = learnt;
+            }
+        }
+    }
+
+    /// A group starts whose decode times count from its first picture.
+    pub(crate) fn open(&mut self, group: u64)
+        ensures { specs.Turns self.old self.new }
+    {
+        if self.config.is_video() {
+            self.group = Some(group);
+        }
+    }
+
+    /// Its subscription ended, or failed.
+    pub(crate) fn end(&mut self, is_failed: bool)
+        ensures { specs.Turns self.old self.new }
+    {
+        if let Phase::Subscribed(it) = &mut self.phase {
+            it.state = if is_failed { State::Lost } else { State::Ended };
+        }
+        self.is_failed = is_failed;
+    }
+}
+
+/// A rendition with what its subscription knows, or `None` if that isn't enough to declare it.
+fn resolved(config: &Rendition, learnt: &Learnt) -> Option<Rendition> {
+    let mut config = config.clone();
+    if !config.is_video() || config.init.is_some() {
+        return Some(config);
+    }
+    let has_size = config.width.is_some_and(|it| it != 0) && config.height.is_some_and(|it| it != 0);
+    if !has_size {
+        match learnt.size {
+            Some((width, height)) => {
+                config.width = Some(width);
+                config.height = Some(height);
+            }
+            // No picture of another codec is declared anyway.
+            None if config.codec < 5 => return None,
+            None => {}
+        }
+    }
+    if !learnt.is_ready {
+        return None;
+    }
+    let has_record = match &config.record {
+        Some(record) => !record.is_empty(),
+        None => false,
+    };
+    if !has_record {
+        config.record = learnt.record.clone();
+        config.is_catalogs = false;
+    }
+    Some(config)
+}
+
+/// What a declared track becomes when its catalog or its record changes. Its decoder was set up by the sample entry, so only what
+/// doesn't matter to that may differ, and what was guessed gives way to what is known.
+fn changed(old: Declared, new: Declared, is_video: bool) -> Result<Declared, Refusal> {
+    let is_guess = old.is_guess || new.is_guess;
+    if !mux_carry::changing::is_same(old.track.handler.as_slice(), new.track.handler.as_slice(), is_guess) {
+        return Err(Refusal::Changed);
+    }
+    if old.is_guess && !new.is_guess {
+        return Ok(new);
+    }
+    let mut old = old;
+    old.track.header.matrix = new.track.header.matrix;
+    if is_video {
+        let handler = mux_carry::changing::with_entry(old.track.handler.as_slice(), new.track.handler.as_slice());
+        old.track.handler = handler.ok_or(Refusal::TooLarge)?;
+    }
+    Ok(old)
+}

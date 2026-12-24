@@ -10,9 +10,6 @@ use alloc::{format, vec};
 #[cfg(test)]
 mod test;
 
-/// Their tests are in other languages.
-pub const BINDINGS: [&str; 1] = ["rattle2-spike"];
-
 /// `loom` switches stacks, which AddressSanitizer takes for an overflow on ARM64 Linux, and not on a Mac. This is a model
 /// without our code.
 pub fn is_skipped(target: &str, name: &str, test: &str, is_arm_linux: bool) -> bool {
@@ -124,7 +121,7 @@ pub fn judge(
     let (mut passed, mut problems) = (vec![], vec![]);
     for name in names.iter().filter(|it| !ended.failed.contains(*it)) {
         let has_run = ended.counts.get(name).is_some_and(|it| *it > 0);
-        if is_only_built || has_run || BINDINGS.contains(&name.as_str()) {
+        if is_only_built || has_run {
             passed.push(name.clone());
         } else {
             problems.push(format!("{name} has no test that ran"));

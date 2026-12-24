@@ -1,0 +1,8 @@
+-- What `cases.rt` keeps true: all of a session's handles are of its queue.
+from Rattle.moq_priority.specs.Claims use Counts
+from Rattle.moq_priority.types use cases-Stream
+from RattleGenerated.Prelude use List, [], ℕ, ⊤, ◌≡◌, ◌∷◌
+
+abbrev pub AllOf : (name : ℕ) → List (cases-Stream Counts) → Type 0
+AllOf _ [] = ⊤
+AllOf name (stream ∷ rest) = (stream.handle.claim.name ≡ name) × AllOf name rest

@@ -1269,6 +1269,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rattle-priority"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "kio",
+ "moq_priority",
+]
+
+[[package]]
 name = "rattle-slab"
 version = "0.0.0"
 dependencies = [

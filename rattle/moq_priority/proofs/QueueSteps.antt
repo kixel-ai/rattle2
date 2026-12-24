@@ -10,21 +10,19 @@ from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, bool_cmp, int_cmp, nat_cmp
 from Rattle.moq_priority.crate.needs use
     priority-impl-Ord-for-Priority-cmp-returns-goal,
-    priority-impl-PriorityHandle-current-closure-1-FnOnce-call_once-rank-requires-goal,
-    priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-rank-requires-goal,
-    priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-steer-requires-goal,
-    priority-impl-PriorityQueue-removed-closure-1-FnOnce-call_once-remove-requires-goal,
-    priority-impl-PriorityQueue-reuse-closure-1-FnOnce-call_once-invariant_of-shared-goal,
     priority-impl-PriorityState-extract-assert!abort-else-remove-allowed-goal,
     priority-impl-PriorityState-extract-expect-entry-allowed-goal,
     priority-impl-PriorityState-extract-remove-item-allowed-goal,
     priority-impl-PriorityState-extract-returns-clause-counts-goal,
     priority-impl-PriorityState-extract-returns-clause-is-goal,
     priority-impl-PriorityState-extract-returns-clause-out-goal,
-    priority-impl-PriorityState-extract-update_indices_from-requires-goal,
+    priority-impl-PriorityState-extract-update_indices_from-requires-clause-distinct-goal,
+    priority-impl-PriorityState-extract-update_indices_from-requires-clause-entries-goal,
+    priority-impl-PriorityState-has-returns-goal,
     priority-impl-PriorityState-insert-place-requires-goal,
     priority-impl-PriorityState-insert-returns-clause-counts-goal,
     priority-impl-PriorityState-place-assert!abort-else-insert-2-allowed-goal,
+    priority-impl-PriorityState-place-assert!abort-else-insert-3-allowed-goal,
     priority-impl-PriorityState-place-assert!abort-else-insert-allowed-goal,
     priority-impl-PriorityState-place-expect-allowed-goal,
     priority-impl-PriorityState-place-place_in_vec-2-requires-goal,
@@ -40,36 +38,40 @@ from Rattle.moq_priority.crate.needs use
     priority-impl-PriorityState-place-update_location-then-is_gt-requires-goal,
     priority-impl-PriorityState-place_in_vec-returns-clause-counts-goal,
     priority-impl-PriorityState-place_in_vec-returns-clause-rests-goal,
-    priority-impl-PriorityState-place_in_vec-update_indices_from-requires-goal,
+    priority-impl-PriorityState-place_in_vec-update_indices_from-requires-clause-distinct-goal,
+    priority-impl-PriorityState-place_in_vec-update_indices_from-requires-clause-entries-goal,
     priority-impl-PriorityState-rank-expect-allowed-goal,
-    priority-impl-PriorityState-remove-remove-waker-requires-goal,
+    priority-impl-PriorityState-remove-remove-requires-goal,
     priority-impl-PriorityState-remove-returns-clause-counts-goal,
     priority-impl-PriorityState-remove-returns-clause-rests-goal,
     priority-impl-PriorityState-remove-update_location-requires-goal,
+    priority-impl-PriorityState-steer-expect-now-allowed-goal,
     priority-impl-PriorityState-steer-place-requires-goal,
     priority-impl-PriorityState-update_indices_from-loop-idx-preserved-goal,
     priority-impl-PriorityState-update_indices_from-update_location-requires-goal,
     priority-impl-PriorityState-update_location-expect-entry-allowed-goal,
-    priority-impl-PriorityState-update_location-returns-goal,
-    priority-impl-Shared-parked-expect-entry-allowed-goal,
-    priority-impl-Shared-parked-invariant_of-self-goal
+    priority-impl-PriorityState-update_location-returns-clause-moves-goal,
+    priority-impl-PriorityState-watch-returns-clause-homes-goal
 from Rattle.moq_priority.crate.proofs.Homes use
-    claimed_entry, counts_freed, counts_put, homes_at, homes_freed, homes_length, homes_none, homes_put, homes_some, moved_counts,
+    claimed_entry, counts_freed, counts_put, homes_at, homes_freed, homes_length, homes_none, homes_put, homes_some, listed_distinct, moved_counts,
     renumbered_counts, same_entries
 from Rattle.moq_priority.crate.proofs.Lists use at_put_here, in_has, same_keys, without, without_cases
 from Rattle.moq_priority.crate.proofs.Placing use
-    backfilled, behind_list, demote, entry_there, first_is, found_listed, found_overflowed, last_is, leads_overflow, lends, lent_moves, lent_same,
+    backfilled, behind_list, demote, demoted_is_new, entry_there, first_is, found_listed, found_overflowed, last_is, leads_overflow, lends, lent_moves, lent_same,
     placed, placed_entries, popped, popped_none, prioritized, ready, renamed, swap, swap_is_new
 from Rattle.moq_priority.crate.proofs.Queues use Item, entry_added, entry_freed, from_overflow, out_list, overflow_has_not
+from Rattle.moq_priority.crate.proofs.Wakes use settled_next
 from Rattle.moq_priority.specs.Lemmas.Orders use item_total
 from Rattle.moq_priority.specs.Claims use Counts, fits, less, one
 from Rattle.moq_priority.specs.Orders use is_ascending, item_cmp, newest, oldest, priority_cmp
-from Rattle.moq_priority.specs.Queue use Among, Before, HasEntry, Home, Queue, counts, home, homes, moved, renumbered
-from Rattle.moq_priority.specs.Slab use at
+from Rattle.moq_priority.specs.Queue use Among, AreDistinct, Before, HasEntry, Home, Queue, counts, home, homes, moved, renumbered
+from Rattle.moq_priority.specs.Slab use at, seen
 from Rattle.moq_priority.types use Ascending, Descending, Overflow, Vec, priority-PriorityEntry, priority-PriorityItem, track-Order
+from Rattle.moq_priority.specs.Wakes use SettledSoFar
 from Rattle.std.specs.Collections.BTree use Ascends, is_some, keys, lookup
 from RattleGenerated.Prelude use
     Err, List, None, Ok, Option, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from RattleOwnership.References use RefValue
 from native.List use get_elem?, set
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -136,12 +138,15 @@ priority-impl-PriorityState-update_location-expect-entry-allowed known none =
     absurd (lends known.args.entries.old known.args.entries.new known.args.id known.get_mut.result known.get_mut.ensures.value
       known.requires none)
 
-pub priority-impl-PriorityState-update_location-returns {𝓁} : priority-impl-PriorityState-update_location-returns-goal {𝓁}
-priority-impl-PriorityState-update_location-returns known =
+pub priority-impl-PriorityState-update_location-returns-clause-moves {𝓁} : priority-impl-PriorityState-update_location-returns-clause-moves-goal {𝓁}
+priority-impl-PriorityState-update_location-returns-clause-moves known =
     let it = known.expect-entry.result in
-    let ends : (it.new.location ≡ known.args.location) × (it.new.priority ≡ it.old.priority) = elim known.if-rank-rank.branch [
-      | inl way ↦ (ap (λ e. e.location) way.end-entry, ap (λ e. e.priority) way.end-entry)
-      | inr way ↦ (ap (λ e. e.location) way.end-entry, ap (λ e. e.priority) way.end-entry)
+    let ends : (it.new.location ≡ known.args.location) × (it.new.priority ≡ it.old.priority) = elim known.after-match-waiter.branch [
+      | inl way ↦ (ap (λ e. e.location) way.end-entry ∙ known.replace-was.ensures.unnamed-2, ap (λ e. e.priority) way.end-entry)
+      | inr way ↦ elim way.not-in-Some.branch [
+        | inl deeper ↦ (ap (λ e. e.location) deeper.end-entry ∙ known.replace-was.ensures.unnamed-2, ap (λ e. e.priority) deeper.end-entry)
+        | inr deeper ↦ (ap (λ e. e.location) deeper.end-entry ∙ known.replace-was.ensures.unnamed-2, ap (λ e. e.priority) deeper.end-entry)
+      ]
     ] in
     lent_moves known.args.entries.old known.args.entries.new known.args.id known.get_mut.result it known.args.location
       known.get_mut.ensures.value known.expect-entry.ensures.value ends.0 ends.1
@@ -155,9 +160,9 @@ priority-impl-PriorityState-update_indices_from-update_location-requires known =
     let x = known.element-items.value in
     let there : HasAt vec known.loop-idx.idx x = grind only (
       known.element-items.is, known.deref.ensures.value, known.checked_subslice-items.ensures.picks) in
-    let (from, _, same) = known.loop-idx.invariant in
+    let (from, _, same, _, _) = known.loop-idx.invariant in
     same_entries (homes known.args.self.old.entries) (homes known.loop-idx.self-entries) same x.id
-      (known.requires known.loop-idx.idx x from there)
+      (known.requires.entries known.loop-idx.idx x from there)
 
 pub priority-impl-PriorityState-update_indices_from-loop-idx-preserved {𝓁} :
     priority-impl-PriorityState-update_indices_from-loop-idx-preserved-goal {𝓁}
@@ -167,16 +172,20 @@ priority-impl-PriorityState-update_indices_from-loop-idx-preserved known =
     let x = known.element-items.value in
     let there : HasAt vec i x = grind only (
       known.element-items.is, known.deref.ensures.value, known.checked_subslice-items.ensures.picks) in
-    let (from, so_far, same) = known.loop-idx.invariant in
+    let (from, so_far, same, told, balance) = known.loop-idx.invariant in
     let next : known.idx.result ≡ i + 1 = known.idx.is in
-    let moves = known.update_location.ensures.value in
+    let moves = known.update_location.ensures.moves in
     let left : drop i vec ≡ x ∷ drop (i + 1) vec = drop_at vec i there ∙ ap (λ n. x ∷ drop n vec) {x = suc i} {y = i + 1} omega in
     (omega (from, next),
       ap (λ n. renumbered (homes known.borrow-update_location.new) (drop n vec) n) next
       ∙ ap (λ h. renumbered h (drop (i + 1) vec) (i + 1)) moves
       ∙ ap (λ l. renumbered (homes known.loop-idx.self-entries) l i) (sym left)
       ∙ so_far,
-      ap counts moves ∙ moved_counts (homes known.loop-idx.self-entries) x.id (Vec i) ∙ same)
+      ap counts moves ∙ moved_counts (homes known.loop-idx.self-entries) x.id (Vec i) ∙ same,
+      subst (λ n. SettledSoFar vec n known.args.self.old.entries known.borrow-update_location.new) (sym next)
+        (settled_next vec i x known.args.self.old.entries known.loop-idx.self-entries known.borrow-update_location.new
+          known.requires.distinct there told known.update_location.ensures.others known.update_location.ensures.told),
+      λ n. omega (balance n, known.update_location.ensures.balance n))
 
 -- ---- insert
 
@@ -185,7 +194,7 @@ priority-impl-PriorityState-insert-place-requires known =
     let old = known.args.self.old in
     let id = known.insert-id.result in
     let put = known.insert-id.ensures in
-    let e : priority-PriorityEntry = record { location = Overflow; priority = known.args.priority; rank = 255; waker = None } in
+    let e : priority-PriorityEntry = record { location = Overflow; priority = known.args.priority; waiter = None } in
     let is = ap homes put.puts ∙ homes_put old.entries id e in
     let free = homes_none old.entries id put.free in
     let inside : id ≤ length (homes old.entries) = omega (put.inside, homes_length old.entries) in
@@ -198,7 +207,7 @@ priority-impl-PriorityState-insert-returns-clause-counts known =
     let old = known.args.self.old in
     let id = known.insert-id.result in
     let put = known.insert-id.ensures in
-    let e : priority-PriorityEntry = record { location = Overflow; priority = known.args.priority; rank = 255; waker = None } in
+    let e : priority-PriorityEntry = record { location = Overflow; priority = known.args.priority; waiter = None } in
     known.place.ensures.counts ∙ ap (λ es. counts (homes es)) put.puts ∙ ap counts (homes_put old.entries id e)
     ∙ counts_put (homes old.entries) id (home e) (homes_none old.entries id put.free) (omega (put.inside, homes_length old.entries))
 
@@ -209,11 +218,40 @@ priority-impl-PriorityState-rank-expect-allowed known none =
     let (e, there) = homes_some known.args.self.now.entries known.args.id known.requires in
     absurd (grind only (there, known.get.ensures.value, none))
 
+pub priority-impl-PriorityState-has-returns {𝓁} : priority-impl-PriorityState-has-returns-goal {𝓁}
+priority-impl-PriorityState-has-returns known is =
+    there known.args.self.now.entries known.args.id known.get.result known.get.ensures.value (sym known.is_some.ensures.value ∙ is)
+  where
+    there : (es : List (Option priority-PriorityEntry)) (id : ℕ) (r : Option (RefValue priority-PriorityEntry)) → seen r ≡ at es id
+        → is_some r ≡ true → HasEntry (homes es) id
+    there es id (Some it) found _ = (home it.now, homes_at es id it.now (sym found))
+    there _ _ None _ none = absurd (grind only none)
+
+-- ---- watch
+
+pub priority-impl-PriorityState-watch-returns-clause-homes {𝓁} : priority-impl-PriorityState-watch-returns-clause-homes-goal {𝓁}
+priority-impl-PriorityState-watch-returns-clause-homes known =
+    ap (λ s. homes s.entries) known.end-self
+    ∙ lent_same known.args.self.old.entries known.borrow-get_mut.new known.args.id known.get_mut-entry.result known.in_ok-entry.field-0
+      known.get_mut-entry.ensures.value known.in_ok-entry.is (ap home known.end-entry)
+
 -- ---- place_in_vec
 
-pub priority-impl-PriorityState-place_in_vec-update_indices_from-requires {𝓁} :
-    priority-impl-PriorityState-place_in_vec-update_indices_from-requires-goal {𝓁}
-priority-impl-PriorityState-place_in_vec-update_indices_from-requires known i y _ at_i =
+pub priority-impl-PriorityState-place_in_vec-update_indices_from-requires-clause-distinct {𝓁} :
+    priority-impl-PriorityState-place_in_vec-update_indices_from-requires-clause-distinct-goal {𝓁}
+priority-impl-PriorityState-place_in_vec-update_indices_from-requires-clause-distinct known =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let p = known.position-insert_pos.result in
+    let seen : known.deref.result.now ≡ old.vec = known.deref.ensures.value in
+    let inside : p ≤ length old.vec = omega (known.position-insert_pos.ensures.inside, ap length seen) in
+    subst AreDistinct (sym known.insert.ensures.value) (listed_distinct _ _
+      (placed x p known.requires.0 known.requires.1 known.requires.2 inside
+        (subst (λ l. Finds (λ y. item_cmp y x) l (Ok p) ⊎ Finds (λ y. item_cmp y x) l (Err p)) seen known.position-insert_pos.ensures.value)).listed)
+
+pub priority-impl-PriorityState-place_in_vec-update_indices_from-requires-clause-entries {𝓁} :
+    priority-impl-PriorityState-place_in_vec-update_indices_from-requires-clause-entries-goal {𝓁}
+priority-impl-PriorityState-place_in_vec-update_indices_from-requires-clause-entries known i y _ at_i =
     let old = known.args.self.old in
     let p = known.position-insert_pos.result in
     let inside : p ≤ length old.vec = omega (known.position-insert_pos.ensures.inside, ap length known.deref.ensures.value) in
@@ -261,8 +299,8 @@ priority-impl-PriorityState-extract-remove-item-allowed known past =
     let (x, same, at_p) = found_listed id p it.now.priority q there in
     absurd (omega (at_bound old.vec p at_p, past))
 
-pub priority-impl-PriorityState-extract-update_indices_from-requires {𝓁} : priority-impl-PriorityState-extract-update_indices_from-requires-goal {𝓁}
-priority-impl-PriorityState-extract-update_indices_from-requires known i y _ at_i =
+pub priority-impl-PriorityState-extract-update_indices_from-requires-clause-entries {𝓁} : priority-impl-PriorityState-extract-update_indices_from-requires-clause-entries-goal {𝓁}
+priority-impl-PriorityState-extract-update_indices_from-requires-clause-entries known i y _ at_i =
     let old = known.args.self.old in
     let id = known.args.id in
     let q = known.requires.0 in
@@ -276,6 +314,18 @@ priority-impl-PriorityState-extract-update_indices_from-requires known i y _ at_
   where
     came : (l : List Item) (p i : ℕ) (y : Item) → HasAt (without l p) i y → (k : ℕ) × ⊤ × HasAt l k y
     came l p i y h = elim (without_cases l p i y h) [ inl it ↦ (i, tt, it.1) | inr it ↦ (suc i, tt, it.1) ]
+
+pub priority-impl-PriorityState-extract-update_indices_from-requires-clause-distinct {𝓁} : priority-impl-PriorityState-extract-update_indices_from-requires-clause-distinct-goal {𝓁}
+priority-impl-PriorityState-extract-update_indices_from-requires-clause-distinct known =
+    let old = known.args.self.old in
+    let q = known.requires.0 in
+    let it = known.expect-entry.result in
+    let p = known.in-Vec.field-0 in
+    let there = entry_there old.entries known.args.id known.get.result it (Vec p) known.get.ensures.value known.expect-entry.ensures.value
+      known.in-Vec.is in
+    let (x, same, at_p) = found_listed known.args.id p it.now.priority q there in
+    subst AreDistinct (sym (known.remove-item.ensures.rest ∙ ap (λ n. take p old.vec ++ drop n old.vec) {x = p + 1} {y = suc p} omega))
+      (listed_distinct _ _ (out_list x p q at_p).listed)
 
 pub priority-impl-PriorityState-extract-assert!abort-else-remove-allowed {𝓁} : priority-impl-PriorityState-extract-assert!abort-else-remove-allowed-goal {𝓁}
 priority-impl-PriorityState-extract-assert!abort-else-remove-allowed known _ =
@@ -353,10 +403,15 @@ priority-impl-PriorityState-extract-returns-clause-is known =
 pub priority-impl-PriorityState-steer-place-requires {𝓁} : priority-impl-PriorityState-steer-place-requires-goal {𝓁}
 priority-impl-PriorityState-steer-place-requires known =
     let out = known.extract-item.ensures in
-    let made = known.borrow-extract.new in
+    let made = known.borrow-extract-2.new in
     (subst (λ id. Queue [ id ] (homes made.entries) made.vec made.overflow) (sym out.is) out.out,
       subst (HasEntry (homes made.entries)) (sym out.is)
         (same_entries (homes known.args.self.old.entries) (homes made.entries) out.counts known.args.id known.requires.1))
+
+pub priority-impl-PriorityState-steer-expect-now-allowed {𝓁} : priority-impl-PriorityState-steer-expect-now-allowed-goal {𝓁}
+priority-impl-PriorityState-steer-expect-now-allowed known none =
+    let (e, there) = homes_some known.args.self.old.entries known.args.id known.requires.1 in
+    absurd (grind only (there, known.get.ensures.value, none))
 
 -- ---- place
 
@@ -402,7 +457,7 @@ priority-impl-PriorityState-place-place_in_vec-requires known =
       let same : f ≡ top = grind only (first_is known.first.ensures.value known.in-Some.is, is) in
       subst (λ y. Before y x) same (sym known.cmp.ensures.value ∙ known.is_lt.ensures.value.0 known.if-is_lt.is) in
     let (alters, made) = known.assert!insert.ensures.value.1 in
-    ready known.update_location.ensures.value refl made
+    ready known.update_location.ensures.moves refl made
       (swap x top rest q is_for is leads (subst (Ascends item_cmp) made alters.1.ascends))
 
 pub priority-impl-PriorityState-place-returns-then-is_lt-clause-counts {𝓁} : priority-impl-PriorityState-place-returns-then-is_lt-clause-counts-goal {𝓁}
@@ -412,7 +467,7 @@ priority-impl-PriorityState-place-returns-then-is_lt-clause-counts known =
     let (q, is_for, same) = prioritized old.entries known.borrow-get_mut.new x known.get_mut.result known.expect.result old.vec
         old.overflow known.get_mut.ensures.value known.expect.ensures.value (ap (λ e. e.priority) known.end-value)
         known.requires.0 in
-    known.place_in_vec.ensures.counts ∙ ap counts known.update_location.ensures.value
+    known.place_in_vec.ensures.counts ∙ ap counts known.update_location.ensures.moves
     ∙ moved_counts (homes known.borrow-get_mut.new) x.id Overflow ∙ same
 
 pub priority-impl-PriorityState-place-place_in_vec-then-len-lt255-requires {𝓁} : priority-impl-PriorityState-place-place_in_vec-then-len-lt255-requires-goal {𝓁}
@@ -474,7 +529,7 @@ priority-impl-PriorityState-place-returns-then-is_gt-clause-rests known =
     let leads : Before low x = laws.flipped item_total {x = x} {y = low}
       (sym known.cmp-2.ensures.value ∙ known.is_gt.ensures.value.0 known.if-is_gt.is) in
     let (alters, made) = known.assert!insert-then-is_gt.ensures.value.1 in
-    renamed (ap (λ s. homes s.entries) known.end-self ∙ known.update_location-then-is_gt.ensures.value)
+    renamed (ap (λ s. homes s.entries) known.end-self ∙ known.update_location-then-is_gt.ensures.moves)
       (ap (λ s. s.vec) known.end-self) (ap (λ s. s.overflow) known.end-self ∙ made)
       (behind_list x low (n - 1) q is_for is_last there leads (subst (Ascends item_cmp) made alters.1.ascends))
 
@@ -485,8 +540,22 @@ priority-impl-PriorityState-place-returns-then-is_gt-clause-counts known =
     let (q, is_for, same) = prioritized old.entries known.borrow-get_mut.new x known.get_mut.result known.expect.result old.vec
         old.overflow known.get_mut.ensures.value known.expect.ensures.value (ap (λ e. e.priority) known.end-value)
         known.requires.0 in
-    ap (λ s. counts (homes s.entries)) known.end-self ∙ ap counts known.update_location-then-is_gt.ensures.value
+    ap (λ s. counts (homes s.entries)) known.end-self ∙ ap counts known.update_location-then-is_gt.ensures.moves
     ∙ moved_counts (homes known.borrow-get_mut.new) x.id Overflow ∙ same
+
+pub priority-impl-PriorityState-place-assert!abort-else-insert-3-allowed {𝓁} : priority-impl-PriorityState-place-assert!abort-else-insert-3-allowed-goal {𝓁}
+priority-impl-PriorityState-place-assert!abort-else-insert-3-allowed known _ =
+    let old = known.args.self.old in
+    let x = known.args.item in
+    let (q, is_for, same) = prioritized old.entries known.borrow-get_mut.new x known.get_mut.result known.expect.result old.vec
+        old.overflow known.get_mut.ensures.value known.expect.ensures.value (ap (λ e. e.priority) known.end-value)
+        known.requires.0 in
+    let n = length old.vec in
+    let is_last : n ≡ suc (n - 1) = omega (known.if-len-lt255.is, known.len.ensures.value) in
+    let last = known.unwrap-removed.result in
+    let gone : HasAt old.vec (n - 1) last = sym known.pop.ensures.last ∙ known.unwrap-removed.ensures.value in
+    let new = demoted_is_new x last (n - 1) q is_last gone in
+    absurd (grind only (new, known.assert!insert-2.ensures.value.0, known.assert!if-insert-2.is))
 
 pub priority-impl-PriorityState-place-update_location-2-requires {𝓁} : priority-impl-PriorityState-place-update_location-2-requires-goal {𝓁}
 priority-impl-PriorityState-place-update_location-2-requires known =
@@ -524,7 +593,7 @@ priority-impl-PriorityState-place-place_in_vec-2-requires known =
       absurd (grind only (known.is_gt.ensures.value.1 (known.cmp-2.ensures.value ∙ ap (item_cmp x) (sym same) ∙ one),
         known.if-is_gt.is)) in
     let (alters, made) = known.assert!insert-2.ensures.value.1 in
-    ready known.update_location-2.ensures.value known.pop.ensures.rest made
+    ready known.update_location-2.ensures.moves known.pop.ensures.rest made
       (demote x last (n - 1) q is_for is_last gone not_behind (subst (Ascends item_cmp) made alters.1.ascends))
 
 pub priority-impl-PriorityState-place-returns-clause-counts {𝓁} : priority-impl-PriorityState-place-returns-clause-counts-goal {𝓁}
@@ -534,16 +603,16 @@ priority-impl-PriorityState-place-returns-clause-counts known =
     let (q, is_for, same) = prioritized old.entries known.borrow-get_mut.new x known.get_mut.result known.expect.result old.vec
         old.overflow known.get_mut.ensures.value known.expect.ensures.value (ap (λ e. e.priority) known.end-value)
         known.requires.0 in
-    known.place_in_vec-2.ensures.counts ∙ ap counts known.update_location-2.ensures.value
+    known.place_in_vec-2.ensures.counts ∙ ap counts known.update_location-2.ensures.moves
     ∙ moved_counts (homes known.borrow-get_mut.new) known.unwrap-removed.result.id Overflow ∙ same
 
 -- ---- remove
 
-pub priority-impl-PriorityState-remove-remove-waker-requires {𝓁} : priority-impl-PriorityState-remove-remove-waker-requires-goal {𝓁}
-priority-impl-PriorityState-remove-remove-waker-requires known =
+pub priority-impl-PriorityState-remove-remove-requires {𝓁} : priority-impl-PriorityState-remove-remove-requires-goal {𝓁}
+priority-impl-PriorityState-remove-remove-requires known =
     let old = known.args.self.old in
     let id = known.args.id in
-    let made = known.borrow-extract.new in
+    let made = known.borrow-extract-2.new in
     let out = known.extract.ensures in
     let has = same_entries (homes old.entries) (homes made.entries) out.counts id known.requires.1 in
     homes_some made.entries id has
@@ -552,12 +621,12 @@ pub priority-impl-PriorityState-remove-update_location-requires {𝓁} : priorit
 priority-impl-PriorityState-remove-update_location-requires known =
     let old = known.args.self.old in
     let id = known.args.id in
-    let made = known.borrow-extract.new in
+    let made = known.borrow-extract-2.new in
     let out = known.extract.ensures in
     let has = same_entries (homes old.entries) (homes made.entries) out.counts id known.requires.1 in
     let es = known.borrow-remove.new in
     let is : homes es ≡ set (homes made.entries) id None =
-      ap homes known.remove-waker.ensures.frees ∙ homes_freed made.entries id in
+      ap homes known.remove.ensures.frees ∙ homes_freed made.entries id in
     let q : Queue [] (homes es) made.vec made.overflow = renamed is refl refl (entry_freed id out.out has) in
     let top = known.in-Some.field-0 in
     let is_first : keys made.overflow ≡ top ∷ keys known.borrow-pop_first.new = popped known.pop_first.ensures.value known.in-Some.is in
@@ -567,12 +636,12 @@ pub priority-impl-PriorityState-remove-returns-clause-rests {𝓁} : priority-im
 priority-impl-PriorityState-remove-returns-clause-rests known =
     let old = known.args.self.old in
     let id = known.args.id in
-    let made = known.borrow-extract.new in
+    let made = known.borrow-extract-2.new in
     let out = known.extract.ensures in
     let has = same_entries (homes old.entries) (homes made.entries) out.counts id known.requires.1 in
     let es = known.borrow-remove.new in
     let is : homes es ≡ set (homes made.entries) id None =
-      ap homes known.remove-waker.ensures.frees ∙ homes_freed made.entries id in
+      ap homes known.remove.ensures.frees ∙ homes_freed made.entries id in
     let q : Queue [] (homes es) made.vec made.overflow = renamed is refl refl (entry_freed id out.out has) in
     let ends = known.end-self in
     let steps = known.after-if-was_in_vec in
@@ -582,7 +651,7 @@ priority-impl-PriorityState-remove-returns-clause-rests known =
         let rest = way.borrow-pop_first.new in
         let is_first : keys made.overflow ≡ top ∷ keys rest = popped way.pop_first.ensures.value way.in-Some.is in
         renamed
-          (ap (λ s. homes s.entries) ends ∙ ap homes way.self-entries-is ∙ way.update_location.ensures.value
+          (ap (λ s. homes s.entries) ends ∙ ap homes way.self-entries-is ∙ way.update_location.ensures.moves
             ∙ ap (λ n. moved (homes es) top.id (Vec n)) way.len-tail.ensures.value)
           (ap (λ s. s.vec) ends ∙ way.self-vec-is ∙ way.push.ensures.value)
           (ap (λ s. s.overflow) ends ∙ way.self-overflow-is)
@@ -602,69 +671,16 @@ pub priority-impl-PriorityState-remove-returns-clause-counts {𝓁} : priority-i
 priority-impl-PriorityState-remove-returns-clause-counts known =
     let old = known.args.self.old in
     let id = known.args.id in
-    let made = known.borrow-extract.new in
+    let made = known.borrow-extract-2.new in
     let out = known.extract.ensures in
     let has = same_entries (homes old.entries) (homes made.entries) out.counts id known.requires.1 in
     let es = known.borrow-remove.new in
     let freed : counts (homes es) ≡ less (counts (homes old.entries)) (one id) =
-      ap counts (ap homes known.remove-waker.ensures.frees ∙ homes_freed made.entries id)
+      ap counts (ap homes known.remove.ensures.frees ∙ homes_freed made.entries id)
       ∙ counts_freed (homes made.entries) id has ∙ ap (λ c. less c (one id)) out.counts in
     ap (λ s. counts (homes s.entries)) known.end-self ∙ elim known.after-if-was_in_vec.branch [
       | inl way ↦
-        ap (λ es. counts (homes es)) way.self-entries-is ∙ ap counts way.update_location.ensures.value
+        ap (λ es. counts (homes es)) way.self-entries-is ∙ ap counts way.update_location.ensures.moves
         ∙ moved_counts (homes es) way.in-Some.field-0.id (Vec way.len-tail.result) ∙ freed
       | inr way ↦ ap (λ es. counts (homes es)) way.self-entries-is ∙ freed
     ]
-
--- ---- Behind the lock
-
--- What a claim shows of the queue.
-pub claimed_is_there : {claim : Counts} {rolled : List ℕ} {name id : ℕ} {hs : List (Option Home)}
-    → claim ≡ record { name = name; counts = one id } → fits claim.counts rolled ≡ true → rolled ≡ counts hs
-    → HasEntry hs id
-claimed_is_there {claim = claim} {id = id} {hs = hs} is there same =
-    claimed_entry hs id (subst (λ c. fits c (counts hs) ≡ true) (ap (λ (c : Counts). c.counts) is)
-      (subst (λ c. fits claim.counts c ≡ true) same there))
-
-pub priority-impl-Shared-parked-expect-entry-allowed {𝓁} : priority-impl-Shared-parked-expect-entry-allowed-goal {𝓁}
-priority-impl-Shared-parked-expect-entry-allowed known none =
-    let old = known.args.self.old.state in
-    absurd (lends old.entries known.borrow-get_mut.new known.args.id known.get_mut.result known.get_mut.ensures.value
-      (claimed_is_there known.requires known.check.ensures.there known.ranges.self-invariant.claimed) none)
-
-pub priority-impl-Shared-parked-invariant_of-self {𝓁} : priority-impl-Shared-parked-invariant_of-self-goal {𝓁}
-priority-impl-Shared-parked-invariant_of-self known =
-    let old = known.args.self.old.state in
-    let was = known.ranges.self-invariant in
-    let same = lent_same old.entries known.borrow-get_mut.new known.args.id known.get_mut.result known.expect-entry.result
-      known.get_mut.ensures.value known.expect-entry.ensures.value (ap home known.end-entry) in
-    record {
-      rests = renamed same refl refl was.rests;
-      claimed = ap (λ (c : Counts). c.counts) known.check.ensures.same.0 ∙ was.claimed ∙ sym (ap counts same);
-      quiet = was.quiet;
-    }
-
-pub priority-impl-PriorityQueue-removed-closure-1-FnOnce-call_once-remove-requires {𝓁} : priority-impl-PriorityQueue-removed-closure-1-FnOnce-call_once-remove-requires-goal {𝓁}
-priority-impl-PriorityQueue-removed-closure-1-FnOnce-call_once-remove-requires known =
-    (known.ranges.parameter-1-field-0-invariant.rests,
-      claimed_is_there known.requires.lower known.release.ensures.there known.ranges.parameter-1-field-0-invariant.claimed)
-
-pub priority-impl-PriorityQueue-reuse-closure-1-FnOnce-call_once-invariant_of-shared {𝓁} : priority-impl-PriorityQueue-reuse-closure-1-FnOnce-call_once-invariant_of-shared-goal {𝓁}
-priority-impl-PriorityQueue-reuse-closure-1-FnOnce-call_once-invariant_of-shared known =
-    let was = known.ranges.parameter-1-field-0-invariant in
-    record { rests = was.rests; claimed = was.claimed; quiet = known.requires.lower }
-
-pub priority-impl-PriorityHandle-current-closure-1-FnOnce-call_once-rank-requires {𝓁} : priority-impl-PriorityHandle-current-closure-1-FnOnce-call_once-rank-requires-goal {𝓁}
-priority-impl-PriorityHandle-current-closure-1-FnOnce-call_once-rank-requires known =
-    claimed_is_there known.requires.lower known.check.ensures.there known.ranges.parameter-1-field-0-invariant.claimed
-
-pub priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-steer-requires {𝓁} : priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-steer-requires-goal {𝓁}
-priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-steer-requires known =
-    (known.ranges.parameter-1-field-0-invariant.rests,
-      claimed_is_there known.requires.lower known.check.ensures.there known.ranges.parameter-1-field-0-invariant.claimed)
-
-pub priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-rank-requires {𝓁} : priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-rank-requires-goal {𝓁}
-priority-impl-PriorityHandle-steered-closure-1-FnOnce-call_once-rank-requires known =
-    same_entries (homes known.args.parameter-1.old.state.entries) (homes known.borrow-steer.new.entries)
-      known.steer.ensures.counts known.args.self.id
-      (claimed_is_there known.requires.lower known.check.ensures.there known.ranges.parameter-1-field-0-invariant.claimed)

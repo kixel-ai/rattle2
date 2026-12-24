@@ -2287,10 +2287,10 @@ Each has [a test](generated/moq_session/tests/announce.rs) that fails without it
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 139,143 | 33,438 | −76% | 20,341 |
+| 1 of 64 B | 139,143 | 33,440 | −76% | 20,341 |
 | 30 of 64 B | 472,452 | 86,519 | −82% | 72,372 |
-| 30 of 1200 B | 475,689 | 275,416 | −42% | 148,113 |
-| 30 of 1200 B, each as it comes | 1,276,708 | 447,499 | −65% | 191,140 |
+| 30 of 1200 B | 475,689 | 275,406 | −42% | 148,113 |
+| 30 of 1200 B, each as it comes | 1,276,708 | 447,491 | −65% | 191,146 |
 
 These don't do the same work. `moq-net` also has timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 

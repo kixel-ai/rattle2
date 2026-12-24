@@ -65,11 +65,10 @@ impl Place {
 
 /// The elements whose `Vec`s JavaScript can use, since a package exports the functions for it.
 pub struct Elements {
-    /// The crate whose own types can be some.
-    pub crate_name: String,
     /// Those that the library has.
     pub library: Vec<Id>,
-    /// Those that this crate has to have.
+    /// Those that this package has to have: each struct and enum that its exports have a `Vec` of. Another package can have them
+    /// too, and either one's functions take the other's `Vec`.
     pub own: BTreeMap<String, (Id, Surface)>,
 }
 
@@ -81,9 +80,7 @@ impl Elements {
         }
         match emitter.types.get(id) {
             Type::Named(path, arguments)
-                if arguments.is_empty()
-                    && path.split("::").next() == Some(&*self.crate_name)
-                    && matches!(surface, Surface::Named { .. }) =>
+                if arguments.is_empty() && matches!(surface, Surface::Named { .. }) =>
             {
                 self.own.insert(path.clone(), (id, surface.clone()));
                 Ok(())

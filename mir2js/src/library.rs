@@ -94,7 +94,7 @@ impl Element {
         }
     }
 
-    /// A crate's own types that its exports have a `Vec` of.
+    /// The types that the library has no functions for, and that a crate's exports have a `Vec` of.
     pub fn own(emitter: &Emitter, elements: &Elements) -> Vec<Element> {
         let all = elements.own.values();
         all.map(|(id, surface)| Element::new(emitter, *id, surface.clone(), false))

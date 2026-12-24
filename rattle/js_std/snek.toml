@@ -31,7 +31,7 @@ copy = [
   "js_std::copies::set",
   "js_std::copies::truncate",
 ]
-# For any other one. A crate whose own type is an element has these and the first for it.
+# For any other one. A crate whose exports have a `Vec` of a struct or an enum has these and the first for it.
 other = ["js_std::vec::at"]
 copied = [
   "u8", "u16", "u32", "u64", "u128", "usize",

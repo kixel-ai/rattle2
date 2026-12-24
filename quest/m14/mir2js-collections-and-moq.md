@@ -8,17 +8,14 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 ## Plan
 
-**Before the collections**
+[The README](/README.md#straight-to-typescript) says what is there: `usize`s that are always plain use JavaScript's own operators, and all packages share Rattle's `Vec` and `String` from `js_std`.
 
-- **`usize` first.** [The spike](/README.md#straight-to-typescript) lost most of its time to sums of indexes, each a call that looks whether both numbers are plain. Find which ones always are, such as lengths and indexes, and use JavaScript's own operators for those. `just js-bench` measures it.
-- **An API for callers:** the exports are flat. Wrap them in what the `.d.ts` of [Node and React Native](/quest/m13/ffi-node-and-react-native.md) says, once that is there, and count the wrappers in the sizes.
+**An API for callers**
 
-**The standard library**
-
-- A crate `rattle/js_std` exports Rattle's `Vec` for bytes, for each type of number and for objects, `String`, and later the maps. `snek js` makes the shared package of it, as of any crate.
-- A crate whose program has one of these instances imports it. A `Vec` of a crate's own type belongs to that crate's package, which exports it, and other packages import it from there. `snek js` refuses to export an instance that neither has, as another package couldn't take it.
-- Each type has explicit calls to and from JavaScript's own: a `Uint8Array` as a view and as a copy, and a `string`, which fails for text that UTF-8 can't hold. No export converts by itself.
-- Test a `Vec` and a `String` that go from one package to another in one bundle. Measure what the split adds to a page that uses one crate.
+- The exports are flat but for a `Vec` and a `String`. Wrap them in what the `.d.ts` of [Node and React Native](/quest/m13/ffi-node-and-react-native.md) says, once that is there, and count the wrappers in the sizes.
+- A `Vec` of a tuple or of another `Vec` is refused, as no package has the functions for it. `moq_wire` and the others say which ones a caller needs. Add those of plain elements to `[js.vec]` in [`js_std`'s `snek.toml`](/rattle/js_std/snek.toml).
+- A map is a value of `js_std` too. Give it a class in the runtime's `values.ts` and a rule in `mir2js/src/shell.rs`, as a `Vec` has. `js_std` can only have the functions for keys and values that it knows, so a crate with others has its own, as with a `Vec` of its structs.
+- Only functions of `alloc`, `std`, `heap` and `js_std` are shared, with the same generic arguments and the same memory. Those of `core` stay in each package, as they are small and get faster with what is known of one caller.
 
 **What the core spike leaves out**
 

@@ -25,7 +25,6 @@ impl<'i> Module<'i> {
         Module {
             describer: Describer::new(interface),
             elements: Elements {
-                crate_name: interface.name.clone(),
                 library,
                 own: BTreeMap::new(),
             },

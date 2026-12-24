@@ -1,0 +1,305 @@
+-- How many of some numbers are so, and which bits of a page's words are set. No goal is cited here.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Numbers.Bits use TrailingZeros, count_ones
+from Rattle.kuic_buffer.specs.Lemmas use cases
+from Rattle.kuic_buffer.specs.State use between, is_set, tally
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, bit_or, cond, false, inl, inr, length, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌^◌, ◌||◌
+from native.Bits use
+    bit_not_of_lt, digit_laws, test_bit, test_bit-bit_and, test_bit-bit_not, test_bit-bit_or, test_bit-div-two-pow, test_bit-mod-two-pow,
+    test_bit-mul-two-pow, test_bit-two-pow-sub-one, test_bit_def, test_bit_of_lt-two-pow, two-pow-pos, zero-test_bit
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, get_or, get_or-eq_default, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev one : Bool → ℕ
+one it = cond it 1 0
+
+-- ---- Counting
+
+-- The same number of them, wherever they are.
+pub tally_moved : (f g : ℕ → Bool) (a b count : ℕ) → ((i : ℕ) → i < count → f (a + i) ≡ g (b + i)) → tally f a count ≡ tally g b count
+unfolding tally
+tally_moved _ _ _ _ zero _ = refl
+tally_moved f g a b (suc count) same =
+    let here : f a ≡ g b = grind only (same 0 omega) in
+    omega (ap one here,
+      tally_moved f g (suc a) (suc b) count (λ i lt.
+        let left : suc a + i ≡ a + suc i = omega in
+        let right : b + suc i ≡ suc b + i = omega in
+        ap f left ∙ same (suc i) (omega lt) ∙ ap g right))
+
+pub tally_same : (f g : ℕ → Bool) (from_ count : ℕ) → ((i : ℕ) → from_ ≤ i → i < from_ + count → f i ≡ g i)
+    → tally f from_ count ≡ tally g from_ count
+tally_same f g from_ count same = tally_moved f g from_ from_ count (λ i lt. same (from_ + i) omega (omega lt))
+
+pub tally_split : (f : ℕ → Bool) (from_ a b : ℕ) → tally f from_ (a + b) ≡ tally f from_ a + tally f (from_ + a) b
+unfolding tally
+tally_split f from_ zero b =
+    let zero_ : zero + b ≡ b = omega in
+    let here : from_ ≡ from_ + zero = omega in
+    ap (tally f from_) zero_ ∙ ap (λ n. tally f n b) here ∙ omega
+tally_split f from_ (suc a) b =
+    let next : suc a + b ≡ suc (a + b) = omega in
+    let here : suc from_ + a ≡ from_ + suc a = omega in
+    omega (ap (tally f from_) next, tally_split f (suc from_) a b, ap (λ n. tally f n b) here)
+
+pub tally_front : (f : ℕ → Bool) (a b : ℕ) → tally f 0 (a + b) ≡ tally f 0 a + tally f a b
+tally_front f a b = let here : 0 + a ≡ a = omega in tally_split f 0 a b ∙ ap (λ n. tally f 0 a + tally f n b) here
+
+pub tally_most : (f : ℕ → Bool) (from_ count : ℕ) → tally f from_ count ≤ count
+unfolding tally
+tally_most _ _ zero = omega
+tally_most f from_ (suc count) = omega (small (f from_), tally_most f (suc from_) count)
+  where
+    small : (it : Bool) → cond it 1 0 ≤ 1
+    small true = omega
+    small false = omega
+
+pub tally_none : (f : ℕ → Bool) (from_ count : ℕ) → ((i : ℕ) → from_ ≤ i → i < from_ + count → f i ≡ false) → tally f from_ count ≡ 0
+unfolding tally
+tally_none _ _ zero _ = refl
+tally_none f from_ (suc count) none =
+    omega (ap one (none from_ omega omega), tally_none f (suc from_) count (λ i after before. none i (omega after) (omega before)))
+
+pub tally_all : (f : ℕ → Bool) (from_ count : ℕ) → ((i : ℕ) → from_ ≤ i → i < from_ + count → f i ≡ true) → tally f from_ count ≡ count
+unfolding tally
+tally_all _ _ zero _ = refl
+tally_all f from_ (suc count) all =
+    omega (ap one (all from_ omega omega), tally_all f (suc from_) count (λ i after before. all i (omega after) (omega before)))
+
+-- If there is none, each isn't.
+pub tally_zero : (f : ℕ → Bool) (from_ count : ℕ) → tally f from_ count ≡ 0 → (i : ℕ) → from_ ≤ i → i < from_ + count → f i ≡ false
+unfolding tally
+tally_zero _ _ zero _ _ after before = absurd (omega (after, before))
+tally_zero f from_ (suc count) none i after before =
+    let cases : (from_ ≡ i) ⊎ (suc from_ ≤ i) = omega after in
+    elim cases [
+      | inl here ↦ ap f (sym here) ∙ no (f from_) (omega none)
+      | inr later ↦ tally_zero f (suc from_) count (omega none) i later (omega before)
+    ]
+  where
+    no : (it : Bool) → cond it 1 0 ≤ 0 → it ≡ false
+    no true is = absurd (omega is)
+    no false _ = refl
+
+-- If there are some, here is one.
+pub tally_some : (f : ℕ → Bool) (from_ count : ℕ) → 0 < tally f from_ count → (i : ℕ) × (from_ ≤ i) × (i < from_ + count) × (f i ≡ true)
+unfolding tally
+tally_some _ _ zero some = absurd (omega some)
+tally_some f from_ (suc count) some = by (f from_) refl (tally_some f (suc from_) count)
+  where
+    by : (it : Bool) → f from_ ≡ it
+        → (0 < tally f (suc from_) count → (i : ℕ) × (suc from_ ≤ i) × (i < suc from_ + count) × (f i ≡ true))
+        → (i : ℕ) × (from_ ≤ i) × (i < from_ + suc count) × (f i ≡ true)
+    by true is _ = (from_, omega, omega, is)
+    by false is later =
+      let (i, after, before, set_) = later (omega (some, ap one is)) in
+      (i, omega after, omega before, set_)
+
+-- ---- A range
+
+pub is_between : (start end i : ℕ) → start ≤ i → i < end → between start end i ≡ true
+is_between start end i after before = grind only (after, before)
+
+pub isnt_between : (start end i : ℕ) → (i < start) ⊎ (end ≤ i) → between start end i ≡ false
+isnt_between start end i (inl before) = grind only before
+isnt_between start end i (inr after) = grind only after
+
+-- After a range became so, or not so.
+pub tally_range : (f g : ℕ → Bool) (start end all : ℕ) (to : Bool) → start ≤ end → end ≤ all
+    → ((i : ℕ) → g i ≡ cond (between start end i) to (f i))
+    → tally g 0 all + tally f start (end - start) ≡ tally f 0 all + cond to (end - start) 0
+tally_range f g start end all to one two is =
+    let size : all ≡ start + ((end - start) + (all - end)) = omega (one, two) in
+    let parts = λ (it : ℕ → Bool).
+      ap (tally it 0) size ∙ tally_front it start ((end - start) + (all - end))
+      ∙ ap (λ n. tally it 0 start + n) (tally_split it start (end - start) (all - end)) in
+    let front = tally_same g f 0 start (λ i _ lt. is i ∙ ap (λ b. cond b to (f i)) (isnt_between start end i (inl (omega lt)))) in
+    let back = tally_same g f (start + (end - start)) (all - end)
+      (λ i after _. is i ∙ ap (λ b. cond b to (f i)) (isnt_between start end i (inr (omega (after, one))))) in
+    let inner : (i : ℕ) → start ≤ i → i < start + (end - start) → g i ≡ to =
+      λ i after before. is i ∙ ap (λ b. cond b to (f i)) (is_between start end i after (omega (before, one))) in
+    omega (parts f, parts g, front, back, middle to inner)
+  where
+    middle : (to : Bool) → ((i : ℕ) → start ≤ i → i < start + (end - start) → g i ≡ to) → tally g start (end - start) ≡ cond to (end - start) 0
+    middle true all_ = tally_all g start (end - start) all_
+    middle false none = tally_none g start (end - start) none
+
+-- ---- Words
+
+pub count_tally : (width n : ℕ) → count_ones width n ≡ tally (test_bit n) 0 width
+unfolding tally
+count_tally zero _ = refl
+count_tally (suc width) n =
+    let last : width + 1 ≡ suc width = omega in
+    omega (count_tally width n, tally_front (test_bit n) width 1, ap (tally (test_bit n) 0) last, bit (n / 2 ^ width % 2) omega,
+      ap one (test_bit_def n width))
+  where
+    bit : (it : ℕ) → it < 2 → it ≡ cond (eqb it 1) 1 0
+    bit it small = grind only small
+
+pub is_at : (words : List ℕ) (at value : ℕ) → get_elem? words at ≡ Some value → get_or words at 0 ≡ value
+is_at [] _ _ is = absurd (grind only is)
+is_at (_ ∷ _) zero _ is = grind only is
+is_at (_ ∷ rest) (suc at) value is = is_at rest at value is
+
+-- A bit of a word, by its number in the page.
+pub bit_at : (words : List ℕ) (at i word : ℕ) → get_elem? words (at / 64) ≡ Some word → at % 64 + i < 64 → is_set words (at + i) ≡ test_bit word (at % 64 + i)
+bit_at words at i word is small =
+    let one : (at + i) / 64 ≡ at / 64 = omega small in
+    let two : (at + i) % 64 ≡ at % 64 + i = omega small in
+    ap (λ n. test_bit (get_or words n 0) ((at + i) % 64)) one ∙ ap (λ n. test_bit n ((at + i) % 64)) (is_at words (at / 64) word is) ∙ ap (test_bit word) two
+
+-- How many of a word's bits are set, in a range.
+pub word_count : (words : List ℕ) (at len word mask : ℕ) → get_elem? words (at / 64) ≡ Some word → at % 64 + len ≤ 64
+    → ((i : ℕ) → test_bit mask i ≡ between (at % 64) (at % 64 + len) i)
+    → count_ones 64 (bit_and word mask) ≡ tally (is_set words) at len
+word_count words at len word mask is small masks =
+    let low = at % 64 in
+    let bits = test_bit (bit_and word mask) in
+    let size : 64 ≡ low + (len + (64 - (low + len))) = omega small in
+    let front = tally_none bits 0 low (λ i _ lt. off i (inl (omega lt))) in
+    let back = tally_none bits (low + len) (64 - (low + len)) (λ i after _. off i (inr after)) in
+    let inner = tally_moved bits (is_set words) low at len
+      (λ i lt. test_bit-bit_and word mask (low + i)
+        ∙ ap (λ b. test_bit word (low + i) && b) (masks (low + i) ∙ is_between low (low + len) (low + i) omega (omega lt))
+        ∙ and_true (test_bit word (low + i)) ∙ sym (bit_at words at i word is (omega (lt, small)))) in
+    count_tally 64 (bit_and word mask) ∙ ap (tally bits 0) size
+      ∙ omega (tally_front bits low (len + (64 - (low + len))), tally_split bits low len (64 - (low + len)), front, back, inner)
+  where
+    and_true : (it : Bool) → (it && true) ≡ it
+    and_true true = refl
+    and_true false = refl
+    and_false : (it : Bool) → (it && false) ≡ false
+    and_false true = refl
+    and_false false = refl
+    off : (i : ℕ) → (i < at % 64) ⊎ (at % 64 + len ≤ i) → test_bit (bit_and word mask) i ≡ false
+    off i out = test_bit-bit_and word mask i ∙ ap (λ b. test_bit word i && b) (masks i ∙ isnt_between (at % 64) (at % 64 + len) i out) ∙ and_false (test_bit word i)
+
+-- The bits from `low` on, `len` of them.
+pub mask_bits : (low len i : ℕ) → 0 < len → low + len ≤ 64 → test_bit (((2 ^ 64 - 1) / 2 ^ (64 - len)) * 2 ^ low % 2 ^ 64) i ≡ between low (low + len) i
+mask_bits low len i some within = simp digit_laws (grind only (some, within))
+
+-- The lowest bits, up to the first that isn't set.
+pub trailing : (n count : ℕ) → n < 2 ^ 64 → TrailingZeros 64 (2 ^ 64 - 1 - n) count
+    → ((i : ℕ) → i < count → test_bit n i ≡ true) × (count < 64 → test_bit n count ≡ false)
+trailing n count small is =
+    (λ i lt. 
+        let none = sym (test_bit-mod-two-pow count flipped i) ∙ ap (λ it. test_bit it i) is.zeros ∙ zero-test_bit i in
+        grind only (none, flip i, lt, most),
+      λ lt.
+        let some : 0 < flipped = nonzero lt in
+        let bit = test_bit_def flipped count ∙ ap (λ it. eqb it 1) (is.below_one some).1 in
+        grind only (bit, flip count))
+  where
+    flipped : ℕ
+    flipped = 2 ^ 64 - 1 - n
+    flip : (i : ℕ) → test_bit flipped i ≡ (ltb i 64 && not (test_bit n i))
+    flip i = ap (λ it. test_bit it i) (sym (bit_not_of_lt 64 n small)) ∙ test_bit-bit_not 64 n i
+    cases_ : (flipped ≡ 0) ⊎ (0 < flipped)
+    cases_ = omega
+    most : count ≤ 64
+    most = elim cases_ [ inl none ↦ omega (is.of_zero none) | inr some ↦ omega (is.below_one some).0 ]
+    nonzero : count < 64 → 0 < flipped
+    nonzero lt = elim cases_ [ inl none ↦ absurd (omega (is.of_zero none, lt)) | inr some ↦ some ]
+
+-- ---- After one word changed
+
+is_other : (words : List ℕ) (at new i : ℕ) → i ≢ at → get_or (set words at new) i 0 ≡ get_or words i 0
+is_other [] _ _ _ _ = refl
+is_other (_ ∷ _) zero _ zero other = absurd (other refl)
+is_other (_ ∷ _) zero _ (suc _) _ = refl
+is_other (_ ∷ _) (suc _) _ zero _ = refl
+is_other (_ ∷ rest) (suc at) new (suc i) other = is_other rest at new i (λ same. other (ap (λ n. suc n) same))
+
+is_new : (words : List ℕ) (at new : ℕ) → at < length words → get_or (set words at new) at 0 ≡ new
+is_new [] _ _ within = absurd (omega within)
+is_new (_ ∷ _) zero _ _ = refl
+is_new (_ ∷ rest) (suc at) new within = is_new rest at new (omega within)
+
+-- One word got other bits in a range, and kept those around it.
+pub word_set : (words : List ℕ) (at len word new i : ℕ) (to : Bool) → get_elem? words (at / 64) ≡ Some word → at / 64 < length words
+    → at % 64 + len ≤ 64 → ((j : ℕ) → j < 64 → test_bit new j ≡ cond (between (at % 64) (at % 64 + len) j) to (test_bit word j))
+    → is_set (set words (at / 64) new) i ≡ cond (between at (at + len) i) to (is_set words i)
+word_set words at len word new i to is within small bits =
+    let cases : (i / 64 ≡ at / 64) ⊎ ((i / 64 ≡ at / 64) → ⊥) = omega in
+    elim cases [
+      | inl same ↦
+        let ranges : between (at % 64) (at % 64 + len) (i % 64) ≡ between at (at + len) i = spots same in
+        ap (λ n. test_bit (get_or (set words (at / 64) new) n 0) (i % 64)) same ∙ ap (λ n. test_bit n (i % 64)) (is_new words (at / 64) new within)
+          ∙ bits (i % 64) omega ∙ ap (λ b. cond b to (test_bit word (i % 64))) ranges
+          ∙ ap (λ n. cond (between at (at + len) i) to (test_bit n (i % 64))) (sym (is_at words (at / 64) word is))
+          ∙ ap (λ n. cond (between at (at + len) i) to (test_bit (get_or words n 0) (i % 64))) (sym same)
+      | inr other ↦
+        let out : (i < at) ⊎ (at + len ≤ i) = omega (other, small) in
+        ap (λ n. test_bit n (i % 64)) (is_other words (at / 64) new (i / 64) other)
+          ∙ sym (ap (λ b. cond b to (is_set words i)) (isnt_between at (at + len) i out))
+    ]
+  where
+    spots : i / 64 ≡ at / 64 → between (at % 64) (at % 64 + len) (i % 64) ≡ between at (at + len) i
+    spots same =
+      let cases : (i < at) ⊎ ((at ≤ i) × (i < at + len)) ⊎ (at + len ≤ i) = omega in
+      elim cases [
+        | inl lt ↦ isnt_between (at % 64) (at % 64 + len) (i % 64) (inl (omega (lt, same))) ∙ sym (isnt_between at (at + len) i (inl lt))
+        | inr (inl in_) ↦ is_between (at % 64) (at % 64 + len) (i % 64) (omega (in_, same)) (omega (in_, same)) ∙ sym (is_between at (at + len) i in_.0 in_.1)
+        | inr (inr ge) ↦ isnt_between (at % 64) (at % 64 + len) (i % 64) (inr (omega (ge, same))) ∙ sym (isnt_between at (at + len) i (inr ge))
+      ]
+
+pub or_bits : (word mask low high j : ℕ) → ((i : ℕ) → test_bit mask i ≡ between low high i)
+    → test_bit (bit_or word mask) j ≡ cond (between low high j) true (test_bit word j)
+or_bits word mask low high j masks =
+    test_bit-bit_or word mask j ∙ ap (λ b. test_bit word j || b) (masks j) ∙ by (test_bit word j) (between low high j)
+  where
+    by : (a b : Bool) → (a || b) ≡ cond b true a
+    by true true = refl
+    by true false = refl
+    by false true = refl
+    by false false = refl
+
+pub clear_bits : (word mask low high j : ℕ) → mask < 2 ^ 64 → j < 64 → ((i : ℕ) → test_bit mask i ≡ between low high i)
+    → test_bit (bit_and word (2 ^ 64 - 1 - mask)) j ≡ cond (between low high j) false (test_bit word j)
+clear_bits word mask low high j small under masks =
+    let below : ltb j 64 ≡ true = grind only under in
+    test_bit-bit_and word (2 ^ 64 - 1 - mask) j
+      ∙ ap (λ b. test_bit word j && b) (ap (λ n. test_bit n j) (sym (bit_not_of_lt 64 mask small)) ∙ test_bit-bit_not 64 mask j)
+      ∙ ap (λ b. test_bit word j && (b && not (test_bit mask j))) below ∙ ap (λ b. test_bit word j && not b) (masks j)
+      ∙ by (test_bit word j) (between low high j)
+  where
+    by : (a b : Bool) → (a && not b) ≡ cond b false a
+    by true true = refl
+    by true false = refl
+    by false true = refl
+    by false false = refl
+
+-- A longer range is a range and the one behind it.
+pub range_next : (start at more i : ℕ) (to old : Bool) → start ≤ at
+    → cond (between at (at + more) i) to (cond (between start at i) to old) ≡ cond (between start (at + more) i) to old
+range_next start at more i to old after =
+    let cases : (i < start) ⊎ ((start ≤ i) × (i < at)) ⊎ ((at ≤ i) × (i < at + more)) ⊎ (at + more ≤ i) = omega in
+    elim cases [
+      | inl lt ↦ rw (isnt_between at (at + more) i (inl (omega (lt, after))), isnt_between start at i (inl lt), isnt_between start (at + more) i (inl lt)) refl
+      | inr (inl one_) ↦ rw (isnt_between at (at + more) i (inl one_.1), is_between start at i one_.0 one_.1,
+          is_between start (at + more) i one_.0 (omega one_.1)) refl
+      | inr (inr (inl two)) ↦ rw (is_between at (at + more) i two.0 two.1, is_between start (at + more) i (omega (two.0, after)) two.1) refl
+      | inr (inr (inr ge)) ↦ rw (isnt_between at (at + more) i (inr ge), isnt_between start at i (inr (omega ge)), isnt_between start (at + more) i (inr ge)) refl
+    ]
+
+zeros : (n i : ℕ) → get_or {A = ℕ} (replicate n 0) i 0 ≡ zero
+unfolding replicate
+zeros zero _ = refl
+zeros (suc _) zero = refl
+zeros (suc n) (suc i) = zeros n i
+
+pub blank : (n i : ℕ) → is_set (replicate n 0) i ≡ false
+blank n i = ap (λ it. test_bit it (i % 64)) (zeros n (i / 64)) ∙ zero-test_bit (i % 64)
+
+pub bit_in : (words : List ℕ) (i : ℕ) → is_set words i ≡ true → i < 64 * length words
+bit_in words i is =
+    let cases : (i < 64 * length words) ⊎ (length words ≤ i / 64) = omega in
+    elim cases [
+      | inl lt ↦ lt
+      | inr ge ↦ absurd (grind only (is, ap (λ n. test_bit n (i % 64)) (get_or-eq_default words 0 {n = i / 64} ge) ∙ zero-test_bit (i % 64)))
+    ]

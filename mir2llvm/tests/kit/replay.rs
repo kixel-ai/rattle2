@@ -294,7 +294,7 @@ pub fn write(
     let name = subject.name;
     let mut manifest = format!(
         "[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\nautotests = false\n\n\
-         [dependencies]\nstand-ins = {{ path = \"{0}/stand-ins\" }}\n\n[dev-dependencies]\nrecord = {{ path = \"{0}/record\" }}\n",
+         [dependencies]\nstand-ins = {{ path = \"{0}/stand-ins\" }}\n\n[dev-dependencies]\nchosen = {{ path = \"{0}/record/chosen\" }}\nrecord = {{ path = \"{0}/record\" }}\n",
         root.display()
     );
     for test in subject.tests {

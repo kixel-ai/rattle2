@@ -187,7 +187,7 @@ fn is_whole(key: u64) -> bool {
 fn write_ours(endpoint: &mut Endpoint, track: Track, key: u64) {
     let group = endpoint.begin(track, key).unwrap();
     for frame in frames(key) {
-        assert_eq!(endpoint.write(group, &frame, true), Some(frame.len()));
+        assert_eq!(endpoint.write(group, &frame, 0), Some(frame.len()));
     }
     assert!(endpoint.finish(group));
 }
@@ -228,10 +228,10 @@ impl Ours {
                     break;
                 }
                 Step::Group(_) => self.frames.clear(),
-                Step::Chunk { last, .. } => {
+                Step::Chunk { left, .. } => {
                     self.frame
                         .extend_from_slice(endpoint.chunk(self.reader).unwrap());
-                    if last {
+                    if left == 0 {
                         self.frames.push(std::mem::take(&mut self.frame));
                     }
                 }
@@ -480,6 +480,40 @@ fn they_join_our_live_edge_and_ask_for_less() {
         assert_eq!(during(&mut driver, read_theirs(&mut theirs)).await, None);
         assert_eq!(driver.closed, None);
     });
+}
+
+/// A time is in the newest group that doesn't start after it, or before the oldest.
+#[test]
+fn they_start_at_a_time() {
+    for (time, groups) in [
+        (5, vec![10, 20, 30]),
+        (20, vec![20, 30]),
+        (29, vec![20, 30]),
+    ] {
+        run(async {
+            let (session, mut driver) = connect(None, false, 1 << 20).await;
+            let track = driver.endpoint.open_track().unwrap();
+            assert!(driver.endpoint.publish("a/b", "video", track));
+            for key in [10, 20, 30] {
+                write_ours(&mut driver.endpoint, track, key);
+            }
+            // So that nobody waits for what could come between them.
+            driver.endpoint.finish_track(track);
+            let remote = session.consume_broadcast("a/b").unwrap();
+            let asked = Subscription::default().with_ranges([track::Start::Time(time).into()]);
+            let subscribing = remote.track("video").unwrap();
+            let mut theirs = during(&mut driver, subscribing.subscribe(asked))
+                .await
+                .unwrap();
+            let mut found = Vec::new();
+            while let Some(key) = during(&mut driver, read_theirs(&mut theirs)).await {
+                found.push(key);
+            }
+            found.sort();
+            assert_eq!(found, groups, "{time}");
+            assert_eq!(driver.closed, None);
+        });
+    }
 }
 
 #[test]

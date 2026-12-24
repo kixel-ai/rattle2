@@ -198,8 +198,8 @@ pub enum Start {
 pub enum Step {
     /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
     Wait,
-    /// Some bytes of a frame, which `chunk` gives until the next call. `last` says that the frame ends.
-    Chunk { len: u32, last: bool },
+    /// Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
+    Chunk { len: u32, left: u64 },
     Group(u64),
     /// The group ends, and that was all of it.
     Finished(u64),
@@ -770,9 +770,10 @@ impl Endpoint {
         Some(Group(self.it_mut()?.engine.begin(track.0, key)?))
     }
 
-    /// Writes some of a frame, whose end `last` says that it is. Gives how many bytes went, or `None` if the group is gone.
-    pub fn write(&mut self, group: Group, bytes: &[u8], last: bool) -> Option<usize> {
-        match self.it_mut()?.engine.write(group.0, bytes, last)? {
+    /// Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
+    /// if that isn't what the frame's first bytes said.
+    pub fn write(&mut self, group: Group, bytes: &[u8], left: u64) -> Option<usize> {
+        match self.it_mut()?.engine.write(group.0, bytes, left)? {
             Taken::All => Some(bytes.len()),
             Taken::Part(count) => Some(count),
         }
@@ -814,12 +815,12 @@ impl Endpoint {
         let Some(it) = self.it_mut() else { return Step::End };
         match it.engine.poll(reader.0, waker as u64) {
             Found::Wait(_) => Step::Wait,
-            Found::Chunk { len, last } => Step::Chunk { len, last },
+            Found::Chunk { len, left } => Step::Chunk { len, left },
             Found::Group(key) => Step::Group(key),
             Found::Finished(key) => Step::Finished(key),
             Found::Cut(key) => Step::Cut(key),
-            Found::Shed(_) | Found::Dropped(_) | Found::Skipped(_) => Step::Lost,
-            Found::End => Step::End,
+            Found::Shed(_) | Found::Dropped { key: _, is_late: _ } | Found::Skipped(_) => Step::Lost,
+            Found::End(_) => Step::End,
         }
     }
 

@@ -1,0 +1,192 @@
+-- What a contract sees of a connection's keys: the packets that each one sealed, and when the 1-RTT keys may change.
+
+
+from Rattle.kuic_keys.types use open-EndPacket as EndPacket, open-Opened as Opened, open-OtherPhase as OtherPhase, open-Refused as Refused, phases-Mark as Mark
+from Rattle.kuic_fields.types use id-PathId as PathId
+from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_packet.types use SpaceId
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, ltb, min, not, true, ℕ, ⊤,
+    ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+
+-- The keys of a level: the path and number of each packet that they sealed, and how many more numbers they are good for.
+pub record Level : Type 0 where
+  pub sent : List (ℕ × ℕ)
+  pub tag : ℕ
+  pub sample : ℕ
+  pub left : ℕ
+  pub limit : ℕ
+
+-- The peer's key of the phase before: whether the peer uses newer keys, and whether that waits for a packet of ours.
+pub record Kept : Type 0 where
+  pub is_over : Bool
+  pub is_unacked : Bool
+
+-- `O` is the peer's key for its packets.
+pub record Phases (O : Type 0) : Type 0 where
+  pub level : Level
+  pub bit : Bool
+  pub kept : Option Kept
+  -- A packet that the key of now sealed, at or after which one was acknowledged on its path.
+  pub answered : Option (ℕ × ℕ)
+  -- The peer's key of the next phase.
+  pub next : O
+
+pub record Keys (O : Type 0) : Type 0 where
+  pub initial : Option Level
+  pub handshake : Option Level
+  pub one_rtt : Option (Phases O)
+  pub confirmed : Bool
+  pub failures : ℕ
+  pub most_failures : ℕ
+
+abbrev pub some : {A : Type 0} → Option A → Bool
+some (Some _) = true
+some None = false
+
+-- ---- One level
+
+abbrev pub data_level : {O : Type 0} → Option (Phases O) → Option Level
+data_level (Some it) = Some it.level
+data_level None = None
+
+abbrev pub level : {O : Type 0} → Keys O → SpaceId → Option Level
+level keys SpaceId.Initial = keys.initial
+level keys SpaceId.Handshake = keys.handshake
+level keys SpaceId.Data = data_level keys.one_rtt
+
+abbrev pub sent_at : Option Level → List (ℕ × ℕ)
+sent_at (Some it) = it.sent
+sent_at None = []
+
+abbrev pub number_at : (Level → ℕ) → Option Level → ℕ
+number_at of (Some it) = of it
+number_at _ None = 0
+
+abbrev pub sent : {O : Type 0} → Keys O → SpaceId → List (ℕ × ℕ)
+sent keys space = sent_at (level keys space)
+
+abbrev pub left : {O : Type 0} → Keys O → SpaceId → ℕ
+left keys space = number_at (λ it. it.left) (level keys space)
+
+abbrev pub limit : {O : Type 0} → Keys O → SpaceId → ℕ
+limit keys space = number_at (λ it. it.limit) (level keys space)
+
+abbrev pub tag : {O : Type 0} → Keys O → SpaceId → ℕ
+tag keys space = number_at (λ it. it.tag) (level keys space)
+
+abbrev pub sample : {O : Type 0} → Keys O → SpaceId → ℕ
+sample keys space = number_at (λ it. it.sample) (level keys space)
+
+-- One more packet was sealed, and nothing else changed but how much is left.
+abbrev pub Seals : (old new : Level) (path number : ℕ) → Type 0
+Seals old new path number =
+    (new.sent ≡ old.sent ++ [ (path, number) ]) × (new.tag ≡ old.tag) × (new.sample ≡ old.sample) × (new.limit ≡ old.limit) × (new.left < old.left)
+
+-- ---- Key phases
+
+abbrev pub IsSealed : (sent : List (ℕ × ℕ)) (path number : ℕ) → Type 0
+IsSealed sent path number = (i : ℕ) × (get_elem? sent i ≡ Some (path, number))
+
+abbrev pub AllSealed : (sent : List (ℕ × ℕ)) → List Mark → Type 0
+AllSealed sent [] = Unit {0}
+AllSealed sent (it ∷ rest) = IsSealed sent it.path.field-0 it.number × AllSealed sent rest
+
+abbrev pub AnySealed : (sent : List (ℕ × ℕ)) → Option Mark → Type 0
+AnySealed sent (Some it) = IsSealed sent it.path.field-0 it.number
+AnySealed sent None = Unit {0}
+
+abbrev pub kept : Option EndPacket → Bool → Kept
+kept end unacked = record { is_over = some end; is_unacked = unacked }
+
+-- The keys before go only once the peer uses newer ones.
+abbrev pub forgotten : Option Kept → Option Kept
+forgotten None = None
+forgotten (Some it) = cond it.is_over None (Some it)
+
+-- What RFC 9001, section 6.1, asks of who starts a key phase, once the handshake is confirmed.
+abbrev pub may_update : {O : Type 0} → Phases O → Bool
+may_update it = not (some it.kept) && some it.answered
+
+abbrev pub is_confirmed_and : {O : Type 0} → Bool → Option (Phases O) → Bool
+is_confirmed_and confirmed (Some it) = confirmed && may_update it
+is_confirmed_and confirmed None = false
+
+abbrev pub may_start : {O : Type 0} → Keys O → Bool
+may_start keys = is_confirmed_and keys.confirmed keys.one_rtt
+
+-- The next key phase, whose key sealed nothing.
+abbrev pub Advanced : {O : Type 0} → (old new : Phases O) → Type 0
+Advanced old new = (new.bit ≡ not old.bit) × (new.level.sent ≡ []) × (new.answered ≡ None) × (new.level.sample ≡ old.level.sample)
+
+-- The same key phase.
+abbrev pub Stays : {O : Type 0} → (old new : Phases O) → Type 0
+Stays old new = (new.bit ≡ old.bit) × (new.level ≡ old.level) × (new.answered ≡ old.answered)
+
+-- After a packet, the key phase is another only if the peer's next key opened that packet.
+abbrev pub Follows : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (old new : Phases O) (path header_len : ℕ) (packet : List ℕ) → Result Opened Refused → Type 0
+Follows opens old new path header_len packet (Ok it) =
+    ((it.is_update ≡ false) × Stays old new)
+    ⊎ ((it.is_update ≡ true) × Advanced old new × (opens old.next path it.number header_len packet ≡ Some it.payload_len))
+Follows opens old new path header_len packet (Err _) = new ≡ old
+
+-- ---- All keys
+
+abbrev pub SameHandshake : {O : Type 0} → (old new : Keys O) → Type 0
+SameHandshake old new = (new.initial ≡ old.initial) × (new.handshake ≡ old.handshake) × (new.confirmed ≡ old.confirmed)
+
+abbrev pub OnData : {O : Type 0} → ((old new : Phases O) → Type 0) → (old new : Option (Phases O)) → Type 0
+OnData Holds (Some old) (Some new) = Holds old new
+OnData Holds None None = Unit {0}
+OnData Holds _ _ = ⊥
+
+abbrev pub bit : {O : Type 0} → Keys O → Bool
+bit keys = elim keys.one_rtt [ Some it ↦ it.bit | None ↦ false ]
+
+-- We started a key phase.
+abbrev pub Started : {O : Type 0} → (old new : Keys O) → Type 0
+Started old new = SameHandshake old new × OnData Advanced old.one_rtt new.one_rtt
+
+-- No key changed, or sealed anything.
+abbrev pub SameSeals : {O : Type 0} → (old new : Keys O) → Type 0
+SameSeals old new = SameHandshake old new × (level new SpaceId.Data ≡ level old SpaceId.Data) × (bit new ≡ bit old)
+
+abbrev pub AnswersOn : {O : Type 0} → (path number : ℕ) (old new : Phases O) → Type 0
+AnswersOn path number old new = elim new.answered [
+    Some it ↦ (old.answered ≡ Some it) ⊎ ((old.answered ≡ None) × (it.0 ≡ path) × (it.1 ≤ number) × IsSealed new.level.sent it.0 it.1)
+    | None ↦ old.answered ≡ None
+  ]
+
+-- An ACK counts only from a packet on that the key of now sealed.
+abbrev pub Answers : {O : Type 0} → (old new : Keys O) (path number : ℕ) → Type 0
+Answers old new path number = OnData (AnswersOn path number) old.one_rtt new.one_rtt
+
+abbrev pub OpensWith : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (old new : Keys O) (path header_len : ℕ) (packet : List ℕ) → Result Opened Refused → Type 0
+OpensWith opens old new path header_len packet result =
+    SameHandshake old new
+    × ((new.one_rtt ≡ old.one_rtt) ⊎ OnData (λ a b. Follows opens a b path header_len packet result) old.one_rtt new.one_rtt)
+
+-- No key's next number moved up, which only a seal does.
+abbrev pub NoneNew : {O : Type 0} → (old new : Keys O) → Type 0
+NoneNew old new = (space : SpaceId) (path : ℕ) → next (sent new space) path ≤ next (sent old space) path
+
+-- A forged packet counts, and another only shows that there weren't too many before it.
+abbrev pub Counts : {O : Type 0} → (old new : Keys O) → Result Opened Refused → Type 0
+Counts old new (Ok _) = (old.failures ≤ old.most_failures) × (new.failures ≡ old.failures)
+Counts old new (Err Refused.Forged) = (new.failures ≡ min (old.failures + 1) (2 ^ 64 - 1)) × (new.failures ≤ old.most_failures)
+Counts old new (Err Refused.Exhausted) = old.most_failures < new.failures
+Counts old new (Err _) = new.failures ≡ old.failures
+
+-- ---- Which phase a packet may be of
+
+abbrev pub other_phase : Option (Option EndPacket) → PathId → ℕ → Option ℕ → OtherPhase
+other_phase None path number start = OtherPhase.Next
+other_phase (Some None) path number start = OtherPhase.Prev
+other_phase (Some (Some end)) path number start =
+    cond (eqb end.path.field-0 path.field-0)
+      (cond (ltb number end.number) OtherPhase.Prev OtherPhase.Next)
+      (elim start [
+        Some start ↦ cond (leb start number) OtherPhase.Next OtherPhase.Prev
+        | None ↦ OtherPhase.PrevThenNext
+      ])

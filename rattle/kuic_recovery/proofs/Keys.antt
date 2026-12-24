@@ -1,0 +1,10 @@
+-- What a key of the tests opens is what its specification says.
+from RattleGenerated.Prelude use ThisTarget
+mod Keys ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_recovery.crate.needs as needs
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use get_elem?-eq-get_or
+
+pub keys-is_good-returns {𝓁} : needs.keys-is_good-returns-goal {𝓁}
+keys-is_good-returns known = grind (auto, get_elem?-eq-get_or)

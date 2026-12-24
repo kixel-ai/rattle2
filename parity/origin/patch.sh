@@ -13,7 +13,7 @@ replace() {
 	fi
 	perl -0pi -e 'BEGIN { ($from, $to) = splice @ARGV, 0, 2 } s/\Q$from\E/$to/' -- "$2" "$3" "$crate/$1"
 }
-patched=$(sha256sum "$0")
+patched=$(sha256sum <"$0")
 if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	git -C "$moq" checkout -q -f HEAD -- rs Cargo.lock
 	replace Cargo.toml $'\n[dependencies]\n' $'\n[dependencies]\n'"port = { package = \"moq_origin\", path = \"$PWD/generated/moq_origin\" }"$'\n'

@@ -80,11 +80,8 @@ impl FrontServe {
 		let table = self.shared.read();
 		let port = &mut *open(&table.routes.twin.port);
 		if let Some(id) = number(&port.fronts, &self.request) {
-			let routes = port.routes.as_mut().expect("it has a front");
-			match run {
-				Some((identity, epoch)) => assert!(routes.front_attached(id, named(identity), *epoch)),
-				None => routes.front_detached(id),
-			}
+			let run = run.map(|(identity, epoch)| (identity.as_str(), identity.is_minted(), *epoch));
+			assert!(port.routes.as_mut().expect("it has a front").serves(id, run));
 		}
 	}
 

@@ -1,4 +1,4 @@
-//! Runs an origin on a script. Its first byte is 128 or more, and each step after it is a byte, which counts modulo 16, and those that it
+//! Runs an origin on a script. Its first byte is 128 or more, and odd if its fronts have standbys. Each step after it is a byte, which counts modulo 16, and those that it
 //! takes. `world.rt` says what the numbers stand for. A route is a byte too, and counts from the first that the script announced.
 //!
 //! - 0 to 2: a route is announced.
@@ -10,21 +10,28 @@
 //! - 8: a listing starts, with what it shows.
 //! - 9: the reader of a listing reads: the listing, and how many events.
 //! - 10: a session has yet to send what it has below a path, or has sent it: the path and the link.
+//! - 11: somebody requests a path: the path, which routes they see, who they are, and the stream that they name.
+//! - 12: whoever made a request lets go of it.
+//! - 13: a route's session or handler answers a front: which question, and with a source or why not.
+//! - 14: a source closes.
 //!
 //! Each step gives a line. After a change it has the routes at the prefix that changed, each with when it got its rank and what
-//! hides it, and then the route that serves each path, for a reader who sees all of them.
+//! hides it, and then the route that serves each path, for a reader who sees all of them. Then each front whose state changed, each
+//! request that was answered, and if that changed, whose answers the fronts wait for.
 
 use std::collections::BTreeSet;
 
 use kixel_net::Path;
 use origin_list::buffer::{Event, Gone, Phase};
 use origin_list::list::Lists;
-use origin_route::route::{Horizon, Link, Nodes, Route};
+use origin_route::route::{Horizon, Link, Route, Server};
 use origin_table::table::{End, Table};
 
+use crate::desk::Desk;
 use crate::reader::Reader;
 use crate::text::{put, put_word};
 use crate::world::{identity, path, within};
+use crate::scripts::why;
 
 #[derive(Drop)]
 struct Origin {
@@ -36,6 +43,7 @@ struct Origin {
     listed: Vec<u64>,
     /// The sessions that have yet to send what they have.
     awaited: Vec<u64>,
+    desk: Desk,
 }
 
 fn put_route(out: &mut String, route: Option<&Route>) {
@@ -107,6 +115,7 @@ impl Origin {
     fn changed(&mut self, prefix: &Path, gone: Gone, out: &mut String) {
         let _ = self.lists.changed(&self.table, prefix, gone);
         self.put_table(prefix, out);
+        self.desk.changed(&self.table, prefix);
     }
 
     fn put_table(&self, prefix: &Path, out: &mut String) {
@@ -126,8 +135,12 @@ impl Origin {
             0..=2 => {
                 let Some(new) = reader.new_route(script) else { return; };
                 let (prefix, below) = (new.prefix.clone(), new.below);
+                let is_published = new.server == Server::Broadcast;
                 self.reannounced(&prefix, &new.says.hops);
                 let id = self.table.announce(new);
+                if is_published {
+                    self.desk.publish(id);
+                }
                 self.announced.push((id, prefix.clone(), below));
                 self.changed(&prefix, Gone::Ended, out);
             }
@@ -135,17 +148,22 @@ impl Origin {
                 let route = self.nth(reader.byte(script));
                 let Some(says) = reader.says(script) else { return; };
                 let Some((id, prefix, below)) = route else { return; };
-                if self.table.find(id).is_none() {
-                    return;
-                }
+                let is_same = match self.table.find(id) {
+                    Some(route) => route.says.identity == says.identity,
+                    None => return,
+                };
                 self.reannounced(&prefix, &says.hops);
                 if self.table.update(id, within(says, &prefix, below)) {
+                    if !is_same {
+                        self.desk.released(&self.table, id);
+                    }
                     self.changed(&prefix, Gone::Ended, out);
                 }
             }
             4 => {
                 let Some((id, prefix, _)) = self.nth(reader.byte(script)) else { return; };
                 if self.table.withdraw(id) {
+                    self.desk.released(&self.table, id);
                     self.changed(&prefix, Gone::Ended, out);
                 }
             }
@@ -164,6 +182,7 @@ impl Origin {
                     _ => Gone::Ended,
                 };
                 if self.table.retract(id, end).is_some() {
+                    self.desk.released(&self.table, id);
                     self.changed(&prefix, gone, out);
                 }
             }
@@ -248,8 +267,21 @@ impl Origin {
                     self.put_list(*list, out);
                 }
             }
+            11 => {
+                let path = path(reader.byte(script));
+                let by = reader.requester(script);
+                self.desk.request(&self.table, &path, &by, out);
+            }
+            12 => self.desk.leave(&self.table, reader.byte(script)),
+            13 => {
+                let question = reader.byte(script);
+                let said = reader.byte(script);
+                self.desk.answer(&self.table, question, if said < 64 { Some(why(said)) } else { None });
+            }
+            14 => self.desk.close(&self.table, reader.byte(script)),
             _ => {}
         }
+        self.desk.show(out);
     }
 
     /// How many events a listing has for its reader, and whether that is in sync.
@@ -275,8 +307,14 @@ impl Origin {
 pub fn run(script: &[u8]) -> String {
     let mut out = String::new();
     let mut reader = Reader::new();
-    let _ = reader.byte(script);
-    let mut origin = Origin { table: Table::new(), announced: Vec::new(), lists: Lists::new(), listed: Vec::new(), awaited: Vec::new() };
+    let mut origin = Origin {
+        table: Table::new(),
+        announced: Vec::new(),
+        lists: Lists::new(),
+        listed: Vec::new(),
+        awaited: Vec::new(),
+        desk: Desk::new(reader.byte(script) % 2 == 1),
+    };
     'steps: for _ in 0..script.len() {
         if reader.is_done(script) {
             break;

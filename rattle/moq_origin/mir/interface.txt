@@ -708,22 +708,14 @@ public_fn "moq_origin::routes::impl-Routes::is_other_late" {
     parameter asked "(&str, bool)"
     result "Option<bool>"
 }
-public_fn "moq_origin::routes::impl-Routes::front_attached" {
-    doc A front has a source from a route that had this stream and run when it was asked.
+public_fn "moq_origin::routes::impl-Routes::serves" {
+    doc A front is served from a route that had this stream and run when it was asked, or from none.
     on "Routes" "moq_origin::routes::Routes"
     total
     receiver "&mut self" "moq_origin::routes::Routes"
     parameter front "u64"
-    parameter asked "(&str, bool)"
-    parameter epoch "u64"
+    parameter asked "Option<(&str, bool, u64)>"
     result "bool"
-}
-public_fn "moq_origin::routes::impl-Routes::front_detached" {
-    doc The source that served a front has closed.
-    on "Routes" "moq_origin::routes::Routes"
-    total
-    receiver "&mut self" "moq_origin::routes::Routes"
-    parameter front "u64"
 }
 public_fn "moq_origin::routes::impl-Routes::front_ended" {
     on "Routes" "moq_origin::routes::Routes"
@@ -1108,7 +1100,7 @@ public_type origin_fronts::fronts::Seat {
     derive "Eq"
     enum
     variant "New" tuple
-    doc A new one. The caller makes a [`Front`] for it.
+    doc A new one. The caller makes a `Front` for it.
     field "0" "u64" private
     variant "Shared" tuple
     doc One that others have already.

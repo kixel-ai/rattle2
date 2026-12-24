@@ -6,4 +6,5 @@
 #![total]
 #![never_panics]
 
+pub mod drive;
 pub mod fronts;

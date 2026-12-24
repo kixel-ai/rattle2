@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kixel_net::identity::wire::decoded;
 use kixel_net::{Identity, NodeId, Path};
 use kixel_route::NodeName;
+use origin_fronts::fronts::Requester;
 use origin_list::scope::Scope;
 use origin_route::route::{Grant, Horizon, Link, Nodes, Says, Server, depth};
 use origin_table::table::New;
@@ -21,6 +22,17 @@ pub fn path(number: u8) -> Path {
         Ok(path) => path,
         Err(_) => Path::empty(),
     }
+}
+
+/// Which of them this is.
+pub fn number(path: &Path) -> u64 {
+    let mut found = 0;
+    'paths: for at in 0..8u8 {
+        if path.as_str() == PATHS[at as usize] {
+            found = at as u64;
+        }
+    }
+    found
 }
 
 /// The stream of this number. A session made up the last two.
@@ -170,6 +182,23 @@ impl Reader {
                 6 => named(2),
                 _ => Nodes::Any,
             },
+        }
+    }
+
+    /// Who asks, in four bytes.
+    pub fn requester(&mut self, script: &[u8]) -> Requester {
+        let horizon = self.horizon(script);
+        let who = self.byte(script);
+        let named = self.byte(script);
+        Requester {
+            horizon,
+            link: match who % 4 {
+                0 | 1 => Link::Local,
+                2 => Link::Peer,
+                _ => Link::Upstream,
+            },
+            identity: if named % 12 < 6 { identity(named) } else { None },
+            is_peer: who / 4 % 3 == 2,
         }
     }
 

@@ -3,15 +3,17 @@
 //!
 //! Each event of moq's front goes to the port too. What both ask for has to be the same, and so has what they know of each track.
 
+use std::cell::Cell;
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use ::port::{Config, Id, Kind, Machine, Order, Why};
 
 use super::*;
 
-/// Whether the port runs at all. Not while we record what moq's front does by itself.
-pub static IS_ON: AtomicBool = AtomicBool::new(true);
+thread_local! {
+    /// Whether the port runs on this thread. Not while we record what moq does by itself.
+    pub static IS_ON: Cell<bool> = const { Cell::new(true) };
+}
 
 #[derive(Default)]
 pub struct Twin(Option<Box<Port>>);
@@ -189,7 +191,7 @@ struct Port {
 /// The other half of `Front::step`.
 impl Front {
     pub(in crate::model) fn step(&mut self, event: Event) -> Vec<Action> {
-        if !IS_ON.load(Ordering::Relaxed) {
+        if !IS_ON.get() {
             return self.step_alone(event);
         }
         let mut port = self.twin.0.take().unwrap_or_else(|| {

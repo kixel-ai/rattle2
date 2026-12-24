@@ -4,20 +4,22 @@
 //! Each change goes to the port too, and leaves both with the same routes. Whatever moq asks its table, the port is asked as well, and
 //! whatever a listing hands out, so does the port's.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 
 use ::port::{Bounds, Change, End, Limits, Origin, Phase, Reach, Routes, Server, Sight, State, Told};
 
 use super::*;
 
-/// Whether the port runs at all. Not while we record what moq does by itself.
-pub static IS_ON: AtomicBool = AtomicBool::new(true);
+thread_local! {
+	/// Whether the port runs on this thread. Not while we record what moq does by itself.
+	pub static IS_ON: Cell<bool> = const { Cell::new(true) };
 
-/// Whether moq lets a claim of moq-lite-07 take the place of a route over older links. Our scripts turn that off.
-pub static IS_MIGRATING: AtomicBool = AtomicBool::new(true);
+	/// Whether moq lets a claim of moq-lite-07 take the place of a route over older links. Our scripts turn that off.
+	pub static IS_MIGRATING: Cell<bool> = const { Cell::new(true) };
+}
 
 pub(super) fn is_migrating() -> bool {
-	IS_MIGRATING.load(Ordering::Relaxed)
+	IS_MIGRATING.get()
 }
 
 /// The port, which one origin shares with its listings.
@@ -136,7 +138,7 @@ impl Twin {
 impl RouteTable {
 	/// The port, if it has heard of every change.
 	pub(super) fn port(&self) -> Option<std::sync::MutexGuard<'_, Port>> {
-		if self.twin.is_paused || !IS_ON.load(Ordering::Relaxed) {
+		if self.twin.is_paused || !IS_ON.get() {
 			return None;
 		}
 		let port = open(&self.twin.port);
@@ -169,7 +171,7 @@ impl RouteTable {
 	pub(super) fn announced(&mut self, prefix: &Path, id: u64) {
 		let port = self.twin.port.clone();
 		let mut port = open(&port);
-		if IS_ON.load(Ordering::Relaxed) && (port.routes.is_some() || self.len == 1) {
+		if IS_ON.get() && (port.routes.is_some() || self.len == 1) {
 			let entry = self.entry(prefix, id).expect("a route");
 			let server = match (&entry.server, &entry.source) {
 				(Some(server), _) if server.lock().publishing => Server::Handler,
@@ -309,7 +311,7 @@ pub(super) fn link(of: Link) -> ::port::Link {
 impl OriginState {
 	/// A listing starts. One that reads through a mount has several cursors, and then the port has none.
 	pub(super) fn listed(&mut self, id: ConsumerId, is_alone: bool) {
-		if !is_alone || !IS_ON.load(Ordering::Relaxed) {
+		if !is_alone || !IS_ON.get() {
 			return;
 		}
 		let Some(cursor) = self.cursors.get(&id).filter(|it| it.mount.is_none()) else { return };
@@ -353,7 +355,7 @@ impl OriginState {
 
 	pub(super) fn awaits(&self, prefix: &Path, snapshot: &SnapshotEntry) {
 		let port = &mut *open(&self.routes.twin.port);
-		if IS_ON.load(Ordering::Relaxed) && self.routes.len == 0 {
+		if IS_ON.get() && self.routes.len == 0 {
 			port.routes.get_or_insert_with(new);
 		}
 		if let Some(routes) = &mut port.routes {

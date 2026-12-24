@@ -107,6 +107,14 @@ impl Front {
         self.is_over
     }
 
+    /// The source that serves it.
+    pub fn serving(&self) -> Option<u64> {
+        match &self.serving {
+            Some(it) => Some(it.source.id()),
+            None => None,
+        }
+    }
+
     /// How often the table was read, and left the route in place that serves.
     pub fn news(&self) -> u64 {
         self.news

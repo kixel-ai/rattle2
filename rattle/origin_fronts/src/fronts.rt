@@ -2,10 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use front_track::command::{Candidate, Command};
+use front_track::command::Candidate;
 use kixel_net::{Identity, Path};
 use kixel_route::prefix::below;
-use moq_front::front::Front;
 use origin_route::route::{Horizon, Link, Route, Server};
 use origin_table::table::Table;
 
@@ -63,7 +62,7 @@ pub enum Miss {
 /// Which front serves a request.
 #[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
 pub enum Seat {
-    /// A new one. The caller makes a [`Front`] for it.
+    /// A new one. The caller makes a `Front` for it.
     New(u64),
     /// One that others have already.
     Shared(u64),
@@ -184,6 +183,14 @@ impl Fronts {
     /// What a front is for.
     pub fn key(&self, id: u64) -> Option<&Key> {
         Some(&self.entries.get(&id)?.key)
+    }
+
+    /// What whoever joins it now gets. A request that named its stream, or that a session made, takes no other.
+    pub fn run(&self, id: u64) -> Option<&Run> {
+        match &self.entries.get(&id)?.run {
+            Some(run) => Some(run),
+            None => None,
+        }
     }
 
     /// The stream that it serves, once it has a source.
@@ -321,22 +328,7 @@ impl Fronts {
         Some(Found { gone, best, is_superseded, others })
     }
 
-    /// A front reads the table, as [`Command::Reselect`] says. `is_closing`: the source that serves it has begun to close.
-    pub fn select(&mut self, table: &Table, id: u64, front: &mut Front, is_closing: bool, out: &mut Vec<Command>)
-        requires { specs.Well front.old }
-        ensures { specs.Well front.new }
-    {
-        let Some(Found { gone, best, is_superseded, others }) = self.read(table, id, front.excluded()) else { return; };
-        front.selected(&gone, best, is_closing, is_superseded, out);
-        if let Some(others) = others {
-            front.alternates(others, out);
-        }
-        if front.is_over() {
-            self.ended(id);
-        }
-    }
-
-    /// What a front has to do to ask this route, as [`Command::Request`] and [`Command::RequestAlternate`] say.
+    /// What a front has to do to ask this route, as `Request` and `RequestAlternate` say.
     pub fn ask(&self, table: &Table, id: u64, route: u64) -> Option<Ask> {
         let path = &self.entries.get(&id)?.key.path;
         let route = match table.find(route) {
@@ -401,10 +393,16 @@ impl Fronts {
         }
     }
 
-    /// A front has a source from a route that had this run when it was asked. The first one decides which stream it serves.
-    pub fn attached(&mut self, id: u64, asked: Run) {
+    /// A front is served from a route that had this run when it was asked, or from none. The first one decides which stream it is, and
+    /// nobody joins it between two.
+    pub fn serves(&mut self, id: u64, asked: Option<Run>) {
         let Some(entry) = self.entries.get_mut(&id) else { return; };
-        let Run { identity, epoch } = asked;
+        let Some(Run { identity, epoch }) = asked else {
+            if entry.resolved.is_some() {
+                entry.run = None;
+            }
+            return;
+        };
         let identity = match &entry.resolved {
             Some(resolved) => resolved.clone(),
             None => {
@@ -413,15 +411,6 @@ impl Fronts {
             }
         };
         entry.run = Some(Run { identity, epoch });
-    }
-
-    /// The source that served a front has closed. Nobody joins it until it has another.
-    pub fn detached(&mut self, id: u64) {
-        if let Some(entry) = self.entries.get_mut(&id) {
-            if entry.resolved.is_some() {
-                entry.run = None;
-            }
-        }
     }
 
     /// A front is over. What it still has in flight goes on without it.

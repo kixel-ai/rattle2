@@ -432,16 +432,17 @@ impl Routes {
         Some(self.fronts.is_other_late(&self.table, front, route, &run))
     }
 
-    /// A front has a source from a route that had this stream and run when it was asked.
-    pub fn front_attached(&mut self, front: u64, asked: (&str, bool), epoch: u64) -> bool {
-        let Some(identity) = identity(asked.0, asked.1) else { return false; };
-        self.fronts.attached(front, Run { identity, epoch });
+    /// A front is served from a route that had this stream and run when it was asked, or from none.
+    pub fn serves(&mut self, front: u64, asked: Option<(&str, bool, u64)>) -> bool {
+        let run = match asked {
+            Some((text, is_minted, epoch)) => match identity(text, is_minted) {
+                Some(identity) => Some(Run { identity, epoch }),
+                None => return false,
+            },
+            None => None,
+        };
+        self.fronts.serves(front, run);
         true
-    }
-
-    /// The source that served a front has closed.
-    pub fn front_detached(&mut self, front: u64) {
-        self.fronts.detached(front);
     }
 
     pub fn front_ended(&mut self, front: u64) {

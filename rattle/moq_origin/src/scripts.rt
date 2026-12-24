@@ -43,7 +43,7 @@ impl Reader {
 }
 
 /// An error by its number.
-fn why(number: u8) -> Why {
+pub fn why(number: u8) -> Why {
     match number % 3 {
         0 => Why::Said { number: number as u64, kind: Kind::Passing },
         1 => Why::Unroutable,

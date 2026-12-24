@@ -1,0 +1,439 @@
+//! The fronts of a script's origin, and those who answer them: each route's session or handler, and each source.
+
+use std::collections::BTreeMap;
+
+use front_track::command::Why;
+use kixel_net::{Identity, Path};
+use moq_front::config::Config;
+use origin_fronts::fronts::{Ask, Bounds, Fronts, Miss, Requester, Run, Seat};
+use origin_table::table::Table;
+
+use crate::export::{Machine, Order};
+use crate::text::{put, put_why, put_word};
+use crate::world::number;
+
+#[derive(Drop)]
+struct Post {
+    machine: Machine,
+    /// Which broadcast each source is, by the front's number for it.
+    sources: BTreeMap<u64, usize>,
+    /// How it was last shown.
+    seen: String,
+}
+
+/// What a route's session or handler has to answer.
+#[derive(Drop)]
+struct Question {
+    route: u64,
+    path: Path,
+    /// Each front that waits, and what the route had when that one asked.
+    from: Vec<(u64, Run)>,
+}
+
+#[derive(Drop)]
+struct Asked {
+    front: u64,
+    /// The only stream that it takes.
+    named: Option<Identity>,
+    is_held: bool,
+    /// What it heard, until that was shown.
+    heard: String,
+    is_answered: bool,
+}
+
+#[derive(Drop)]
+pub struct Desk {
+    has_standby: bool,
+    fronts: Fronts,
+    posts: BTreeMap<u64, Post>,
+    questions: Vec<Question>,
+    /// Whether each broadcast is still open.
+    broadcasts: Vec<bool>,
+    /// The broadcast that a route is, if it was published here.
+    published: BTreeMap<u64, usize>,
+    asked: Vec<Asked>,
+    /// The questions as they were last shown.
+    seen: String,
+}
+
+fn put_run(out: &mut String, run: &Run) {
+    put_word(out, run.identity.as_str());
+    put(out, "epoch", run.epoch);
+}
+
+impl Desk {
+    pub fn new(has_standby: bool) -> Desk {
+        Desk {
+            has_standby,
+            fronts: Fronts::new(Bounds { fronts: 1000, has_standby }),
+            posts: BTreeMap::new(),
+            questions: Vec::new(),
+            broadcasts: Vec::new(),
+            published: BTreeMap::new(),
+            asked: Vec::new(),
+            seen: String::new(),
+        }
+    }
+
+    // ---- What happens
+
+    /// This route is a broadcast that was published here.
+    pub fn publish(&mut self, route: u64) {
+        self.published.insert(route, self.broadcasts.len());
+        self.broadcasts.push(true);
+    }
+
+    pub fn request(&mut self, table: &Table, path: &Path, by: &Requester, out: &mut String) {
+        let seat = self.fronts.request(table, path, by);
+        let front = match seat {
+            Seat::New(id) => {
+                put(out, "new", id);
+                let config = Config { linger: 0, has_standby: self.has_standby, tracks: 1000, alternates: 1000 };
+                self.posts.insert(id, Post { machine: Machine::new(config), sources: BTreeMap::new(), seen: String::new() });
+                id
+            }
+            Seat::Shared(id) => {
+                put(out, "shared", id);
+                id
+            }
+            Seat::None(miss) => {
+                put_word(out, match miss {
+                    Miss::Unroutable => "unroutable",
+                    Miss::Absent => "absent",
+                    Miss::Refused => "refused",
+                    Miss::Full => "full",
+                });
+                return;
+            }
+        };
+        let named = if by.is_peer || by.identity.is_some() {
+            match self.fronts.run(front) {
+                Some(run) => Some(run.identity.clone()),
+                None => None,
+            }
+        } else {
+            None
+        };
+        self.asked.push(Asked { front, named, is_held: true, heard: String::new(), is_answered: false });
+        self.hear(front);
+        self.settle(table, front);
+    }
+
+    /// Whoever made this request doesn't want it any more.
+    pub fn leave(&mut self, table: &Table, number: u8) {
+        if self.asked.is_empty() {
+            return;
+        }
+        let index = number as usize % self.asked.len();
+        let asked = &mut self.asked[index];
+        if !asked.is_held {
+            return;
+        }
+        asked.is_held = false;
+        let front = asked.front;
+        if !self.is_held(front) {
+            if let Some(post) = self.posts.get_mut(&front) {
+                post.machine.unheld();
+            }
+            self.settle(table, front);
+        }
+    }
+
+    /// A question is answered with a source, or why there is none.
+    pub fn answer(&mut self, table: &Table, number: u8, why: Option<Why>) {
+        if self.questions.is_empty() {
+            return;
+        }
+        let Question { route, from, .. } = self.questions.remove(number as usize % self.questions.len());
+        let broadcast = self.broadcasts.len();
+        if why.is_none() {
+            self.broadcasts.push(true);
+        }
+        'from: for (front, run) in from {
+            match why {
+                Some(why) => {
+                    if let Some(post) = self.posts.get_mut(&front) {
+                        post.machine.denied(&mut self.fronts, table, front, route, why, false);
+                    }
+                }
+                None => self.attach(table, front, route, run, broadcast),
+            }
+            self.settle(table, front);
+        }
+    }
+
+    /// A broadcast closes.
+    pub fn close(&mut self, table: &Table, number: u8) {
+        if self.broadcasts.is_empty() {
+            return;
+        }
+        let broadcast = number as usize % self.broadcasts.len();
+        self.broadcasts[broadcast] = false;
+        'fronts: for front in self.ids() {
+            self.check(front);
+            self.settle(table, front);
+        }
+    }
+
+    /// The route has another stream or is gone, so what it was asked is void.
+    pub fn released(&mut self, table: &Table, route: u64) {
+        let mut left = Vec::new();
+        'questions: for question in std::mem::replace(&mut self.questions, Vec::new()) {
+            if question.route != route {
+                left.push(question);
+                continue;
+            }
+            'from: for (front, _) in &question.from {
+                if let Some(post) = self.posts.get_mut(front) {
+                    post.machine.denied(&mut self.fronts, table, *front, route, Why::Unroutable, true);
+                }
+            }
+        }
+        self.questions = left;
+    }
+
+    /// The table changed at this prefix.
+    pub fn changed(&mut self, table: &Table, prefix: &Path) {
+        'fronts: for front in self.fronts.changed(prefix) {
+            if let Some(post) = self.posts.get_mut(&front) {
+                post.machine.select(&mut self.fronts, table, front);
+            }
+        }
+        'settled: for front in self.ids() {
+            self.settle(table, front);
+        }
+    }
+
+    // ---- What the fronts do about it
+
+    fn ids(&self) -> Vec<u64> {
+        let mut ids = Vec::new();
+        'posts: for (id, _) in &self.posts {
+            ids.push(*id);
+        }
+        ids
+    }
+
+    fn is_held(&self, front: u64) -> bool {
+        'asked: for asked in &self.asked {
+            if asked.front == front && asked.is_held {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn attach(&mut self, table: &Table, front: u64, route: u64, run: Run, broadcast: usize) {
+        let Some(post) = self.posts.get_mut(&front) else { return; };
+        if let Some(source) = post.machine.answered(&mut self.fronts, table, front, route, run) {
+            post.sources.insert(source, broadcast);
+        }
+    }
+
+    /// Tells the front of its sources that have closed.
+    fn check(&mut self, front: u64) {
+        let Some(post) = self.posts.get_mut(&front) else { return; };
+        let mut closed = Vec::new();
+        'sources: for (source, broadcast) in &post.sources {
+            if self.broadcasts.get(*broadcast) == Some(&false) {
+                closed.push(*source);
+            }
+        }
+        'closed: for source in closed {
+            post.machine.lost(&mut self.fronts, front, source);
+        }
+    }
+
+    /// Does all that a front says until it waits.
+    fn settle(&mut self, table: &Table, front: u64) {
+        'orders: for _ in 0..200u8 {
+            let order = match self.posts.get_mut(&front) {
+                Some(post) => post.machine.next(),
+                None => None,
+            };
+            match order {
+                Some(order) => self.obey(table, front, order),
+                None => break,
+            }
+        }
+    }
+
+    fn obey(&mut self, table: &Table, front: u64, order: Order) {
+        match order {
+            Order::Reselect => {
+                if let Some(post) = self.posts.get_mut(&front) {
+                    post.machine.select(&mut self.fronts, table, front);
+                }
+            }
+            Order::Request(route) => self.ask(table, front, route),
+            Order::Abandon(route) => self.abandon(front, route),
+            Order::Detach { source, .. } => {
+                if let Some(post) = self.posts.get_mut(&front) {
+                    post.sources.remove(&source);
+                }
+            }
+            Order::Resolve => self.hear(front),
+            Order::End(why) => {
+                self.fronts.ended(front);
+                'refused: for asked in &mut self.asked {
+                    if asked.front == front && asked.is_held && !asked.is_answered {
+                        put_why(&mut asked.heard, why);
+                        asked.is_answered = true;
+                    }
+                }
+            }
+            Order::Retire => {
+                let is_held = self.is_held(front);
+                if let Some(post) = self.posts.get_mut(&front) {
+                    if is_held {
+                        post.machine.held();
+                    } else {
+                        post.machine.retired();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whoever asked has the front's broadcast, once that is a stream.
+    fn hear(&mut self, front: u64) {
+        let Some(identity) = self.fronts.resolved(front) else { return; };
+        'asked: for asked in &mut self.asked {
+            if asked.front == front && asked.is_held && !asked.is_answered {
+                // It never gets another stream than the one that it named.
+                let is_right = match &asked.named {
+                    Some(named) => *named == *identity,
+                    None => true,
+                };
+                put_word(&mut asked.heard, if is_right { "ok" } else { "unroutable" });
+                asked.is_answered = true;
+            }
+        }
+    }
+
+    fn ask(&mut self, table: &Table, front: u64, route: u64) {
+        let Some(ask) = self.fronts.ask(table, front, route) else { return; };
+        match ask {
+            Ask::Gone | Ask::Refused => {
+                if let Some(post) = self.posts.get_mut(&front) {
+                    post.machine.denied(&mut self.fronts, table, front, route, Why::Unroutable, ask == Ask::Gone);
+                }
+            }
+            Ask::Broadcast(run) => {
+                let Some(broadcast) = self.published.get(&route) else { return; };
+                let broadcast = *broadcast;
+                self.attach(table, front, route, run, broadcast);
+                self.check(front);
+            }
+            Ask::Server(run) => {
+                let Some(key) = self.fronts.key(front) else { return; };
+                let path = key.path.clone();
+                let mut place: usize = 0;
+                'questions: for question in &mut self.questions {
+                    if question.route == route && question.path == path {
+                        question.from.push((front, run));
+                        return;
+                    }
+                    if (question.route, number(&question.path)) < (route, number(&path)) {
+                        place = place.saturating_add(1);
+                    }
+                }
+                let mut from = Vec::new();
+                from.push((front, run));
+                let place = place.min(self.questions.len());
+                self.questions.insert(place, Question { route, path, from });
+            }
+        }
+    }
+
+    fn abandon(&mut self, front: u64, route: u64) {
+        let mut left = Vec::new();
+        'questions: for mut question in std::mem::replace(&mut self.questions, Vec::new()) {
+            if question.route == route {
+                let mut from = Vec::new();
+                'from: for (by, run) in std::mem::replace(&mut question.from, Vec::new()) {
+                    if by != front {
+                        from.push((by, run));
+                    }
+                }
+                question.from = from;
+            }
+            if !question.from.is_empty() {
+                left.push(question);
+            }
+        }
+        self.questions = left;
+    }
+
+    // ---- What a reader of the script sees
+
+    /// What changed.
+    pub fn show(&mut self, out: &mut String) {
+        'posts: for front in self.ids() {
+            self.show_front(front, out);
+        }
+        let mut number = 0;
+        'asked: for asked in &mut self.asked {
+            if !asked.heard.is_empty() {
+                put(out, "asked", number);
+                out.push_str(&asked.heard);
+                asked.heard = String::new();
+            }
+            number = number.saturating_add(1);
+        }
+        self.show_questions(out);
+    }
+
+    /// What the front serves, if that is news.
+    fn show_front(&mut self, front: u64, out: &mut String) {
+        let mut state = String::new();
+        let is_over = match self.fronts.key(front) {
+            Some(_) => {
+                match (self.fronts.resolved(front), self.fronts.run(front)) {
+                    (None, Some(run)) => {
+                        put_word(&mut state, "waits");
+                        put_run(&mut state, run);
+                    }
+                    (Some(_), Some(run)) => {
+                        put_word(&mut state, "serves");
+                        put_run(&mut state, run);
+                    }
+                    (Some(identity), None) => {
+                        put_word(&mut state, "idles");
+                        put_word(&mut state, identity.as_str());
+                    }
+                    (None, None) => put_word(&mut state, "lost"),
+                }
+                false
+            }
+            None => {
+                put_word(&mut state, "over");
+                true
+            }
+        };
+        let Some(post) = self.posts.get_mut(&front) else { return; };
+        if post.seen != state {
+            put(out, "front", front);
+            out.push_str(&state);
+            post.seen = state;
+        }
+        if is_over {
+            self.posts.remove(&front);
+        }
+    }
+
+    /// Who waits for an answer, if that is news.
+    fn show_questions(&mut self, out: &mut String) {
+        let mut state = String::new();
+        'questions: for question in &self.questions {
+            put(&mut state, "question", question.route);
+            put(&mut state, "path", number(&question.path));
+        }
+        if self.seen != state {
+            out.push_str(&state);
+            put_word(out, "asked");
+            self.seen = state;
+        }
+    }
+}

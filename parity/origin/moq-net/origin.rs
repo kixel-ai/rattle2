@@ -90,6 +90,14 @@ impl Bytes<'_> {
 	}
 }
 
+/// Who asks for a path.
+struct Asker {
+	horizon: Horizon,
+	link: Link,
+	identity: Option<Identity>,
+	is_peer: bool,
+}
+
 /// What a listing shows.
 struct Scope {
 	root: Path,
@@ -103,6 +111,17 @@ struct Scope {
 }
 
 impl Bytes<'_> {
+	fn asker(&mut self) -> Asker {
+		let horizon = self.horizon();
+		let [who, named] = std::array::from_fn(|_| self.byte());
+		Asker {
+			horizon,
+			link: [Link::Local, Link::Local, Link::Peer, Link::Upstream][usize::from(who % 4)],
+			identity: (named % 12 < 6).then(|| identity(named)),
+			is_peer: who / 4 % 3 == 2,
+		}
+	}
+
 	fn scope(&mut self) -> Scope {
 		let [root, which, is] = std::array::from_fn(|_| self.byte());
 		let root = path(root);
@@ -135,16 +154,37 @@ impl Bytes<'_> {
 	}
 }
 
+/// A request, until whoever made it lets go of it.
+struct Asked {
+	lookup: Option<Lookup>,
+	is_answered: bool,
+}
+
+/// A front, by the channel through which its requests hear of it.
+struct Seen {
+	request: kio::Consumer<PendingFront>,
+	broadcast: broadcast::WeakConsumer,
+	/// How it was last shown.
+	state: String,
+}
+
 struct Runner {
 	producer: Producer,
-	/// Kept, or the origin would end.
-	_driver: Driver,
+	driver: Driver,
 	/// Each with its id, its prefix, and how far that is below the announced one.
 	announced: Vec<(AnnounceProducer, u64, Path, u8)>,
 	/// Each listing that was started.
 	listed: Vec<Routes>,
 	/// The sessions that have yet to send what they have.
 	awaited: Vec<Snapshot>,
+	/// Every source: what was published, and what a session or a handler answered.
+	broadcasts: Vec<Option<broadcast::Producer>>,
+	/// Who answers for each route.
+	servers: Vec<Option<kio::Shared<ServeState>>>,
+	asked: Vec<Asked>,
+	fronts: Vec<Seen>,
+	/// The questions as they were last shown.
+	questions: String,
 	/// As the port numbers them.
 	tokens: Vec<crate::auth::Credential>,
 	text: String,
@@ -155,10 +195,23 @@ fn bit(is: bool, bit: u64) -> u64 {
 }
 
 impl Runner {
-	fn new(tokens: &[crate::auth::Credential]) -> Self {
+	fn new(standby: bool, tokens: &[crate::auth::Credential]) -> Self {
 		let node = NonZeroU64::new(9);
-		let (producer, driver) = Producer::new(Config { node, update_hold: Duration::ZERO, ..Config::default() });
-		Self { producer, _driver: driver, announced: Vec::new(), listed: Vec::new(), awaited: Vec::new(), tokens: tokens.to_vec(), text: String::new() }
+		let (producer, driver) = Producer::new(Config { node, update_hold: Duration::ZERO, standby, ..Config::default() });
+		Self {
+			producer,
+			driver,
+			announced: Vec::new(),
+			listed: Vec::new(),
+			awaited: Vec::new(),
+			broadcasts: Vec::new(),
+			servers: Vec::new(),
+			asked: Vec::new(),
+			fronts: Vec::new(),
+			questions: String::new(),
+			tokens: tokens.to_vec(),
+			text: String::new(),
+		}
 	}
 
 	fn put(&mut self, name: &str, number: u64) {
@@ -193,25 +246,30 @@ impl Runner {
 		}
 	}
 
+	fn source(&mut self, path: &Path) -> broadcast::Consumer {
+		let frames = self.producer.frames.clone();
+		let source = broadcast::Info { path: path.clone(), frames, ..broadcast::Info::default() }.produce();
+		let reader = source.consume();
+		self.broadcasts.push(Some(source));
+		reader
+	}
+
 	fn announce(&mut self, bytes: &mut Bytes) {
 		let prefix = path(bytes.byte());
 		let mut says = bytes.says();
 		let [limits, from, more] = std::array::from_fn(|_| bytes.byte());
 		let limited = vec![path(limits / 8), path(from), prefix.clone()];
-		let source = broadcast::Info {
-			path: prefix.clone(),
-			frames: self.producer.frames.clone(),
-			..broadcast::Info::default()
-		};
 		let (server, source) = match from / 8 % 5 {
 			0 => (None, None),
-			1 => (None, Some(source.produce().consume())),
+			1 => (None, Some(self.source(&prefix))),
 			kind => {
 				let server = kio::Shared::<ServeState>::default();
 				server.lock().publishing = kind == 2;
+				server.lock().requests.add_handler();
 				(Some(server), None)
 			}
 		};
+		self.servers.push(server.clone());
 		let depth = prefix.parts().count() as u8;
 		let below = (more / 48 % 2).min(depth);
 		// moq's session refuses a claim that is made above the root.
@@ -317,7 +375,135 @@ impl Runner {
 					self.put_list(index);
 				}
 			}
+			11 => {
+				let path = path(bytes.byte());
+				let by = bytes.asker();
+				self.request(path, by);
+			}
+			12 => {
+				if let Some(index) = usize::from(bytes.byte()).checked_rem(self.asked.len()) {
+					self.asked[index].lookup = None;
+				}
+			}
+			13 => {
+				let [question, said] = std::array::from_fn(|_| bytes.byte());
+				self.answer(question, said);
+			}
+			14 => {
+				if let Some(index) = usize::from(bytes.byte()).checked_rem(self.broadcasts.len()) {
+					self.broadcasts[index] = None;
+				}
+			}
 			_ => {}
+		}
+		self.settle();
+	}
+
+	// ---- Fronts
+
+	fn request(&mut self, path: Path, by: Asker) {
+		let mut consumer = self.producer.consume();
+		consumer.horizon = by.horizon;
+		consumer.link = by.link;
+		let lookup = consumer.lookup_inner(path, by.identity.as_ref(), by.is_peer).into_inner();
+		let word = match &lookup.inner {
+			RequestState::Failed(Error::Stream(crate::StreamError::NotFound)) => "absent",
+			RequestState::Failed(Error::Stream(crate::StreamError::Unroutable)) => "unroutable",
+			RequestState::Failed(err) => panic!("{err}"),
+			RequestState::Refused => "refused",
+			RequestState::Pending { front, broadcast } => {
+				let index = self.fronts.iter().position(|it| it.request.is_clone(front));
+				match index {
+					Some(index) => self.put("shared", index as u64),
+					None => {
+						self.put("new", self.fronts.len() as u64);
+						let (request, broadcast) = (front.clone(), broadcast.weak());
+						self.fronts.push(Seen { request, broadcast, state: String::new() });
+					}
+				}
+				self.asked.push(Asked { lookup: Some(lookup), is_answered: false });
+				return;
+			}
+		};
+		self.word(word);
+	}
+
+	/// Each path that a front waits for a route to answer: the route, and the path's number.
+	fn waiting(&self) -> Vec<(usize, u8)> {
+		let mut found = Vec::new();
+		for (index, server) in self.servers.iter().enumerate() {
+			let Some(server) = server else { continue };
+			let server = server.lock();
+			for number in 0..8 {
+				let is_wanted = |it: &kio::Producer<PendingBroadcast>| it.wanted();
+				if server.requests.get(&path(number)).is_some_and(is_wanted) {
+					found.push((index, number));
+				}
+			}
+		}
+		found
+	}
+
+	fn answer(&mut self, question: u8, said: u8) {
+		let waiting = self.waiting();
+		let Some(index) = usize::from(question).checked_rem(waiting.len()) else { return };
+		let (route, number) = waiting[index];
+		let result = match said < 64 {
+			true => Err(crate::model::front_parity::error(said)),
+			false => Ok(self.source(&path(number))),
+		};
+		let server = self.servers[route].as_ref().expect("it was asked");
+		let request = server.lock().requests.take(&path(number)).expect("somebody waits");
+		request.write().ok().expect("it is open").resolved = Some(result);
+	}
+
+	/// Lets moq's fronts do all that they can, and says what became of them.
+	fn settle(&mut self) {
+		struct Woken(std::sync::atomic::AtomicBool);
+		impl std::task::Wake for Woken {
+			fn wake(self: Arc<Self>) {
+				self.0.store(true, Ordering::SeqCst);
+			}
+		}
+		let woken = Arc::new(Woken(true.into()));
+		let waiter = kio::Waiter::new(woken.clone().into());
+		while woken.0.swap(false, Ordering::SeqCst) {
+			let _ = self.driver.poll(Instant::ZERO, &waiter);
+		}
+		for index in 0..self.fronts.len() {
+			let Seen { request, broadcast, state } = &self.fronts[index];
+			let run = |it: &Incarnation| format!("{} epoch {} ", it.0.as_str(), it.1);
+			let now = match &*request.read() {
+				_ if broadcast.is_closed() => "over ".to_string(),
+				PendingFront::Selected(it) => format!("waits {}", run(it)),
+				PendingFront::Serving(it) => format!("serves {}", run(it)),
+				PendingFront::Detached(it) => format!("idles {} ", it.0.as_str()),
+				PendingFront::Failed { .. } => "failed ".to_string(),
+			};
+			if now != *state {
+				self.put("front", index as u64);
+				self.text += &now;
+				self.fronts[index].state = now;
+			}
+		}
+		for index in 0..self.asked.len() {
+			let Asked { lookup: Some(lookup), is_answered: false } = &self.asked[index] else { continue };
+			let Poll::Ready(result) = lookup.poll_ok(&kio::Waiter::noop()) else { continue };
+			self.put("asked", index as u64);
+			match result {
+				Ok(_) => self.word("ok"),
+				Err(err) => self.text += &crate::model::front_parity::said(&format!("{err:?}")),
+			}
+			self.asked[index].is_answered = true;
+		}
+		let mut questions = String::new();
+		for (route, number) in self.waiting() {
+			questions += &format!("question {} path {number} ", self.announced[route].1);
+		}
+		if questions != self.questions {
+			self.text += &questions;
+			self.word("asked");
+			self.questions = questions;
 		}
 	}
 
@@ -430,12 +616,13 @@ impl Runner {
 
 /// What moq's origin does by a script, with the port beside it or not.
 pub fn real(script: &[u8], is_beside: bool) -> String {
-	IS_ON.store(is_beside, std::sync::atomic::Ordering::Relaxed);
-	IS_MIGRATING.store(false, std::sync::atomic::Ordering::Relaxed);
+	IS_ON.set(is_beside);
+	crate::model::front_parity::set_beside(is_beside);
+	IS_MIGRATING.set(false);
 	let tokens = crate::auth::Handle::new();
 	let tokens: Vec<_> = (0..6u8).map(|it| tokens.add(vec![it]).expect("a token")).collect();
 	let mut bytes = Bytes { rest: script[1..].iter(), tokens: &tokens };
-	let mut runner = Runner::new(&tokens);
+	let mut runner = Runner::new(script[0] % 2 == 1, &tokens);
 	while bytes.rest.len() > 0 {
 		runner.step(&mut bytes);
 		runner.text.push('\n');
@@ -445,24 +632,30 @@ pub fn real(script: &[u8], is_beside: bool) -> String {
 
 /// Makes up a script. `below` gives a random number.
 pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
-	let mut script = vec![128];
+	let mut script = vec![128 + below(2) as u8];
 	// Few paths, or none of the routes would meet.
 	let paths: Vec<u8> = (0..1 + below(3)).map(|_| below(8) as u8).collect();
 	let is_tame = below(2) == 0;
+	// Some have many listings, and others many fronts.
+	let ops: &[u8] = match below(3) {
+		0 => &[0, 0, 0, 0, 0, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 9, 9, 10],
+		1 => &[0, 0, 0, 3, 3, 4, 5, 6, 11, 11, 11, 11, 12, 13, 13, 13, 14],
+		_ => &[0, 0, 0, 0, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 9, 10, 11, 11, 11, 12, 13, 13, 14],
+	};
 	for _ in 0..4 + below(50) {
-		let op = [0, 0, 0, 0, 0, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 9, 9, 10][below(18) as usize];
+		let op = ops[below(ops.len() as u64) as usize];
 		script.push(op);
 		let any = |below: &mut dyn FnMut(u64) -> u64| below(256) as u8;
-		if matches!(op, 0 | 6 | 7 | 10) {
+		if matches!(op, 0 | 6 | 7 | 10 | 11) {
 			script.push(paths[below(paths.len() as u64) as usize]);
 		}
 		let left = match op {
 			0 => 10,
 			3 => 8,
-			4 => 1,
-			5 | 6 | 9 => 2,
+			4 | 10 | 12 | 14 => 1,
+			5 | 6 | 9 | 13 => 2,
 			8 => 8,
-			10 => 1,
+			11 => 4,
 			_ => 5,
 		};
 		let from = script.len();
@@ -478,10 +671,16 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
 			script[from + 6] = 0;
 			script[from + 7] %= 64;
 		}
+		// Most requests see all routes, and name no stream.
+		if op == 11 && below(3) > 0 {
+			script[from] = 0;
+			script[from + 1] = 0;
+			script[from + 3] |= if is_tame { 8 } else { 0 };
+		}
 		// Most sessions serve all that they announce.
 		if op == 0 && is_tame {
 			script[from + 7] = 0;
-			script[from + 8] = 24;
+			script[from + 8] = [8, 16, 24, 24][below(4) as usize];
 			script[from + 9] = 0;
 		}
 	}

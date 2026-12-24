@@ -1,0 +1,77 @@
+//! What each front hears of the table and of its routes' answers. Once a front is over, no request joins it.
+
+use front_track::command::{Command, Why};
+use moq_front::front::Front;
+use origin_table::table::Table;
+
+use crate::fronts::{Found, Fronts, Run};
+
+/// A front reads the table, as [`Command::Reselect`] says. `is_closing`: the source that serves it has begun to close.
+pub fn select(fronts: &mut Fronts, table: &Table, id: u64, front: &mut Front, is_closing: bool, out: &mut Vec<Command>)
+    requires { specs.Well front.old }
+    ensures { specs.Well front.new }
+{
+    let Some(Found { gone, best, is_superseded, others }) = fronts.read(table, id, front.excluded()) else { return; };
+    front.selected(&gone, best, is_closing, is_superseded, out);
+    if let Some(others) = others {
+        front.alternates(others, out);
+    }
+    if front.is_over() {
+        fronts.ended(id);
+    }
+}
+
+/// A route that had this run when it was asked has a source for the front, if that isn't too late. Gives the source's number, or
+/// `None` if the caller lets go of it.
+pub fn answered(
+    fronts: &mut Fronts,
+    table: &Table,
+    id: u64,
+    front: &mut Front,
+    route: u64,
+    asked: Run,
+    out: &mut Vec<Command>,
+) -> Option<u64>
+    requires { specs.Well front.old }
+    ensures { specs.Well front.new }
+{
+    if fronts.is_late(table, id, route, &asked, front.excluded()) {
+        front.refused(route, Why::Unroutable, false, out);
+        return None;
+    }
+    let source = front.attached(route, out)?;
+    fronts.serves(id, Some(asked));
+    Some(source)
+}
+
+/// A route that was asked has none. `is_released`: it changed since, so that isn't an answer.
+pub fn refused(
+    fronts: &mut Fronts,
+    table: &Table,
+    id: u64,
+    front: &mut Front,
+    route: u64,
+    why: Why,
+    is_released: bool,
+    out: &mut Vec<Command>,
+)
+    requires { specs.Well front.old }
+    ensures { specs.Well front.new }
+{
+    let is_best = !is_released && fronts.is_best(table, id, route, front.excluded());
+    front.refused(route, why, is_best, out);
+    if front.is_over() {
+        fronts.ended(id);
+    }
+}
+
+/// A source of the front has closed.
+pub fn source_closed(fronts: &mut Fronts, id: u64, front: &mut Front, source: u64, out: &mut Vec<Command>)
+    requires { specs.Well front.old }
+    ensures { specs.Well front.new }
+{
+    if front.serving() == Some(source) {
+        fronts.serves(id, None);
+    }
+    front.source_closed(source, out);
+}

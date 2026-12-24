@@ -1,0 +1,328 @@
+//! Decode times from a declared reorder depth: moq-mux's `container/declared`, and the clock of `container/fmp4` over it.
+//!
+//! The frame at place `n` of a group decodes when the picture at place `n - depth` is shown. Those before that decode a step
+//! apart, up to the group's first picture.
+
+use crate::timing::{ticks, time, Frame, MuxError};
+use moq_mux_core::time::Timescale;
+use std::collections::VecDeque;
+
+/// Where the frames ahead of a group's first picture may decode.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Floor {
+    /// Not before this tick.
+    At(i128),
+    /// What came before may still go on, so each gets one tick.
+    Pending,
+}
+
+/// A frame that waits for its decode time.
+#[derive(Clone, Copy, Drop)]
+struct Held {
+    frame: Frame,
+    /// Its picture's place, in ticks.
+    slot: u64,
+}
+
+/// A picture that was read.
+#[derive(Clone, Copy, Drop)]
+struct Shown {
+    slot: u64,
+    /// When it is shown, in nanoseconds.
+    source: u128,
+}
+
+/// A frame with its decode time, and the tick at which it is shown.
+#[derive(Clone, Copy, Drop)]
+struct Released {
+    frame: Frame,
+    decode: i128,
+    slot: u64,
+}
+
+/// The clock of one group.
+#[derive(Drop)]
+struct GroupClock {
+    depth: u8,
+    /// The first picture's place, once no frame to come can be shown before it.
+    earliest: Option<u64>,
+    /// How many frames are still to be released that decode before that.
+    leading: u8,
+    held: VecDeque<Held>,
+    /// The places that no frame decodes at yet, in order.
+    slots: Vec<u64>,
+    /// The last `depth + 1` pictures, in the order that they are shown.
+    highest: Vec<Shown>,
+    /// The last decode time.
+    last: Option<i128>,
+    step: u64,
+    /// The last decode time of the group before.
+    prior_decode: Option<i128>,
+    prior_step: Option<u64>,
+    floor: Option<Floor>,
+    last_slot: Option<u64>,
+    /// The least step between the places released.
+    slot_step: Option<u64>,
+}
+
+/// The least step between numbers in order, but for 0 if `is_some`.
+fn least_step(all: &Vec<u64>, is_some: bool) -> Option<u64> {
+    let mut least: Option<u64> = None;
+    let mut last: Option<u64> = None;
+    'all: for it in all.iter() {
+        if let Some(last) = last {
+            let step = it.saturating_sub(last);
+            if step != 0 || !is_some {
+                least = Some(step.min(least.unwrap_or(step)));
+            }
+        }
+        last = Some(*it);
+    }
+    least
+}
+
+impl GroupClock {
+    fn new(depth: u8) -> GroupClock
+        ensures { result.held ≡ [] }
+    {
+        GroupClock {
+            depth,
+            earliest: None,
+            leading: depth,
+            held: VecDeque::new(),
+            slots: Vec::new(),
+            highest: Vec::new(),
+            last: None,
+            step: 1,
+            prior_decode: None,
+            prior_step: None,
+            floor: None,
+            last_slot: None,
+            slot_step: None,
+        }
+    }
+
+    /// The clock of the group after this one.
+    fn next(self, depth: u8) -> GroupClock
+        ensures { result.held ≡ [] }
+    {
+        let (decode, step) = match self.last {
+            Some(last) => (Some(last), self.slot_step),
+            None => (self.prior_decode, self.prior_step),
+        };
+        GroupClock { prior_decode: decode, prior_step: step, ..GroupClock::new(depth) }
+    }
+
+    /// How far apart the frames decode that are ahead of the group's first picture.
+    fn lead_step(&mut self, earliest: u64) -> u64
+        ensures { (self.new.held ≡ self.old.held) × (self.new.last ≡ self.old.last) }
+    {
+        let depth = self.depth as i128;
+        if let Some(prior) = self.prior_decode {
+            if (earliest as i128).saturating_sub(prior) <= depth {
+                self.prior_decode = None;
+            }
+        }
+        let step = match (self.prior_decode, self.prior_step) {
+            (Some(prior), Some(cadence)) => {
+                let fit = (earliest as i128).saturating_sub(prior) / (depth + 1);
+                u64::try_from(fit).unwrap_or(u64::MAX).min(cadence)
+            }
+            (Some(_), None) => 1,
+            (None, Some(cadence)) => cadence,
+            (None, None) => least_step(&self.slots, true).unwrap_or(1),
+        };
+        let step = match self.floor {
+            Some(Floor::Pending) => 1,
+            Some(Floor::At(floor)) if depth > 0 => {
+                let fit = (earliest as i128).saturating_sub(floor) / depth;
+                u64::try_from(fit).unwrap_or(0).min(step)
+            }
+            _ => step,
+        };
+        step.max(1)
+    }
+
+    /// The least step between the group's pictures, once all are released.
+    fn finish_cadence(&mut self) -> Option<u64>
+        ensures { self.new.held ≡ self.old.held }
+    {
+        if self.slot_step.is_none() {
+            let mut slots = Vec::with_capacity(self.highest.len());
+            'highest: for it in self.highest.iter() {
+                slots.push(it.slot);
+            }
+            self.slot_step = least_step(&slots, false);
+        }
+        self.slot_step.or(self.prior_step)
+    }
+
+    /// Holds the group's next frame, that is shown at tick `slot`.
+    fn push(&mut self, frame: Frame, slot: u64) -> Result<(), MuxError>
+        ensures error { (error : _) → result ≡ Err error → self.new.held ≡ self.old.held }
+        ensures held {
+            (it : _) → result ≡ Ok it
+            → (one : _) × (one.frame ≡ frame) × (self.new.held ≡ self.old.held ++ [ one ])
+        }
+    {
+        if self.held.len() > self.depth as usize {
+            return Err(MuxError::Undrained);
+        }
+        let source = crate::timing::nanos(frame.at);
+        let mut slot = slot;
+        'ties: for it in self.highest.iter() {
+            if it.source <= source && slot <= it.slot {
+                slot = it.slot.checked_add(1).ok_or(MuxError::Tie)?;
+            }
+        }
+        let mut before = 0;
+        'order: for it in self.highest.iter() {
+            if source < it.source && it.slot <= slot {
+                return Err(MuxError::Tie);
+            }
+            if it.slot <= slot {
+                before += 1;
+            }
+        }
+        if self.highest.len().saturating_sub(before) > self.depth as usize {
+            return Err(MuxError::Reordered);
+        }
+        self.highest.insert(before.min(self.highest.len()), Shown { slot, source });
+        if self.highest.len() > self.depth as usize + 1 {
+            self.highest.remove(0);
+        }
+        let mut place = 0;
+        'slots: while place < self.slots.len() && self.slots[place] <= slot {
+            place += 1;
+        }
+        self.slots.insert(place, slot);
+        self.held.push_back(Held { frame, slot });
+        Ok(())
+    }
+
+    /// The next frame, once the group's first picture is known. `flush` says that the group ended.
+    fn pop(&mut self, flush: bool) -> Result<Option<Released>, MuxError>
+        ensures none { result ≡ Ok None → (self.new.held ≡ self.old.held) × (flush ≡ true → self.new.held ≡ []) }
+        ensures some {
+            (it : _) → result ≡ Ok (Some it)
+            → (one : _) × (self.old.held ≡ one ∷ self.new.held) × (one.frame ≡ it.frame) × (it.decode ≤ℤ pos it.slot)
+              × ((last : _) → self.old.last ≡ Some last → last <ℤ it.decode) × (self.new.last ≡ Some it.decode)
+        }
+    {
+        if self.held.is_empty() || (self.earliest.is_none() && !flush && self.held.len() <= self.depth as usize) {
+            return Ok(None);
+        }
+        let earliest = match self.earliest {
+            Some(it) => it,
+            None => {
+                let Some(first) = self.slots.first().copied() else { return Err(MuxError::Presentation) };
+                self.step = self.lead_step(first);
+                self.earliest = Some(first);
+                first
+            }
+        };
+        let decode = if self.leading == 0 {
+            if self.slots.is_empty() {
+                return Err(MuxError::Presentation);
+            }
+            let slot = self.slots.remove(0);
+            if let Some(last) = self.last_slot {
+                if last <= slot {
+                    let step = slot - last;
+                    self.slot_step = Some(step.min(self.slot_step.unwrap_or(step)));
+                }
+            }
+            self.last_slot = Some(slot);
+            slot as i128
+        } else {
+            let ahead = self.leading as i128 * self.step as i128;
+            self.leading -= 1;
+            earliest as i128 - ahead
+        };
+        let Some(it) = self.held.pop_front() else { return Err(MuxError::Presentation) };
+        if (it.slot as i128) < decode {
+            return Err(MuxError::Presentation);
+        }
+        if let Some(last) = self.last {
+            if decode <= last {
+                return Err(MuxError::Presentation);
+            }
+        }
+        self.last = Some(decode);
+        Ok(Some(Released { frame: it.frame, decode, slot: it.slot }))
+    }
+}
+
+/// One decode timeline across groups. Decode times have no sign, so all are moved by the same number of ticks.
+#[derive(Drop)]
+pub struct Clock {
+    group: GroupClock,
+    shift: Option<i128>,
+}
+
+impl Clock {
+    /// The clock of a segment that knows nothing of the one before: it keeps a tick for each frame ahead of the first picture.
+    pub fn segment(depth: u8) -> Clock
+        ensures { result.group.held ≡ [] }
+    {
+        let group = GroupClock { floor: Some(Floor::Pending), ..GroupClock::new(depth) };
+        Clock { group, shift: Some(depth as i128) }
+    }
+
+    /// The least step between the pictures of the group that ended.
+    pub fn finish_cadence(&mut self) -> Option<u64>
+        ensures { self.new.group.held ≡ self.old.group.held }
+    {
+        self.group.finish_cadence()
+    }
+
+    /// Starts the next group. The one before has to be released.
+    pub fn start(&mut self, depth: u8)
+        ensures { self.new.group.held ≡ [] }
+    {
+        let group = std::mem::replace(&mut self.group, GroupClock::new(depth));
+        self.group = group.next(depth);
+    }
+
+    /// The newest frame that waits.
+    pub fn newest(&self) -> Option<Frame> {
+        match self.group.held.back() {
+            Some(it) => Some(it.frame),
+            None => None,
+        }
+    }
+
+    /// Takes a frame, and releases those that it times.
+    pub fn push(&mut self, frame: Frame, scale: Timescale, out: &mut VecDeque<Frame>) -> Result<(), MuxError>
+        ensures {
+            (it : _) → result ≡ Ok it
+            → specs.sizes (out.new) ++ specs.held_sizes self.new ≡ (specs.sizes (out.old) ++ specs.held_sizes self.old) ++ [ frame.size ]
+        }
+    {
+        let slot = ticks(frame.at, scale)?;
+        self.group.push(Frame { decode: None, ..frame }, slot)?;
+        self.release(false, scale, out)
+    }
+
+    /// Releases each frame whose decode time is known. `flush` says that the group ended, so all are.
+    pub fn release(&mut self, flush: bool, scale: Timescale, out: &mut VecDeque<Frame>) -> Result<(), MuxError>
+        ensures {
+            (it : _) → result ≡ Ok it
+            → specs.sizes (out.new) ++ specs.held_sizes self.new ≡ specs.sizes (out.old) ++ specs.held_sizes self.old
+        }
+        ensures all { (it : _) → result ≡ Ok it → flush ≡ true → self.new.group.held ≡ [] }
+    {
+        'frames: while let Some(it) = self.group.pop(flush)? {
+            let shift = match self.shift {
+                Some(it) => it,
+                None => 0_i128.saturating_sub(it.decode).max(0),
+            };
+            self.shift = Some(shift);
+            let decode = u64::try_from(it.decode.saturating_add(shift)).map_err(|_| MuxError::TimeOverflow)?;
+            // moq-mux holds it as a timestamp.
+            time(decode, scale)?;
+            out.push_back(Frame { decode: Some(decode), at: time(it.slot, scale)?, ..it.frame });
+        }
+        Ok(())
+    }
+}

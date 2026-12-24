@@ -3,6 +3,9 @@
 //! Frames come in the order that they decode, each with the time at which it is shown. The decode time of a sample is the
 //! fragment's own and the durations before it, and the sample's composition offset is how much later it is shown.
 
+#![total]
+#![never_panics]
+
 pub mod emit;
 pub mod frames;
 pub mod reread;

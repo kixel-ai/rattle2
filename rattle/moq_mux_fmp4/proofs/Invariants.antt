@@ -1,0 +1,106 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use [], ⊤, ◌++◌, ◌≡◌
+from Rattle.moq_mux_fmp4.crate.given use
+    clock-impl-Clock-release-given, clock-impl-GroupClock-finish_cadence-given, clock-impl-GroupClock-push-given, clock-least_step-given,
+    muxer-encode-given, muxer-fragment_duration-given, muxer-impl-Muxer-declared-given, muxer-impl-Muxer-fragment-given,
+    muxer-impl-Muxer-inferred-given, muxer-should_flush-given, parts-impl-Parts-advance-given, parts-impl-Parts-cap-given,
+    parts-impl-Parts-close-given, parts-queue_all-given, timing-cap_segment_end-given, timing-infer-given, timing-is_monotonic-given,
+    timing-tail-given, timing-time_group-given
+from Rattle.moq_mux_fmp4.specs use Kept, given_sizes, held_sizes, open_sizes, queued_sizes, sizes
+from native.List use length
+from std.List use List
+
+abbrev pub clock-least_step {𝓁} : clock-least_step-given {𝓁, _}
+clock-least_step = record { all = λ now. ⊤; }
+
+abbrev pub clock-impl-GroupClock-finish_cadence {𝓁} : clock-impl-GroupClock-finish_cadence-given {𝓁, _}
+clock-impl-GroupClock-finish_cadence = record { highest = λ now. ⊤; }
+
+abbrev pub clock-impl-GroupClock-push {𝓁} : clock-impl-GroupClock-push-given {𝓁, _}
+clock-impl-GroupClock-push = record {
+  ties = λ now. ⊤;
+  order = λ now. now.before + length now.order-iterator ≤ length now.self.old.highest;
+  slots = λ now. now.place ≤ length now.self.old.slots;
+  slots-measure = λ now. length now.self.slots - now.place;
+}
+
+abbrev pub clock-impl-Clock-release {𝓁} : clock-impl-Clock-release-given {𝓁, _}
+clock-impl-Clock-release = record {
+  frames = λ now. sizes now.out.old ++ held_sizes now.self.old ≡ sizes now.args.out.old ++ held_sizes now.args.self.old;
+  frames-measure = λ now. length now.self.group.held;
+}
+
+abbrev pub timing-tail {𝓁} : timing-tail-given {𝓁, _}
+timing-tail = record { frames = λ now. ⊤; }
+
+abbrev pub timing-is_monotonic {𝓁} : timing-is_monotonic-given {𝓁, _}
+timing-is_monotonic = record { frames = λ now. ⊤; }
+
+abbrev pub timing-time_group {𝓁} : timing-time_group-given {𝓁, _}
+timing-time_group = record {
+  frames = λ now. sizes now.frames.old ≡ sizes now.args.frames.old;
+  frames-measure = λ now. length now.frames - now.at;
+}
+
+abbrev pub timing-infer {𝓁} : timing-infer-given {𝓁, _}
+timing-infer = record {
+  frames = λ now. sizes now.frames.old ≡ sizes now.args.frames.old;
+  frames-measure = λ now. length now.frames - now.at;
+}
+
+abbrev pub timing-cap_segment_end {𝓁} : timing-cap_segment_end-given {𝓁, _}
+timing-cap_segment_end = record {
+  frames = λ now. sizes now.frames.old ≡ sizes now.args.frames.old;
+  frames-measure = λ now. length now.frames - now.at;
+}
+
+abbrev pub muxer-encode {𝓁} : muxer-encode-given {𝓁, _}
+muxer-encode = record { frames = λ now. given_sizes now.all ++ sizes now.frames-iterator ≡ sizes now.args.frames.now; }
+
+abbrev pub muxer-impl-Muxer-fragment {𝓁} : muxer-impl-Muxer-fragment-given {𝓁, _}
+muxer-impl-Muxer-fragment = record { cap = λ now. sizes now.capped ++ sizes now.cap-iterator ≡ sizes now.args.frames.now; }
+
+abbrev pub muxer-impl-Muxer-inferred {𝓁} : muxer-impl-Muxer-inferred-given {𝓁, _}
+muxer-impl-Muxer-inferred = record {
+  codec = λ now. sizes now.frames ≡ sizes now.args.frames;
+  codec-measure = λ now. length now.frames - now.at;
+}
+
+abbrev pub muxer-impl-Muxer-declared {𝓁} : muxer-impl-Muxer-declared-given {𝓁, _}
+muxer-impl-Muxer-declared = record {
+  clock = λ now. (sizes now.out ++ held_sizes now.clock) ++ sizes now.clock-iterator ≡ sizes now.args.frames.now;
+  out = λ now. sizes now.frames ++ sizes now.out-iterator ≡ sizes now.args.frames.now;
+  groups = λ now. sizes now.frames ≡ sizes now.args.frames.now;
+}
+
+abbrev pub muxer-fragment_duration {𝓁} : muxer-fragment_duration-given {𝓁, _}
+muxer-fragment_duration = record { frames = λ now. ⊤; sum = λ now. ⊤; }
+
+abbrev pub muxer-should_flush {𝓁} : muxer-should_flush-given {𝓁, _}
+muxer-should_flush = record { frames = λ now. ⊤; }
+
+abbrev pub parts-queue_all {𝓁} : parts-queue_all-given {𝓁, _}
+parts-queue_all = record {
+  frames = λ now. queued_sizes now.queue.old ++ sizes now.frames-iterator ≡ queued_sizes now.args.queue.old ++ sizes now.args.frames;
+}
+
+abbrev pub parts-impl-Parts-cap {𝓁} : parts-impl-Parts-cap-given {𝓁, _}
+parts-impl-Parts-cap = record {
+  queue = λ now. queued_sizes now.queue ++ queued_sizes now.queue-iterator ≡ queued_sizes now.args.self.old.queue;
+  samples = λ now. open_sizes now.open ++ open_sizes now.samples-iterator ≡ open_sizes now.args.self.old.open;
+}
+
+abbrev pub parts-impl-Parts-close {𝓁} : parts-impl-Parts-close-given {𝓁, _}
+parts-impl-Parts-close = record {
+  samples = λ now. sizes now.frames ++ open_sizes now.samples-iterator ≡ open_sizes now.args.self.old.open;
+}
+
+abbrev pub parts-impl-Parts-advance {𝓁} : parts-impl-Parts-advance-given {𝓁, _}
+parts-impl-Parts-advance = record {
+  frames = λ now. Kept now.args.self.old now.parts now.self.old;
+  frames-measure = λ now. length now.self.queue;
+}

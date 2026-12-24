@@ -1,0 +1,459 @@
+//! A segment cut into parts while its frames arrive: moq-mux's `Parts`.
+
+use crate::clock::Clock;
+use crate::muxer::{encode, Muxer};
+use crate::timing::{
+    cap_segment_end, exact, fallback, gap, is_before, later, some_time, tail_room, ticks, time, time_frame, Frame, MuxError, Tail,
+};
+use moq_mux_core::time::{Timescale, Timestamp};
+use std::collections::VecDeque;
+
+/// How many parts of a segment have sequence numbers of their own.
+const SEQUENCE_PARTS: u32 = 1024;
+
+/// One part: a fragment whose samples go on where the part before it ended.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Part {
+    pub bytes: Vec<u8>,
+    /// The sum of its samples' durations.
+    pub duration: Timestamp,
+    /// A player can start here: it opens on a keyframe, or it is audio.
+    pub is_independent: bool,
+}
+
+/// A frame that isn't timed yet, and the number of its group.
+#[derive(Clone, Copy, Drop)]
+struct Queued {
+    frame: Frame,
+    group: u64,
+}
+
+/// A sample of the open part.
+#[derive(Clone, Copy, Drop)]
+struct Sample {
+    frame: Frame,
+    /// Its duration is its own, so the segment's end cuts it.
+    is_stated: bool,
+}
+
+/// How samples are timed that have no duration.
+#[derive(Drop)]
+enum Timing {
+    Inferred(Inferred),
+    Declared(Declared),
+}
+
+/// By the next frame of the group.
+#[derive(Clone, Copy, Drop)]
+struct Inferred {
+    may_reorder: bool,
+    /// When the frame fed last is shown.
+    previous: Option<Timestamp>,
+    /// The first frame of a group that is shown before the one ahead of it: the group, and the frame's place in the segment.
+    reordered: Option<(u64, u64)>,
+    fed: u64,
+    timed: u64,
+    /// The latest time at which a frame that was timed is shown.
+    latest: Option<Timestamp>,
+}
+
+/// By a clock.
+#[derive(Drop)]
+struct Declared {
+    depth: u8,
+    clock: Clock,
+    /// Of each group that ended.
+    cadences: Vec<Option<u64>>,
+    /// The group timed last, where its next frame decodes, and the latest tick at which one of its frames is shown.
+    cursor: Option<(u64, u64)>,
+    latest: Option<(u64, u64)>,
+}
+
+/// How much of the segment was fed.
+#[derive(Clone, Copy, Drop)]
+enum Fed {
+    More,
+    /// All of it, and where its content ends, if known.
+    All(Option<Timestamp>),
+}
+
+/// Cuts a segment into parts of a step or a little more. A part never changes once it is cut.
+#[derive(Drop)]
+pub struct Parts {
+    muxer: Muxer,
+    sequence: u32,
+    /// The ticks that a part reaches before it closes.
+    step: u64,
+    timing: Timing,
+    has_fed: bool,
+    group: u64,
+    queue: VecDeque<Queued>,
+    open: Vec<Sample>,
+    /// The ticks of the open part.
+    elapsed: u64,
+    /// Where the next part decodes from.
+    base: Option<u64>,
+    /// The bytes of all frames that aren't in a part yet.
+    payload: Vec<u8>,
+}
+
+impl Inferred {
+    /// Notes a frame of this group that was fed.
+    fn see(&mut self, frame: Frame, group: u64) {
+        let is_first = match self.reordered {
+            Some((at, _)) => at != group,
+            None => true,
+        };
+        if !frame.is_keyframe && is_first {
+            if let Some(previous) = self.previous {
+                if is_before(frame.at, previous) {
+                    self.reordered = Some((group, self.fed));
+                }
+            }
+        }
+        self.previous = Some(frame.at);
+        self.fed = self.fed.saturating_add(1);
+    }
+
+    /// How long a frame lasts that has no duration of its own, or else `own`.
+    fn time(
+        &mut self,
+        frame: Frame,
+        group: u64,
+        next: Option<Frame>,
+        end: Option<Timestamp>,
+        scale: Timescale,
+        cadence: u64,
+    ) -> Result<Option<Timestamp>, MuxError> {
+        let index = self.timed;
+        self.timed = self.timed.saturating_add(1);
+        let is_last = match self.latest {
+            Some(latest) => !is_before(frame.at, latest),
+            None => true,
+        };
+        self.latest = match self.latest {
+            Some(latest) => Some(later(latest, frame.at)),
+            None => Some(frame.at),
+        };
+        if let Some(own) = frame.own_duration() {
+            return Ok(Some(own));
+        }
+        let is_reordered = match self.reordered {
+            Some((at, first)) => at == group && first <= index.saturating_add(if self.may_reorder { 2 } else { 1 }),
+            None => false,
+        };
+        let next = match next {
+            Some(next) if !next.is_keyframe => Some(next),
+            _ => None,
+        };
+        let room = match (next, end) {
+            (Some(next), _) if !is_reordered => gap(frame.at, next.at, scale)?,
+            (None, Some(end)) if is_last => gap(frame.at, end, scale)?,
+            _ => None,
+        };
+        Ok(some_time(room.or(fallback(cadence, scale))))
+    }
+}
+
+impl Declared {
+    /// Releases what the clock holds of a group that ended.
+    fn end_group(&mut self, scale: Timescale, out: &mut VecDeque<Frame>) -> Result<(), MuxError>
+        ensures {
+            (it : _) → result ≡ Ok it
+            → (specs.sizes (out.new) ≡ specs.sizes (out.old) ++ specs.held_sizes self.old.clock) × (self.new.clock.group.held ≡ [])
+        }
+    {
+        self.clock.release(true, scale, out)?;
+        let cadence = self.clock.finish_cadence();
+        self.cadences.push(cadence);
+        Ok(())
+    }
+
+    /// How long a frame lasts whose clock gave it a decode time.
+    fn time(
+        &mut self,
+        frame: Frame,
+        group: u64,
+        next: Option<Frame>,
+        end: Option<Timestamp>,
+        scale: Timescale,
+        cadence: u64,
+    ) -> Result<Timestamp, MuxError>
+        ensures { self.new.clock ≡ self.old.clock }
+    {
+        let shown = frame.at.value();
+        let latest = match self.latest {
+            Some((at, latest)) if at == group => latest.max(shown),
+            _ => shown,
+        };
+        self.latest = Some((group, latest));
+        let room = match end {
+            Some(end) => tail_room(latest, ticks(end, scale)?),
+            None => None,
+        };
+        let cursor = match self.cursor {
+            Some((at, cursor)) if at == group => cursor,
+            _ => frame.decode.ok_or(MuxError::TimeOverflow)?,
+        };
+        let step = match usize::try_from(group) {
+            Ok(group) => match self.cadences.get(group) {
+                Some(step) => *step,
+                None => None,
+            },
+            Err(_) => None,
+        };
+        let duration = time_frame(frame, next, cursor, Tail { room, cadence: step }, scale, cadence)?;
+        let cursor = cursor.checked_add(exact(duration, scale)? as u64).ok_or(MuxError::TimeOverflow)?;
+        self.cursor = Some((group, cursor));
+        Ok(duration)
+    }
+}
+
+/// Queues the frames that a clock released.
+fn queue_all(queue: &mut VecDeque<Queued>, frames: VecDeque<Frame>, group: u64)
+    ensures { specs.queued_sizes (queue.new) ≡ specs.queued_sizes (queue.old) ++ specs.sizes frames }
+{
+    'frames: for frame in frames.iter() {
+        queue.push_back(Queued { frame: *frame, group });
+    }
+}
+
+impl Parts {
+    /// Cuts the segment of this number into parts of `step` nanoseconds. A step below one tick cuts a part for each sample.
+    pub fn new(muxer: Muxer, segment: u64, step: u64) -> Result<Parts, MuxError>
+        ensures {
+            (it : _) → result ≡ Ok it → (specs.pending it ≡ []) × (it.payload ≡ []) × (it.base ≡ None) × (it.muxer ≡ muxer)
+        }
+    {
+        let nanos = Timescale::new(1_000_000_000).ok_or(MuxError::TooLate)?;
+        let step = ticks(time(step, nanos)?, muxer.timescale)?.max(1);
+        let timing = match muxer.depth {
+            Some(depth) if muxer.is_video => Timing::Declared(Declared {
+                depth,
+                clock: Clock::segment(depth),
+                cadences: Vec::new(),
+                cursor: None,
+                latest: None,
+            }),
+            _ => Timing::Inferred(Inferred {
+                may_reorder: muxer.may_reorder,
+                previous: None,
+                reordered: None,
+                fed: 0,
+                timed: 0,
+                latest: None,
+            }),
+        };
+        Ok(Parts {
+            muxer,
+            sequence: ((segment % 0x1_0000_0000) as u32).wrapping_mul(SEQUENCE_PARTS),
+            step,
+            timing,
+            has_fed: false,
+            group: 0,
+            queue: VecDeque::new(),
+            open: Vec::new(),
+            elapsed: 0,
+            base: None,
+            payload: Vec::new(),
+        })
+    }
+
+    /// Takes the segment's next frame, in the order that they decode, and gives the parts that it closes. `bytes` are the
+    /// frame's.
+    pub fn push(&mut self, frame: Frame, bytes: &[u8]) -> Result<Vec<Part>, MuxError>
+        ensures {
+            (parts : _) → result ≡ Ok parts
+            → (sizes own : List ℕ) × specs.Cut self.old.muxer self.old.base parts sizes own self.new.base
+              × (specs.pending self.old ++ [ frame.size ] ≡ sizes ++ specs.pending self.new)
+              × (self.old.payload ++ bytes.now ≡ own ++ self.new.payload) × (self.new.muxer ≡ self.old.muxer)
+        }
+    {
+        if bytes.len() != frame.size as usize {
+            return Err(MuxError::Payload);
+        }
+        let scale = self.muxer.timescale;
+        if frame.is_keyframe && self.has_fed {
+            if let Timing::Declared(it) = &mut self.timing {
+                let mut out = VecDeque::new();
+                it.end_group(scale, &mut out)?;
+                it.clock.start(it.depth);
+                queue_all(&mut self.queue, out, self.group);
+            }
+            self.group = self.group.saturating_add(1);
+        }
+        self.has_fed = true;
+        match &mut self.timing {
+            Timing::Declared(it) => {
+                let mut out = VecDeque::new();
+                it.clock.push(frame, scale, &mut out)?;
+                queue_all(&mut self.queue, out, self.group);
+            }
+            Timing::Inferred(it) => {
+                it.see(frame, self.group);
+                self.queue.push_back(Queued { frame, group: self.group });
+            }
+        }
+        self.payload.extend_from_slice(bytes);
+        self.advance(Fed::More)
+    }
+
+    /// The newest frame, if nothing has timed it.
+    pub fn newest(&self) -> Option<Frame> {
+        if let Timing::Declared(it) = &self.timing {
+            if let Some(frame) = it.clock.newest() {
+                return Some(frame);
+            }
+        }
+        match self.queue.back() {
+            Some(it) => Some(it.frame),
+            None => None,
+        }
+    }
+
+    /// Ends the segment, and gives the parts that are left. `end` is where its content ends, if known.
+    pub fn finish(mut self, end: Option<Timestamp>) -> Result<Vec<Part>, MuxError>
+        ensures {
+            (parts : _) → result ≡ Ok parts
+            → (last : _) × specs.Cut self.muxer self.base parts (specs.pending self) self.payload last
+        }
+    {
+        let scale = self.muxer.timescale;
+        if let Timing::Declared(it) = &mut self.timing {
+            let mut out = VecDeque::new();
+            it.end_group(scale, &mut out)?;
+            queue_all(&mut self.queue, out, self.group);
+        }
+        if let Some(end) = end {
+            self.cap(end)?;
+        }
+        let mut parts = self.advance(Fed::All(end))?;
+        if !self.open.is_empty() {
+            let part = self.close(end)?;
+            parts.push(part);
+        }
+        if !self.payload.is_empty() {
+            return Err(MuxError::Payload);
+        }
+        Ok(parts)
+    }
+
+    /// Cuts the durations that the frames left have where the content ends.
+    fn cap(&mut self, end: Timestamp) -> Result<(), MuxError>
+        ensures {
+            (it : _) → result ≡ Ok it
+            → (specs.pending self.new ≡ specs.pending self.old) × (self.new.payload ≡ self.old.payload)
+              × (self.new.base ≡ self.old.base) × (self.new.muxer ≡ self.old.muxer) × (self.new.timing ≡ self.old.timing)
+        }
+    {
+        let scale = self.muxer.timescale;
+        let mut queue = VecDeque::with_capacity(self.queue.len());
+        'queue: for it in self.queue.iter() {
+            queue.push_back(Queued { frame: it.frame.cap(end, scale)?, ..*it });
+        }
+        let mut open = Vec::with_capacity(self.open.len());
+        let mut elapsed: u64 = 0;
+        'samples: for it in self.open.iter() {
+            let frame = if it.is_stated { it.frame.cap(end, scale)? } else { it.frame };
+            elapsed = elapsed.saturating_add(frame.span(scale)? as u64);
+            open.push(Sample { frame, ..*it });
+        }
+        self.queue = queue;
+        self.open = open;
+        self.elapsed = elapsed;
+        Ok(())
+    }
+
+    /// Times each frame that can be, and closes the open part once it has a step and a frame follows it.
+    fn advance(&mut self, fed: Fed) -> Result<Vec<Part>, MuxError>
+        ensures {
+            (parts : _) → result ≡ Ok parts
+            → specs.Kept self.old parts self.new
+        }
+        ensures all { (parts : _) → result ≡ Ok parts → (end : _) → fed ≡ specs.All end → self.new.queue ≡ [] }
+    {
+        let mut parts = Vec::new();
+        'frames: loop {
+            if self.elapsed >= self.step && !self.open.is_empty() && !self.queue.is_empty() {
+                let part = self.close(None)?;
+                parts.push(part);
+            }
+            if !self.is_ready(fed) {
+                return Ok(parts);
+            }
+            let Some(it) = self.queue.pop_front() else { return Ok(parts) };
+            let next = match self.queue.front() {
+                Some(next) => Some(next.frame),
+                None => None,
+            };
+            let end = match (fed, next) {
+                (Fed::All(end), None) => end,
+                _ => None,
+            };
+            let (scale, cadence) = (self.muxer.timescale, self.muxer.cadence);
+            let duration = match &mut self.timing {
+                Timing::Inferred(how) => how.time(it.frame, it.group, next, end, scale, cadence)?,
+                Timing::Declared(how) => Some(how.time(it.frame, it.group, next, end, scale, cadence)?),
+            };
+            let frame = Frame { duration, ..it.frame };
+            self.elapsed = self.elapsed.saturating_add(frame.span(scale)? as u64);
+            self.open.push(Sample { frame, is_stated: some_time(it.frame.duration).is_some() });
+        }
+    }
+
+    /// Whether the next frame can be timed: the segment ended, its duration is its own, or the frames came that time it.
+    fn is_ready(&self, fed: Fed) -> bool
+        ensures { (end : _) → fed ≡ specs.All end → result ≡ false → self.now.queue ≡ [] }
+    {
+        let Some(first) = self.queue.front() else { return false };
+        if let Fed::All(_) = fed {
+            return true;
+        }
+        if first.frame.own_duration().is_some() {
+            return true;
+        }
+        let Some(next) = self.queue.get(1) else { return false };
+        match &self.timing {
+            Timing::Inferred(it) if it.may_reorder => next.frame.is_keyframe || self.queue.len() > 2,
+            _ => true,
+        }
+    }
+
+    /// Cuts the open part. If the clock was declared, its pictures end at `end`.
+    fn close(&mut self, end: Option<Timestamp>) -> Result<Part, MuxError>
+        ensures {
+            (part : _) → result ≡ Ok part → 0 < length self.old.open
+            → specs.Closed self.old part self.new
+        }
+    {
+        let scale = self.muxer.timescale;
+        let mut frames = Vec::with_capacity(self.open.len());
+        let mut size: usize = 0;
+        'samples: for it in self.open.iter() {
+            size = size.saturating_add(it.frame.size as usize);
+            frames.push(it.frame);
+        }
+        self.open = Vec::new();
+        self.elapsed = 0;
+        let Some(first) = frames.first().copied() else { return Err(MuxError::TimeOverflow) };
+        let base = match self.base {
+            Some(base) => base,
+            None => ticks(first.at, scale)?,
+        };
+        if let Timing::Declared(_) = &self.timing {
+            if let Some(end) = end {
+                cap_segment_end(&mut frames, base, ticks(end, scale)?, scale)?;
+            }
+        }
+        if size > self.payload.len() {
+            return Err(MuxError::Payload);
+        }
+        let rest = self.payload.split_off(size);
+        let own = std::mem::replace(&mut self.payload, rest);
+        let written = encode(self.muxer.info(self.sequence), base, &frames, &own)?;
+        self.sequence = self.sequence.wrapping_add(1);
+        self.base = Some(written.end);
+        let duration = time(written.end.saturating_sub(base), scale)?;
+        Ok(Part { bytes: written.bytes, duration, is_independent: !self.muxer.is_video || first.is_keyframe })
+    }
+}

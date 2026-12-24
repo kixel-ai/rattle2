@@ -1,0 +1,86 @@
+-- What frames keep on their way into fragments: how many bytes each has, and their order.
+pub mod Lemmas
+from Prim.Native.Nat use ℕ
+from Rattle.moq_mux_core.types use written-Entry as Entry
+from Rattle.moq_mux_fmp4.types use
+    clock-Clock as Clock, clock-Held as Held, muxer-Muxer as Muxer, parts-Fed as Fed, parts-Part as Part, parts-Parts as Parts,
+    Declared, Inferred,
+    parts-Queued as Queued, parts-Sample as Sample, parts-Timing as Timing, timing-Frame as Frame
+pub from Rattle.moq_mux_fmp4.types use All
+from Rattle.mux_write.specs use Resolved, fragment, muxed
+from Rattle.mux_write.types use Info, Written, frames-Frame as Given
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub sizes : List Frame → List ℕ
+sizes [] = []
+sizes (it ∷ rest) = it.size ∷ sizes rest
+
+abbrev pub holds : List Held → List ℕ
+holds [] = []
+holds (it ∷ rest) = it.frame.size ∷ holds rest
+
+abbrev pub held_sizes : Clock → List ℕ
+held_sizes it = holds it.group.held
+
+abbrev pub queued_sizes : List Queued → List ℕ
+queued_sizes [] = []
+queued_sizes (it ∷ rest) = it.frame.size ∷ queued_sizes rest
+
+abbrev pub open_sizes : List Sample → List ℕ
+open_sizes [] = []
+open_sizes (it ∷ rest) = it.frame.size ∷ open_sizes rest
+
+abbrev pub given_sizes : List Given → List ℕ
+given_sizes [] = []
+given_sizes (it ∷ rest) = it.size ∷ given_sizes rest
+
+abbrev pub timing_sizes : Timing → List ℕ
+timing_sizes it = elim it [ Declared how ↦ held_sizes how.clock | Inferred _ ↦ [] ]
+
+-- The frames that aren't in a part yet, in the order that they came.
+abbrev pub pending : Parts → List ℕ
+pending it = open_sizes it.«open» ++ (queued_sizes it.queue ++ timing_sizes it.timing)
+
+abbrev pub SameHeld : (old new : Timing) → Type 0
+SameHeld old new = timing_sizes new ≡ timing_sizes old
+
+abbrev pub info_of : Muxer → (sequence : ℕ) → Info
+info_of it sequence = record { track = it.track; timescale = it.timescale; sequence = sequence; is_video = it.is_video; }
+
+-- A fragment of frames with these sizes and this payload, that decodes from `base` on.
+abbrev pub IsWritten : Info → (base : ℕ) → (sizes_ payload : List ℕ) → Written → Type 0
+IsWritten info base sizes_ payload it =
+    (frames : List Given) × (samples : List Entry) × (given_sizes frames ≡ sizes_)
+      × Resolved info.timescale.units info.is_video base frames samples it.end
+      × (it.bytes ≡ fragment (muxed info.track info.sequence base samples payload))
+
+-- A part of these frames, that decodes from where the one before it ended.
+abbrev pub IsPart : Muxer → (from : Option ℕ) → (sizes_ payload : List ℕ) → (to : ℕ) → Part → Type 0
+IsPart muxer from sizes_ payload to it =
+    (sequence : ℕ) × (base : ℕ) × (written : Written) × ((from ≡ none) ⊎ (from ≡ some base))
+      × IsWritten (info_of muxer sequence) base sizes_ payload written × (written.end ≡ to) × (it.bytes ≡ written.bytes)
+
+-- Parts one after another: each frame and each byte is in one of them, in order.
+abbrev pub Cut : Muxer → (from : Option ℕ) → List Part → (sizes_ payload : List ℕ) → (to : Option ℕ) → Type 0
+Cut _ from [] sizes_ payload to = (sizes_ ≡ []) × (payload ≡ []) × (to ≡ from)
+Cut muxer from (it ∷ rest) sizes_ payload to =
+    (first later : List ℕ) × (own after : List ℕ) × (end : ℕ) × (sizes_ ≡ first ++ later) × (payload ≡ own ++ after)
+      × IsPart muxer from first own end it × Cut muxer (some end) rest later after to
+
+-- What was in no part is in these now, or still in none.
+abbrev pub Kept : (old : Parts) → List Part → (now : Parts) → Type 0
+Kept old parts now =
+    (sizes_ own : List ℕ) × Cut old.muxer old.base parts sizes_ own now.base
+      × (pending old ≡ sizes_ ++ pending now) × (old.payload ≡ own ++ now.payload)
+      × (now.muxer ≡ old.muxer) × SameHeld old.timing now.timing
+
+-- The open part is this one now.
+abbrev pub Closed : (old : Parts) → Part → (now : Parts) → Type 0
+Closed old part now =
+    (own : List ℕ) × (next : ℕ) × IsPart old.muxer old.base (open_sizes old.«open») own next part
+      × (old.payload ≡ own ++ now.payload) × (now.base ≡ some next)
+      × (now.«open» ≡ []) × (now.queue ≡ old.queue) × (now.timing ≡ old.timing) × (now.muxer ≡ old.muxer)

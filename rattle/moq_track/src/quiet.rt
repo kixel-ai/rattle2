@@ -13,7 +13,7 @@ const BYTES: &[u8] = &[7; 512];
 fn publish(engine: &mut Engine, track: Id, len: usize, half: u64) -> u64 {
     let key = engine.next_key(track).unwrap_or(0);
     let Some(group) = engine.begin(track, key) else { return 0 };
-    let answer = match engine.write(group, BYTES.split_at(len.min(512)).0, true) {
+    let answer = match engine.write(group, BYTES.split_at(len.min(512)).0, 0) {
         Some(Taken::All) => 1,
         Some(Taken::Part(_)) => if engine.ledger().used() <= half { 0 } else { 2 },
         None => 0,
@@ -31,7 +31,7 @@ fn is_whole(engine: &mut Engine, track: Id, len: usize) -> bool {
     'polls: while left > 0 {
         left -= 1;
         match engine.poll(reader, 1) {
-            Step::Chunk { len: _, last: _ } => {
+            Step::Chunk { .. } => {
                 let Some(bytes) = engine.bytes(reader) else { return false };
                 count = count.saturating_add(bytes.len());
                 'bytes: for it in bytes.iter() {
@@ -40,7 +40,7 @@ fn is_whole(engine: &mut Engine, track: Id, len: usize) -> bool {
                     }
                 }
             }
-            Step::Wait(_) | Step::End => break,
+            Step::Wait(_) | Step::End(_) => break,
             Step::Group(_) | Step::Finished(_) => {}
             _ => return false,
         }

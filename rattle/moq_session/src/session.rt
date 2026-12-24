@@ -438,11 +438,13 @@ impl Session {
         None
     }
 
-    /// Subscribes to a range of a track, whose groups go to `track` of the engine. `None` if there are too many streams, or if
-    /// the range or the names can't be sent.
+    /// Subscribes to a range of whole groups of a track, which go to `track` of the engine. `None` if there are too many
+    /// streams, or if the range or the names can't be sent.
     pub fn open(&mut self, engine: &mut Engine, broadcast: &str, name: &str, range: Range, track: Id) -> Option<Id> {
         let broadcast = Path::new(broadcast).ok()?;
-        place(&range)?;
+        if !place(&range)?.is_whole() {
+            return None;
+        }
         // Its Subscribe Stream and its Track Stream.
         if self.is_closed || self.room(false, true) < 2 {
             return None;

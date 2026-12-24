@@ -1,0 +1,50 @@
+//! The duty to end a stream that was opened.
+
+/// A send half that is open. It is linear: whoever has one has to finish or reset it, and can do so once.
+pub struct Half {
+    seal: (),
+}
+
+/// How a send half ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    Finish,
+    Reset(u32),
+}
+
+/// A send half that ended, until the driver is told. It is linear too.
+pub struct Ending {
+    how: How,
+}
+
+impl Half {
+    pub(crate) fn open() -> Half {
+        Half { seal: () }
+    }
+
+    /// Nothing more comes.
+    pub(crate) fn finish(self) -> Ending
+        ensures { result.how ≡ types.Finish }
+    {
+        let Half { seal: _ } = self;
+        Ending { how: How::Finish }
+    }
+
+    /// What wasn't delivered is given up.
+    pub(crate) fn reset(self, code: u32) -> Ending
+        ensures { result.how ≡ types.Reset code }
+    {
+        let Half { seal: _ } = self;
+        Ending { how: How::Reset(code) }
+    }
+}
+
+impl Ending {
+    /// What the driver has to do, which this says once.
+    pub(crate) fn tell(self) -> How
+        ensures { result ≡ self.how }
+    {
+        let Ending { how } = self;
+        how
+    }
+}

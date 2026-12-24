@@ -7,7 +7,7 @@ pub mod edge;
 pub mod engine;
 mod parts;
 mod policy;
-mod read;
+pub mod read;
 pub mod script;
 mod sessions;
 

@@ -9,7 +9,7 @@ default:
 ci *args:
     {{ if args =~ "--no-cache" { "RATTLE2_NO_CACHE=1" } else { "" } }} quest test --tier gate --all {{ args }}
 
-# Apply formatters without changing program behavior.
+# Format all that `just ci` wants formatted, as flake.nix lists it.
 fix:
     quest fmt
 
@@ -349,6 +349,16 @@ track-record:
 track-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench track
+
+# Have rattle/moq_session talk with moq-net's own sessions, in both directions. It gets moq from GitHub.
+session:
+    parity/wire/fetch.sh
+    quest gate cargo test --manifest-path parity/wire/Cargo.toml --test session
+
+# Compare how many instructions a group takes from one session to another in rattle/moq_session and in moq-net, with swole.
+session-sim:
+    parity/wire/fetch.sh
+    cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench session
 
 # Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
 auth count="4000000":

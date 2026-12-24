@@ -1,9 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.native_ffi.crate.given use receive_all-given
+from Rattle.native_ffi.crate.given use receive_all-given, seal_all-given
+from Rattle.kuic_packet.specs use next
 from RattleGenerated.Prelude use Some, length, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?
+
+abbrev pub seal_all {𝓁} : seal_all-given {𝓁, _}
+seal_all = record { packets = λ now. next now.keys.old.seal.sent 0 ≤ now.number }
 
 abbrev pub receive_all {𝓁} : receive_all-given {𝓁, _}
 receive_all = record {

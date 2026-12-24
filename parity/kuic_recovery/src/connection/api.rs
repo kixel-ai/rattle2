@@ -9,6 +9,7 @@ mod lost;
 mod mtu;
 mod numbers;
 mod resend;
+mod sealing;
 mod sent;
 mod trail;
 
@@ -20,6 +21,7 @@ pub(crate) use lost::Lost;
 pub(crate) use mtu::Mtu;
 pub(crate) use numbers::{Received, Sending};
 pub(crate) use resend::Queue;
+pub(crate) use sealing::Sealing;
 pub(crate) use sent::Sent;
 pub(crate) use trail::Trail;
 

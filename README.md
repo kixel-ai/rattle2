@@ -3435,7 +3435,7 @@ let starts = hls_export::groups(&it, tag, 7); // the groups to fetch for the URL
 
 **The Rust is tested** on [1,408 recorded scripts](rattle/hls_export/moq.txt), whose 1,233 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones. On those scripts it runs 0.57 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.32 times for replaced tracks to 1.04 for the grid alone. That is measured, scripts included, and not proven.
 
-**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is parts and blocking reloads of low-latency HLS, which renditions a request includes, and recordings that go on across tracks. In the live broadcasts, the port left 21 of 2,958 playlists before their end, where moq-hls stopped reading a track that hadn't ended, or a test ended or emptied it by hand. The playlist writer already knows parts, which only random scripts test.
+**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is parts and blocking reloads of low-latency HLS, which renditions a request includes, and recordings that go on across tracks. In the live broadcasts, the port left 21 of 2,958 playlists before their end, where moq-hls may not read the track or stopped before it ended, or a test ended or emptied it by hand. The playlist writer already knows parts, which only random scripts test.
 
 A few things differ from moq-hls:
 

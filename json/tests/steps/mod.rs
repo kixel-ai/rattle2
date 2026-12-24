@@ -9,6 +9,8 @@
 //! - `"reset"` ends the writer's group.
 //! - `"snapshot"` and `"delta"` have another reader read a text, which a stranger may have sent.
 
+pub mod window;
+
 use serde_json::{Value, json};
 
 /// A frame, which is a snapshot or not, with its text. An error is a word for its kind.
@@ -96,7 +98,12 @@ pub struct Port {
 
 fn kind(error: rattle_json::Error) -> &'static str {
     match error {
-        rattle_json::Error::Json(_) | rattle_json::Error::TooDeep => "json",
+        rattle_json::Error::Json(_)
+        | rattle_json::Error::TooDeep
+        | rattle_json::Error::NotAFrame
+        | rattle_json::Error::TooFar
+        | rattle_json::Error::Backwards
+        | rattle_json::Error::TooFew => "json",
         rattle_json::Error::DuplicateKey => "duplicate",
         rattle_json::Error::TooLarge => "large",
         rattle_json::Error::MissingSnapshot => "missing",

@@ -1,5 +1,7 @@
 //! Has each half of `rattle/moq_session` talk with moq-net's own session over moq-net's in-memory transport.
 
+#[path = "session/announce.rs"]
+mod announce;
 #[path = "session/control.rs"]
 mod control;
 #[path = "../src/driver.rs"]
@@ -37,32 +39,71 @@ fn origin() -> origin::Producer {
     producer
 }
 
-/// moq-net at one end, which dials or accepts, and ours at the other. A stream holds `room` bytes.
+/// What moq-net's end serves, and what it fills with what our end announces.
+#[derive(Clone, Copy, Default)]
+struct Theirs<'a> {
+    publish: Option<&'a origin::Producer>,
+    subscribe: Option<&'a origin::Producer>,
+    /// It takes ours for another relay, and trades routes with it if both forward.
+    is_relay: bool,
+}
+
+impl Theirs<'_> {
+    fn subscriber(&self) -> Option<origin::Producer> {
+        let link = if self.is_relay {
+            origin::Link::Peer
+        } else {
+            origin::Link::Local
+        };
+        Some(self.subscribe?.clone().with_link(link))
+    }
+}
+
 async fn connect(
     publish: Option<&origin::Producer>,
     is_client: bool,
     room: usize,
 ) -> (Session, Driver) {
+    let theirs = Theirs {
+        publish,
+        ..Theirs::default()
+    };
+    link(theirs, is_client, room, Endpoint::new(1 << 22, 4096, 1024)).await
+}
+
+/// moq-net at one end, which dials or accepts, and ours at the other. A stream holds `room` bytes.
+async fn link(
+    theirs: Theirs<'_>,
+    is_client: bool,
+    room: usize,
+    endpoint: Endpoint,
+) -> (Session, Driver) {
     let version: Version = "moq-lite-07".parse().unwrap();
     let mut config = memory::Config::default();
     config.protocol = Some(version.alpn().to_string());
     config.stream_buffer = room;
-    let (theirs, ours) = memory::pair(config);
-    let mut driver = Driver::new(Endpoint::new(1 << 22, 4096, 1024), ours);
+    let (transport, ours) = memory::pair(config);
+    let mut driver = Driver::new(endpoint, ours);
     let now = kio::clock::now();
     let connecting = async {
         if is_client {
             let mut client = Client::new().with_versions(version.into());
-            if let Some(it) = publish {
+            if let Some(it) = theirs.publish {
                 client = client.with_publisher(it.consume());
             }
-            client.connect(now, theirs).await.unwrap()
+            if let Some(it) = theirs.subscriber() {
+                client = client.with_subscriber(it);
+            }
+            client.connect(now, transport).await.unwrap()
         } else {
             let mut server = Server::new().with_versions(version.into());
-            if let Some(it) = publish {
+            if let Some(it) = theirs.publish {
                 server = server.with_publisher(it.consume());
             }
-            server.accept(now, theirs).await.unwrap()
+            if let Some(it) = theirs.subscriber() {
+                server = server.with_subscriber(it);
+            }
+            server.accept(now, transport).await.unwrap()
         }
     };
     let mut connecting = std::pin::pin!(connecting);

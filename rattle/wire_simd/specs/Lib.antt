@@ -27,11 +27,15 @@ ReadsNext bytes used (some next) =
     (first : List ℕ) × ReadsVarint first next.0 × (drop used bytes ≡ first ++ drop next.1 bytes)
     × (next.1 ≡ used + length first) × next.1 ≤ length bytes
 
--- The first `used` bytes are the first `count` values, and there are more only if there is no room or no whole varint.
+-- The first `used` bytes are the first `count` values.
+abbrev pub HasRead : (bytes values : List ℕ) (count used : ℕ) → Type 0
+HasRead bytes values count used =
+    (count ≤ length values) × (used ≤ length bytes) × ReadsVarints (take used bytes) (take count values)
+
+-- That, in a slice as long as the old one, and there are more only if there is no room or no whole varint.
 abbrev pub ReadsAll : (bytes old new : List ℕ) (count used : ℕ) → Type 0
 ReadsAll bytes old new count used =
-    (length new ≡ length old) × (count ≤ length new) × (used ≤ length bytes)
-    × ReadsVarints (take used bytes) (take count new) × (count < length new → Ends (drop used bytes))
+    (length new ≡ length old) × HasRead bytes new count used × (count < length new → Ends (drop used bytes))
 
 -- ---- Masks
 

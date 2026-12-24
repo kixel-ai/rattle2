@@ -4,6 +4,7 @@
 //! known, so a call through a `dyn` picks one of the functions that its tables can lead to.
 
 use crate::api::Api;
+use crate::arms::Instance;
 use crate::body;
 use crate::fold::{self, Item as Written};
 use crate::interface::Interface;
@@ -23,9 +24,6 @@ const HAS_KEPT: &str = "heap::alloc::kept::has";
 /// What a thread of Rattle's drops as it ends, such as the value of a `std::thread_local!` that has a drop. A whole program does
 /// that itself.
 const DROPPED_AT_EXIT: &str = "os::thread_local::REGISTERED";
-
-/// A function with its generic arguments.
-pub type Instance = (String, Vec<Id>);
 
 /// What a pointer to a table is for. The code tells the tables apart at run time.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -966,6 +964,9 @@ fn blob(layouts: &[Rc<Layout>; 2], has_pointer: bool) -> String {
     let [narrow, wide] = layouts;
     let align = number(narrow.align, wide.align);
     let count = number(narrow.size / narrow.align, wide.size / wide.align);
+    if layouts.iter().all(|it| it.align == 1 && it.size == 2) {
+        return "rt::TwoBytes".to_owned();
+    }
     plant!(
         format!("rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>"),
         "field-alignment" => format!("[u8; {align} * {count}]"),

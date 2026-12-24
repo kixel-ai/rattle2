@@ -67,6 +67,11 @@ impl Number {
         self.int.is_none_or(|it| it.bits() <= 64)
     }
 
+    /// How many bits it has, if that is the same on each target.
+    pub fn bits(self) -> Option<u32> {
+        self.int.map(Int::bits)
+    }
+
     /// Whether every number of this type is one of the other, on each target.
     pub fn always_fits(self, other: Number) -> bool {
         let from = self.int.map_or(64, Int::bits);

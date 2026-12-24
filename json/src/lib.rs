@@ -1,5 +1,5 @@
 //! What a JSON track of moq-json sends, on a core that Rattle proved: a snapshot of a value, and then merge patches (RFC 7396)
-//! that bring its readers to each next value.
+//! that bring its readers to each next value. A [`stream`] is a log of values instead, and a [`window`] the last few of one.
 //!
 //! ```
 //! use rattle_json::{Decoder, Encoder};
@@ -46,8 +46,10 @@ mod block;
 mod decoder;
 mod encoder;
 mod error;
+pub mod stream;
 mod text;
 mod value;
+pub mod window;
 mod write;
 
 pub use decoder::Decoder;

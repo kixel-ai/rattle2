@@ -44,6 +44,7 @@ quic-ids = "813cb4ca85355acf32abde8b81502b746869fc1c"
 quic-recovery = "db25a8857684861cefd2bdd681d4ec310fd9c46d"
 quic-streams = "b4a2b70402c241f63eccb6137e95ab20c5137caa"
 quic-wire = "08e77e1a5f8dee13f6a28269257566b5fcecfb88"
+reconnect = "ed17f7d78b3229b9f5ecf359b1d1b74a91225427"
 # https://github.com/moq-dev/moq/pull/13172, which was never merged.
 ring = "8796a78f1ad94fdacd1817bf2b73fed601f8d205"
 subscribe = "34c9411dce8ed3830d034a0c8575f1771139c344"

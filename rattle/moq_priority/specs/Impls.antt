@@ -1,0 +1,23 @@
+-- What each comparison returns: `specs/Orders.antt`.
+from Rattle.core.specs.Traits.Cmp use Ordering, is_eq
+from Rattle.moq_priority.specs.Orders use item_cmp, priority_cmp
+from Rattle.moq_priority.types use priority-Priority, priority-PriorityItem
+from RattleGenerated.Prelude use Bool, Option, Some
+
+abbrev pub priority-impl-Ord-for-Priority-cmp : priority-Priority → priority-Priority → Ordering
+priority-impl-Ord-for-Priority-cmp = priority_cmp
+
+abbrev pub priority-impl-PartialEq-for-Priority-eq : priority-Priority → priority-Priority → Bool
+priority-impl-PartialEq-for-Priority-eq x y = is_eq (priority_cmp x y)
+
+abbrev pub priority-impl-PartialOrd-for-Priority-partial_cmp : priority-Priority → priority-Priority → Option Ordering
+priority-impl-PartialOrd-for-Priority-partial_cmp x y = Some (priority_cmp x y)
+
+abbrev pub priority-impl-Ord-for-PriorityItem-cmp : priority-PriorityItem → priority-PriorityItem → Ordering
+priority-impl-Ord-for-PriorityItem-cmp = item_cmp
+
+abbrev pub priority-impl-PartialEq-for-PriorityItem-eq : priority-PriorityItem → priority-PriorityItem → Bool
+priority-impl-PartialEq-for-PriorityItem-eq x y = is_eq (item_cmp x y)
+
+abbrev pub priority-impl-PartialOrd-for-PriorityItem-partial_cmp : priority-PriorityItem → priority-PriorityItem → Option Ordering
+priority-impl-PartialOrd-for-PriorityItem-partial_cmp x y = Some (item_cmp x y)

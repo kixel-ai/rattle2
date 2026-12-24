@@ -143,8 +143,12 @@ pub struct World {
     pub breaking: BTreeSet<String>,
     /// Files that say the same as another, but for a comment.
     pub comments: BTreeMap<Digest, Digest>,
+    /// The names of steps that pass, and leave out a file.
+    pub lacking: BTreeSet<String>,
     /// The names of the steps that ran, in the order in which they started.
     pub ran: Vec<String>,
+    /// What the session was told of steps, in that order: whether it ran now, and its outputs if it passed.
+    pub told: Vec<(StepId, bool, Option<Outputs>)>,
 }
 
 impl World {
@@ -162,10 +166,9 @@ impl World {
                     .chain(meanings.iter().map(|it| it.as_bytes() as &[u8])),
             )
         };
-        step.outputs
-            .iter()
-            .map(|it| (it.clone(), made(it)))
-            .collect()
+        let is_lacking = self.lacking.contains(&step.name());
+        let outputs = step.outputs.iter().skip(is_lacking.into());
+        outputs.map(|it| (it.clone(), made(it))).collect()
     }
 
     /// Runs a plan to its end, whose steps end in any order.
@@ -177,6 +180,7 @@ impl World {
         random: &mut Random,
     ) -> Session<'a> {
         self.ran.clear();
+        self.told.clear();
         let mut session = Session::new(plan, toolchain(), policy, jobs);
         let mut running: Vec<(StepId, Digest, Ended)> = Vec::new();
         let mut seen = BTreeSet::new();
@@ -186,6 +190,7 @@ impl World {
                 match session.next() {
                     Some(Order::Look(id, resolved)) => {
                         let found = self.cache.get(&resolved.key).cloned();
+                        self.told.push((id, false, found.clone()));
                         session.found(id, found.map_or(Found::Nothing, Found::Whole));
                         continue;
                     }
@@ -211,7 +216,7 @@ impl World {
                         continue;
                     }
                     None if running.is_empty() => break,
-                    None => {}
+                    _ => {}
                 }
             }
             let (id, key, ended) = running.swap_remove(random.below(running.len()));
@@ -220,6 +225,11 @@ impl World {
             {
                 self.cache.insert(key, outputs.clone());
             }
+            let outputs = match &ended {
+                Ended::Passed(outputs) => Some(outputs.clone()),
+                _ => None,
+            };
+            self.told.push((id, true, outputs));
             session.ended(id, ended);
         }
         for (id, step) in plan.steps() {

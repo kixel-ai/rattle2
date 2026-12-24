@@ -11,7 +11,8 @@ mkdir -p .tmp
 out=$(mktemp -d "$PWD/.tmp/snek-ffi-planted.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
-# A mistake, the test of `cargo test -p snek-ffi` that sees it or `c` and a program of test.sh, and what that then says.
+# A mistake, the test of `cargo test -p snek-ffi` that sees it or a program of test.sh, and what that then says.
+# None of them hangs: test.sh stops a program after two minutes, and this each run after ten, and either isn't seen.
 mistakes='
 leaf-loop | leaf::test::a_loop | left == right
 leaf-recursion | leaf::test::a_call_of_itself | left == right
@@ -22,29 +23,37 @@ leaf-stand-in | leaf::test::a_stand_in | left == right
 leaf-drop | collect::test::what_the_glue_drops | !facts
 leaf-partial | leaves | it takes a lock, so nothing proves
 loan-first | collect::test::a_result_of_either | left == right
-object-sync | c handles | error[E0277]
-enum-discriminant | c handles | error[E0080]
-argument-swap | c boundary | of boundary.s calls.txt, plain: this isn.t so
-free-items | c boundary | LeakSanitizer
-free-inside | c moq_wire | LeakSanitizer
-variant-number | c boundary | of boundary.s calls.txt, plain: this isn.t so
-early-end | c handles | lends: this isn.t so
-end-first | c handles | heap-use-after-free
+object-sync | handles.c | error[E0277]
+enum-discriminant | handles.c | error[E0080]
+argument-swap | boundary.c | of boundary.s calls.txt, plain: this isn.t so
+free-items | boundary.c | LeakSanitizer
+free-inside | moq_wire.c | LeakSanitizer
+variant-number | boundary.c | of boundary.s calls.txt, plain: this isn.t so
+early-end | handles.c | lends: this isn.t so
+end-first | handles.c | heap-use-after-free
+cpp-argument-swap | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
+cpp-tag | boundary.cpp | of boundary.s calls.txt, plain: this isn.t so
+cpp-status | handles.cpp | moves: this isn.t so
+cpp-free-items | boundary.cpp | LeakSanitizer
+cpp-drop-frees | handles.cpp | heap-use-after-free
+cpp-lent-taken | boundary.cpp | AddressSanitizer
+cpp-given-stays | handles.cpp | AddressSanitizer
+cpp-empty-null | messages.cpp | messages: this isn.t so
 '
 
 # Whether a run failed, and said this.
 seen() {
 	local status=$1 message=$2 output=$3
-	[ "$status" != 0 ] && grep -q -- "$(sed 's/\[/\\[/g; s/\]/\\]/g' <<<"$message")" "$output"
+	[ "$status" != 0 ] && [ "$status" != 124 ] && ! grep -q ' hangs$' "$output" && grep -q -- "$(sed 's/\[/\\[/g; s/\]/\\]/g' <<<"$message")" "$output"
 }
 one() {
 	local mistake=$1 test=$2 message=$3 status=0
 	local features=planted
-	[ "$test" != "c moq_wire" ] || features+=,moq_wire
-	if [[ "$test" = "c "* ]]; then
-		MIR2RS_PLANTED=$mistake PROGRAMS=${test#c } snek-ffi/test.sh --no-default-features --features "$features" >"$out/$mistake" 2>&1 || status=$?
+	[[ "$test" != moq_wire.* && "$test" != messages.* ]] || features+=,moq_wire
+	if [[ "$test" = *.c || "$test" = *.cpp ]]; then
+		MIR2RS_PLANTED=$mistake PROGRAMS=$test timeout -k 5 600 snek-ffi/test.sh --no-default-features --features "$features" >"$out/$mistake" 2>&1 || status=$?
 	else
-		(cd snek-ffi && MIR2RS_PLANTED=$mistake cargo test -q -p snek-ffi --features planted "$test" -- --exact) >"$out/$mistake" 2>&1 || status=$?
+		(cd snek-ffi && MIR2RS_PLANTED=$mistake timeout -k 5 600 cargo test -q -p snek-ffi --features planted "$test" -- --exact) >"$out/$mistake" 2>&1 || status=$?
 	fi
 	seen "$status" "$message" "$out/$mistake" && echo "seen: $mistake" && return
 	echo "no test sees $mistake, or for another reason than '$message':" >&2
@@ -63,9 +72,11 @@ while IFS='|' read -r mistake test message; do
 		one "$mistake" "$test" "$message" </dev/null || failed=1
 	fi
 done <<<"$mistakes"
-# None is left out.
+# None is left out, here or by the planted.sh of a language.
 if [ $# = 0 ]; then
-	grep -rhoE 'plant!\(' snek-ffi/src | wc -l >"$out/planted"
-	[ "$(grep -c '|' <<<"$mistakes")" = "$(cat "$out/planted")" ] || { echo "planted.sh doesn't have each mistake of snek-ffi/src" >&2 && failed=1; }
+	cat snek-ffi/src/*.rs snek-ffi/src/*/*.rs | python3 -c 'import re, sys; print(*re.findall(r"plant!\(.*?\"([a-z-]+)\" =>", sys.stdin.read(), re.S), sep="\n")' >"$out/names"
+	while read -r mistake; do
+		grep -qE "^$mistake \|" snek-ffi/planted.sh snek-ffi/*/planted.sh || { echo "no planted.sh has $mistake" >&2 && failed=1; }
+	done <"$out/names"
 fi
 exit "$failed"

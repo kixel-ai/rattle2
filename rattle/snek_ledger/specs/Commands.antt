@@ -1,0 +1,71 @@
+-- Which commands are proofs.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.snek_ledger.types use
+    command-RATTLE as RATTLE, command-INTERFACE as INTERFACE, command-BODIES as BODIES, command-CONTRACTS as CONTRACTS,
+    command-THEOREM as THEOREM, command-TYPING as TYPING, command-VERDICT as VERDICT, command-AN_OUTPUT as AN_OUTPUT,
+    command-AN_THREADS as AN_THREADS, command-AN_CRATE_NAME as AN_CRATE_NAME, command-AN_LIBRARY_CRATES as
+    AN_LIBRARY_CRATES, command-AN_TESTS as AN_TESTS, command-AN_CHECKED_LOGIC as AN_CHECKED_LOGIC,
+    command-AN_LOGIC_HASHES as AN_LOGIC_HASHES, command-AN_LOGIC as AN_LOGIC, command-AN_INTERFACE as AN_INTERFACE,
+    command-AN_CODEGEN_INTERFACE as AN_CODEGEN_INTERFACE, command-AN_CODEGEN_OUTPUT as AN_CODEGEN_OUTPUT,
+    command-AN_EXPORT_OUTPUT as AN_EXPORT_OUTPUT, command-AN_CONTRACTS as AN_CONTRACTS, command-AN_UNTRACKED as
+    AN_UNTRACKED, command-AN_ANTT as AN_ANTT, command-AN_SPEC as AN_SPEC, command-AN_BODIES as AN_BODIES, command-AN_MIR
+    as AN_MIR, command-AN_O3 as AN_O3, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM, command-AN_IMAGE as AN_IMAGE,
+    command-AN_FOREIGN_STACK as AN_FOREIGN_STACK, command-AN_AXIOM as AN_AXIOM
+from RattleGenerated.Prelude use Bool, eqb, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub Text : Type 0
+Text = List ℕ
+
+abbrev pub STEPS : List Text
+STEPS = [
+  INTERFACE, BODIES, CONTRACTS, THEOREM, TYPING, VERDICT
+]
+
+-- Options that name what a step reads or writes, and others.
+abbrev pub NAMING : List Text
+NAMING = [
+  AN_OUTPUT, AN_CHECKED_LOGIC, AN_LOGIC_HASHES, AN_LOGIC, AN_INTERFACE, AN_CODEGEN_INTERFACE, AN_CODEGEN_OUTPUT,
+  AN_EXPORT_OUTPUT, AN_CONTRACTS, AN_ANTT, AN_SPEC, AN_BODIES
+]
+
+abbrev pub SETTINGS : List Text
+SETTINGS = [
+  AN_THREADS, AN_CRATE_NAME, AN_LIBRARY_CRATES, AN_TESTS, AN_UNTRACKED, AN_MIR, AN_O3, AN_WHOLE_PROGRAM
+]
+
+abbrev pub ASSUMING : List Text
+ASSUMING = [
+  AN_IMAGE, AN_FOREIGN_STACK, AN_AXIOM
+]
+
+abbrev pub is_same : Text → Text → Bool
+is_same = list_eq eqb
+
+abbrev pub is_one_of : List Text → Text → Bool
+is_one_of [] _ = false
+is_one_of (first ∷ rest) word = is_same first word || is_one_of rest word
+
+abbrev pub is_option : Text → Bool
+is_option [] = false
+is_option (first ∷ _) = eqb first 45
+
+-- A word that isn't an option is a file or a number, which an option that is known comes before.
+abbrev pub is_known : Bool → Text → Bool
+is_known assumes word =
+    not (is_option word) || is_one_of NAMING word || is_one_of SETTINGS word || (assumes && is_one_of ASSUMING word)
+
+abbrev pub are_known : Bool → List Text → Bool
+are_known _ [] = true
+are_known assumes (first ∷ rest) = is_known assumes first && are_known assumes rest
+
+abbrev pub proves : Bool → List Text → Bool
+proves _ [] = false
+proves _ (_ ∷ []) = false
+proves assumes (first ∷ step ∷ rest) = is_same first RATTLE && is_one_of STEPS step && are_known assumes rest
+
+abbrev pub runs : List Text → Text → Bool
+runs [] _ = false
+runs (_ ∷ []) _ = false
+runs (_ ∷ step ∷ _) wanted = is_same step wanted

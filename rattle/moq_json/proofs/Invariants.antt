@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌*◌, ◌+◌, ◌≤◌
 from Rattle.moq_json.crate.given use
     cases-impl-Hash-elements-given, cases-impl-Hash-elements-size-type, cases-impl-Hash-members-given,
-    cases-impl-Hash-members-size-type, cases-impl-Hash-value-size-type, cases-run-given
+    cases-impl-Hash-members-size-type, cases-impl-Hash-value-size-type, cases-run-given, window_cases-run-given
 from native.List use length
 
 abbrev pub cases-impl-Hash-value-size {𝓁} : cases-impl-Hash-value-size-type {𝓁}
@@ -30,3 +30,6 @@ cases-impl-Hash-members = record {
 
 abbrev pub cases-run {𝓁} : cases-run-given {𝓁, _}
 cases-run = record { steps = λ now. ⊤; steps-measure = λ now. length now.rest; }
+
+abbrev pub window_cases-run {𝓁} : window_cases-run-given {𝓁, _}
+window_cases-run = record { steps = λ now. ⊤; steps-measure = λ now. length now.rest; }

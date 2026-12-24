@@ -1,0 +1,56 @@
+-- The laws of `specs/Impls.antt`.
+use Rattle.core.specs.Traits.Cmp as cmp
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
+use Rattle.moq_priority.crate.impls as impls
+from Rattle.moq_priority.types use priority-Priority, priority-PriorityItem
+from Rattle.moq_priority.specs.Lemmas.Orders use item_total, priority_total
+from RattleGenerated.Prelude use Bool, Option, Some, refl, ◌≡◌
+
+pub priority-impl-Ord-for-Priority-total : cmp.IsTotalOrder impls.priority-impl-Ord-for-Priority-cmp
+priority-impl-Ord-for-Priority-total = priority_total
+
+pub priority-impl-Ord-for-Priority-matches_partial_cmp :
+    (x y : priority-Priority) → impls.priority-impl-PartialOrd-for-Priority-partial_cmp x y
+      ≡ Some (impls.priority-impl-Ord-for-Priority-cmp x y)
+priority-impl-Ord-for-Priority-matches_partial_cmp _ _ = refl
+
+pub priority-impl-Ord-for-Priority-matches_eq :
+    (x y : priority-Priority) → impls.priority-impl-PartialEq-for-Priority-eq x y
+      ≡ cmp.is_eq (impls.priority-impl-Ord-for-Priority-cmp x y)
+priority-impl-Ord-for-Priority-matches_eq _ _ = refl
+
+pub priority-impl-PartialEq-for-Priority-laws : cmp.IsPartialEquivalence impls.priority-impl-PartialEq-for-Priority-eq
+priority-impl-PartialEq-for-Priority-laws = partial_laws.of_ties priority-impl-Ord-for-Priority-total
+
+pub priority-impl-Eq-for-Priority-laws : cmp.IsEquivalence impls.priority-impl-PartialEq-for-Priority-eq
+priority-impl-Eq-for-Priority-laws = laws.ties priority-impl-Ord-for-Priority-total
+
+pub priority-impl-PartialOrd-for-Priority-laws :
+    cmp.IsPartialOrder impls.priority-impl-PartialEq-for-Priority-eq impls.priority-impl-PartialOrd-for-Priority-partial_cmp
+priority-impl-PartialOrd-for-Priority-laws = partial_laws.of_total priority-impl-Ord-for-Priority-total
+
+pub priority-impl-Ord-for-PriorityItem-total : cmp.IsTotalOrder impls.priority-impl-Ord-for-PriorityItem-cmp
+priority-impl-Ord-for-PriorityItem-total = item_total
+
+pub priority-impl-Ord-for-PriorityItem-matches_partial_cmp :
+    (x y : priority-PriorityItem) → impls.priority-impl-PartialOrd-for-PriorityItem-partial_cmp x y
+      ≡ Some (impls.priority-impl-Ord-for-PriorityItem-cmp x y)
+priority-impl-Ord-for-PriorityItem-matches_partial_cmp _ _ = refl
+
+pub priority-impl-Ord-for-PriorityItem-matches_eq :
+    (x y : priority-PriorityItem) → impls.priority-impl-PartialEq-for-PriorityItem-eq x y
+      ≡ cmp.is_eq (impls.priority-impl-Ord-for-PriorityItem-cmp x y)
+priority-impl-Ord-for-PriorityItem-matches_eq _ _ = refl
+
+pub priority-impl-PartialEq-for-PriorityItem-laws :
+    cmp.IsPartialEquivalence impls.priority-impl-PartialEq-for-PriorityItem-eq
+priority-impl-PartialEq-for-PriorityItem-laws = partial_laws.of_ties priority-impl-Ord-for-PriorityItem-total
+
+pub priority-impl-Eq-for-PriorityItem-laws : cmp.IsEquivalence impls.priority-impl-PartialEq-for-PriorityItem-eq
+priority-impl-Eq-for-PriorityItem-laws = laws.ties priority-impl-Ord-for-PriorityItem-total
+
+pub priority-impl-PartialOrd-for-PriorityItem-laws :
+    cmp.IsPartialOrder impls.priority-impl-PartialEq-for-PriorityItem-eq
+      impls.priority-impl-PartialOrd-for-PriorityItem-partial_cmp
+priority-impl-PartialOrd-for-PriorityItem-laws = partial_laws.of_total priority-impl-Ord-for-PriorityItem-total

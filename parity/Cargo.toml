@@ -13,5 +13,9 @@ kio = { workspace = true }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
 
+[dev-dependencies]
+snek = { path = "../snek" }
+snek_ledger = { path = "../generated/snek_ledger" }
+
 [lints]
 workspace = true

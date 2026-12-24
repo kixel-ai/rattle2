@@ -1,0 +1,182 @@
+-- The slab's free list, as lists of links.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], length, refl, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same
+from Rattle.core.specs.Sequences.Slice use Gets, GetsOr, HasAt, IsKept, LendsAt
+from Rattle.moq_priority.specs.Slab use Chain, Without, at, link, links, occupied, put, seen, slot, slots
+from Rattle.moq_priority.types use Occupied, Vacant, slab-Entry
+from RattleOwnership.References use MutValue, RefValue
+from native.List use elements, get_elem?, get_elem?-eq-none, lengths, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- What `get` and `get_mut` of a slice give
+
+pub got : {A : Type 0} (r : Option (RefValue A)) (l : List A) (i : ℕ)
+    → Gets (i < length l) (λ (it : RefValue A). HasAt l i it.now) r → get_elem? l i ≡ seen r
+got (Some _) _ _ (_, there) = there
+got None l i outside = let past : length l ≤ i = grind only outside in get_elem?-eq-none l past
+
+abbrev pub Got : {A : Type 0} → (old new : List A) (i : ℕ) → Option (MutValue A) → Type 0
+Got old new i (Some it) = (get_elem? old i ≡ Some it.old) × (new ≡ set old i it.new)
+Got old new i None = (get_elem? old i ≡ None) × (new ≡ old)
+
+pub got_mut : {A : Type 0} (r : Option (MutValue A)) (whole : MutValue (List A)) (i : ℕ)
+    → GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole) r → Got whole.old whole.new i r
+got_mut (Some _) _ _ (_, lent) = lent
+got_mut None whole i (outside, kept) =
+    let past : length whole.old ≤ i = grind only outside in (get_elem?-eq-none whole.old past, kept)
+
+pub set_same : {A : Type 0} (l : List A) (i : ℕ) (x : A) → get_elem? l i ≡ Some x → set l i x ≡ l
+set_same [] _ _ _ = refl
+set_same (_ ∷ _) zero _ h = grind only h
+set_same (y ∷ l) (suc i) x h = ap (λ l. y ∷ l) (set_same l i x h)
+
+-- An element that ends as it was leaves the list.
+pub unlent : {A : Type 0} (old new : List A) (i : ℕ) (r : Option (MutValue A)) → Got old new i r
+    → ((it : MutValue A) → r ≡ Some it → it.new ≡ it.old) → new ≡ old
+unlent _ _ _ None (_, is) _ = is
+unlent old _ i (Some it) (there, is) kept = is ∙ ap (set old i) (kept it refl) ∙ set_same old i it.old there
+
+-- ---- Entries, links and slots
+
+mod _ {T : Type 0} where
+  pub links_length : (es : List (slab-Entry T)) → length (links es) ≡ length es
+  links_length [] = refl
+  links_length (_ ∷ es) = grind (links_length es)
+
+  pub slots_length : (es : List (slab-Entry T)) → length (slots es) ≡ length es
+  slots_length [] = refl
+  slots_length (_ ∷ es) = grind (slots_length es)
+
+  pub links_set : (es : List (slab-Entry T)) (i : ℕ) (e : slab-Entry T)
+      → links (set es i e) ≡ set (links es) i (link e)
+  links_set [] _ _ = refl
+  links_set (_ ∷ _) zero _ = refl
+  links_set (d ∷ es) (suc i) e = ap (λ l. link d ∷ l) (links_set es i e)
+
+  pub links_append : (es : List (slab-Entry T)) (e : slab-Entry T) → links (es ++ [ e ]) ≡ links es ++ [ link e ]
+  links_append [] _ = refl
+  links_append (d ∷ es) e = ap (λ l. link d ∷ l) (links_append es e)
+
+  pub links_at : (es : List (slab-Entry T)) (i : ℕ) (e : slab-Entry T)
+      → get_elem? es i ≡ Some e → get_elem? (links es) i ≡ Some (link e)
+  links_at [] _ _ h = absurd (grind only h)
+  links_at (_ ∷ _) zero _ h = grind only h
+  links_at (_ ∷ es) (suc i) e h = links_at es i e h
+
+  pub slots_set : (es : List (slab-Entry T)) (i : ℕ) (e : slab-Entry T)
+      → slots (set es i e) ≡ set (slots es) i (slot e)
+  slots_set [] _ _ = refl
+  slots_set (_ ∷ _) zero _ = refl
+  slots_set (d ∷ es) (suc i) e = ap (λ l. slot d ∷ l) (slots_set es i e)
+
+  pub slots_at : (es : List (slab-Entry T)) (i : ℕ) (e : slab-Entry T)
+      → get_elem? es i ≡ Some e → at (slots es) i ≡ slot e
+  slots_at [] _ _ h = absurd (grind only h)
+  slots_at (_ ∷ _) zero _ h = grind only h
+  slots_at (_ ∷ es) (suc i) e h = slots_at es i e h
+
+  pub slots_none : (es : List (slab-Entry T)) (i : ℕ) → get_elem? es i ≡ None → at (slots es) i ≡ None
+  slots_none [] _ _ = refl
+  slots_none (_ ∷ _) zero h = absurd (grind only h)
+  slots_none (_ ∷ es) (suc i) h = slots_none es i h
+
+  -- An occupied slot has an entry with that value.
+  pub slots_some : (es : List (slab-Entry T)) (i : ℕ) (v : T)
+      → at (slots es) i ≡ Some v → get_elem? es i ≡ Some (Occupied v)
+  slots_some [] _ _ h = absurd (grind only h)
+  slots_some (Vacant _ ∷ _) zero _ h = absurd (grind only h)
+  slots_some (Occupied _ ∷ _) zero _ h = grind only h
+  slots_some (_ ∷ es) (suc i) v h = slots_some es i v h
+
+  pub slots_put : (es : List (slab-Entry T)) (i : ℕ) (v : T) → i < length es
+      → put (slots es) i v ≡ slots (set es i (Occupied v))
+  slots_put [] _ _ h = absurd (omega h)
+  slots_put (_ ∷ _) zero _ _ = refl
+  slots_put (d ∷ es) (suc i) v h = ap (λ l. slot d ∷ l) (slots_put es i v (omega h))
+
+  pub slots_append : (es : List (slab-Entry T)) (v : T)
+      → put (slots es) (length es) v ≡ slots (es ++ [ Occupied v ])
+  slots_append [] _ = refl
+  slots_append (d ∷ es) v = ap (λ l. slot d ∷ l) (slots_append es v)
+
+  -- A new value in an occupied slot leaves the links.
+  pub links_kept : (es : List (slab-Entry T)) (i : ℕ) (old new : T) → get_elem? es i ≡ Some (Occupied old)
+      → links (set es i (Occupied new)) ≡ links es
+  links_kept es i old new h = links_set es i (Occupied new) ∙ set_same (links es) i None (links_at es i (Occupied old) h)
+
+-- ---- The chain
+
+pub chain_set : (l : List (Option ℕ)) (k : ℕ) (it : Option ℕ) (next : ℕ) (free : List ℕ)
+    → Without k free → Chain l next free → Chain (set l k it) next free
+chain_set l k it next [] _ is = is ∙ grind lengths
+chain_set l k it next (key ∷ free) (differ, others) (is, once, (after, names, rest)) =
+    (is, once, (after, at_set_other l k key it (λ e. differ (sym e)) ∙ names, chain_set l k it after free others rest))
+
+-- What is occupied isn't in it.
+pub chain_without : (l : List (Option ℕ)) (k next : ℕ) (free : List ℕ)
+    → get_elem? l k ≡ Some None → Chain l next free → Without k free
+chain_without _ _ _ [] _ _ = tt
+chain_without l k next (key ∷ free) full (_, _, (after, names, rest)) =
+    ((λ (same : k ≡ key). absurd (grind only (same, full, names))), chain_without l k after free full rest)
+
+-- ---- The count
+
+pub occupied_bound : (l : List (Option ℕ)) → occupied l ≤ length l
+occupied_bound [] = omega
+occupied_bound (Some _ ∷ l) = omega (occupied_bound l)
+occupied_bound (None ∷ l) = omega (occupied_bound l)
+
+pub occupied_append : (l : List (Option ℕ)) → occupied (l ++ [ None ]) ≡ occupied l + 1
+occupied_append [] = refl
+occupied_append (Some _ ∷ l) = occupied_append l
+occupied_append (None ∷ l) = ap (λ n. n + 1) (occupied_append l)
+
+pub occupied_filled : (l : List (Option ℕ)) (i after : ℕ) → get_elem? l i ≡ Some (Some after)
+    → occupied (set l i None) ≡ occupied l + 1
+occupied_filled [] _ _ h = absurd (grind only h)
+occupied_filled (Some _ ∷ _) zero _ _ = refl
+occupied_filled (None ∷ _) zero _ h = absurd (grind only h)
+occupied_filled (Some _ ∷ l) (suc i) after h = occupied_filled l i after h
+occupied_filled (None ∷ l) (suc i) after h = ap (λ n. n + 1) (occupied_filled l i after h)
+
+pub occupied_freed : (l : List (Option ℕ)) (i after : ℕ) → get_elem? l i ≡ Some None
+    → occupied (set l i (Some after)) + 1 ≡ occupied l
+occupied_freed [] _ _ h = absurd (grind only h)
+occupied_freed (None ∷ _) zero _ _ = refl
+occupied_freed (Some _ ∷ _) zero _ h = absurd (grind only h)
+occupied_freed (Some _ ∷ l) (suc i) after h = occupied_freed l i after h
+occupied_freed (None ∷ l) (suc i) after h = ap (λ n. n + 1) (occupied_freed l i after h)
+
+-- ---- What each step does
+
+pub freed_at : (l : List (Option ℕ)) (next : ℕ) (free : List ℕ) → Chain l next free → next ≢ length l
+    → (after : ℕ) × (get_elem? l next ≡ Some (Some after))
+freed_at _ _ [] is differ = absurd (differ is)
+freed_at l next (key ∷ _) (is, _, (after, names, _)) _ =
+    (after, subst (λ k. get_elem? l k ≡ Some (Some after)) (sym is) names)
+
+pub next_inside : (l : List (Option ℕ)) (next : ℕ) (free : List ℕ) → Chain l next free → next ≤ length l
+next_inside _ _ [] is = omega is
+next_inside l next (key ∷ free) (is, _, (after, names, _)) = omega (at_bound l key names, is)
+
+-- Taking the first one leaves the rest.
+pub chain_taken : (l : List (Option ℕ)) (next after : ℕ) (free : List ℕ) → Chain l next free
+    → get_elem? l next ≡ Some (Some after)
+    → (left : List ℕ) × Chain (set l next None) after left
+chain_taken l next after [] is names = absurd (grind only (is, names, at_bound l next names))
+chain_taken l next after (key ∷ free) (is, once, (later, named, rest)) names =
+    let same : later ≡ after = grind only (is, names, named) in
+    let once_next = subst (λ k. Without k free) (sym is) once in
+    (free, chain_set l next None after free once_next (subst (λ n. Chain l n free) same rest))
+
+pub chain_grown : (l : List (Option ℕ)) (next : ℕ) (free : List ℕ) → Chain l next free → next ≡ length l
+    → Chain (l ++ [ None ]) (next + 1) []
+chain_grown l next _ _ is = grind (lengths, is)
+
+pub chain_freed : (l : List (Option ℕ)) (k next : ℕ) (free : List ℕ) → get_elem? l k ≡ Some None → Chain l next free
+    → Chain (set l k (Some next)) k (k ∷ free)
+chain_freed l k next free full chain =
+    let once = chain_without l k next free full chain in
+    (refl, once, (next, at_set_same l k (Some next) (at_bound l k full), chain_set l k (Some next) next free once chain))

@@ -278,9 +278,18 @@ covers_all _ [] [] = true
 covers_all scope (source ∷ rest) (ty ∷ types) = covers_operand scope source ty && covers_all scope rest types
 covers_all _ _ _ = false
 
-abbrev pub all_hold : Scalar → (keys : List ℕ) → Bool
-all_hold _ [] = true
-all_hold it (key ∷ rest) = holds it key && all_hold it rest
+-- A number has this many bits at most, and is one of the scalar's.
+abbrev pub is_key : Scalar → (key : ℕ) → Bool
+is_key it key = holds it key && ltb key (2 ^ 64)
+
+abbrev pub all_keys : Scalar → (keys : List ℕ) → Bool
+all_keys _ [] = true
+all_keys it (key ∷ rest) = is_key it key && all_keys it rest
+
+-- An arm with no key would leave nothing to compare.
+abbrev pub some_keys : Scalar → (keys : List ℕ) → Bool
+some_keys _ [] = false
+some_keys it keys = all_keys it keys
 
 mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (result : ℕ) where
   abbrev mutual
@@ -312,7 +321,7 @@ mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (r
 
     pub covers_arms : (ty : ℕ) → Arms → Bool
     covers_arms ty (Arm keys body rest) =
-        holds_scalar (table_of scope) ty (λ it. all_hold it keys) && covers_body body && covers_arms ty rest
+        holds_scalar (table_of scope) ty (λ it. some_keys it keys) && covers_body body && covers_arms ty rest
     covers_arms _ (Otherwise body) = covers_body body
 
 abbrev pub covers_types : List TypeAt → List ℕ → Bool

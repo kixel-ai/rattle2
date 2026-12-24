@@ -1,0 +1,639 @@
+-- A statement's code goes where the statement does.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Expressions use Evaluates, chain, value_right
+from Rattle.mir2wasm.crate.proofs.Locals use Focus, Stored, focus, sets_right
+from Rattle.mir2wasm.crate.proofs.Numbers use at, eq_words, the, wide-same
+from Rattle.mir2wasm.crate.proofs.Operators use bind-some, only_if-some, small_width, the_some
+from Rattle.mir2wasm.crate.proofs.Switches use any_right
+from Rattle.mir2wasm.crate.proofs.Trees use
+    Turned, within-aborting, within-again, within-bind, within-call, within-fault, within-iterate, within-less, within-or_fault,
+    within-pure, within-reserving
+from Rattle.mir2wasm.crate.proofs.Values use apart, both, context_here, holds-length, operand_right, scope_here, slot_at
+from Rattle.mir2wasm.specs.Lower use
+    all_vals, arms_code, assign, body_code, constant, count_of, depth_of, is_any, leaves_of, push, push_all, scalar_of,
+    set_local, sets, signature_of, slot_of, statement_code, type_of, val_of, value_code, vals_of
+from Rattle.mir2wasm.specs.Means use
+    HoldAll, Holds, Names, arms_of, body_of, covers_all, covers_arms, covers_body, covers_operand, covers_statement, covers_type,
+    covers_value, holds_scalar, is_constant, operand_of, rvalue_of, scalar_for, some_keys, statement_of, whole_of, word
+from Rattle.mir2wasm.specs.Runs use Within
+from Rattle.mir2wasm.types use
+    Abort, Addr, AddressOf, Arm, Assign, Cond, Construct, Exit, Extract, Load, Not, Otherwise, Repeat, Return, Seq, SizeOf, Skip,
+    Store, Switch, Unreachable, Use, VariantAt, VariantOf, WithAddr, WithStorage, lower-Local as Slot, lower-Lower as Scope,
+    mir-Arms as Arms, mir-Body as Body, mir-Function as Function, mir-Operand as Operand, mir-Rvalue as Rvalue,
+    mir-Statement as Statement, types-Scalar as Scalar, types-Type as TypeAt, types-Types as Types
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, gives, goes, i32, i64, jumps, leave, repeat, returns, run, steps, traps, truth
+from Rattle.wasm.types use
+    Branch, InBlock, InIf, InLoop, Numeric, Plain, Then, code-Code as Code, code-Instr as Instr, types-Signature as Signature
+from RattleIntegers.Integer use ℤ
+from RattleDenotation.Context use Action, Context, as_bits, as_bool, concrete, has_type
+from RattleDenotation.Denotation use
+    Flow, after_block, after_iteration, and_then, exiting, finish_with, normally, or_fault, returning, run_action, run_arms, run_body,
+    run_rvalue, run_statement, write
+from RattleDenotation.Expressions use evaluate, read, update
+from RattleDenotation.Operations use Call, Invocation, Op, call
+use RattleDenotation.Program as whole
+from RattleLanguage.Options use bind, find, is_some, only_if, traverse
+from RattleLanguage.Syntax use AbortKind, IntTy, Ty, user_abort
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Target use Target
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value, bool, fits, int, to_bits, unit
+from RattleMemory.Memory use Memory
+from RattleOwnership.References use RefValue
+from RattleTrees.Node use ret, ◌⊕◌
+from RattleTrees.Proofs.Tree use again
+from RattleTrees.Tree use Tree, iterate, node, pure, ◌>>=◌
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use drop, drop_left, get_elem?, length, length-append, length-map, length-reverse, take, take_left
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, map, reverse, reverse-append, reverse-reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, get_or, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+as_bool-some : (v : Value) (b : Bool) → as_bool v ≡ some b → v ≡ bool b
+as_bool-some (bool a) b is = ap bool (the_some is)
+as_bool-some unit b is = absurd cc
+as_bool-some _ b is = absurd cc
+
+as_bits-some : (v : Value) (bits : ℕ) → as_bits v ≡ some bits → (own : IntTy) × (n : ℤ) × (v ≡ int own n) × (to_bits own n ≡ bits)
+as_bits-some (int own n) bits is = (own, n, refl, the_some is)
+as_bits-some unit bits is = absurd cc
+as_bits-some _ bits is = absurd cc
+
+get-map : {A B : Type 0} (f : A → B) (list : List A) (i : ℕ) (b : B) → get_elem? (map f list) i ≡ some b
+    → (a : A) × (get_elem? list i ≡ some a) × (f a ≡ b)
+get-map f [] i b is = absurd cc
+get-map f (a ∷ list) zero b is = (a, refl, the_some is)
+get-map f (a ∷ list) (suc i) b is = get-map f list i b is
+
+-- What the caller's code goes on with.
+abbrev resumed : (locals stack : List wasm.Value) → wasm.Ended → wasm.Outcome
+resumed locals stack (gives results world) = goes (at locals (reverse results ++ stack) world)
+resumed _ _ wasm.Ended.traps = traps
+resumed _ _ wasm.Ended.unfinished = wasm.Outcome.unfinished
+resumed _ _ wasm.Ended.stuck = wasm.Outcome.stuck
+
+call_step : (calls : Calls) (signatures : List Signature) (function : ℕ) (signature : Signature) (locals held stack : List wasm.Value)
+    (world : World) (ended : wasm.Ended) → get_elem? signatures function ≡ some signature → length held ≡ length signature.params
+    → calls function held world ≡ ended
+    → wasm.call calls signatures function (at locals (reverse held ++ stack) world) ≡ resumed locals stack ended
+call_step calls signatures function signature locals held stack world ended is size is_ended =
+    let count : length signature.params ≡ length (reverse held) = sym size ∙ sym (length-reverse held) in
+    let taken : reverse (take (length signature.params) (reverse held ++ stack)) ≡ held =
+        rw count (ap reverse (take_left (reverse held) stack) ∙ reverse-reverse held) in
+    let dropped : drop (length signature.params) (reverse held ++ stack) ≡ stack = rw count (drop_left (reverse held) stack) in
+    rw (is, taken, dropped, is_ended) (by_ended ended)
+  where
+    by_ended : (ended : wasm.Ended)
+        → elim ended [
+          | gives results after ↦ goes (at locals (reverse results ++ stack) after)
+          | wasm.Ended.traps ↦ traps
+          | wasm.Ended.unfinished ↦ wasm.Outcome.unfinished
+          | wasm.Ended.stuck ↦ wasm.Outcome.stuck
+        ] ≡ resumed locals stack ended
+    by_ended (gives _ _) = refl
+    by_ended wasm.Ended.traps = refl
+    by_ended wasm.Ended.unfinished = refl
+    by_ended wasm.Ended.stuck = refl
+
+get-map_some : {A B : Type 0} (f : A → B) (list : List A) (i : ℕ) (a : A) → get_elem? list i ≡ some a → get_elem? (map f list) i ≡ some (f a)
+get-map_some f [] i a is = absurd cc
+get-map_some f (x ∷ list) zero a is = ap (λ a. some (f a)) (the_some is)
+get-map_some f (_ ∷ list) (suc i) a is = get-map_some f list i a is
+
+mod _ (declarations : Declarations) (name : ℕ → Ty) (functions : List Function) (types : RefValue Types)
+    (names : Names declarations types.now.types name) (is_covered : ℕ → Bool) (Aborts : AbortKind → Type 0) (world : World) where
+  abbrev table : List TypeAt
+  table = types.now.types
+
+  abbrev context : Context
+  context = context_here declarations name
+
+  abbrev target : Target
+  target = declarations.target
+
+  abbrev callee : Invocation → Tree (Op ⊕ Call) Value
+  callee = whole.enter (whole_of name declarations functions)
+
+  abbrev Runs : {A : Type 0} → ℕ → Memory → Tree (Op ⊕ Call) A → (ℕ → Memory → A → Type 0) → Type 0
+  Runs n memory t Post = Within target callee Aborts n memory t Post
+
+  -- What a function gives back, where its tree has this property at its end.
+  abbrev pub Returned : (result : ℕ) (Post : ℕ → Memory → Value → Type 0) → wasm.Ended → Type 0
+  Returned result Post (gives results after) =
+      (left : ℕ) × (memory : Memory) × (value : Value) × Post left memory value × Holds table result value results
+      × (length results ≡ count_of table result) × (after ≡ world)
+  Returned _ _ wasm.Ended.traps = (kind : AbortKind) × Aborts kind
+  Returned _ _ _ = ⊥
+
+  -- Within this many steps, each call of a covered function does what its tree does.
+  abbrev pub Correct : Calls → (n : ℕ) → Type 1
+  Correct calls n =
+      (memory : Memory) (index : ℕ) (function : Function) (arguments : List Value) (held : List wasm.Value) (result : Concrete)
+      (Post : ℕ → Memory → Value → Type 0)
+      → get_elem? functions index ≡ some function → is_covered index ≡ true
+      → HoldAll table (take function.params function.locals) arguments held
+      → Runs n memory (callee (call (record { id = index; generic_args = [] }) arguments result)) Post
+      → Returned function.result Post (calls index held world)
+
+  mod _ (vars : List ℕ) (top result : ℕ) where
+    abbrev scope : Scope
+    scope = scope_here declarations name types names vars top 0
+
+    -- Where the code goes, and the same for the statement.
+    abbrev pub Ends : (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0) → wasm.Outcome → Type 0
+    Ends _ Post (goes machine) =
+        (left : ℕ) × (memory : Memory) × (values : ℕ → Option Value) × Post left memory (normally values)
+        × Stored table vars values machine.locals × (machine.world ≡ world)
+    Ends labels Post (jumps depth machine) =
+        (left : ℕ) × (memory : Memory) × (values : ℕ → Option Value) × (blocks : ℕ) × Post left memory (exiting blocks values)
+        × (depth ≡ depth_of labels blocks) × Stored table vars values machine.locals × (machine.world ≡ world)
+    Ends _ Post (returns machine) =
+        (left : ℕ) × (memory : Memory) × (value : Value) × (held : List wasm.Value) × (rest : List wasm.Value)
+        × Post left memory (returning value) × Holds table result value held × (length held ≡ count_of table result)
+        × (machine.stack ≡ reverse held ++ rest) × (machine.world ≡ world)
+    Ends _ _ wasm.Outcome.traps = (kind : AbortKind) × Aborts kind
+    Ends _ _ _ = ⊥
+
+    leaves_if : (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0) (outer : List wasm.Value) (it : wasm.Outcome)
+        → Ends (false ∷ labels) Post it → Ends labels Post (leave outer it)
+    leaves_if labels Post outer (goes machine) ends = ends
+    leaves_if labels Post outer (jumps zero machine) (_ , _ , _ , _ , _ , is , _ , _) = absurd (omega is)
+    leaves_if labels Post outer (jumps (suc depth) machine) (left , memory , values , blocks , holds , is , stored , same) =
+        (left, memory, values, blocks, holds, omega is, stored, same)
+    leaves_if labels Post outer (returns machine) ends = ends
+    leaves_if labels Post outer wasm.Outcome.traps ends = ends
+    leaves_if labels Post outer wasm.Outcome.unfinished ends = ends
+    leaves_if labels Post outer wasm.Outcome.stuck ends = ends
+
+    leaves_block : (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0) (outer : List wasm.Value) (it : wasm.Outcome)
+        → Ends (true ∷ labels) (λ left memory flow. Post left memory (after_block flow)) it → Ends labels Post (leave outer it)
+    leaves_block labels Post outer (goes machine) ends = ends
+    leaves_block labels Post outer (jumps zero machine) (left , memory , values , zero , holds , is , stored , same) =
+        (left, memory, values, holds, stored, same)
+    leaves_block labels Post outer (jumps zero machine) (left , memory , values , suc blocks , holds , is , stored , same) =
+        absurd (omega is)
+    leaves_block labels Post outer (jumps (suc depth) machine) (left , memory , values , zero , holds , is , stored , same) =
+        absurd (omega is)
+    leaves_block labels Post outer (jumps (suc depth) machine) (left , memory , values , suc blocks , holds , is , stored , same) =
+        (left, memory, values, blocks, holds, omega is, stored, same)
+    leaves_block labels Post outer (returns machine) ends = ends
+    leaves_block labels Post outer wasm.Outcome.traps ends = ends
+    leaves_block labels Post outer wasm.Outcome.unfinished ends = ends
+    leaves_block labels Post outer wasm.Outcome.stuck ends = ends
+
+    ends-map : (labels : List Bool) (P Q : ℕ → Memory → Flow → Type 0) (it : wasm.Outcome)
+        → ((left : ℕ) (memory : Memory) (flow : Flow) → P left memory flow → Q left memory flow) → Ends labels P it → Ends labels Q it
+    ends-map labels P Q (goes machine) f (left , memory , values , holds , stored , same) =
+        (left, memory, values, f _ _ _ holds, stored, same)
+    ends-map labels P Q (jumps depth machine) f (left , memory , values , blocks , holds , is , stored , same) =
+        (left, memory, values, blocks, f _ _ _ holds, is, stored, same)
+    ends-map labels P Q (returns machine) f (left , memory , value , held , rest , holds , kind , size , on_stack , same) =
+        (left, memory, value, held, rest, f _ _ _ holds, kind, size, on_stack, same)
+    ends-map labels P Q wasm.Outcome.traps f ends = ends
+    ends-map labels P Q wasm.Outcome.unfinished f ends = ends
+    ends-map labels P Q wasm.Outcome.stuck f ends = ends
+
+    -- One after the other.
+    then_right : (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ) (rest : (ℕ → Option Value) → Tree (Op ⊕ Call) Flow)
+        (first : wasm.Outcome) (next : wasm.Machine → wasm.Outcome)
+        → Ends labels (λ left memory flow. (left ≤ n) × Runs left memory (and_then rest flow) Post) first
+        → ((left : ℕ) (memory : Memory) (values : ℕ → Option Value) (machine : wasm.Machine) → left ≤ n
+          → Stored table vars values machine.locals → machine.world ≡ world → Runs left memory (rest values) Post
+          → Ends labels Post (next machine))
+        → Ends labels Post (wasm.and_then first next)
+    then_right labels Post n rest (goes machine) next (left , memory , values , (small , runs) , stored , same) others =
+        others left memory values machine small stored same runs
+    then_right labels Post n rest (jumps depth machine) next (left , memory , values , blocks , (small , runs) , is , stored , same) _ =
+        (left, memory, values, blocks, within-pure target callee Aborts left memory _ Post runs, is, stored, same)
+    then_right labels Post n rest (returns machine) next (left , memory , value , held , below , (small , runs) , kind , size , on_stack , same) _ =
+        (left, memory, value, held, below, within-pure target callee Aborts left memory _ Post runs, kind, size, on_stack, same)
+    then_right labels Post n rest wasm.Outcome.traps next ends _ = ends
+    then_right labels Post n rest wasm.Outcome.unfinished next ends _ = ends
+    then_right labels Post n rest wasm.Outcome.stuck next ends _ = ends
+
+    -- A value on the stack goes into its variable.
+    puts_right : (local : ℕ) (v : Value) (held : List wasm.Value) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+        (labels : List Bool) (n : ℕ) (memory : Memory) (Post : ℕ → Memory → Flow → Type 0) (calls : Calls) (signatures : List Signature)
+        → Stored table vars values locals → covers_type table (slot_of scope local).ty ≡ true
+        → Holds table (slot_of scope local).ty v held → length held ≡ count_of table (slot_of scope local).ty
+        → Runs n memory (finish_with context (map name vars) values local v) Post
+        → Ends labels Post (steps calls signatures (set_local scope local) (at locals (reverse held ++ stack) world))
+    puts_right local v held values locals stack labels n memory Post calls signatures stored covered holds size runs =
+        let (flow, found, after) = within-or_fault target callee Aborts n memory _ Post runs in
+        let (changed, written, is_flow) = bind-some (write context (map name vars) values local v) _ flow found in
+        let (ty, at_type, typed) = bind-some (get_elem? (map name vars) local) _ changed written in
+        let (_, is_changed) = only_if-some (has_type context v ty) (update values local v) changed typed in
+        let (own_type, at_own, _) = get-map name vars local ty at_type in
+        by_focus own_type (focus table vars values locals local own_type 0 at_own stored)
+          (subst (Post n memory) (sym (ap normally is_changed ∙ the_some is_flow)) after)
+      where
+        at_slot : {ty : ℕ} → (it : Focus table vars values locals local ty 0)
+            → slot_of scope local ≡ record { ty = ty; first = length it.before }
+        at_slot it = slot_at declarations name types names vars top 0 values locals local _ it
+
+        by_focus : (ty : ℕ) → Focus table vars values locals local ty 0 → Post n memory (normally (update values local v))
+            → Ends labels Post (steps calls signatures (set_local scope local) (at locals (reverse held ++ stack) world))
+        by_focus ty it after =
+            let here = at_slot it in
+            let count_here : length held ≡ count_of table ty = subst (λ slot. length held ≡ count_of table slot.ty) here size in
+            let holds_here : Holds table ty v held = subst (λ slot. Holds table slot.ty v held) here holds in
+            let after_code : steps calls signatures (sets (length it.before) (count_of table ty)) (at locals (reverse held ++ stack) world)
+                  ≡ goes (at (it.before ++ (held ++ it.after)) stack world) =
+                subst
+                  (λ (goal : ℕ × List wasm.Value × List wasm.Value).
+                    steps calls signatures (sets (length it.before) goal.0) (at goal.1 (reverse held ++ stack) world)
+                    ≡ goes (at (it.before ++ (goal.2 ++ it.after)) stack world))
+                  (λ i. (all i, sym it.is i, reverse-reverse held i))
+                  (sets_right calls signatures world (reverse held) it.own it.before it.after stack (it.size ∙ sym count_here ∙ sym (length-reverse held))) in
+            subst (λ slot. Ends labels Post (steps calls signatures (sets slot.first (count_of table slot.ty)) (at locals (reverse held ++ stack) world)))
+              (sym here)
+              (subst (Ends labels Post) (sym after_code)
+                (n, memory, update values local v, after, it.change v held count_here holds_here, refl))
+          where
+            all : length (reverse held) ≡ count_of table ty
+            all = length-reverse held ∙ subst (λ slot. length held ≡ count_of table slot.ty) (at_slot it) size
+
+    -- Only a `fetch` is run in another way than its action.
+    plain_action : (local : ℕ) (value : Rvalue) (action : Option Action) → covers_value scope local value ≡ true
+        → run_rvalue target (rvalue_of name value) action ≡ run_action action
+    plain_action local (Use _) action _ = refl
+    plain_action local (Rvalue.Binary _ _ _ _) action _ = refl
+    plain_action local (Not _) action _ = refl
+    plain_action local (Rvalue.Cast _ _ _) action _ = refl
+    plain_action local (Construct _ _ _) action covered = absurd (false≢true covered)
+    plain_action local (Repeat _ _) action covered = absurd (false≢true covered)
+    plain_action local (Extract _ _ _) action covered = absurd (false≢true covered)
+    plain_action local (VariantOf _) action covered = absurd (false≢true covered)
+    plain_action local (SizeOf _) action covered = absurd (false≢true covered)
+    plain_action local (Load _) action covered = absurd (false≢true covered)
+    plain_action local (VariantAt _) action covered = absurd (false≢true covered)
+    plain_action local (AddressOf _) action covered = absurd (false≢true covered)
+    plain_action local (Addr _) action covered = absurd (false≢true covered)
+    plain_action local (WithAddr _ _) action covered = absurd (false≢true covered)
+
+    plain_assign : (ty local : ℕ) (value : Rvalue) → covers_value scope ty value ≡ true
+        → assign scope local value ≡ value_code scope value ++ set_local scope local
+    plain_assign ty local (Use _) _ = refl
+    plain_assign ty local (Rvalue.Binary _ _ _ _) _ = refl
+    plain_assign ty local (Not _) _ = refl
+    plain_assign ty local (Rvalue.Cast _ _ _) _ = refl
+    plain_assign ty local (Construct _ _ _) covered = absurd (false≢true covered)
+    plain_assign ty local (Load _) covered = absurd (false≢true covered)
+    plain_assign ty local _ covered = refl
+
+    mod _ (calls : Calls) (signatures : List Signature) (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0) where
+      assign_right : (local : ℕ) (value : Rvalue) (n : ℕ) (memory : Memory) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+          → covers_type table (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value ≡ true
+          → Stored table vars values locals
+          → Runs n memory (run_statement context (map name vars) (mir.assign local (rvalue_of name value)) values) Post
+          → Ends labels Post (steps calls signatures (assign scope local value) (at locals stack world))
+      assign_right local value n memory values locals stack covered stored runs =
+          let (typed, value_covered) = both (covers_type table (slot_of scope local).ty) (covers_value scope (slot_of scope local).ty value) covered in
+          subst (λ code. Ends labels Post (steps calls signatures code (at locals stack world)))
+            (sym (plain_assign (slot_of scope local).ty local value value_covered))
+            (by_value typed
+              (within-bind target callee Aborts n memory _ _ Post
+                (subst (λ t. Runs n memory (t >>= finish_with context (map name vars) values local) Post)
+                  (plain_action (slot_of scope local).ty value (evaluate context values (rvalue_of name value)) value_covered) runs))
+              (value_right declarations name types names vars top 0 value (slot_of scope local).ty values locals value_covered typed stored))
+        where
+          by_value : covers_type table (slot_of scope local).ty ≡ true
+              → Runs n memory (run_action (evaluate context values (rvalue_of name value)))
+                (λ left after v. Runs left after (finish_with context (map name vars) values local v) Post)
+              → Evaluates declarations name types names vars top 0 (evaluate context values (rvalue_of name value)) (slot_of scope local).ty
+                (value_code scope value) locals
+              → Ends labels Post (steps calls signatures (value_code scope value ++ set_local scope local) (at locals stack world))
+          by_value typed runs (inl is_none) =
+              absurd (within-fault target callee Aborts n memory _ (rw is_none at runs))
+          by_value typed runs (inr (v, held, found, holds, size, does)) =
+              subst (Ends labels Post)
+                (sym (chain calls signatures (value_code scope value) (set_local scope local) _ _ _ (does calls signatures stack world) refl))
+                (puts_right local v held values locals stack labels n memory Post calls signatures stored typed holds size
+                  (within-pure target callee Aborts n memory v _ (rw found at runs)))
+
+    -- ---- Operands
+
+    -- One that has a value.
+    reads : (source : Operand) (values : ℕ → Option Value) (locals : List wasm.Value) (v : Value)
+        → is_constant table source ≡ true → Stored table vars values locals → read context values (operand_of name source) ≡ some v
+        → (held : List wasm.Value) × Holds table (type_of scope source) v held × (length held ≡ count_of table (type_of scope source))
+          × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+            → steps calls signatures (push scope source) (at locals stack world) ≡ goes (at locals (reverse held ++ stack) world))
+    reads source values locals v covered stored is =
+        elim (operand_right declarations name types names vars top 0 source values locals covered stored) [
+          | inl is_none ↦ absurd (apart (sym is_none ∙ is))
+          | inr (w, held, found, holds, size, does) ↦
+              (held, subst (λ v. Holds table (type_of scope source) v held) (the_some (sym found ∙ is)) holds, size, does)
+        ]
+
+    operands_right : (sources : List Operand) (tys : List ℕ) (values : ℕ → Option Value) (locals : List wasm.Value) (vs : List Value)
+        → covers_all scope sources tys ≡ true → Stored table vars values locals
+        → traverse (read context values) (map (operand_of name) sources) ≡ some vs
+        → (held : List wasm.Value) × HoldAll table tys vs held × (length held ≡ length (all_vals table tys))
+          × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+            → steps calls signatures (push_all scope sources) (at locals stack world) ≡ goes (at locals (reverse held ++ stack) world))
+    operands_right [] [] values locals vs covered stored is =
+        subst (λ vs. (held : List wasm.Value) × HoldAll table [] vs held × (length held ≡ 0)
+            × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+              → goes (at locals stack world) ≡ goes (at locals (reverse held ++ stack) world)))
+          (the_some is) ([], refl, refl, λ _ _ _ _. refl)
+    operands_right [] (_ ∷ _) values locals vs covered stored is = absurd (false≢true covered)
+    operands_right (_ ∷ _) [] values locals vs covered stored is = absurd (false≢true covered)
+    operands_right (source ∷ sources) (ty ∷ tys) values locals vs covered stored is =
+        let (first_covered, others) = both (covers_operand scope source ty) (covers_all scope sources tys) covered in
+        let (same, constant) = both (eqb (type_of scope source) ty) (is_constant table source) first_covered in
+        let (v, found, after) = bind-some (read context values (operand_of name source)) _ vs is in
+        let (more, found_more, all) = bind-some (traverse (read context values) (map (operand_of name) sources)) _ vs after in
+        let (held, holds, size, does) = reads source values locals v constant stored found in
+        let (rest, hold, sizes, others_do) = operands_right sources tys values locals more others stored found_more in
+        subst (λ vs. (held : List wasm.Value) × HoldAll table (ty ∷ tys) vs held × (length held ≡ length (all_vals table (ty ∷ tys)))
+            × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+              → steps calls signatures (push scope source ++ push_all scope sources) (at locals stack world)
+                ≡ goes (at locals (reverse held ++ stack) world)))
+          (the_some all)
+          (held ++ rest,
+            (held, rest, refl, subst (λ ty. Holds table ty v held) ((eqb-eq-true_iff _ _).0 same) holds, hold),
+            omega (length-append held rest, length-append (vals_of table ty) (all_vals table tys), size,
+              ap (count_of table) ((eqb-eq-true_iff (type_of scope source) ty).0 same), length-map (leaves_of table ty) val_of, sizes),
+            λ calls signatures stack world.
+              chain calls signatures (push scope source) (push_all scope sources) _ _ _ (does calls signatures stack world)
+                (others_do calls signatures (reverse held ++ stack) world ∙ ap (λ stack. goes (at locals stack world)) (turned held rest stack)))
+      where
+        turned : (held rest stack : List wasm.Value) → reverse rest ++ (reverse held ++ stack) ≡ reverse (held ++ rest) ++ stack
+        turned held rest stack = sym (append_assoc (reverse rest) (reverse held) stack) ∙ ap (◌++ stack) (sym (reverse-append held rest))
+
+    -- ---- Code with parts
+
+    -- An `if` takes the branch that the condition names.
+    if_right : (calls : Calls) (signatures : List Signature) (turns : ℕ) (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0)
+        (b : Bool) (on_true on_false : Code) (locals stack : List wasm.Value)
+        → Ends (false ∷ labels) Post (run calls signatures turns (cond b on_true on_false) (at locals [] world))
+        → Ends labels Post (run calls signatures turns (InIf on_true on_false) (at locals (truth b ∷ stack) world))
+    if_right calls signatures turns labels Post true on_true on_false locals stack ends = leaves_if labels Post stack _ ends
+    if_right calls signatures turns labels Post false on_true on_false locals stack ends = leaves_if labels Post stack _ ends
+
+    -- One turn of a loop, and then the rest of them.
+    abbrev Turn : Body → (ℕ → Option Value) → Tree (Op ⊕ Call) ((ℕ → Option Value) ⊎ Flow)
+    Turn body current = run_body context (map name vars) (body_of name body) current >>= λ flow. pure (after_iteration flow)
+
+    -- What holds when a turn ends.
+    abbrev Next : Body → (n : ℕ) (Post : ℕ → Memory → Flow → Type 0) → ℕ → Memory → Flow → Type 0
+    Next body n Post left memory flow =
+        (left ≤ n) × Runs left memory (pure (after_iteration flow)) (λ left after turned. Runs left after (again (Turn body) turned) Post)
+
+    mod _ (calls : Calls) (signatures : List Signature) (bound : ℕ) (are : signatures ≡ map (signature_of table) functions)
+        (called : (n : ℕ) → n < bound → Correct calls n) where
+      abbrev runs_code : Code → wasm.Machine → wasm.Outcome
+      runs_code code machine = run calls signatures (suc bound) code machine
+
+      loop_right : (body : Body) (labels : List Bool) (used : ℕ) (Post : ℕ → Memory → Flow → Type 0)
+          → ((Post : ℕ → Memory → Flow → Type 0) (n : ℕ) (memory : Memory) (values : ℕ → Option Value) (locals : List wasm.Value) → n ≤ bound
+            → Stored table vars values locals → Runs n memory (run_body context (map name vars) (body_of name body) values) Post
+            → Ends (true ∷ labels) Post (runs_code (body_code scope body (true ∷ labels) used) (at locals [] world)))
+          → (count n : ℕ) (memory : Memory) (values : ℕ → Option Value) (locals stack : List wasm.Value) → n < count → n ≤ bound
+          → Stored table vars values locals → Runs n memory (iterate (Turn body) values) Post
+          → Ends labels Post
+            (repeat count (runs_code (Then (body_code scope body (true ∷ labels) used) (Plain [ Branch 0 ]))) stack (at locals [] world))
+      loop_right body labels used Post once zero n memory values locals stack inside small stored runs = absurd (omega inside)
+      loop_right body labels used Post once (suc count) n memory values locals stack inside small stored runs =
+          by_outcome (λ left memory values locals fewer less stored runs.
+              loop_right body labels used Post once count left memory values locals stack fewer less stored runs)
+            (runs_code (body_code scope body (true ∷ labels) used) (at locals [] world)) refl
+            (once (Next body n Post) n memory values locals small stored
+              (within-less target callee Aborts n n memory _ _ omega
+                (within-bind target callee Aborts n memory (run_body context (map name vars) (body_of name body) values) _ _
+                  (within-iterate target callee Aborts (Turn body) Post n memory values runs))))
+        where
+          Later : Type 0
+          Later =
+              (left : ℕ) (memory : Memory) (values : ℕ → Option Value) (locals : List wasm.Value) → left < count → left ≤ bound
+              → Stored table vars values locals → Runs left memory (iterate (Turn body) values) Post
+              → Ends labels Post
+                (repeat count (runs_code (Then (body_code scope body (true ∷ labels) used) (Plain [ Branch 0 ]))) stack (at locals [] world))
+
+          goes_round : Later → (left : ℕ) (memory : Memory) (values : ℕ → Option Value) (machine : wasm.Machine) → left ≤ n
+              → Runs left memory (again (Turn body) (inl values)) Post
+              → Stored table vars values machine.locals → machine.world ≡ world
+              → Ends labels Post
+                (repeat count (runs_code (Then (body_code scope body (true ∷ labels) used) (Plain [ Branch 0 ]))) stack (wasm.fresh machine))
+          goes_round later left memory values machine less again stored same =
+              by_steps left less (within-again target callee Aborts (Turn body) Post left memory (inl values) again)
+            where
+              by_steps : (left : ℕ) → left ≤ n → Turned target callee Aborts (Turn body) Post left memory (inl values)
+                  → Ends labels Post
+                    (repeat count (runs_code (Then (body_code scope body (true ∷ labels) used) (Plain [ Branch 0 ]))) stack (wasm.fresh machine))
+              by_steps zero less turned = absurd turned
+              by_steps (suc left) less turned =
+                  subst (λ world. Ends labels Post
+                      (repeat count (runs_code (Then (body_code scope body (true ∷ labels) used) (Plain [ Branch 0 ]))) stack (at machine.locals [] world)))
+                    (sym same) (later left memory values machine.locals omega omega stored turned)
+
+          by_outcome : Later → (it : wasm.Outcome) → runs_code (body_code scope body (true ∷ labels) used) (at locals [] world) ≡ it
+              → Ends (true ∷ labels) (Next body n Post) it
+              → Ends labels Post
+                (repeat (suc count) (runs_code (Then (body_code scope body (true ∷ labels) used) (Plain [ Branch 0 ]))) stack (at locals [] world))
+          by_outcome later (goes machine) is (left , memory , values , (less , holds) , stored , same) =
+              rw is (goes_round later left memory values machine less (within-pure target callee Aborts left memory _ _ holds) stored same)
+          by_outcome later (jumps zero machine) is (left , memory , values , zero , (less , holds) , _ , stored , same) =
+              rw is (goes_round later left memory values machine less (within-pure target callee Aborts left memory _ _ holds) stored same)
+          by_outcome later (jumps zero machine) is (left , memory , values , suc blocks , _ , at , _ , _) = absurd (omega at)
+          by_outcome later (jumps (suc depth) machine) is (left , memory , values , zero , _ , at , _ , _) = absurd (omega at)
+          by_outcome later (jumps (suc depth) machine) is (left , memory , values , suc blocks , (less , holds) , at , stored , same) =
+              rw is (left, memory, values, blocks,
+                within-again target callee Aborts (Turn body) Post left memory (after_iteration (exiting (suc blocks) values))
+                  (within-pure target callee Aborts left memory _ _ holds),
+                omega at, stored, same)
+          by_outcome later (returns machine) is (left , memory , value , held , rest , (less , holds) , kind , size , on_stack , same) =
+              rw is (left, memory, value, held, rest,
+                within-again target callee Aborts (Turn body) Post left memory (after_iteration (returning value))
+                  (within-pure target callee Aborts left memory _ _ holds),
+                kind, size, on_stack, same)
+          by_outcome later wasm.Outcome.traps is ends = rw is ends
+          by_outcome later wasm.Outcome.unfinished is ends = absurd ends
+          by_outcome later wasm.Outcome.stuck is ends = absurd ends
+
+      call_right : (local function : ℕ) (sources : List Operand) (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ)
+          (memory : Memory) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+          → covers_statement functions is_covered scope result (Statement.Call local function sources) ≡ true → n ≤ bound
+          → Stored table vars values locals
+          → Runs n memory (run_statement context (map name vars) (statement_of name (Statement.Call local function sources)) values) Post
+          → Ends labels Post
+            (steps calls signatures (push_all scope sources ++ Instr.Call function ∷ set_local scope local) (at locals stack world))
+      call_right local function sources labels Post n memory values locals stack covered small stored runs =
+          let (others, is_known) = both (covers_type table (slot_of scope local).ty && is_covered function) _ covered in
+          let (typed, function_covered) = both (covers_type table (slot_of scope local).ty) (is_covered function) others in
+          let (it, is_it, matches) = known (get_elem? functions function) refl is_known in
+          let (all_covered, same_result) = both (covers_all scope sources (take it.params it.locals)) (eqb it.result (slot_of scope local).ty) matches in
+          let runs = within-pure target callee Aborts n memory _ _ (within-bind target callee Aborts n memory _ _ Post runs) in
+          let (vs, found, runs) = within-or_fault target callee Aborts n memory _ _ (within-bind target callee Aborts n memory _ _ Post runs) in
+          let (own, _, runs) = within-or_fault target callee Aborts n memory _ _ (within-bind target callee Aborts n memory _ _ Post runs) in
+          let (left, is_left, runs) = within-call target callee Aborts n memory _ _ Post runs in
+          let (held, hold, size, does) = operands_right sources (take it.params it.locals) values locals vs all_covered stored found in
+          subst (Ends labels Post)
+            (sym (chain calls signatures (push_all scope sources) _ _ _ _ (does calls signatures stack world) refl))
+            (by_ended typed it is_it ((eqb-eq-true_iff it.result (slot_of scope local).ty).0 same_result) held size (calls function held world) refl
+              (called left (omega is_left) memory function it vs held own _ is_it function_covered hold runs))
+        where
+          known : (found : Option Function) → get_elem? functions function ≡ found
+              → elim found [
+                | some it ↦ covers_all scope sources (take it.params it.locals) && eqb it.result (slot_of scope local).ty
+                | none ↦ false
+              ] ≡ true
+              → (it : Function) × (get_elem? functions function ≡ some it)
+                × (covers_all scope sources (take it.params it.locals) && eqb it.result (slot_of scope local).ty ≡ true)
+          known none is matches = absurd (false≢true matches)
+          known (some it) is matches = (it, is, matches)
+
+          by_ended : covers_type table (slot_of scope local).ty ≡ true
+              → (it : Function) → get_elem? functions function ≡ some it → it.result ≡ (slot_of scope local).ty
+              → (held : List wasm.Value) → length held ≡ length (all_vals table (take it.params it.locals))
+              → (ended : wasm.Ended) → calls function held world ≡ ended
+              → Returned it.result (λ left after v. Runs left after (finish_with context (map name vars) values local v) Post) ended
+              → Ends labels Post (steps calls signatures (Instr.Call function ∷ set_local scope local) (at locals (reverse held ++ stack) world))
+          by_ended typed it is_it same_result held size ended is_ended returned =
+              rw (call_step calls signatures function (signature_of table it) locals held stack world ended
+                (ap (λ signatures. get_elem? signatures function) are ∙ get-map_some (signature_of table) functions function it is_it)
+                size is_ended)
+                (resumes ended returned)
+            where
+              resumes : (ended : wasm.Ended)
+                  → Returned it.result (λ left after v. Runs left after (finish_with context (map name vars) values local v) Post) ended
+                  → Ends labels Post (wasm.and_then (resumed locals stack ended) (λ machine. steps calls signatures (set_local scope local) machine))
+              resumes (gives results after) (left , memory , v , runs , holds , size , same) =
+                  subst (λ world. Ends labels Post (steps calls signatures (set_local scope local) (at locals (reverse results ++ stack) world)))
+                    (sym same)
+                    (puts_right local v results values locals stack labels left memory Post calls signatures stored typed
+                      (subst (λ ty. Holds table ty v results) same_result holds)
+                      (subst (λ ty. length results ≡ count_of table ty) same_result size) runs)
+              resumes wasm.Ended.traps returned = returned
+              resumes wasm.Ended.unfinished returned = returned
+              resumes wasm.Ended.stuck returned = returned
+
+      -- An `if` goes where a branch of the tree does.
+      branch_right : (test : List Instr) (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ) (memory : Memory)
+          (locals stack : List wasm.Value) (b : Bool) (on_true on_false : Code) (true_tree false_tree : Tree (Op ⊕ Call) Flow)
+          → steps calls signatures test (at locals stack world) ≡ goes (at locals (truth b ∷ stack) world)
+          → Runs n memory (cond b true_tree false_tree) Post
+          → (Runs n memory true_tree Post → Ends (false ∷ labels) Post (runs_code on_true (at locals [] world)))
+          → (Runs n memory false_tree Post → Ends (false ∷ labels) Post (runs_code on_false (at locals [] world)))
+          → Ends labels Post (runs_code (Then (Plain test) (InIf on_true on_false)) (at locals stack world))
+      branch_right test labels Post n memory locals stack b on_true on_false true_tree false_tree is runs so other =
+          subst (λ first. Ends labels Post (wasm.and_then first (λ machine. runs_code (InIf on_true on_false) machine))) (sym is)
+            (if_right calls signatures (suc bound) labels Post b on_true on_false locals stack (by_truth b runs))
+        where
+          by_truth : (b : Bool) → Runs n memory (cond b true_tree false_tree) Post
+              → Ends (false ∷ labels) Post (runs_code (cond b on_true on_false) (at locals [] world))
+          by_truth true runs = so runs
+          by_truth false runs = other runs
+
+      mutual
+        statement_right : (statement : Statement) (labels : List Bool) (used : ℕ) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ)
+            (memory : Memory) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+            → covers_statement functions is_covered scope result statement ≡ true → n ≤ bound → Stored table vars values locals
+            → Runs n memory (run_statement context (map name vars) (statement_of name statement) values) Post
+            → Ends labels Post (runs_code (statement_code scope statement labels used) (at locals stack world))
+        statement_right (Assign local value) labels used Post n memory values locals stack covered small stored runs =
+            assign_right calls signatures labels Post local value n memory values locals stack covered stored runs
+        statement_right (Statement.Call local function sources) labels used Post n memory values locals stack covered small stored runs =
+            call_right local function sources labels Post n memory values locals stack covered small stored runs
+        statement_right (Cond condition on_true on_false) labels used Post n memory values locals stack covered small stored runs =
+            let (others, false_covered) = both (is_constant table condition && covers_body functions is_covered scope result on_true)
+              (covers_body functions is_covered scope result on_false) covered in
+            let (constant, true_covered) = both (is_constant table condition) (covers_body functions is_covered scope result on_true) others in
+            let (b, found, runs) = within-or_fault target callee Aborts n memory _ _ (within-bind target callee Aborts n memory _ _ Post runs) in
+            let (v, is, truth_of) = bind-some (read context values (operand_of name condition)) as_bool b found in
+            let (held, (_, all), _, does) = reads condition values locals (bool b) constant stored (is ∙ ap some (as_bool-some v b truth_of)) in
+            branch_right (push scope condition) labels Post n memory locals stack b
+              (body_code scope on_true (false ∷ labels) used) (body_code scope on_false (false ∷ labels) used)
+              (run_body context (map name vars) (body_of name on_true) values) (run_body context (map name vars) (body_of name on_false) values)
+              (does calls signatures stack world ∙ ap (λ held. goes (at locals (reverse held ++ stack) world)) all) runs
+              (λ runs. body_right on_true (false ∷ labels) used Post n memory values locals [] true_covered small stored runs)
+              (λ runs. body_right on_false (false ∷ labels) used Post n memory values locals [] false_covered small stored runs)
+        statement_right (Switch source arms) labels used Post n memory values locals stack covered small stored runs =
+            let (constant, arms_covered) = both (is_constant table source) (covers_arms functions is_covered scope result (type_of scope source) arms) covered in
+            let (bits, found, runs) = within-or_fault target callee Aborts n memory _ _ (within-bind target callee Aborts n memory _ _ Post runs) in
+            let (v, is, bits_of) = bind-some (read context values (operand_of name source)) as_bits bits found in
+            let (own, k, is_int, is_bits) = as_bits-some v bits bits_of in
+            let (held, (it, kind, typed, fit, all), _, does) = reads source values locals (int own k) constant stored (is ∙ ap some is_int) in
+            arms_right arms source own k it labels used Post n memory values locals stack kind fit typed
+              (λ stack. does calls signatures stack world ∙ ap (λ held. goes (at locals (reverse held ++ stack) world)) all)
+              arms_covered small stored
+              (subst (λ bits. Runs n memory (run_arms context (map name vars) (arms_of name arms) bits values) Post) (sym is_bits) runs)
+        statement_right (Statement.Block body) labels used Post n memory values locals stack covered small stored runs =
+            leaves_block labels Post stack _
+              (ends-map (true ∷ labels) (λ left memory flow. Runs left memory (pure (after_block flow)) Post)
+                (λ left memory flow. Post left memory (after_block flow)) _ (λ left memory flow holds. within-pure target callee Aborts left memory _ Post holds)
+                (body_right body (true ∷ labels) used _ n memory values locals [] covered small stored
+                  (within-bind target callee Aborts n memory _ _ Post runs)))
+        statement_right (Statement.Loop body) labels used Post n memory values locals stack covered small stored runs =
+            loop_right body labels used Post
+              (λ Post n memory values locals small stored runs.
+                body_right body (true ∷ labels) used Post n memory values locals [] covered small stored runs)
+              (suc bound) n memory values locals stack omega small stored runs
+        statement_right (Exit blocks) labels used Post n memory values locals stack covered small stored runs =
+            (n, memory, values, blocks, within-pure target callee Aborts n memory _ Post runs, refl, stored, refl)
+        statement_right (Return source) labels used Post n memory values locals stack covered small stored runs =
+            let (same, constant) = both (eqb (type_of scope source) result) (is_constant table source) covered in
+            let (flow, found, holds) = within-or_fault target callee Aborts n memory _ Post runs in
+            let (v, is, returned) = bind-some (read context values (operand_of name source)) _ flow found in
+            let (held, kind, size, does) = reads source values locals v constant stored is in
+            let same : type_of scope source ≡ result = (eqb-eq-true_iff (type_of scope source) result).0 same in
+            subst (Ends labels Post)
+              (sym (chain calls signatures (push scope source) [ Instr.Return ] _ _ _ (does calls signatures stack world) refl))
+              (n, memory, v, held, stack, subst (Post n memory) (sym (the_some returned)) holds,
+                subst (λ ty. Holds table ty v held) same kind, subst (λ ty. length held ≡ count_of table ty) same size, refl, refl)
+        statement_right Abort labels used Post n memory values locals stack covered small stored runs =
+            (user_abort, within-aborting target callee Aborts n memory user_abort Post runs)
+        statement_right Unreachable labels used Post n memory values locals stack covered small stored runs =
+            absurd (within-fault target callee Aborts n memory Post runs)
+        statement_right (Store _ _) labels used Post n memory values locals stack covered _ _ _ = absurd (false≢true covered)
+        statement_right (WithStorage _ _ _) labels used Post n memory values locals stack covered _ _ _ = absurd (false≢true covered)
+
+        body_right : (body : Body) (labels : List Bool) (used : ℕ) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ)
+            (memory : Memory) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+            → covers_body functions is_covered scope result body ≡ true → n ≤ bound → Stored table vars values locals
+            → Runs n memory (run_body context (map name vars) (body_of name body) values) Post
+            → Ends labels Post (runs_code (body_code scope body labels used) (at locals stack world))
+        body_right Skip labels used Post n memory values locals stack covered small stored runs =
+            (n, memory, values, within-pure target callee Aborts n memory _ Post runs, stored, refl)
+        body_right (Seq first rest) labels used Post n memory values locals stack covered small stored runs =
+            let (first_covered, rest_covered) = both (covers_statement functions is_covered scope result first)
+              (covers_body functions is_covered scope result rest) covered in
+            let (left, less, starts) = within-reserving target callee Aborts n memory _ _ _ _ (within-bind target callee Aborts n memory _ _ Post runs) in
+            then_right labels Post left (run_body context (map name vars) (body_of name rest)) _ _
+              (statement_right first labels used _ left memory values locals stack first_covered omega stored
+                (within-less target callee Aborts left left memory _ _ omega starts))
+              (λ left memory values machine fewer stored same runs.
+                subst (λ world. Ends labels Post (runs_code (body_code scope rest labels used) (at machine.locals machine.stack world)))
+                  (sym same)
+                  (body_right rest labels used Post left memory values machine.locals machine.stack rest_covered omega stored runs))
+
+        arms_right : (arms : Arms) (source : Operand) (own : IntTy) (k : ℤ) (it : Scalar) (labels : List Bool) (used : ℕ)
+            (Post : ℕ → Memory → Flow → Type 0) (n : ℕ) (memory : Memory) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+            → scalar_for own ≡ some it → fits own k ≡ true → scalar_of table (type_of scope source) ≡ some it
+            → ((stack : List wasm.Value)
+              → steps calls signatures (push scope source) (at locals stack world) ≡ goes (at locals (word own k ∷ stack) world))
+            → covers_arms functions is_covered scope result (type_of scope source) arms ≡ true → n ≤ bound → Stored table vars values locals
+            → Runs n memory (run_arms context (map name vars) (arms_of name arms) (to_bits own k) values) Post
+            → Ends labels Post (runs_code (arms_code scope source arms labels used) (at locals stack world))
+        arms_right (Otherwise body) source own k it labels used Post n memory values locals stack kind fit typed pushes covered small stored runs =
+            body_right body labels used Post n memory values locals stack covered small stored runs
+        arms_right (Arm keys body rest) source own k it labels used Post n memory values locals stack kind fit typed pushes covered small stored runs =
+            let (others, rest_covered) = both
+              (holds_scalar table (type_of scope source) (λ it. some_keys it keys) && covers_body functions is_covered scope result body)
+              (covers_arms functions is_covered scope result (type_of scope source) rest) covered in
+            let (keys_covered, body_covered) = both (holds_scalar table (type_of scope source) (λ it. some_keys it keys))
+              (covers_body functions is_covered scope result body) others in
+            branch_right (is_any scope source keys) labels Post n memory locals stack (is_some (find (eqb (to_bits own k)) keys))
+              (body_code scope body (false ∷ labels) used) (arms_code scope source rest (false ∷ labels) used)
+              (run_body context (map name vars) (body_of name body) values)
+              (run_arms context (map name vars) (arms_of name rest) (to_bits own k) values)
+              (any_right calls signatures locals world scope source own k it kind fit typed pushes keys stack (rw typed at keys_covered)) runs
+              (λ runs. body_right body (false ∷ labels) used Post n memory values locals [] body_covered small stored runs)
+              (λ runs.
+                arms_right rest source own k it (false ∷ labels) used Post n memory values locals [] kind fit typed pushes rest_covered small stored
+                  runs)

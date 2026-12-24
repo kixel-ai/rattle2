@@ -2,8 +2,9 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.mir2wasm.specs.Runs use Performs, Within, WithinNode
+from RattleDenotation.Denotation use aborting, or_fault, reserving
 from RattleDenotation.Operations use
-    Call, Invocation, Op, abort, atomic, await_reply, fence, find_thread_local, on_world, plain, remap_pages, reserve, spawn,
+    Call, Invocation, Op, Room, abort, atomic, await_reply, fence, find_thread_local, on_world, plain, remap_pages, reserve, spawn,
     system_call, wait, wake
 from RattleLanguage.Syntax use AbortKind
 from RattleLanguage.Target use Target
@@ -11,17 +12,19 @@ from RattleLanguage.Value use Value
 from RattleMemory.Memory use Memory, perform_memory
 from RattleMemory.Result use Result, done, impossible, undefined
 from RattleTrees.Node use Node, choose, fault, graft, op, ret, ◌⊕◌
-from RattleTrees.Proofs.Tree use again, bind_assoc, iterate_unfold, root-bind, root-node
-from RattleTrees.Tree use Tree, iterate, node, pure, root, step, ◌>>=◌
+from RattleTrees.Proofs.Tree use again, bind_assoc, bind-pure, iterate_unfold, root-bind, root-node
+from RattleTrees.Tree use Tree, iterate, node, pure, root, step, trigger, ◌>>=◌
+from std.Bool use Bool, false, true
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, subst, sym, ◌≡◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌≡◌
 
 pub performs-map : {A : Type 0} {P Q : A → Type 0} (it : Result A) → ((a : A) → P a → Q a) → Performs it P → Performs it Q
 performs-map (done a) f holds = f a holds
 performs-map undefined f holds = holds
 performs-map impossible f holds = holds
 
-mod _ {target : Target} {callee : Invocation → Tree (Op ⊕ Call) Value} {Aborts : AbortKind → Type 0} where
+mod _ (target : Target) (callee : Invocation → Tree (Op ⊕ Call) Value) (Aborts : AbortKind → Type 0) where
   within-graft : {A B : Type 0} (n : ℕ) (memory : Memory) (nd : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A))
       (f : A → Tree (Op ⊕ Call) B) (Holds : ℕ → Memory → B → Type 0)
       → WithinNode target callee Aborts n memory (graft (λ a. root (f a)) (λ u. u >>= f) nd) Holds
@@ -102,3 +105,73 @@ mod _ {target : Target} {callee : Invocation → Tree (Op ⊕ Call) Value} {Abor
   within-iterate body Holds n memory a it =
       within-bind n memory (body a) (again body) Holds
         (subst (λ t. Within target callee Aborts n memory t Holds) (iterate_unfold body a) it)
+
+  -- No step is ever won back.
+  less-node : {A : Type 0} (n bound : ℕ) (memory : Memory) (nd : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A))
+      (Holds : ℕ → Memory → A → Type 0) → n ≤ bound
+      → WithinNode target callee Aborts n memory nd Holds
+      → WithinNode target callee Aborts n memory nd (λ left after a. (left ≤ bound) × Holds left after a)
+  less-node n bound memory (ret a) Holds small it = (small, it)
+  less-node zero bound memory fault Holds small it = it
+  less-node zero bound memory (choose _ _) Holds small it = it
+  less-node zero bound memory (op _ _) Holds small it = it
+  less-node (suc n) bound memory fault Holds small it = it
+  less-node (suc n) bound memory (choose arity next) Holds small it = λ choice.
+      less-node n bound memory (root (next choice)) Holds omega (it choice)
+  less-node (suc n) bound memory (op (inl (abort kind)) _) Holds small it = it
+  less-node (suc n) bound memory (op (inl (reserve _)) next) Holds small it = less-node n bound memory (root (next tt)) Holds omega it
+  less-node (suc n) bound memory (op (inl (on_world (plain o))) next) Holds small it = λ choice.
+      performs-map (perform_memory target o choice memory)
+        (λ after holds. less-node n bound after.1 (root (next after.0)) Holds omega holds) (it choice)
+  less-node (suc n) bound memory (op (inl (on_world (remap_pages _ _ _))) next) Holds small it = it
+  less-node (suc n) bound memory (op (inl (on_world (find_thread_local _ _ _))) next) Holds small it = it
+  less-node (suc n) bound memory (op (inl (on_world (atomic _ _ _ _))) next) Holds small it = it
+  less-node (suc n) bound memory (op (inl (on_world fence)) next) Holds small it = it
+  less-node (suc n) bound memory (op (inl (on_world (wait _ _ _))) next) Holds small it = it
+  less-node (suc n) bound memory (op (inl (on_world (wake _ _))) next) Holds small it = it
+  less-node (suc n) bound memory (op (inl (on_world (await_reply _))) next) Holds small it = it
+  less-node (suc n) bound memory (op (inl (spawn _ _)) next) Holds small it = it
+  less-node (suc n) bound memory (op (inl (system_call _ _)) next) Holds small it = it
+  less-node (suc n) bound memory (op (inr invocation) next) Holds small it =
+      less-node n bound memory (root (callee invocation >>= next)) Holds omega it
+
+  pub within-less : {A : Type 0} (n bound : ℕ) (memory : Memory) (t : Tree (Op ⊕ Call) A) (Holds : ℕ → Memory → A → Type 0)
+      → n ≤ bound → Within target callee Aborts n memory t Holds
+      → Within target callee Aborts n memory t (λ left after a. (left ≤ bound) × Holds left after a)
+  within-less n bound memory t Holds small it = less-node n bound memory (root t) Holds small it
+
+  -- What may be undefined isn't.
+  pub within-fault : {A : Type 0} (n : ℕ) (memory : Memory) (Holds : ℕ → Memory → A → Type 0)
+      → Within target callee Aborts n memory (node fault) Holds → ⊥
+  within-fault zero memory Holds it = within-node 0 memory fault Holds it
+  within-fault (suc n) memory Holds it = within-node (suc n) memory fault Holds it
+
+  pub within-or_fault : {A : Type 0} (n : ℕ) (memory : Memory) (found : Option A) (Holds : ℕ → Memory → A → Type 0)
+      → Within target callee Aborts n memory (or_fault found) Holds → (a : A) × (found ≡ some a) × Holds n memory a
+  within-or_fault n memory (some a) Holds it = (a, refl, within-pure n memory a Holds it)
+  within-or_fault n memory none Holds it = absurd (within-fault n memory Holds it)
+
+  pub within-reserving : {A : Type 0} (n : ℕ) (memory : Memory) (needed : Bool) (room : Room) (t : Tree (Op ⊕ Call) A)
+      (Holds : ℕ → Memory → A → Type 0) → Within target callee Aborts n memory (reserving needed room t) Holds
+      → (left : ℕ) × (left ≤ n) × Within target callee Aborts left memory t Holds
+  within-reserving n memory false room t Holds it = (n, omega, it)
+  within-reserving zero memory true room t Holds it = absurd (within-node 0 memory _ Holds it)
+  within-reserving (suc n) memory true room t Holds it = (n, omega, within-node (suc n) memory _ Holds it)
+
+  pub within-aborting : {A : Type 0} (n : ℕ) (memory : Memory) (kind : AbortKind) (Holds : ℕ → Memory → A → Type 0)
+      → Within target callee Aborts n memory (aborting kind) Holds → Aborts kind
+  within-aborting zero memory kind Holds it = absurd (within-node 0 memory _ Holds it)
+  within-aborting (suc n) memory kind Holds it = within-node (suc n) memory _ Holds it
+
+  -- The call takes a step of its own.
+  pub within-call : {A : Type 0} (n : ℕ) (memory : Memory) (invocation : Invocation) (next : Value → Tree (Op ⊕ Call) A)
+      (Holds : ℕ → Memory → A → Type 0)
+      → Within target callee Aborts n memory (trigger (inr invocation) >>= next) Holds
+      → (left : ℕ) × (n ≡ suc left)
+        × Within target callee Aborts left memory (callee invocation) (λ left after v. Within target callee Aborts left after (next v) Holds)
+  within-call zero memory invocation next Holds it =
+      absurd (within-node 0 memory _ _ (within-bind 0 memory (trigger (inr invocation)) next Holds it))
+  within-call (suc n) memory invocation next Holds it =
+      (n, refl, subst (λ t. Within target callee Aborts n memory t (λ left after v. Within target callee Aborts left after (next v) Holds))
+        (bind-pure (callee invocation))
+        (within-node (suc n) memory _ _ (within-bind (suc n) memory (trigger (inr invocation)) next Holds it)))

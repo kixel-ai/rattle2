@@ -32,7 +32,7 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, get_or, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-apart : {A : Type 0} {a : A} → the (Option A) none ≡ some a → ⊥
+pub apart : {A : Type 0} {a : A} → the (Option A) none ≡ some a → ⊥
 apart is = cc
 
 pub not_true : (b : Bool) → not b ≡ true → b ≡ false
@@ -102,7 +102,7 @@ holds-length table ty (Value.aggregate _ _ _) held covered holds = absurd holds
 
 mod _ (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Value) (world : World) where
   -- An integer by its bits.
-  constant_int : (own : IntTy) (it : Scalar) (bits : ℕ) → scalar_for own ≡ some it → ltb bits (2 ^ width own) ≡ true
+  pub constant_int : (own : IntTy) (it : Scalar) (bits : ℕ) → scalar_for own ≡ some it → ltb bits (2 ^ width own) ≡ true
       → steps calls signatures [ constant it bits ] (at locals stack world)
         ≡ goes (at locals (word own (from_bits own bits) ∷ stack) world)
   constant_int u8 Scalar.U8 bits _ small = ap (λ x. goes (at locals (i32 x ∷ stack) world)) grind_qf
@@ -222,6 +222,13 @@ mod _ (declarations : Declarations) (name : ℕ → Ty) where
           × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
             → steps calls signatures code (at locals stack world) ≡ goes (at locals (reverse held ++ stack) world)))
 
+    -- Where a variable is.
+    pub slot_at : (values : ℕ → Option Value) (locals : List wasm.Value) (local ty : ℕ)
+        → (it : Focus types.now.types vars values locals local ty 0)
+        → slot_of scope_here local ≡ record { ty = ty; first = length it.before }
+    slot_at values locals local ty it =
+        ap (λ slot. get_or slot (record { ty = 0; first = 0 })) it.slot ∙ ap (λ first. record { ty = ty; first = first }) omega
+
     pub operand_right : (source : Operand) (values : ℕ → Option Value) (locals : List wasm.Value)
         → is_constant types.now.types source ≡ true → Stored types.now.types vars values locals
         → Gives (read context_here values (operand_of name source)) (type_of scope_here source) (push scope_here source) locals
@@ -237,10 +244,8 @@ mod _ (declarations : Declarations) (name : ℕ → Ty) where
         by_type none is (some v) is_some = absurd (apart (sym (outside types.now.types vars values locals local is stored) ∙ is_some))
         by_type (some ty) is (some v) is_some =
             let it = focus types.now.types vars values locals local ty 0 is stored in
-            let at_slot : slot_of scope_here local ≡ record { ty = ty; first = length it.before } =
-                ap (λ slot. get_or slot (record { ty = 0; first = 0 })) it.slot
-                ∙ ap (λ first. record { ty = ty; first = first }) omega in
-            subst (λ slot. Gives (values local) slot.ty (gets slot.first (count_of types.now.types slot.ty)) locals) (sym at_slot)
+            subst (λ slot. Gives (values local) slot.ty (gets slot.first (count_of types.now.types slot.ty)) locals)
+              (sym (slot_at values locals local ty it))
               (inr (v, it.own, is_some, it.holds v is_some, it.size,
                 λ calls signatures stack world.
                   rw (it.is, sym it.size) (gets_right calls signatures world it.before it.own it.after stack)))

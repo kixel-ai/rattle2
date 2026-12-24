@@ -1,1 +1,1 @@
-deps = ["moq_track"]
+deps = ["moq_track", "track_datagrams", "track_demand"]

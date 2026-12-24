@@ -3,6 +3,8 @@
 
 use moq_track::drift::late_trace;
 use moq_track::script::cache_trace;
+use track_datagrams::script::datagram_trace;
+use track_demand::script::asked_trace;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
@@ -19,10 +21,10 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let mut out: Vec<u8> = Vec::new();
-    let mut is_late = false;
+    let mut name = "cache";
     for line in text.lines() {
-        if line == "late" {
-            is_late = true;
+        if line == "late" || line == "asked" || line == "datagrams" {
+            name = line;
             continue;
         }
         let digits = line.as_bytes();
@@ -32,7 +34,12 @@ fn main() -> ExitCode {
             bytes.push(value(digits[at]) * 16 + value(digits[at + 1]));
             at += 2;
         }
-        let words = if is_late { late_trace(&bytes) } else { cache_trace(&bytes) };
+        let words = match name {
+            "late" => late_trace(&bytes),
+            "asked" => asked_trace(&bytes),
+            "datagrams" => datagram_trace(&bytes),
+            _ => cache_trace(&bytes),
+        };
         for it in words.iter() {
             out.push(DIGITS[(*it / 16) as usize]);
             out.push(DIGITS[(*it % 16) as usize]);

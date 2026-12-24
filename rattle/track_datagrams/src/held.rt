@@ -1,0 +1,184 @@
+//! The datagrams of one track that some reader still has to get.
+
+use slab::store::{SliceRef, StreamSlab};
+use std::collections::{BTreeMap, VecDeque};
+use track_parts::tail::Tail;
+
+/// What a track keeps. moq-net's are fixed.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// The oldest go once a track has more, and never its newest.
+    pub bytes: u64,
+    /// What one costs beside its payload.
+    pub cost: u64,
+    /// For how many ticks one is worth sending.
+    pub age: u64,
+}
+
+struct Stored {
+    piece: SliceRef,
+    time: u64,
+    written: u64,
+    /// How many readers haven't gone past it.
+    unread: u32,
+}
+
+/// How a track ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Finished,
+    Failed,
+}
+
+pub struct Held {
+    stored: VecDeque<Stored>,
+    /// The place of the first one. The tail waits for the one after the last.
+    first: u64,
+    bytes: u64,
+    pub(crate) readers: u32,
+    /// How many readers there are at each priority.
+    priorities: BTreeMap<i8, u32>,
+    pub(crate) tail: Tail,
+    pub(crate) end: Option<End>,
+}
+
+impl Held {
+    #[total]
+    pub(crate) fn new() -> Held {
+        Held {
+            stored: VecDeque::new(),
+            first: 0,
+            bytes: 0,
+            readers: 0,
+            priorities: BTreeMap::new(),
+            tail: Tail::new(),
+            end: None,
+        }
+    }
+
+    /// The place of the next one to be written.
+    #[total]
+    pub(crate) fn next(&self) -> u64 {
+        self.tail.next()
+    }
+
+    #[total]
+    pub(crate) fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// The most urgent reader's priority.
+    #[total]
+    pub(crate) fn priority(&self) -> Option<i8> {
+        let (priority, _) = self.priorities.iter().next_back()?;
+        Some(*priority)
+    }
+
+    /// A reader has another priority, or one without came or went.
+    #[total]
+    pub(crate) fn rank(&mut self, from: Option<i8>, to: Option<i8>) {
+        if let Some(to) = to {
+            let count = self.priorities.get(&to).copied().unwrap_or(0);
+            self.priorities.insert(to, count.saturating_add(1));
+        }
+        if let Some(from) = from {
+            let count = self.priorities.get(&from).copied().unwrap_or(0);
+            if count > 1 {
+                self.priorities.insert(from, count - 1);
+            } else {
+                self.priorities.remove(&from);
+            }
+        }
+    }
+
+    /// Keeps a datagram for the readers, and wakes them.
+    #[total]
+    pub(crate) fn push(&mut self, piece: SliceRef, time: u64, now: u64, limits: Limits, store: &mut StreamSlab, woken: &mut Vec<u64>) {
+        self.bytes = self.bytes.saturating_add(cost(&piece, limits));
+        self.stored.push_back(Stored { piece, time, written: now, unread: self.readers });
+        let next = self.tail.next().saturating_add(1);
+        self.tail.land(next, woken);
+        self.trim(now, limits, store);
+    }
+
+    /// Lets go of the oldest that nobody needs any more, or that there is no room for.
+    #[total]
+    pub(crate) fn trim(&mut self, now: u64, limits: Limits, store: &mut StreamSlab) {
+        'stored: while let Some(oldest) = self.stored.front() {
+            let is_gone = oldest.unread == 0 || is_old(oldest, now, limits);
+            if !is_gone && (self.bytes <= limits.bytes || self.stored.len() == 1) {
+                break;
+            }
+            let Some(Stored { piece, time: _, written: _, unread: _ }) = self.stored.pop_front() else { break };
+            self.bytes = self.bytes.saturating_sub(cost(&piece, limits));
+            self.first = self.first.saturating_add(1);
+            store.release(piece);
+        }
+    }
+
+    /// Lets go of all.
+    #[total]
+    pub(crate) fn clear(&mut self, store: &mut StreamSlab) {
+        'stored: while let Some(oldest) = self.stored.pop_front() {
+            let Stored { piece, time: _, written: _, unread: _ } = oldest;
+            store.release(piece);
+        }
+        self.first = self.tail.next();
+        self.bytes = 0;
+    }
+
+    /// The first datagram from this place on that is still worth having. Those before it are old.
+    #[total]
+    pub(crate) fn find(&self, from: u64, now: u64, limits: Limits) -> Option<u64> {
+        if from >= self.next() || self.stored.back().is_none_or(|newest| is_old(newest, now, limits)) {
+            return None;
+        }
+        let mut at = usize::try_from(from.saturating_sub(self.first)).unwrap_or(usize::MAX);
+        'old: while at < self.stored.len() {
+            if self.stored.get(at).is_some_and(|it| !is_old(it, now, limits)) {
+                return Some(self.first.saturating_add(at as u64));
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// Its time and bytes.
+    #[total]
+    pub(crate) fn get(&self, place: u64) -> Option<(u64, &SliceRef)> {
+        let at = usize::try_from(place.checked_sub(self.first)?).ok()?;
+        let stored = self.stored.get(at)?;
+        Some((stored.time, &stored.piece))
+    }
+
+    /// A reader goes past all from one place to before another.
+    #[total]
+    pub(crate) fn pass(&mut self, from: u64, to: u64) {
+        let mut at = usize::try_from(from.saturating_sub(self.first)).unwrap_or(usize::MAX);
+        let end = usize::try_from(to.saturating_sub(self.first)).unwrap_or(usize::MAX);
+        'passed: while at < end && at < self.stored.len() {
+            if let Some(stored) = self.stored.get_mut(at) {
+                stored.unread = stored.unread.saturating_sub(1);
+            }
+            at += 1;
+        }
+    }
+
+    #[total]
+    pub(crate) fn end_of(mut self, store: &mut StreamSlab, woken: &mut Vec<u64>) {
+        self.clear(store);
+        let Held { stored, first: _, bytes: _, readers: _, priorities: _, tail, end: _ } = self;
+        stored.destroy_empty();
+        tail.end_of(woken);
+    }
+}
+
+#[total]
+fn cost(piece: &SliceRef, limits: Limits) -> u64 {
+    (piece.len() as u64).saturating_add(limits.cost)
+}
+
+#[total]
+fn is_old(stored: &Stored, now: u64, limits: Limits) -> bool {
+    now.saturating_sub(stored.written) > limits.age
+}

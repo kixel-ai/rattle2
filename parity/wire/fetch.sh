@@ -53,8 +53,16 @@ if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
 	# A clock that a script moves, and what the cache has counted.
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(#\[derive\(Clone, Copy\)\]\npub\(super\) struct RawCounters)/$1/; s/#\[cfg\(test\)\]\n(\tpub\(super\) fn (?:raw_counters|step)\b)/$1/g; s/#\[cfg\(test\)\]\n(\tfn date\b)/$1/' "$net/model/cache.rs"
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(\tpub\(in super::super\) fn date_cache_accesses\b)/$1/' "$net/model/track/state.rs"
+	sed -i 's/^pub(super) struct Captured(Box/pub(super) struct Captured(pub(super) Box/' "$net/model/clock.rs"
+	cat >>"$net/model/datagram.rs" <<-'RUST'
+
+		#[path = "../../../../../../../parity/wire/moq-net/datagrams.rs"]
+		pub mod datagrams;
+	RUST
 	cat >>"$net/model/track.rs" <<-'RUST'
 
+		#[path = "../../../../../../../parity/wire/moq-net/asked.rs"]
+		pub mod asked;
 		#[path = "../../../../../../../parity/wire/moq-net/cached.rs"]
 		pub mod cached;
 		#[path = "../../../../../../../parity/wire/moq-net/late.rs"]

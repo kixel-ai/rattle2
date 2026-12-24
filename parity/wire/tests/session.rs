@@ -46,7 +46,7 @@ fn we_get_their_track() {
             let mut reader = Ours::new(&mut driver.endpoint, sink);
             driver
                 .endpoint
-                .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+                .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
                 .unwrap();
             until(&mut driver, |it| {
                 (reader.read(&mut it.endpoint).len() == 2).then_some(())
@@ -79,7 +79,7 @@ fn we_get_their_backlog() {
         reader.wanted = small;
         driver
             .endpoint
-            .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
             .unwrap();
         let _finished = track.finish().unwrap();
         let outcome = until(&mut driver, |it| {
@@ -110,7 +110,7 @@ fn we_join_their_live_edge() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         driver
             .endpoint
-            .subscribe("a/b", "video", Start::Newest(None), None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Newest(None), None, 0, sink)
             .unwrap();
         let first = until(&mut driver, |it| {
             reader.read(&mut it.endpoint).first().copied()
@@ -130,7 +130,7 @@ fn they_refuse_what_they_have_not() {
             let sink = driver.endpoint.open_track().unwrap();
             driver
                 .endpoint
-                .subscribe(broadcast, name, Start::Oldest, None, 0, sink)
+                .subscribe(broadcast, None, name, Start::Oldest, None, 0, sink)
                 .unwrap();
             let outcome = until(&mut driver, |it| it.outcome.take()).await;
             assert_eq!((outcome, driver.closed), (Outcome::Refused(code), None));
@@ -149,7 +149,7 @@ fn they_hear_an_update_and_an_unsubscribe() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         let stream = driver
             .endpoint
-            .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
             .unwrap();
         until(&mut driver, |it| {
             (reader.read(&mut it.endpoint) == [0]).then_some(())
@@ -168,7 +168,7 @@ fn they_hear_an_update_and_an_unsubscribe() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         let stream = driver
             .endpoint
-            .subscribe("a/b", "video", Start::At(4), None, 0, sink)
+            .subscribe("a/b", None, "video", Start::At(4), None, 0, sink)
             .unwrap();
         until(&mut driver, |it| {
             (reader.read(&mut it.endpoint) == [4]).then_some(())

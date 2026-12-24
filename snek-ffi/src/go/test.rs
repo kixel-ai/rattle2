@@ -81,6 +81,31 @@ fn objects() {
     assert!(error.contains("a type that borrows"), "{error}");
 }
 
+/// cgo would look for pointers beside those bytes.
+#[test]
+fn bytes_inside() {
+    let record = crate::ir::Record {
+        path: vec!["slab".into(), "Page".into()],
+        docs: String::new(),
+        fields: vec![crate::ir::Field {
+            name: "bytes".into(),
+            docs: String::new(),
+            ty: Type::Vec,
+        }],
+        tuple: false,
+        methods: Vec::new(),
+        traits: Default::default(),
+        opaque: None,
+    };
+    for ty in [Type::Record(0), Type::Option(Box::new(Type::Record(0)))] {
+        let error = refused(|api| {
+            api.records.push(record.clone());
+            api.functions[0].params[0].ty = ty;
+        });
+        assert!(error.contains("a struct with bytes in it"), "{error}");
+    }
+}
+
 /// What a call takes is gone, also if it fails or lends something.
 #[test]
 fn taken() {

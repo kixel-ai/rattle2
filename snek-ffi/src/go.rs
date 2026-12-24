@@ -723,7 +723,7 @@ impl Writer<'_> {
             ty => ty,
         };
         let go = self.go(value)?;
-        if matches!(value, Type::Record(_)) && self.shows_bytes(value) {
+        if matches!(self.abi.ty(value), Ty::Struct(_)) && self.shows_bytes(value) {
             return Err(
                 "Go has no binding for a struct with bytes in it as a parameter yet".into(),
             );

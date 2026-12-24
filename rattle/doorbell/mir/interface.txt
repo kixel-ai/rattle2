@@ -26,16 +26,19 @@ public_type doorbell::sleepers::Mark {
 public_impl doorbell::sleepers "std::marker::Model" for "Mark"
 public_fn "doorbell::sleepers::impl-Sleepers::new" {
     on "Sleepers" "doorbell::sleepers::Sleepers"
+    total
     result "Sleepers" "doorbell::sleepers::Sleepers"
 }
 public_fn "doorbell::sleepers::impl-Mark::new" {
     on "Mark" "doorbell::sleepers::Mark"
+    total
     result "Mark" "doorbell::sleepers::Mark"
     clause "ensures"
 }
 public_fn "doorbell::sleepers::impl-Mark::sleep" {
     doc Sets the mark. Unlock, call `wait` on the result, and lock again: a notice from here on ends that wait.
     on "Mark" "doorbell::sleepers::Mark"
+    total
     lifetime "'a"
     receiver "&mut self" "doorbell::sleepers::Mark"
     parameter sleepers "&'a Sleepers" "doorbell::sleepers::Sleepers"
@@ -45,6 +48,7 @@ public_fn "doorbell::sleepers::impl-Mark::sleep" {
 public_fn "doorbell::sleepers::impl-Mark::take" {
     doc Takes the mark, for whoever has something for the sleepers.
     on "Mark" "doorbell::sleepers::Mark"
+    total
     receiver "&mut self" "doorbell::sleepers::Mark"
     result "Option<Duty>" "doorbell::sleepers::Duty"
     clause "ensures"
@@ -53,6 +57,7 @@ public_fn "doorbell::sleepers::impl-Duty::wake" {
     doc Wakes all who sleep, so one mark stands for all of them. Call it once the lock is free, or they wake up only to wait
     doc for that.
     on "Duty" "doorbell::sleepers::Duty"
+    total
     receiver "self" "doorbell::sleepers::Duty"
     parameter sleepers "&Sleepers" "doorbell::sleepers::Sleepers"
 }
@@ -82,6 +87,7 @@ public_type doorbell::bell::Doorbell {
 }
 public_fn "doorbell::bell::impl-Doorbell::new" {
     on "Doorbell" "doorbell::bell::Doorbell"
+    total
     result "Doorbell" "doorbell::bell::Doorbell"
 }
 public_fn "doorbell::bell::impl-Doorbell::raise" {

@@ -14,5 +14,8 @@ stand-ins = { workspace = true }
 [build-dependencies]
 mir2rs = { workspace = true }
 
+[dev-dependencies]
+record = { workspace = true }
+
 [lints]
 workspace = true

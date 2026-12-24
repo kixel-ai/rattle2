@@ -241,6 +241,7 @@ pub struct Noisy {
 }
 
 impl Drop for Noisy {
+    #[partial]
     fn drop(&mut self) {
         crate::deposit(0);
     }
@@ -305,6 +306,7 @@ impl From<Code> for (u8, u8) {
 }
 
 /// Passes each sample on, and keeps those that come back.
+#[partial]
 pub fn chosen(samples: Vec<Sample>, choose: &mut (dyn FnMut(Sample, (u8, [u8; 2])) -> Option<Sample> + Unconditional + Drop)) -> Vec<Sample> {
     let mut chosen = Vec::new();
     let mut count: u8 = 0;
@@ -318,6 +320,7 @@ pub fn chosen(samples: Vec<Sample>, choose: &mut (dyn FnMut(Sample, (u8, [u8; 2]
 }
 
 /// Passes blocks to the callback and back.
+#[partial]
 pub fn piped(bytes: &[u8], pipe: &mut (dyn FnMut(Vec<u8>) -> Vec<u8> + Unconditional + Drop)) -> Vec<u8> {
     let mut all = Vec::new();
     for it in bytes.iter() {
@@ -329,6 +332,7 @@ pub fn piped(bytes: &[u8], pipe: &mut (dyn FnMut(Vec<u8>) -> Vec<u8> + Unconditi
 }
 
 /// The callback has the message for itself.
+#[partial]
 pub fn sent(message: Message, send: &(dyn Fn(Message, Column) -> Result<Message, String> + Unconditional + Drop)) -> Message {
     let Ok(column) = Column::try_from(3) else { return message };
     match send(message, column) {
@@ -338,6 +342,7 @@ pub fn sent(message: Message, send: &(dyn Fn(Message, Column) -> Result<Message,
 }
 
 /// What the Rust that `codec` stands in for makes of the bytes.
+#[partial]
 pub fn coded(bytes: &[u8], key: [u8; 4], room: usize) -> (u32, Vec<u8>, Result<usize, usize>) {
     let mut masked = Vec::new();
     masked.extend_from_slice(bytes);
@@ -365,6 +370,7 @@ fn code_number(code: Result<Code, NoCode>) -> u64 {
 }
 
 /// Does what the bytes say. `tests/values.rs` does the same from safe Rust, and has to get the same.
+#[partial]
 pub fn values_cases(bytes: &[u8]) -> u64 {
     let mut message = Message::new("start", [1, 2, 3, 4]);
     let mut samples: Vec<Sample> = Vec::new();

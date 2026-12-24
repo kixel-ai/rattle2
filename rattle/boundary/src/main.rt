@@ -1,6 +1,10 @@
 //! What safe Rust can call, and the parts of MIR that `spike` doesn't have. It isn't for one target, so `mir2rs` also
 //! translates it for wasm32.
 
+#![total]
+
+pub mod aliases;
+mod calls;
 pub mod crossing;
 mod lanes;
 mod numbers;
@@ -52,6 +56,7 @@ pub fn remaining(now: u64, start: u64, timeout: u64) -> u64 {
 }
 
 /// `Unconditional` says that the closure has no `requires`, so safe Rust can pass any.
+#[partial]
 pub fn count_if(bytes: &[u8], test: &mut (dyn FnMut(u8) -> bool + Unconditional + Drop)) -> usize {
     let mut count: usize = 0;
     let mut i = 0;
@@ -153,6 +158,7 @@ impl Step {
 }
 
 /// Only tests the translator: it has `Vec`, `Box`, `dyn`, closures, enums, and signed and floating-point numbers.
+#[partial]
 pub fn zoo(bytes: &[u8]) -> u64 {
     let mut shapes: Vec<Box<dyn Shape + Drop>> = Vec::new();
     let mut hash: u64 = 0xcbf29ce484222325;
@@ -186,6 +192,7 @@ pub fn zoo(bytes: &[u8]) -> u64 {
 }
 
 /// Holds one lock while it takes another. Their levels let Rattle prove that this can't deadlock, and aren't in the MIR.
+#[partial]
 pub fn levels(bytes: &[u8]) -> u64 {
     let outer: Mutex<u64, Leveled> = Mutex::with_level(1);
     let inner: Mutex<u64, Leveled> = Mutex::with_level(2);
@@ -201,6 +208,7 @@ pub fn levels(bytes: &[u8]) -> u64 {
 }
 
 /// The operators, each on random numbers.
+#[partial]
 pub fn operators(bytes: &[u8]) -> u64 {
     numbers::numbers(bytes)
 }
@@ -221,6 +229,7 @@ pub fn mask_cases(bytes: &[u8]) -> u64 {
     }
 }
 
+#[partial]
 pub fn count_cases(bytes: &[u8]) -> u64 {
     let mut last = 0;
     let count = count_if(bytes, &mut |it: u8| {
@@ -262,7 +271,17 @@ pub(crate) fn number(bytes: &[u8], start: usize) -> u64 {
     number
 }
 
+/// Prints `mir/calls.txt`.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[partial]
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     let mut bytes = [1, 2, 3];
     reverse(&mut bytes);
     let digit = first_digit("a7").unwrap_or(0);
@@ -274,6 +293,11 @@ fn main() -> u8 {
     let tested = tested ^ owned::owned_cases(&bytes) ^ ticket as u64 ^ crossing::crossing_cases(&bytes);
     let small = matches!(crossing::small(7), crossing::Small::Other);
     let _loud = crossing::loud(&bytes);
+    let line = aliases::longest(&bytes, b"four");
+    let route = aliases::Route { port: (1, false), others: None, sample: values::Sample::new(1, 2) };
+    let is_opened = aliases::opened(route, 1).is_ok();
+    let logged = aliases::logged(&mut owned::Journal::new(), line, Vec::new()) as u64 ^ aliases::halvings(9) as u64 ^ is_opened as u64;
+    let tested = tested ^ logged ^ aliases::raw(std::ptr::null()) as u64;
     let tested = tested ^ values::values_cases(&bytes) ^ parcels::parcels_cases(&bytes);
     if sum ^ column as u64 ^ tested ^ small as u64 == 0 { 1 } else { 0 }
 }

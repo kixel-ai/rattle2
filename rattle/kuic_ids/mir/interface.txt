@@ -38,6 +38,7 @@ public_impl kuic_ids::tokens "HmacKey" for "Hmac"
 public_impl kuic_ids::tokens "TokenLog" for "Log"
 crate kio
 crate rangemap
+crate record
 crate kuic_base
 crate kuic_fields
 crate kuic_ack

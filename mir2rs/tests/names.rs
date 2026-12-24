@@ -166,6 +166,85 @@ fn types_of_other_crates_without_a_rule() {
     );
 }
 
+/// The interface of `rattle/boundary`, up to the end of this function.
+fn boundary(path: &str) -> &'static str {
+    let interface = include_str!("../../rattle/boundary/mir/interface.txt");
+    let start = format!("public_fn {path} {{\n");
+    let quoted = format!("public_fn \"{path}\" {{\n");
+    let found = [start, quoted].into_iter().find_map(|it| {
+        let (_, rest) = interface.split_once(&it)?;
+        Some(rest.split_once("\n}")?.0)
+    });
+    found.expect(path)
+}
+
+/// `mirtext` writes what an alias stands for, or else names it.
+#[test]
+fn type_aliases() {
+    let opened = boundary("boundary::aliases::opened");
+    has(
+        opened,
+        &["result \"Result<Route, (u16, bool)>\" \"boundary::aliases::Route\""],
+    );
+    has(
+        boundary("boundary::aliases::longest"),
+        &["parameter first \"&'a [u8]\"", "result \"&'a [u8]\""],
+    );
+    let raw = boundary("boundary::aliases::raw");
+    has(raw, &["alias \"Raw\""]);
+    let interface = format!("public_fn c::f {{\n{raw}\n}}\n");
+    let message =
+        "can't export c::f: `Raw` is a type alias, and `mirtext` can't write what it stands for";
+    refuses(
+        &interface,
+        "fn c::f(_0: raw_pointer) -> bool { return 0:bool }",
+        "",
+        message,
+    );
+    let interface = "\
+public_fn c::f {
+    parameter it \"T\" \"c::T\"
+}
+public_type c::T {
+    derive \"Copy\"
+    enum
+    variant \"A\" tuple
+    field \"0\" \"Raw\" private
+    alias \"Raw\"
+}
+";
+    let mir = "fn c::f(_0: t0) -> unit { term t0 = c::T return 0:unit } type c::T { variant(raw_pointer) }";
+    refuses(interface, mir, "", "`Raw` is a type alias");
+}
+
+/// Rattle proved of each whether it ends, and only an unconditional proof counts.
+#[test]
+fn functions_that_end() {
+    let is_total = |path: &str| boundary(path).lines().any(|it| it.trim() == "total");
+    // By a mark of its own, and by the crate's.
+    assert!(is_total("boundary::aliases::opened"));
+    assert!(is_total("boundary::first_digit"));
+    assert!(is_total("boundary::owned::impl-Journal::push"));
+    // Under a condition, and by a `#[partial]`.
+    assert!(!is_total("boundary::aliases::halvings"));
+    assert!(!is_total("boundary::deposit"));
+    assert!(!is_total("boundary::owned::impl-Vault::deposit"));
+
+    let mir = "fn c::f() -> u32 { return 0:u32 }";
+    let with = |line: &str| {
+        let interface = format!("public_fn c::f {{\nresult \"u32\"{line}\n}}\n");
+        export(&interface, mir, "")
+    };
+    let ends = "has no undefined behavior, and that it ends, whatever";
+    has(&with("\ntotal").expect("a total one"), &[ends]);
+    let partial = with("").expect("a partial one");
+    assert!(!partial.contains("ends"), "{partial}");
+    for line in ["\ntotal \"now\"", "\ntotal\ntotal", "\npartial"] {
+        let error = with(line).expect_err(line);
+        assert!(error.contains("no rule for `"), "{error}");
+    }
+}
+
 #[test]
 fn two_types_of_one_name() {
     let own = "public_type c::T {\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}\n";

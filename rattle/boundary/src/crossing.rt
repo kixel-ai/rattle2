@@ -242,6 +242,7 @@ pub enum Loud {
 }
 
 impl Drop for Loud {
+    #[partial]
     fn drop(&mut self) {
         crate::deposit(0);
     }
@@ -269,6 +270,7 @@ fn acks_number(acks: &[Acked]) -> u64 {
 }
 
 /// Does what the bytes say. `tests/crossing.rs` does the same from safe Rust, and has to get the same.
+#[partial]
 pub fn crossing_cases(bytes: &[u8]) -> u64 {
     let mut buffer: Vec<u8> = Vec::new();
     let mut acks: Vec<Acked> = Vec::new();

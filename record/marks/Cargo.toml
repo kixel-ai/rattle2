@@ -1,0 +1,12 @@
+[package]
+name = "marks"
+version = "0.0.0"
+description = "Rattle's marks that a script needs, which mean nothing in Rust"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true

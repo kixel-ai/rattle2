@@ -112,6 +112,7 @@ name = "boundary"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
  "stand-ins",
 ]
 
@@ -213,6 +214,7 @@ name = "comb"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -416,6 +418,7 @@ name = "h264_transform"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
  "swole",
 ]
 
@@ -576,6 +579,7 @@ name = "kuic_base"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -683,6 +687,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "marks"
+version = "0.0.0"
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -744,6 +752,7 @@ name = "moq_auth"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -765,6 +774,7 @@ name = "moq_mux_core"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -780,6 +790,7 @@ name = "moq_route"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -795,6 +806,7 @@ name = "moq_track"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -802,6 +814,7 @@ name = "moq_wire"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1145,6 +1158,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "record"
+version = "0.0.0"
+dependencies = [
+ "marks",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1421,6 +1441,7 @@ name = "slab"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1459,6 +1480,7 @@ name = "spike"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1881,6 +1903,7 @@ name = "wire_simd"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
  "swole",
 ]
 

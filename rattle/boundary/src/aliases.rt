@@ -1,0 +1,83 @@
+//! What `mirtext` says of a signature that has a name for a type, and of a function that ends.
+
+use crate::owned::Journal;
+use crate::values::Sample;
+
+/// A port, and whether it is open.
+pub type Port = (u16, bool);
+
+/// It holds another alias.
+pub type Ports = Vec<Port>;
+
+/// One that borrows.
+pub type Line<'a> = &'a [u8];
+
+/// The same name as the type that it stands for, with one argument less.
+pub type Result<T> = core::result::Result<T, Port>;
+
+/// What a crate's own type goes by here.
+pub type Log = Journal;
+
+/// `mirtext` has no text for a pointer, so `mir2rs` refuses it by this name.
+pub type Raw = *const u8;
+
+/// It names one in a field.
+#[derive(Drop)]
+pub struct Route {
+    pub port: Port,
+    pub others: Option<Ports>,
+    pub sample: Sample,
+}
+
+/// Opens each port of the route that has at least this number, and tells which was first.
+#[total]
+pub fn opened(route: Route, least: u16) -> Result<Route> {
+    let Route { port, others, sample } = route;
+    let mut found = None;
+    let mut ports: Ports = Vec::new();
+    for it in others.unwrap_or_else(|| Vec::new()).iter() {
+        let (number, is_open) = *it;
+        if number >= least && found.is_none() {
+            found = Some(*it);
+        }
+        ports.push((number, is_open || number >= least));
+    }
+    match found {
+        Some(_) => Ok(Route { port, others: Some(ports), sample }),
+        None => Err(port),
+    }
+}
+
+/// The longer line, or the first.
+#[total]
+pub fn longest<'a>(first: Line<'a>, second: Line<'a>) -> Line<'a> {
+    if first.len() < second.len() { second } else { first }
+}
+
+/// What a journal has, and how many ports there are.
+#[total]
+pub fn logged(log: &mut Log, line: Line<'_>, ports: Vec<Port>) -> usize {
+    for it in line.iter() {
+        log.push(*it);
+    }
+    ports.len()
+}
+
+/// `mir2rs` refuses it, and names the alias.
+#[total]
+pub fn raw(it: Raw) -> bool {
+    it.is_null()
+}
+
+/// Halves a number until it is 1. It never ends for 0, so only the condition says that it does.
+pub fn halvings(number: u64) -> u32
+    total_if { 0 < number }
+{
+    let mut left = number;
+    let mut count: u32 = 0;
+    while left != 1 {
+        left = left / 2;
+        count = count.wrapping_add(1);
+    }
+    count
+}

@@ -84,7 +84,7 @@ What still crosses it, and has to move:
 | Randomness | `entropy.rs`, `cid_generator.rs`, `token.rs`, `transport_parameters.rs` | A seed handed in by Rust, expanded by the proved [`rand_pcg`](rand_pcg) where it needn't be secret. Tokens, reset keys and connection IDs need the provider's secure bytes. |
 | Wall clock | `token.rs`, `endpoint.rs:1105`, `connection/mod.rs:5692` | An argument, as `Instant` already is |
 
-A proof then takes the traits' contracts as given. State only what the core uses: `decrypt` fails or returns the payload in place, shorter by the tag; `encrypt` writes only its buffer; `tag_len` and `sample_size` are constant and bounded; none panic. The Rust side has to be tested against those, bad lengths included. Secrecy and authenticity stay assumptions.
+A proof then takes the traits' contracts as given. State only what the core uses: `decrypt` fails or returns the payload in place, shorter by the tag; `encrypt` writes only its buffer, and asks for a nonce that its key never had ([`SealingKey`](/README.md#the-key-that-seals) keeps that); `tag_len` and `sample_size` are constant and bounded; none panic. The Rust side has to be tested against those, bad lengths included. Secrecy and authenticity stay assumptions.
 
 ### Other dependencies
 

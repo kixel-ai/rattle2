@@ -10,5 +10,6 @@ pub use crate::lost::Lost;
 pub use crate::mtu::Mtu;
 pub use crate::numbers::{Received, Sending};
 pub use crate::resend::Queue;
+pub use crate::sealing::Sealing;
 pub use crate::sent::Sent;
 pub use crate::trail::Trail;

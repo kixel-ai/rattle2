@@ -8,6 +8,8 @@ use native_crypto::packet::{open, seal};
 use native_udp::{Entry, Socket};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
+ghost { from Rattle.kuic_packet.specs use next };
+
 const RUNS: usize = 4;
 /// How many packets each run has.
 const RUN: usize = 16;
@@ -25,8 +27,10 @@ fn payload(number: u64) -> [u8; PAYLOAD] {
     all
 }
 
-/// Seals all runs, one after another.
-fn seal_all(keys: &Keys) -> Vec<u8> {
+/// Seals all runs, one after another, with keys that sealed nothing yet.
+fn seal_all(keys: &mut Keys) -> Vec<u8>
+    requires { keys.old.seal.sent ≡ [] }
+{
     let mut bytes = Vec::new();
     'packets: for number in 0..(RUNS * RUN) as u64 {
         if !seal(&mut bytes, keys, number, &payload(number)) {
@@ -101,7 +105,9 @@ fn receive_all(socket: &Socket, keys: &Keys) -> bool {
 
 /// Sends from one socket of this address to another.
 #[unconfined]
-fn exchange(ip: IpAddr, from: &Keys, to: &Keys, coalesces: bool) -> bool {
+fn exchange(ip: IpAddr, from: &mut Keys, to: &Keys, coalesces: bool) -> bool
+    requires { from.old.seal.sent ≡ [] }
+{
     let Ok(sender) = Socket::bind(SocketAddr::new(ip, 0), false) else { return false };
     let Ok(receiver) = Socket::bind(SocketAddr::new(ip, 0), coalesces) else { return false };
     let Ok(address) = receiver.local_addr() else { return false };
@@ -114,17 +120,17 @@ fn exchange(ip: IpAddr, from: &Keys, to: &Keys, coalesces: bool) -> bool {
 #[unconfined]
 fn main() -> u8 {
     let identity = new_identity();
-    let Some((client, server)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
-    // Each exchange numbers its packets from 0, so none uses the key of another.
-    let Some((client_v6, server_v6)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
+    let Some((mut client, mut server)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
+    // Each exchange numbers its packets from 0, so it takes a key that sealed nothing.
+    let Some((mut client_v6, mut server_v6)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
     let (v4, v6) = (IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST));
-    if !exchange(v4, &client, &server, true) {
+    if !exchange(v4, &mut client, &server, true) {
         2
-    } else if !exchange(v4, &server, &client, false) {
+    } else if !exchange(v4, &mut server, &client, false) {
         3
-    } else if !exchange(v6, &client_v6, &server_v6, true) {
+    } else if !exchange(v6, &mut client_v6, &server_v6, true) {
         4
-    } else if !exchange(v6, &server_v6, &client_v6, false) {
+    } else if !exchange(v6, &mut server_v6, &client_v6, false) {
         5
     } else {
         0

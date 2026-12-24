@@ -1,11 +1,12 @@
 //! Runs a step in a sandbox that has its inputs, can't write to them, and gives its outputs back through a pipe.
 
+use crate::cores::Cores;
 use crate::repo::Pins;
 use crate::store::{Hashing, Store, copy};
 use anyhow::{Context, Result, ensure};
 use snek::Digest;
 use snek::frame::{Frames, Next};
-use snek::plan::Step;
+use snek::plan::{Kind, Step};
 use snek::session::{Outputs, Resolved};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -24,6 +25,8 @@ pub struct Sandbox {
     checkout: PathBuf,
     /// Where the `/usr` of each is, in Nix's store.
     root: String,
+    /// What the steps that run the interpreter share.
+    cores: Cores,
 }
 
 /// What a command did.
@@ -67,6 +70,7 @@ impl Sandbox {
             stdlib: pins.stdlib.clone(),
             checkout: pins.checkout.clone(),
             root,
+            cores: Cores::new(thread::available_parallelism()?.get())?,
         })
     }
 
@@ -83,7 +87,13 @@ impl Sandbox {
         store: &Store,
         kept: Option<&Path>,
     ) -> Result<Done> {
-        let mut command = Command::new("bash");
+        let mut command = if step.kind == Kind::Answers {
+            self.cores.bash()?
+        } else {
+            let mut command = Command::new("bash");
+            command.stdin(Stdio::null());
+            command
+        };
         command.arg(&self.script).args(["--sealed", &self.root]);
         let mut bind = |from: &Path, to: &str| {
             command.arg("--ro-bind").arg(from).arg(to);
@@ -106,7 +116,6 @@ impl Sandbox {
             .args(&step.command);
 
         let mut child = command
-            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;

@@ -1,3 +1,5 @@
+deps = ["record"]
+
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
 # What safe Rust can call.
@@ -43,6 +45,9 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["slab::cases::cache_cases", "slab::cases::store_cases"]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "slab::recorded"
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]

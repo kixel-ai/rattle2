@@ -1,0 +1,35 @@
+//! What sessions do with a broadcast's path, on texts. Each function refuses a text that isn't a path.
+
+use kixel_net::path::{Error, Path, Relative};
+
+/// Refuses a text that isn't a path: segments with one `/` between each two.
+pub fn check_path(path: &str) -> Result<(), Error> {
+    Path::new(path)?;
+    Ok(())
+}
+
+/// The second path below the first.
+pub fn join_paths(path: &str, other: &str) -> Result<String, Error> {
+    Ok(Path::new(path)?.join(&Path::new(other)?)?.as_str().to_string())
+}
+
+/// What is left of a path below a prefix, which has to end where a segment does. `None` if the path isn't below it.
+pub fn strip_prefix(path: &str, prefix: &str) -> Result<Option<String>, Error> {
+    match Path::new(path)?.strip_prefix(&Path::new(prefix)?) {
+        Some(rest) => Ok(Some(rest.as_str().to_string())),
+        None => Ok(None),
+    }
+}
+
+/// The path that a relative one names from a base, where `..` leaves a segment and nothing leaves the root.
+pub fn resolve_path(base: &str, relative: &str) -> Result<String, Error> {
+    Ok(Path::new(base)?.resolve(&Relative::new(relative)?)?.as_str().to_string())
+}
+
+/// The relative path that names `path` from a base. `None` if none does, as for a segment that is itself `..`.
+pub fn relative_path(path: &str, base: &str) -> Result<Option<String>, Error> {
+    match Path::new(path)?.relative(&Path::new(base)?) {
+        Some(relative) => Ok(Some(relative.as_str().to_string())),
+        None => Ok(None),
+    }
+}

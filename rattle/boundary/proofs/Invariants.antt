@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.boundary.crate.given use levels-given
-from RattleGenerated.Prelude use ⊤
+from Rattle.boundary.crate.given use aliases-halvings-given, levels-given
+from RattleGenerated.Prelude use ⊤, ◌<◌
 from std.Option use some
 
 -- The order in which `levels` takes its locks: from the higher level to the lower.
@@ -11,4 +11,11 @@ levels = record {
   with_level-outer-ghosts = record { level = some 2 };
   with_level-inner-ghosts = record { level = some 1 };
   loop-byte = λ _. ⊤;
+}
+
+-- It only ends if the number isn't 0, which is what its `total_if` says.
+abbrev pub aliases-halvings {𝓁} : aliases-halvings-given {𝓁, _}
+aliases-halvings = record {
+  loop-left = λ now. 0 < now.args.number → 0 < now.left;
+  loop-left-measure = λ now. now.left;
 }

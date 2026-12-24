@@ -1,0 +1,259 @@
+//! What a thread costs in each way to give it work, for `rattle/thread_costs/run.sh`: `thread_costs MODE COUNT` does one small
+//! thing so many times. It is only compiled, and nothing here is proven.
+
+use std::cell::Cell;
+use std::collections::VecDeque;
+use std::env;
+use std::hint::black_box;
+use std::sync::promise::{Brand, Branded, Flag, Promise, Waiter, with_brand};
+use std::sync::{Arc, Condvar, Leveled, Mutex};
+use std::thread::{self, Deferred};
+
+/// What every worker reads, as a relay's table of routes.
+#[derive(Drop)]
+struct Table {
+    routes: Vec<u64>,
+}
+
+impl Table {
+    fn new() -> Table {
+        let mut routes = Vec::new();
+        for i in 0..16_u64 {
+            routes.push(i);
+        }
+        Table { routes }
+    }
+
+    #[inline(never)]
+    fn look(&self, i: u64) -> u64 {
+        self.routes[(i % 16) as usize]
+    }
+}
+
+// ---- A queue to one worker that lives on
+
+#[derive_where(Drop)]
+struct Queue<T: Drop> {
+    items: Mutex<(VecDeque<T>, bool)>,
+    changed: Condvar,
+}
+
+impl<T: Drop> Queue<T> {
+    fn new() -> Queue<T> {
+        Queue { items: Mutex::new((VecDeque::new(), false)), changed: Condvar::new() }
+    }
+
+    fn push(&self, item: T) {
+        self.items.lock().0.push_back(item);
+        self.changed.notify_one();
+    }
+
+    fn close(&self) {
+        self.items.lock().1 = true;
+        self.changed.notify_one();
+    }
+
+    fn pop(&self) -> Option<T> {
+        let mut guard = self.items.lock();
+        loop {
+            if let Some(item) = guard.0.pop_front() {
+                return Some(item);
+            }
+            if guard.1 {
+                return None;
+            }
+            guard = self.changed.wait(guard);
+        }
+    }
+}
+
+// ---- A promised reply
+
+struct Reply<B> {
+    flag: Flag<B>,
+    value: u64,
+}
+
+impl<B> Drop for Reply<B> {
+    fn drop(&mut self);
+}
+
+struct Ask(u64);
+
+impl Branded<u64> for Ask {
+    #[partial]
+    fn run<B: 'static>(self, brand: Brand<B>) -> u64 {
+        let Ask(i) = self;
+        let changed = Box::leak(Box::new(Condvar::new()));
+        let (promise, mut waiter, flag) = changed.promise(brand.with_level());
+        let reply = Mutex::with_level(Reply { flag, value: 0 });
+        let reply: &'static Mutex<Reply<B>, Leveled> = Box::leak(Box::new(reply));
+        promise.spawn(move |promise: Promise<'static, B>| {
+            let mut guard = reply.lock();
+            let inside = &mut *guard;
+            inside.value = black_box(i);
+            promise.notify_all(&mut inside.flag);
+            guard.unlock();
+        });
+        loop {
+            let mut guard = reply.lock();
+            let inside = &mut *guard;
+            let (is_set, value) = (waiter.finds_set(&mut inside.flag), inside.value);
+            guard.unlock();
+            if is_set {
+                return value;
+            }
+            waiter.sleep();
+        }
+    }
+}
+
+// ---- State of a thread's own
+
+std::thread_local! {
+    static KEPT: Cell<u64> = const { Cell::new(0) };
+}
+
+#[thread_local]
+static RAW: Cell<u64>;
+
+#[derive(Drop)]
+struct Owner {
+    kept: u64,
+}
+
+#[inline(never)]
+fn by_field(owner: &mut Owner, i: u64) {
+    owner.kept = owner.kept.wrapping_add(i);
+}
+
+#[inline(never)]
+fn by_key(i: u64) {
+    KEPT.with(|it| it.set(it.get().wrapping_add(i)));
+}
+
+#[inline(never)]
+fn by_static(i: u64) {
+    let it = unsafe { &*(&raw const RAW) };
+    it.set(it.get().wrapping_add(i));
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut words = env::args();
+    words.next();
+    let (Some(mode), Some(count)) = (words.next(), words.next()) else { return 2 };
+    let Ok(count) = count.parse::<u64>() else { return 2 };
+    match mode.as_str() {
+        "nothing" => {
+            for i in 0..count {
+                black_box(i);
+            }
+        }
+        // One thread for each.
+        "spawn" => {
+            for i in 0..count {
+                black_box(thread::spawn(move || black_box(i)).join());
+            }
+        }
+        "join" => {
+            for i in 0..count {
+                black_box(thread::join(move || black_box(i), || ()));
+            }
+        }
+        "promise" => {
+            for i in 0..count {
+                black_box(with_brand(Ask(i)));
+            }
+        }
+        // One thread for all, which borrows, or has an `Arc` of the table.
+        "borrow" => {
+            let table = Table::new();
+            thread::scope(|scope| {
+                let table = &table;
+                scope.spawn(move || {
+                    for i in 0..count {
+                        black_box(table.look(i));
+                    }
+                });
+            });
+        }
+        "arc" => {
+            let table = Arc::new(Table::new());
+            let theirs = table.clone();
+            thread::spawn(move || {
+                for i in 0..count {
+                    black_box(theirs.look(i));
+                }
+            })
+            .join();
+        }
+        // One thread for all, which gets each piece of work through a queue.
+        "send-number" => {
+            let table = Table::new();
+            let queue = Queue::new();
+            thread::scope(|scope| {
+                let (table, queue) = (&table, &queue);
+                scope.spawn(move || while let Some(i) = queue.pop() {
+                    black_box(table.look(i));
+                });
+                for i in 0..count {
+                    queue.push(i);
+                }
+                queue.close();
+            });
+        }
+        "send-arc" => {
+            let table = Arc::new(Table::new());
+            let queue: Arc<Queue<(Arc<Table>, u64)>> = Arc::new(Queue::new());
+            let theirs = queue.clone();
+            let worker = thread::spawn(move || while let Some((table, i)) = theirs.pop() {
+                black_box(table.look(i));
+            });
+            for i in 0..count {
+                queue.push((table.clone(), i));
+            }
+            queue.close();
+            worker.join();
+        }
+        "send-deferred" => {
+            let queue: Arc<Queue<Deferred>> = Arc::new(Queue::new());
+            let theirs = queue.clone();
+            let worker = thread::spawn(move || while let Some(work) = theirs.pop() {
+                work.run();
+            });
+            let table = Table::new();
+            thread::scope(|scope| {
+                let table = &table;
+                for i in 0..count {
+                    if let Ok(work) = scope.defer(move || {
+                        black_box(table.look(i));
+                    }) {
+                        queue.push(work);
+                    }
+                }
+            });
+            queue.close();
+            worker.join();
+        }
+        "field" => {
+            let mut owner = Owner { kept: 0 };
+            for i in 0..count {
+                by_field(&mut owner, i);
+            }
+            black_box(owner.kept);
+        }
+        "key" => {
+            for i in 0..count {
+                by_key(i);
+            }
+        }
+        "static" => {
+            for i in 0..count {
+                by_static(i);
+            }
+        }
+        _ => return 2,
+    }
+    0
+}

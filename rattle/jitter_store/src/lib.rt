@@ -1,0 +1,10 @@
+//! The frames that a jitter buffer holds: each track's queue, and those of an acquisition.
+//!
+//! A frame's item is of any type, also of one that can't be dropped, so whatever leaves goes to the caller. The contracts say
+//! more: what a track has left keeps its order, and each item is still held or is among those that are `gone`.
+
+#![total]
+#![never_panics]
+
+pub mod queue;
+pub mod shelf;

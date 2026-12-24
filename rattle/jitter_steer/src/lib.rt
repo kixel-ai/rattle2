@@ -1,0 +1,7 @@
+//! How the clock of [`jitter_clock`] is found and kept: `Acquire` and `Steer` of moq-mux's `jitter`.
+
+#![total]
+#![never_panics]
+
+pub mod acquire;
+pub mod steer;

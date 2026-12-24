@@ -28,7 +28,7 @@ def is_wide(body):
 
 
 def snek(*words):
-    return subprocess.run([RATTLE / "snek.sh", *words], check=True, capture_output=True, text=True).stdout
+    return subprocess.run([RATTLE / "snek.sh", *words], check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
 for program in snek("list").split():

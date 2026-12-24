@@ -7,6 +7,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+# reach.py reads it at the end.
+rattle/snek.sh fetch
 pins=$(rattle/snek.sh pins)
 eval "$pins"
 ours=$PWD/rattle/stdlib32

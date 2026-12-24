@@ -132,7 +132,7 @@ def main(names):
     for row in table:
         if row.crates == (ITSELF,):
             changed = row.crates
-            key = passes.key(workspace, ITSELF, {}, program, repr(row))
+            key = passes.key(workspace, ITSELF, {}, program, repr(row), *passes.of_target(row.target))
         else:
             # A crate over generated ones is changed when any of theirs is.
             wrong = {crate: shipped | {it: planted[it, row.mistake] for it in written[crate]} for crate in row.crates}
@@ -140,7 +140,7 @@ def main(names):
             if not changed:
                 problems[row] = "it changes the Rust of none of its crates, so it tests nothing"
                 continue
-            parts = [passes.key(workspace, it, wrong[it], program, row.target) for it in changed]
+            parts = [passes.key(workspace, it, wrong[it], program, *passes.of_target(row.target)) for it in changed]
             key = sha(repr(row), *parts)
         if passes.has(key):
             before.append(row)

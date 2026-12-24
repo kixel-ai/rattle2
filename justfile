@@ -32,6 +32,10 @@ status *arguments: toolchain
 explain *arguments:
     rattle/snek.sh explain {{ arguments }}
 
+# Delete what no run used for a while from the cache of proofs that all checkouts of this host share, as `just prove` does too.
+prune *arguments:
+    rattle/snek.sh cache prune {{ arguments }}
+
 # Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}

@@ -635,7 +635,8 @@ public_fn "moq_track::edge::impl-Engine::record" {
 }
 public_fn "moq_track::edge::impl-Engine::pin" {
     doc Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires,
-    doc and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may.
+    doc and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may, or if
+    doc the track ended.
     on "Engine" "moq_track::edge::Engine"
     total
     receiver "&mut self" "moq_track::edge::Engine"

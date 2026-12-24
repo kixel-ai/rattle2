@@ -465,7 +465,8 @@ impl Engine {
     }
 
     /// Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires,
-    /// and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may.
+    /// and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may, or if
+    /// the track ended.
     #[total]
     pub fn pin(&mut self, track: Track, first: u64, last: u64) -> Option<Pin> {
         Some(Pin(self.it_mut()?.pin(track.0, first, last)?))

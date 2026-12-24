@@ -1927,7 +1927,7 @@ For a frame of each track, in user space on one core of a Core Ultra 7 270K Plus
 
 ## Tracks
 
-What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at the same commit, but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock, no reference count and no `unsafe`. [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped.
+What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at the same commit, but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock, no reference count and no `unsafe`. [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped. Only Rattle can call its datagrams and its pace so far.
 
 | Crate | What it has |
 |---|---|
@@ -1984,6 +1984,7 @@ What differs from `moq-net`, which the scripts leave out:
 - **Skips.** `moq-net` drops the unfinished groups in a range that a publisher skips, and refuses those that come later. Ours leaves them alone, and the publisher aborts them.
 - **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller.
 - **Asking again.** Ours remembers, and bills, which groups can be asked for again, and in `moq-net` that is any key. An answer stays in ours while its reader is in it, and in `moq-net` until the reader took it.
+- **Once a track ended,** ours forgets its gaps, makes room for what its readers have on record, and can still be asked for groups that it lost. `moq-net` bills those gaps until the track is gone, and makes no room. The scripts have no broadcast, so in them `moq-net`'s can't be asked any more, and [our own script](rattle/moq_track/src/cases.rt) tests that alone.
 - **Short of memory.** If all tracks together have too much, `moq-net` drops what readers took of live groups before it drops cold ones, and asks for the middle again if somebody wants it. Ours drops cold groups first, and a reader that fell off the front goes on where the group still has frames, and is told so.
 
 **What moq's TypeScript does.** `just track-js` gives three of the scripts to [`js/net`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net), at the same commit, on 20,000 random inputs and the recorded ones. `asked` and `datagrams` always give what `moq-net` gives, but for the bytes that are kept in the end, which it has no name for. `late` does so for 99% of its inputs, if we don't count the frames that `js/net` still gives of a group before it says that it was dropped. We looked at a few of the other 1%, which most often have a dropped group or one without a frame:
@@ -1993,7 +1994,9 @@ What differs from `moq-net`, which the scripts leave out:
 
 `cache`, `ahead`, `moves` and `heads` ask about costs, windows and routes, for which `js/net` has its own rules, so we didn't compare those.
 
-**The Rust is tested** on [1,122 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`, and on 404 inputs to each of nine functions that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes about one in 24.
+**What the scripts see.** We planted 18 mistakes in the engine by hand, such as three asks where two are allowed, a deadline one tick late, or a shorter budget that wakes nobody. The scripts saw 16, and the proof refused another. `<` for `<=` at the edge of the pacing window stays unseen.
+
+**The Rust is tested** on [1,122 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`, and on 405 inputs to each of nine functions that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes about one in 24.
 
 **It takes fewer instructions than `moq-net`**, also for one reader. `just rs-bench moq_track` writes groups to a full cache of 64 KiB, and each reader reads every frame as it comes. Instructions for one group:
 

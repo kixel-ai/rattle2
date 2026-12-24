@@ -32,6 +32,10 @@ struct Written {
     reader: Id,
     /// Who asked for an evicted group, and didn't take the answer yet.
     asker: Option<Id>,
+    /// Whether the track ended, so that no more groups come.
+    is_over: bool,
+    /// Whether some groups were left out. Once a track ends, ours forgets them, and moq-net still bills them.
+    has_gaps: bool,
 }
 
 /// Does what the bytes say, two for each step, and gives all that a step changed.
@@ -73,7 +77,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
         let session = if index < 2 { local } else { other };
         let Some(track) = engine.open_track(Some(session), index, true) else { return };
         let Some(reader) = engine.open_reader(track, Some(0), 0, u64::MAX) else { return };
-        tracks.push(Written { track, group: None, has_codec: false, next: 0, reader, asker: None });
+        tracks.push(Written { track, group: None, has_codec: false, next: 0, reader, asker: None, is_over: false, has_gaps: false });
     }
     let mut pins: Vec<Id> = Vec::new();
     let mut asked: Vec<(Id, u64)> = Vec::new();
@@ -89,10 +93,12 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
         let size = more * 16;
         let back = it.next.saturating_sub(more % NAMED + 1);
         let answer = match op % 32 {
+            0 | 1 | 2 | 3 | 4 | 5 | 16 | 17 | 18 | 19 if it.is_over => 28,
             0 | 1 | 2 | 3 | 4 | 5 | 16 | 17 => {
                 close(engine, &mut it);
                 // Some are left out, and may still come.
                 let key = it.next.saturating_add(if op % 32 < 6 { 0 } else { more % 3 + 1 });
+                it.has_gaps = it.has_gaps || op % 32 > 5;
                 let Some(group) = engine.begin(it.track, key) else { return };
                 write(engine, group, size);
                 // A finished group, or one that stays open.
@@ -158,6 +164,8 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
             }
             // moq-net takes eight at once, and counts them all as read.
             20 | 21 => read(engine, it.track, back, (more / 64 + 1) * 8),
+            // Its readers' records make no room in moq-net once the track ended.
+            22 if it.is_over => 28,
             22 => {
                 engine.record(it.reader, more * 32);
                 16u64.saturating_add(engine.owed(it.track))
@@ -198,6 +206,15 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
                 }
                 24
             }
+            31 if more < 64 && !it.has_gaps => {
+                if let Some(reader) = it.asker.take() {
+                    engine.close_reader(reader);
+                }
+                close(engine, &mut it);
+                engine.finish_track(it.track);
+                it.is_over = true;
+                29
+            }
             _ => {
                 engine.record(it.reader, 0);
                 21
@@ -225,10 +242,19 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
         // moq-net counts only what has a limit.
         tell(words, if limit.is_some() { engine.tab(local) } else { 0 });
         tell(words, engine.ledger().average().unwrap_or(0));
+        let mut has_lost = false;
         'tracks: for it in tracks.iter() {
+            let mut here: u64 = 0;
             'keys: for back in 0..NAMED.min(it.next) {
-                tell(words, engine.group_size(it.track, it.next.saturating_sub(1).saturating_sub(back)));
+                let size = engine.group_size(it.track, it.next.saturating_sub(1).saturating_sub(back));
+                tell(words, size);
+                here = here.saturating_add((size > 0) as u64);
             }
+            has_lost = has_lost || it.is_over && here < it.next;
+        }
+        // Ours can forget what an ended track lost, and moq-net bills that until the track is gone.
+        if has_lost {
+            return;
         }
     }
 }
@@ -286,7 +312,8 @@ fn finish_read(engine: &mut Engine, reader: Id, frames: u64) -> u64 {
 /// A reader asks for a group if it was evicted, and the source gives all of it at once. The cache holds that for the reader.
 #[total]
 fn ask(engine: &mut Engine, it: &mut Written, key: u64, size: u64) -> u64 {
-    if it.next == 0 || engine.group_size(it.track, key) > 0 {
+    // In moq-net only a track of a broadcast that is still there can be asked after its end, and these have none.
+    if it.is_over || it.next == 0 || engine.group_size(it.track, key) > 0 {
         return 25;
     }
     let Some(reader) = engine.open_reader(it.track, Some(key), key.saturating_add(1), u64::MAX) else { return 26 };

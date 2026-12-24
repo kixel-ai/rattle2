@@ -287,8 +287,8 @@ impl Commands<'_> {
         self.tracks.engine.write(group, bytes, last)
     }
 
-    /// The same for a frame with a time, which each part of it says. The group is dropped, and the answer is `None`, if that is
-    /// before the last frame's, or not between the times of the groups around it.
+    /// The same for a frame with a time, which each part of it says. `None` too if that is before the last frame's, or not
+    /// between the times of the groups around it. Nothing is written then, and the group stays open, so end or abort it.
     pub fn write_timed(
         &mut self,
         group: Group,
@@ -356,7 +356,8 @@ impl Commands<'_> {
     }
 
     /// Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires,
-    /// and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may.
+    /// and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may, or if
+    /// the track ended.
     pub fn pin(&mut self, track: Track, first: u64, last: u64) -> Option<Pin> {
         self.tracks.engine.pin(track, first, last)
     }

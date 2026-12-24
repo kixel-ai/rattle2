@@ -296,14 +296,15 @@ impl Datagrams {
         self.forget(it.track);
     }
 
-    /// The end of all of it.
+    /// The end of all of it. Gives the wakers of those who still waited.
     #[total]
-    pub fn close(self) {
+    pub fn close(self) -> Vec<u64> {
         let Datagrams { mut store, mut tracks, readers: _, mut woken, now: _, limits: _ } = self;
         'tracks: while let Some(held) = tracks.pop() {
             held.end_of(&mut store, &mut woken);
         }
         tracks.destroy_empty();
+        woken
     }
 }
 

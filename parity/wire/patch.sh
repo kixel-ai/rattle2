@@ -49,6 +49,8 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	# A clock that a script moves, and what the cache has counted.
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(#\[derive\(Clone, Copy\)\]\npub\(super\) struct RawCounters)/$1/; s/#\[cfg\(test\)\]\n(\tpub\(super\) fn (?:raw_counters|step)\b)/$1/g; s/#\[cfg\(test\)\]\n(\tfn date\b)/$1/' "$net/model/cache.rs"
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(\tpub\(in super::super\) fn date_cache_accesses\b)/$1/' "$net/model/track/state.rs"
+	# That clock also notes what was used of a track that ended, as a sweep does.
+	perl -0pi -e 's/if let Some\(state\) = track\.track\(\) \{\n(\t+)state\.read\(\)\.date_cache_accesses\(self\.now\(\)\);/if let Some(state) = &track.state {\n$1state.read(|state| state.date_cache_accesses(self.now()));/' "$net/model/cache.rs"
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(\tpub fn holds\(&self, groups)/$1/' "$net/model/track/miss.rs"
 	sed -i 's/^pub(super) struct Captured(Box/pub(super) struct Captured(pub(super) Box/' "$net/model/clock.rs"
 	cat >>"$net/model/datagram.rs" <<-'RUST'

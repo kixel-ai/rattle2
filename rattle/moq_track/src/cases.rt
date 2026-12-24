@@ -177,8 +177,8 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 }
                 10
             }
-            // A late group, an encoder, another rank, or something else that a reader or its publisher asks for.
-            _ => match more % 10 {
+            // A late group, an encoder, another rank, a track's end, or something else that a reader or its publisher asks for.
+            _ => match more % 13 {
                 0 => {
                     let key = writer.key.saturating_sub(1);
                     match engine.begin(writer.track, key) {
@@ -207,6 +207,21 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                     engine.set_age(writer.track, Moment::at(if more / 10 % 4 == 0 { u64::MAX } else { more / 10 % 4 }));
                     15
                 }
+                7 => {
+                    engine.finish_track(writer.track);
+                    17
+                }
+                8 => match writer.group {
+                    Some(group) => match engine.start_encoder(group, 64) {
+                        Some(is_spare) => 18 + is_spare as u64,
+                        None => 20,
+                    },
+                    None => 21,
+                },
+                9 => match writer.group {
+                    Some(group) => 22 + engine.stop_encoder(group) as u64,
+                    None => 24,
+                },
                 _ => {
                     change(engine, &watchers, more);
                     16
@@ -231,7 +246,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         engine.finish_track(it.track);
     }
     hash = read_all(engine, &mut watchers, hash, true);
-    if hash == 0 {
+    if hash == 0 || !engine.is_billed() {
         return 0;
     }
     'ended: for it in watchers.iter() {

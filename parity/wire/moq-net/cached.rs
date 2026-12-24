@@ -6,7 +6,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use super::super::{Timestamp, broadcast, cache, flate, frame::Frame, group};
-use super::{Fetching, Info, Producer};
+use super::{Consumer, Fetching, Info, Producer, Requests};
 
 const NAMED: u64 = 12;
 /// The source answered a reader.
@@ -27,13 +27,17 @@ pub fn costs() -> [u64; 6] {
 
 /// One track, and what a script does with it.
 struct Written {
-    track: Producer,
+    /// Its publisher, until the track ended.
+    track: Option<Producer>,
+    /// Whether some groups were left out. Once a track ends, ours forgets them, and moq-net still bills them.
+    has_gaps: bool,
+    reads: Consumer,
     open: Option<Open>,
     next: u64,
     /// What a reader of it has on record.
     record: cache::Reader,
     /// Who asks its source for evicted groups.
-    requests: super::Requests,
+    requests: Requests,
     /// Who asked for one, and didn't take the answer yet. The source's side holds it for them.
     asker: Option<(kio::Pending<Fetching>, super::FillGroups)>,
 }
@@ -67,7 +71,7 @@ impl Open {
     }
 }
 
-fn size(track: &Producer, key: u64) -> u64 {
+fn size(track: &Requests, key: u64) -> u64 {
     let state = track.state.read();
     match state.data.lookup.get(&key) {
         Some(slot) if !slot.is_aborted() => slot.cache_size(),
@@ -83,12 +87,12 @@ fn write(group: &mut group::Producer, size: u64) {
 }
 
 /// A new reader of one group takes so many of its frames.
-fn read(track: &Producer, key: u64, frames: u64) -> u64 {
-    if size(track, key) == 0 {
+fn read(it: &Written, key: u64, frames: u64) -> u64 {
+    if size(&it.requests, key) == 0 {
         return 12;
     }
     // A peek doesn't count as a use, and this does.
-    let mut fetch = track.consume().fetch_group(key, None);
+    let mut fetch = it.reads.fetch_group(key, None);
     let Poll::Ready(Ok(group)) = kio::Task::poll(&mut *fetch, &kio::Waiter::noop()) else {
         return 13;
     };
@@ -111,11 +115,12 @@ impl Written {
     /// A reader asks for a group if it was evicted, and the source gives all of it at once. The cache holds that for the
     /// reader.
     fn ask(&mut self, key: u64, bytes: u64) -> u64 {
-        let is_lost = self.track.state.read().data.eviction.lost.holds(key..=key);
-        if !is_lost || size(&self.track, key) > 0 {
+        // Only a track of a broadcast that is still there can be asked after its end, and these have none.
+        let is_lost = (self.requests.state.read().data.eviction.lost).holds(key..=key);
+        if self.track.is_none() || !is_lost || size(&self.requests, key) > 0 {
             return 25;
         }
-        let fetch = self.track.consume().fetch_group(key, None);
+        let fetch = self.reads.fetch_group(key, None);
         let Poll::Ready(Ok(Some(fill))) = self.requests.poll_requested_fill(&kio::Waiter::noop())
         else {
             return 26;
@@ -172,7 +177,9 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             let record = track.state.read().cache.reader();
             Written {
                 requests: track.requests(),
-                track,
+                reads: track.consume(),
+                track: Some(track),
+                has_gaps: false,
                 open: None,
                 next: 0,
                 record,
@@ -190,13 +197,16 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         let it = &mut tracks[index];
         let back = it.next.saturating_sub(more % NAMED + 1);
         let answer = match op % 32 {
+            0..=5 | 16..=19 if it.track.is_none() => 28,
             kind @ (0..=5 | 16 | 17) => {
                 if let Some(open) = it.open.take() {
                     open.finish();
                 }
                 // Some are left out, and may still come.
                 let start = it.next + if kind < 6 { 0 } else { more % 3 + 1 };
-                let mut group = it.track.create_empty(group::Info { start }).unwrap();
+                it.has_gaps |= kind > 5;
+                let track = it.track.as_ref().unwrap();
+                let mut group = track.create_empty(group::Info { start }).unwrap();
                 write(&mut group, more * 16);
                 match matches!(kind, 4 | 5 | 17) {
                     true => it.open = Some(Open::new(group)),
@@ -216,8 +226,8 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 Some(open) => u64::from(open.finish()) + 3,
                 None => 5,
             },
-            10 => read(&it.track, back, 200),
-            11 => match it.track.consume().pin(back..=back + more / 64) {
+            10 => read(it, back, 200),
+            11 => match it.reads.pin(back..=back + more / 64) {
                 Some(pin) => {
                     pins.push(pin);
                     6
@@ -245,16 +255,19 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             }
             18 | 19 => {
                 // One that was left out, or that is gone.
-                let is_new = it.next > 0 && size(&it.track, back) == 0;
+                let is_new = it.next > 0 && size(&it.requests, back) == 0;
                 if is_new {
-                    let mut group = it.track.create_empty(group::Info { start: back }).unwrap();
+                    let track = it.track.as_ref().unwrap();
+                    let mut group = track.create_empty(group::Info { start: back }).unwrap();
                     write(&mut group, more * 4);
                     group.finish().unwrap();
                 }
                 14 + u64::from(is_new)
             }
             // moq-net takes eight at once, and counts them all as read.
-            20 | 21 => read(&it.track, back, (more / 64 + 1) * 8),
+            20 | 21 => read(it, back, (more / 64 + 1) * 8),
+            // Once the track ended, what its readers have on record makes no room.
+            22 if it.track.is_none() => 28,
             22 => {
                 it.record.set(more * 32);
                 16 + it.record.debt()
@@ -286,6 +299,16 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 it.asker = None;
                 24
             }
+            31 if more < 64 && !it.has_gaps => {
+                it.asker = None;
+                if let Some(open) = it.open.take() {
+                    open.finish();
+                }
+                if let Some(track) = it.track.take() {
+                    drop(track.finish().unwrap());
+                }
+                29
+            }
             _ => {
                 it.record.set(0);
                 21
@@ -299,7 +322,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         // Ours remembers that an answer can be asked for once more after it was evicted, and bills that.
         if asked
             .iter()
-            .any(|(index, key)| size(&tracks[*index].track, *key) == 0)
+            .any(|(index, key)| size(&tracks[*index].requests, *key) == 0)
         {
             tell(u64::MAX);
             break;
@@ -312,10 +335,17 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         tell(raw.fill_held.unsigned_abs());
         tell(local.edges.used());
         tell(pool.average().unwrap_or(0));
+        let mut has_lost = false;
         for it in &tracks {
-            for back in 0..NAMED.min(it.next) {
-                tell(size(&it.track, it.next - 1 - back));
-            }
+            let sizes = (0..NAMED.min(it.next)).map(|back| size(&it.requests, it.next - 1 - back));
+            let sizes: Vec<_> = sizes.collect();
+            sizes.iter().for_each(|size| tell(*size));
+            let here = sizes.iter().filter(|size| **size > 0).count();
+            has_lost |= it.track.is_none() && (here as u64) < it.next;
+        }
+        // Ours can forget what an ended track lost, and this bills it until the track is gone.
+        if has_lost {
+            break;
         }
     }
     words

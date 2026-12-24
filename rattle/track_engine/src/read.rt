@@ -467,8 +467,8 @@ impl Engine {
                 self.let_go(track, key, id);
                 return self.skip_to(reader, key);
             }
-            // The newest was dropped, and comes again.
-            is_newest = key.saturating_add(1) == it.line.next();
+            // The newest was dropped, and comes again. Once the track ended, nothing spares it any more.
+            is_newest = it.line.is_open() && key.saturating_add(1) == it.line.next();
             if is_newest {
                 it.latest = Some(id);
             } else {

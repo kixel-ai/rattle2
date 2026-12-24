@@ -1,5 +1,9 @@
 //! Structures that threads share without a lock.
 
 pub mod block;
+pub mod cases;
+pub mod derived;
 pub mod exchange;
+pub mod export;
 pub mod ring;
+pub mod secret;

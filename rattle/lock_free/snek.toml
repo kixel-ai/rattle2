@@ -1,1 +1,18 @@
 deps = ["history"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "tsan"]
+# What safe Rust can call.
+exports = [
+  "lock_free::export::audio",
+  "lock_free::export::pads",
+  "lock_free::ring::impl-Writer::push",
+  "lock_free::ring::impl-Reader::read",
+  "lock_free::secret::impl-Secret::new",
+  "lock_free::cases::ring_cases",
+  "lock_free::cases::secret_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["lock_free::cases::ring_cases", "lock_free::cases::secret_cases"]

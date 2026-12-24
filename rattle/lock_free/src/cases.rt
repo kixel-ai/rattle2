@@ -1,0 +1,66 @@
+//! What Rattle's interpreter and the translation both run, to compare them.
+
+use crate::export::audio;
+use crate::secret::Secret;
+
+#[total]
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+/// Writes and reads as the bytes say. `generated/lock_free/tests/interpreter.rs` does the same from safe Rust, and has to
+/// get the same.
+#[partial]
+pub fn ring_cases(bytes: &[u8]) -> u64
+    panics_only_if { ⊤ }
+{
+    let blocks = match bytes.len() % 4 {
+        0 => 1,
+        1 => 2,
+        2 => 3,
+        _ => 7,
+    };
+    let Some((mut writer, mut reader)) = audio(blocks) else { return 0 };
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut next: u32 = 0;
+    for it in bytes.iter() {
+        // Up to more than two blocks at a time.
+        let count = (*it / 2) as usize * 3;
+        if *it % 2 == 0 {
+            let mut samples = Vec::new();
+            for i in 0..count {
+                samples.push(next.wrapping_add(i as u32));
+            }
+            let written = writer.push(&samples);
+            next = next.wrapping_add(u32::try_from(written).unwrap_or(0));
+            hash = fold(hash, written as u64);
+        } else {
+            let mut out = vec![0xffffffff_u32; count];
+            let read = reader.read(&mut out);
+            hash = fold(hash, read as u64);
+            for sample in out.iter() {
+                hash = fold(hash, *sample as u64);
+            }
+        }
+    }
+    hash
+}
+
+#[partial]
+pub fn secret_cases(bytes: &[u8]) -> u64
+    panics_only_if { ⊤ }
+{
+    let Some(secret) = Secret::new(bytes.to_vec()) else { return 1 };
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for round in 0..2 {
+        let mut spare = None;
+        let pads = secret.pads(&mut spare);
+        for byte in pads.inner.iter() {
+            hash = fold(hash, *byte as u64);
+        }
+        for byte in pads.outer.iter() {
+            hash = fold(hash, *byte as u64);
+        }
+    }
+    hash
+}

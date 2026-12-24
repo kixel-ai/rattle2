@@ -139,7 +139,7 @@ impl Writer {
         if (self.next - 1).wrapping_sub(self.taken) < count {
             return true;
         }
-        self.taken = self.shared.taken.load(Ordering::Relaxed);
+        self.taken = self.shared.taken.load(Ordering::Acquire);
         (self.next - 1).wrapping_sub(self.taken) < count
     }
 
@@ -212,7 +212,9 @@ impl Reader {
         self.known.agree(&mut block.past);
         self.known = block.log.copy();
         self.at = 0;
-        self.shared.taken.store(self.next, Ordering::Relaxed);
+        // After the swap, or the writer could take a full block back. No contract says so: Rattle proves that nothing comes
+        // twice, late or torn, and tests have to show that nothing gets lost.
+        self.shared.taken.store(self.next, Ordering::Release);
         self.next += 1;
         self.place = after(self.place, self.count);
         true

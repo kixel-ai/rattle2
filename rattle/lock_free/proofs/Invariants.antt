@@ -3,11 +3,12 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.lock_free.crate.given use
     block-impl-Block-fill-append-ghosts-given, ring-impl-Drop-for-Shared-drop-given, ring-impl-Reader-read-given,
-    ring-impl-Writer-push-given, ring-ring-given
-from Rattle.lock_free.specs use GoesOn, block_item, left_in, stream
+    ring-impl-Writer-push-given, ring-ring-given,
+    secret-pad-given
+from Rattle.lock_free.specs use GoesOn, block_item, left_in, mixed, stream
 from Rattle.lock_free.types use block-Block as Block
 from RattleGenerated.Prelude use [], length, min, take, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
-from native.List use get_elem?
+from native.List use drop, get_elem?
 from std.Option use none, some
 
 abbrev pub block-impl-Block-fill-append-ghosts {𝓁} : block-impl-Block-fill-append-ghosts-given {𝓁}
@@ -60,4 +61,13 @@ ring-impl-Reader-read = record {
               (stream it.known.items) (left_in it.held it.at);
       };
   blocks-measure = λ now. length now.out - now.done;
+}
+
+abbrev pub secret-pad {𝓁} : secret-pad-given {𝓁, _}
+secret-pad = record {
+  bytes = λ now. record {
+    fits : now.at ≤ 64;
+    done : now.block ≡ mixed now.args.with (take now.at now.block-initial) ++ drop now.at now.block-initial;
+  };
+  bytes-measure = λ now. 64 - now.at;
 }

@@ -3,3 +3,5 @@ pub mod Exchanges
 pub from Exchanges use *
 pub mod Stream
 pub from Stream use *
+pub mod Pads
+pub from Pads use *

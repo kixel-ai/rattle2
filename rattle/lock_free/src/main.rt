@@ -1,0 +1,18 @@
+//! The same crate as `lib.rt`, as a program: Rattle gives only a program a verdict, and only a verdict has the MIR that
+//! `mir2rs` translates to `generated/lock_free`.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+
+#![never_panics]
+
+pub mod block;
+pub mod cases;
+pub mod derived;
+pub mod exchange;
+pub mod export;
+pub mod ring;
+pub mod secret;
+
+fn main() -> u8 {
+    0
+}

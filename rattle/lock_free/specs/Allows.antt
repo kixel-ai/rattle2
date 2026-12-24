@@ -14,4 +14,10 @@ allowances = [
   ("ring::Writer::impl-Drop", allocations),
   ("ring::Reader::impl-Drop", allocations),
   ("exchange::impl-Exchange-Block::new", allocations),
+  ("export::audio", allocations),
+  ("derived::Derived::impl-Drop", allocations),
+  ("secret::Secret::impl-Drop", allocations),
+  -- It frees a secret that is too long.
+  ("secret::impl-Secret::new", allocations),
+  ("cases", allocations),
 ]

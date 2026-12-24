@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# test.sh [CRATE | TEST]...
+#
+# Has `snek ffi` write CPython extensions of the crates below, makes each call in them that Rattle's interpreter recorded, by
+# position and by name, and compares the answers. test.py then has the threads, borrows and drops that no recorded call has. All
+# of it runs on the oldest CPython that the stable ABI allows, the newest, and the newest without a GIL. On Linux, Rust's side
+# runs with AddressSanitizer, which also finds what leaks. The stubs are checked against the classes and the calls.
+#
+# With arguments, it runs only those of them, and only on the newest CPython. planted.sh does, with BIND as build.sh has it.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+mkdir -p .tmp
+crates=(slab moq_wire moq_auth moq_track)
+by_hand=(waits rattle2_spike)
+# No recorded call has these. test.py calls them.
+events=(Event.{into,new}_{evicted,fetch,fold} Event.which)
+
+# Always the same folder, which one run uses at a time and starts empty. To Cargo, the same crate elsewhere is another one.
+exec 9>.tmp/python-ffi.lock
+flock 9
+out=$PWD/.tmp/python-ffi
+trap 'rm -rf "$out"' EXIT
+rm -rf "$out"
+mkdir -p "$out"/{abi3,abi3t,replay}
+
+pythons=$(nix build --no-link --print-out-paths "$PWD#pythons")
+arguments=() run=()
+if [ "$(uname)" = Linux ]; then
+	arguments=(--target "$(rustc --print host-tuple)")
+	export RUSTC_BOOTSTRAP=1 EXTENSION_FLAGS=-Zsanitizer=address
+	# CPython has its own allocator, unless it has no GIL. Then it takes no other.
+	run=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so)" ASAN_OPTIONS=detect_leaks=1)
+fi
+
+python() {
+	local version=$1 abi=abi3 malloc=(PYTHONMALLOC=malloc)
+	[ "$version" != free-threaded ] || abi=abi3t malloc=()
+	env "PYTHONPATH=$out/$abi:snek-ffi/python" "${malloc[@]}" "${run[@]}" "$pythons/$version/bin/python3" "${@:2}"
+}
+replay() {
+	python "$1" "$out/replay/replay_$2.py" "rattle/$2/mir" "$3" "${@:4}"
+}
+writer() {
+	cargo run -q -p snek-ffi --example replay -- --python "rattle/$1" >"$out/replay/replay_$1.py"
+}
+
+if [ $# != 0 ]; then
+	snek-ffi/python/build.sh "$out/abi3" abi3 "${crates[@]}" "${by_hand[@]}" -- "${arguments[@]}"
+	for it in "$@"; do
+		if [[ " ${crates[*]} " = *" $it "* ]]; then
+			writer "$it"
+			replay newest "$it" positions
+		else
+			python newest snek-ffi/python/test.py "$it"
+		fi
+	done
+	exit
+fi
+
+for it in "${crates[@]}"; do writer "$it"; done
+jobs=()
+for abi in abi3 abi3t; do
+	snek-ffi/python/build.sh "$out/$abi" "$abi" "${crates[@]}" "${by_hand[@]}" -- "${arguments[@]}" &
+	jobs+=($!)
+done
+failed=0
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+[ "$failed" = 0 ] || exit 1
+
+typed() {
+	MYPYPATH=$out/abi3:snek-ffi/python "$pythons/typed/bin/mypy" --strict --allow-untyped-calls --allow-untyped-defs --cache-dir "$out/mypy" "$out"/replay/*.py
+	# What mypy itself leaks is not at issue.
+	[ "${#run[@]}" = 0 ] || run+=(ASAN_OPTIONS=detect_leaks=0)
+	python typed -m mypy.stubtest "${crates[@]}" "${by_hand[@]}"
+}
+jobs=()
+for version in oldest newest free-threaded; do
+	python "$version" snek-ffi/python/test.py &
+	jobs+=($!)
+	for mode in positions names; do
+		for it in slab moq_wire moq_auth; do
+			replay "$version" "$it" "$mode" &
+			jobs+=($!)
+		done
+		replay "$version" moq_track "$mode" "${events[@]}" &
+		jobs+=($!)
+	done
+done
+typed &
+jobs+=($!)
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+exit "$failed"

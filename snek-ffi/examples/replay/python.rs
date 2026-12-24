@@ -1,5 +1,7 @@
 //! The Python that replays the calls of one crate. It says what each call takes and returns as Python's values, by the types of
 //! the API, and `../../python/replay.py` makes the calls and compares. It never reads what `snek ffi` wrote.
+//!
+//! It also has each call as a plain one in a function that never runs, for mypy to check the types that the stub says.
 
 use crate::Error;
 use crate::c::{is_name, number, parts, result, shown, variant};
@@ -7,6 +9,8 @@ use serde_json::Value;
 use snek_ffi::Library;
 use snek_ffi::ir::{Access, Api, Field, Function, Receiver, Type};
 use snek_ffi::name::snake;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, Error>;
@@ -14,7 +18,7 @@ type Result<T> = std::result::Result<T, Error>;
 /// `answered` has the names of the files in `mir/` with an answer for each line of `cases.txt`.
 pub fn program(library: &Library, calls: &[Value], answered: &[String]) -> Result<String> {
     let (api, name) = (&library.api, &library.name);
-    let writer = Writer { api };
+    let writer = Writer { api, typed: None };
     let mut out = format!(
         "# Written by snek-ffi/examples/replay.\nimport {name} as m\nfrom replay import Err, Name, Ok, Shown, replay\n\nCALLS = [\n"
     );
@@ -35,12 +39,39 @@ pub fn program(library: &Library, calls: &[Value], answered: &[String]) -> Resul
     for (owner, it) in api.all() {
         writeln!(out, "    {:?},", writer.path(owner.as_ref(), it))?;
     }
-    out.push_str("]\n\nreplay(m, CALLS, CASES, ALL)\n");
+    out.push_str("]\n\n");
+    let typed = Writer {
+        api,
+        typed: Some(RefCell::default()),
+    };
+    let lines: Result<String> = (calls.iter().enumerate())
+        .filter(|(_, call)| call["drop"].is_null())
+        .map(|(n, call)| typed.typed(n + 1, call))
+        .collect();
+    let lines = lines?;
+    out.push_str("\ndef typed(\n");
+    for class in typed.typed.iter().flat_map(|it| it.take()) {
+        writeln!(out, "    a_{class}: m.{class},")?;
+    }
+    write!(out, ") -> None:\n    pass\n{lines}")?;
+    out.push_str("\n\nreplay(m, CALLS, CASES, ALL)\n");
     Ok(out)
 }
 
 struct Writer<'a> {
     api: &'a Api,
+    /// The classes of the objects that `typed` has a variable for, where the values are for it.
+    typed: Option<RefCell<BTreeSet<String>>>,
+}
+
+/// A call, by the function's path.
+struct Step<'a> {
+    path: String,
+    function: &'a Function,
+    args: Vec<String>,
+    /// Without an exception's class, it returns.
+    raises: Option<String>,
+    answer: String,
 }
 
 /// A text as Python writes it, which `{:?}` does for all but what isn't ASCII.
@@ -80,6 +111,35 @@ impl Writer<'_> {
         if let Some(name) = call["drop"].as_str() {
             return Ok(format!("\"drop\", {name:?}"));
         }
+        let it = self.read(call)?;
+        let names: Vec<String> = (it.function.params.iter())
+            .map(|it| format!("{:?}", it.name))
+            .collect();
+        let answer = match it.raises {
+            None => format!("Ok({})", it.answer),
+            Some(class) => format!("Err(m.{class}, {})", it.answer),
+        };
+        Ok(format!(
+            "{:?}, [{}], [{}], {answer}",
+            it.path,
+            it.args.join(", "),
+            names.join(", ")
+        ))
+    }
+
+    /// The call, and that a variable of what it returns may also be what the interpreter returned.
+    fn typed(&self, line: usize, call: &Value) -> Result<String> {
+        let it = self.read(call)?;
+        let made = format!("m.{}({})", it.path, it.args.join(", "));
+        Ok(match (it.raises, &it.function.ok) {
+            (None, ok) if *ok != Type::Unit => {
+                format!("    r{line} = {made}\n    r{line} = {}\n", it.answer)
+            }
+            _ => format!("    {made}\n"),
+        })
+    }
+
+    fn read(&self, call: &Value) -> Result<Step<'_>> {
         let name = call["call"].as_str().ok_or("no call")?;
         let mut all = self.api.all();
         let found = all.find(|(_, it)| it.path[1..].join("::") == name);
@@ -100,35 +160,42 @@ impl Writer<'_> {
         let args: Result<Vec<String>> = (types.iter().zip(args))
             .map(|(ty, it)| self.value(ty, it))
             .collect();
-        let names: Vec<String> = (function.params.iter())
-            .map(|it| format!("{:?}", it.name))
-            .collect();
         let answer = &call["result"];
-        let answer = match &function.err {
-            None => format!("Ok({})", self.value(&function.ok, answer)?),
+        let (raises, answer) = match &function.err {
+            None => (None, self.value(&function.ok, answer)?),
             Some(err) => match result(answer)? {
-                (true, it) => format!("Ok({})", self.value(&function.ok, it)?),
-                (false, it) => format!(
-                    "Err(m.{}Exception, {})",
-                    self.name(err),
-                    self.value(err, it)?
+                (true, it) => (None, self.value(&function.ok, it)?),
+                (false, it) => (
+                    Some(format!("{}Exception", self.name(err))),
+                    self.value(err, it)?,
                 ),
             },
         };
-        Ok(format!(
-            "{:?}, [{}], [{}], {answer}",
-            self.path(owner.as_ref(), function),
-            args?.join(", "),
-            names.join(", ")
-        ))
+        Ok(Step {
+            path: self.path(owner.as_ref(), function),
+            function,
+            args: args?,
+            raises,
+            answer,
+        })
+    }
+
+    /// The variable of `typed` that stands for any object of this class.
+    fn variable(&self, ty: &Type) -> Option<String> {
+        let class = self.name(ty);
+        self.typed.as_ref()?.borrow_mut().insert(class.into());
+        Some(format!("a_{class}"))
     }
 
     /// The Python expression of a value.
     fn value(&self, ty: &Type, value: &Value) -> Result<String> {
         Ok(match ty {
+            Type::Option(_) if value.is_null() => "None".into(),
+            Type::Option(inner) | Type::Ref(_, inner) => self.value(inner, value)?,
             _ if is_name(value) => {
                 let name = value["object"].as_str().ok_or("no name")?;
-                format!("Name({name:?})")
+                let variable = self.variable(ty);
+                variable.unwrap_or_else(|| format!("Name({name:?})"))
             }
             Type::Unit => "None".into(),
             Type::Bool => match value.as_bool().ok_or("no bool")? {
@@ -137,13 +204,11 @@ impl Writer<'_> {
             },
             Type::Int(_) => number(value)?,
             Type::Str | Type::String => text(value.as_str().ok_or("no text")?),
+            Type::Slice | Type::Vec if self.typed.is_some() => "memoryview(b\"\")".into(),
             Type::Slice | Type::Vec => {
                 let hex = value.as_str().ok_or("no bytes")?;
                 format!("bytes.fromhex({hex:?})")
             }
-            Type::Ref(_, inner) => self.value(inner, value)?,
-            Type::Option(_) if value.is_null() => "None".into(),
-            Type::Option(inner) => self.value(inner, value)?,
             Type::List(_, item) => {
                 let items = value.as_array().ok_or("no list")?.iter();
                 let items: Result<Vec<String>> = items.map(|it| self.value(item, it)).collect();
@@ -176,6 +241,9 @@ impl Writer<'_> {
                 }
             }
             Type::Object(i) => {
+                if let Some(variable) = self.variable(ty) {
+                    return Ok(variable);
+                }
                 let it = &self.api.objects[*i];
                 let (n, found, values) = shown(&it.variants, &it.methods, value)?;
                 let mut tells = Vec::new();

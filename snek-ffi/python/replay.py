@@ -1,10 +1,12 @@
 """Makes the calls that Rattle's interpreter recorded of a crate, and compares each answer. `../examples/replay` writes what calls this,
-with the crate's calls as Python's values. The arguments are the crate's folder of answers and `positions` or `names`."""
+with the crate's calls as Python's values. The arguments are the crate's folder of answers, `positions` or `names`, and each function
+that another test calls."""
 
 import itertools
 import pathlib
 import sys
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass
@@ -18,7 +20,7 @@ class Name:
 class Shown:
     """An object that the interpreter showed, by what each of these methods tells of it."""
 
-    tells: dict
+    tells: dict[str, object]
 
 
 @dataclass
@@ -28,7 +30,7 @@ class Ok:
 
 @dataclass
 class Err:
-    exception: type
+    exception: Any
     error: object
 
 
@@ -90,8 +92,9 @@ def attribute(module, path):
 
 
 def replay(module, calls, cases, everything):
-    folder, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
-    named, called = {}, set()
+    folder, mode, *elsewhere = pathlib.Path(sys.argv[1]), *sys.argv[2:]
+    named: dict[str, object] = {}
+    called = set(elsewhere)
     for line, path, *call in calls:
         try:
             if path == "drop":

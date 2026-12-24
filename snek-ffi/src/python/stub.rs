@@ -97,7 +97,7 @@ impl Types<'_> {
     fn fields(&self, out: &mut String, fields: &[Field], indent: &str) {
         let names = super::listed(fields.iter().map(|it| field(&it.name)));
         let _ = writeln!(out, "{indent}__match_args__ = {names}");
-        let mut params = vec!["cls".to_string()];
+        let mut params = vec!["_cls".to_string()];
         for it in fields {
             let ty = self.takes(&it.ty);
             let _ = write!(
@@ -146,13 +146,14 @@ impl Writer<'_> {
         let [bytes, bytearray, memoryview] =
             ["bytes", "bytearray", "memoryview"].map(|it| types.builtin(it));
         let mut out = format!(
-            "\"\"\"The Rust crate {}, whose MIR Rattle proved. Written by `snek ffi`. Do not edit.\"\"\"\n\n\
-             import builtins as _builtins\nimport enum as _enum\nimport typing as _typing\n\n\
+            "\"\"\"The Rust crate {}. Rattle proved its MIR, and the rest is only tested. Written by `snek ffi`. Do not edit.\"\"\"\n\n\
+             import builtins as _builtins\nimport enum as _enum\nimport typing as _typing\n\n{}\n\
              _Bytes: _typing.TypeAlias = {bytes} | {bytearray} | {memoryview}\n\n\
              class BorrowError(RuntimeError):\n\t\"\"\"A call broke a rule of Rust's borrows, and did nothing.\"\"\"\n\n\
              class RustError(Exception):\n\t\"\"\"A call returned an error. Each type of error has a class of its own below this one.\"\"\"\n\
              \terror: _typing.Any\n\tdef __init__(self, error: _typing.Any) -> None: ...\n",
-            self.library.name
+            self.library.name,
+            self.all()
         );
         for (i, it) in self.api.records.iter().enumerate() {
             let ty = Type::Record(i);

@@ -708,19 +708,38 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
 
     // ---- The package
 
+    /// What the extension itself has.
+    fn in_native(&self) -> Vec<String> {
+        let mut all = vec!["BorrowError".to_string()];
+        all.extend(self.natives.iter().map(|it| self.name_of(it).into()));
+        all.extend(self.api.functions.iter().map(|it| escape(it.name())));
+        all
+    }
+
+    /// `__all__`, the names that a package has.
+    fn all(&self) -> String {
+        let mut all = self.in_native();
+        all.push("RustError".into());
+        let records = self.api.records.iter().enumerate();
+        let records = records.filter(|(_, it)| it.opaque.is_none());
+        all.extend(records.map(|(i, _)| self.name_of(&Type::Record(i)).into()));
+        all.extend((0..self.api.enums.len()).map(|i| self.name_of(&Type::Enum(i)).into()));
+        all.extend(self.registered.iter().filter_map(|it| match it {
+            Registered::Error(ty) => Some(self.exception(ty)),
+            _ => None,
+        }));
+        all.sort();
+        format!("__all__ = {}\n", listed(all.into_iter()))
+    }
+
     fn package(&self) -> Result<String> {
         let name = &self.library.name;
         let mut out = format!(
-            "\"\"\"The Rust crate {name}, whose MIR Rattle proved. Written by `snek ffi`. Do not edit.\"\"\"\n\n\
+            "\"\"\"The Rust crate {name}. Rattle proved its MIR, and the rest is only tested. Written by `snek ffi`. Do not edit.\"\"\"\n\n\
              import enum as _enum\n\nfrom . import _native\n\
              from ._value import RustError, _fields, _Value, _variants\nfrom ._native import (\n"
         );
-        let mut all = vec!["BorrowError".to_string(), "RustError".into()];
-        for it in &self.natives {
-            all.push(self.name_of(it).into());
-        }
-        all.extend(self.api.functions.iter().map(|it| escape(it.name())));
-        for it in all.iter().filter(|it| *it != "RustError") {
+        for it in self.in_native() {
             let _ = writeln!(out, "\t{it},");
         }
         out.push_str(")\n");
@@ -729,7 +748,6 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
             if it.opaque.is_some() {
                 continue;
             }
-            all.push(name.into());
             let _ = write!(
                 out,
                 "\n\nclass {name}(_Value, _fields({name:?}, {})):\n{}\t__slots__ = ()\n",
@@ -739,7 +757,6 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
         }
         for (i, it) in self.api.enums.iter().enumerate() {
             let name = self.name_of(&Type::Enum(i));
-            all.push(name.into());
             let docs = docstring(&it.docs, "\t");
             if it.plain() {
                 let _ = write!(out, "\n\nclass {name}(_enum.IntEnum):\n{docs}\n");
@@ -775,7 +792,6 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
                         "\n\nclass {name}(RustError):\n\t\"\"\"A call returned an error, which `error` has: a `{}`.\"\"\"\n",
                         self.name_of(ty)
                     );
-                    all.push(name.clone());
                     name
                 }
             });
@@ -784,8 +800,7 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
         for it in classes {
             let _ = writeln!(out, "\t{it},");
         }
-        all.sort();
-        let _ = write!(out, ")\n\n__all__ = {}\n", listed(all.into_iter()));
+        let _ = write!(out, ")\n\n{}", self.all());
         Ok(out)
     }
 }

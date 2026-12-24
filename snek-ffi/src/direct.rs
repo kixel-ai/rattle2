@@ -289,7 +289,7 @@ impl Direct<'_> {
                 Given::Handle(i, handle, receiver) => (*i, handle, *receiver),
             };
             let holder = format!("rt::Object::<{}>", self.rust(&Type::Object(i)));
-            let is_lent = lent == Some(n) && !plant!(false, "loose-view" => true);
+            let is_lent = lent == Some(n);
             // SAFETY of the lines below: the caller keeps the handle alive, and a view its owner.
             match (receiver, is_lent) {
                 (Receiver::Ref, true) => {
@@ -306,10 +306,7 @@ impl Direct<'_> {
                     borrows.push(format!(
                         "let b{n} = unsafe {{ {holder}::{borrow}({handle}, W) }}?;"
                     ));
-                    pass.push(match lent == Some(n) {
-                        false => format!("&*b{n}"),
-                        true => format!("unsafe {{ &*&raw const *b{n} }}"),
-                    });
+                    pass.push(format!("&*b{n}"));
                 }
                 (Receiver::Mut, is_lent) => {
                     let held = if is_lent {
@@ -320,7 +317,7 @@ impl Direct<'_> {
                     borrows.push(format!(
                         "let mut b{n} = unsafe {{ {holder}::borrow_mut({handle}, W) }}?{held};"
                     ));
-                    pass.push(match lent == Some(n) {
+                    pass.push(match is_lent {
                         false => format!("&mut *b{n}"),
                         true => format!("unsafe {{ &mut *&raw mut *b{n} }}"),
                     });
@@ -332,6 +329,10 @@ impl Direct<'_> {
                     moves.push(format!(
                         "let b{n} = unsafe {{ {holder}::taken({handle}) }};"
                     ));
+                    // The instance has the handle still, and frees it.
+                    if plant!(false, "free-taken" => true) {
+                        moves.push(format!("unsafe {{ {holder}::free({handle}) }};"));
+                    }
                     pass.push(format!("b{n}"));
                 }
             }
@@ -346,12 +347,7 @@ impl Direct<'_> {
             lines.push("drop(takes);".into());
         }
         lines.push(format!("let out = {};", self.call(function, owner, &pass)));
-        let guard = lent.map(|n| {
-            plant!(format!("b{n}"), "loose-view" => {
-                lines.push(format!("drop(b{n});"));
-                "()".to_string()
-            })
-        });
+        let guard = lent.map(|n| plant!(format!("b{n}"), "loose-view" => "()".to_string()));
         let ok = |v: &str| match (&guard, lending) {
             (Some(guard), Some(lending)) => {
                 let kind = match lending.mutability {

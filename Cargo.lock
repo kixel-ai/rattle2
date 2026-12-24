@@ -1290,7 +1290,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rattle2-spike"
+name = "rattle2_spike"
 version = "0.0.0"
 dependencies = [
  "spike",
@@ -1947,6 +1947,10 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
 ]
+
+[[package]]
+name = "waits"
+version = "0.0.0"
 
 [[package]]
 name = "wasi"

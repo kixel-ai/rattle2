@@ -3,7 +3,6 @@
 //! No key has this file, as [`Target::settings`] is in each: all that says how, and nothing that only says which.
 
 use super::Error;
-use super::verdict::BINDINGS;
 use crate::manifest::{Manifest, Runner};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -15,7 +14,7 @@ use alloc::{format, vec};
 mod test;
 
 /// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `record`, its `marks` and `ffi-replay` have none.
-pub const TOOLS: [&str; 12] = [
+pub const TOOLS: [&str; 14] = [
     "ffi-replay",
     "marks",
     "migrate",
@@ -23,15 +22,17 @@ pub const TOOLS: [&str; 12] = [
     "parity",
     "rattle-ir",
     "rattle-native",
+    "rattle2_spike",
     "record",
     "snek",
     "snek-ffi",
     "snek-python",
     "snek-std",
+    "waits",
 ];
 
 /// These aren't tested on 32 bits.
-const OF_64_BITS: [&str; 2] = ["rattle2-spike", "stand-ins"];
+const OF_64_BITS: [&str; 1] = ["stand-ins"];
 
 /// Rattle proved it only for x86-64, and `mir2rs` refuses it on 32 bits.
 const WIDE: &str = "spike";
@@ -113,7 +114,7 @@ impl Target {
             runtime: None,
             is_only_built: false,
             is_chosen: false,
-            without: &BINDINGS,
+            without: &[],
             only: &[],
             refuses: None,
         }

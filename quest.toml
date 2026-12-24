@@ -298,7 +298,6 @@ paths = [
   "mir2rs/**",
   "model/**",
   "mux/**",
-  "python/**",
   "rattle-ir/**",
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",
@@ -334,7 +333,6 @@ paths = [
   "mir2rs/**",
   "model/**",
   "mux/**",
-  "python/**",
   "rattle-ir/**",
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",
@@ -357,27 +355,75 @@ paths = [
 after = ["mir"]
 run = "mir2rs/tests/planted.py"
 
-[tests.python]
+# What four proven crates export, called from three versions of CPython with AddressSanitizer.
+[tests.snek-ffi-python]
 tier = "gate"
 paths = [
   "*/Cargo.toml",
   "Cargo.*",
+  "flake.*",
   "generated/*/Cargo.toml",
-  "ffi/library.sh",
   "generated/build.rs",
   "generated/lib.rs",
+  "generated/moq_auth/**",
+  "generated/moq_track/**",
+  "generated/moq_wire/**",
+  "generated/slab/**",
   "generated/spike/**",
   "mir2rs/**",
-  "python/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_track/mir/**",
+  "rattle/moq_wire/mir/**",
+  "rattle/slab/mir/**",
+  "rattle/snek.sh",
   "rattle/spike/mir/**",
   "rust-toolchain.toml",
+  "snek-ffi/**",
+  "snek-python/**",
+  "snek-std/**",
+  "snek.toml",
+  "snek/**",
+  "stand-ins/**",
 ]
 after = ["mir"]
-# rust2-ffi has Cargo choose the newest versions of what the binding adds to our lockfile, such as pyo3.
-cache = false
-run = "python/test.sh"
+run = "snek-ffi/python/test.sh"
+
+# That it would see a mistake in the binding.
+[tests.snek-ffi-python-planted]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "generated/moq_auth/**",
+  "generated/moq_track/**",
+  "generated/moq_wire/**",
+  "generated/slab/**",
+  "generated/spike/**",
+  "mir2rs/**",
+  "rattle-ir/**",
+  "rattle/**/snek.toml",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_track/mir/**",
+  "rattle/moq_wire/mir/**",
+  "rattle/slab/mir/**",
+  "rattle/snek.sh",
+  "rattle/spike/mir/**",
+  "rust-toolchain.toml",
+  "snek-ffi/**",
+  "snek-python/**",
+  "snek-std/**",
+  "snek.toml",
+  "snek/**",
+  "stand-ins/**",
+]
+after = ["mir"]
+run = "snek-ffi/python/planted.sh"
 
 # moq-lite's messages, the frame cache, and what `moq_auth` and `moq_mux_core` export, from TypeScript, Python and C.
 [tests.ffi]

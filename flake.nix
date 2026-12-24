@@ -61,7 +61,17 @@
         in
         {
           # The /usr that rattle/sandbox.sh shows to Rattle, which expects an ordinary Linux.
-          packages = lib.optionalAttrs isLinux {
+          packages = {
+            # What `snek-ffi/python/test.sh` tests an extension with, apart from the dev shell, so that no change to them builds that
+            # anew: the oldest CPython that `abi3` is for, the newest, the one without a GIL, and what checks a stub.
+            pythons = pkgs.linkFarm "pythons" {
+              oldest = pkgs.python311;
+              newest = pkgs.python315;
+              free-threaded = pkgs.python315FreeThreading;
+              typed = pkgs.python3.withPackages (it: [ it.mypy ]);
+            };
+          }
+          // lib.optionalAttrs isLinux {
             rattle-root =
               (pkgs.buildFHSEnv {
                 name = "rattle";
@@ -105,15 +115,6 @@
                 ];
               })
             ];
-          };
-          # The oldest CPython that an `abi3` extension is for and one without a GIL, beside the shell's own, and what checks a stub
-          # against its module. `snek-ffi/python/test.sh` uses this shell.
-          devShells.python = pkgs.mkShell {
-            packages = [ (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml) ];
-            PYTHON_OLDEST = lib.getExe pkgs.python311;
-            PYTHON_NEWEST = lib.getExe pkgs.python315;
-            PYTHON_FREE_THREADED = lib.getExe pkgs.python315FreeThreading;
-            PYTHON_TYPED = lib.getExe (pkgs.python3.withPackages (it: [ it.mypy ]));
           };
           # `just bench` and `just rs-bench` use this shell.
           devShells.bench = pkgs.mkShell {

@@ -1,0 +1,267 @@
+{
+  "records": [],
+  "enums": [],
+  "objects": [
+    {
+      "path": [
+        "waits",
+        "Gate"
+      ],
+      "docs": "It opens once, and stays open.",
+      "sync": true,
+      "send": true,
+      "copy": false,
+      "lifetimes": 0,
+      "variants": [],
+      "methods": [
+        {
+          "path": [
+            "waits",
+            "Gate",
+            "new"
+          ],
+          "receiver": null,
+          "params": [],
+          "ok": {
+            "Object": 0
+          },
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": false,
+          "loans": [
+            {
+              "lenders": [],
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        },
+        {
+          "path": [
+            "waits",
+            "Gate",
+            "open"
+          ],
+          "receiver": "Ref",
+          "params": [],
+          "ok": "Unit",
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": false,
+          "loans": [
+            {
+              "lenders": [],
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        },
+        {
+          "path": [
+            "waits",
+            "Gate",
+            "pass"
+          ],
+          "docs": "Waits until the gate is open.",
+          "receiver": "Ref",
+          "params": [],
+          "ok": "Unit",
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": false,
+          "loans": [
+            {
+              "lenders": [],
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        },
+        {
+          "path": [
+            "waits",
+            "Gate",
+            "waiting"
+          ],
+          "docs": "How many threads wait for the gate now, in a call or a drop.",
+          "receiver": "Ref",
+          "params": [],
+          "ok": {
+            "Int": "U64"
+          },
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": false,
+          "loans": [
+            {
+              "lenders": [],
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        },
+        {
+          "path": [
+            "waits",
+            "Gate",
+            "guest"
+          ],
+          "receiver": "Ref",
+          "params": [],
+          "ok": {
+            "Object": 1
+          },
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": false,
+          "loans": [
+            {
+              "lenders": [],
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        }
+      ],
+      "traits": {
+        "copy": false,
+        "borrows": false,
+        "clone": false,
+        "eq": false,
+        "debug": false
+      }
+    },
+    {
+      "path": [
+        "waits",
+        "Guest"
+      ],
+      "docs": "It leaves only through an open gate: its drop waits for that.",
+      "sync": true,
+      "send": true,
+      "copy": false,
+      "lifetimes": 0,
+      "variants": [],
+      "methods": [
+        {
+          "path": [
+            "waits",
+            "Guest",
+            "visit"
+          ],
+          "receiver": "Mut",
+          "params": [],
+          "ok": {
+            "Int": "U64"
+          },
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": false,
+          "loans": [
+            {
+              "lenders": [],
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        },
+        {
+          "path": [
+            "waits",
+            "Guest",
+            "visits"
+          ],
+          "receiver": "Ref",
+          "params": [],
+          "ok": {
+            "Int": "U64"
+          },
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": true,
+          "loans": [
+            {
+              "lenders": [],
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        },
+        {
+          "path": [
+            "waits",
+            "Guest",
+            "leave"
+          ],
+          "receiver": "Owned",
+          "params": [],
+          "ok": {
+            "Int": "U64"
+          },
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": false,
+          "loans": [
+            {
+              "lenders": [],
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        }
+      ],
+      "traits": {
+        "copy": false,
+        "borrows": false,
+        "clone": false,
+        "eq": false,
+        "debug": false
+      }
+    }
+  ],
+  "functions": [
+    {
+      "path": [
+        "waits",
+        "live"
+      ],
+      "docs": "How many guests haven't left. Each leaves once.",
+      "receiver": null,
+      "params": [],
+      "ok": {
+        "Int": "U64"
+      },
+      "err": null,
+      "holds": false,
+      "total": false,
+      "no_foreign_callback": true,
+      "no_block": true,
+      "loans": [
+        {
+          "lenders": [],
+          "strict": false
+        }
+      ],
+      "access": "Call"
+    }
+  ],
+  "crates": [
+    "waits"
+  ]
+}

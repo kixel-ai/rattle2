@@ -1,0 +1,105 @@
+//! A small library written by hand, for what no proven crate does yet: calls and drops that wait for another thread. A binding that
+//! keeps a lock of its language's across one waits forever, if the other thread needs that lock. `api.json` is its `Api`, as the
+//! collector would have it.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+
+/// How many guests there are.
+static LIVE: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+struct State {
+    is_open: bool,
+    waiting: u64,
+}
+
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    opened: Condvar,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn pass(&self) {
+        let mut state = self.state();
+        state.waiting += 1;
+        let passed = self.opened.wait_while(state, |it| !it.is_open);
+        passed.unwrap_or_else(PoisonError::into_inner).waiting -= 1;
+    }
+}
+
+/// It opens once, and stays open.
+#[derive(Default)]
+pub struct Gate(Arc<Shared>);
+
+/// It leaves only through an open gate: its drop waits for that.
+pub struct Guest {
+    gate: Arc<Shared>,
+    visits: u64,
+}
+
+impl Gate {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn open(&self) {
+        self.0.state().is_open = true;
+        self.0.opened.notify_all();
+    }
+
+    /// Waits until the gate is open.
+    pub fn pass(&self) {
+        self.0.pass();
+    }
+
+    /// How many threads wait for the gate now, in a call or a drop.
+    pub fn waiting(&self) -> u64 {
+        self.0.state().waiting
+    }
+
+    pub fn guest(&self) -> Guest {
+        LIVE.fetch_add(1, Ordering::Relaxed);
+        Guest {
+            gate: self.0.clone(),
+            visits: 0,
+        }
+    }
+}
+
+impl Guest {
+    /// Counts one more, and returns how many there were.
+    pub fn visit(&mut self) -> u64 {
+        let visits = self.visits;
+        // Two calls at once would lose one.
+        std::hint::black_box(&mut self.visits);
+        self.visits = visits + 1;
+        visits
+    }
+
+    pub fn visits(&self) -> u64 {
+        self.visits
+    }
+
+    /// Takes the guest, and returns how often it came.
+    pub fn leave(self) -> u64 {
+        self.visits
+    }
+}
+
+impl Drop for Guest {
+    fn drop(&mut self) {
+        self.gate.pass();
+        LIVE.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// How many guests haven't left. Each leaves once.
+pub fn live() -> u64 {
+    LIVE.load(Ordering::Relaxed)
+}

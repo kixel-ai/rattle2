@@ -4,7 +4,7 @@ use crate::Error;
 use crate::c::{bytes, hex, int, is_name, number, parts, result, shown, variant};
 use serde_json::Value;
 use snek_ffi::abi::{Abi, Back, Lent, Twin};
-use snek_ffi::cpp::Names;
+use snek_ffi::cpp::{Names, overloads};
 use snek_ffi::ir::{Access, Closure, Collection, Field, Function, Mutability, Receiver, Type};
 use snek_ffi::name::escape;
 use std::collections::HashMap;
@@ -586,8 +586,7 @@ impl Writer<'_> {
         let is_lent = |it: &Twin| it.receiver.is_some();
         let has_plain = abi.export(function, owner).is_some();
         let twin = abi.twin(function, owner).filter(|it| {
-            // What has no other form in C++, or an overload that says no more.
-            let is_only = !has_plain || !is_lent(it) && it.returns.iter().all(Option::is_none);
+            let is_only = !has_plain || !is_lent(it) && !overloads(abi, function, it);
             self.mode == Mode::Ref || is_borrow || is_only
         });
         let mut given = all.iter();

@@ -1923,7 +1923,7 @@ snek::ref<snek::bytes> chunk = cache.as_ref().chunk(group, 0).value(); // no cop
 - An object is a class that moves and never copies, an enum with fields a `std::variant`, and a `Result` a `std::expected`.
 - What Rust's borrow checker would refuse throws a `snek::error`. An object that such a call was to take stays the caller's.
 - An object's own methods copy what they lend. Those of `snek::ref` and `snek::ref_mut` give checked borrows.
-- It has no `_homed` forms and no wakers, which C++ can call through C. It also refuses a callback that returns a list with buffers in it.
+- It has no `_homed` forms and no wakers, which C++ can call through C. It also refuses a callback that returns memory in anything but a buffer or a struct, such as a list.
 
 [All that `boundary` gives C++](snek-ffi/surface/boundary.hpp) is there for a review to read.
 

@@ -7,7 +7,7 @@
 //! - An object is a class that owns its handle. Its methods call the plain C functions, so what they lend is a copy.
 //! - `snek::ref<T>` and `snek::ref_mut<T>` are checked borrows of it, whose methods call the `_ref` twins and copy nothing.
 //! - A function whose receiver isn't lent calls its twin, whose parameters take views and objects too. If that returns a borrow,
-//!   an overload of the plain function returns a copy.
+//!   an overload of the plain function returns a copy, unless the borrow is `'static`.
 //! - A record is a struct, an enum without fields an `enum class`, and one with fields a `std::variant` of a struct for each.
 //! - A `Result` is a `std::expected`, and a status that isn't 0 throws a `snek::error`.
 //!
@@ -258,6 +258,15 @@ impl<'a> Names<'a> {
             ty => self.owned(ty),
         }
     }
+}
+
+/// Whether a function whose receiver isn't lent has an overload for its plain form, which copies what the twin lends. A parameter
+/// has to tell the two apart: one that takes views as well as borrows can't.
+pub fn overloads(abi: &Abi, function: &Function, twin: &Twin) -> bool {
+    let is_told = |(n, it): (usize, &Option<Lent>)| it.is_some() && !abi.api.call_view(function, n);
+    twin.receiver.is_none()
+        && twin.returns.iter().any(Option::is_some)
+        && twin.params.iter().enumerate().any(is_told)
 }
 
 /// What a call does to lower an argument.
@@ -1034,15 +1043,14 @@ inline ::{c} *{class}::raw() const {{
     fn forms(&mut self, function: &Function, owner: Option<&Type>, place: Place) -> Result<()> {
         let plain = self.abi.export(function, owner);
         let twin = self.abi.twin(function, owner);
+        let abi = self.abi;
         let is_lent = twin.as_ref().is_some_and(|it| it.receiver.is_some());
         match (place, plain, twin) {
             (Place::Class(..), Some(plain), _) if is_lent => {
                 self.form(function, place, &plain, None)
             }
             (_, plain, Some(twin)) => {
-                // Both have the same name here, and the types of their parameters differ.
-                let lends = twin.returns.iter().any(Option::is_some);
-                if let (false, true, Some(plain)) = (is_lent, lends, plain) {
+                if let (true, Some(plain)) = (overloads(abi, function, &twin), plain) {
                     self.form(function, place, &plain, None)?;
                 }
                 self.form(function, place, &twin.export, Some(&twin))

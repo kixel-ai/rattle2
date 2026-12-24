@@ -93,3 +93,26 @@ fn a_callback_that_returns_a_list_of_texts() {
     library.api.functions.push(free("listed", &[("then", ty)]));
     has(&refusal(&library), "C++ can't give Rust the");
 }
+
+/// Two overloads that differ in what they return, or in taking a view or what a view converts to, would be none.
+#[test]
+fn a_static_borrow() {
+    let mut library = library();
+    let text = Type::Ref(Mutability::Not, Box::new(Type::Str));
+    let bytes = Type::Ref(Mutability::Not, Box::new(Type::Slice));
+    for (name, params) in [("banner", vec![]), ("label", vec![("bytes", bytes)])] {
+        let mut it = free(name, &params);
+        it.ok = text.clone();
+        it.loans[0].lenders = vec![Arg::Static];
+        library.api.functions.push(it);
+    }
+    let text = self::text(&library);
+    has(&text, "\n::snek::ref<::snek::text> banner();");
+    has(
+        &text,
+        "\n::snek::ref<::snek::text> label(::snek::argument<::std::uint8_t> bytes);",
+    );
+    for name in [" banner(", " label("] {
+        assert_eq!(text.matches(name).count(), 1, "{name}");
+    }
+}

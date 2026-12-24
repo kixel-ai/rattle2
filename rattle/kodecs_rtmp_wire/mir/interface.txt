@@ -73,12 +73,14 @@ public_type kodecs_rtmp_wire::amf0::Property {
 public_fn "kodecs_rtmp_wire::amf0::impl-Property-a::name" {
     on "Property<'a>" "kodecs_rtmp_wire::amf0::Property"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_rtmp_wire::amf0::Property"
     result "&'a str"
 }
 public_fn "kodecs_rtmp_wire::amf0::impl-Property-a::value" {
     on "Property<'a>" "kodecs_rtmp_wire::amf0::Property"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_rtmp_wire::amf0::Property"
     result "Value<'a>" "kodecs_rtmp_wire::amf0::Value"
 }
@@ -98,6 +100,7 @@ public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::decode" {
     doc Checks a whole message, also what nobody will read.
     on "Values<'a>" "kodecs_rtmp_wire::amf0::Values"
     on_lifetime "'a"
+    total
     parameter bytes "&'a [u8]"
     result "Result<Values<'a>, Amf0Error>" "kodecs_rtmp_wire::amf0::Values" "kodecs_rtmp_wire::amf0::Amf0Error"
 }
@@ -105,6 +108,7 @@ public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::len" {
     doc How many are left.
     on "Values<'a>" "kodecs_rtmp_wire::amf0::Values"
     on_lifetime "'a"
+    total
     receiver "&self" "kodecs_rtmp_wire::amf0::Values"
     result "usize"
 }
@@ -113,6 +117,7 @@ public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::next" {
     doc not proven.
     on "Values<'a>" "kodecs_rtmp_wire::amf0::Values"
     on_lifetime "'a"
+    total
     receiver "&mut self" "kodecs_rtmp_wire::amf0::Values"
     result "Result<Option<Value<'a>>, Amf0Error>" "kodecs_rtmp_wire::amf0::Value" "kodecs_rtmp_wire::amf0::Amf0Error"
     clause "ensures"
@@ -121,6 +126,7 @@ public_fn "kodecs_rtmp_wire::amf0::impl-Properties-a::next" {
     doc The next name and value, or `None` after the last. Like [`Values::next`], it is never an error.
     on "Properties<'a>" "kodecs_rtmp_wire::amf0::Properties"
     on_lifetime "'a"
+    total
     receiver "&mut self" "kodecs_rtmp_wire::amf0::Properties"
     result "Result<Option<Property<'a>>, Amf0Error>" "kodecs_rtmp_wire::amf0::Property" "kodecs_rtmp_wire::amf0::Amf0Error"
     clause "ensures"
@@ -129,6 +135,7 @@ public_fn "kodecs_rtmp_wire::amf0::impl-Properties-a::get" {
     doc The last value of this name, as a later duplicate overrides an earlier one.
     on "Properties<'a>" "kodecs_rtmp_wire::amf0::Properties"
     on_lifetime "'a"
+    total
     receiver "self" "kodecs_rtmp_wire::amf0::Properties"
     parameter name "&str"
     result "Result<Option<Value<'a>>, Amf0Error>" "kodecs_rtmp_wire::amf0::Value" "kodecs_rtmp_wire::amf0::Amf0Error"
@@ -151,6 +158,7 @@ public_type kodecs_rtmp_wire::amf0::EncodeError {
 }
 public_fn kodecs_rtmp_wire::amf0::encode {
     doc Appends a value, inside of `depth` containers. An ECMA array becomes an object.
+    total
     parameter value "Value<'_>" "kodecs_rtmp_wire::amf0::Value"
     parameter depth "usize"
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
@@ -166,47 +174,57 @@ public_type kodecs_rtmp_wire::cases::Trace {
 }
 public_fn "kodecs_rtmp_wire::cases::impl-Trace::bytes" {
     on "Trace" "kodecs_rtmp_wire::cases::Trace"
+    total
     receiver "&self" "kodecs_rtmp_wire::cases::Trace"
     result "&[u8]"
 }
 public_fn kodecs_rtmp_wire::cases::amf0 {
+    total
     parameter bytes "&[u8]"
     result "Trace" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::amf0_encoded {
     doc The bytes of all values, written again.
+    total
     parameter bytes "&[u8]"
     result "Option<Trace>" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::handshake {
     doc Byte 0 has our side and whether we begin, and byte 1 how to split what the peer sends. Then come the seed that gives
     doc `kodecs-rtmp` its random bytes, those bytes, and the peer's.
+    total
     parameter bytes "&[u8]"
     result "Option<Trace>" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::chunks {
     doc Byte 0 says how to split what the peer sends, which is the rest.
+    total
     parameter bytes "&[u8]"
     result "Trace" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::serializer {
     doc Each 8 bytes are a message, or a new size of our chunks. Gives the chunks, and what the decoder makes of them.
+    total
     parameter bytes "&[u8]"
     result "Trace" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::amf0_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kodecs_rtmp_wire::cases::handshake_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kodecs_rtmp_wire::cases::chunks_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kodecs_rtmp_wire::cases::serializer_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
@@ -244,22 +262,26 @@ public_type kodecs_rtmp_wire::chunk::Message {
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Message::timestamp" {
     on "Message" "kodecs_rtmp_wire::chunk::Message"
+    total
     receiver "&self" "kodecs_rtmp_wire::chunk::Message"
     result "u32"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Message::kind" {
     on "Message" "kodecs_rtmp_wire::chunk::Message"
+    total
     receiver "&self" "kodecs_rtmp_wire::chunk::Message"
     result "u8"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Message::stream" {
     doc The message stream, which is a number of the application and no chunk stream.
     on "Message" "kodecs_rtmp_wire::chunk::Message"
+    total
     receiver "&self" "kodecs_rtmp_wire::chunk::Message"
     result "u32"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Message::data" {
     on "Message" "kodecs_rtmp_wire::chunk::Message"
+    total
     receiver "&self" "kodecs_rtmp_wire::chunk::Message"
     result "&[u8]"
 }
@@ -287,6 +309,7 @@ public_type kodecs_rtmp_wire::chunk::Decoder {
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::new" {
     on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    total
     result "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::next" {
@@ -295,6 +318,7 @@ public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::next" {
     doc
     doc A message can change how the next bytes are read: see [`Decoder::set_max_chunk`] and [`Decoder::abort`].
     on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    total
     receiver "&mut self" "kodecs_rtmp_wire::chunk::Decoder"
     parameter bytes "&[u8]"
     result "Result<Option<Message>, ChunkError>" "kodecs_rtmp_wire::chunk::Message" "kodecs_rtmp_wire::chunk::ChunkError"
@@ -302,12 +326,14 @@ public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::next" {
 public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::set_max_chunk" {
     doc Follows the peer's `SetChunkSize`. `false` if no chunk can have this size.
     on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    total
     receiver "&mut self" "kodecs_rtmp_wire::chunk::Decoder"
     parameter size "usize"
     result "bool"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::max_chunk" {
     on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    total
     receiver "&self" "kodecs_rtmp_wire::chunk::Decoder"
     result "usize"
     clause "ensures"
@@ -315,6 +341,7 @@ public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::max_chunk" {
 public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::abort" {
     doc Follows the peer's `Abort`: forgets the unfinished message of this chunk stream, and not its last header.
     on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    total
     receiver "&mut self" "kodecs_rtmp_wire::chunk::Decoder"
     parameter csid "u32"
 }
@@ -362,6 +389,7 @@ public_type kodecs_rtmp_wire::handshake::Handshake {
 public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::new" {
     doc `None` unless there are [`RANDOM`] random bytes, which nobody else may know.
     on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
+    total
     parameter side "Side" "kodecs_rtmp_wire::handshake::Side"
     parameter random "&[u8]"
     result "Option<Handshake>" "kodecs_rtmp_wire::handshake::Handshake"
@@ -369,6 +397,7 @@ public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::new" {
 public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::start" {
     doc Appends our version and packet 1 to `out`, unless they were sent before. A client begins with this.
     on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
+    total
     receiver "&mut self" "kodecs_rtmp_wire::handshake::Handshake"
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
 }
@@ -376,6 +405,7 @@ public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::process" {
     doc Reads bytes of the peer, and appends what we answer to `out`. It gives whether the handshake is complete, and an
     doc error ends it. We don't check the peer's packet 2, since Flash Player signs it in another way.
     on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
+    total
     receiver "&mut self" "kodecs_rtmp_wire::handshake::Handshake"
     parameter bytes "&[u8]"
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
@@ -384,6 +414,7 @@ public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::process" {
 public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::remaining" {
     doc What the peer sent after a complete handshake.
     on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
+    total
     receiver "&self" "kodecs_rtmp_wire::handshake::Handshake"
     result "&[u8]"
 }
@@ -405,6 +436,7 @@ public_type kodecs_rtmp_wire::serializer::Outgoing {
 public_fn "kodecs_rtmp_wire::serializer::impl-Outgoing-a::new" {
     on "Outgoing<'a>" "kodecs_rtmp_wire::serializer::Outgoing"
     on_lifetime "'a"
+    total
     parameter timestamp "u32"
     parameter kind "u8"
     parameter stream "u32"
@@ -427,6 +459,7 @@ public_fn "kodecs_rtmp_wire::serializer::impl-Options::new" {
     doc `uncompressed` writes all of the first header, which some peers need. With `droppable`, the caller may skip these
     doc bytes, so the next message of the same chunk stream has a full header.
     on "Options" "kodecs_rtmp_wire::serializer::Options"
+    total
     parameter uncompressed "bool"
     parameter droppable "bool"
     result "Options" "kodecs_rtmp_wire::serializer::Options"
@@ -442,12 +475,14 @@ public_type kodecs_rtmp_wire::serializer::Encoder {
 }
 public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::new" {
     on "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
+    total
     result "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
 }
 public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::set_max_chunk" {
     doc Appends the message that tells the peer of a new size, which has to be sent, and then uses it. `false` if no chunk
     doc can have this size.
     on "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
+    total
     receiver "&mut self" "kodecs_rtmp_wire::serializer::Encoder"
     parameter size "u32"
     parameter timestamp "u32"
@@ -457,6 +492,7 @@ public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::set_max_chunk" {
 public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::encode" {
     doc Appends the chunks of a message. `false` if it is longer than [`MAX_MESSAGE`], and then nothing changes.
     on "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
+    total
     receiver "&mut self" "kodecs_rtmp_wire::serializer::Encoder"
     parameter message "Outgoing<'_>" "kodecs_rtmp_wire::serializer::Outgoing"
     parameter options "Options" "kodecs_rtmp_wire::serializer::Options"

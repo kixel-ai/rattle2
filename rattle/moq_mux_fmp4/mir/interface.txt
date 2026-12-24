@@ -1,0 +1,204 @@
+public_fn moq_mux_fmp4::cases::write {
+    doc Writes frames as they are, and reads that again.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_fmp4::cases::segment {
+    doc Writes frames as one segment, as parts of one, and as an export.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_fmp4::cases::remux {
+    doc Reads a fragment, and writes its frames in each of those ways.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_type moq_mux_fmp4::writer::Kind {
+    doc What is written.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "scale" "u64" public
+    field "is_video" "bool" public
+    field "is_opus" "bool" public
+    doc Of audio.
+    field "cadence" "u64" public
+    doc In nanoseconds, and above 0.
+    field "depth" "Option<u8>" public
+    doc Of video.
+    field "may_reorder" "bool" public
+    doc Of video that has no depth.
+    send
+    sync
+    implements "Clone"
+    drop "moq_mux_fmp4::writer::Kind::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::writer::Given {
+    doc A frame. Its times have a value and a scale.
+    derive "Drop"
+    field "at" "(u64, u64)" public
+    field "duration" "Option<(u64, u64)>" public
+    field "is_keyframe" "bool" public
+    field "bytes" "Vec<u8>" public
+    send
+    sync
+    drop "moq_mux_fmp4::writer::Given::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::writer::Read {
+    doc A frame that was read.
+    derive "Drop"
+    field "bytes" "Vec<u8>" public
+    field "at" "u64" public
+    field "duration" "Option<u64>" public
+    field "is_keyframe" "bool" public
+    send
+    sync
+    drop "moq_mux_fmp4::writer::Read::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::writer::Piece {
+    doc A fragment that was cut.
+    derive "Drop"
+    field "bytes" "Vec<u8>" public
+    field "duration" "u128" public
+    doc In nanoseconds.
+    field "is_independent" "bool" public
+    send
+    sync
+    drop "moq_mux_fmp4::writer::Piece::impl-Drop::drop"
+}
+public_fn moq_mux_fmp4::writer::write {
+    doc Writes frames as they are, and gives also where they end to decode.
+    total
+    parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
+    parameter track "u32"
+    parameter sequence "u32"
+    parameter base "u64"
+    parameter frames "&[Given]" "moq_mux_fmp4::writer::Given"
+    result "Result<(Vec<u8>, u64), u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_fmp4::writer::read {
+    doc Reads a fragment with the crate's own reader.
+    total
+    parameter bytes "&[u8]"
+    parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
+    result "Result<Vec<Read>, u8>" "alloc::vec::Vec" "moq_mux_fmp4::writer::Read"
+}
+public_fn moq_mux_fmp4::writer::fragment {
+    doc Whole groups in one fragment.
+    total
+    parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
+    parameter sequence "u32"
+    parameter frames "&[Given]" "moq_mux_fmp4::writer::Given"
+    parameter end "Option<(u64, u64)>"
+    result "Result<Vec<u8>, u8>" "alloc::vec::Vec"
+}
+public_type moq_mux_fmp4::writer::Parts {
+    doc A segment that is cut while its frames come.
+    derive "Drop"
+    field "inner" "parts::Parts" private
+    field "is_opus" "bool" private
+    send
+    sync
+    drop "moq_mux_fmp4::writer::Parts::impl-Drop::drop"
+}
+public_fn "moq_mux_fmp4::writer::impl-Parts::new" {
+    on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
+    parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
+    parameter segment "u64"
+    parameter step "u64"
+    result "Result<Parts, u8>" "moq_mux_fmp4::writer::Parts"
+}
+public_fn "moq_mux_fmp4::writer::impl-Parts::push" {
+    on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
+    receiver "&mut self" "moq_mux_fmp4::writer::Parts"
+    parameter it "&Given" "moq_mux_fmp4::writer::Given"
+    result "Result<Vec<Piece>, u8>" "alloc::vec::Vec" "moq_mux_fmp4::writer::Piece"
+}
+public_fn "moq_mux_fmp4::writer::impl-Parts::newest" {
+    doc When the newest frame is shown, if nothing has timed it.
+    on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
+    receiver "&self" "moq_mux_fmp4::writer::Parts"
+    result "Option<u64>"
+}
+public_fn "moq_mux_fmp4::writer::impl-Parts::time_newest" {
+    on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
+    receiver "&mut self" "moq_mux_fmp4::writer::Parts"
+    parameter duration "(u64, u64)"
+    result "Result<(), u8>"
+}
+public_fn "moq_mux_fmp4::writer::impl-Parts::finish" {
+    on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
+    receiver "self" "moq_mux_fmp4::writer::Parts"
+    parameter end "Option<(u64, u64)>"
+    result "Result<Vec<Piece>, u8>" "alloc::vec::Vec" "moq_mux_fmp4::writer::Piece"
+}
+public_type moq_mux_fmp4::writer::Export {
+    doc A track that is written from its start, in runs that end before a keyframe or once they last `cap` nanoseconds.
+    derive "Drop"
+    field "track" "export::Track" private
+    field "kind" "Kind" private
+    field "scale" "Timescale" private
+    field "clock" "Option<Clock>" private
+    field "cap" "Option<u64>" private
+    field "run" "Vec<Frame>" private
+    field "payload" "Vec<u8>" private
+    doc The bytes of the run, and of the frames that the clock holds.
+    field "opens_group" "bool" private
+    field "all" "Vec<Piece>" private
+    send
+    sync
+    drop "moq_mux_fmp4::writer::Export::impl-Drop::drop"
+}
+public_fn "moq_mux_fmp4::writer::impl-Export::new" {
+    doc `has_cadence` says that the catalog gives it.
+    on "Export" "moq_mux_fmp4::writer::Export"
+    total
+    parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
+    parameter has_cadence "bool"
+    parameter cap "Option<u64>"
+    parameter sequence "u32"
+    result "Result<Export, u8>" "moq_mux_fmp4::writer::Export"
+}
+public_fn "moq_mux_fmp4::writer::impl-Export::push" {
+    on "Export" "moq_mux_fmp4::writer::Export"
+    total
+    receiver "&mut self" "moq_mux_fmp4::writer::Export"
+    parameter it "&Given" "moq_mux_fmp4::writer::Given"
+    result "Result<(), u8>"
+}
+public_fn "moq_mux_fmp4::writer::impl-Export::finish" {
+    doc Writes what is left, and gives all.
+    on "Export" "moq_mux_fmp4::writer::Export"
+    total
+    receiver "self" "moq_mux_fmp4::writer::Export"
+    result "Result<Vec<Piece>, u8>" "alloc::vec::Vec" "moq_mux_fmp4::writer::Piece"
+}
+public_fn moq_mux_fmp4::write_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_mux_fmp4::segment_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_mux_fmp4::remux_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+crate rangemap
+crate record
+crate moq_mux_core
+crate mux_write
+crate mux_timing
+crate mux_cut

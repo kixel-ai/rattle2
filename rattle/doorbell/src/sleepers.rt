@@ -1,0 +1,88 @@
+//! Sleeping on a `Condvar` without a lost wake, for a lock with a level.
+//!
+//! `Condvar::listen` alone promises nothing: a program that never gives notice proves too. Here whoever sleeps leaves a `Mark`
+//! beside what the lock guards, and there is no other way to a `Listener`. Whoever takes the mark gets a `Duty`, which is
+//! linear, and only a notice pays it. So the invariant "no mark while there is something to do" says that nobody is left
+//! asleep.
+//!
+//! **No proof says that a `Duty` wakes the same `Sleepers` that its mark was made with.** So keep one `Sleepers` beside each
+//! lock, as `Doorbell` does, and never two in one type.
+
+use std::slot::{self, Slot};
+use std::sync::{Condvar, Listener};
+
+/// What threads sleep on. Only a `Mark` gives a `Listener`, and only a `Duty` gives notice.
+#[derive(Drop)]
+pub struct Sleepers {
+    changed: Condvar,
+}
+
+/// The duty to wake whoever sleeps. One that is lost doesn't compile.
+pub struct Duty(());
+
+/// Whether somebody sleeps, or is about to. It belongs under the lock.
+#[derive(Drop)]
+pub struct Mark {
+    is_set: bool,
+    /// It takes no room, so `is_set` says at run time whether it is there.
+    duty: Slot<Duty>,
+    ghost matches: { is_set ≡ specs.is_there duty },
+}
+
+/// Clauses see a mark as whether it is set.
+impl std::marker::Model for Mark {
+    ghost Value = { Bool };
+    ghost Mark = { λ is_set _. is_set };
+}
+
+fn nothing() -> Slot<Duty>
+    ensures { result ≡ None }
+{
+    let [duty] = slot::empty_array();
+    duty
+}
+
+impl Sleepers {
+    pub fn new() -> Sleepers {
+        Sleepers { changed: Condvar::new() }
+    }
+}
+
+impl Mark {
+    pub fn new() -> Mark
+        ensures { result ≡ false }
+    {
+        Mark { is_set: false, duty: nothing() }
+    }
+
+    /// Sets the mark. Unlock, call `wait` on the result, and lock again: a notice from here on ends that wait.
+    pub fn sleep<'a>(&mut self, sleepers: &'a Sleepers) -> Listener<'a>
+        ensures { self.new ≡ true }
+    {
+        if !self.is_set {
+            self.duty.put(Duty(()));
+            self.is_set = true;
+        }
+        sleepers.changed.listen()
+    }
+
+    /// Takes the mark, for whoever has something for the sleepers.
+    pub fn take(&mut self) -> Option<Duty>
+        ensures { (self.new ≡ false) × (specs.is_there result ≡ self.old) }
+    {
+        if !self.is_set {
+            return None;
+        }
+        self.is_set = false;
+        Some(self.duty.take())
+    }
+}
+
+impl Duty {
+    /// Wakes all who sleep, so one mark stands for all of them. Call it once the lock is free, or they wake up only to wait
+    /// for that.
+    pub fn wake(self, sleepers: &Sleepers) {
+        let Duty(()) = self;
+        sleepers.changed.notify_all();
+    }
+}

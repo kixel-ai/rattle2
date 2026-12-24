@@ -1,0 +1,72 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use [], ⊤, ◌++◌, ◌≡◌
+from Rattle.mux_cut.crate.given use
+    export-impl-Track-emit_cadence-given,
+    export-impl-Track-observe_all-given,
+    muxer-encode-given,
+    muxer-fragment_duration-given,
+    muxer-impl-Muxer-declared-given,
+    muxer-impl-Muxer-inferred-given,
+    muxer-should_flush-given,
+    parts-impl-Parts-advance-given,
+    parts-impl-Parts-cap-given,
+    parts-impl-Parts-close-given,
+    parts-queue_all-given
+from Rattle.mux_cut.specs use Kept, given_sizes, held_sizes, open_sizes, queued_sizes, sizes
+from native.List use length
+from std.List use List
+
+abbrev pub muxer-encode {𝓁} : muxer-encode-given {𝓁, _}
+muxer-encode = record { frames = λ now. given_sizes now.all ++ sizes now.frames-iterator ≡ sizes now.args.frames.now; }
+
+abbrev pub muxer-impl-Muxer-inferred {𝓁} : muxer-impl-Muxer-inferred-given {𝓁, _}
+muxer-impl-Muxer-inferred = record {
+  cap = λ now. sizes now.capped ++ sizes now.cap-iterator ≡ sizes now.args.frames.now;
+  latest = λ now. ⊤;
+}
+
+abbrev pub export-impl-Track-emit_cadence {𝓁} : export-impl-Track-emit_cadence-given {𝓁, _}
+export-impl-Track-emit_cadence = record { frames = λ now. ⊤; frames-measure = λ now. length now.args.frames - now.at; }
+
+abbrev pub export-impl-Track-observe_all {𝓁} : export-impl-Track-observe_all-given {𝓁, _}
+export-impl-Track-observe_all = record { frames = λ now. (now.self.old.muxer ≡ now.args.self.old.muxer) × (now.self.old.end ≡ now.args.self.old.end)
+  × (now.self.old.sequence ≡ now.args.self.old.sequence); }
+
+abbrev pub muxer-impl-Muxer-declared {𝓁} : muxer-impl-Muxer-declared-given {𝓁, _}
+muxer-impl-Muxer-declared = record {
+  clock = λ now. (sizes now.out ++ held_sizes now.clock) ++ sizes now.clock-iterator ≡ sizes now.args.frames.now;
+  out = λ now. sizes now.frames ++ sizes now.out-iterator ≡ sizes now.args.frames.now;
+  groups = λ now. sizes now.frames ≡ sizes now.args.frames.now;
+}
+
+abbrev pub muxer-fragment_duration {𝓁} : muxer-fragment_duration-given {𝓁, _}
+muxer-fragment_duration = record { frames = λ now. ⊤; sum = λ now. ⊤; }
+
+abbrev pub muxer-should_flush {𝓁} : muxer-should_flush-given {𝓁, _}
+muxer-should_flush = record { frames = λ now. ⊤; }
+
+abbrev pub parts-queue_all {𝓁} : parts-queue_all-given {𝓁, _}
+parts-queue_all = record {
+  frames = λ now. queued_sizes now.queue.old ++ sizes now.frames-iterator ≡ queued_sizes now.args.queue.old ++ sizes now.args.frames;
+}
+
+abbrev pub parts-impl-Parts-cap {𝓁} : parts-impl-Parts-cap-given {𝓁, _}
+parts-impl-Parts-cap = record {
+  queue = λ now. queued_sizes now.queue ++ queued_sizes now.queue-iterator ≡ queued_sizes now.args.self.old.queue;
+  samples = λ now. open_sizes now.open ++ open_sizes now.samples-iterator ≡ open_sizes now.args.self.old.open;
+}
+
+abbrev pub parts-impl-Parts-close {𝓁} : parts-impl-Parts-close-given {𝓁, _}
+parts-impl-Parts-close = record {
+  samples = λ now. sizes now.frames ++ open_sizes now.samples-iterator ≡ open_sizes now.args.self.old.open;
+}
+
+abbrev pub parts-impl-Parts-advance {𝓁} : parts-impl-Parts-advance-given {𝓁, _}
+parts-impl-Parts-advance = record {
+  frames = λ now. Kept now.args.self.old now.parts now.self.old;
+  frames-measure = λ now. length now.self.queue;
+}

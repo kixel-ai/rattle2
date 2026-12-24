@@ -1,0 +1,14 @@
+//! The parsers, for crates above them. `main.rt` is the same as a program, which gives the MIR that `snek rs` translates.
+
+#![total]
+#![never_panics]
+
+pub mod annexb;
+mod api;
+pub mod av1;
+pub mod cases;
+pub mod edit;
+pub mod fmp4;
+pub mod time;
+pub mod whole;
+pub mod written;

@@ -37,7 +37,7 @@ fn datagram() -> Input {
 }
 
 fn written(message: &Message) -> Vec<u8> {
-    write(LITE07, message).expect("a message of lite-07")
+    write(LITE07, message.clone()).expect("a message of lite-07")
 }
 
 #[bench(setup = group)]

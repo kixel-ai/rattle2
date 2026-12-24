@@ -6,7 +6,7 @@ use rand_pcg::Pcg64Mcg;
 /// What a sample's flags may be. The last three each say that it is no sync sample.
 const FLAGS: [u32; 5] = [0, 0x0200_0000, 0x0101_0000, 0x0001_0000, 0x0100_0000];
 
-fn bytes(random: &mut Pcg64Mcg, count: usize) -> Vec<u8> {
+pub fn bytes(random: &mut Pcg64Mcg, count: usize) -> Vec<u8> {
     let mut all = vec![0; count];
     random.fill_bytes(&mut all);
     all
@@ -290,7 +290,12 @@ pub fn fmp4(random: &mut Pcg64Mcg) -> Vec<u8> {
         }
         data.push(random.random::<u8>() / 8 * 8 + 2);
     }
+    data.append(&mut fragment(random));
+    data
+}
 
+/// A `moof` and its `mdat`, with other boxes now and then.
+pub fn fragment(random: &mut Pcg64Mcg) -> Vec<u8> {
     let mut moof = atom(random, b"mfhd", &[0, 0, 0, 0, 0, 0, 0, 1], false);
     let mut places = Vec::new();
     for _ in 0..pick(random, &[1, 1, 1, 1, 2, 0]) {
@@ -361,9 +366,8 @@ pub fn fmp4(random: &mut Pcg64Mcg) -> Vec<u8> {
                 b"moov" | b"trak" | b"tref" | b"trex" | b"mfra" | b"tfra"
             )
         }) {
-            return fmp4(random);
+            return fragment(random);
         }
     }
-    data.append(&mut body);
-    data
+    body
 }

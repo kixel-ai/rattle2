@@ -1,0 +1,139 @@
+-- How previews come back and go out again.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.jitter_engine.types use engine-Ready as Out
+from Rattle.jitter_store.specs use Returns, Within, entry, held_frames, lane, line, lone, spent, stock, waits
+from Rattle.jitter_store.specs.Lemmas.Shelves use same_or_not
+from Rattle.jitter_store.specs.Lemmas.Within use spent_append, within_append, within_back, within_front, within_refl, within_trans
+from Rattle.jitter_store.types use queue-Frame as Frame, shelf-Shelf as Shelf
+from Rattle.moq_jitter.specs use Open, Passes, Splits, course, issued, maybe, next, previews, weight
+from Rattle.moq_jitter.types use Pending, buffer-Handoff as Handoff, buffer-Replacement as Replacement
+from RattleGenerated.Prelude use Bool, cond, eqb, false, length, true, ◌≢◌, ℤ
+from native.List use get_elem?, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub previews_append : (k : ℕ) (a b : List (Out A)) → previews k (a ++ b) ≡ previews k a ++ previews k b
+  previews_append _ [] _ = refl
+  previews_append k (it ∷ a) b = ap (λ l. lone k it.track it.frame ++ l) (previews_append k a b) ∙ sym (append_assoc (lone k it.track it.frame) (previews k a) (previews k b))
+
+  pub issued_append : (w : A → ℕ) (a b : List (Out A)) → issued w (a ++ b) ≡ issued w a + issued w b
+  issued_append _ [] _ = omega
+  issued_append w (_ ∷ a) b = let more = issued_append w a b in omega
+
+  lone_other : (k : ℕ) (it : Out A) → it.track ≢ k → lone k it.track it.frame ≡ []
+  lone_other k it other = elim (same_or_not {A = A} it.track k) [
+    | inl same ↦ absurd (other same)
+    | inr apart ↦ ap (λ b. cond b [ entry it.frame ] []) apart.1
+  ]
+
+  pub split_other : (key : ℕ) (all : List (Out A)) (was : List A) (one : Option (Out A)) (rest held : List (Out A)) (gone : List A) (it : Out A)
+      → it.track ≢ key → Splits key all was one rest (it ∷ held) gone → Splits key all was one (rest ++ [ it ]) held gone
+  split_other key all was one rest held gone it other now =
+      ((λ k. let same : previews k rest ++ previews k (it ∷ held) ≡ previews k (rest ++ [ it ]) ++ previews k held
+               = sym (append_assoc (previews k rest) (lone k it.track it.frame) (previews k held))
+                 ∙ ap (λ l. (previews k rest ++ l) ++ previews k held) (sym (append-nil (lone k it.track it.frame)))
+                 ∙ ap (λ l. l ++ previews k held) (sym (previews_append k rest [ it ])) in
+             subst (λ l. Within (maybe k one ++ l) (previews k all)) same (now.0 k)),
+       (previews_append key rest [ it ] ∙ ap (λ l. l ++ previews key [ it ]) now.1 ∙ append-nil (lone key it.track it.frame) ∙ lone_other key it other),
+       (λ w. let p = now.2 w in let q = issued_append w rest [ it ] in omega))
+
+  pub split_more : (key : ℕ) (all : List (Out A)) (was : List A) (one : Option (Out A)) (rest held : List (Out A)) (gone : List A) (it : Out A)
+      → Splits key all was one rest (it ∷ held) gone → Splits key all was one rest held (gone ++ [ it.frame.item ])
+  split_more key all was one rest held gone it now =
+      ((λ k. within_trans (maybe k one ++ (previews k rest ++ previews k held)) (maybe k one ++ (previews k rest ++ previews k (it ∷ held))) (previews k all)
+         (within_append (maybe k one) (maybe k one) _ _ (within_refl (maybe k one))
+           (within_append (previews k rest) (previews k rest) _ _ (within_refl (previews k rest)) (within_back (lone k it.track it.frame) (previews k held))))
+         (now.0 k)),
+       now.1, (λ w. let p = now.2 w in let q = spent_append w gone [ it.frame.item ] in omega))
+
+  pub split_one : (key : ℕ) (all : List (Out A)) (was : List A) (rest held : List (Out A)) (gone : List A) (it : Out A)
+      → it.track ≡ key → Splits key all was none rest (it ∷ held) gone → Splits key all was (some it) rest held gone
+  split_one key all was rest held gone it same now =
+      ((λ k. elim (same_or_not {A = A} key k) [
+         | inl here ↦
+             let bare : previews k rest ≡ [] = subst (λ j. previews j rest ≡ []) here now.1 in
+             let whole : previews k rest ++ previews k (it ∷ held) ≡ lone k it.track it.frame ++ (previews k rest ++ previews k held)
+               = ap (λ l. l ++ previews k (it ∷ held)) bare ∙ ap (λ l. lone k it.track it.frame ++ (l ++ previews k held)) (sym bare) in
+             subst (λ l. Within l (previews k all)) whole (now.0 k)
+         | inr other ↦
+             let bare : lone k it.track it.frame ≡ [] = lone_other k it (λ is. other.0 (sym same ∙ is)) in
+             let whole : previews k rest ++ previews k (it ∷ held) ≡ lone k it.track it.frame ++ (previews k rest ++ previews k held)
+               = ap (λ l. previews k rest ++ (l ++ previews k held)) bare ∙ ap (λ l. l ++ (previews k rest ++ previews k held)) (sym bare) in
+             subst (λ l. Within l (previews k all)) whole (now.0 k)
+       ]),
+       now.1, (λ w. let p = now.2 w in omega))
+
+  -- The last of the previews goes back to its queue.
+  pub queue_step : (all : List (ℤ × ℕ × A)) (k : ℕ) (rest : List (Out A)) (it : Out A) (old new : Shelf A)
+      → Within (previews k (rest ++ [ it ]) ++ line old k) all → Within (line new k) (lone k it.track it.frame ++ line old k) → Within (previews k rest ++ line new k) all
+  queue_step all k rest it old new now step =
+      let same : previews k (rest ++ [ it ]) ++ line old k ≡ previews k rest ++ (lone k it.track it.frame ++ line old k)
+        = ap (λ l. l ++ line old k) (previews_append k rest [ it ] ∙ ap (λ l. previews k rest ++ l) (append-nil (lone k it.track it.frame)))
+          ∙ append_assoc (previews k rest) (lone k it.track it.frame) (line old k) in
+      within_trans (previews k rest ++ line new k) (previews k rest ++ (lone k it.track it.frame ++ line old k)) all
+        (within_append (previews k rest) (previews k rest) (line new k) (lone k it.track it.frame ++ line old k) (within_refl (previews k rest)) step)
+        (subst (λ l. Within l all) same now)
+
+  -- What a replacement holds of a track, once a preview came back.
+  pub hold_step : (one : List (ℤ × ℕ × A)) (out rest all line : List (ℤ × ℕ × A)) → Within (out ++ rest) all → Within ((one ++ rest) ++ line) (one ++ (all ++ line))
+  hold_step one out rest all line step =
+      subst (λ l. Within l (one ++ (all ++ line))) (sym (append_assoc one rest line))
+        (within_append one one (rest ++ line) (all ++ line) (within_refl one)
+          (within_append rest all line line (within_trans rest (out ++ rest) all (within_back out rest) step) (within_refl line)))
+
+  last_at : (all : List (Out A)) (n : ℕ) (it : Out A) → n + 1 ≡ length all → get_elem? all n ≡ some it → all ≡ take n all ++ [ it ]
+  last_at [] _ _ _ at = absurd (grind_qf only (at))
+  last_at (x ∷ []) zero it _ at = let one : x ≡ it = grind_qf only (at) in ap (λ y. [ y ]) one
+  last_at (_ ∷ _ ∷ _) zero _ end _ = absurd (omega end)
+  last_at (x ∷ rest) (suc n) it end at = ap (λ l. x ∷ l) (last_at rest n it (omega end) at)
+
+  pub last_out : (all : List (Out A)) (it : Out A) → get_elem? all (length all - 1) ≡ some it → all ≡ take (length all - 1) all ++ [ it ]
+  last_out all it at = last_at all (length all - 1) it (omega (at_bound all (length all - 1) at)) at
+
+  -- What holds of two replacements holds of the handoffs that they are.
+  pub over : (old new : Handoff A) (was now : Replacement A) → old ≡ Pending was → new ≡ Pending now → (P : List (ℤ × ℕ × A) → List (ℤ × ℕ × A) → Type 0) (k : ℕ)
+      → P (next now k) (next was k) → P (course new k) (course old k)
+  over old new was now is_old is_new P k holds = subst (λ (h : Handoff A × Handoff A). P (course h.0 k) (course h.1 k)) (λ i. (sym is_new i, sym is_old i)) holds
+
+  pub none_left : (all : List (Out A)) → get_elem? all (length all - 1) ≡ none → all ≡ []
+  none_left [] _ = refl
+  none_left (x ∷ rest) at = let there = has_some (x ∷ rest) (length (x ∷ rest) - 1) omega in absurd (grind_qf only (at, there.1))
+
+  at_front : (a b : List Bool) (k : ℕ) → k < length a → get_elem? (a ++ b) k ≡ get_elem? a k
+  at_front [] _ _ under = absurd (omega under)
+  at_front (_ ∷ _) _ zero _ = refl
+  at_front (_ ∷ a) b (suc k) under = at_front a b k (omega under)
+
+  at_end : (a : List Bool) (it : Bool) → get_elem? (a ++ [ it ]) (length a) ≡ some it
+  at_end [] _ = refl
+  at_end (_ ∷ a) it = at_end a it
+
+  pub passes_push : (held : List (Out A)) (n : ℕ) (passed : List Bool) (it : Bool) → (it ≡ false → previews n held ≡ []) → Passes held n passed → Passes held (n + 1) (passed ++ [ it ])
+  passes_push held n passed it none_there now =
+      (grind (auto, now.0), (λ k under free. let cases : (k < n) ⊎ (k ≡ n) = omega under in elim cases [
+        | inl below ↦ now.1 k below (λ at. free (at_front passed [ it ] k (omega (below, now.0)) ∙ at))
+        | inr same ↦ subst (λ j. previews j held ≡ []) (sym same) (none_there (open_false it (λ at. free
+            (ap (get_elem? (passed ++ [ it ])) (same ∙ sym now.0) ∙ at_end passed it ∙ ap some at))))
+      ]))
+    where
+      open_false : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+      open_false false _ = refl
+      open_false true not = absurd (not refl)
+
+  -- A preview goes out only of a track that has none here.
+  pub release_step : (held : List (Out A)) (k key : ℕ) (it : Frame A) (now was : List (ℤ × ℕ × A)) → previews key held ≡ []
+      → Within (lone k key it ++ now) was → Within (lone k key it ++ (previews k held ++ now)) (previews k held ++ was)
+  release_step held k key it now was bare step = elim (same_or_not {A = A} key k) [
+    | inl here ↦
+        let none_here = subst (λ j. previews j held ≡ []) here bare in
+        subst (λ l. Within (lone k key it ++ (l ++ now)) (l ++ was)) (sym none_here) step
+    | inr other ↦
+        let gone : lone k key it ≡ [] = ap (λ b. cond b [ entry it ] []) other.1 in
+        subst (λ l. Within (l ++ (previews k held ++ now)) (previews k held ++ was)) (sym gone)
+          (within_append (previews k held) (previews k held) now was (within_refl (previews k held)) (subst (λ l. Within (l ++ now) was) gone step))
+  ]

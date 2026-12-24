@@ -1,0 +1,19 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/spike` compile this same file as Rust.
+
+use crate::{Summable, sum_of, tally};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Summable<'a> }
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    for it in [&[][..], &[1, 2, 3], &[255; 40]] {
+        if let Ok(summable) = Summable::try_from(it) {
+            call!(log, sum_of(log.made(&it, summable)));
+        }
+        call!(log, tally(it));
+    }
+    log.into_text()
+}

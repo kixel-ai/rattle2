@@ -173,9 +173,11 @@ public_fn hls_export::export::size {
     result "Size" "hls_rendition::track::Size"
 }
 public_fn hls_export::export::source {
-    doc What the catalog says of a rendition's track. `track` is the broadcast and the track, in bytes that are the same only for the
-    doc same track. `tag` names the track, its config and the rules that number it. The join `interval` is in nanoseconds.
+    doc What the catalog says of a rendition's track. No two sources of one rendition have the same `id`. `track` is the broadcast and
+    doc the track, in bytes that are the same only for the same track. `tag` names the track, its config and the rules that number it.
+    doc The join `interval` is in nanoseconds.
     total
+    parameter id "u64"
     parameter track "Vec<u8>" "alloc::vec::Vec"
     parameter tag "Token" "hls_escape::text::Token"
     parameter interval "u64"
@@ -256,10 +258,12 @@ public_fn "hls_export::rendition::impl-Rendition::set_max_age" {
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::set_init" {
-    doc The init segment of the newest track, once it is built.
+    doc The init segment of the source that `id` names, once it is built. There is no playlist without that of each of its rows, also
+    doc of a track that was replaced since. After a restart, only one that is built from what came after it counts.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter id "u64"
     parameter init "Option<Token>" "hls_escape::text::Token"
     clause "ensures"
     clause "ensures"
@@ -817,6 +821,8 @@ public_type hls_rendition::track::Source {
     doc What the catalog says of a rendition's track.
     derive "Clone"
     derive "Drop"
+    field "id" "u64" public
+    doc What the caller calls it by, so that it can say later that its init segment is built. No other source of the rendition has it.
     field "track" "Vec<u8>" public
     doc The broadcast and the track, in bytes that are the same only for the same track.
     field "tag" "Token" public

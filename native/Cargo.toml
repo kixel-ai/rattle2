@@ -5,10 +5,6 @@ version = "0.0.0"
 edition.workspace = true
 publish.workspace = true
 
-[lib]
-# It has none, and `cargo test` starts rustdoc without the build lock, so another Cargo may be writing what that reads.
-doctest = false
-
 [dependencies]
 # rind for all of its cryptography, so without rustls's default provider.
 rcgen = { version = "0.14", default-features = false }

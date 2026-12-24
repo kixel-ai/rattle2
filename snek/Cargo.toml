@@ -6,7 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [lib]
-# It has none, and `cargo test` starts rustdoc without the build lock, so another Cargo may be writing what that reads.
+# It has none, and rustdoc reads what was built after cargo let go of its lock, while another task may write it again.
 doctest = false
 
 [dependencies]

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Kixel, 2026-12-24
 
 //! A table of what the next bits of the input stand for.
 
@@ -39,7 +40,7 @@ pub struct Numbers {
 impl Numbers {
     /// The step of a symbol whose extra bits follow `before` others, and all the bits that it takes.
     #[inline(always)]
-    pub fn entry(self, symbol: usize, before: usize) -> (Step, u8)
+    pub const fn entry(self, symbol: usize, before: usize) -> (Step, u8)
         requires { symbol < length self.bases.now × before ≤ 15 }
         ensures symbol { result.0.count ≡ symbol }
         ensures before { result.0.before ≡ before }
@@ -142,25 +143,44 @@ impl Table {
     }
 
     #[inline(always)]
-    pub fn mask(&self) -> u64
-        requires { self.now.bits ≤ 12 }
-        ensures { result ≡ 2 ^ self.now.bits - 1 }
+    pub fn view(&self) -> View<'_>
+        requires { specs.HasRoom self.now self.now.bits }
+        ensures { specs.table result ≡ self.now × specs.Shown result }
     {
-        (1 << self.bits) - 1
+        View {
+            code: &self.code,
+            bits: self.bits,
+            mask: (1 << self.bits) - 1,
+            steps: self.steps.as_slice(),
+            totals: self.totals.as_slice(),
+        }
     }
+}
 
+/// A table that is on the heap, or a constant. `specs.table` is the `Table` that has the same.
+#[derive(Clone, Copy)]
+pub struct View<'a> {
+    pub code: &'a Code,
+    pub bits: usize,
+    pub mask: u64,
+    pub steps: &'a [Step],
+    pub totals: &'a [u8],
+}
+
+impl<'a> View<'a> {
     /// The symbol that the bits start with, if it is one of `numbers`.
     #[inline(always)]
-    pub fn number(&self, numbers: Numbers, bits: Bits) -> Option<(Step, u8)>
-        requires { specs.HasNumbers self.now numbers.bases.now numbers.extras.now }
+    pub fn number(self, numbers: Numbers, bits: Bits) -> Option<(Step, u8)>
+        requires shown { specs.Shown self }
+        requires { specs.HasNumbers (specs.table self) numbers.bases.now numbers.extras.now }
         ensures {
             (input : List ℕ)
             → specs.Reads input bits 15
-            → specs.FindsNumber (specs.lengths_of self.now.code) numbers.bases.now numbers.extras.now
+            → specs.FindsNumber (specs.lengths_of self.code.now) numbers.bases.now numbers.extras.now
                 (specs.num input (specs.position bits)) result
         }
     {
-        let at = (bits.word & self.mask()) as usize;
+        let at = (bits.word & self.mask) as usize;
         if self.totals[at] > NUMBER {
             return Some((self.steps[at], self.totals[at] - NUMBER));
         }

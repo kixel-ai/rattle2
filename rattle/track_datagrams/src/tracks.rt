@@ -1,0 +1,319 @@
+//! The datagram tracks of one owner: moq-net's `model/datagram.rs`.
+//!
+//! A datagram is its payload and a time, which is its key. It is there for the readers that the track has when it is written,
+//! and only for as long as it is fresh. So a track has no groups, no cache and nothing to fetch.
+
+use crate::held::{End, Held, Limits};
+use slab::store::StreamSlab;
+use track_ledger::table::{Id, Table};
+use track_parts::owed::Ticket;
+
+/// The largest payload that QUIC has room for.
+pub const MAX_PAYLOAD: usize = 65535;
+
+/// What a reader finds next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub enum Got {
+    /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    Wait(Ticket),
+    /// A datagram of this time, whose payload `bytes` gives until the next command.
+    Datagram { time: u64, len: u32 },
+    /// The publisher is done, and the reader got all that was left.
+    End,
+    /// The publisher failed.
+    Failed,
+}
+
+/// What became of a datagram.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub enum Sent {
+    Held,
+    /// The track has no readers.
+    Unread,
+    /// All slabs are in use.
+    NoRoom,
+    /// The track ended, or the payload is too large.
+    Refused,
+}
+
+/// Which reader waits at the tail, with which waker.
+#[derive(Clone, Copy)]
+struct Parked {
+    ticket: Ticket,
+    waker: u64,
+}
+
+#[derive(Drop)]
+struct Reader {
+    track: Id,
+    /// The place of the next one for it.
+    next: u64,
+    /// Whether it still has the one before that in hand.
+    holds: bool,
+    /// None for one that only passes on what another subscription brings.
+    priority: Option<i8>,
+    parked: Option<Parked>,
+}
+
+pub struct Datagrams {
+    store: StreamSlab,
+    tracks: Table<Held>,
+    readers: Table<Reader>,
+    woken: Vec<u64>,
+    now: u64,
+    limits: Limits,
+}
+
+impl Datagrams {
+    /// `slabs` slabs of `size` bytes are for the payloads of all tracks.
+    #[total]
+    pub fn new(limits: Limits, size: u32, slabs: u32) -> Datagrams {
+        Datagrams {
+            store: StreamSlab::new(size, slabs),
+            tracks: Table::new(),
+            readers: Table::new(),
+            woken: Vec::new(),
+            now: 0,
+            limits,
+        }
+    }
+
+    /// The time, which never goes back.
+    #[total]
+    pub fn advance(&mut self, now: u64) {
+        self.now = self.now.max(now);
+    }
+
+    #[total]
+    pub fn pop_woken(&mut self) -> Option<u64> {
+        self.woken.pop()
+    }
+
+    /// How many bytes of slabs it has.
+    #[total]
+    pub fn allocated(&self) -> u64 {
+        self.store.allocated()
+    }
+
+    // ---- The publisher
+
+    #[total]
+    pub fn open_track(&mut self) -> Option<Id> {
+        match self.tracks.insert(Held::new()) {
+            Ok(id) => Some(id),
+            Err(held) => {
+                held.end_of(&mut self.store, &mut self.woken);
+                None
+            }
+        }
+    }
+
+    /// Sends a datagram to the readers that the track has now.
+    #[total]
+    pub fn write(&mut self, track: Id, time: u64, bytes: &[u8]) -> Sent {
+        if bytes.len() > MAX_PAYLOAD {
+            return Sent::Refused;
+        }
+        let Some(held) = self.tracks.get(track) else { return Sent::Refused };
+        if !held.has_room() {
+            return Sent::Refused;
+        }
+        if held.readers == 0 {
+            return Sent::Unread;
+        }
+        let piece = match self.store.append_whole(bytes) {
+            Some(piece) => piece,
+            None => {
+                self.sweep();
+                match self.store.append_whole(bytes) {
+                    Some(piece) => piece,
+                    None => return Sent::NoRoom,
+                }
+            }
+        };
+        if let Some(held) = self.tracks.get_mut(track) {
+            if held.has_room() {
+                held.push(piece, time, self.now, self.limits, &mut self.store, &mut self.woken);
+                return Sent::Held;
+            }
+        }
+        self.store.release(piece);
+        Sent::Refused
+    }
+
+    /// Lets go of what is old on all tracks. An idle one looks only when it is read or written.
+    #[total]
+    pub fn sweep(&mut self) {
+        'tracks: for slot in 0..self.tracks.slots() {
+            if let Some(id) = self.tracks.at(slot) {
+                if let Some(held) = self.tracks.get_mut(id) {
+                    held.trim(self.now, self.limits, &mut self.store);
+                }
+            }
+        }
+    }
+
+    /// The most urgent reader's priority. `None` if there is no reader that has one.
+    #[total]
+    pub fn priority(&self, track: Id) -> Option<i8> {
+        self.tracks.get(track)?.priority()
+    }
+
+    /// What it holds for readers that are behind, with what each costs beside its payload.
+    #[total]
+    pub fn held(&self, track: Id) -> u64 {
+        match self.tracks.get(track) {
+            Some(held) => held.bytes(),
+            None => 0,
+        }
+    }
+
+    /// No more come. The readers still get what is there.
+    #[total]
+    pub fn finish(&mut self, track: Id) {
+        self.end(track, End::Finished);
+    }
+
+    /// The same, but at once.
+    #[total]
+    pub fn abort(&mut self, track: Id) {
+        self.end(track, End::Failed);
+    }
+
+    #[total]
+    fn end(&mut self, track: Id, end: End) {
+        let Some(held) = self.tracks.get_mut(track) else { return };
+        if held.ended().is_some() {
+            return;
+        }
+        held.finish(end, &mut self.woken);
+        if end == End::Failed {
+            held.clear(&mut self.store);
+        }
+        self.forget(track);
+    }
+
+    /// Forgets a track that ended, once its last reader is gone.
+    #[total]
+    fn forget(&mut self, track: Id) {
+        let is_over = match self.tracks.get(track) {
+            Some(held) => held.ended().is_some() && held.readers == 0,
+            None => false,
+        };
+        if is_over {
+            if let Some(held) = self.tracks.take(track) {
+                held.end_of(&mut self.store, &mut self.woken);
+            }
+        }
+    }
+
+    // ---- The readers
+
+    /// Reads what is written from now on. `None` if the track ended.
+    #[total]
+    pub fn open_reader(&mut self, track: Id, priority: Option<i8>) -> Option<Id> {
+        let held = self.tracks.get_mut(track)?;
+        if held.ended().is_some() || held.readers == u32::MAX {
+            return None;
+        }
+        let id = self.readers.insert(Reader { track, next: held.next(), holds: false, priority, parked: None }).ok()?;
+        held.readers = held.readers.saturating_add(1);
+        held.rank(None, priority);
+        Some(id)
+    }
+
+    #[total]
+    pub fn set_priority(&mut self, reader: Id, priority: i8) {
+        let Some(it) = self.readers.get_mut(reader) else { return };
+        let from = std::mem::replace(&mut it.priority, Some(priority));
+        if let Some(held) = self.tracks.get_mut(it.track) {
+            held.rank(from, Some(priority));
+        }
+    }
+
+    /// Takes the next datagram. After `Wait`, `waker` comes out of `pop_woken` when it has to be called again.
+    #[total]
+    pub fn poll(&mut self, reader: Id, waker: u64) -> Got {
+        let Some(it) = self.readers.get_mut(reader) else { return Got::Failed };
+        let Some(held) = self.tracks.get_mut(it.track) else { return Got::Failed };
+        if let Some(parked) = it.parked.take() {
+            if held.epoch() == parked.ticket.epoch() && parked.waker == waker {
+                it.parked = Some(parked);
+                return Got::Wait(parked.ticket);
+            }
+            held.unpark(parked.ticket, reader.slot(), &mut self.woken);
+        }
+        let from = drop_hand(it, held);
+        let Some(place) = held.find(from, self.now, self.limits) else {
+            // With nothing to give, what is old still goes.
+            held.trim(self.now, self.limits, &mut self.store);
+            match held.ended() {
+                Some(End::Finished) => return Got::End,
+                Some(End::Failed) => return Got::Failed,
+                None => {}
+            }
+            let Some(ticket) = held.park(reader.slot(), waker) else { return Got::Failed };
+            it.parked = Some(Parked { ticket, waker });
+            return Got::Wait(ticket);
+        };
+        held.pass(from, place);
+        it.next = place.saturating_add(1);
+        it.holds = true;
+        held.trim(self.now, self.limits, &mut self.store);
+        match held.get(place) {
+            Some((time, piece)) => Got::Datagram { time, len: piece.len() },
+            None => Got::Failed,
+        }
+    }
+
+    /// The payload of the datagram that `poll` gave last.
+    #[total]
+    pub fn bytes(&self, reader: Id) -> Option<&[u8]> {
+        let it = self.readers.get(reader)?;
+        if !it.holds {
+            return None;
+        }
+        let (_, piece) = self.tracks.get(it.track)?.get(it.next.checked_sub(1)?)?;
+        self.store.get(piece)
+    }
+
+    /// Ends a reader. If it was parked, its waker comes out once more.
+    #[total]
+    pub fn close_reader(&mut self, reader: Id) {
+        let Some(mut it) = self.readers.take(reader) else { return };
+        if let Some(held) = self.tracks.get_mut(it.track) {
+            if let Some(parked) = it.parked {
+                held.unpark(parked.ticket, reader.slot(), &mut self.woken);
+            }
+            let from = drop_hand(&mut it, held);
+            held.pass(from, held.next());
+            held.rank(it.priority, None);
+            held.readers = held.readers.saturating_sub(1);
+            held.trim(self.now, self.limits, &mut self.store);
+        }
+        self.forget(it.track);
+    }
+
+    /// The end of all of it. Gives the wakers of those who still waited.
+    #[total]
+    pub fn close(self) -> Vec<u64> {
+        let Datagrams { mut store, mut tracks, readers: _, mut woken, now: _, limits: _ } = self;
+        'tracks: while let Some(held) = tracks.pop() {
+            held.end_of(&mut store, &mut woken);
+        }
+        tracks.destroy_empty();
+        woken
+    }
+}
+
+/// The reader is done with what it got last. Gives where it goes on.
+#[total]
+fn drop_hand(it: &mut Reader, held: &mut Held) -> u64 {
+    if it.holds {
+        it.holds = false;
+        held.pass(it.next.saturating_sub(1), it.next);
+    }
+    it.next
+}

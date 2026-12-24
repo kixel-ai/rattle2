@@ -97,3 +97,24 @@ fn more_costs_in_proportion() {
         assert!(most <= sent.len() + 3 * given + 192 * KIB, "{most}");
     }
 }
+
+#[test]
+fn fixed_codes_need_no_tables() {
+    // A stored block, one with the fixed codes, and one with its own.
+    let stored = b"\x00\x03\x00\xfc\xffmoq\x00".to_vec();
+    let fixed = Encoder::new().frame(b"moq").expect("it compresses");
+    assert_eq!(fixed[0] >> 1 & 3, 1);
+    let own: Vec<u8> = (0..4096u32)
+        .map(|it| (it.wrapping_mul(2_654_435_761) >> 24) as u8 % 23)
+        .collect();
+    let made = Encoder::new().frame(&own).expect("it compresses");
+    assert_eq!(made[0] >> 1 & 3, 2);
+    let calls = |sent: &[u8], size| {
+        let mut decoder = Decoder::new();
+        let (answer, calls, _) = allocated(|| decoder.frame(sent, size));
+        assert!(answer.is_ok());
+        calls
+    };
+    assert_eq!(calls(&fixed, 3), calls(&stored, 3));
+    assert!(calls(&made, own.len()) > calls(&fixed, 3));
+}

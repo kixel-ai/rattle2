@@ -747,6 +747,182 @@ public_impl moq_archive_objects "crate::fmt::Debug" for "Invalid < >"
 public_impl moq_archive_objects "crate::fmt::Debug" for "Unit < >"
 public_impl moq_archive_objects "crate::fmt::Debug" for "Group < >"
 public_impl moq_archive_objects "crate::fmt::Debug" for "Object < >"
+public_fn "moq_archive::index::impl-Verdict::fate" {
+    on "Verdict" "moq_archive::index::Verdict"
+    total
+    receiver "&self" "moq_archive::index::Verdict"
+    parameter group "u64"
+    result "Fate" "moq_archive::index::Fate"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::new" {
+    on "Start" "moq_archive::key::Start"
+    total
+    parameter group "u64"
+    parameter frame "u64"
+    result "Result<Start, Refused>" "moq_archive::key::Start" "moq_archive::key::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::group" {
+    on "Start" "moq_archive::key::Start"
+    total
+    receiver "&self" "moq_archive::key::Start"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::frame" {
+    on "Start" "moq_archive::key::Start"
+    total
+    receiver "&self" "moq_archive::key::Start"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Frame::timestamp" {
+    on "Frame" "moq_archive::table::Frame"
+    total
+    receiver "&self" "moq_archive::table::Frame"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Frame::start" {
+    on "Frame" "moq_archive::table::Frame"
+    total
+    receiver "&self" "moq_archive::table::Frame"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Frame::len" {
+    on "Frame" "moq_archive::table::Frame"
+    total
+    receiver "&self" "moq_archive::table::Frame"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Entry::sequence" {
+    on "Entry" "moq_archive::table::Entry"
+    total
+    receiver "&self" "moq_archive::table::Entry"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Entry::end" {
+    on "Entry" "moq_archive::table::Entry"
+    total
+    receiver "&self" "moq_archive::table::Entry"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Entry::frames" {
+    on "Entry" "moq_archive::table::Entry"
+    total
+    receiver "&self" "moq_archive::table::Entry"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Run::new" {
+    on "Run" "moq_archive::table::Run"
+    total
+    parameter start "u64"
+    parameter end "u64"
+    result "Run" "moq_archive::table::Run"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Run::start" {
+    on "Run" "moq_archive::table::Run"
+    total
+    receiver "&self" "moq_archive::table::Run"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Run::end" {
+    on "Run" "moq_archive::table::Run"
+    total
+    receiver "&self" "moq_archive::table::Run"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Table::frame_start" {
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Table::payload" {
+    doc Where the payloads start.
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Table::entry" {
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    parameter at "usize"
+    result "Option<Entry>" "moq_archive::table::Entry"
+}
+public_fn "moq_archive::table::impl-Table::frame" {
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    parameter at "usize"
+    result "Option<Frame>" "moq_archive::table::Frame"
+}
+public_fn "moq_archive::table::impl-Table::is_recorded" {
+    doc Whether it is of version 3, so that it says which groups were skipped.
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    result "bool"
+}
+public_fn "moq_archive::table::impl-Table::skip" {
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    parameter at "usize"
+    result "Option<Run>" "moq_archive::table::Run"
+}
+public_fn moq_archive::table::decode {
+    doc Reads a whole object's table, before any payload. `timed` says whether its frames have timestamps.
+    total
+    parameter bytes "&[u8]"
+    parameter timed "bool"
+    result "Result<Table, Broken>" "moq_archive::table::Table" "moq_archive::table::Broken"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-SkipRecord::len" {
+    on "SkipRecord" "moq_archive::table::SkipRecord"
+    total
+    receiver "&self" "moq_archive::table::SkipRecord"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-SkipRecord::get" {
+    on "SkipRecord" "moq_archive::table::SkipRecord"
+    total
+    receiver "&self" "moq_archive::table::SkipRecord"
+    parameter at "usize"
+    result "Option<Run>" "moq_archive::table::Run"
+}
+public_fn moq_archive::table::decode_skips {
+    doc Reads a record of only skips.
+    total
+    parameter bytes "&[u8]"
+    result "Result<SkipRecord, Broken>" "moq_archive::table::SkipRecord" "moq_archive::table::Broken"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
 crate rangemap
 crate kio
 crate paths
@@ -781,6 +957,29 @@ public_type moq_archive::index::Verdict {
     send
     sync
     drop "moq_archive::index::Verdict::impl-Drop::drop"
+}
+public_type moq_archive::index::Fate {
+    doc What became of a group, with all beside it that the same became of.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Unknown" unit
+    doc Nothing says, or it isn't in the hole.
+    variant "Skipped" tuple
+    field "0" "Run" private
+    variant "Lost" tuple
+    field "0" "Run" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::index::Fate::impl-Drop::drop"
 }
 public_type moq_archive::key::Refused {
     doc Why a key or an object is refused.
@@ -824,6 +1023,70 @@ public_type moq_archive::key::Start {
     implements "Eq"
     drop "moq_archive::key::Start::impl-Drop::drop"
 }
+public_type moq_archive::table::Broken {
+    doc Why a table is refused.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Version" unit
+    variant "Table" unit
+    doc Cut short, or it contradicts itself.
+    variant "Id" unit
+    doc A number is over [`ID_MAX`].
+    variant "Sequence" unit
+    doc Out of order.
+    variant "Empty" unit
+    doc There is nothing in it.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::table::Broken::impl-Drop::drop"
+}
+public_type moq_archive::table::Frame {
+    doc One frame's place in what follows the table.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "timestamp" "Option<u64>" public
+    field "start" "u64" public
+    field "len" "u64" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::table::Frame::impl-Drop::drop"
+}
+public_type moq_archive::table::Entry {
+    doc A group, and how many of the frames are its own.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "sequence" "u64" public
+    field "end" "Option<u64>" public
+    field "frames" "usize" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::table::Entry::impl-Drop::drop"
+}
 public_type moq_archive::table::Run {
     doc Groups that the source skipped, from `start` to before `end`.
     derive "Clone"
@@ -860,4 +1123,14 @@ public_type moq_archive::table::Table {
     sync
     implements "Debug"
     drop "moq_archive::table::Table::impl-Drop::drop"
+}
+public_type moq_archive::table::SkipRecord {
+    doc A record of only skips.
+    derive "Debug"
+    derive "Drop"
+    field "runs" "Vec<Run>" public
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive::table::SkipRecord::impl-Drop::drop"
 }

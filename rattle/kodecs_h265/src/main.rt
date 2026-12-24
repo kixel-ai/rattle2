@@ -21,7 +21,7 @@ pub mod trace;
 pub mod vps;
 mod vui;
 
-/// 0 if the cases find no wrong byte. In `bugs.py` it compares them with the interpreter's answers instead.
+/// 0 if the cases find no wrong byte.
 fn main() -> u8 {
     if cases::stream_cases(&[0, 0, 1, 68, 1, 192]) == 0 { 1 } else { 0 }
 }

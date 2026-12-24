@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [176 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [181 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -83,6 +83,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`rattle-worker`](worker), the queues between those engines, has no data race, and every reader gets the newest group | **Tested**, [as below](#workers) |
 | [`moq_model`](#groups-and-frames), what `moq-net` decides about groups and frames, never panics or overflows, always ends, and stays within its byte budgets | **Proven** by Rattle, about its MIR, [as below](#groups-and-frames) |
 | `moq_model` answers as `moq-net` does | **Tested**, [as below](#groups-and-frames) |
+| [`flate`](#deflate), a DEFLATE codec for the frames of a group, reads back every frame that it wrote, refuses what isn't DEFLATE, and keeps at most 64 KiB of a group | **Proven** by Rattle, about its MIR, [as below](#deflate) |
+| `flate` and `zlib-rs` read what the other writes, and refuse the same frames but for one kind | **Tested**, [as below](#deflate) |
 | [`moq_track`](#tracks), an engine for a worker's tracks and their cache, strands no reader that waits for a chunk or a group, and never costs more than its maximum | **Proven** by Rattle, about its MIR, [as below](#tracks) |
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
 | [`moq_session`](#sessions), one path of a moq-lite session as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
@@ -1864,7 +1866,7 @@ What `moq-net` decides about groups and frames, apart from its cache, at the sam
 | The map and the list behind an ordered map agree: every key has its own node, and that node has the key | **Proven** ([`Ordered`](rattle/moq_data/specs/Ordered.antt)). That the list goes from the newest entry to the oldest is only **tested** |
 | A slot's key is never used again, and finds the value that was put there | **Proven** ([`Slots`](rattle/moq_data/src/slots.rt)) |
 | A group is handed out once, unless it was given back | **Proven** ([`Delivered`](rattle/moq_record/src/delivered.rt)), over the proven [ranges](#ranges) |
-| Inflating never writes beyond the size that a frame declared, and only a frame of exactly that size is whole | **Proven** of [`Output`](rattle/moq_data/src/flate.rt), which `rattle-model` asks before and after each call of the codec. The codec, `zlib-rs`, and that code around it are only **tested** |
+| Inflating never writes beyond the size that a frame declared, and only a frame of exactly that size is whole | **Proven** of [`Output`](rattle/moq_data/src/flate.rt), which `rattle-model` asks before and after each call of the codec. The codec, `zlib-rs`, and that code around it are only **tested**. [Ours](#deflate) can take its place |
 | A peer can't pick keys that collide | **Trusted** to SipHash and the system's random numbers. Rattle's `HashMap` promises nothing of a hasher with keys, so a map hashes [a tag](rattle/moq_data/src/seeds.rt) that SipHash made. That equal keys have equal tags is only **tested** |
 | What it reports as skipped or lost, which reads it wakes, and every other answer is `moq-net`'s | **Tested** by `just model`: 500,000 random scripts for each of eight parts, and 125,000 groups of compressed frames |
 
@@ -1875,6 +1877,47 @@ What differs from `moq-net`:
 - Some of `moq-net`'s accessors aren't here, as nothing calls them yet.
 
 **The Rust is tested** on [481 recorded scripts](rattle/moq_model/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs half of them, and Miri the short ones.
+
+## DEFLATE
+
+[`flate`](rattle/flate) is the codec of `moq-net`'s compressed groups: one raw DEFLATE stream (RFC 1951) for a group, with a sync flush after each frame, whose last four bytes aren't sent (RFC 7692, 7.2.1). `moq-net` has `zlib-rs` for it, behind `flate2`. Rattle's own `examples/zlib` compresses a whole input at once, so we added what keeps a window from one frame to the next, a block writer that ends in a flush, and an encoder and a decoder around them. [`rattle/zlib`](rattle/zlib/NOTICE) has the crates of that example that we use, with [a few small changes](rattle/zlib/changes.patch).
+
+| Claim | How we know |
+|---|---|
+| All frames of a group that our encoder writes, our decoder gives back as they were, however many, and whatever they hold | **Proven** by Rattle, about its MIR ([`round_trip`](rattle/flate/src/trip.rt)), for `usize` of 32 and 64 bits |
+| Neither panics, overflows, or reads out of bounds, whatever the bytes, and both always end | **Proven** |
+| A frame that the decoder takes has the size that it declared, and is what [the specification](rattle/flate/flate_flush/specs/Flush.antt) says its bits mean after the frames before it. One that it calls malformed has no meaning there | **Proven** ([`Answers`](rattle/flate/flate_inflate/specs/Lib.antt)), over that example's specification of a block |
+| What the encoder sends is within `moq-net`'s own `flate::bound` | **Proven** |
+| Between frames, the encoder keeps at most 64 KiB of what the group had, and the decoder 65,858 bytes | **Proven** |
+| That specification is DEFLATE as others have it | **Tested**: `zlib-rs` reads what we write, we read what it writes, and both refuse the same broken frames, [but for one kind](#where-it-differs-from-zlib-rs) |
+
+`just flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. 300,000 of those had 7.2 million frames, of which both refused 1.7 million, and ours another 0.3 million that stop inside a block. **The Rust is tested** on [273 cases](rattle/flate/cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release, AddressSanitizer, wasm32 and armv7. Miri runs the short cases.
+
+### Where it differs from zlib-rs
+
+- **A frame that stops inside a block is refused.** `zlib-rs` gives what it has so far, and waits. No writer that flushes sends one, so for `moq-net` it's a broken frame.
+- **The decoder refuses a size that no frame this short can have** (about 1,032 bytes for each that was sent), before it allocates anything for it. For any other it allocates about twice what was declared, so a caller still has to cap that, as `moq-net` does at 32 MiB.
+- **The encoder has one level.** It tries up to 16 places for a match, where `zlib-rs` tries up to 128 at level 6, and it takes no dictionary.
+
+### What it costs
+
+For a frame of each track, in user space on one core of a Core Ultra 7 270K Plus. Reading is of what `zlib-rs` sent at level 6, which is `moq-net`'s. `just flate-native` measures all three, with Rattle's own compiler for x86-64 as the last:
+
+| Track, and bytes per frame | Sent by `zlib-rs`, and by ours | Instructions to write: `zlib-rs` | `mir2rs` | Rattle `-O3` | To read: `zlib-rs` | `mir2rs` | Rattle `-O3` |
+|---|---|---|---|---|---|---|---|
+| Telemetry, 321 | 59.5, 56.5 | 44,425 | 16,763 | 15,126 | 5,852 | 3,303 | 2,537 |
+| Routes, 113 | 23.8, 23.1 | 24,874 | 6,048 | 5,488 | 2,931 | 2,343 | 1,710 |
+| `moq-stats`, 1,872 | 301.0, 290.7 | 155,009 | 130,307 | 115,000 | 31,426 | 24,731 | 20,983 |
+| A log, 140 | 35.8, 35.5 | 30,828 | 7,572 | 6,913 | 3,796 | 2,699 | 1,982 |
+| Catalogs, 1,466 | 429.3, 425.2 | 158,014 | 112,689 | 98,933 | 43,830 | 44,993 | 34,780 |
+| `moq-net`'s `group_inflate`, 223 | 8.7, 8.7 | 15,850 | 4,271 | 3,713 | 1,775 | 1,481 | 1,057 |
+| `moq-net`'s `group_compressed_updates`, 513 | 26.0, 24.0 | 24,590 | 8,501 | 7,070 | 5,273 | 3,496 | 2,222 |
+
+- **It writes 1.4 to 8.5 times as fast** as `zlib-rs` by the clock (`just flate-bench bench`, through `mir2rs`), and sends a little less. For each frame, `zlib-rs` clears a buffer of 48 KiB, and for each group a table of 128 KiB, which costs it more than most of these frames do.
+- **It reads 0.5 to 1.4 times as fast.** It wins on `moq-stats`, telemetry and catalogs. It loses on groups of tiny frames, where its window grows from nothing in each new decoder. Those take 4 µs for 32 frames.
+- **An encoder has up to 210 KiB**, and that of `zlib-rs` 384 KiB.
+
+[`rattle-model`](model) still has `zlib-rs`.
 
 ## Tracks
 
@@ -2657,6 +2700,10 @@ just lock-free-bench sim        # count the audio ring's and the cells' instruct
 just worker-bench bench         # time an engine per worker beside moq's shared track (or sim, latency 50 1 2048, heap 2048)
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
+just flate                      # compare the DEFLATE codec with zlib-rs on moq's compressed tracks and random groups
+just flate-record               # record some of those frames again, for `just ci` to compare with
+just flate-bench bench          # time it beside zlib-rs, or count instructions (sim)
+just flate-native               # count its instructions and cycles through mir2rs and as Rattle compiles it at -O3
 just drift                      # list what changed in moq and kodecs since we ported it
 just mir                        # prove what we ship as Rust again, keep its MIR, and rewrite the MIR's hashes and the answers (or name some: just mir moq_wire)
 just upload                     # upload the MIR that this host proved, for hosts without Rattle

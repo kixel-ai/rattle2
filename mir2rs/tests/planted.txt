@@ -56,6 +56,11 @@ model-saturating | saturating | moq_model | interpreter | debug | left == right
 model-precondition | subtraction | moq_model | interpreter | debug | unsafe precondition
 model-bounds | bounds | moq_model | interpreter flate_cases | asan | -buffer-overflow
 model-leak | leak | moq_model | moq | asan | LeakSanitizer
+flate-remainder | remainder | flate | interpreter | debug | left == right
+flate-less | less | flate | interpreter | debug | unsafe precondition
+flate-precondition | subtraction | flate | interpreter | debug | unsafe precondition
+flate-bounds | bounds | flate | interpreter | asan | -buffer-overflow
+flate-leak | leak | flate | interpreter | asan | LeakSanitizer
 track-saturating | saturating | moq_track | interpreter | debug | left == right
 track-precondition | subtraction | moq_track | interpreter | debug | unsafe precondition
 track-bounds | bounds | moq_track | interpreter cache_cases | debug | left == right

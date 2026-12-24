@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.flate.crate.given {𝓁} as given
+from Rattle.flate.specs use InStep
+from Rattle.lemmas.specs.Base use length, take, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub trip-round_trip : given.trip-round_trip-given
+trip-round_trip = record {
+  frames = λ now.
+      (now.at ≤ length now.frames.now) × (now.got ≡ take now.at now.frames.now) × InStep now.from now.to;
+  frames-measure = λ now. length now.frames - now.at;
+}

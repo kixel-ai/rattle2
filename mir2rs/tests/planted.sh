@@ -92,6 +92,8 @@ owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", tru
 owned-sync|boundary|owned|debug|boundary.rs|("Sync", shape.is_sync)|("Sync", true)|as Rattle has them
 enum-variant|boundary|crossing|debug|boundary.rs|{index} => {},", whole(&rust, outgoing)|{} => {},", index ^ 1, whole(&rust, outgoing)|unreachable_unchecked
 wire-variant|moq_wire|moq values_cross|debug|boundary.rs|{index} => {},", whole(&rust, outgoing)|{} => {},", index ^ 1, whole(&rust, outgoing)|unreachable_unchecked
+auth-variant|rattle2-moq|recorded|debug|boundary.rs|{index} => {},", whole(&rust, outgoing)|{} => {},", if index ^ 1 < value.variants.len() { index ^ 1 } else { index }, whole(&rust, outgoing)|left == right
+enum-number|boundary|crossing|debug|boundary.rs|" = {}", numbers[index]|" = {}", numbers[index] + 1|left == right
 enum-field|boundary|crossing a_vec_crosses|debug|surface.rs|number(narrow.offsets[variant][field], wide.offsets[variant][field])|number(narrow.offsets[variant][0], wide.offsets[variant][0])|misaligned pointer
 enum-invariant|mir2rs|refuse|debug|boundary.rs|variant.ghosts.first()|variant.ghosts.get(1)|real_types_that_safe_rust_cannot_have
 enum-drop|mir2rs|refuse|debug|boundary.rs|if *it == format!("{path}::impl-Drop::drop")|if !it.is_empty()|real_types_that_safe_rust_cannot_have
@@ -134,6 +136,13 @@ stand-in-room|boundary|values|debug|surface.rs|(it.f0.cast::<{element}>(), it.f1
 own-allocator|mir2rs|runs|debug|emit.rs|path.strip_prefix(HEAP)|path.strip_prefix("global::extern-")|a_program_can_have_its_own_allocator
 other-allocator|mir2rs|refuse|debug|surface.rs|if !self.types.has_own_heap() {|if false {|references_to_what_rust_lays_out_itself
 other-trait|mir2rs|runs|debug|arms.rs|!= trait_name => return false|!= trait_name => return true|is of another trait
+name-order|mir2rs|names|debug|boundary.rs|names.push(parameter.name.clone());|names.insert(0, parameter.name.clone());|parameters_have_their_names
+name-plain|mir2rs|names|debug|boundary.rs|&& name.contains(|&& "a".contains(|parameters_have_their_names
+doc-code|mir2rs|names|debug|boundary.rs|format!("{spaces}{it}text")|format!("{spaces}{it}")|docs_go_with_their_items
+crate-stand-in|mir2rs|names|debug|boundary.rs|if self.stand_ins.contains_key(name) {|if false {|types_of_other_crates_without_a_rule
+crate-alias|mir2rs|names|debug|surface.rs|.next() != Some(name))|.next().is_none())|types_of_other_crates_without_a_rule
+crate-names|mir2rs|names|debug|boundary.rs|self.wrapped[..done - 1].iter()|self.wrapped[..0].iter()|two_types_of_one_name
+crate-derives|mir2rs|refuse|debug|boundary.rs|for name in &shape.implements {|for name in &Vec::<String>::new() {|what_a_type_derives
 long-name|mir2rs|runs|debug|types.rs|const MAX_NAME: usize = 2000|const MAX_NAME: usize = 200_000_000|the names are too long
 fold-names|mir2rs|runs|debug|fold.rs|classes[it]|classes[it] * 0|only_what_does_the_same_is_there_once
 fold-callees|boundary|interpreter|debug|fold.rs|classes[it]|if items[it].text.starts_with("pub unsafe fn") { 0 } else { classes[it] }|SIGABRT

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Compares the TypeScript, Python and C that rust2 writes for `rattle2-moq` with what the Rust answers.
+# Compares the TypeScript, Python and C that rust2 writes for `rattle2-moq` with what the Rust answers. The TypeScript runs in
+# Node and in headless Chromium, and the C with AddressSanitizer.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -12,18 +13,30 @@ cargo run --release -p rattle2-moq --example vectors -- rattle/moq_wire/moq.txt 
 wait "$build"
 
 typescript() {
-	cp ffi/test.ts ffi/node.d.ts "$out/built/"
+	cp ffi/{test.ts,node.d.ts,browser.mjs} "$out/built/"
 	echo '{ "type": "module" }' >"$out/built/package.json"
 	tsc --noEmit --strict --module nodenext --target esnext --allowImportingTsExtensions --skipLibCheck "$out"/built/{node.d,test}.ts
-	node "$out/built/test.ts" "$out/vectors.jsonl"
+	node --disable-warning=ExperimentalWarning "$out/built/browser.mjs" "$out/vectors.jsonl"
 }
 c() {
-	cc -std=c11 -Wall -Wextra -Werror -I "$out/built/ffi/include" ffi/test.c -L "$out/built/c" -lrattle2_moq -Wl,-rpath,"$out/built/c" -o "$out/test"
+	local header=$out/built/ffi/include/rattle2_moq.h it
+	python3 ffi/calls.py "$header" >"$out/calls.c"
+	cp ffi/test.c "$out/"
+	for it in test calls; do
+		cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -fsanitize=address,undefined -I "$out/built/ffi/include" "$out/$it.c" -L "$out/built/c" -lrattle2_moq -Wl,-rpath,"$out/built/c" -o "$out/$it"
+	done
 	"$out/test"
+	python3 ffi/calls.py "$out/vectors.jsonl" "$header" "$out/calls"
 }
-typescript &
-jobs=($!)
-c &
-jobs+=($!)
-PYTHONPATH=$out/built/ffi/python python3 ffi/test.py "$out/vectors.jsonl"
-for job in "${jobs[@]}"; do wait "$job"; done
+python() {
+	PYTHONPATH=$out/built/ffi/python python3 ffi/test.py "$out/vectors.jsonl"
+}
+# Each says what it finds, whatever the others do.
+jobs=()
+for language in typescript python c; do
+	"$language" &
+	jobs+=($!)
+done
+failed=0
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+exit "$failed"

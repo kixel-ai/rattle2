@@ -749,6 +749,8 @@ dependencies = [
  "moq_auth",
  "moq_mux_core",
  "moq_wire",
+ "rand",
+ "rand_pcg",
  "serde_json",
  "slab",
  "swole",

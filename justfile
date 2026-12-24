@@ -147,6 +147,10 @@ slab-bench mode *args:
 ffi-measure:
     quest gate ffi/measure.sh
 
+# Check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant.
+ffi-bugs:
+    quest gate ffi/planted.sh
+
 # Time the same calls from Rust.
 ffi-bench:
     nix develop .#bench --command quest gate swole bench -- -p rattle2-moq --bench calls

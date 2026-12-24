@@ -22,8 +22,14 @@ impl Engine {
     /// Whether a group's writer has to wait, for it is more than `window` ahead. Its waker then comes out of `pop_woken` once a
     /// reader takes something, or once none is left to wait for. It never has to while a reader took all that there is, since
     /// that one waits for the writer.
+    ///
+    /// It has to wait too after `Taken::Part`, until there may be room for the rest, or until its group is gone.
     #[total]
     pub fn hold(&mut self, id: Id, partial: u64, window: u64, waker: u64) -> bool {
+        let Some(cached) = self.groups.get(id) else { return false };
+        if cached.stall.is_some() && self.wait_room(id, waker) {
+            return true;
+        }
         let Some(cached) = self.groups.get(id) else { return false };
         let Some(lead) = cached.group.lead() else { return false };
         if lead.saturating_add(partial) <= window || !self.is_owed(id) {

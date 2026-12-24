@@ -1,0 +1,109 @@
+//! What Rust gets: no `requires`, and no value that has to be used up. An entry is a number here, which each call looks up.
+
+use std::slot::{self, Slot};
+
+use crate::priority::{Priority, PriorityState};
+use crate::track::Order;
+use wait::ticket::{Dispatch, WokenTicket};
+
+/// A session's group streams, each with a rank. After a call that says so, `pop_woken` gives the tasks to wake.
+pub struct Queue {
+    state: PriorityState,
+    /// The tickets that nobody took yet. A vector of them is linear, which this isn't.
+    tickets: Slot<Vec<WokenTicket>>,
+    ghost rests: { specs.queue.Rests state.entries state.vec state.overflow },
+    ghost full: { specs.IsFull tickets },
+}
+
+impl Drop for Queue {
+    /// Nobody hears of the tickets that are left, so take them all before if someone waits.
+    fn drop(&mut self) {
+        let mut tickets = std::mem::replace(self.tickets.get_mut(), Vec::new());
+        'left: while let Some(ticket) = tickets.pop() {
+            number_of(ticket);
+        }
+        tickets.destroy_empty();
+    }
+}
+
+struct Number {
+    of: u64,
+}
+
+impl Dispatch for Number {
+    ghost wakes = { λ _ waker new. new.of ≡ waker };
+
+    #[inline]
+    fn wake(&mut self, waker: u64) {
+        self.of = waker;
+    }
+}
+
+#[inline]
+fn number_of(ticket: WokenTicket) -> u64
+    ensures { result ≡ ticket }
+{
+    let mut number = Number { of: 0 };
+    ticket.deliver(&mut number);
+    let Number { of } = number;
+    of
+}
+
+impl Queue {
+    pub fn new() -> Queue {
+        let [tickets] = slot::from_array([Vec::new()]);
+        Queue { state: PriorityState::new(), tickets }
+    }
+
+    /// Adds a stream, and gives the number of its entry. Another one has it only after `remove`. Then call `pop_woken`.
+    pub fn insert(&mut self, priority: Priority) -> usize {
+        self.state.insert(priority, self.tickets.get_mut())
+    }
+
+    /// Takes an entry out. Says if it was there. Then call `pop_woken`.
+    pub fn remove(&mut self, id: usize) -> bool {
+        let is_there = self.state.has(id);
+        if is_there {
+            self.state.remove(id, self.tickets.get_mut());
+        }
+        is_there
+    }
+
+    /// The rank of an entry, where 0 goes first, or `None` if there is none.
+    #[inline]
+    pub fn rank(&self, id: usize) -> Option<u8> {
+        if self.state.has(id) { Some(self.state.rank(id)) } else { None }
+    }
+
+    /// The same, and `pop_woken` gives `waiter` once it changes. An entry has one waiter, so this replaces the last.
+    #[inline]
+    pub fn watch(&mut self, id: usize, waiter: u64) -> Option<u8> {
+        self.state.watch(id, waiter)
+    }
+
+    /// Changes an entry's track priority and order, and gives its new rank. Then call `pop_woken`.
+    pub fn steer(&mut self, id: usize, track: i8, order: Order) -> Option<u8> {
+        if !self.state.has(id) {
+            return None;
+        }
+        self.state.steer(id, track, order, self.tickets.get_mut());
+        self.rank(id)
+    }
+
+    /// The waiter of an entry whose rank changed, the last one first.
+    #[inline]
+    pub fn pop_woken(&mut self) -> Option<u64>
+        ensures {
+            (left : List ℕ) × (self.new.tickets ≡ Some left)
+            × elim result [
+                | Some number ↦ self.old.tickets ≡ Some (left ++ [ number ])
+                | None ↦ (self.old.tickets ≡ Some []) × (left ≡ [])
+            ]
+        }
+    {
+        match self.tickets.get_mut().pop() {
+            Some(ticket) => Some(number_of(ticket)),
+            None => None,
+        }
+    }
+}

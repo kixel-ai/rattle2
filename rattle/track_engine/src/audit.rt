@@ -11,6 +11,12 @@ impl Engine {
         self.woken.len()
     }
 
+    /// How many writers wait for room.
+    #[total]
+    pub fn stalled(&self) -> usize {
+        self.line.len()
+    }
+
     /// Whether each group is billed for what it is, and the total is all of them, and what the tracks and readers have. Also
     /// whether only the newest group of an open track is spared for that.
     #[total]

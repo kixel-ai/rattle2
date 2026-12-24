@@ -3,7 +3,7 @@ from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.moq_priority.crate.proofs.Lists use at_nil, dropped_at
 from Rattle.moq_priority.specs.Claims use add, fits, less, one
-from Rattle.moq_priority.specs.Queue use HasEntry, Home, IsFor, IsListed, counts, home, homes, moved, renumbered
+from Rattle.moq_priority.specs.Queue use AreDistinct, HasEntry, Home, IsFor, IsListed, counts, home, homes, moved, renumbered
 from Rattle.moq_priority.specs.Slab use at, put
 from Rattle.moq_priority.types use Vec, priority-Location, priority-Priority, priority-PriorityEntry, priority-PriorityItem
 from RattleGenerated.Prelude use
@@ -167,11 +167,6 @@ moved_is_set (None ∷ hs) (suc k) l h is = ap (λ c. None ∷ c) (moved_is_set 
 moved_is_set (Some it ∷ hs) (suc k) l h is = ap (λ c. Some it ∷ c) (moved_is_set hs k l h is)
 
 -- ---- Moving a run
-
--- No two places have the same item's number.
-abbrev pub AreDistinct : List priority-PriorityItem → Type 0
-AreDistinct list =
-    (i j : ℕ) (x y : priority-PriorityItem) → HasAt list i x → HasAt list j y → x.id ≡ y.id → i ≡ j
 
 pub renumbered_counts : (hs : List (Option Home)) (list : List priority-PriorityItem) (s : ℕ)
     → counts (renumbered hs list s) ≡ counts hs

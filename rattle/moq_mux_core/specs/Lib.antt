@@ -4,6 +4,7 @@ pub mod Written
 pub from Written use *
 pub from Rattle.moq_mux_core.types use written-Entry as Entry
 pub from Rattle.core.specs.Numbers.Bits use big_endian
+pub from Rattle.rbsp.specs use IsCode
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.moq_mux_core.types use annexb-Span as Span, fmp4-Placed as Placed, fmp4-Sample as Sample, whole-Frame as Frame, whole-Range as Range
 from Rattle.rangemap.specs use Runs, covers
@@ -13,10 +14,6 @@ from std.List use List
 from std.Logic use ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
-
--- `0 0 1` begins here.
-abbrev pub IsCode : List ℕ → ℕ → Type 0
-IsCode bytes i = (get_elem? bytes i ≡ some 0) × (get_elem? bytes (i + 1) ≡ some 0) × (get_elem? bytes (i + 2) ≡ some 1)
 
 -- Two spans that share no byte.
 abbrev pub Apart : Span → Span → Type 0

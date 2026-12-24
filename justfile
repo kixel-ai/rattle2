@@ -175,6 +175,11 @@ llvm-bench part *args:
     cargo build --release -p mir2llvm --example emit
     nix develop .#llvm --command quest gate python3 mir2llvm/bench/bench.py {{ part }} {{ args }}
 
+# Choose again which recorded cases Miri runs of a test, such as `just miri-cases kongest kongest_cases`, once its answers changed. They reach the code that its present cases do, or with `--all`, that any case does. Needs x86-64 Linux.
+[positional-arguments]
+miri-cases *args:
+    nix develop .#bench --command quest gate record/chosen/choose.py "$@"
+
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
     mkdir -p .tmp

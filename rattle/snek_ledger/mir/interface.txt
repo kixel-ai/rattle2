@@ -186,6 +186,78 @@ public_fn snek_ledger::ledger::written {
     result "Option<[u8; 32]>"
     clause "ensures"
 }
+public_fn snek_ledger::ledger::copy {
+    doc A copy of these bytes.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_type snek_ledger::replay::Reader {
+    doc What is left to read. A number has 2 bytes, the lower one first, and a text or a list has how long it is before it.
+    lifetime "'a"
+    derive "Drop"
+    field "bytes" "&'a [u8]" public
+    field "at" "usize" public
+    send
+    sync
+    drop "snek_ledger::replay::Reader::impl-Drop::drop"
+}
+public_fn "snek_ledger::replay::impl-Reader::peek" {
+    doc The next byte, which is still left after this.
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&self" "snek_ledger::replay::Reader"
+    result "Option<u8>"
+}
+public_fn "snek_ledger::replay::impl-Reader::byte" {
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&mut self" "snek_ledger::replay::Reader"
+    result "Option<u8>"
+}
+public_fn "snek_ledger::replay::impl-Reader::number" {
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&mut self" "snek_ledger::replay::Reader"
+    result "Option<usize>"
+}
+public_fn "snek_ledger::replay::impl-Reader::flag" {
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&mut self" "snek_ledger::replay::Reader"
+    result "Option<bool>"
+}
+public_fn "snek_ledger::replay::impl-Reader::text" {
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&mut self" "snek_ledger::replay::Reader"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+}
+public_fn "snek_ledger::replay::impl-Reader::texts" {
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&mut self" "snek_ledger::replay::Reader"
+    result "Option<Vec<Vec<u8>>>" "alloc::vec::Vec" "alloc::vec::Vec"
+}
+public_fn "snek_ledger::replay::impl-Reader::digest" {
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&mut self" "snek_ledger::replay::Reader"
+    result "Option<[u8; 32]>"
+}
+public_fn "snek_ledger::replay::impl-Reader::ledger" {
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&mut self" "snek_ledger::replay::Reader"
+    result "Option<Ledger>" "snek_ledger::ledger::Ledger"
+}
+public_fn "snek_ledger::replay::impl-Reader::aim" {
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&mut self" "snek_ledger::replay::Reader"
+    result "Option<Aim>" "snek_ledger::settle::Aim"
+}
 public_fn snek_ledger::replay::replay {
     doc Does all that the bytes say to one ledger, up to the first thing that they don't say whole. After the plan, each is
     doc
@@ -197,10 +269,30 @@ public_fn snek_ledger::replay::replay {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_fn snek_ledger::replay::one {
+    doc Reads one thing and does it, or says nothing if it isn't whole.
+    total
+    parameter reader "&mut Reader<'_>" "snek_ledger::replay::Reader"
+    parameter ledger "&mut Ledger" "snek_ledger::ledger::Ledger"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+    result "Option<()>"
+}
+public_fn snek_ledger::replay::say {
+    doc Writes a standing as the number of its variant and what it has.
+    total
+    parameter standing "&Standing" "snek_ledger::settle::Standing"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
 public_fn snek_ledger::replay::replayed {
     doc A hash of what `replay` writes, for the interpreter, which only prints numbers.
     total
     parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn snek_ledger::replay::hashed {
+    doc That hash of these bytes.
+    total
+    parameter out "&[u8]"
     result "u64"
 }
 public_type snek_ledger::settle::Place {
@@ -274,6 +366,14 @@ public_fn snek_ledger::settle::settle {
     parameter aim "&Aim" "snek_ledger::settle::Aim"
     result "Standing" "snek_ledger::settle::Standing"
     clause "ensures"
+    clause "ensures"
+}
+public_fn snek_ledger::settle::has {
+    doc Whether this is one of these steps.
+    total
+    parameter needs "&[usize]"
+    parameter id "usize"
+    result "bool"
     clause "ensures"
 }
 crate sha256

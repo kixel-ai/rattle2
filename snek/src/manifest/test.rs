@@ -106,6 +106,15 @@ fn a_mistake_is_refused_and_named() {
             &[("a", "deps = [\"b\"]"), ("b", "deps = [\"a\"]")],
             Error::Cycle(["a", "b", "a"].map(ToOwned::to_owned).into()),
         ),
+        // `a` is outside of it.
+        (
+            &[
+                ("a", "deps = [\"b\"]"),
+                ("b", "deps = [\"c\"]"),
+                ("c", "deps = [\"b\"]"),
+            ],
+            Error::Cycle(["b", "c", "b"].map(ToOwned::to_owned).into()),
+        ),
         (
             &[("a", "[rs]\nexports = []\nstand-ins = { a = \"x\" }")],
             Error::NoStandIn("a".to_owned(), "a".to_owned()),

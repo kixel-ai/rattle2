@@ -87,13 +87,15 @@ UNIT = [
     ("repo.rs", "file.exists() || !folder.join(\"proofs\").exists()", "true"),
     # Which crates there are, and what each can use.
     ("manifest.rs", "            if is_open {", "            if is_open && open.len() > 100 {"),
+    ("manifest.rs", "skip_while(|it| *it != folder)", "skip_while(|_| false)"),
     ("manifest.rs", "            if let Some(before) = names.insert(name, folder) {", "            if let Some(before) = names.insert(name, folder).filter(|_| false) {"),
     ("plan.rs", ".filter(|other| it.below.contains(&other.name))", ".filter(|_| !it.below.is_empty())"),
     # The MIR that others proved.
     ("mir.rs", "    ensure!(\n        Digest::of(&bytes) == digest,", "    ensure!(\n        true || Digest::of(&bytes) == digest,"),
     ("mir.rs", "        fs::read(self.path(digest))\n            .ok()\n            .filter(|it| Digest::of(it) == digest)", "        fs::read(self.path(digest)).ok()"),
-    ("mir.rs", ".filter(|it| it.state == \"uploaded\")", ""),
+    ("mir.rs", "            .filter(|it| it.state == \"uploaded\")\n", ""),
     ("mir.rs", "it.state == \"uploaded\" && it.digest", "it.digest"),
+    ("mir.rs", "whole.filter(|it| it.state == \"uploaded\")", "whole.filter(|_| true)"),
 ]
 WITH_RATTLE = [
     (
@@ -110,8 +112,10 @@ WITH_RATTLE = [
     ("main.rs", "                Kind::Test => goals::of_tests(&text),\n", ""),
     ("main.rs", "        outcome.ok &= outcome.differs.is_empty();\n", ""),
     ("main.rs", "if was != sources.of(&manifest, folder)? {", "if was.is_empty() {"),
-    ("mir.rs", "text == hash_file(digest, &beside)", "text.lines().count() == beside.len() + 1"),
-    ("main.rs", "            if answers == Answers::Check {", "            if answers == Answers::Check && name != mir::HASH_FILE {"),
+    ("mir.rs", "        text == expected,", "        text.lines().count() == expected.lines().count(),"),
+    ("main.rs", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check {", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check && name != mir::HASH_FILE {"),
+    ("main.rs", "!repo.root.join(&old).exists()", "true"),
+    ("main.rs", "others.filter(|it| beside.iter().all(|new| new.0 != *it))", "others.filter(|_| false)"),
     ("repo.rs", "for part in PARTS {", 'for part in ["src", "specs", "lemmas"] {'),
 ]
 

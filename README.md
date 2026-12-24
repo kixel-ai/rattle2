@@ -1878,11 +1878,11 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [82 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [86 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
 
 ### A crate's `snek.toml`
 
-`snek` finds the crates by these files, so a new one edits no shared list. It has what the crate uses, and `[rs]` if Rust is made of its MIR: [what Rust can call, what Rattle's interpreter runs, and where that Rust is tested](rattle/worker/snek.toml). An unknown key is an error, and so are proofs without the file. The [root's](snek.toml) pins Rattle, its standard library and each commit that we ported from. A crate sees only what it uses, so an edit to another makes no proof of it stale.
+`snek` finds the crates by these files, so a new one edits no shared list. A port also pins its commit in the [root's](snek.toml), unless it is there already. The file has what the crate uses, and `[rs]` if Rust is made of its MIR: [what Rust can call, what Rattle's interpreter runs, and where that Rust is tested](rattle/worker/snek.toml). An unknown key is an error, and so are proofs without the file. The root's pins Rattle, its standard library and each commit that we ported from. A crate sees only what it names and what those use in turn, so an edit to any other makes no proof of it stale. `snek` doesn't complain if a crate uses one that it only has through another.
 
 A program that calls [foreign code](#foreign-calls) needs `--image` and `--axiom` for its verdict, which no `snek.toml` can say yet. So `just prove` without a name, and `just ci`, prove the foreign crates below `native_ffi`, given their contracts, and say that they leave out the program. `just native-ffi` proves that.
 
@@ -1890,20 +1890,20 @@ A program that calls [foreign code](#foreign-calls) needs `--image` and `--axiom
 
 ### MIR for hosts without Rattle
 
-Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. `just ci` there also fails if no release has it.
+Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it.
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
-**It is quick enough to run before every push.** `snek prove --check` of all 26 programs, on `azure-x64` with 64 cores and a load of 110 to 150 from other work, once each, except for the second row, which is the slower of two:
+**It is quick enough to run before every push.** `snek prove --check` of everything, 27 programs among it, on `azure-x64` with 64 cores and a load of 100 to 160 from other work, once each, except for the second row, which is the slower of two:
 
-| What changed | Time | Steps that ran, of 374 |
+| What changed | Time | Steps that ran, of 415 |
 |---|---:|---:|
-| everything, with an empty cache | 3 min 50 s | 374 |
-| nothing | 3.4 s | 0 |
-| a comment in `spike` | 6.4 s | 5 |
-| a comment in `kuic_ids` | 7.9 s | 5 |
-| a comment in `moq_wire` | 48 s | 5 |
-| a comment in `kio`, which 8 programs use | 1 min 41 s | 12 |
+| everything, with an empty cache | 4 min 21 s | 415 |
+| nothing | 4.1 s | 0 |
+| a comment in `spike` | 4.7 s | 5 |
+| a comment in `kuic_ids` | 7.4 s | 5 |
+| a comment in `moq_wire` | 40 s | 5 |
+| a comment in `kio` | 1 min 7 s | 13 |
 
 An edit's time is mostly the interpreter's, which has to answer again since a comment moves the places that MIR names.
 

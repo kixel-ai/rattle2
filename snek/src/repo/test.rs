@@ -258,13 +258,16 @@ fn no_file_has_a_commit_that_isnt_pinned() {
             let commit = line.split('\t').next().unwrap();
             assert!(
                 it.pins.values().any(|it| it == commit),
-                "{name}.tsv: {line}"
+                "rattle/{name}.tsv has {commit}, which [upstream.{name}.pins] in the root's snek.toml lacks: {line}"
             );
         }
     }
     let kongest = fs::read_to_string(repo.root.join("parity/kongest/Cargo.toml")).unwrap();
     let commit = manifest.root().pin("moq.kongest").unwrap();
-    assert!(kongest.contains(&format!("rev = \"{commit}\"")));
+    assert!(
+        kongest.contains(&format!("rev = \"{commit}\"")),
+        "parity/kongest/Cargo.toml has another commit than `kongest` in the root's snek.toml"
+    );
 }
 
 /// What a crate below can use decides how it is proved, also if the program had both already.

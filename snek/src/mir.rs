@@ -46,19 +46,42 @@ pub fn committed(folder: &Path) -> Result<Digest> {
         .and_then(|it| it.strip_suffix("  program.mir")?.parse().ok());
     let digest = digest.with_context(|| format!("{} isn't what snek wrote", path.display()))?;
     let mut beside = BTreeMap::new();
-    for entry in fs::read_dir(&folder)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
+    for name in files(&folder)? {
         if name != HASH_FILE {
-            beside.insert(name, Digest::of(&fs::read(entry.path())?));
+            let bytes = fs::read(folder.join(&name));
+            let bytes = bytes.with_context(|| format!("can't read {name}"))?;
+            beside.insert(name, Digest::of(&bytes));
         }
     }
+    let expected = hash_file(digest, &beside);
+    let [was, is]: [BTreeSet<_>; 2] = [&text, &expected].map(|it| it.lines().collect());
+    let names = was.symmetric_difference(&is);
+    let names: BTreeSet<_> = names
+        .filter_map(|it| Some(it.split_once("  ")?.1))
+        .collect();
+    let names: Vec<_> = names.into_iter().collect();
     ensure!(
-        text == hash_file(digest, &beside),
-        "the files in {} aren't those that one proof wrote, as a merge can leave them. On x86-64 Linux, `just mir` writes them again",
-        folder.display()
+        text == expected,
+        "the files in {} aren't those that one proof wrote, as a merge can leave them: {}. On x86-64 Linux, `just mir` writes them again, and deletes any that is no longer made",
+        folder.display(),
+        names.join(", ")
     );
     Ok(digest)
+}
+
+/// The names of all that is in a program's `mir` folder, if it is there.
+pub fn files(folder: &Path) -> Result<Vec<String>> {
+    let failed = || format!("can't read {}", folder.display());
+    let entries = match fs::read_dir(folder) {
+        Err(it) if it.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        it => it.with_context(failed)?,
+    };
+    let name = |it: std::io::Result<fs::DirEntry>| {
+        let name = it.with_context(failed)?.file_name();
+        let name = name.into_string();
+        name.map_err(|it| anyhow::anyhow!("{it:?} in {} isn't UTF-8", folder.display()))
+    };
+    entries.map(name).collect()
 }
 
 /// The MIR on this host.
@@ -312,7 +335,10 @@ impl Releases<'_> {
     pub fn upload(&self, wanted: &Named, mirs: &Mirs) -> Result<Vec<String>> {
         let uploaded = each_release(wanted, |release, digests| {
             let there = self.assets(release)?;
-            let names: BTreeSet<_> = there.iter().flat_map(BTreeMap::keys).cloned().collect();
+            // GitHub refuses the name of an upload that was cut off, which someone has to delete there.
+            let whole = there.iter().flat_map(BTreeMap::values);
+            let whole = whole.filter(|it| it.state == "uploaded");
+            let names: BTreeSet<_> = whole.map(|it| it.name.clone()).collect();
             let new: Vec<_> = digests
                 .iter()
                 .filter(|it| !names.contains(&asset_of(**it)))
@@ -363,7 +389,7 @@ impl Releases<'_> {
                 });
                 if !is_whole {
                     bail!(
-                        "{name} isn't whole in the release {release}: {}",
+                        "{name} isn't whole in the release {release}, so delete it there if it's listed, and upload it again: {}",
                         said.map(|it| format!("{it:#}")).unwrap_or_default()
                     );
                 }

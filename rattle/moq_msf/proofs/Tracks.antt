@@ -1,0 +1,99 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Tracks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.moq_msf.crate.needs use
+    tracks-list-names-preserved-goal, tracks-list-returns-clause-one-goal, tracks-list-tracks-preserved-goal
+from Rattle.moq_msf.crate.proofs.Index use index_next
+from Rattle.moq_msf.crate.proofs.Lists use longer, next_index, pairs_next
+from Rattle.moq_msf.specs.Inits use IsIndex, IsLast, IsNamed, found_in
+from Rattle.moq_msf.specs.Names use IsLastTrack, IsListed, IsShown, Shows, name_of
+from Rattle.moq_msf.types use tracks-Listed as Listed, tracks-Track as Track
+from Rattle.std.specs.Collections.BTree use seen
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, length
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+pub tracks-list-names-preserved {𝓁} : tracks-list-names-preserved-goal {𝓁}
+tracks-list-names-preserved known =
+    let next = next_index known.names.at known.len.result _ known.names-test.is known.len.range in
+    subst⁻¹ (λ at. IsIndex name_of known.args.tracks at known.borrow-insert.new) next
+      (index_next name_of known.args.tracks known.names.at known.element-value.value
+        (grind only (known.element-value.is, known.deref.ensures.value)) known.as_str.result known.names.last
+        known.borrow-insert.new known.as_str.ensures.value known.insert.ensures.value.1 known.names.invariant)
+
+-- Whether the map says that a track is the last with its name.
+is_last : (tracks : List Track) (at : ℕ) (track : Track) (found : Option ℕ)
+    → IsLast name_of tracks (length tracks) track.name found → at < length tracks → get_elem? tracks at ≡ Some track
+    → ((found ≡ Some at → IsLastTrack tracks at track) × (IsLastTrack tracks at track → found ≡ Some at))
+is_last tracks at track None last below is =
+    (λ e. absurd (grind only e), λ _. absurd (last at below (track, is, refl)))
+is_last tracks at track (Some found) last below is =
+    (λ e later under named. let same : found ≡ at = grind only e in omega only (last.2 later under named, same),
+      λ final.
+        let one = last.2 at below (track, is, refl) in let other = final found last.0 last.1 in
+        let same : found ≡ at = omega only (one, other) in grind only same)
+
+pub tracks-list-tracks-preserved {𝓁} : tracks-list-tracks-preserved-goal {𝓁}
+tracks-list-tracks-preserved known =
+    let next = next_index known.tracks.at known.len-2.result _ known.tracks-test.is known.len-2.range in
+    let tracks = known.args.tracks in
+    let track = known.element-value.value in
+    let at = known.tracks.at in
+    let found = found_in known.names.last track.name in
+    let is : get_elem? tracks at ≡ Some track =
+      grind only (known.element-value.is, known.deref-track.ensures.value) in
+    let gets : seen known.get.result ≡ found =
+      subst (λ (name : List ℕ). seen known.get.result ≡ found_in known.names.last name)
+        known.as_str-2.ensures.value known.get.ensures.value in
+    let says : (known.match-get.is_last ≡ true → found ≡ Some at) × (found ≡ Some at → known.match-get.is_last ≡ true) =
+      elim known.match-get.branch [
+        | inl way ↦
+          (λ e. grind (gets, e, way.in-Some.is, way.is_last.is, way.is_last-is),
+            λ e. grind (gets, e, way.in-Some.is, way.is_last.is, way.is_last-is))
+        | inr way ↦
+          (λ e. absurd (grind only (e, way.is_last-is)), λ e. absurd (grind (gets, e, way.in-None.is)))
+      ] in
+    let ended : known.names.at ≡ length tracks =
+      omega only (known.names-test.is, known.names.is-between, known.len.ensures.value) in
+    let final =
+      is_last tracks at track found
+        (subst (λ end. IsLast name_of tracks end track.name found) ended (known.names.invariant track.name))
+        (omega only (known.tracks-test.is, known.len-2.ensures.value)) is in
+    let new : (IsLastTrack tracks at track → Shows track known.if-is_last.value)
+        × ((known.if-is_last.value ≡ None → ⊥) → IsLastTrack tracks at track) =
+      elim known.if-is_last.branch [
+        | inl way ↦
+          (λ _. subst⁻¹ (Shows track) way.value-is (known.read.ensures.value known.in-Ok.field-0 known.in-Ok.is),
+            λ _. final.0 (says.0 way.if-is_last.is))
+        | inr way ↦
+          (λ last. absurd (grind only (says.1 (final.1 last), way.if-is_last.is)), λ some. absurd (some way.value-is))
+      ] in
+    subst⁻¹ (λ end. (length known.borrow-push.new ≡ end) × IsShown tracks known.borrow-push.new end) next
+      (subst⁻¹ (λ list. (length list ≡ at + 1) × IsShown tracks list (at + 1)) known.push.ensures.value
+        (longer known.tracks.listed known.if-is_last.value ∙ ap (λ n. n + 1) known.tracks.invariant.0,
+          pairs_next (λ at track it. (IsLastTrack tracks at track → Shows track it)
+              × ((it ≡ None → ⊥) → IsLastTrack tracks at track))
+            tracks known.tracks.listed at track known.if-is_last.value known.tracks.invariant.0 is new
+            known.tracks.invariant.1))
+
+-- Of two tracks with one name that are listed, each is the last.
+pub tracks-list-returns-clause-one {𝓁} : tracks-list-returns-clause-one-goal {𝓁}
+tracks-list-returns-clause-one known it is i j x y first second same =
+    let tracks = known.args.tracks in
+    let shown : known.tracks.listed ≡ it.tracks = grind only is in
+    let ended : known.tracks.at ≡ length tracks =
+      omega only (known.tracks-test.is, known.tracks.is-between, known.len-2.ensures.value) in
+    let last : (at : ℕ) (track : Track) → IsListed tracks it.tracks at track → IsLastTrack tracks at track =
+      λ at track listed.
+        let below = at_bound tracks at listed.0 in
+        (known.tracks.invariant.1 at track (Some listed.1.0) (omega only (below, ended)) listed.0
+          (subst⁻¹ (λ list. get_elem? list at ≡ Some (Some listed.1.0)) shown listed.1.1)).1
+          (λ e. grind only e) in
+    let one = last i x first j (at_bound tracks j second.0) (y, second.0, sym same) in
+    let other = last j y second i (at_bound tracks i first.0) (x, first.0, same) in
+    omega only (one, other)

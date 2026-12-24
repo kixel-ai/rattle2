@@ -273,7 +273,7 @@ routes-impl-Router-usable-offers-init known =
       ap (λ heard. heard_of heard known.args.origin) (sym known.heard.ensures.value) ∙ sym known.get-offers.ensures.value ∙ ap seen known.in-Some.is in
     let here = finds-it (λ offers. Each (λ (it : ℕ × Heard). Apart me it.1.offer) (entries offers)) (node_cmp known.args.origin) _ known.heard.ensures.apart
       offers (sym known.get-offers.ensures.value ∙ ap seen known.in-Some.is) in
-    let step = usable (knows router.draining router.dead router.closed) router.peers in
+    let step = usable (knows [] router.dead router.closed) router.peers in
     (ap (λ found. found ++ step known.into_iter.result.left) known.new-usable.ensures.value
        ∙ ap (λ it. step it.left) made ∙ ap (λ it. step (offers_of it)) (sym found),
      subst⁻¹ (Each (Held me)) known.new-usable.ensures.value tt,
@@ -284,7 +284,7 @@ pub routes-impl-Router-usable-offers-preserved-3 {𝓁} : needs.routes-impl-Rout
 routes-impl-Router-usable-offers-preserved-3 known =
     let router = known.args.self.now in
     let me = router.routes.me.relay.id in
-    let what = knows router.draining router.dead router.closed in
+    let what = knows [] router.dead router.closed in
     let step = usable what router.peers in
     let it = known.in-Some-next.field-0 in
     let peer = known.in-Some-get.field-0.now in
@@ -293,8 +293,12 @@ routes-impl-Router-usable-offers-preserved-3 known =
     let apart = subst (Each (λ (it : ℕ × Heard). Apart me it.1.offer)) parts apart in
     let found : lookup (nat_cmp it.0.now) (entries router.peers) ≡ Some peer =
       sym known.get-peer.ensures.value ∙ ap seen known.in-Some-get.is in
+    let arrive : known.arrive.result ≡ arrive what peer.port.cost peer.port.priority peer.port.upstream known.demoted.result it.1.now.offer =
+      known.arrive.ensures.value
+      ∙ ap (λ nobody. arrive (knows nobody router.dead router.closed) peer.port.cost peer.port.priority peer.port.upstream
+          known.demoted.result it.1.now.offer) known.new-nobody.ensures.value in
     let arrived : arrives what router.peers (it.0.now, it.1.now) ≡ known.arrive.result =
-      grind only (known.if-ended.is, found, known.demoted.ensures.value, known.arrive.ensures.value) in
+      grind only (known.if-ended.is, found, known.demoted.ensures.value, arrive) in
     let now : known.offers.usable ++ with_via it.0.now known.arrive.result (step known.borrow-next.new.left)
         ≡ step (offers_of (heard_of router.routes.heard known.args.origin)) =
       ap (λ it'. known.offers.usable ++ with_via it.0.now it' (step known.borrow-next.new.left)) (sym arrived)
@@ -309,7 +313,7 @@ routes-impl-Router-usable-offers-preserved-3 known =
              ∙ ap (λ it'. known.offers.usable ++ with_via it.0.now it' (step known.borrow-next.new.left)) (sym way.in-Some-arrive.is)
              ∙ now,
            subst⁻¹ (Each (Held me)) new (each-push known.offers.usable best holds
-             (arrive-held me what _ _ _ _ it.1.now.offer best.offer it.0.now (sym known.arrive.ensures.value ∙ way.in-Some-arrive.is) apart.0.0)),
+             (arrive-held me what _ _ _ _ it.1.now.offer best.offer it.0.now (sym arrive ∙ way.in-Some-arrive.is) apart.0.0)),
            apart.1, left)
       | inr way ↦
           (ap (λ usable. usable ++ step known.borrow-next.new.left) way.usable-is

@@ -5,7 +5,7 @@ mod cases;
 
 use cases::Case;
 use parity_net::run::Script;
-use parity_net::scripts::{MODEL, SCRIPTS};
+use parity_net::scripts::{MODEL, ROUTES, SCRIPTS};
 use swole::bench;
 
 fn all() -> Vec<Case> {
@@ -19,8 +19,10 @@ fn all() -> Vec<Case> {
     };
     let wire = include_str!("../../../rattle/moq_wire/moq.txt");
     let model = include_str!("../../../rattle/moq_model/moq.txt");
+    let route = include_str!("../../../rattle/moq_route/moq.txt");
     of("moq_wire", wire, &SCRIPTS)
         .chain(of("moq_model", model, &MODEL))
+        .chain(of("moq_route", route, &ROUTES))
         .collect()
 }
 

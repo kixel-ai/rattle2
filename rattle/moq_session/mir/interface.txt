@@ -287,7 +287,8 @@ public_type moq_session::edge::Origin {
     field "cost" "Option<u64>" public
     doc What it costs to go through the link to the peer, at least 1. Without it, the peer says, or else it is 1.
     field "claims" "usize" public
-    doc How many announcements the peer may have at once, and the bytes that their paths may take.
+    doc How many announcements the peer may have at once, and the bytes that their paths may take. As many of ours may lie above
+    doc prefixes that it asks for, each counted once for each of these.
     field "bytes" "usize" public
     field "tracks" "usize" public
     doc How many tracks the peer may list for one broadcast, and the bytes that their names may take. A listing that has more
@@ -627,11 +628,13 @@ public_fn "moq_session::edge::impl-Endpoint::unpublish" {
 }
 public_fn "moq_session::edge::impl-Endpoint::subscribe" {
     doc Subscribes to a track from `start` to before `end`, and puts its groups in `track`, which takes no more once that is
-    doc over. `None` if it can't be asked for.
+    doc over. Without an identity, the peer chooses one of that path. Once that ended, no other takes its place. `None` if it
+    doc can't be asked for.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
-    parameter broadcast "&str"
+    parameter path "&str"
+    parameter identity "Option<&Identity>" "moq_session::edge::Identity"
     parameter name "&str"
     parameter start "Start" "moq_session::edge::Start"
     parameter end "Option<u64>"
@@ -1200,7 +1203,8 @@ public_fn "moq_session::session::impl-Session::open" {
     total
     receiver "&mut self" "moq_session::session::Session"
     parameter engine "&mut Engine" "track_engine::engine::Engine"
-    parameter broadcast "&str"
+    parameter broadcast "Path" "kixel_net::path::Path"
+    parameter identity "Option<Identity>" "kixel_net::identity::Identity"
     parameter name "&str"
     parameter range "Range" "moq_lite::ranges::Range"
     parameter track "Id" "track_ledger::table::Id"
@@ -1281,6 +1285,60 @@ public_type kio::clock::Instant {
 }
 crate paths
 crate kixel_net
+public_type kixel_net::identity::Identity {
+    doc Names one continuous stream at a path.
+    doc
+    doc Within an identity, group keys never restart and never name two different groups, so a reader continues across every
+    doc route that shares it. Two identities are equal only when both their text and whether they were
+    doc [minted](Identity::is_minted) match, so a named identity never matches a minted one.
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    derive "Hash"
+    field "text" "Arc<str>" private invariant
+    field "minted" "bool" private
+    ghost "fits"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_net::identity::Identity::impl-Drop::drop"
+}
+public_type kixel_net::path::Path {
+    doc A broadcast path that provides safe prefix matching operations.
+    doc
+    doc This type wraps a string but provides path-aware operations that respect delimiter boundaries, preventing issues
+    doc like "foo" matching "foobar". A path has one spelling: [`Path::new`] refuses a leading, trailing, or doubled `/`
+    doc rather than collapsing it. The empty path has no segments, and prefixes every other path.
+    doc
+    doc Cloning is cheap: all copies share one allocation. kixel-net's also stores a short path inline and shares the
+    doc allocation with suffixes, which changes no answer.
+    doc
+    doc Its text never ends in a `\` that escapes what comes after, so whatever `/` follows it separates. That is all that is
+    doc proven of every `Path`, since [`Path::floor`] and [`Path::ceiling`] break the other rules: a map seeks only by its own
+    doc type of key.
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    derive "Hash"
+    field "text" "Arc<str>" private invariant
+    ghost "whole"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_net::path::Path::impl-Drop::drop"
+}
 crate moq_coding
 public_type moq_coding::Order {
     doc In which order groups are delivered.
@@ -1686,7 +1744,7 @@ crate moq_net
 crate session_answer
 crate session_asks
 public_type session_asks::held::Limits {
-    doc How much of what the peer announces is kept. A peer that announces more is cut off.
+    doc How much is kept of what the peer announces and asks for. A peer that goes past it is cut off.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -1694,7 +1752,8 @@ public_type session_asks::held::Limits {
     derive "PartialEq"
     derive "Eq"
     field "claims" "usize" public
-    doc Routes and claims together, and also the places that the claims are filed at.
+    doc Routes and claims together, and also the places that the claims are filed at. Each claim told to the peer that is above
+    doc prefixes it asks for counts once for each, apart from these.
     field "bytes" "usize" public
     doc The bytes of the paths of all claims.
     send

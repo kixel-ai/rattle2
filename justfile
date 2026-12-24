@@ -338,8 +338,8 @@ size:
 
 # Translate the rule of kixel-net's Agda proof, and write the cases that tie it to the router as proofs about that rule and ours. `just prove` checks them, and that the two rules are equal.
 route-algebra:
-    rattle/snek.sh upstream parity/wire
-    python3 -I rattle/algebra.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
+    rattle/snek.sh upstream parity/net
+    python3 -I rattle/algebra.py .tmp/net/moq/rs/kixel-net/verify/route-algebra
 
 # Count what a frame of each of moq's compressed tracks takes with zlib-rs, through mir2rs, and as Rattle compiles it at -O3.
 flate-native *tracks: toolchain

@@ -162,7 +162,8 @@ impl Routes {
     /// Writes the next message, if there is one and room for it. Says whether it did something. If it didn't, then either the
     /// peer has to read first, or nothing is left to say until something else comes in.
     pub fn write(&mut self, node: &mut Node, says: &mut Says) -> Result<bool, SessionError>
-        ensures { result ≡ Ok false → specs.Rests self.new says.new }
+        ensures rests { result ≡ Ok false → specs.Rests self.new says.new }
+        ensures bounds { elim result [ Ok _ ↦ specs.Within self.old self.new node.old | Err _ ↦ ⊤ ] }
     {
         if self.is_closed || self.is_silent {
             return Ok(false);
@@ -188,6 +189,10 @@ impl Routes {
                 key
             }
         };
+        // What the peer asks for has the node hold what lies above it, however slowly the peer reads.
+        if node.presented(key) > self.link.limits.claims {
+            return Err(SessionError::TooManyRequests);
+        }
         if self.routing && !says.is_routing() && !says.is_answered() {
             says.set_routing();
         }

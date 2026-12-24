@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kixel_net::Path;
 use kixel_route::offer::{floor_of, pairs};
-use kixel_route::{Best, Change, Error, Here, Hop, Key, Msg, NodeName, Offer, Queued};
+use kixel_route::{Best, Broadcast, Change, Error, Here, Hop, Key, Msg, NodeName, Offer, Queued};
 
 use crate::index::{copied, file, join, of_node, unfile};
+use crate::copies::Holder;
 use crate::peer::{Heard, Ways};
 use crate::router::Router;
 use crate::table::least;
@@ -136,7 +137,8 @@ impl Router {
         if let Some(known) = self.known.remove(&origin) {
             for (broadcast, claim) in known.items {
                 self.unclaim(&broadcast, origin);
-                self.release_origin(&broadcast, origin);
+                self.copies.release(&broadcast, &claim, Holder::Origin(origin));
+                self.unhold(&broadcast, Holder::Origin(origin), None);
                 self.dirty.insert(broadcast.clone());
                 self.drop_claim(broadcast, origin, claim, None);
             }
@@ -191,12 +193,11 @@ impl Router {
         if *count == 0 {
             self.live.remove(&hop);
             self.unnamed_hops.insert(hop);
-            self.unnamed_nodes.insert(hop.node);
         }
     }
 
-    /// Forget each dead hop and draining node no live heard route names, and the oldest floors no heard route joins while
-    /// they outnumber the pairs heard routes join.
+    /// Forget each dead hop no live heard route names, and the oldest floors no heard route joins while they outnumber the
+    /// pairs heard routes join.
     pub(crate) fn forget(&mut self) {
         // Bounded by the heard routes, as the floors they join are.
         let extra = self.loose.len().saturating_sub(self.rx_pairs.len());
@@ -208,11 +209,6 @@ impl Router {
         for hop in std::mem::take(&mut self.unnamed_hops) {
             if !self.live.contains_key(&hop) {
                 self.dead.remove(&hop);
-            }
-        }
-        for node in std::mem::take(&mut self.unnamed_nodes) {
-            if of_node(&self.live, node).is_empty() {
-                self.draining.remove(&node);
             }
         }
     }
@@ -282,42 +278,18 @@ impl Router {
         self.forget();
     }
 
-    /// `node` is draining: `from` said so, or its own GOAWAY when `None`.
-    pub(crate) fn drains(&mut self, node: NodeName, from: Option<Key>, touched: &mut BTreeSet<NodeName>) {
-        if !self.draining.insert(node) {
-            return;
-        }
-        let mut tell: BTreeSet<Key> = BTreeSet::new();
-        for (_, by) in of_node(&self.tx_hops, node) {
-            for peer in by.keys() {
-                if Some(*peer) != from {
-                    tell.insert(*peer);
-                }
-            }
-        }
-        for peer in tell {
-            self.send(peer, Msg::Drain { node });
-        }
-        self.unnamed_nodes.insert(node);
-        self.forget();
-        for (_, by) in of_node(&self.rx_hops, node) {
-            for origins in by.values() {
-                join(touched, copied(origins));
-            }
-        }
-    }
-
     /// Every route to `origin` a neighbour offers that this node may use, as it would hold it: priced and ranked over the
     /// link it came on.
     pub fn usable(&self, origin: NodeName) -> Vec<Best>
         ensures {
             result ≡
-                specs.usable (specs.knows self.now.draining self.now.dead self.now.closed) self.now.peers
+                specs.usable (specs.knows [] self.now.dead self.now.closed) self.now.peers
                     (specs.offers_of (specs.heard_of self.now.routes.heard origin))
         }
         ensures held { specs.Each (specs.Held self.now.routes.me.relay.id) result }
     {
-        let here = Here { closed: &self.closed, dead: &self.dead, draining: &self.draining };
+        let nobody = BTreeSet::new();
+        let here = Here { closed: &self.closed, dead: &self.dead, draining: &nobody };
         let mut usable = Vec::new();
         let Some(offers) = self.routes.heard().get(&origin) else { return usable };
         'offers: for (via, heard) in offers {
@@ -337,7 +309,7 @@ impl Router {
         ensures {
             specs.best_of self.new.routes.best origin ≡
                 specs.least (specs.via_of (specs.best_of self.old.routes.best origin)) None
-                  (specs.usable (specs.knows self.old.draining self.old.dead self.old.closed) self.old.peers
+                  (specs.usable (specs.knows [] self.old.dead self.old.closed) self.old.peers
                     (specs.offers_of (specs.heard_of self.old.routes.heard origin)))
         }
     {
@@ -396,13 +368,28 @@ impl Router {
             }
         }
         if !all_dirty && moved {
-            if let Some(ranked) = self.ranked.get(&origin) {
-                for broadcast in ranked {
-                    self.dirty.insert(broadcast.clone());
-                }
+            if let Some(ranked) = self.ranked.remove(&origin) {
+                self.rerank_shown(origin, ranked);
             }
         }
         self.stale.insert(origin);
+    }
+
+    /// The rank of the route to `origin` moved: each of `ranked`, its broadcasts that the rank reached, that it still reaches
+    /// may show otherwise.
+    fn rerank_shown(&mut self, origin: NodeName, ranked: BTreeSet<Broadcast>)
+        ensures { self.new.routes ≡ self.old.routes }
+    {
+        let mut kept: BTreeSet<Broadcast> = BTreeSet::new();
+        for broadcast in ranked {
+            if self.shared(&broadcast) || self.watched(&broadcast.0) {
+                self.dirty.insert(broadcast.clone());
+                kept.insert(broadcast);
+            }
+        }
+        if !kept.is_empty() {
+            self.ranked.insert(origin, kept);
+        }
     }
 
     /// Log `origin`'s route as changed once what its ways carry does. A route that is not the best still serves the

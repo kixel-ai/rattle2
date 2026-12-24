@@ -186,7 +186,7 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
     };
     let more = script.byte();
     let end = if more % 4 == 0 { Some((more / 4) as u64 % 8) } else { None };
-    let Some(stream) = subscriber.subscribe("a/b", "video", start, end, 3, sink) else { return 0 };
+    let Some(stream) = subscriber.subscribe("a/b", None, "video", start, end, 3, sink) else { return 0 };
     let talk = Talk { source, stream, reader, key, steps: bytes.len(), patience: None };
     match script::pair(&mut pair, &mut script, talk) {
         Ok(hash) => hash.max(1),
@@ -219,7 +219,7 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
         write(&mut end, group, 0, 0, 70, 0);
     }
     let Some(sink) = end.open_track() else { return 0 };
-    end.subscribe("b", "w", Start::Oldest, None, 0, sink);
+    end.subscribe("b", None, "w", Start::Oldest, None, 0, sink);
     end.list("b", None);
     let Some(reader) = end.open_reader(sink, Some(0)) else { return 0 };
     match script::peer(&mut end, &mut script, reader) {

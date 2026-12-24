@@ -30,4 +30,5 @@ macro_rules! agree {
 
 agree! {
     engine_cases quiet_cases cache_cases late_cases ahead_cases moves_cases heads_cases asked_cases datagram_cases
+    wanted_cases
 }

@@ -49,9 +49,16 @@ const GOING_AWAY: u32 = 0x4;
 /// How long rights last, and a drain. The timer may fire right away, as nobody says how long anything else takes.
 const WHILE: u64 = 100;
 
+/// What it says to a subscriber of a track that it closed.
+const EVICTED: u32 = 0x35;
+
+/// The only group of the other broadcast's track.
+const RIVAL: u64 = 9;
+
 const OTHER_SHOWN: &str = "an end shows something else than what the other announces";
 const OTHER_HEARD: &str = "a listing has other tracks than the broadcast";
 const CLOSED: &str = "the connection was closed";
+const OTHER_GIVEN: &str = "the subscriber got a group of another broadcast";
 
 /// What breaks, as if the publisher had this bug.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -65,6 +72,8 @@ enum Bug {
     LostNews(u8),
     /// The same of its answer to a TRACKS.
     LostTracks(u8),
+    /// The subscriber doesn't say which broadcast it wants.
+    Unnamed,
 }
 
 fn named(text: &str) -> Identity {
@@ -137,6 +146,12 @@ struct Scene {
     later: u64,
     /// The track ended before anybody asked for it.
     is_over: bool,
+    /// Which broadcast of the path the subscriber asks for. The track is in `a`.
+    names: Option<&'static str>,
+    /// A newer broadcast of the path, `b`, has a track of this name.
+    rival: Option<&'static str>,
+    /// The broadcast with the track may end, and `b` stays.
+    closes: bool,
     /// The subscriber may leave, or ask for an end before this group.
     leaves: bool,
     ends: Option<u64>,
@@ -170,6 +185,9 @@ const SCENE: Scene = Scene {
     before: 1,
     later: 1,
     is_over: false,
+    names: None,
+    rival: None,
+    closes: false,
     leaves: false,
     ends: None,
     room: 64,
@@ -197,6 +215,7 @@ enum Input {
     Wrote(u64, usize),
     Group,
     End,
+    Close,
     Leave,
     Update(u64),
     Say(Say),
@@ -223,6 +242,7 @@ enum Act {
     Write(Name),
     Group,
     End,
+    Close,
     Leave,
     Update,
     /// The next thing that this application says of announcements.
@@ -240,6 +260,7 @@ struct World {
     lanes: BTreeMap<Name, Lane>,
     groups: u64,
     is_ended: bool,
+    has_closed: bool,
     has_left: bool,
     has_updated: bool,
     has_lost: bool,
@@ -271,6 +292,7 @@ struct End {
     track: Track,
     /// How long each frame is.
     size: u64,
+    names: Option<Identity>,
     subscription: Option<Stream>,
     token: Option<Token>,
     reader: Option<Reader>,
@@ -357,6 +379,8 @@ impl End {
         };
         let mut end = Endpoint::with_config(1 << 16, 256, 16, config, rights, None, None);
         let track = end.open_track().expect("room");
+        let names = scene.names.filter(|_| scene.bug != Bug::Unnamed);
+        let names = names.map(named);
         let (mut reader, mut subscription, mut token) = (None, None, None);
         if has_tokens && side == SUBSCRIBER {
             token = Some(end.present(b"t").expect("room"));
@@ -377,10 +401,17 @@ impl End {
             if scene.is_over {
                 end.finish_track(track);
             }
+            if let Some(name) = scene.rival {
+                let other = end.open_track().expect("room");
+                assert!(end.publish("a", &named("b"), name, Info::new(), other));
+                group(&mut end, other, RIVAL, scene.size);
+                end.finish_track(other);
+            }
         } else {
             reader = Some(end.open_reader(track, Some(0)).expect("room"));
             if !has_tokens {
-                subscription = end.subscribe("a", "v", Start::Oldest, None, 0, track);
+                subscription =
+                    end.subscribe("a", names.as_ref(), "v", Start::Oldest, None, 0, track);
             }
         }
         End {
@@ -388,6 +419,7 @@ impl End {
             streams: BTreeMap::new(),
             track,
             size: scene.size,
+            names,
             subscription,
             token,
             reader,
@@ -414,10 +446,11 @@ impl End {
                 self.end.unlist(it.stream);
             }
             Input::Say(it) => assert!(say(&mut self.end, it), "{it:?}"),
+            Input::Close => self.end.close_track(self.track),
             Input::Subscribe => {
+                let (names, start) = (self.names.as_ref(), Start::Oldest);
                 self.subscription =
-                    self.end
-                        .subscribe("a", "v", Start::Oldest, None, 0, self.track);
+                    (self.end).subscribe("a", names, "v", start, None, 0, self.track);
             }
             Input::Grant(name, until) => {
                 let mut rights = Rights::none();
@@ -489,6 +522,9 @@ impl End {
             }
         }
         self.read_track();
+        if self.groups.contains(&RIVAL) {
+            self.broken = Some(OTHER_GIVEN);
+        }
     }
 }
 
@@ -551,6 +587,7 @@ impl World {
             lanes: BTreeMap::new(),
             groups: scene.before,
             is_ended: scene.is_over,
+            has_closed: false,
             has_left: false,
             has_updated: false,
             has_lost: false,
@@ -673,6 +710,10 @@ impl Machine for World {
             return Err(Disabled);
         }
         match event {
+            Act::Close => {
+                self.has_closed = true;
+                self.act(PUBLISHER, Input::Close);
+            }
             Act::Say(side) => {
                 let say = self.scene.says[side][self.said[side]];
                 self.said[side] += 1;
@@ -718,7 +759,8 @@ impl World {
         self.broken.is_none()
             && self.closed.is_none()
             && match act {
-                Act::Group | Act::End if !scene.has_track => false,
+                Act::Group | Act::End if !scene.has_track || self.has_closed => false,
+                Act::Close => scene.closes && !self.has_closed,
                 Act::Say(side) => self.said[*side] < scene.says[*side].len(),
                 // A reader that waits for a gap also has a timer, after which it goes on without. So has nobody else in
                 // `Forever`.
@@ -798,6 +840,7 @@ impl World {
 impl Explore for World {
     fn events(&self, out: &mut Vec<Act>) {
         self.acts(out);
+        out.push(Act::Close);
         out.extend([Act::Say(PUBLISHER), Act::Say(SUBSCRIBER)]);
         out.extend([Act::Tick(PUBLISHER), Act::Tick(SUBSCRIBER)]);
         out.extend([Act::Withdraw, Act::Depart]);
@@ -863,6 +906,7 @@ impl Explore for World {
             Ended::Unsubscribed if !self.has_left => Err("it never left"),
             Ended::Refused(code) => {
                 let is_right = match self.scene.life {
+                    _ if self.has_closed => [UNROUTABLE, EVICTED].contains(&code),
                     Life::Forever => !self.scene.is_offered && code == UNROUTABLE,
                     Life::Expires | Life::Retries => code == UNAUTHORIZED,
                     // Until then it serves all.
@@ -883,7 +927,7 @@ impl Fair for World {
 
     fn fairness(&self, event: &Act) -> Option<Act> {
         match event {
-            Act::Leave | Act::Update | Act::Depart => None,
+            Act::Close | Act::Leave | Act::Update | Act::Depart => None,
             _ => Some(*event),
         }
     }
@@ -921,6 +965,48 @@ fn an_unknown_track_is_refused() {
         ..SCENE
     };
     holds(scene, &[Ended::Refused(UNROUTABLE)]);
+}
+
+/// Another broadcast of the path is newer, and has a track of that name or of another. A subscriber that names the older one
+/// gets just that.
+const NAMED: Scene = Scene {
+    names: Some("a"),
+    rival: Some("v"),
+    later: 0,
+    ..SCENE
+};
+
+/// Without that track, a TRACK that names nobody is refused.
+const LACKS: Scene = Scene {
+    rival: Some("w"),
+    ..NAMED
+};
+
+#[test]
+fn a_subscriber_gets_the_broadcast_that_it_names() {
+    for scene in [NAMED, LACKS] {
+        holds(scene, &[Ended::Complete]);
+    }
+}
+
+#[test]
+fn no_other_broadcast_stands_in_for_an_unknown_one() {
+    let scene = Scene {
+        is_offered: false,
+        ..NAMED
+    };
+    holds(scene, &[Ended::Refused(UNROUTABLE)]);
+}
+
+/// The subscription ends with it or fails, and never goes over to the other one.
+#[test]
+fn no_other_broadcast_takes_over_from_one_that_ends() {
+    let scene = Scene {
+        closes: true,
+        ..NAMED
+    };
+    let refused = [UNROUTABLE, EVICTED].map(Ended::Refused);
+    holds(scene, &[&[Ended::Complete], &refused[..]].concat());
 }
 
 /// Only announcements.
@@ -1283,6 +1369,22 @@ fn a_lost_answer_is_found() {
     })
     .expect_err("the bug passes");
     assert_eq!(error.rule(), Some(NOTHING_SAID), "{error}");
+}
+
+/// Without the identity, the publisher chooses the newer broadcast, or one that hasn't the track.
+#[test]
+fn a_lost_identity_is_found() {
+    for (scene, rule) in [
+        (NAMED, OTHER_GIVEN),
+        (LACKS, "it was refused for no reason"),
+    ] {
+        let error = live(Scene {
+            bug: Bug::Unnamed,
+            ..scene
+        })
+        .expect_err("the bug passes");
+        assert_eq!(error.rule(), Some(rule), "{error}");
+    }
 }
 
 /// Whichever part of its stream gets lost, one side then shows something else, or the other closes the connection.

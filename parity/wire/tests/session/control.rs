@@ -405,7 +405,7 @@ fn our_token_gives_us_their_track() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         driver
             .endpoint
-            .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
             .unwrap();
         until(&mut driver, |it| {
             (reader.read(&mut it.endpoint) == [0]).then_some(())

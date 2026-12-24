@@ -68,6 +68,14 @@ impl Identity {
     }
 }
 
+/// What a request says of the broadcast that it is for.
+fn pin(identity: Option<&Identity>) -> Option<Name> {
+    match identity {
+        Some(it) => Some(it.0.clone()),
+        None => None,
+    }
+}
+
 /// What a peer may do with the paths of this side. It starts with nothing.
 #[derive(Clone, Drop)]
 pub struct Rights(Held);
@@ -213,7 +221,8 @@ pub struct Origin {
     pub forwards: bool,
     /// What it costs to go through the link to the peer, at least 1. Without it, the peer says, or else it is 1.
     pub cost: Option<u64>,
-    /// How many announcements the peer may have at once, and the bytes that their paths may take.
+    /// How many announcements the peer may have at once, and the bytes that their paths may take. As many of ours may lie above
+    /// prefixes that it asks for, each counted once for each of these.
     pub claims: usize,
     pub bytes: usize,
     /// How many tracks the peer may list for one broadcast, and the bytes that their names may take. A listing that has more
@@ -627,12 +636,8 @@ impl Endpoint {
     /// that path. `None` if it isn't one, or there are too many streams.
     pub fn list(&mut self, path: &str, identity: Option<&Identity>) -> Option<Stream> {
         let path = Path::new(path).ok()?;
-        let identity = match identity {
-            Some(it) => Some(it.0.clone()),
-            None => None,
-        };
         let it = self.it_mut()?;
-        Some(Stream::new(it.session.list(&mut it.engine, path, identity, it.most)?))
+        Some(Stream::new(it.session.list(&mut it.engine, path, pin(identity), it.most)?))
     }
 
     /// Asks no more. Nothing more is heard of it.
@@ -670,8 +675,12 @@ impl Endpoint {
     }
 
     /// Subscribes to a track from `start` to before `end`, and puts its groups in `track`, which takes no more once that is
-    /// over. `None` if it can't be asked for.
-    pub fn subscribe(&mut self, broadcast: &str, name: &str, start: Start, end: Option<u64>, priority: i8, track: Track) -> Option<Stream> {
+    /// over. Without an identity, the peer chooses one of that path. Once that ended, no other takes its place. `None` if it
+    /// can't be asked for.
+    pub fn subscribe(
+        &mut self, path: &str, identity: Option<&Identity>, name: &str, start: Start, end: Option<u64>, priority: i8, track: Track,
+    ) -> Option<Stream> {
+        let path = Path::new(path).ok()?;
         let start = match start {
             Start::Oldest => None,
             Start::Newest(max_age) => {
@@ -689,7 +698,7 @@ impl Endpoint {
         };
         let range = Range { start, end, priority, order: Order::Descending };
         let it = self.it_mut()?;
-        Some(Stream::new(it.session.open(&mut it.engine, broadcast, name, range, track.id())?))
+        Some(Stream::new(it.session.open(&mut it.engine, path, pin(identity), name, range, track.id())?))
     }
 
     /// Changes a subscription's priority and end. False if it is over, or has no room to say so.

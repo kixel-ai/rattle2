@@ -145,39 +145,3 @@ impl Probes {
         pen.into_pipe()
     }
 }
-
-/// A stream on which only the peer speaks, although it has both directions. Ours ends without a word.
-pub struct Silent {
-    pen: Pen,
-}
-
-impl Silent {
-    pub fn new(pipe: Pipe) -> Silent
-        ensures { result.pen.pipe ≡ pipe }
-    {
-        Silent { pen: Pen::new(pipe) }
-    }
-
-    pub fn pipe(&self) -> &Pipe
-        ensures { result.now ≡ self.now.pen.pipe }
-    {
-        self.pen.pipe()
-    }
-
-    pub fn pipe_mut(&mut self) -> &mut Pipe {
-        self.pen.pipe_mut()
-    }
-
-    pub fn finish(&mut self)
-        ensures { self.new.pen.pipe.ends ≡ true }
-    {
-        self.pen.finish();
-    }
-
-    pub fn into_pipe(self) -> Pipe
-        ensures { result ≡ self.pen.pipe }
-    {
-        let Silent { pen } = self;
-        pen.into_pipe()
-    }
-}

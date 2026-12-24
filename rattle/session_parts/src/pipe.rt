@@ -262,6 +262,42 @@ impl Pen {
     }
 }
 
+/// A stream on which only the peer speaks, although it has both directions. Ours ends without a word.
+pub struct Silent {
+    pipe: Pipe,
+}
+
+impl Silent {
+    pub fn new(pipe: Pipe) -> Silent
+        ensures { result.pipe ≡ pipe }
+    {
+        Silent { pipe }
+    }
+
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pipe }
+    {
+        &self.pipe
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        &mut self.pipe
+    }
+
+    pub fn finish(&mut self)
+        ensures { self.new.pipe.ends ≡ true }
+    {
+        self.pipe.finish();
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pipe }
+    {
+        let Silent { pipe } = self;
+        pipe
+    }
+}
+
 /// The bytes of a [`Pen`], and a message that is written behind them. It is linear, so they come back.
 pub struct Draft {
     pub w: Encoder,

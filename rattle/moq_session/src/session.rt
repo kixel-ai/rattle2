@@ -15,7 +15,7 @@ use session_control::present::Credentials;
 use session_control::probe::UNKNOWN;
 use session_tracks::subscribe::{Outcome, Subscription};
 use session_tracks::wire::{VERSION, place};
-use moq_coding::{Path, SessionError, StreamError};
+use moq_coding::{Identity, Path, SessionError, StreamError};
 use moq_lite::route::NodeName;
 use moq_ietf::Token;
 use moq_lite::setup::encode_target;
@@ -320,8 +320,9 @@ impl Session {
 
     /// Subscribes to a range of whole groups of a track, which go to `track` of the engine. `None` if there are too many
     /// streams, or if the range or the names can't be sent.
-    pub fn open(&mut self, engine: &mut Engine, broadcast: &str, name: &str, range: Range, track: Id) -> Option<Id> {
-        let broadcast = Path::new(broadcast).ok()?;
+    pub fn open(
+        &mut self, engine: &mut Engine, broadcast: Path, identity: Option<Identity>, name: &str, range: Range, track: Id,
+    ) -> Option<Id> {
         if !place(&range)?.is_whole() {
             return None;
         }
@@ -337,7 +338,7 @@ impl Session {
         let msg = Subscribe {
             id,
             broadcast: broadcast.clone(),
-            identity: None,
+            identity: identity.clone(),
             node: None,
             track: name,
             priority: policy.priority,
@@ -349,7 +350,7 @@ impl Session {
         let is_asked = asks.subscribe(2, &msg, VERSION);
         let subscription = Subscription::new(asks, id, track, range);
         let mut info = Once::new(Pipe::new());
-        let is_told = info.say(Some(6), &Track { broadcast, identity: None, node: None, track: name }, VERSION);
+        let is_told = info.say(Some(6), &Track { broadcast, identity, node: None, track: name }, VERSION);
         if !is_asked || !is_told {
             // Nobody heard of either.
             subscription.discard().abandon(0);

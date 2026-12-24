@@ -88,7 +88,7 @@ pub(super) fn sight(of: Horizon) -> Sight {
 	}
 }
 
-pub(super) fn named(identity: &Identity) -> (&str, bool) {
+pub fn named(identity: &Identity) -> (&str, bool) {
 	(identity.as_str(), identity.is_minted())
 }
 

@@ -4,6 +4,8 @@
 use super::table_twin::{IS_MIGRATING, IS_ON};
 use super::*;
 
+mod bench;
+
 const PATHS: [&str; 8] = ["", "a", "a/b", "a/b/c", "a/.x", "a/.x/y", "b", "a/bc"];
 
 fn path(number: u8) -> Path {
@@ -187,6 +189,7 @@ struct Runner {
 	questions: String,
 	/// As the port numbers them.
 	tokens: Vec<crate::auth::Credential>,
+	bench: bench::Bench,
 	text: String,
 }
 
@@ -210,6 +213,7 @@ impl Runner {
 			fronts: Vec::new(),
 			questions: String::new(),
 			tokens: tokens.to_vec(),
+			bench: bench::Bench::new(),
 			text: String::new(),
 		}
 	}
@@ -303,6 +307,19 @@ impl Runner {
 	}
 
 	fn step(&mut self, bytes: &mut Bytes) {
+		self.act(bytes);
+		self.settle();
+		for _ in 0..4 {
+			if !self.judges() {
+				break;
+			}
+			self.settle();
+		}
+		self.settle();
+		self.show_judge();
+	}
+
+	fn act(&mut self, bytes: &mut Bytes) {
 		match bytes.byte() % 16 {
 			0..=2 => self.announce(bytes),
 			3 => {
@@ -394,9 +411,8 @@ impl Runner {
 					self.broadcasts[index] = None;
 				}
 			}
-			_ => {}
+			_ => self.bench(bytes),
 		}
-		self.settle();
 	}
 
 	// ---- Fronts
@@ -630,6 +646,63 @@ pub fn real(script: &[u8], is_beside: bool) -> String {
 	runner.text
 }
 
+/// Goes on with a script that is mostly about what judges.
+fn judged(mut script: Vec<u8>, path: u8, below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
+	let any = |below: &mut dyn FnMut(u64) -> u64| below(256) as u8;
+	// A stream, which a session or a broadcast serves wholly, and which costs nothing to look at.
+	let route = |script: &mut Vec<u8>, stream: u8, price: u8, below: &mut dyn FnMut(u64) -> u64| {
+		script.extend([0, path, stream, 0, 0, price, 5 * below(4) as u8, 1 + below(2) as u8, 0, 0]);
+		script.extend([[8, 24, 24, 32][below(4) as usize], 0]);
+	};
+	let what = below(4);
+	let stream = below(3) as u8;
+	if what > 1 {
+		route(&mut script, stream, 0, below);
+		for _ in 0..1 + below(3) {
+			route(&mut script, (stream + 1 + below(3) as u8) % 5, 1 + below(3) as u8, below);
+		}
+		script.extend([15, 0, path, stream, 15, 1, 0, 0, 0, any(below), 15, 3, 0, 1, 15, 4, 0, 0, 13, 0, 200]);
+	} else {
+		script.extend([15, 8, any(below), any(below), 15, 13, 15, 14, 15, 16, 0]);
+	}
+	let steps: &[u8] = match what {
+		0 => &[6, 6, 6, 8, 9, 9, 9, 9, 9, 10, 10, 10, 11, 11, 12, 13, 14, 15, 15, 15],
+		1 => &[16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18],
+		// The rival goes on, and the stream doesn't.
+		2 => &[4, 4, 4, 4, 4, 4, 5, 5, 6, 6, 6, 6, 6],
+		_ => &[0, 1, 1, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 6],
+	};
+	for _ in 0..4 + below(60) {
+		match below(if what == 2 { 40 } else { 10 }) {
+			0 if what > 1 => match below(8) {
+				0..=2 => route(&mut script, below(5) as u8, below(4) as u8, below),
+				3 | 4 => script.extend([5, any(below), any(below)]),
+				5 => script.extend([4, any(below)]),
+				6 => script.extend([14, any(below)]),
+				_ => script.extend([6, path, any(below), any(below)]),
+			},
+			1 | 2 if what > 1 => script.extend([13, any(below), 64 + below(128) as u8]),
+			_ => {
+				let step = steps[below(steps.len() as u64) as usize];
+				script.extend([15, step]);
+				match step {
+					0 => script.extend([path, below(5) as u8]),
+					1 => script.extend([any(below), if below(4) == 0 { any(below) } else { 0 }, 0, any(below)]),
+					3 => script.extend([any(below), if below(3) == 0 { any(below) } else { 0 }]),
+					4 | 5 if what == 2 => script.extend([0, 1].iter().take(6 - usize::from(step))),
+					6 if what == 2 => script.push(3 + below(3) as u8),
+					2 | 5 | 6 | 11 | 16 => script.push(any(below)),
+					4 | 8 | 10 | 12 | 17 | 18 => script.extend([any(below), any(below)]),
+					9 => script.extend([any(below), any(below), any(below)]),
+					15 => script.extend([any(below), any(below), any(below), any(below)]),
+					_ => {}
+				}
+			}
+		}
+	}
+	script
+}
+
 /// Makes up a script. `below` gives a random number.
 pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
 	let mut script = vec![128 + below(2) as u8];
@@ -642,6 +715,9 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
 		1 => &[0, 0, 0, 3, 3, 4, 5, 6, 11, 11, 11, 11, 12, 13, 13, 13, 14],
 		_ => &[0, 0, 0, 0, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 9, 10, 11, 11, 11, 12, 13, 13, 14],
 	};
+	if below(4) == 0 {
+		return judged(script, paths[0], below);
+	}
 	for _ in 0..4 + below(50) {
 		let op = ops[below(ops.len() as u64) as usize];
 		script.push(op);

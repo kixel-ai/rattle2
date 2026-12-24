@@ -316,6 +316,213 @@ public_type moq_origin::export::View {
     implements "Eq"
     drop "moq_origin::export::View::impl-Drop::drop"
 }
+public_fn moq_origin::follows::is_present {
+    doc Whether a path is there now, for a listing that says no more than that.
+    total
+    parameter kind "Phase" "origin_list::buffer::Phase"
+    result "Option<bool>"
+}
+public_type moq_origin::follows::Follower {
+    doc Both of what follows a path: what serves it, and the broadcasts that a reader gets.
+    derive "Drop"
+    field "follow" "Follow" private
+    field "following" "Following" private
+    send
+    sync
+    drop "moq_origin::follows::Follower::impl-Drop::drop"
+}
+public_fn "moq_origin::follows::impl-Follower::new" {
+    on "Follower" "moq_origin::follows::Follower"
+    total
+    parameter pin "Option<(&str, bool)>"
+    result "Option<Follower>" "moq_origin::follows::Follower"
+}
+public_fn "moq_origin::follows::impl-Follower::hear" {
+    doc What an event of the listing means for the path.
+    on "Follower" "moq_origin::follows::Follower"
+    total
+    receiver "&mut self" "moq_origin::follows::Follower"
+    parameter kind "Phase" "origin_list::buffer::Phase"
+    parameter name "&str"
+    parameter of "(&str, bool)"
+    result "Option<Option<Phase>>" "origin_list::buffer::Phase"
+}
+public_fn "moq_origin::follows::impl-Follower::hears" {
+    doc The same event, for the broadcasts.
+    on "Follower" "moq_origin::follows::Follower"
+    total
+    receiver "&mut self" "moq_origin::follows::Follower"
+    parameter kind "Phase" "origin_list::buffer::Phase"
+    parameter name "&str"
+    parameter of "(&str, bool)"
+    result "bool"
+}
+public_fn "moq_origin::follows::impl-Follower::step" {
+    on "Follower" "moq_origin::follows::Follower"
+    total
+    receiver "&mut self" "moq_origin::follows::Follower"
+    parameter is_closed "bool"
+    parameter is_moved "bool"
+    parameter is_told "bool"
+    result "Step" "origin_list::follow::Step"
+}
+public_fn "moq_origin::follows::impl-Follower::is_settling" {
+    on "Follower" "moq_origin::follows::Follower"
+    total
+    receiver "&self" "moq_origin::follows::Follower"
+    parameter is_answering "bool"
+    result "bool"
+}
+public_fn "moq_origin::follows::impl-Follower::found" {
+    doc A broadcast answers. Whether the reader gets it, or nothing if the text names no stream.
+    on "Follower" "moq_origin::follows::Follower"
+    total
+    receiver "&mut self" "moq_origin::follows::Follower"
+    parameter of "Option<(&str, bool)>"
+    parameter is_same "bool"
+    result "Option<bool>"
+}
+public_fn "moq_origin::follows::impl-Follower::refused" {
+    on "Follower" "moq_origin::follows::Follower"
+    total
+    receiver "&mut self" "moq_origin::follows::Follower"
+    result "bool"
+}
+public_type moq_origin::judges::Sample {
+    doc A track of the stream that somebody reads, as [`Probe`].
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "id" "u64" public
+    field "sight" "Sight" public
+    field "widest" "u64" public
+    doc What its readers ask for, where the largest number is no limit.
+    field "extent" "Option<Extent>" public
+    field "owes" "bool" public
+    field "swept" "u64" public
+    field "is_heard" "bool" public
+    field "is_news" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "moq_origin::judges::Sample::impl-Drop::drop"
+}
+public_type moq_origin::judges::Verdict {
+    doc What a judge finds, as [`Finding`].
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Silent" tuple
+    doc This stream goes on, and the one that has the path doesn't. A session may have made up its name.
+    field "0" "String" private
+    field "1" "bool" private
+    variant "Ask" tuple
+    field "0" "u64" private
+    variant "Until" tuple
+    field "0" "u64" private
+    variant "Nothing" unit
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_origin::judges::Verdict::impl-Drop::drop"
+}
+public_type moq_origin::judges::Other {
+    doc The stream that a judge watches.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "route" "u64" public
+    field "identity" "String" public
+    field "is_minted" "bool" public
+    field "asked" "Asked" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_origin::judges::Other::impl-Drop::drop"
+}
+public_fn moq_origin::judges::owed {
+    doc What a standby's copy has to be asked about.
+    total
+    parameter lag "&Lag" "origin_judge::lag::Lag"
+    result "Vec<Owed>" "alloc::vec::Vec" "origin_judge::lag::Owed"
+}
+public_fn moq_origin::judges::settle {
+    doc What it says of each of them.
+    total
+    parameter lag "&mut Lag" "origin_judge::lag::Lag"
+    parameter debts "Vec<Debt>" "alloc::vec::Vec" "origin_judge::lag::Debt"
+}
+public_fn "moq_origin::judges::impl-Routes::judge" {
+    doc Starts the judge of a stream at a path.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter path "&str"
+    parameter of "(&str, bool)"
+    result "Option<u64>"
+}
+public_fn "moq_origin::judges::impl-Routes::judge_ended" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+}
+public_fn "moq_origin::judges::impl-Routes::judge_selects" {
+    doc The table changed at the judge's path or above it.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    parameter now "u64"
+}
+public_fn "moq_origin::judges::impl-Routes::judge_looks" {
+    doc What it finds by these, and what each one's standby has to do.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    parameter samples "Vec<Sample>" "alloc::vec::Vec" "moq_origin::judges::Sample"
+    parameter now "u64"
+    result "Option<(Verdict, Vec<Call>)>" "moq_origin::judges::Verdict" "alloc::vec::Vec" "origin_judge::rival::Call"
+}
+public_fn "moq_origin::judges::impl-Routes::judge_answered" {
+    doc The rival's route has a source or not, or that source has closed.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    parameter has_source "bool"
+}
+public_fn "moq_origin::judges::impl-Routes::is_judge_late" {
+    doc Whether the answer of a route that had this stream when it was asked comes too late.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    parameter route "u64"
+    parameter asked "(&str, bool)"
+    result "Option<bool>"
+}
+public_fn "moq_origin::judges::impl-Routes::rival" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    result "Option<Other>" "moq_origin::judges::Other"
+}
 public_type moq_origin::routes::Told {
     doc What an announcement says, as [`Says`]. Its node is a relay and whether that is the relay's marked name.
     derive "Debug"
@@ -513,6 +720,8 @@ public_type moq_origin::routes::Routes {
     field "table" "Table" private
     field "lists" "Lists" private
     field "fronts" "Fronts" private
+    field "judges" "BTreeMap<u64, Judge>" private
+    field "next_judge" "u64" private
     send
     sync
     drop "moq_origin::routes::Routes::impl-Drop::drop"
@@ -822,6 +1031,9 @@ public_fn moq_origin::script_cases {
 }
 public_impl moq_origin "crate::fmt::Debug" for "Order < >"
 public_impl moq_origin "crate::fmt::Debug" for "View < >"
+public_impl moq_origin "crate::fmt::Debug" for "Sample < >"
+public_impl moq_origin "crate::fmt::Debug" for "Verdict < >"
+public_impl moq_origin "crate::fmt::Debug" for "Other < >"
 public_impl moq_origin "crate::fmt::Debug" for "Told < >"
 public_impl moq_origin "crate::fmt::Debug" for "Limits < >"
 public_impl moq_origin "crate::fmt::Debug" for "Origin < >"
@@ -830,6 +1042,90 @@ public_impl moq_origin "crate::fmt::Debug" for "State < >"
 public_impl moq_origin "crate::fmt::Debug" for "Reach < >"
 public_impl moq_origin "crate::fmt::Debug" for "Change < >"
 public_impl moq_origin "crate::fmt::Debug" for "Way < >"
+public_fn origin_judge::lag::budget {
+    doc What a lag is judged by: the widest budget of the readers, where the largest number is no limit.
+    total
+    parameter widest "u64"
+    result "u64"
+    clause "ensures"
+}
+public_fn "origin_judge::lag::impl-Lag::new" {
+    on "Lag" "origin_judge::lag::Lag"
+    total
+    parameter budget "u64"
+    parameter doublings "u32"
+    parameter now "u64"
+    result "Lag" "origin_judge::lag::Lag"
+}
+public_fn "origin_judge::lag::impl-Lag::owes" {
+    doc Whether the stream still comes by the other route, however quiet the copy is.
+    on "Lag" "origin_judge::lag::Lag"
+    total
+    receiver "&self" "origin_judge::lag::Lag"
+    result "bool"
+}
+public_fn "origin_judge::lag::impl-Lag::ask" {
+    doc The readers put up with this now.
+    on "Lag" "origin_judge::lag::Lag"
+    total
+    receiver "&mut self" "origin_judge::lag::Lag"
+    parameter budget "u64"
+}
+public_fn "origin_judge::lag::impl-Lag::accept" {
+    doc The other route agreed to report. It gets the whole patience from now on.
+    on "Lag" "origin_judge::lag::Lag"
+    total
+    receiver "&mut self" "origin_judge::lag::Lag"
+    parameter now "u64"
+}
+public_fn "origin_judge::lag::impl-Lag::report" {
+    doc The other route has this frame. `debt` is what the copy says of it, if there is one yet.
+    on "Lag" "origin_judge::lag::Lag"
+    total
+    receiver "&mut self" "origin_judge::lag::Lag"
+    parameter group "u64"
+    parameter frame "u64"
+    parameter debt "Option<Debt>" "origin_judge::lag::Debt"
+    parameter now "u64"
+}
+public_fn "origin_judge::lag::impl-Lag::look" {
+    doc Judges what was seen. `reach` is how far the copy is, `is_ended` says that the other route reports nothing more, and `settling`
+    doc that a sweep waits for that route until then, so this isn't quiet before.
+    on "Lag" "origin_judge::lag::Lag"
+    total
+    receiver "&mut self" "origin_judge::lag::Lag"
+    parameter reach "Option<Extent>" "origin_judge::lag::Extent"
+    parameter is_ended "bool"
+    parameter settling "Option<u64>"
+    parameter now "u64"
+    result "Look" "origin_judge::lag::Look"
+}
+public_fn "origin_judge::sweep::impl-Tour::new" {
+    doc For the sweep of this number.
+    on "Tour" "origin_judge::sweep::Tour"
+    total
+    parameter number "u64"
+    result "Tour" "origin_judge::sweep::Tour"
+}
+public_fn "origin_judge::sweep::impl-Tour::is_done" {
+    on "Tour" "origin_judge::sweep::Tour"
+    total
+    receiver "&self" "origin_judge::sweep::Tour"
+    result "bool"
+}
+public_fn "origin_judge::sweep::impl-Tour::step" {
+    doc `routes` are those that the standby takes turns on, and `watched` the one where it is. `owes`: that one has a frame that the copy
+    doc lacks, so the stream isn't silent.
+    on "Tour" "origin_judge::sweep::Tour"
+    total
+    receiver "&mut self" "origin_judge::sweep::Tour"
+    parameter routes "&[u64]"
+    parameter watched "Option<Watched>" "origin_judge::sweep::Watched"
+    parameter owes "bool"
+    parameter budget "u64"
+    parameter now "u64"
+    result "Next" "origin_judge::sweep::Next"
+}
 crate kio
 crate paths
 crate kixel_net
@@ -1044,6 +1340,28 @@ public_type origin_list::buffer::Phase {
     implements "Eq"
     drop "origin_list::buffer::Phase::impl-Drop::drop"
 }
+public_type origin_list::follow::Step {
+    doc What to do for the reader.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    variant "TellEnd" unit
+    doc Tell the reader that nothing serves the path.
+    variant "Ask" unit
+    doc Ask for the path, and say what came of it. An earlier question doesn't count any more.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_list::follow::Step::impl-Drop::drop"
+}
 crate origin_fronts
 public_type origin_fronts::fronts::Bounds {
     doc What the caller chooses.
@@ -1114,4 +1432,215 @@ public_type origin_fronts::fronts::Seat {
     implements "PartialEq"
     implements "Eq"
     drop "origin_fronts::fronts::Seat::impl-Drop::drop"
+}
+crate origin_judge
+public_type origin_judge::lag::Owed {
+    doc The frames `first` to `last` of a group, which the copy lacks.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    field "group" "u64" public
+    field "first" "u64" public
+    field "last" "u64" public
+    field "at" "u64" public
+    doc When the first of them was reported, and the last.
+    field "latest" "u64" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_judge::lag::Owed::impl-Drop::drop"
+}
+public_type origin_judge::lag::Debt {
+    doc What the copy says of some frames of a group.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    field "lacking" "Option<u64>" public
+    doc The first one that it lacks and may still get.
+    field "is_delivered" "bool" public
+    doc It got some of them, and didn't just skip them.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_judge::lag::Debt::impl-Drop::drop"
+}
+public_type origin_judge::lag::Extent {
+    doc How far a copy is: its newest group and how many frames it has of that.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    field "group" "u64" public
+    field "frames" "usize" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_judge::lag::Extent::impl-Drop::drop"
+}
+public_type origin_judge::lag::Look {
+    doc What comes of a look at both copies.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Lagged" unit
+    doc The copy lags. It says so only once.
+    variant "Quiet" unit
+    doc Neither copy got on for too long, or the other one has ended.
+    variant "Until" tuple
+    doc Nothing before this time, unless one of the copies gets on.
+    field "0" "u64" private
+    variant "Over" unit
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_judge::lag::Look::impl-Drop::drop"
+}
+public_type origin_judge::lag::Lag {
+    doc One track, with the copy that is read and that of the other route.
+    derive "Drop"
+    field "owed" "Vec<Owed>" private
+    field "budget" "u64" private
+    field "reports" "u64" private
+    doc How many frames were reported.
+    field "is_delivered" "bool" private
+    doc The copy got one that it owed, since the last look.
+    field "doublings" "u32" private
+    doc How often the patience has doubled.
+    field "moved" "u64" private
+    doc When either copy got on last, and how far both were then.
+    field "reach" "Option<Extent>" private
+    field "read" "u64" private
+    field "stall" "Stall" private
+    field "is_over" "bool" private
+    field "accepted" "Option<u64>" private
+    doc When the other route agreed to report.
+    send
+    sync
+    drop "origin_judge::lag::Lag::impl-Drop::drop"
+}
+public_type origin_judge::rival::Asked {
+    doc How far asking the rival's route is.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Not" unit
+    variant "Waiting" unit
+    variant "Attached" unit
+    doc It has a source.
+    variant "Spent" unit
+    doc It has none, so it reports nothing until its turn is over.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_judge::rival::Asked::impl-Drop::drop"
+}
+public_type origin_judge::rival::Call {
+    doc What each probe's standby has to do.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Sweep" tuple
+    doc Look at each other route of the stream, for the sweep of this number.
+    field "0" "u64" private
+    variant "Rest" unit
+    doc Stop that.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_judge::rival::Call::impl-Drop::drop"
+}
+public_type origin_judge::sweep::Watched {
+    doc The route that a standby watches.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    field "route" "u64" public
+    field "sent" "u64" public
+    doc When the standby was sent there.
+    field "accepted" "Option<u64>" public
+    doc When the route agreed to report, if it did.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_judge::sweep::Watched::impl-Drop::drop"
+}
+public_type origin_judge::sweep::Next {
+    doc What a standby does next, that looks at each route.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Done" unit
+    doc It has looked at all.
+    variant "Move" unit
+    doc It is done with this route.
+    variant "Until" tuple
+    doc It is done with this route then.
+    field "0" "u64" private
+    variant "Wait" unit
+    doc Nothing, until it watches a route or the copy has what it owes.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_judge::sweep::Next::impl-Drop::drop"
+}
+public_type origin_judge::sweep::Tour {
+    doc How far a standby is.
+    derive "Drop"
+    field "number" "u64" private
+    field "left" "Option<BTreeSet<u64>>" private
+    doc The routes that it has yet to look at. None before it has begun.
+    send
+    sync
+    drop "origin_judge::sweep::Tour::impl-Drop::drop"
 }

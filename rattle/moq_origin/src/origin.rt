@@ -14,10 +14,11 @@
 //! - 12: whoever made a request lets go of it.
 //! - 13: a route's session or handler answers a front: which question, and with a source or why not.
 //! - 14: a source closes.
+//! - 15: something of what judges, by a byte that `bench.rt` explains.
 //!
 //! Each step gives a line. After a change it has the routes at the prefix that changed, each with when it got its rank and what
 //! hides it, and then the route that serves each path, for a reader who sees all of them. Then each front whose state changed, each
-//! request that was answered, and if that changed, whose answers the fronts wait for.
+//! request that was answered, and if that changed, whose answers the fronts wait for. Then what the judge does.
 
 use std::collections::BTreeSet;
 
@@ -27,6 +28,7 @@ use origin_list::list::Lists;
 use origin_route::route::{Horizon, Link, Route, Server};
 use origin_table::table::{End, Table};
 
+use crate::bench::Judges;
 use crate::desk::Desk;
 use crate::reader::Reader;
 use crate::text::{put, put_word};
@@ -44,6 +46,7 @@ struct Origin {
     /// The sessions that have yet to send what they have.
     awaited: Vec<u64>,
     desk: Desk,
+    judges: Judges,
 }
 
 fn put_route(out: &mut String, route: Option<&Route>) {
@@ -116,6 +119,7 @@ impl Origin {
         let _ = self.lists.changed(&self.table, prefix, gone);
         self.put_table(prefix, out);
         self.desk.changed(&self.table, prefix);
+        self.judges.changed(prefix);
     }
 
     fn put_table(&self, prefix: &Path, out: &mut String) {
@@ -279,9 +283,23 @@ impl Origin {
                 self.desk.answer(&self.table, question, if said < 64 { Some(why(said)) } else { None });
             }
             14 => self.desk.close(&self.table, reader.byte(script)),
-            _ => {}
+            _ => self.judges.step(script, reader, out),
+        }
+    }
+
+    /// Lets all do what they can.
+    fn settle(&mut self, out: &mut String) {
+        self.desk.show(out);
+        'judged: for _ in 0..4u8 {
+            let Some((path, silent, live)) = self.judges.judge(&self.table, &mut self.desk) else { break; };
+            if self.table.demote(&path, silent, live) {
+                put_word(out, "silent");
+                self.changed(&path, Gone::Ended, out);
+            }
+            self.desk.show(out);
         }
         self.desk.show(out);
+        self.judges.show(out);
     }
 
     /// How many events a listing has for its reader, and whether that is in sync.
@@ -314,12 +332,14 @@ pub fn run(script: &[u8]) -> String {
         listed: Vec::new(),
         awaited: Vec::new(),
         desk: Desk::new(reader.byte(script) % 2 == 1),
+        judges: Judges::new(),
     };
     'steps: for _ in 0..script.len() {
         if reader.is_done(script) {
             break;
         }
         origin.step(script, &mut reader, &mut out);
+        origin.settle(&mut out);
         out.push('\n');
     }
     out

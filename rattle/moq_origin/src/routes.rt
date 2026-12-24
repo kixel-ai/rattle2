@@ -1,6 +1,6 @@
 //! The table of routes, the listings of it and the fronts, for Rust, which names each path and stream by its text.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use front_track::command::Candidate;
@@ -8,6 +8,7 @@ use kixel_net::identity::wire::decoded;
 use kixel_net::{Identity, NodeId, Path};
 use kixel_route::NodeName;
 use origin_fronts::fronts::{Ask, Bounds, Fronts, Requester, Run, Seat};
+use origin_judge::rival::Judge;
 use origin_list::buffer::{Event, Gone, Phase, Shown};
 use origin_list::list::Lists;
 use origin_list::scope::Scope;
@@ -204,7 +205,7 @@ fn node(of: Option<(u64, bool)>) -> Option<Option<NodeName>> {
     }
 }
 
-fn identity(text: &str, is_minted: bool) -> Option<Identity> {
+pub(crate) fn identity(text: &str, is_minted: bool) -> Option<Identity> {
     decoded(text, is_minted).ok()
 }
 
@@ -256,14 +257,22 @@ fn number(route: Option<&Route>) -> Option<u64> {
 /// The table, its listings and its fronts. A text that is no path or no identity gives nothing.
 #[derive(Drop)]
 pub struct Routes {
-    table: Table,
+    pub(crate) table: Table,
     lists: Lists,
     fronts: Fronts,
+    pub(crate) judges: BTreeMap<u64, Judge>,
+    pub(crate) next_judge: u64,
 }
 
 impl Routes {
     pub fn new(bounds: Bounds) -> Routes {
-        Routes { table: Table::new(), lists: Lists::new(), fronts: Fronts::new(bounds) }
+        Routes {
+            table: Table::new(),
+            lists: Lists::new(),
+            fronts: Fronts::new(bounds),
+            judges: BTreeMap::new(),
+            next_judge: 0,
+        }
     }
 
     pub fn len(&self) -> usize {

@@ -8,7 +8,7 @@ use origin_route::rank::{Place, is_before, place};
 use origin_route::route::{Horizon, Route, Server, depth};
 use origin_table::table::Table;
 
-use crate::lag::{Reach, USUAL, doubled};
+use crate::lag::{Extent, USUAL, doubled};
 use crate::sweep::Sweep;
 
 /// A track of the stream that somebody reads.
@@ -20,7 +20,7 @@ pub struct Probe {
     /// What its readers put up with.
     pub budget: u64,
     /// How far the copy is that they read.
-    pub reach: Option<Reach>,
+    pub reach: Option<Extent>,
     /// Its standby has a frame that this copy lacks.
     pub owes: bool,
     /// The last sweep that its standby did.
@@ -78,7 +78,7 @@ pub enum Finding {
 
 /// What each probe's standby has to do.
 #[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
-pub enum Order {
+pub enum Call {
     /// Look at each other route of the stream, for the sweep of this number.
     Sweep(u64),
     /// Stop that.
@@ -100,7 +100,7 @@ pub struct Judge {
     doublings: u32,
     turn: Option<Turn>,
     /// How far each probe was.
-    reached: BTreeMap<u64, Option<Reach>>,
+    reached: BTreeMap<u64, Option<Extent>>,
     sweep: Option<Sweep>,
     /// The number of the last sweep.
     sweeps: u64,
@@ -198,10 +198,10 @@ impl Judge {
         }
     }
 
-    /// The stream that is watched now.
-    pub fn rival(&self) -> Option<&Rival> {
+    /// The stream that is watched now, and how far asking its route is.
+    pub fn rival(&self) -> Option<(&Rival, Asked)> {
         match &self.turn {
-            Some(turn) => Some(&turn.rival),
+            Some(turn) => Some((&turn.rival, turn.asked)),
             None => None,
         }
     }
@@ -258,7 +258,7 @@ impl Judge {
             None => false,
         };
         let is_rival = match self.rival() {
-            Some(rival) => rival.identity == *asked,
+            Some((rival, _)) => rival.identity == *asked,
             None => false,
         };
         !is_kept || !is_rival
@@ -272,7 +272,7 @@ impl Judge {
     }
 
     /// Judges what was seen by the probes that somebody reads.
-    pub fn look(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Order>) -> Finding {
+    pub fn look(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Call>) -> Finding {
         let mut horizons: Vec<Horizon> = Vec::new();
         'horizons: for probe in probes {
             if !horizons.contains(&probe.horizon) {
@@ -310,13 +310,13 @@ impl Judge {
     }
 
     /// The sweep is off.
-    fn rest(&mut self, out: &mut Vec<Order>) {
+    fn rest(&mut self, out: &mut Vec<Call>) {
         if self.sweep.take().is_some() {
-            out.push(Order::Rest);
+            out.push(Call::Rest);
         }
     }
 
-    fn weigh(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Order>) -> Finding {
+    fn weigh(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Call>) -> Finding {
         let Some(turn) = &mut self.turn else { return Finding::Nothing; };
         let mut widest = 0;
         let mut is_reported = false;
@@ -394,7 +394,7 @@ impl Judge {
     }
 
     /// The turn that has just begun, if there is one.
-    fn begin(&mut self, probes: &[Probe], out: &mut Vec<Order>) -> Finding {
+    fn begin(&mut self, probes: &[Probe], out: &mut Vec<Call>) -> Finding {
         match &mut self.turn {
             Some(turn) => {
                 turn.asked = Asked::Waiting;
@@ -408,7 +408,7 @@ impl Judge {
     }
 
     /// Whether each probe's standby has looked at the stream's other routes. If they weren't asked to, they are now.
-    fn has_swept(&mut self, probes: &[Probe], out: &mut Vec<Order>) -> bool {
+    fn has_swept(&mut self, probes: &[Probe], out: &mut Vec<Call>) -> bool {
         let mut swept = Vec::new();
         'swept: for probe in probes {
             swept.push((probe.id, probe.swept));
@@ -422,7 +422,7 @@ impl Judge {
             asked.insert(*probe);
         }
         self.sweep = Some(Sweep::new(self.sweeps, asked));
-        out.push(Order::Sweep(self.sweeps));
+        out.push(Call::Sweep(self.sweeps));
         false
     }
 }

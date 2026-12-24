@@ -1,4 +1,4 @@
-deps = ["kio", "paths", "kixel_net", "kixel_route", "front_track", "moq_front", "origin_route", "origin_table", "origin_list", "origin_fronts"]
+deps = ["kio", "paths", "kixel_net", "kixel_route", "front_track", "moq_front", "origin_route", "origin_table", "origin_list", "origin_fronts", "origin_judge"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -35,6 +35,23 @@ exports = [
   "moq_origin::export::impl-Machine::unwanted",
   "moq_origin::export::impl-Machine::view",
   "moq_origin::export::impl-Machine::wanted",
+  "moq_origin::follows::impl-Follower::found",
+  "moq_origin::follows::impl-Follower::hear",
+  "moq_origin::follows::impl-Follower::hears",
+  "moq_origin::follows::impl-Follower::is_settling",
+  "moq_origin::follows::impl-Follower::new",
+  "moq_origin::follows::impl-Follower::refused",
+  "moq_origin::follows::impl-Follower::step",
+  "moq_origin::follows::is_present",
+  "moq_origin::judges::impl-Routes::is_judge_late",
+  "moq_origin::judges::impl-Routes::judge",
+  "moq_origin::judges::impl-Routes::judge_answered",
+  "moq_origin::judges::impl-Routes::judge_ended",
+  "moq_origin::judges::impl-Routes::judge_looks",
+  "moq_origin::judges::impl-Routes::judge_selects",
+  "moq_origin::judges::impl-Routes::rival",
+  "moq_origin::judges::owed",
+  "moq_origin::judges::settle",
   "moq_origin::routes::impl-Routes::announce",
   "moq_origin::routes::impl-Routes::ask",
   "moq_origin::routes::impl-Routes::at",
@@ -68,6 +85,16 @@ exports = [
   "moq_origin::routes::impl-Routes::take",
   "moq_origin::routes::impl-Routes::update",
   "moq_origin::routes::impl-Routes::withdraw",
+  "origin_judge::lag::budget",
+  "origin_judge::lag::impl-Lag::accept",
+  "origin_judge::lag::impl-Lag::ask",
+  "origin_judge::lag::impl-Lag::look",
+  "origin_judge::lag::impl-Lag::new",
+  "origin_judge::lag::impl-Lag::owes",
+  "origin_judge::lag::impl-Lag::report",
+  "origin_judge::sweep::impl-Tour::is_done",
+  "origin_judge::sweep::impl-Tour::new",
+  "origin_judge::sweep::impl-Tour::step",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.

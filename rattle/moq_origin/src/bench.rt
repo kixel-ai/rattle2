@@ -1,0 +1,558 @@
+//! What judges in a script's origin: the judge of one stream at one path, whose probes the script makes up, and one track's standby, with
+//! what both copies say. Beside those, somebody who follows a path.
+//!
+//! - 0: the judge of a stream at a path takes the place of the last: the path and the stream.
+//! - 1: somebody reads a track of the stream: which, the routes that its front sees, and what its readers put up with.
+//! - 2: nobody reads that track any more.
+//! - 3: how far the copy of a track is, and whether its standby has more.
+//! - 4: the rival's copy of a track is reported from now on, or has a frame.
+//! - 5: the standby of a track has looked at all other routes.
+//! - 6 and 7: time passes.
+//! - 8: a standby takes the place of the last: what the readers put up with, and how patient it is.
+//! - 9: the other route has frames of a group, if it agreed to report: the group, the first, and how many.
+//! - 10: what the copy lacks of a group.
+//! - 11: how far the copy is, or that there is none.
+//! - 12: what the readers put up with, that the other route reports nothing more, and until when a sweep waits for it.
+//! - 13: the other route agreed to report.
+//! - 14: the standby has to look at each other route.
+//! - 15: it has a look: the routes, the one where it is, since when, and whether that one has more.
+//! - 16: somebody follows a path: the stream that they want, if they name one.
+//! - 17: what serves that path changes: how, and the stream.
+//! - 18: whether the follower's broadcast has closed, whether its stream has left the path and all sessions have said what they have, and
+//!   what came of asking for the path.
+//!
+//! The byte counts modulo 32, and the rest do nothing.
+
+use std::collections::BTreeMap;
+
+use kixel_net::{Identity, Path};
+use origin_judge::lag::{Debt, Extent, Lag, Look, Owed, budget};
+use origin_judge::rival::{Asked, Call, Finding, Judge, Probe};
+use origin_judge::sweep::{Next, Tour, Watched};
+use origin_list::buffer::Phase;
+use origin_list::follow::{Following, Resolved, Step};
+use origin_table::table::Table;
+
+use crate::desk::{Desk, Reply};
+use crate::reader::Reader;
+use crate::text::{put, put_word};
+use crate::world::{identity, path};
+
+const MILLISECOND: u64 = 1_000_000;
+
+/// The judge, and what it hears.
+#[derive(Drop)]
+struct Bench {
+    path: Path,
+    identity: Identity,
+    judge: Judge,
+    /// The table changed since the last look.
+    is_moved: bool,
+    probes: BTreeMap<u8, Probe>,
+    /// The rival's source.
+    broadcast: Option<usize>,
+    /// The sweep that goes on, and how many there were.
+    sweep: Option<u64>,
+    sweeps: u64,
+    /// How it was last shown.
+    seen: String,
+}
+
+/// A standby, and what both copies say.
+#[derive(Drop)]
+struct Pair {
+    lag: Lag,
+    budget: u64,
+    has_copy: bool,
+    extent: Option<Extent>,
+    /// Of each group, the first frame that the copy lacks, and whether it got some.
+    debts: [Debt; 4],
+    is_ended: bool,
+    settling: Option<u64>,
+    is_accepted: bool,
+    /// The copy lagged, so nobody asks this one any more.
+    is_over: bool,
+}
+
+#[derive(Drop)]
+pub struct Judges {
+    now: u64,
+    /// How many tracks were read.
+    count: u64,
+    bench: Option<Bench>,
+    pair: Option<Pair>,
+    tour: Option<Tour>,
+    tours: u64,
+    follower: Option<Follower>,
+}
+
+/// Somebody who follows a path, and what the script says of that.
+#[derive(Drop)]
+struct Follower {
+    following: Following,
+    /// The stream of its last broadcast, if it had one.
+    last: Option<Option<Identity>>,
+    is_closed: bool,
+    is_moved: bool,
+    is_told: bool,
+}
+
+/// What readers put up with, by its number.
+fn patience(number: u8) -> u64 {
+    budget(match number % 4 {
+        0 => 1000 * MILLISECOND,
+        1 => 0,
+        2 => 4000 * MILLISECOND,
+        _ => u64::MAX,
+    })
+}
+
+fn extent(number: u8) -> Option<Extent> {
+    if number % 8 == 0 { None } else { Some(Extent { group: (number / 8 % 4) as u64, frames: (number % 8) as usize }) }
+}
+
+fn put_time(out: &mut String, name: &str, at: u64) {
+    put(out, name, at / MILLISECOND);
+}
+
+impl Judges {
+    pub fn new() -> Judges {
+        Judges { now: 0, count: 0, bench: None, pair: None, tour: None, tours: 0, follower: None }
+    }
+
+    /// The table changed at this prefix.
+    pub fn changed(&mut self, prefix: &Path) {
+        if let Some(bench) = &mut self.bench {
+            if bench.path.has_prefix(prefix) {
+                bench.is_moved = true;
+            }
+        }
+    }
+
+    pub fn step(&mut self, script: &[u8], reader: &mut Reader, out: &mut String) {
+        match reader.byte(script) % 32 {
+            0 => {
+                let path = path(reader.byte(script));
+                let Some(identity) = identity(reader.byte(script)) else { return; };
+                self.bench = Some(Bench {
+                    judge: Judge::new(path.clone(), identity.clone()),
+                    path,
+                    identity,
+                    is_moved: true,
+                    probes: BTreeMap::new(),
+                    broadcast: None,
+                    sweep: None,
+                    sweeps: 0,
+                    seen: String::new(),
+                });
+            }
+            1 => {
+                let track = reader.byte(script) % 3;
+                let horizon = reader.horizon(script);
+                let budget = patience(reader.byte(script));
+                self.count = self.count.saturating_add(1);
+                let probe = Probe { id: self.count, horizon, budget, reach: None, owes: false, swept: 0, is_heard: false, is_news: false };
+                if let Some(bench) = &mut self.bench {
+                    bench.probes.insert(track, probe);
+                }
+            }
+            2 => {
+                let track = reader.byte(script) % 3;
+                if let Some(bench) = &mut self.bench {
+                    bench.probes.remove(&track);
+                }
+            }
+            3 => {
+                let track = reader.byte(script) % 3;
+                let far = reader.byte(script);
+                if let Some(bench) = &mut self.bench {
+                    if let Some(probe) = bench.probes.get_mut(&track) {
+                        probe.reach = extent(far);
+                        probe.owes = far / 32 == 7;
+                    }
+                }
+            }
+            4 => {
+                let track = reader.byte(script) % 3;
+                let is_news = reader.byte(script) % 4 > 0;
+                if let Some(bench) = &mut self.bench {
+                    if let Some(probe) = bench.probes.get_mut(&track) {
+                        probe.is_heard = true;
+                        probe.is_news = is_news;
+                    }
+                }
+            }
+            5 => {
+                let track = reader.byte(script) % 3;
+                if let Some(bench) = &mut self.bench {
+                    if let Some(probe) = bench.probes.get_mut(&track) {
+                        probe.swept = bench.sweeps;
+                    }
+                }
+            }
+            6 | 7 => {
+                let span: u64 = match reader.byte(script) % 8 {
+                    0 => 5,
+                    1 => 20,
+                    2 => 250,
+                    3 | 4 => 1000,
+                    5 => 2000,
+                    6 => 5000,
+                    _ => 20000,
+                };
+                self.now = self.now.saturating_add(span * MILLISECOND);
+                self.look(out);
+            }
+            8 => {
+                let budget = patience(reader.byte(script));
+                let doublings = (reader.byte(script) % 4) as u32;
+                let debt = Debt { lacking: Some(0), is_delivered: false };
+                self.pair = Some(Pair {
+                    lag: Lag::new(budget, doublings, self.now),
+                    budget,
+                    has_copy: false,
+                    extent: None,
+                    debts: [debt; 4],
+                    is_ended: false,
+                    settling: None,
+                    is_accepted: false,
+                    is_over: false,
+                });
+                self.look(out);
+            }
+            9 => {
+                let group = reader.byte(script) % 4;
+                let first = (reader.byte(script) % 8) as u64;
+                let count = reader.byte(script) % 4;
+                if let Some(pair) = &mut self.pair {
+                    if pair.is_accepted && !pair.is_ended && !pair.is_over {
+                        pair.lag.ask(pair.budget);
+                        let mut frame = first;
+                        'frames: for _ in 0..=count {
+                            let debt = if pair.has_copy { Some(debt(&pair.debts, group as u64, frame)) } else { None };
+                            pair.lag.report(group as u64, frame, debt, self.now);
+                            frame = frame.saturating_add(1);
+                        }
+                    }
+                }
+                self.look(out);
+            }
+            10 => {
+                let group = reader.byte(script) % 4;
+                let debt = reader.byte(script);
+                if let Some(pair) = &mut self.pair {
+                    let lacking = if debt % 16 >= 12 { None } else { Some((debt % 16) as u64) };
+                    pair.debts[group as usize] = Debt { lacking, is_delivered: debt / 16 % 2 == 1 };
+                }
+                self.look(out);
+            }
+            11 => {
+                let far = reader.byte(script);
+                if let Some(pair) = &mut self.pair {
+                    pair.has_copy = far / 32 != 7;
+                    pair.extent = if pair.has_copy { extent(far) } else { None };
+                }
+                self.look(out);
+            }
+            12 => {
+                let widest = reader.byte(script);
+                let settling = reader.byte(script);
+                if let Some(pair) = &mut self.pair {
+                    pair.budget = patience(widest);
+                    pair.is_ended = pair.is_ended || widest / 4 % 8 == 7;
+                    pair.settling = if settling % 2 == 0 {
+                        None
+                    } else {
+                        Some(self.now.saturating_add((settling / 2) as u64 * 100 * MILLISECOND))
+                    };
+                }
+                self.look(out);
+            }
+            13 => {
+                if let Some(pair) = &mut self.pair {
+                    if !pair.is_accepted && !pair.is_ended && !pair.is_over {
+                        pair.is_accepted = true;
+                        pair.lag.accept(self.now);
+                    }
+                }
+                self.look(out);
+            }
+            14 => {
+                self.tours = self.tours.saturating_add(1);
+                self.tour = Some(Tour::new(self.tours));
+            }
+            15 => self.tour(script, reader, out),
+            16 => {
+                let pin = reader.byte(script);
+                let following = Following::new(if pin % 3 == 2 { identity(pin / 3) } else { None });
+                self.follower = Some(Follower { following, last: None, is_closed: false, is_moved: false, is_told: false });
+                self.follow(None, out);
+            }
+            17 => {
+                let kind = reader.byte(script);
+                let Some(identity) = identity(reader.byte(script)) else { return; };
+                let phase = match kind % 5 {
+                    0 => Phase::Start,
+                    1 => Phase::Update,
+                    2 => Phase::Restart,
+                    3 => Phase::End,
+                    _ => Phase::Offline,
+                };
+                if let Some(follower) = &mut self.follower {
+                    follower.following.hear(phase, &path((kind / 5 % 4).saturating_sub(2)), &identity);
+                }
+                self.follow(None, out);
+            }
+            18 => {
+                let is = reader.byte(script);
+                let answer = reader.byte(script);
+                let Some(follower) = &mut self.follower else { return; };
+                follower.is_closed = follower.is_closed || (is % 2 == 1 && follower.last.is_some());
+                follower.is_moved = is / 2 % 2 == 1;
+                follower.is_told = follower.is_told || is / 4 % 2 == 1;
+                let answer = match answer % 8 {
+                    0..=3 => Some(Resolved::Found { identity: if answer / 8 % 7 == 0 { None } else { identity(answer / 8 % 7 - 1) }, is_same: false }),
+                    4 => match &follower.last {
+                        Some(last) => Some(Resolved::Found { identity: last.clone(), is_same: true }),
+                        None => None,
+                    },
+                    5 => Some(Resolved::Refused),
+                    _ => None,
+                };
+                self.follow(answer, out);
+            }
+            _ => {}
+        }
+    }
+
+    /// The follower gets all that it can. The answer is for the question that it has, or asks now.
+    fn follow(&mut self, answer: Option<Resolved>, out: &mut String) {
+        let Some(follower) = &mut self.follower else { return; };
+        let mut answer = answer;
+        'steps: for _ in 0..8u8 {
+            match follower.following.step(follower.is_closed, follower.is_moved, follower.is_told) {
+                Step::TellEnd => put_word(out, "gone"),
+                Step::Wait | Step::Ask => {
+                    if !follower.following.is_asking() {
+                        break;
+                    }
+                    let Some(resolved) = answer.take() else { break; };
+                    match &resolved {
+                        Resolved::Found { is_same: true, .. } => {}
+                        Resolved::Found { identity, .. } => {
+                            follower.last = Some(identity.clone());
+                            follower.is_closed = false;
+                        }
+                        Resolved::Refused => {}
+                    }
+                    let is_found = resolved != Resolved::Refused;
+                    if follower.following.answered(resolved) {
+                        put_word(out, if is_found { "got" } else { "refused" });
+                    }
+                }
+            }
+        }
+        put(out, "follows", if follower.following.is_asking() { 1 } else { 0 } | if follower.following.is_settling(false) { 2 } else { 0 });
+    }
+
+    fn tour(&mut self, script: &[u8], reader: &mut Reader, out: &mut String) {
+        let mut bits = reader.byte(script);
+        let watched = reader.byte(script);
+        let sent = reader.byte(script);
+        let accepted = reader.byte(script);
+        let Some(tour) = &mut self.tour else { return; };
+        let mut routes = Vec::new();
+        'routes: for route in 0..8u64 {
+            if bits % 2 == 1 {
+                routes.push(route);
+            }
+            bits = bits / 2;
+        }
+        let ago = |span: u8| self.now.saturating_sub(span as u64 * 100 * MILLISECOND);
+        let watched = if watched / 64 == 3 {
+            None
+        } else {
+            Some(Watched {
+                route: (watched % 8) as u64,
+                sent: ago(sent),
+                accepted: if accepted % 2 == 0 { None } else { Some(ago((accepted / 2).min(sent))) },
+            })
+        };
+        match tour.step(&routes, watched, accepted / 32 == 7, patience(sent % 4), self.now) {
+            Next::Done => put_word(out, "done"),
+            Next::Move => put_word(out, "move"),
+            Next::Until(at) => put_time(out, "until", at),
+            Next::Wait => put_word(out, "wait"),
+        }
+    }
+
+    /// The standby has a look.
+    fn look(&mut self, out: &mut String) {
+        let Some(pair) = &mut self.pair else { return; };
+        let lag = &mut pair.lag;
+        lag.ask(pair.budget);
+        'looks: for _ in 0..3u8 {
+            if pair.has_copy && !pair.is_over {
+                let mut debts = Vec::new();
+                'owed: for run in lag.owed() {
+                    debts.push(debt(&pair.debts, run.group, run.first));
+                }
+                lag.settle(&debts);
+            }
+            match lag.look(pair.extent, pair.is_ended, pair.settling, self.now) {
+                Look::Lagged => {
+                    pair.is_over = true;
+                    put_word(out, "lagged");
+                }
+                Look::Quiet => put_word(out, "quiet"),
+                Look::Until(at) => {
+                    put_time(out, "until", at);
+                    break;
+                }
+                Look::Over => {
+                    put_word(out, "over");
+                    break;
+                }
+            }
+        }
+        'owed: for run in lag.owed() {
+            let Owed { group, first, last, at, latest } = *run;
+            put(out, "owed", group);
+            put(out, "from", first);
+            put(out, "to", last);
+            put_time(out, "at", at);
+            put_time(out, "latest", latest);
+        }
+        if let Some(at) = lag.accepted() {
+            put_time(out, "accepted", at);
+        }
+    }
+
+    // ---- The judge
+
+    /// Judges until it has to wait. Gives the path and the two streams if one is silent.
+    pub fn judge(&mut self, table: &Table, desk: &mut Desk) -> Option<(Path, Identity, Identity)> {
+        let now = self.now;
+        let Some(bench) = &mut self.bench else { return None; };
+        'looks: for _ in 0..20u8 {
+            if std::mem::replace(&mut bench.is_moved, false) {
+                bench.judge.select(table, now);
+            }
+            bench.hear(table, desk);
+            match bench.look(table, now) {
+                Finding::Silent(live) => {
+                    bench.is_moved = true;
+                    return Some((bench.path.clone(), bench.identity.clone(), live));
+                }
+                Finding::Ask(route) => {
+                    desk.leave_judge();
+                    desk.ask_for_judge(table, &bench.path, route);
+                    if !bench.hear(table, desk) {
+                        break;
+                    }
+                }
+                Finding::Until(_) | Finding::Nothing => break,
+            }
+        }
+        if !bench.is_waiting() {
+            desk.leave_judge();
+        }
+        None
+    }
+
+    /// Shows the judge, if it changed.
+    pub fn show(&mut self, out: &mut String) {
+        let Some(bench) = &mut self.bench else { return; };
+        'news: for (_, probe) in &mut bench.probes {
+            probe.is_news = false;
+        }
+        let mut state = String::new();
+        if let Some((rival, asked)) = bench.judge.rival() {
+            put(&mut state, "rival", rival.route);
+            put_word(&mut state, match asked {
+                Asked::Not => "idle",
+                Asked::Waiting => "waiting",
+                Asked::Attached => "attached",
+                Asked::Spent => "spent",
+            });
+        }
+        if let Some(sweep) = bench.sweep {
+            put(&mut state, "sweep", sweep);
+        }
+        if state != bench.seen {
+            put_word(out, "judge");
+            out.push_str(&state);
+            bench.seen = state;
+        }
+    }
+}
+
+fn debt(debts: &[Debt; 4], group: u64, first: u64) -> Debt {
+    let index = (group % 4) as usize;
+    let Debt { lacking, is_delivered } = debts[index];
+    Debt {
+        lacking: match lacking {
+            Some(lacking) => Some(lacking.max(first)),
+            None => None,
+        },
+        is_delivered,
+    }
+}
+
+impl Bench {
+    /// The rival's route has yet to answer.
+    fn is_waiting(&self) -> bool {
+        match self.judge.rival() {
+            Some((_, Asked::Waiting)) => true,
+            _ => false,
+        }
+    }
+
+    /// What came of asking the rival's route, and whether anything did.
+    fn hear(&mut self, table: &Table, desk: &mut Desk) -> bool {
+        let is_attached = match self.judge.rival() {
+            Some((_, Asked::Attached)) => true,
+            _ => false,
+        };
+        if is_attached {
+            if let Some(broadcast) = self.broadcast {
+                if !desk.is_open(broadcast) {
+                    self.judge.answered(false);
+                }
+            }
+        }
+        if !self.is_waiting() {
+            desk.leave_judge();
+            return false;
+        }
+        let Some(Reply { route, identity, broadcast }) = desk.reply() else { return false; };
+        let is_late = self.judge.is_late(table, route, &identity);
+        self.broadcast = broadcast;
+        self.judge.answered(broadcast.is_some() && !is_late);
+        true
+    }
+
+    fn look(&mut self, table: &Table, now: u64) -> Finding {
+        let mut probes = Vec::new();
+        'probes: for (_, probe) in &self.probes {
+            probes.push(*probe);
+        }
+        let mut calls = Vec::new();
+        let finding = self.judge.look(table, &probes, now, &mut calls);
+        'calls: for call in calls {
+            match call {
+                Call::Sweep(number) => {
+                    self.sweep = Some(number);
+                    self.sweeps = number;
+                }
+                Call::Rest => self.sweep = None,
+            }
+        }
+        if let Some((_, Asked::Attached)) = self.judge.rival() {
+            'news: for (_, probe) in &mut self.probes {
+                probe.is_news = false;
+            }
+        }
+        finding
+    }
+}

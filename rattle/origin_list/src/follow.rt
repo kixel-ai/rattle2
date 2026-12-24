@@ -1,8 +1,8 @@
 //! What serves one path, as a reader follows it: a listing that looks for that path, and the broadcasts that it leads to.
 
-use kixel_net::Identity;
+use kixel_net::{Identity, Path};
 
-use crate::buffer::{Event, Phase};
+use crate::buffer::Phase;
 
 /// Whether a path is there now, for a reader who asks for no more than that.
 pub fn is_present(kind: Phase) -> Option<bool> {
@@ -30,22 +30,22 @@ impl Follow {
     }
 
     /// What this event of the listing means for the path. Nothing, if it is of another path or ends what never started.
-    pub fn hear(&mut self, event: &Event) -> Option<Phase> {
-        if !event.name.is_empty() {
+    pub fn hear(&mut self, kind: Phase, name: &Path, identity: &Identity) -> Option<Phase> {
+        if !name.is_empty() {
             return None;
         }
-        let kind = match (event.kind, &self.serving) {
+        let now = match (kind, &self.serving) {
             (Phase::End | Phase::Offline, None) => return None,
             (Phase::End | Phase::Offline, Some(_)) => {
                 self.serving = None;
-                return Some(event.kind);
+                return Some(kind);
             }
             (_, None) => Phase::Start,
-            (Phase::Start, Some(before)) => if *before == event.shown.identity { Phase::Update } else { Phase::Restart },
-            (kind, Some(_)) => kind,
+            (Phase::Start, Some(before)) => if *before == *identity { Phase::Update } else { Phase::Restart },
+            (_, Some(_)) => kind,
         };
-        self.serving = Some(event.shown.identity.clone());
-        Some(kind)
+        self.serving = Some(identity.clone());
+        Some(now)
     }
 }
 
@@ -80,11 +80,13 @@ pub enum Step {
 
 /// What came of asking for the path.
 #[derive(Clone, Drop, Debug, PartialEq, Eq)]
-pub enum Answer {
-    /// The broadcast that the reader has already.
-    Same,
-    /// Another one, and its stream if it says.
-    Other(Option<Identity>),
+pub enum Resolved {
+    /// A broadcast, and its stream if it says.
+    Found {
+        identity: Option<Identity>,
+        /// It is the one that the caller handed out last.
+        is_same: bool,
+    },
     Refused,
 }
 
@@ -108,6 +110,11 @@ impl Following {
         Following { pin, follow: Follow::new(), is_unseen: false, is_asking: false, last: None, given: Given::Initial, is_refused: false }
     }
 
+    /// Whether a question still counts, that [`step`](Following::step) had the caller ask.
+    pub fn is_asking(&self) -> bool {
+        self.is_asking
+    }
+
     /// The first answer is on its way, or another one that was asked for.
     pub fn is_settling(&self, is_answering: bool) -> bool {
         (self.given == Given::Initial && self.is_unseen) || (self.is_asking && is_answering)
@@ -129,10 +136,10 @@ impl Following {
     }
 
     /// The listing says this.
-    pub fn hear(&mut self, event: &Event) {
-        let Some(kind) = self.follow.hear(event) else { return; };
+    pub fn hear(&mut self, kind: Phase, name: &Path, identity: &Identity) {
+        let Some(kind) = self.follow.hear(kind, name, identity) else { return; };
         let is_other = match &self.pin {
-            Some(pin) => event.shown.identity != *pin,
+            Some(pin) => *identity != *pin,
             None => false,
         };
         match kind {
@@ -184,24 +191,24 @@ impl Following {
     }
 
     /// The question was answered. Whether the reader gets that.
-    pub fn answered(&mut self, answer: Answer) -> bool {
+    pub fn answered(&mut self, answer: Resolved) -> bool {
         self.is_asking = false;
         // After a refusal, the reader waits until the route changes.
         self.is_unseen = false;
         self.is_refused = false;
         match answer {
-            Answer::Refused => {
+            Resolved::Refused => {
                 self.is_refused = true;
                 self.last = None;
                 true
             }
-            Answer::Same => {
+            Resolved::Found { identity, is_same } => {
                 if let Some(last) = &mut self.last {
-                    last.is_repeated = true;
+                    if is_same {
+                        last.is_repeated = true;
+                        return false;
+                    }
                 }
-                false
-            }
-            Answer::Other(identity) => {
                 self.last = Some(Last { identity, is_repeated: false });
                 self.given = Given::Live;
                 true

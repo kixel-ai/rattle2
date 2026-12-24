@@ -49,7 +49,7 @@ pub struct Debt {
 
 /// How far a copy is: its newest group and how many frames it has of that.
 #[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
-pub struct Reach {
+pub struct Extent {
     pub group: u64,
     pub frames: usize,
 }
@@ -88,7 +88,7 @@ pub struct Lag {
     doublings: u32,
     /// When either copy got on last, and how far both were then.
     moved: u64,
-    reach: Option<Reach>,
+    reach: Option<Extent>,
     read: u64,
     stall: Stall,
     is_over: bool,
@@ -207,7 +207,7 @@ impl Lag {
 
     /// Judges what was seen. `reach` is how far the copy is, `is_ended` says that the other route reports nothing more, and `settling`
     /// that a sweep waits for that route until then, so this isn't quiet before.
-    pub fn look(&mut self, reach: Option<Reach>, is_ended: bool, settling: Option<u64>, now: u64) -> Look {
+    pub fn look(&mut self, reach: Option<Extent>, is_ended: bool, settling: Option<u64>, now: u64) -> Look {
         if self.is_over {
             return Look::Over;
         }

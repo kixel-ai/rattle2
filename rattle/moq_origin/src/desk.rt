@@ -6,11 +6,25 @@ use front_track::command::Why;
 use kixel_net::{Identity, Path};
 use moq_front::config::Config;
 use origin_fronts::fronts::{Ask, Bounds, Fronts, Miss, Requester, Run, Seat};
+use origin_route::route::Server;
 use origin_table::table::Table;
 
 use crate::export::{Machine, Order};
 use crate::text::{put, put_why, put_word};
 use crate::world::number;
+
+/// What the judge of the script counts as among the fronts that ask.
+const JUDGE: u64 = u64::MAX;
+
+/// What came of asking a route for the judge.
+#[derive(Clone, Drop)]
+pub struct Reply {
+    pub route: u64,
+    /// What the route had when it was asked.
+    pub identity: Identity,
+    /// The source, if there is one.
+    pub broadcast: Option<usize>,
+}
 
 #[derive(Drop)]
 struct Post {
@@ -54,6 +68,7 @@ pub struct Desk {
     asked: Vec<Asked>,
     /// The questions as they were last shown.
     seen: String,
+    reply: Option<Reply>,
 }
 
 fn put_run(out: &mut String, run: &Run) {
@@ -72,6 +87,7 @@ impl Desk {
             published: BTreeMap::new(),
             asked: Vec::new(),
             seen: String::new(),
+            reply: None,
         }
     }
 
@@ -150,6 +166,11 @@ impl Desk {
             self.broadcasts.push(true);
         }
         'from: for (front, run) in from {
+            if front == JUDGE {
+                let broadcast = if why.is_none() { Some(broadcast) } else { None };
+                self.reply = Some(Reply { route, identity: run.identity, broadcast });
+                continue;
+            }
             match why {
                 Some(why) => {
                     if let Some(post) = self.posts.get_mut(&front) {
@@ -183,7 +204,10 @@ impl Desk {
                 left.push(question);
                 continue;
             }
-            'from: for (front, _) in &question.from {
+            'from: for (front, run) in &question.from {
+                if *front == JUDGE {
+                    self.reply = Some(Reply { route, identity: run.identity.clone(), broadcast: None });
+                }
                 if let Some(post) = self.posts.get_mut(front) {
                     post.machine.denied(&mut self.fronts, table, *front, route, Why::Unroutable, true);
                 }
@@ -329,22 +353,68 @@ impl Desk {
             Ask::Server(run) => {
                 let Some(key) = self.fronts.key(front) else { return; };
                 let path = key.path.clone();
-                let mut place: usize = 0;
-                'questions: for question in &mut self.questions {
-                    if question.route == route && question.path == path {
-                        question.from.push((front, run));
-                        return;
-                    }
-                    if (question.route, number(&question.path)) < (route, number(&path)) {
-                        place = place.saturating_add(1);
-                    }
-                }
-                let mut from = Vec::new();
-                from.push((front, run));
-                let place = place.min(self.questions.len());
-                self.questions.insert(place, Question { route, path, from });
+                self.question(route, path, front, run);
             }
         }
+    }
+
+    /// Asks the route's session or handler, whose questions are in order.
+    fn question(&mut self, route: u64, path: Path, by: u64, run: Run) {
+        let mut place: usize = 0;
+        'questions: for question in &mut self.questions {
+            if question.route == route && question.path == path {
+                question.from.push((by, run));
+                return;
+            }
+            if (question.route, number(&question.path)) < (route, number(&path)) {
+                place = place.saturating_add(1);
+            }
+        }
+        let mut from = Vec::new();
+        from.push((by, run));
+        let place = place.min(self.questions.len());
+        self.questions.insert(place, Question { route, path, from });
+    }
+
+    // ---- What the judge asks
+
+    /// Asks a route for the judge's path. The reply may come at once.
+    pub fn ask_for_judge(&mut self, table: &Table, path: &Path, route: u64) {
+        let Some(found) = table.find(route) else { return; };
+        let run = Run { identity: found.says.identity.clone(), epoch: found.says.epoch };
+        let mut reply = Reply { route, identity: run.identity.clone(), broadcast: None };
+        if found.stands() {
+            match found.server {
+                Server::Broadcast => reply.broadcast = self.published.get(&route).copied(),
+                Server::Session => {
+                    self.question(route, path.clone(), JUDGE, run);
+                    return;
+                }
+                Server::Handler | Server::Nobody => {}
+            }
+        }
+        self.reply = Some(reply);
+    }
+
+    /// What came of it, once.
+    pub fn reply(&mut self) -> Option<Reply> {
+        self.reply.take()
+    }
+
+    /// The judge doesn't wait any more.
+    pub fn leave_judge(&mut self) {
+        self.reply = None;
+        let mut routes = Vec::new();
+        'routes: for question in &self.questions {
+            routes.push(question.route);
+        }
+        'left: for route in routes {
+            self.abandon(JUDGE, route);
+        }
+    }
+
+    pub fn is_open(&self, broadcast: usize) -> bool {
+        self.broadcasts.get(broadcast) == Some(&true)
     }
 
     fn abandon(&mut self, front: u64, route: u64) {

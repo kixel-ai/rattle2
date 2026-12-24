@@ -41,11 +41,11 @@ prune *arguments:
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
-# Count what each function that the interpreter runs costs in Rattle's own x86-64 binary, beside a commit's (`--base main`) or LLVM's (`--compare-rs`), or time it (`--wall`).
+# Count what each function that the interpreter runs costs in Rattle's own x86-64 binary, beside a commit's (`--base main`) or LLVM's (`--compare-rs`), or take its CPU time (`--wall`).
 bench *args: toolchain
     nix develop .#bench --command quest gate rattle/snek.sh bench {{ args }}
 
-# Count the instructions of each port's Rust, through LLVM, beside those of what it was ported from, or of a commit's port (`--base COMMIT`). `--wall` times them, and those that run threads. It gets the originals from GitHub.
+# Count the instructions of each port's Rust, through LLVM, beside those of what it was ported from, or of a commit's port (`--base COMMIT`). `--wall` takes the CPU time of all their threads instead, also of those that run many. It gets the originals from GitHub.
 rs-bench *args:
     nix develop .#bench --command quest gate cargo run --release -q -p snek -- rs bench {{ args }}
 

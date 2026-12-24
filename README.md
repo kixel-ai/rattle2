@@ -695,7 +695,7 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 
 ### What the buffers cost
 
-`just rs-bench kuic_buffer` counts instructions, and takes times with `--wall`. Both run the translation beside `kuic`'s own `assembler.rs` and `send_buffer.rs`. All of this is measured, and none of it proven. "Before" is the port when it freed its last slab each time a stream was empty, so that every packet in order allocated and zeroed another, and when it only had `read`. Instructions are `swole sim`'s. Times are on a shared Xeon 6973P-C without LTO, the median of three runs, but one run for "before".
+`just rs-bench kuic_buffer` counts instructions, and takes CPU time with `--wall`. Both run the translation beside `kuic`'s own `assembler.rs` and `send_buffer.rs`. All of this is measured, and none of it proven. "Before" is the port when it freed its last slab each time a stream was empty, so that every packet in order allocated and zeroed another, and when it only had `read`. Instructions are `swole sim`'s. Times are on a shared Xeon 6973P-C without LTO, the median of three runs, but one run for "before".
 
 | 64 frames of 1,200 bytes | `kuic` | Before | Now |
 |---|---:|---:|---:|
@@ -2171,7 +2171,7 @@ just prove --unproved path/to/bin  # only compile it, to .tmp/proofs/NAME-unprov
 just bench moq_wire --base main     # count its instructions in Rattle's own binary, beside another commit's
 just bench --compare-rs            # count all of them beside the same programs from `snek rs` and rustc
 just rs-bench                      # count each port's Rust through LLVM, beside what it was ported from
-just rs-bench moq_wire --base main # beside another commit's port, and --wall takes times
+just rs-bench moq_wire --base main # beside another commit's port, and --wall takes CPU time
 just status                        # what is proven, tested, only tried or stale, without running anything
 just explain moq_wire              # why each step ran the last time, and which input had changed
 just prune --dry-run               # say what is old in the cache of proofs, or delete it without --dry-run
@@ -2201,15 +2201,15 @@ These are single runs. The MIR had the same bytes each time.
 
 `just bench` runs each function that a crate's `snek.toml` has as `interpreted`, over the inputs that Git has for the interpreter, in Rattle's own x86-64 binary at `-O3`. It fails unless each gives the interpreter's answers. The cost is what the whole process runs for one pass over them, without what it runs for none. `--json` has the same numbers.
 
-- **It counts instructions**, in Valgrind's Callgrind, as `swole sim` does. So a busy host gives the same numbers, and only what changed is counted again. `--wall` takes times on this host instead, the least of ten.
+- **It counts instructions**, in Valgrind's Callgrind, as `swole sim` does. So a busy host gives the same numbers, and only what changed is counted again. `--wall` takes the CPU time of all threads on this host instead, for user and system together, the least of ten. The time by the clock is only beside it, since more threads shorten that and save nothing.
 - **`--base COMMIT`** builds that commit's sources the same way, with the Rattle that it pins, and shows each change.
 - **`--compare-rs`** also builds the same programs with `snek rs` and rustc, at `-O3` with fat LTO. It prints a table for each compiler, and one line with the geometric mean of what native costs over what LLVM costs. Without it, no Rust is made or compiled.
 
-With `--compare-rs`, Rattle's compiler runs 0.77 times the instructions of LLVM, over 117 functions of 27 crates. **That isn't 0.77 times the time.** By `--wall`, the six of `varint` and `slab` take 0.98 times as long where they run 0.81 times the instructions. LLVM also starts with less than Rattle knows, as [it tests pointers for null](https://github.com/kixel-ai/rattle2/issues/133) that can't be. The functions are those that test a port, so some of their work is to read a script and hash what came of it, and no user waits for that. A speed is measured, and never proven.
+With `--compare-rs`, Rattle's compiler runs 0.77 times the instructions of LLVM, over 131 functions of 33 crates. **That isn't 0.77 times the CPU time.** By `--wall`, the six of `varint` and `slab` take the same CPU time, where they run 0.81 times the instructions. LLVM also starts with less than Rattle knows, as [it tests pointers for null](https://github.com/kixel-ai/rattle2/issues/133) that can't be. The functions are those that test a port, so some of their work is to read a script and hash what came of it, and no user waits for that. A speed is measured, and never proven.
 
 Rattle's binary finds the end of its stack with a system call that Valgrind doesn't know how to answer. So what is counted is a copy that first [writes to its stack](snek/src/bench.rs), which the run with no pass also does.
 
-**`just rs-bench`** asks something else: what a port's Rust costs through LLVM, beside what it was ported from. `swole` counts both on the same recorded scripts, and `[[rs.benches]]` in the crate's `snek.toml` names the benchmarks. With `--base COMMIT`, the other side is the port of that commit, by its own benchmarks. `--wall` takes times, also of those that run threads. `RUSTFLAGS` reaches both sides, so `RUSTFLAGS=--cfg=mir2rs_scalar` leaves out the vectors. What is fast here needn't be in Rattle's own binary, nor the other way round.
+**`just rs-bench`** asks something else: what a port's Rust costs through LLVM, beside what it was ported from. `swole` counts both on the same recorded scripts, and `[[rs.benches]]` in the crate's `snek.toml` names the benchmarks. With `--base COMMIT`, the other side is the port of that commit, by its own benchmarks. What it counted of a commit, it never builds again. `--wall` takes CPU time, also of those that run threads. `RUSTFLAGS` reaches both sides, so `RUSTFLAGS=--cfg=mir2rs_scalar` leaves out the vectors. What is fast here needn't be in Rattle's own binary, nor the other way round.
 
 ### A crate's `snek.toml`
 

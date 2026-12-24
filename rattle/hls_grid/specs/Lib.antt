@@ -1,0 +1,489 @@
+-- The grid as a function of what it is told. `src/grid.rt` is proven to be this, and `lemmas/` has what follows for any stream.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.types use
+    Broken, Clean, Gap, Media, Nothing, Open, Reset, grid-ContentEnd as ContentEnd, grid-Grid as Grid, grid-Group as Group,
+    grid-Newest as Newest, grid-Segment as Segment, grid-Slot as Slot, groups-Groups as Groups, time-Timestamp as Timestamp
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, max, min, not, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌-◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌⊎◌
+pub from native.List use get_elem?, length
+
+-- ---- Times
+
+-- The latest time that a timestamp holds.
+abbrev pub latest : ℕ
+latest = 2305843009213693951000000000
+
+abbrev pub nanos : Timestamp → ℕ
+nanos at = at.value * 1000000000 / at.scale
+
+-- Which of two times is first. The same time in two scales goes by the scale.
+abbrev pub before : Timestamp → Timestamp → Bool
+before one two =
+    cond (eqb (one.value * two.scale) (two.value * one.scale))
+        (cond (eqb one.scale two.scale) (ltb one.value two.value) (ltb one.scale two.scale))
+        (ltb (one.value * two.scale) (two.value * one.scale))
+
+-- A time as a timestamp holds it, in the finest unit that fits.
+unfoldable pub rounded : ℕ → ℕ
+rounded at =
+    cond (leb at 2305843009213693951) at
+    (cond (leb (at / 1000) 2305843009213693951) (at / 1000 * 1000)
+    (cond (leb (at / 1000000) 2305843009213693951) (at / 1000000 * 1000000)
+    (min (at / 1000000000) 2305843009213693951 * 1000000000)))
+
+-- ---- Lines
+
+-- Whether a group at `pts` starts on a line or so little after it that it starts the line's segment, whatever its end.
+abbrev pub is_on_line : (length pts : ℕ) → Bool
+is_on_line length pts = leb (pts % length) (length / 16)
+
+-- The segment of a group from `pts` to `end`: that of the line that it contains, or else of the line before it. So a number
+-- follows from the timestamps of a group alone.
+abbrev pub number : (length pts end : ℕ) → ℕ
+number length pts end =
+    pts / length + cond (not (is_on_line length pts) && ltb ((pts / length + 1) * length) end) 1 0
+
+abbrev pub line : (length segment : ℕ) → ℕ
+line length segment = rounded (segment * length)
+
+-- Where the `EXTINF` of `segment` starts, if its first group is at `pts`.
+abbrev pub begins : (length segment pts : ℕ) → ℕ
+begins length segment pts = min pts (line length segment)
+
+-- Where segment `next` starts, if the next group is at `pts` in `segment`.
+abbrev pub boundary : (length next segment pts : ℕ) → ℕ
+boundary length next segment pts = cond (eqb next segment) (begins length segment pts) (line length next)
+
+-- ---- Groups
+
+abbrev pub listed : ℕ → Groups
+listed start = record { starts = [ start ]; unlisted = 0 }
+
+abbrev pub pushed : Groups → ℕ → Groups
+pushed it start =
+    cond (ltb (length it.starts) 65537)
+        (record { starts = it.starts ++ [ start ]; unlisted = it.unlisted })
+        (record { starts = it.starts; unlisted = min (it.unlisted + 1) 18446744073709551615 })
+
+-- ---- Slots
+
+-- The segment that `group` starts. If `is_continuous`, nothing is missing between it and what came before it.
+abbrev pub opened : (length : ℕ) → Group → (segment : ℕ) → (is_continuous : Bool) → Segment
+opened length group segment is_continuous = record {
+  segment = segment;
+  groups = listed group.start;
+  pts = group.pts;
+  media = group.media;
+  is_whole = is_continuous || leb group.pts (line length segment);
+  stop = group.stop;
+}
+
+abbrev pub joined : Segment → Group → Segment
+joined it group = record {
+  segment = it.segment;
+  groups = pushed it.groups group.start;
+  pts = it.pts;
+  media = it.media;
+  is_whole = it.is_whole;
+  stop = group.stop;
+}
+
+abbrev pub content : Segment → (media : ℕ) → ContentEnd
+content it media = elim it.stop [
+  | Some at ↦ record { at = at; is_declared = true }
+  | None ↦ record { at = media; is_declared = false }
+]
+
+abbrev pub complete : (length : ℕ) → Segment → (end : ℕ) → ContentEnd → Slot
+complete length it end content = Media (record {
+  segment = it.segment;
+  groups = it.groups;
+  pts = it.pts;
+  media = it.media;
+  start = begins length it.segment it.pts;
+  end = end;
+  content = content;
+  is_whole = it.is_whole;
+})
+
+-- `count` gaps from `first` on, before a group at `pts` in `segment`.
+abbrev pub gaps : (length count first segment pts : ℕ) → List Slot
+gaps _ zero _ _ _ = []
+gaps length (suc count) first segment pts =
+    Gap first (line length first) (boundary length (first + 1) segment pts) ∷ gaps length count (first + 1) segment pts
+
+-- The first gap that is listed after segment `before`: at most 256 fill a playlist, so older ones would only leave it.
+abbrev pub first_gap : (before segment : ℕ) → ℕ
+first_gap before segment = max (before + 1) (segment - 256)
+
+abbrev pub skipped : (length before segment pts : ℕ) → List Slot
+skipped length before segment pts =
+    gaps length (segment - first_gap before segment) (first_gap before segment) segment pts
+
+-- ---- Steps
+
+abbrev pub Step : Type 0
+Step = Newest × List Slot
+
+-- `group` starts a new segment after `before`, or anew.
+abbrev pub follows : (length before : ℕ) → (is_continuous : Bool) → Group → (segment : ℕ) → Step
+follows length before is_continuous group segment =
+    cond (ltb before segment)
+        (Open (opened length group segment is_continuous), skipped length before segment group.pts)
+        (Open (opened length group segment false), [ Reset ])
+
+-- `group` is put in `segment`.
+abbrev pub placed : (length : ℕ) → Newest → Group → (segment : ℕ) → Step
+placed length Nothing group segment = (Open (opened length group segment false), [])
+placed length (Open it) group segment =
+    cond (eqb segment it.segment) (Open (joined it group), [])
+    (cond (ltb it.segment segment)
+        (Open (opened length group segment true),
+            complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+            ∷ skipped length it.segment segment group.pts)
+        (Open (opened length group segment false), [ Reset ]))
+placed length (Clean last) group segment = follows length last true group segment
+placed length (Broken None is_continuous) group segment = (Open (opened length group segment is_continuous), [])
+placed length (Broken (Some last) is_continuous) group segment =
+    cond (eqb segment last) (Broken (Some last) true, []) (follows length last is_continuous group segment)
+
+-- What there is between two events: the group that waits for a place, and the newest segment.
+pub record State : Type 0 where
+  pub pending : Option Group
+  pub newest : Newest
+
+-- The numbers that a state has, so that they fit.
+abbrev pub IsNumber : ℕ → Type 0
+IsNumber segment = segment ≤ 2305843009213693952
+
+abbrev pub AreNumbers : Newest → Type 0
+AreNumbers Nothing = ⊤
+AreNumbers (Open it) = IsNumber it.segment × (it.pts ≤ latest)
+AreNumbers (Clean last) = IsNumber last
+AreNumbers (Broken None _) = ⊤
+AreNumbers (Broken (Some last) _) = IsNumber last
+
+-- ---- Events
+
+abbrev pub Change : Type 0
+Change = State × List Slot
+
+abbrev pub still : State → Change
+still it = (it, [])
+
+abbrev pub puts : (length : ℕ) → Newest → Group → (segment : ℕ) → Change
+puts length newest group segment =
+    (record { pending = None; newest = (placed length newest group segment).0 }, (placed length newest group segment).1)
+
+-- The group that waits ends at `end`, or later than that if it is past the next line.
+abbrev pub settled : (length : ℕ) → State → (end : ℕ) → Change
+settled length it end = elim it.pending [
+  | None ↦ still it
+  | Some group ↦ puts length it.newest group (number length group.pts end)
+]
+
+abbrev pub taken : (length : ℕ) → State → Group → Change
+taken length it group =
+    cond (is_on_line length group.pts) (puts length it.newest group (number length group.pts group.pts))
+        (still (record { pending = Some group; newest = it.newest }))
+
+abbrev pub group_at : (start : ℕ) → (pts media : Timestamp) → Group
+group_at start pts media = record { start = start; pts = nanos pts; media = nanos media; stop = None }
+
+-- The next group, which ends the one before it.
+abbrev pub grouped : (length : ℕ) → State → Group → Change
+grouped length it group = (
+  (taken length (settled length it group.pts).0 group).0,
+  (settled length it group.pts).1 ++ (taken length (settled length it group.pts).0 group).1
+)
+
+abbrev pub empty : State
+empty = record { pending = None; newest = Nothing }
+
+-- The same if the timeline may have gone back.
+abbrev pub arrived : (length : ℕ) → State → (is_back : Bool) → Group → Change
+arrived length it is_back group =
+    cond is_back ((grouped length empty group).0, Reset ∷ (grouped length empty group).1) (grouped length it group)
+
+abbrev pub is_back : (last : Option Timestamp) → Timestamp → Bool
+is_back None _ = false
+is_back (Some last) pts = before pts last
+
+-- The newest group has a frame at `at`.
+abbrev pub reached : (length : ℕ) → State → (at : ℕ) → Change
+reached length it at = elim it.pending [
+  | None ↦ still it
+  | Some group ↦ cond (ltb ((group.pts / length + 1) * length) at) (settled length it at) (still it)
+]
+
+abbrev pub stopping : Newest → (at : ℕ) → Newest
+stopping (Open it) at = Open (record it { stop = Some at })
+stopping it _ = it
+
+-- The newest group says that it ends at `at`.
+abbrev pub declared : State → (at : ℕ) → State
+declared it at = elim it.pending [
+  | None ↦ record { pending = None; newest = stopping it.newest at }
+  | Some group ↦ record { pending = Some (record group { stop = Some at }); newest = it.newest }
+]
+
+abbrev pub closed : (length : ℕ) → Newest → (at : ℕ) → Change
+closed length (Open it) at =
+    cond (leb (line length (it.segment + 1)) at)
+        (record { pending = None; newest = Clean it.segment },
+            [ complete length it (line length (it.segment + 1)) (record { at = at; is_declared = true }) ])
+        (still (record { pending = None; newest = Open it }))
+closed _ it _ = still (record { pending = None; newest = it })
+
+abbrev pub ended : (length : ℕ) → State → (at : ℕ) → Change
+ended length it at = elim it.pending [
+  | None ↦ closed length (stopping it.newest at) at
+  | Some _ ↦ still (declared it at)
+]
+
+abbrev pub marked : Newest → (at : ℕ) → Newest
+marked (Open it) at = elim it.stop [ None ↦ Open (record it { stop = Some at }) | Some _ ↦ Open it ]
+marked it _ = it
+
+-- The content stops at `at`.
+abbrev pub stopped : (length : ℕ) → State → (at : ℕ) → Change
+stopped length it at = (
+  record { pending = None; newest = marked (settled length it at).0.newest at },
+  (settled length it at).1
+)
+
+-- Groups are missing after the newest.
+abbrev pub severed : (length : ℕ) → Newest → Change
+severed _ Nothing = still (record { pending = None; newest = Broken None false })
+severed length (Open it) = (
+  record { pending = None; newest = Broken (Some it.segment) false },
+  [ Gap it.segment (begins length it.segment it.pts) (line length (it.segment + 1)) ]
+)
+severed _ (Clean last) = still (record { pending = None; newest = Broken (Some last) false })
+severed _ (Broken last _) = still (record { pending = None; newest = Broken last false })
+
+-- The first of these times that is after `pts`, or `pts`.
+abbrev pub later : Option ℕ → (pts other : ℕ) → ℕ
+later None _ other = other
+later (Some at) pts other = cond (ltb pts at) at other
+
+abbrev pub final_end : Segment → (reach end : Option ℕ) → ℕ
+final_end it reach end = later it.stop it.pts (later end it.pts (later reach it.pts it.pts))
+
+abbrev pub closes : (length : ℕ) → Newest → (reach end : Option ℕ) → Change
+closes length (Open it) reach end = (
+  record { pending = None; newest = Clean it.segment },
+  [ complete length it (final_end it reach end) (record { at = final_end it reach end; is_declared = false }) ]
+)
+closes _ it _ _ = still (record { pending = None; newest = it })
+
+abbrev pub at_most : Option ℕ → ℕ → ℕ
+at_most None other = other
+at_most (Some at) _ = at
+
+-- Where the last group ends, as far as its frames say.
+abbrev pub last_end : State → (reach : Option ℕ) → ℕ
+last_end it reach = elim it.pending [ None ↦ 0 | Some group ↦ at_most reach group.pts ]
+
+-- The track ended.
+abbrev pub finished : (length : ℕ) → State → (reach end : Option ℕ) → Change
+finished length it reach end = (
+  (closes length (settled length it (last_end it reach)).0.newest reach end).0,
+  (settled length it (last_end it reach)).1
+      ++ (closes length (settled length it (last_end it reach)).0.newest reach end).1
+)
+
+abbrev pub all_nanos : Option Timestamp → Option ℕ
+all_nanos None = None
+all_nanos (Some at) = Some (nanos at)
+
+abbrev pub state : Grid → State
+state it = record { pending = it.pending; newest = it.newest }
+
+-- What a call does to a grid.
+abbrev pub Does : (old new : Grid) → List Slot → Change → Type 0
+Does old new out change =
+    (new.length ≡ old.length) × (new.pending ≡ change.0.pending) × (new.newest ≡ change.0.newest) × (out ≡ change.1)
+
+-- ---- Streams
+
+-- What a grid is told.
+pub data Event : Type 0 where
+  Arrives : (is_back : Bool) → Group → Event
+  Reaches : (at : ℕ) → Event
+  Declares : (at : ℕ) → Event
+  Ends : (at : ℕ) → Event
+  Stops : (at : ℕ) → Event
+  Breaks : Event
+  Finishes : (reach end : Option ℕ) → Event
+
+abbrev pub step : (length : ℕ) → State → Event → Change
+step length it (Arrives is_back group) = arrived length it is_back group
+step length it (Reaches at) = reached length it at
+step _ it (Declares at) = still (declared it at)
+step length it (Ends at) = ended length it at
+step length it (Stops at) = stopped length it at
+step length it Breaks = severed length it.newest
+step length it (Finishes reach end) = finished length it reach end
+
+-- What it answers in all.
+abbrev pub run : (length : ℕ) → State → List Event → Change
+run _ it [] = still it
+run length it (event ∷ events) = (
+  (run length (step length it event).0 events).0,
+  (step length it event).1 ++ (run length (step length it event).0 events).1
+)
+
+-- ---- Counting
+
+-- Which segment must be next, or `None` if any may be, and how many gaps must still come before it.
+pub record Count : Type 0 where
+  pub next : Option ℕ
+  pub owed : ℕ
+
+abbrev pub anew : Count
+anew = record { next = None; owed = 0 }
+
+abbrev pub is_next : (next : Option ℕ) → (segment : ℕ) → Bool
+is_next None _ = true
+is_next (Some next) segment = eqb next segment
+
+abbrev pub is_skipped : (next : Option ℕ) → (segment : ℕ) → Bool
+is_skipped None _ = false
+is_skipped (Some next) segment = ltb next segment
+
+-- Each segment has the number after the one before it. Only a gap may skip numbers, and then 255 more must follow it, which fill
+-- a playlist. `None` if a slot breaks this.
+abbrev pub counted : Option Count → Slot → Option Count
+counted None _ = None
+counted (Some _) Reset = Some anew
+counted (Some it) (Media media) =
+    cond (is_next it.next media.segment && eqb it.owed 0) (Some (record { next = Some (media.segment + 1); owed = 0 })) None
+counted (Some it) (Gap segment _ _) =
+    cond (is_next it.next segment) (Some (record { next = Some (segment + 1); owed = it.owed - 1 }))
+        (cond (is_skipped it.next segment && eqb it.owed 0) (Some (record { next = Some (segment + 1); owed = 255 })) None)
+
+-- The segment of a slot, if it has one.
+abbrev pub slot_segment : Slot → Option ℕ
+slot_segment (Media media) = Some media.segment
+slot_segment (Gap segment _ _) = Some segment
+slot_segment Reset = None
+
+abbrev pub all_counted : Option Count → List Slot → Option Count
+all_counted it [] = it
+all_counted it (slot ∷ slots) = all_counted (counted it slot) slots
+
+-- ---- Order
+
+-- The first 72 years, for which nanoseconds are exact.
+abbrev pub early : ℕ
+early = 2300000000000000000
+
+-- How far a track is known after an event.
+abbrev pub clock : (time : ℕ) → Event → ℕ
+clock _ (Arrives _ group) = group.pts
+clock _ (Reaches at) = at
+clock _ (Declares at) = at
+clock _ (Ends at) = at
+clock _ (Stops at) = at
+clock time Breaks = time
+clock time (Finishes _ _) = time
+
+abbrev pub Follows : (time : ℕ) → Event → Type 0
+Follows time (Arrives is_back group) = (is_back ≡ false) × (time ≤ group.pts)
+Follows time (Reaches at) = time ≤ at
+Follows time (Declares at) = time ≤ at
+Follows time (Ends at) = (time ≤ at) × (at ≤ early)
+Follows time (Stops at) = time ≤ at
+Follows _ Breaks = ⊤
+Follows _ (Finishes _ _) = ⊤
+
+-- Time never goes back: no group starts before the frames and the end of the one before it. Nothing comes after the end.
+abbrev pub InOrder : (time : ℕ) → List Event → Type 0
+InOrder _ [] = ⊤
+InOrder _ (Finishes _ _ ∷ events) = events ≡ []
+InOrder time (event ∷ events) = Follows time event × InOrder (clock time event) events
+
+abbrev pub Steady : List Slot → Type 0
+Steady [] = ⊤
+Steady (Reset ∷ _) = ⊥
+Steady (_ ∷ slots) = Steady slots
+
+-- The first list has items of the second, in the same order and none of them twice.
+abbrev pub Within : List ℕ → List ℕ → Type 0
+Within [] _ = ⊤
+Within (_ ∷ _) [] = ⊥
+Within (x ∷ few) (y ∷ all) = ((x ≡ y) × Within few all) ⊎ Within (x ∷ few) all
+
+-- The groups that came, and those that are listed.
+abbrev pub arrivals : List Event → List ℕ
+arrivals [] = []
+arrivals (Arrives _ group ∷ events) = group.start ∷ arrivals events
+arrivals (_ ∷ events) = arrivals events
+
+abbrev pub listings : List Slot → List ℕ
+listings [] = []
+listings (Media it ∷ slots) = it.groups.starts ++ listings slots
+listings (_ ∷ slots) = listings slots
+
+-- Those that aren't listed yet.
+abbrev pub collected : Newest → List ℕ
+collected (Open it) = it.groups.starts
+collected _ = []
+
+abbrev pub waiting : Option Group → List ℕ
+waiting None = []
+waiting (Some group) = [ group.start ]
+
+abbrev pub held : State → List ℕ
+held it = collected it.newest ++ waiting it.pending
+
+-- ---- Two edges
+
+-- The least time that the next group may start at.
+abbrev pub soon : (time : ℕ) → Event → ℕ
+soon _ (Arrives _ group) = group.pts + 1
+soon time (Reaches at) = max time at
+soon time (Declares at) = max time at
+soon time (Ends at) = max time at
+soon time (Stops at) = max time at
+soon time Breaks = time
+soon time (Finishes _ _) = time
+
+abbrev pub Comes : (time : ℕ) → Event → Type 0
+Comes time (Arrives is_back group) = (is_back ≡ false) × (time ≤ group.pts)
+Comes _ (Ends at) = at ≤ early
+Comes _ _ = ⊤
+
+-- Each group starts after the one before it, and none before the frames and the end of that one. Nothing comes after the end.
+abbrev pub Rising : (time : ℕ) → List Event → Type 0
+Rising _ [] = ⊤
+Rising _ (Finishes _ _ ∷ events) = events ≡ []
+Rising time (event ∷ events) = Comes time event × Rising (soon time event) events
+
+-- What an edge lists of its grid's slots: all from the first segment on of which it knows that it has each group.
+abbrev pub from_whole : List Slot → List Slot
+from_whole [] = []
+from_whole (Media it ∷ slots) = cond it.is_whole (Media it ∷ slots) (from_whole slots)
+from_whole (Gap _ _ _ ∷ slots) = from_whole slots
+from_whole (Reset ∷ slots) = from_whole slots
+
+abbrev pub EndsWith : (all tail : List Slot) → Type 0
+EndsWith all tail = (front : List Slot) × (all ≡ front ++ tail)
+
+-- ---- Durations
+
+-- No slot is longer than two segments.
+abbrev pub AreShort : (length : ℕ) → List Slot → Type 0
+AreShort _ [] = ⊤
+AreShort length (Media it ∷ slots) = (it.end ≤ it.start + 2 * length) × AreShort length slots
+AreShort length (Gap _ start end ∷ slots) = (end ≤ start + 2 * length) × AreShort length slots
+AreShort length (Reset ∷ slots) = AreShort length slots
+
+abbrev pub IsLive : List Event → Type 0
+IsLive [] = ⊤
+IsLive (Finishes _ _ ∷ _) = ⊥
+IsLive (_ ∷ events) = IsLive events

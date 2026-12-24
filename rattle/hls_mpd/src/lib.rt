@@ -1,0 +1,7 @@
+//! The text of a DASH manifest. It follows moq-hls's `export/mpd.rs`.
+#![total]
+#![never_panics]
+
+pub mod mpd;
+
+pub use mpd::{Manifest, Representation, Span, render};

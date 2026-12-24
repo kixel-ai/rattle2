@@ -1,11 +1,16 @@
 -- What a decoder says of a frame.
-from Prim.Native.Nat use ℕ, ◌*◌, ◌<◌, ◌≤◌
-from Rattle.common.types use Error
-from Rattle.flate_flush.specs.Flush use frame
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.common.specs.Reading use Reads, position, unread
+from Rattle.common.types use Error, bits-Bits as Bits
+from Rattle.flate_flush.specs.Flush use flush, frame
 from Rattle.flate_flush.specs.Keeps use Keeps
-from Rattle.flate_inflate.types use Decoder, Refused
+from Rattle.flate_flush.specs.Steps use unless_last
+from Rattle.flate_inflate.types use Decoder, Refused, flow-Flow as Flow
+from Rattle.format.specs.Parser use and_then
+from Rattle.lemmas.specs.Chained.Deflate use block
+from Rattle.moq_data.specs.Flate use joined, written
 from RattleGenerated.Prelude use Err, Ok, Result
-from native.List use length, take
+from native.List use drop, length, take
 from std.Bool use cond
 from std.List use List, ◌++◌
 from std.Logic use ◌≢◌, ◌⊎◌
@@ -16,7 +21,7 @@ pub from Rattle.flate_flush.specs.Flush use flush, tail
 pub from Rattle.flate_flush.specs.Keeps use Keeps
 pub from Rattle.format.specs.Bits use bits
 pub from Rattle.inflate.specs.Entries use BothKept
-pub from Rattle.lemmas.specs.Chained.Deflate use block
+pub from Rattle.moq_data.specs.Flate use allocated, joined, written
 
 -- What a decoder keeps of what the group had, or none once a frame was refused.
 abbrev pub kept : Decoder → Option (List ℕ)
@@ -36,16 +41,84 @@ mod _ (sent : List ℕ) (size : ℕ) where
       → (length out ≢ size) ⊎ (limit ≤ 2 * size)
 
   -- What a frame that says it has `size` bytes gives, and what is kept after it.
-  unfoldable pub Answers : (limit : ℕ) (before after : Option (List ℕ)) → Result (List ℕ) Refused → Type 0
+  unfoldable pub Answers : (limit : ℕ) (before after : Option (List ℕ)) → Result (List (List ℕ)) Refused → Type 0
   Answers limit none after (Ok out) = ⊥
   Answers limit none after (Err e) = after ≡ none
   Answers limit (some w) after (Ok out) =
-      (length out ≡ size) × (w' : List ℕ) × (after ≡ some w') × Gives w w' out
+      (length (joined out) ≡ size) × (w' : List ℕ) × (after ≡ some w') × Gives w w' (joined out)
   Answers limit (some w) after (Err e) =
       (after ≡ none) × ((past : List ℕ) → Keeps past w → Wrong limit past e)
 
--- What the blocks give, where d is what they should.
-abbrev pub Flushes : (d : Option (List ℕ)) (window : List ℕ) → Result ℕ Error → Type 0
-Flushes d window (Ok end) = (end ≤ length window) × (d ≡ some (take end window))
-Flushes d window (Err Error.Invalid) = d ≡ none
-Flushes d window (Err Error.TooSmall) = (out : List ℕ) → d ≡ some out → length window < length out
+-- ---- A frame while it is read
+
+abbrev pub text : Flow → List ℕ
+text f = take f.end f.window
+
+-- a block that isn't marked as the last, and what follows it
+abbrev pub after : (kind : ℕ) (bs out : List ℕ) → Option (List ℕ)
+after kind bs out = and_then (block kind bs out) (unless_last 0)
+
+-- What the window's text becomes, but for what the output has of it, after what the output has.
+unfoldable pub onto : (front : List ℕ) (start : ℕ) → Option (List ℕ) → Option (List ℕ)
+onto front start none = none
+onto front start (some x) = some (front ++ drop start x)
+
+-- The frame makes `whole`, where the input that is left makes `rest` of the window's text. `front` is what came before the
+-- frame and what the output has.
+pub record Leads (whole : Option (List ℕ)) (front : List ℕ) (start : ℕ) (rest : Option (List ℕ)) : Type 0 where
+  pub is : whole ≡ onto front start rest
+  pub near : (x : List ℕ) → rest ≡ some x → Keeps (front ++ drop start x) x
+
+-- An error is right for a frame that says it has `size` bytes.
+abbrev pub Refuses : (before : List ℕ) (whole : Option (List ℕ)) (size : ℕ) → Error → Type 0
+Refuses before whole size Error.Invalid = whole ≡ none
+Refuses before whole size Error.TooSmall = (o : List ℕ) → whole ≡ some o → length before + size < length o
+
+-- What a part of the frame does, whatever came before it.
+abbrev pub Goes : (rest rest' : Option (List ℕ)) (old new : Flow) → Type 0
+Goes rest rest' old new = (before : List ℕ) (whole : Option (List ℕ))
+    → Leads whole (before ++ written old.output) old.start rest
+    → Leads whole (before ++ written new.output) new.start rest'
+
+abbrev pub Stops : (rest : Option (List ℕ)) (old : Flow) → Error → Type 0
+Stops rest old e = (before : List ℕ) (whole : Option (List ℕ))
+    → Leads whole (before ++ written old.output) old.start rest
+    → Refuses before whole old.output.size e
+
+abbrev pub Takes : (rest : Option (List ℕ)) (input : List ℕ) (at : ℕ) (old new : Flow) → Result Bits Error → Type 0
+Takes rest input at old new (Ok to) =
+    Reads input to 0
+    × at ≤ position to
+    × (new.output.size ≡ old.output.size)
+    × Goes rest (flush (unread input to) (text new)) old new
+Takes rest input at old new (Err e) = Stops rest old e
+
+abbrev pub Ends : (rest : Option (List ℕ)) (old new : Flow) → Result (Unit {0}) Error → Type 0
+Ends rest old new (Ok _) = (new.output.size ≡ old.output.size) × Goes rest (some (text new)) old new
+Ends rest old new (Err e) = Stops rest old e
+
+abbrev pub Slides : (old new : Flow) → Type 0
+Slides old new =
+    (written new.output ≡ written old.output ++ drop old.start (text old))
+    × (new.output.size ≡ old.output.size)
+    × (length new.window ≡ length old.window)
+    × (new.start ≡ new.end)
+    × (new.end ≡ min old.end 32768)
+    × (text new ≡ drop (old.end - new.end) (text old))
+    × new.end + 322 ≤ length new.window
+
+-- The window has more that is new than the frame lacks.
+abbrev pub IsOver : Flow → Type 0
+IsOver f = f.output.size < length (written f.output) + (f.end - f.start)
+
+-- What a stored block does to the window alone.
+abbrev pub Copies : (input : List ℕ) → Bits → (old new : Flow) → Result Bits Error → Type 0
+Copies input b old new (Ok to) =
+    Reads input to 0
+    × position b ≤ position to
+    × (new.output ≡ old.output)
+    × (new.start ≡ old.start)
+    × (after 0 (unread input b) (text old) ≡ flush (unread input to) (text new))
+Copies input b old new (Err Error.Invalid) = block 0 (unread input b) (text old) ≡ none
+Copies input b old new (Err Error.TooSmall) =
+    (new ≡ old) × ((q : List ℕ × List ℕ) → block 0 (unread input b) (text old) ≡ some q → length old.window < length q.0)

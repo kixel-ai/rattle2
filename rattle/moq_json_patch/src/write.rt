@@ -1,0 +1,41 @@
+//! Writing members at the end of a block.
+
+use core::slice::chunk_at_mut;
+use moq_json_doc::{header, NULL, OBJECT};
+
+/// Writes a member that deletes this key.
+#[inline(always)]
+pub fn delete(key: &[u8], out: &mut Vec<u8>)
+    requires { length key.now < 0x10000000 }
+    ensures { out.new ≡ out.old ++ specs.one key.now 0 [] }
+{
+    out.extend_from_copies(&header(key.len(), NULL, 0).to_le_bytes());
+    out.extend_from_copies(key);
+}
+
+/// Starts a member whose payload is still to be written, and gives the place of its header for [`finish`].
+#[inline(always)]
+pub fn start(key: &[u8], out: &mut Vec<u8>) -> usize
+    ensures place { result ≡ length out.old }
+    ensures wrote { out.new ≡ out.old ++ (specs.little_endian 8 0 ++ key.now) }
+{
+    let at = out.len();
+    out.extend_from_copies(&[0; 8]);
+    out.extend_from_copies(key);
+    at
+}
+
+/// Writes the header of an object that ends here.
+#[inline(always)]
+pub fn finish(out: &mut Vec<u8>, at: usize, key: usize)
+    requires { specs.Unfinished out.old at key }
+    ensures {
+        (before key_bytes payload : List ℕ)
+          → out.old ≡ before ++ ((specs.little_endian 8 0 ++ key_bytes) ++ payload)
+          → length before ≡ at → length key_bytes ≡ key
+          → out.new ≡ before ++ specs.one key_bytes 8 payload
+    }
+{
+    let payload = out.len() - at - 8 - key;
+    *chunk_at_mut(out.as_mut_slice(), at) = header(key, OBJECT, payload).to_le_bytes();
+}

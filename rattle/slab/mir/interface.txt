@@ -270,6 +270,8 @@ public_type slab::store::StreamSlab {
     field "limit" "u32" private
     field "in_use" "u32" private
     doc How many slabs have readers.
+    field "heap" "u64" private
+    doc The bytes that all slabs take.
     send
     sync
     drop "slab::store::StreamSlab::impl-Drop::drop"
@@ -284,7 +286,7 @@ public_fn "slab::store::impl-StreamSlab::new" {
     clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::allocated" {
-    doc Bytes on the heap for payload: exactly the slabs.
+    doc Bytes on the heap for payload: the slabs.
     on "StreamSlab" "slab::store::StreamSlab"
     total
     receiver "&self" "slab::store::StreamSlab"
@@ -297,6 +299,23 @@ public_fn "slab::store::impl-StreamSlab::fits" {
     receiver "&self" "slab::store::StreamSlab"
     parameter len "usize"
     result "bool"
+}
+public_fn "slab::store::impl-StreamSlab::in_use" {
+    doc How many slabs have readers.
+    on "StreamSlab" "slab::store::StreamSlab"
+    total
+    receiver "&self" "slab::store::StreamSlab"
+    result "u32"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::set_size" {
+    doc How large each slab is that `append` or `append_whole` opens from now on. One that is there stays as large as it is, and
+    doc is used again if it is large enough.
+    on "StreamSlab" "slab::store::StreamSlab"
+    total
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter size "u32"
+    clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::append" {
     doc Publishes the front of `bytes`, as much as fits in one slab. `None` if there is no room for a single byte.

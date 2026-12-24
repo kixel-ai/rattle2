@@ -1,0 +1,253 @@
+-- How long a segment is. Only the end of a track may list one that is longer than two segment lengths.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs.Lemmas.Lines use number-low, rounded-bounded, rounded-below, rounded-late, rounded-near
+from Rattle.hls_grid.specs use
+    AreShort, Arrives, Breaks, Change, Declares, Ends, Event, Finishes, IsLive, Reaches, State, Step, Stops, begins, boundary, closed,
+    closes, complete, content, empty, ended, final_end, finished, first_gap, follows, gaps, grouped, is_on_line, joined, last_end, latest,
+    line, marked, number, opened, placed, puts, reached, run, settled, severed, skipped, step, still, stopped, stopping, taken
+from Rattle.hls_grid.types use
+    Broken, Clean, Gap, Media, Nothing, Open, Reset, grid-ContentEnd as ContentEnd, grid-Group as Group, grid-Newest as Newest,
+    grid-Segment as Segment, grid-Slot as Slot
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, min, refl, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌
+from native.Decide use dec_le
+from native.List use length as count
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- Lists
+
+short-append : (length : ℕ) (front back : List Slot) → AreShort length front → AreShort length back → AreShort length (front ++ back)
+short-append length [] back _ more = more
+short-append length (Media _ ∷ front) back (one, rest) more = (one, short-append length front back rest more)
+short-append length (Gap _ _ _ ∷ front) back (one, rest) more = (one, short-append length front back rest more)
+short-append length (Reset ∷ front) back rest more = short-append length front back rest more
+
+-- ---- Lines
+
+-- Lines are rounded to a second at most, and a segment is a second or longer.
+next-line : (length segment : ℕ) → 1000000000 ≤ length → line length (segment + 1) ≤ line length segment + 2 * length
+next-line length segment long = elim (dec_le latest (segment * length)) [
+  | yes late ↦
+      let same : line length segment ≡ latest = rounded-late (segment * length) late in
+      omega (same, rounded-bounded ((segment + 1) * length))
+  | no before ↦
+      let near : segment * length < line length segment + 1000000000 = rounded-near (segment * length) (omega before) in
+      omega (near, rounded-below ((segment + 1) * length), long)
+]
+
+-- The first group of a segment is after the line before the segment's.
+abbrev pub Placed : (length segment pts : ℕ) → Type 0
+Placed length segment pts = (segment - 1) * length ≤ pts
+
+two-lines : (length segment : ℕ) → (segment + 1) * length ≤ (segment - 1) * length + 2 * length
+two-lines length zero = grind
+two-lines length (suc segment) = grind
+
+next-begins : (length segment pts : ℕ) → 1000000000 ≤ length → Placed length segment pts
+    → line length (segment + 1) ≤ begins length segment pts + 2 * length
+next-begins length segment pts long after =
+    grind (two-lines length segment, next-line length segment long, rounded-below ((segment + 1) * length), after)
+
+boundary-low : (length next segment pts : ℕ) → boundary length next segment pts ≤ line length next
+boundary-low length next segment pts = grind
+
+-- ---- Each event
+
+abbrev Newly : (length : ℕ) → Newest → Type 0
+Newly length (Open it) = Placed length it.segment it.pts
+Newly _ _ = ⊤
+
+abbrev Kept : (length : ℕ) → Newest × List Slot → Type 0
+Kept length (newest, slots) = AreShort length slots × Newly length newest
+
+gaps-short : (length count first segment pts : ℕ) → 1000000000 ≤ length → AreShort length (gaps length count first segment pts)
+gaps-short length zero first segment pts long = _
+gaps-short length (suc count) first segment pts long =
+    (omega (boundary-low length (first + 1) segment pts, next-line length first long), gaps-short length count (first + 1) segment pts long)
+
+follows-short : (length before : ℕ) (is_continuous : Bool) (group : Group) (segment : ℕ) → 1000000000 ≤ length
+    → Placed length segment group.pts → Kept length (follows length before is_continuous group segment)
+follows-short length before is_continuous group segment long there = go (ltb before segment)
+  where
+    go : (test : Bool) → Kept length (cond {A = Newest × List Slot} test
+        (Open (opened length group segment is_continuous), skipped length before segment group.pts)
+        (Open (opened length group segment false), [ Reset ]))
+    go true = (gaps-short length (segment - first_gap before segment) (first_gap before segment) segment group.pts long, there)
+    go false = (_, there)
+
+placed-short : (length : ℕ) (newest : Newest) (group : Group) (segment : ℕ) → 1000000000 ≤ length → Newly length newest
+    → Placed length segment group.pts → Kept length (placed length newest group segment)
+placed-short length Nothing group segment long _ there = (_, there)
+placed-short length (Open it) group segment long before there = go (eqb segment it.segment) (ltb it.segment segment)
+  where
+    go : (is_same is_later : Bool) → Kept length (cond {A = Newest × List Slot} is_same (Open (joined it group), [])
+        (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+            complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+            ∷ skipped length it.segment segment group.pts) (Open (opened length group segment false), [ Reset ])))
+    go true _ = (_, before)
+    go false true = (
+      (omega (boundary-low length (it.segment + 1) segment group.pts, next-begins length it.segment it.pts long before),
+        gaps-short length (segment - first_gap it.segment segment) (first_gap it.segment segment) segment group.pts long),
+      there
+    )
+    go false false = (_, there)
+placed-short length (Clean last) group segment long _ there = follows-short length last true group segment long there
+placed-short length (Broken None _) group segment long _ there = (_, there)
+placed-short length (Broken (Some last) is_continuous) group segment long _ there = go (eqb segment last)
+  where
+    go : (test : Bool) → Kept length (cond {A = Newest × List Slot} test (Broken (Some last) true, [])
+        (follows length last is_continuous group segment))
+    go true = (_, _)
+    go false = follows-short length last is_continuous group segment long there
+
+abbrev Goes : (length : ℕ) → Change → Type 0
+Goes length change = AreShort length change.1 × Newly length change.0.newest
+
+puts-short : (length : ℕ) (newest : Newest) (group : Group) (end : ℕ) → 1000000000 ≤ length → Newly length newest
+    → Goes length (puts length newest group (number length group.pts end))
+puts-short length newest group end long before =
+    placed-short length newest group (number length group.pts end) long before (number-low length group.pts end)
+
+settled-short : (length : ℕ) (it : State) (end : ℕ) → 1000000000 ≤ length → Newly length it.newest → Goes length (settled length it end)
+settled-short length it end long before = go it.pending
+  where
+    go : (pending : Option Group) → Goes length (settled length (record { pending = pending; newest = it.newest }) end)
+    go None = (_, before)
+    go (Some group) = puts-short length it.newest group end long before
+
+taken-short : (length : ℕ) (it : State) (group : Group) → 1000000000 ≤ length → Newly length it.newest → Goes length (taken length it group)
+taken-short length it group long before = go (is_on_line length group.pts)
+  where
+    go : (test : Bool) → Goes length (cond test (puts length it.newest group (number length group.pts group.pts))
+        (still (record { pending = Some group; newest = it.newest })))
+    go true = puts-short length it.newest group group.pts long before
+    go false = (_, before)
+
+grouped-short : (length : ℕ) (it : State) (group : Group) → 1000000000 ≤ length → Newly length it.newest
+    → Goes length (grouped length it group)
+grouped-short length it group long before =
+    let first = settled-short length it group.pts long before in
+    let second = taken-short length (settled length it group.pts).0 group long first.1 in
+    (short-append length (settled length it group.pts).1 (taken length (settled length it group.pts).0 group).1 first.0 second.0, second.1)
+
+reached-short : (length : ℕ) (it : State) (at : ℕ) → 1000000000 ≤ length → Newly length it.newest → Goes length (reached length it at)
+reached-short length it at long before = go it.pending
+  where
+    go : (pending : Option Group) → Goes length (reached length (record { pending = pending; newest = it.newest }) at)
+    go None = (_, before)
+    go (Some group) = choose (ltb ((group.pts / length + 1) * length) at)
+      where
+        waiting : State
+        waiting = record { pending = Some group; newest = it.newest }
+        choose : (test : Bool) → Goes length (cond test (settled length waiting at) (still waiting))
+        choose true = settled-short length waiting at long before
+        choose false = (_, before)
+
+stopping-new : (length : ℕ) (newest : Newest) (at : ℕ) → Newly length newest → Newly length (stopping newest at)
+stopping-new length Nothing at before = before
+stopping-new length (Open it) at before = before
+stopping-new length (Clean _) at before = before
+stopping-new length (Broken _ _) at before = before
+
+marked-new : (length : ℕ) (newest : Newest) (at : ℕ) → Newly length newest → Newly length (marked newest at)
+marked-new length Nothing at before = before
+marked-new length (Open it) at before = go it.stop
+  where
+    go : (stop : Option ℕ) → Newly length (elim stop [ None ↦ Open (record it { stop = Some at }) | Some _ ↦ Open it ])
+    go None = before
+    go (Some _) = before
+marked-new length (Clean _) at before = before
+marked-new length (Broken _ _) at before = before
+
+declared-new : (length : ℕ) (it : State) (at : ℕ) → Newly length it.newest → Goes length (step length it (Declares at))
+declared-new length it at before = go it.pending
+  where
+    go : (pending : Option Group)
+        → Goes length (step length (record { pending = pending; newest = it.newest }) (Declares at))
+    go None = (_, stopping-new length it.newest at before)
+    go (Some _) = (_, before)
+
+closed-short : (length : ℕ) (newest : Newest) (at : ℕ) → 1000000000 ≤ length → Newly length newest → Goes length (closed length newest at)
+closed-short length Nothing at long before = (_, before)
+closed-short length (Open it) at long before = go (leb (line length (it.segment + 1)) at)
+  where
+    go : (test : Bool) → Goes length (cond test (record { pending = None; newest = Clean it.segment },
+            [ complete length it (line length (it.segment + 1)) (record { at = at; is_declared = true }) ])
+        (still (record { pending = None; newest = Open it })))
+    go true = ((next-begins length it.segment it.pts long before, _), _)
+    go false = (_, before)
+closed-short length (Clean _) at long before = (_, before)
+closed-short length (Broken _ _) at long before = (_, before)
+
+ended-short : (length : ℕ) (it : State) (at : ℕ) → 1000000000 ≤ length → Newly length it.newest → Goes length (ended length it at)
+ended-short length it at long before = go it.pending
+  where
+    go : (pending : Option Group) → Goes length (ended length (record { pending = pending; newest = it.newest }) at)
+    go None = closed-short length (stopping it.newest at) at long (stopping-new length it.newest at before)
+    go (Some _) = (_, before)
+
+severed-short : (length : ℕ) (newest : Newest) → 1000000000 ≤ length → Newly length newest → Goes length (severed length newest)
+severed-short length Nothing long _ = (_, _)
+severed-short length (Open it) long before = ((next-begins length it.segment it.pts long before, _), _)
+severed-short length (Clean _) long _ = (_, _)
+severed-short length (Broken _ _) long _ = (_, _)
+
+stopped-short : (length : ℕ) (it : State) (at : ℕ) → 1000000000 ≤ length → Newly length it.newest → Goes length (stopped length it at)
+stopped-short length it at long before =
+    let first = settled-short length it at long before in (first.0, marked-new length (settled length it at).0.newest at first.1)
+
+-- ---- Streams
+
+goes-on : (length : ℕ) (change : Change) (events : List Event) → Goes length change → Goes length (run length change.0 events)
+    → Goes length ((run length change.0 events).0, change.1 ++ (run length change.0 events).1)
+goes-on length change events (short, _) (rest, after) =
+    (short-append length change.1 (run length change.0 events).1 short rest, after)
+
+from-short : (length : ℕ) (it : State) (events : List Event) → 1000000000 ≤ length → Newly length it.newest → IsLive events
+    → Goes length (run length it events)
+from-short length it [] long before _ = (_, before)
+from-short length it (Arrives true group ∷ events) long before live =
+    let now = grouped-short length empty group long _ in
+    goes-on length (step length it (Arrives true group)) events now (from-short length (grouped length empty group).0 events long now.1 live)
+from-short length it (Arrives false group ∷ events) long before live =
+    let now = grouped-short length it group long before in
+    goes-on length (grouped length it group) events now (from-short length (grouped length it group).0 events long now.1 live)
+from-short length it (Reaches at ∷ events) long before live =
+    let now = reached-short length it at long before in
+    goes-on length (reached length it at) events now (from-short length (reached length it at).0 events long now.1 live)
+from-short length it (Declares at ∷ events) long before live =
+    let now = declared-new length it at before in
+    goes-on length (step length it (Declares at)) events now (from-short length (step length it (Declares at)).0 events long now.1 live)
+from-short length it (Ends at ∷ events) long before live =
+    let now = ended-short length it at long before in
+    goes-on length (ended length it at) events now (from-short length (ended length it at).0 events long now.1 live)
+from-short length it (Stops at ∷ events) long before live =
+    let now = stopped-short length it at long before in
+    goes-on length (stopped length it at) events now (from-short length (stopped length it at).0 events long now.1 live)
+from-short length it (Breaks ∷ events) long before live =
+    let now = severed-short length it.newest long before in
+    goes-on length (severed length it.newest) events now (from-short length (severed length it.newest).0 events long now.1 live)
+from-short length it (Finishes reach end ∷ events) long before live = elim live [ ]
+
+-- While a track lives, no segment or gap is longer than two segment lengths, whatever its timestamps are.
+pub run-short : (length : ℕ) (events : List Event) → 1000000000 ≤ length → IsLive events → AreShort length (run length empty events).1
+run-short length events long live = (from-short length empty events long _ live).0
+
+-- And at its end, only the last one may be.
+pub end-short : (length : ℕ) (events : List Event) (reach end : Option ℕ) → 1000000000 ≤ length → IsLive events
+    → (front last : List Slot) × ((finished length (run length empty events).0 reach end).1 ≡ front ++ last)
+        × AreShort length front × (count last ≤ 1)
+end-short length events reach end long live =
+    let before = (from-short length empty events long _ live).1 in
+    ((settled length it at).1, (closes length (settled length it at).0.newest reach end).1, refl,
+        (settled-short length it at long before).0, one (settled length it at).0.newest)
+  where
+    it : State
+    it = (run length empty events).0
+    at : ℕ
+    at = last_end it reach
+    one : (newest : Newest) → count (closes length newest reach end).1 ≤ 1
+    one Nothing = omega
+    one (Open _) = omega
+    one (Clean _) = omega
+    one (Broken _ _) = omega

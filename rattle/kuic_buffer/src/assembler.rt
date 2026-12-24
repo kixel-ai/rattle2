@@ -51,6 +51,14 @@ impl Assembler {
         Assembler { window, read: 0, buffered: 0, pieces: slabs(window), cells: VecDeque::new() }
     }
 
+    /// Lets the peer send as many as `window` bytes more than were read. It can't be fewer than before.
+    #[total]
+    pub fn widen(&mut self, window: u64)
+        ensures { self.new ≡ record self.old { window = max self.old.window window } }
+    {
+        self.window = self.window.max(window);
+    }
+
     /// Keeps the bytes that are new. False, and nothing changes, if the last is beyond the window.
     #[total]
     pub fn insert(&mut self, offset: u64, bytes: &[u8]) -> bool
@@ -215,6 +223,7 @@ impl Assembler {
     pub fn buffered(&self) -> u64
         ensures { result ≡ specs.counted (specs.stored self.now) self.now.read self.now.window }
         ensures bounded { result ≤ self.now.window }
+        ensures none { result ≡ 0 → (o : ℕ) → specs.stored self.now o ≡ None }
     {
         self.buffered
     }

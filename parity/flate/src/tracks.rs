@@ -20,7 +20,16 @@ pub struct Track {
 pub const LEVEL: u32 = 6;
 
 pub fn tracks() -> Vec<Track> {
-    let track = |(name, groups): (_, Vec<frames::Group>)| Track {
+    frames::tracks().into_iter().map(track).collect()
+}
+
+/// Groups of tiny frames, and frames that are far larger than a window.
+pub fn extremes() -> Vec<Track> {
+    frames::extremes().into_iter().map(track).collect()
+}
+
+fn track((name, groups): (&'static str, Vec<frames::Group>)) -> Track {
+    Track {
         name,
         frames: groups
             .into_iter()
@@ -34,8 +43,7 @@ pub fn tracks() -> Vec<Track> {
                 })
             })
             .collect(),
-    };
-    frames::tracks().into_iter().map(track).collect()
+    }
 }
 
 impl Track {

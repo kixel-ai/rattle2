@@ -1,0 +1,51 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_json_patch.crate.given use
+    diff-diff-given, diff-diff-size-type, diff-is_plain-size-type, diff-no_null-given, diff-no_null-size-type,
+    merge-merge-given, merge-merge-size-type, merge-seek-given
+from Prim.Native.Nat use ◌+◌
+from Rattle.moq_json_patch.specs.Steps use Checked, Diffing, Merging, Seeking
+from native.List use length
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+abbrev pub diff-diff {𝓁} : diff-diff-given {𝓁, _}
+diff-diff = record {
+  both = λ now. Diffing now.args.old.now now.args.new.now now.args.out.old now.a.now now.b.now now.out.old now.fits;
+  both-measure = λ now. length now.a + length now.b;
+  deleted = λ now.
+    Diffing now.args.old.now now.args.new.now now.args.out.old now.a.now now.b.now now.out.old now.fits
+    × (length now.a.now ≢ 0 → length now.b.now ≡ 0);
+  deleted-measure = λ now. length now.a;
+}
+
+abbrev pub diff-diff-size {𝓁} : diff-diff-size-type {𝓁}
+diff-diff-size old new out = length old.now + length new.now
+
+abbrev pub diff-no_null {𝓁} : diff-no_null-given {𝓁, _}
+diff-no_null = record {
+  members = λ now. Checked now.members.now now.rest.now;
+  members-measure = λ now. length now.rest;
+}
+
+abbrev pub diff-no_null-size {𝓁} : diff-no_null-size-type {𝓁}
+diff-no_null-size members = length members.now
+
+abbrev pub diff-is_plain-size {𝓁} : diff-is_plain-size-type {𝓁}
+diff-is_plain-size it = 1 + length it.payload.now
+
+abbrev pub merge-merge {𝓁} : merge-merge-given {𝓁, _}
+merge-merge = record {
+  patch = λ now. Merging now.args.old.now now.args.patch.now now.args.out.old now.left.now now.patch.now now.out.old;
+  patch-measure = λ now. length now.patch;
+}
+
+abbrev pub merge-merge-size {𝓁} : merge-merge-size-type {𝓁}
+merge-merge-size old patch out = length old.now + length patch.now
+
+abbrev pub merge-seek {𝓁} : merge-seek-given {𝓁, _}
+merge-seek = record {
+  members = λ now. Seeking now.members.now now.key.now now.at.now;
+  members-measure = λ now. length now.at;
+}

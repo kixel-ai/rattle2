@@ -1,0 +1,336 @@
+-- Whatever a grid is told, the numbers that it lists rise without a hole, up to a reset or a skip that fills a playlist.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs use
+    Arrives, Breaks, Change, Count, Declares, Ends, Event, Finishes, Reaches, State, Stops, all_counted, anew, begins, boundary, closed,
+    closes, complete, content, counted, declared, empty, ended, final_end, first_gap, follows, gaps, grouped, is_next, is_on_line,
+    joined, last_end, line, marked, number, opened, placed, puts, reached, run, settled, severed, skipped, step, still, stopping, taken
+from Rattle.hls_grid.types use
+    Broken, Clean, Gap, Media, Nothing, Open, Reset, grid-ContentEnd as ContentEnd, grid-Group as Group, grid-Newest as Newest, grid-Segment as Segment, grid-Slot as Slot
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, ltb, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Decide use dec_le, dec_lt
+from std.Path use ap, sym, ◌∙◌
+
+-- The number after those listed, as far as the state knows it.
+abbrev pub after : Newest → Option ℕ
+after Nothing = None
+after (Open it) = Some it.segment
+after (Clean last) = Some (last + 1)
+after (Broken None _) = None
+after (Broken (Some last) _) = Some (last + 1)
+
+abbrev pub Agrees : Count → Newest → Type 0
+Agrees count newest = (count.owed ≡ 0) × ((next : ℕ) → count.next ≡ Some next → after newest ≡ Some next)
+
+-- `slots` are numbered well after `count`, and leave it as `newest` says.
+pub record Counts (count : Count) (slots : List Slot) (newest : Newest) : Type 0 where
+  pub last : Count
+  pub is : all_counted (Some count) slots ≡ Some last
+  pub agrees : Agrees last newest
+
+pub counted-append : (count : Option Count) (front back : List Slot)
+    → all_counted count (front ++ back) ≡ all_counted (all_counted count front) back
+counted-append count [] back = refl
+counted-append count (slot ∷ front) back = counted-append (counted count slot) front back
+
+pub in_turn : {count : Count} {front back : List Slot} {newest newest' : Newest} → Counts count front newest
+    → ((middle : Count) → Agrees middle newest → Counts middle back newest') → Counts count (front ++ back) newest'
+in_turn {count} {front} {back} one more =
+    let other = more one.last one.agrees in
+    record { last = other.last; is = rw (counted-append (Some count) front back, one.is) other.is; agrees = other.agrees }
+
+abbrev at : (next owed : ℕ) → Option Count
+at next owed = Some (record { next = Some next; owed = owed })
+
+next-gap : (segment owed start end : ℕ) → counted (at segment owed) (Gap segment start end) ≡ at (segment + 1) (owed - 1)
+next-gap segment owed start end = grind
+
+skipping-gap : (next segment start end : ℕ) → next < segment
+    → counted (at next 0) (Gap segment start end) ≡ at (segment + 1) 255
+skipping-gap next segment start end lt = grind
+
+-- Gaps are numbered one after the other, and pay what is owed.
+gaps-count : (length count first segment pts owed : ℕ) → owed ≤ count
+    → all_counted (at first owed) (gaps length count first segment pts) ≡ at (first + count) 0
+gaps-count length zero first segment pts owed le = grind
+gaps-count length (suc count) first segment pts owed le =
+    ap (λ now. all_counted now (gaps length count (first + 1) segment pts))
+        (next-gap first owed (line length first) (boundary length (first + 1) segment pts))
+    ∙ gaps-count length count (first + 1) segment pts (owed - 1) omega ∙ grind
+
+first-count : (length count first segment pts next : ℕ) → (next ≡ first) ⊎ ((next < first) × (count ≡ 256))
+    → all_counted (at next 0) (gaps length count first segment pts) ≡ at (first + count) 0
+first-count length count first segment pts next (inl same) = rw same (gaps-count length count first segment pts 0 omega)
+first-count length zero first segment pts next (inr many) = absurd (omega many)
+first-count length (suc count) first segment pts next (inr many) =
+    ap (λ now. all_counted now (gaps length count (first + 1) segment pts))
+        (skipping-gap next first (line length first) (boundary length (first + 1) segment pts) many.0)
+    ∙ gaps-count length count (first + 1) segment pts 255 (omega many) ∙ grind
+
+skipped-count : (length before segment pts : ℕ) → before < segment
+    → all_counted (at (before + 1) 0) (skipped length before segment pts) ≡ at segment 0
+skipped-count length before segment pts lt =
+    first-count length (segment - first_gap before segment) (first_gap before segment) segment pts (before + 1)
+        (elim (dec_le (segment - 256) (before + 1)) [ yes few ↦ inl (grind few) | no many ↦ inr (grind many, grind many) ])
+    ∙ grind
+
+-- ---- A count that knows less
+
+abbrev Looser : (one other : Count) → Type 0
+Looser one other = (one.owed ≤ other.owed) × ((one.next ≡ None) ⊎ (one.next ≡ other.next))
+
+looser-once : (one other : Count) (slot : Slot) {after : Count} → Looser one other → counted (Some other) slot ≡ Some after
+    → (after' : Count) × (counted (Some one) slot ≡ Some after') × Looser after' after
+looser-once one other Reset looser is = (anew, refl, grind)
+looser-once one other (Media it) looser is = (record { next = Some (it.segment + 1); owed = 0 }, grind, grind)
+looser-once one other (Gap segment start end) {after} looser is = go (is_next one.next segment) refl
+  where
+    go : (test : Bool) → is_next one.next segment ≡ test
+        → (after' : Count) × (counted (Some one) (Gap segment start end) ≡ Some after') × Looser after' after
+    go true same = (record { next = Some (segment + 1); owed = one.owed - 1 }, grind, grind)
+    go false other = (record { next = Some (segment + 1); owed = 255 }, grind, grind)
+
+none_stays : (slots : List Slot) → all_counted None slots ≡ None
+none_stays [] = refl
+none_stays (_ ∷ slots) = none_stays slots
+
+looser : (one other : Count) (slots : List Slot) {after : Count} → Looser one other → all_counted (Some other) slots ≡ Some after
+    → (after' : Count) × (all_counted (Some one) slots ≡ Some after') × Looser after' after
+looser one other [] le is = (one, refl, grind)
+looser one other (slot ∷ slots) {after} le is =
+    go (counted (Some other) slot) refl (λ first middle le' is'. looser first middle slots le' is')
+  where
+    go : (middle : Option Count) → counted (Some other) slot ≡ middle
+        → ((first middle : Count) → Looser first middle → all_counted (Some middle) slots ≡ Some after
+            → (after' : Count) × (all_counted (Some first) slots ≡ Some after') × Looser after' after)
+        → (after' : Count) × (all_counted (Some one) (slot ∷ slots) ≡ Some after') × Looser after' after
+    go None no_count _ = absurd (cc (none_stays slots, ap (λ now. all_counted now slots) no_count, is))
+    go (Some middle) some more =
+        let first = looser-once one other slot le some in
+        let rest = more first.0 middle first.2 (sym (ap (λ now. all_counted now slots) some) ∙ is) in
+        (rest.0, ap (λ now. all_counted now slots) first.1 ∙ rest.1, rest.2)
+
+-- ---- Each step
+
+known : (seen : Option ℕ) (next : ℕ) → ((n : ℕ) → seen ≡ Some n → Some next ≡ Some n) → (seen ≡ None) ⊎ (seen ≡ Some next)
+known None _ _ = inl refl
+known (Some n) next same = inr (sym (same n refl))
+
+-- It is enough to count from the number that the state has, as a count that agrees with it knows no more.
+from-exact : {count : Count} {newest newest' : Newest} {slots : List Slot} (next next' : ℕ) → after newest ≡ Some next
+    → after newest' ≡ Some next' → all_counted (at next 0) slots ≡ at next' 0 → Agrees count newest → Counts count slots newest'
+from-exact {count} {newest} {newest'} {slots} next next' is is' exact agrees =
+    let less = looser count (record { next = Some next; owed = 0 }) slots
+            (omega agrees.0, known count.next next (λ n same. sym is ∙ agrees.1 n same)) exact in
+    record {
+      last = less.0;
+      is = less.1;
+      agrees = (omega less.2.0, λ n same. elim less.2.1 [
+        | inl none ↦ absurd (cc (none, same))
+        | inr even ↦ is' ∙ sym even ∙ same
+      ]);
+    }
+
+unchanged : {count : Count} {newest newest' : Newest} → after newest ≡ after newest' → Agrees count newest
+    → Counts count [] newest'
+unchanged {count} same agrees = 
+    record { last = count; is = refl; agrees = (agrees.0, λ next is. sym same ∙ agrees.1 next is) }
+
+unknown : {count : Count} {newest newest' : Newest} → after newest ≡ None → Agrees count newest → Counts count [] newest'
+unknown {count} none agrees = 
+    record { last = count; is = refl; agrees = (agrees.0, λ next is. absurd (cc (none, agrees.1 next is))) }
+
+relabelled : {count : Count} {slots : List Slot} {newest newest' : Newest} → after newest ≡ after newest'
+    → Counts count slots newest → Counts count slots newest'
+relabelled same it =
+    record { last = it.last; is = it.is; agrees = (it.agrees.0, λ next is. sym same ∙ it.agrees.1 next is) }
+
+reset : {count : Count} (newest : Newest) → Counts count [ Reset ] newest
+reset newest = record { last = anew; is = refl; agrees = (refl, λ next is. absurd (cc is)) }
+
+complete-count : (length : ℕ) (it : Segment) (end : ℕ) (content : ContentEnd)
+    → all_counted (at it.segment 0) [ complete length it end content ] ≡ at (it.segment + 1) 0
+complete-count length it end content = grind
+
+follows-count : (length before : ℕ) (is_continuous : Bool) (group : Group) (segment : ℕ) {count : Count} {newest : Newest}
+    → after newest ≡ Some (before + 1) → Agrees count newest
+    → Counts count (follows length before is_continuous group segment).1 (follows length before is_continuous group segment).0
+follows-count length before is_continuous group segment {count} is agrees = elim (dec_lt before segment) [
+  | yes lt ↦
+      let test : ltb before segment ≡ true = grind in
+      rw test (from-exact {newest' = Open (opened length group segment is_continuous)}
+          {slots = skipped length before segment group.pts} (before + 1) segment is refl
+          (skipped-count length before segment group.pts lt) agrees)
+  | no late ↦ let test : ltb before segment ≡ false = grind in
+      rw test (reset {count = count} (Open (opened length group segment false)))
+]
+
+placed-counts : (length : ℕ) (newest : Newest) (group : Group) (segment : ℕ) {count : Count} → Agrees count newest
+    → Counts count (placed length newest group segment).1 (placed length newest group segment).0
+placed-counts length Nothing group segment agrees =
+    unknown {newest = Nothing} {newest' = Open (opened length group segment false)} refl agrees
+placed-counts length (Open it) group segment {count} agrees = elim (dec_lt it.segment segment) [
+  | yes lt ↦
+      let differs : eqb segment it.segment ≡ false = grind in
+      let test : ltb it.segment segment ≡ true = grind in
+      let slot : Slot =
+          complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media) in
+      rw (differs, test) (from-exact {newest = Open it} {newest' = Open (opened length group segment true)}
+          {slots = slot ∷ skipped length it.segment segment group.pts} it.segment segment refl refl
+          (ap (λ now. all_counted now (skipped length it.segment segment group.pts)) (complete-count length it
+              (boundary length (it.segment + 1) segment group.pts) (content it group.media))
+              ∙ skipped-count length it.segment segment group.pts lt) agrees)
+  | no late ↦
+      let test : ltb it.segment segment ≡ false = grind in
+      elim (dec_lt segment it.segment) [
+        | yes lt ↦ let differs : eqb segment it.segment ≡ false = grind in 
+          rw (differs, test) (reset {count = count} (Open (opened length group segment false)))
+        | no early ↦ let same : eqb segment it.segment ≡ true = grind in 
+          rw same (unchanged {newest = Open it} {newest' = Open (joined it group)} refl agrees)
+      ]
+]
+placed-counts length (Clean last) group segment agrees =
+    follows-count length last true group segment {newest = Clean last} refl agrees
+placed-counts length (Broken None is_continuous) group segment agrees =
+    unknown {newest = Broken None is_continuous} {newest' = Open (opened length group segment is_continuous)} refl agrees
+placed-counts length (Broken (Some last) is_continuous) group segment {count} agrees = go (eqb segment last) refl
+  where
+    go : (test : Bool) → eqb segment last ≡ test → Counts count (placed length (Broken (Some last) is_continuous) group segment).1
+        (placed length (Broken (Some last) is_continuous) group segment).0
+    go true is = rw is (unchanged {newest = Broken (Some last) is_continuous} {newest' = Broken (Some last) true} refl agrees)
+    go false is = 
+        rw is (follows-count length last is_continuous group segment {newest = Broken (Some last) is_continuous} refl agrees)
+
+settled-counts : (length : ℕ) (it : State) (end : ℕ) {count : Count} → Agrees count it.newest
+    → Counts count (settled length it end).1 (settled length it end).0.newest
+settled-counts length it end {count} agrees = go it.pending
+  where
+    go : (pending : Option Group) → Counts count (settled length (record { pending = pending; newest = it.newest }) end).1
+        (settled length (record { pending = pending; newest = it.newest }) end).0.newest
+    go None = unchanged {newest = it.newest} refl agrees
+    go (Some group) = placed-counts length it.newest group (number length group.pts end) agrees
+
+-- What `group` changes, if `is_placed` in `segment`.
+abbrev puts_if : (is_placed : Bool) (length : ℕ) → Newest → Group → (segment : ℕ) → Change
+puts_if is_placed length newest group segment =
+    cond is_placed (puts length newest group segment) (still (record { pending = Some group; newest = newest }))
+
+puts_if-counts : (is_placed : Bool) (length : ℕ) (newest : Newest) (group : Group) (segment : ℕ) {count : Count}
+    → Agrees count newest
+    → Counts count (puts_if is_placed length newest group segment).1 (puts_if is_placed length newest group segment).0.newest
+puts_if-counts true length newest group segment agrees = placed-counts length newest group segment agrees
+puts_if-counts false length newest group segment agrees = unchanged {newest = newest} {newest' = newest} refl agrees
+
+taken-counts : (length : ℕ) (it : State) (group : Group) {count : Count} → Agrees count it.newest
+    → Counts count (taken length it group).1 (taken length it group).0.newest
+taken-counts length it group agrees =
+    puts_if-counts (is_on_line length group.pts) length it.newest group (number length group.pts group.pts) agrees
+
+grouped-counts : (length : ℕ) (it : State) (group : Group) {count : Count} → Agrees count it.newest
+    → Counts count (grouped length it group).1 (grouped length it group).0.newest
+grouped-counts length it group agrees =
+    in_turn (settled-counts length it group.pts agrees) 
+        (λ middle agrees'. taken-counts length (settled length it group.pts).0 group agrees')
+
+reached-counts : (length : ℕ) (it : State) (at : ℕ) {count : Count} → Agrees count it.newest
+    → Counts count (reached length it at).1 (reached length it at).0.newest
+reached-counts length it at {count} agrees = go it.pending
+  where
+    go : (pending : Option Group) → Counts count (reached length (record { pending = pending; newest = it.newest }) at).1
+        (reached length (record { pending = pending; newest = it.newest }) at).0.newest
+    go None = unchanged {newest = it.newest} refl agrees
+    go (Some group) = puts_if-counts (ltb ((group.pts / length + 1) * length) at) length it.newest group
+        (number length group.pts at) agrees
+
+stopping-same : (newest : Newest) (at : ℕ) → after newest ≡ after (stopping newest at)
+stopping-same Nothing at = refl
+stopping-same (Open it) at = refl
+stopping-same (Clean last) at = refl
+stopping-same (Broken last is_continuous) at = refl
+
+declared-same : (it : State) (at : ℕ) → after it.newest ≡ after (declared it at).newest
+declared-same it at = go it.pending
+  where
+    go : (pending : Option Group) → after it.newest ≡ after (declared (record { pending = pending; newest = it.newest }) at).newest
+    go None = stopping-same it.newest at
+    go (Some group) = refl
+
+marked-same : (newest : Newest) (at : ℕ) → after newest ≡ after (marked newest at)
+marked-same Nothing at = refl
+marked-same (Open it) at = go it.stop refl
+  where
+    go : (stop : Option ℕ) → it.stop ≡ stop → after (Open it) ≡ after (marked (Open it) at)
+    go None is = rw is refl
+    go (Some _) is = rw is refl
+marked-same (Clean last) at = refl
+marked-same (Broken last is_continuous) at = refl
+
+closed-counts : (length : ℕ) (newest : Newest) (at : ℕ) {count : Count} → Agrees count newest
+    → Counts count (closed length newest at).1 (closed length newest at).0.newest
+closed-counts length Nothing at agrees = unchanged {newest = Nothing} {newest' = Nothing} refl agrees
+closed-counts length (Open it) at {count} agrees = go (leb (line length (it.segment + 1)) at) refl
+  where
+    go : (test : Bool) → leb (line length (it.segment + 1)) at ≡ test
+        → Counts count (closed length (Open it) at).1 (closed length (Open it) at).0.newest
+    go true is = rw is (from-exact {newest = Open it} {newest' = Clean it.segment}
+        {slots = [ complete length it (line length (it.segment + 1)) (record { at = at; is_declared = true }) ]}
+        it.segment (it.segment + 1) refl refl
+        (complete-count length it (line length (it.segment + 1)) (record { at = at; is_declared = true })) agrees)
+    go false is = rw is (unchanged {newest = Open it} {newest' = Open it} refl agrees)
+closed-counts length (Clean last) at agrees = unchanged {newest = Clean last} {newest' = Clean last} refl agrees
+closed-counts length (Broken last is_continuous) at agrees =
+    unchanged {newest = Broken last is_continuous} {newest' = Broken last is_continuous} refl agrees
+
+severed-counts : (length : ℕ) (newest : Newest) {count : Count} → Agrees count newest
+    → Counts count (severed length newest).1 (severed length newest).0.newest
+severed-counts length Nothing agrees = unchanged {newest = Nothing} {newest' = Broken None false} refl agrees
+severed-counts length (Open it) agrees =
+    from-exact {newest = Open it} {newest' = Broken (Some it.segment) false}
+        {slots = [ Gap it.segment (begins length it.segment it.pts) (line length (it.segment + 1)) ]}
+        it.segment (it.segment + 1) refl refl 
+        (next-gap it.segment 0 (begins length it.segment it.pts) (line length (it.segment + 1))) agrees
+severed-counts length (Clean last) agrees =
+    unchanged {newest = Clean last} {newest' = Broken (Some last) false} refl agrees
+severed-counts length (Broken None is_continuous) agrees =
+    unchanged {newest = Broken None is_continuous} {newest' = Broken None false} refl agrees
+severed-counts length (Broken (Some last) is_continuous) agrees =
+    unchanged {newest = Broken (Some last) is_continuous} {newest' = Broken (Some last) false} refl agrees
+
+closes-counts : (length : ℕ) (newest : Newest) (reach end : Option ℕ) {count : Count} → Agrees count newest
+    → Counts count (closes length newest reach end).1 (closes length newest reach end).0.newest
+closes-counts length Nothing reach end agrees = unchanged {newest = Nothing} {newest' = Nothing} refl agrees
+closes-counts length (Open it) reach end agrees =
+    let at : ℕ = final_end it reach end in
+    from-exact {newest = Open it} {newest' = Clean it.segment}
+        {slots = [ complete length it at (record { at = at; is_declared = false }) ]}
+        it.segment (it.segment + 1) refl refl
+        (complete-count length it at (record { at = at; is_declared = false })) agrees
+closes-counts length (Clean last) reach end agrees =
+    unchanged {newest = Clean last} {newest' = Clean last} refl agrees
+closes-counts length (Broken last is_continuous) reach end agrees =
+    unchanged {newest = Broken last is_continuous} {newest' = Broken last is_continuous} refl agrees
+
+pub step-counts : (length : ℕ) (it : State) (event : Event) {count : Count} → Agrees count it.newest
+    → Counts count (step length it event).1 (step length it event).0.newest
+step-counts length it (Arrives true group) agrees =
+    in_turn {front = [ Reset ]} (reset Nothing) (λ middle agrees'. grouped-counts length empty group agrees')
+step-counts length it (Arrives false group) agrees = grouped-counts length it group agrees
+step-counts length it (Reaches at) agrees = reached-counts length it at agrees
+step-counts length it (Declares at) agrees = unchanged {newest = it.newest} (declared-same it at) agrees
+step-counts length it (Ends at) {count} agrees = go it.pending
+  where
+    go : (pending : Option Group) → Counts count (ended length (record { pending = pending; newest = it.newest }) at).1
+        (ended length (record { pending = pending; newest = it.newest }) at).0.newest
+    go None = closed-counts length (stopping it.newest at) at (agrees.0, λ next is. sym (stopping-same it.newest at) ∙ agrees.1 next is)
+    go (Some group) = unchanged {newest = it.newest} refl agrees
+step-counts length it (Stops at) agrees = relabelled (marked-same _ at) (settled-counts length it at agrees)
+step-counts length it Breaks agrees = severed-counts length it.newest agrees
+step-counts length it (Finishes reach end) agrees =
+    in_turn (settled-counts length it (last_end it reach) agrees) (λ middle agrees'. closes-counts length _ reach end agrees')
+
+-- Whatever a grid is told, its numbers rise without a hole.
+pub run-counts : (length : ℕ) (it : State) (events : List Event) {count : Count} → Agrees count it.newest
+    → Counts count (run length it events).1 (run length it events).0.newest
+run-counts length it [] agrees = unchanged {newest = it.newest} refl agrees
+run-counts length it (event ∷ events) agrees =
+    in_turn (step-counts length it event agrees) (λ middle agrees'. run-counts length (step length it event).0 events agrees')

@@ -273,6 +273,11 @@ impl ThinRetransmits {
         ThinRetransmits(None)
     }
 
+    /// Those of a packet that carries one now.
+    pub fn get_or_create(&mut self) -> &mut Retransmits {
+        &mut **self.0.get_or_insert_with(|| Box::new(Retransmits::new()))
+    }
+
     pub fn get(&self) -> Option<&Retransmits> {
         self.0.as_deref()
     }

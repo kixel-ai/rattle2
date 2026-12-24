@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Kixel, 2026-12-24
 
 //! The data of a block.
 
 use bytes::store16;
-use common::{Bits, Error, SLACK, copy, copy_exact, copy_short};
+use common::{Bits, SLACK, copy, copy_short};
 use crate::table::{NUMBER, Step, Table};
 use crate::tables::{AWAY, Tables, distances, lengths, literals};
 
@@ -200,25 +201,7 @@ fn find(tables: &Tables, bits: Bits) -> Found
     }
 }
 
-/// A step's literals, with no room to spare.
-#[inline(always)]
-fn put_literals(window: &mut [u8], end: usize, step: &Step) -> usize
-    requires { step.now.count ≤ 2 × end + step.now.count ≤ length window.old }
-    ensures end { result ≡ end + step.now.count }
-    ensures written {
-        take result window.new ≡ take end window.old ++ take step.now.count (specs.little_endian 2 step.now.low)
-    }
-{
-    let count = step.count as usize;
-    if window.len() - end >= 2 {
-        store16(window, end, step.low);
-    } else {
-        bytes::put(window, end, step.low.to_le_bytes().split_at(count).0);
-    }
-    end + count
-}
-
-/// Takes an entry of any kind, anywhere.
+/// Takes an entry of any kind.
 #[inline(always)]
 fn any(
     tables: &Tables,
@@ -227,62 +210,62 @@ fn any(
     total: u8,
     window: &mut [u8],
     end: usize,
-) -> Result<(Bits, usize), Error>
+) -> Option<(Bits, usize)>
     requires ready { specs.Ready tables.now }
     requires found { (input : List ℕ) × specs.IsNext tables.now input bits step total }
-    requires end { end ≤ length window.old }
+    requires room { end + 322 ≤ length window.old }
     ensures {
         (input : List ℕ)
         → specs.IsNext tables.now input bits step total
-        → specs.Took tables.now input bits (take end window.old) window.new result
+        → specs.Went tables.now input 1 12 bits (take end window.old) window.new result
     }
 {
     let (bits, run, step, total) = if total < NUMBER {
         (bits, step.run as usize, step, total)
     } else {
         if (total - NUMBER) as u64 > bits.count {
-            return Err(Error::Invalid);
+            return None;
         }
         let after = bits.skip((total - NUMBER) as u64);
-        let Some((back, more)) = tables.back.number(distances(), after) else {
-            return Err(Error::Invalid)
-        };
+        let (back, more) = tables.back.number(distances(), after)?;
         (after, step.number(bits.word), back, more)
     };
     if total as u64 > bits.count {
-        return Err(Error::Invalid);
+        return None;
     }
-    let room = window.len() - end;
     if run == 0 {
-        if step.count as usize > room {
-            return Err(Error::TooSmall);
-        }
-        return Ok((bits.skip(total as u64), put_literals(window, end, &step)));
+        store16(window, end, step.low);
+        return Some((bits.skip(total as u64), end + step.count as usize));
     }
     let distance = step.number(bits.word);
     if distance > end {
-        return Err(Error::Invalid);
+        return None;
     }
-    if run > room {
-        return Err(Error::TooSmall);
-    }
-    Ok((
-        bits.skip(total as u64),
-        copy_exact(window, end, run, distance),
-    ))
+    Some((bits.skip(total as u64), copy(window, end, run, distance)))
 }
 
+/// How far a call came in a block.
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub bits: Bits,
+    pub end: usize,
+    /// The block ended. If it didn't, the window has no room for just any symbol.
+    pub is_over: bool,
+}
+
+/// Decodes a block's data until it ends or the window is full, or says that it isn't valid. The block goes on from there
+/// with the same tables, once there is room.
 pub fn symbols(
     tables: &Tables,
     input: &[u8],
     mut bits: Bits,
     window: &mut [u8],
     mut end: usize,
-) -> Result<(Bits, usize), Error>
+) -> Option<Part>
     requires ready { specs.Ready tables.now }
     requires reads { specs.Reads input.now bits 0 }
-    requires end { end ≤ length window.old }
-    ensures { specs.Gives (specs.rest tables.now input.now bits (take end window.old)) input.now window.new result }
+    requires room { end + 322 ≤ length window.old }
+    ensures { specs.Comes tables.now input.now bits (take end window.old) window.new result }
 {
     'turns: loop {
         bits = bits.fill(input);
@@ -290,20 +273,20 @@ pub fn symbols(
             Found::Entry(step, total) => (step, total),
             Found::End(length) => {
                 return if length > bits.count {
-                    Err(Error::Invalid)
+                    None
                 } else {
-                    Ok((bits.skip(length), end))
+                    Some(Part { bits: bits.skip(length), end, is_over: true })
                 };
             }
-            Found::Nothing => return Err(Error::Invalid),
+            Found::Nothing => return None,
         };
         let mut reached = any(tables, bits, step, total, window, end)?;
         if input.len() - bits.next >= 8 && reached.1 > AWAY && window.len() - reached.1 >= SLACK {
-            let Some(further) = fast(tables, input, reached.0, window, reached.1) else {
-                return Err(Error::Invalid)
-            };
-            reached = further;
+            reached = fast(tables, input, reached.0, window, reached.1)?;
         }
         (bits, end) = reached;
+        if window.len() - end < SLACK {
+            return Some(Part { bits, end, is_over: false });
+        }
     }
 }

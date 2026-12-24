@@ -469,6 +469,7 @@ fn rendition(script: &mut Script<'_>) -> heads::Rendition {
         framerate: framerate(script),
         colour,
         turns: script.byte() % 4,
+        aspect: (side(script), side(script)),
         sample_rate: match options / 64 {
             0 => 48_000,
             1 => 44_100,

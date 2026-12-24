@@ -1,0 +1,395 @@
+//! The set of the peers that a relay dials.
+
+use std::collections::BTreeMap;
+
+use crate::names::{Names, Seeds};
+use crate::target::{Source, Target, Wants};
+
+/// One dial of a peer, which goes on until the set stops it, and redials by itself. It is linear: only [`stop`](Dial::stop)
+/// takes one, so the set can't lose one that runs.
+pub trait Dial {
+    /// What starts and stops dials.
+    type Dialer;
+
+    /// The peer that it dials, and how.
+    ghost aims: { Self → List ℕ → specs.Target → Type 0 };
+
+    /// The number tells it from the others, in what [`Dials::ended`] is told.
+    fn start(dialer: &mut Self::Dialer, number: u64, peer: &[u8], to: &Target) -> Self
+        ensures { aims result peer.now to.now };
+
+    /// It goes on with another address or token, and never with other rights.
+    fn change(&mut self, dialer: &mut Self::Dialer, peer: &[u8], to: &Target)
+        requires { (was : specs.Target) × aims self.old peer.now was × (specs.same_bytes was.rights to.now.rights ≡ true) }
+        ensures { aims self.new peer.now to.now };
+
+    fn stop(self, dialer: &mut Self::Dialer);
+}
+
+/// One peer that is dialed.
+pub struct Entry<D> {
+    wants: Wants,
+    /// Whose target the dial follows.
+    active: Source,
+    number: u64,
+    /// The dial gave up, and waits for something worth another try.
+    has_ended: bool,
+    dial: D,
+}
+
+impl<D> Entry<D> {
+    pub fn wants(&self) -> &Wants
+        ensures { result.now ≡ self.now.wants }
+    {
+        &self.wants
+    }
+
+    pub fn active(&self) -> Source
+        ensures { result ≡ self.now.active }
+    {
+        self.active
+    }
+
+    pub fn number(&self) -> u64
+        ensures { result ≡ self.now.number }
+    {
+        self.number
+    }
+
+    /// Whether the dial gave up.
+    pub fn has_ended(&self) -> bool
+        ensures { result ≡ self.now.has_ended }
+    {
+        self.has_ended
+    }
+
+    pub fn dial(&self) -> &D
+        ensures { result.now ≡ self.now.dial }
+    {
+        &self.dial
+    }
+}
+
+impl<D> Entry<D> {
+    /// The dial of this number gave up.
+    fn mark(&mut self, number: u64)
+        ensures { Some self.new ≡ specs.marked number (Some self.old) }
+    {
+        if self.number == number {
+            self.has_ended = true;
+        }
+    }
+}
+
+impl<D: Dial> Entry<D> {
+    /// One source wants something else, or no longer anything. Gives nothing if no source wants the peer now.
+    /// A dial that starts gets this number.
+    fn turn(
+        self,
+        dialer: &mut D::Dialer,
+        number: u64,
+        peer: &[u8],
+        source: Source,
+        to: Option<Target>,
+    ) -> Option<Entry<D>>
+        requires { specs.IsAimed D-Dial.aims peer.now self }
+        ensures wish { specs.wish result ≡ specs.turned (specs.wish (Some self)) source to }
+        ensures aimed { (it : _) → result ≡ Some it → specs.IsAimed D-Dial.aims peer.now it }
+        ensures moves { specs.Moves (Some self) result }
+    {
+        let Entry { mut wants, active, number: mut own, mut has_ended, mut dial } = self;
+        let was = wants.set(source, to);
+        if active != source {
+            return Some(Entry { wants, active, number: own, has_ended, dial });
+        }
+        let Some(was) = was else { unreachable!() };
+        let next = if wants.get(active).is_some() { Some(active) } else { wants.first() };
+        let Some(active) = next else {
+            dial.stop(dialer);
+            return None;
+        };
+        let Some(to) = wants.get(active) else { unreachable!() };
+        if was != *to {
+            if was.leads_to(to, has_ended) {
+                dial.change(dialer, peer, to);
+            } else {
+                dial.stop(dialer);
+                dial = D::start(dialer, number, peer, to);
+                own = number;
+                has_ended = false;
+            }
+        }
+        Some(Entry { wants, active, number: own, has_ended, dial })
+    }
+}
+
+/// One source wants something else of a peer that may not be dialed yet.
+fn turned<D: Dial>(
+    was: Option<Entry<D>>,
+    dialer: &mut D::Dialer,
+    number: u64,
+    peer: &[u8],
+    source: Source,
+    to: Option<Target>,
+) -> Option<Entry<D>>
+    requires { (it : _) → was ≡ Some it → specs.IsAimed D-Dial.aims peer.now it }
+    ensures wish { specs.wish result ≡ specs.turned (specs.wish was) source to }
+    ensures aimed { (it : _) → result ≡ Some it → specs.IsAimed D-Dial.aims peer.now it }
+    ensures moves { specs.Moves was result }
+{
+    if let Some(entry) = was {
+        return entry.turn(dialer, number, peer, source, to);
+    }
+    let Some(target) = to else { return None };
+    let dial = D::start(dialer, number, peer, &target);
+    let mut wants = Wants::none();
+    wants.set(source, Some(target));
+    Some(Entry { wants, active: source, number, has_ended: false, dial })
+}
+
+/// Whether the source wants this peer and has it no longer in its new list.
+fn lets_go(peer: &[u8], wants: &Wants, source: Source, desired: &BTreeMap<Vec<u8>, Target>) -> bool
+    ensures { result ≡ (specs.is_some (specs.want wants.now source) && not (specs.is_some (specs.listed desired.now peer.now))) }
+{
+    wants.get(source).is_some() && !desired.contains_key(peer)
+}
+
+/// Keeps which peers [`Source::Found`] wants.
+fn note(found: &mut Names<()>, peer: &Vec<u8>, source: Source, is_wanted: bool)
+    ensures is {
+        (other : _) → specs.has found.new other
+            ≡ cond (specs.same_bytes peer.now other && specs.is_found_source source) is_wanted (specs.has found.old other)
+    }
+    ensures few {
+        (most : ℕ) → specs.size found.old ≤ most
+        → (source ≡ specs.Found → is_wanted ≡ true
+            → (specs.has found.old peer.now ≡ true) ⊎ (specs.size found.old < most))
+        → specs.size found.new ≤ most
+    }
+{
+    if source == Source::Found {
+        found.set(peer.clone(), if is_wanted { Some(()) } else { None });
+    }
+}
+
+/// The peers that a relay dials, by their canonical names.
+///
+/// A peer is here exactly as long as a source wants it, with one dial, which has the target of the source that it follows.
+pub struct Dials<D: Dial> {
+    /// This relay's own name, which it never dials.
+    own: Option<Vec<u8>>,
+    /// The most peers that [`Source::Found`] has here.
+    most_found: usize,
+    is_frozen: bool,
+    /// The number of the next dial.
+    next: u64,
+    peers: Names<Entry<D>>,
+    /// Those that [`Source::Found`] wants.
+    found: Names<()>,
+
+    ghost aimed: { (peer : _) (it : _) → specs.at peers peer ≡ Some it → specs.IsAimed D-Dial.aims peer it },
+    ghost apart: { (peer : _) → own ≡ Some peer → specs.at peers peer ≡ None },
+    ghost counted: { (peer : _) → specs.is_found (specs.at peers peer) ≡ specs.has found peer },
+    ghost few: { specs.size found ≤ most_found },
+}
+
+impl<D: Dial> Dials<D> {
+    pub fn new(seeds: Seeds, own: Option<Vec<u8>>, most_found: usize) -> Dials<D>
+        ensures { (peer : _) → specs.at result.peers peer ≡ None }
+        ensures args { (result.own ≡ own) × (result.is_frozen ≡ false) }
+    {
+        Dials { own, most_found, is_frozen: false, next: 0, peers: Names::new(seeds), found: Names::new(seeds) }
+    }
+
+    pub fn len(&self) -> usize {
+        self.peers.len()
+    }
+
+    pub fn get(&self, peer: &[u8]) -> Option<&Entry<D>>
+        ensures {
+            elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.at self.now.peers peer.now
+        }
+    {
+        self.peers.get(peer)
+    }
+
+    /// From now on the set stays as it is, since the links' drain has started. Whatever ends a dial is up to the drain.
+    pub fn freeze(&mut self)
+        ensures { (self.new.is_frozen ≡ true) × (self.new.peers ≡ self.old.peers) }
+    {
+        self.is_frozen = true;
+    }
+
+    /// A source other than [`Source::Found`] wants these peers now, and no others.
+    pub fn list(&mut self, dialer: &mut D::Dialer, source: Source, desired: BTreeMap<Vec<u8>, Target>)
+        requires { source ≢ specs.Found }
+        ensures same { specs.Same self.old self.new }
+        ensures frozen { self.old.is_frozen ≡ true → self.new ≡ self.old }
+        ensures wishes {
+            self.old.is_frozen ≡ false → (peer : _) →
+                specs.wish (specs.at self.new.peers peer)
+                ≡ specs.turned (specs.wish (specs.at self.old.peers peer)) source
+                    (specs.unless_own self.old.own peer (specs.listed desired peer))
+        }
+        ensures moves {
+            (peer : _) → specs.Moves (specs.at self.old.peers peer) (specs.at self.new.peers peer)
+        }
+    {
+        if self.is_frozen {
+            return;
+        }
+        let mut gone = self.unlisted(source, &desired);
+        'gone: while let Some(peer) = gone.pop() {
+            self.turn(dialer, peer, source, None);
+        }
+        // Of this only the contract is of use: the names ascend.
+        let _ = desired.len();
+        let mut left = desired;
+        'left: while let Some((peer, target)) = left.pop_first() {
+            let to = self.unless_own(&peer, target);
+            self.turn(dialer, peer, source, to);
+        }
+    }
+
+    /// The local network has the peer, there or with these addresses now. False if the set has too many of those.
+    pub fn found(&mut self, dialer: &mut D::Dialer, peer: Vec<u8>, target: Target) -> bool
+        ensures same { specs.Same self.old self.new }
+        ensures refused { result ≡ false → self.new ≡ self.old }
+        ensures wishes {
+            result ≡ true → (other : _) →
+                specs.wish (specs.at self.new.peers other)
+                ≡ cond (specs.same_bytes peer other)
+                    (specs.turned (specs.wish (specs.at self.old.peers other)) specs.Found (Some target))
+                    (specs.wish (specs.at self.old.peers other))
+        }
+        ensures moves {
+            (other : _) → specs.Moves (specs.at self.old.peers other) (specs.at self.new.peers other)
+        }
+        ensures welcome {
+            self.old.is_frozen ≡ false → specs.unless_own self.old.own peer (Some target) ≢ None
+            → specs.size self.old.found < self.old.most_found → result ≡ true
+        }
+    {
+        if self.is_frozen || self.is_own(&peer) {
+            return false;
+        }
+        if self.found.get(&peer).is_none() && self.found.len() >= self.most_found {
+            return false;
+        }
+        self.turn(dialer, peer, Source::Found, Some(target));
+        true
+    }
+
+    /// The local network has it no longer.
+    pub fn lost(&mut self, dialer: &mut D::Dialer, peer: Vec<u8>)
+        ensures same { specs.Same self.old self.new }
+        ensures frozen { self.old.is_frozen ≡ true → self.new ≡ self.old }
+        ensures wishes {
+            self.old.is_frozen ≡ false → (other : _) →
+                specs.wish (specs.at self.new.peers other)
+                ≡ cond (specs.same_bytes peer other)
+                    (specs.turned (specs.wish (specs.at self.old.peers other)) specs.Found None)
+                    (specs.wish (specs.at self.old.peers other))
+        }
+        ensures moves {
+            (other : _) → specs.Moves (specs.at self.old.peers other) (specs.at self.new.peers other)
+        }
+    {
+        if !self.is_frozen {
+            self.turn(dialer, peer, Source::Found, None);
+        }
+    }
+
+    /// This dial gave up. The peer stays, and is dialed again once more than its token changes.
+    pub fn ended(&mut self, peer: &[u8], number: u64)
+        ensures same { specs.Same self.old self.new }
+        ensures marks {
+            (other : _) → specs.at self.new.peers other
+                ≡ specs.if_same peer.now other (specs.marked number) (specs.at self.old.peers other)
+        }
+    {
+        if let Some(entry) = self.peers.get_mut(peer) {
+            entry.mark(number);
+        }
+    }
+
+    /// Stops every dial, whether or not the set is frozen.
+    pub fn stop(self, dialer: &mut D::Dialer) {
+        let Dials { own: _, most_found: _, is_frozen: _, next: _, peers, found } = self;
+        let mut peers = peers;
+        for i in 0..peers.len() {
+            if let Some(Entry { dial, .. }) = peers.pop() {
+                dial.stop(dialer);
+            }
+        }
+        peers.destroy_empty();
+        let mut found = found;
+        'found: while let Some(()) = found.pop() {}
+        found.destroy_empty();
+    }
+
+    fn is_own(&self, peer: &[u8]) -> bool
+        ensures { result ≡ specs.is_own self.now.own peer.now }
+    {
+        match &self.own {
+            Some(own) => **own == *peer,
+            None => false,
+        }
+    }
+
+    fn unless_own(&self, peer: &[u8], target: Target) -> Option<Target>
+        ensures { result ≡ specs.unless_own self.now.own peer.now (Some target) }
+    {
+        if self.is_own(peer) { None } else { Some(target) }
+    }
+
+    /// Those that the source wants and that aren't in its new list.
+    fn unlisted(&self, source: Source, desired: &BTreeMap<Vec<u8>, Target>) -> Vec<Vec<u8>>
+        ensures all {
+            (peer : _) → specs.listed desired.now peer ≡ None
+            → specs.wanted (specs.wish (specs.at self.now.peers peer)) source ≢ None
+            → specs.is_in result peer ≡ true
+        }
+        ensures only { (peer : _) → specs.is_in result peer ≡ true → specs.listed desired.now peer ≡ None }
+    {
+        let mut gone = Vec::new();
+        'peers: for (name, entry) in self.peers.iter() {
+            if lets_go(&name.key, &entry.wants, source, desired) {
+                gone.push(name.key.clone());
+            }
+        }
+        gone
+    }
+
+    /// One source wants something else of one peer. The caller has seen that it isn't this relay, and that there is room.
+    fn turn(&mut self, dialer: &mut D::Dialer, peer: Vec<u8>, source: Source, to: Option<Target>)
+        requires apart { to ≢ None → specs.is_own self.old.own peer ≡ false }
+        requires room {
+            source ≡ specs.Found → to ≢ None
+            → (specs.has self.old.found peer ≡ true) ⊎ (specs.size self.old.found < self.old.most_found)
+        }
+        ensures same { specs.Same self.old self.new }
+        ensures turned {
+            specs.wish (specs.at self.new.peers peer)
+            ≡ specs.turned (specs.wish (specs.at self.old.peers peer)) source to
+        }
+        ensures moves {
+            specs.Moves (specs.at self.old.peers peer) (specs.at self.new.peers peer)
+        }
+        ensures others {
+            (other : _) → specs.same_bytes peer other ≡ false
+            → specs.at self.new.peers other ≡ specs.at self.old.peers other
+        }
+    {
+        note(&mut self.found, &peer, source, to.is_some());
+        let number = self.next;
+        self.next = number.wrapping_add(1);
+        let was = self.peers.take(&peer);
+        let next = turned(was, dialer, number, &peer, source, to);
+        match self.peers.set(peer, next) {
+            None => {}
+            // It was taken out above.
+            Some(Entry { dial, .. }) => dial.stop(dialer),
+        }
+    }
+}

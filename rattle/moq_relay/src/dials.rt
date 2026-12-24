@@ -1,0 +1,161 @@
+//! Runs the set of peers that a relay dials on a script. There are six peers, of which the last is the relay itself. The first
+//! byte is the most that the local network may add, or 0 for no limit. Each other byte is a step: what it is by the byte modulo
+//! 8, and the rest says which peers.
+//!
+//! - 0: the API's list has the peers whose bits the rest has. For each, a byte follows with its target.
+//! - 1: the same, of the handles.
+//! - 2 and 3: the local network has the peer of the rest modulo 6, with the target in the byte that follows.
+//! - 4: the local network has it no longer.
+//! - 5: the peer's dial gives up.
+//! - 6: as 0, but of the configuration.
+//! - 7: the links' drain starts.
+//!
+//! A target's rights are the byte modulo 3, its address is by the next factor of 4, and its token by the next of 3.
+//!
+//! After each step there is a line with how many dials run. For each peer that is here, it has the number, its dial's target, how
+//! many dials it has had, and `over` if the last gave up.
+
+use std::collections::BTreeMap;
+
+use moq_dial::dials::{Dial, Dials};
+use moq_dial::names::Seeds;
+use moq_dial::target::{Source, Target};
+
+use crate::text::{put, put_word};
+
+const PEERS: u8 = 6;
+
+/// How many dials each peer has had, and how many weren't stopped.
+#[derive(Drop)]
+struct Phone {
+    started: Vec<u64>,
+    running: u64,
+}
+
+/// A dial that only knows where it goes.
+struct Call {
+    peer: Vec<u8>,
+    to: Target,
+}
+
+impl Dial for Call {
+    type Dialer = Phone;
+
+    ghost aims = { λ it peer to. (it.peer ≡ peer) × (it.to ≡ to) };
+
+    fn start(phone: &mut Phone, _number: u64, peer: &[u8], to: &Target) -> Call {
+        if let Some(it) = peer.first() {
+            if let Some(count) = phone.started.get_mut(*it as usize) {
+                *count = count.wrapping_add(1);
+            }
+        }
+        phone.running = phone.running.wrapping_add(1);
+        Call { peer: peer.to_vec(), to: to.clone() }
+    }
+
+    fn change(&mut self, _phone: &mut Phone, _peer: &[u8], to: &Target) {
+        self.to = to.clone();
+    }
+
+    fn stop(self, phone: &mut Phone) {
+        let Call { peer: _, to: _ } = self;
+        phone.running = phone.running.wrapping_sub(1);
+    }
+}
+
+fn target(byte: u8) -> Target {
+    let token = match byte / 12 % 3 {
+        0 => None,
+        it => Some(vec![it]),
+    };
+    Target { rights: vec![byte % 3], address: vec![byte / 3 % 4], token }
+}
+
+fn number(target: &Target) -> u64 {
+    let token = match &target.token {
+        Some(it) => first(it),
+        None => 0,
+    };
+    first(&target.rights) + 3 * first(&target.address) + 12 * token
+}
+
+fn first(bytes: &[u8]) -> u64 {
+    match bytes.first() {
+        Some(it) => *it as u64,
+        None => 0,
+    }
+}
+
+pub fn run(script: &[u8]) -> String {
+    let mut out = String::new();
+    let mut steps = script.iter();
+    let Some(most) = steps.next() else { return out };
+    let most = if *most == 0 { usize::MAX } else { *most as usize };
+    let mut phone = Phone { started: vec![0; PEERS as usize], running: 0 };
+    let mut dials: Dials<Call> = Dials::new(Seeds { key0: 1, key1: 2 }, Some(vec![PEERS - 1]), most);
+    'steps: while let Some(byte) = steps.next() {
+        let rest = *byte / 8;
+        match *byte % 8 {
+            kind @ (0 | 1 | 6) => {
+                let mut desired = BTreeMap::new();
+                for peer in 0..PEERS {
+                    // Five bits, of which the last is for two peers: one that is there, and this relay itself.
+                    if (rest >> peer.min(4)) % 2 == 1 {
+                        let Some(to) = steps.next() else { break };
+                        desired.insert(vec![peer], target(*to));
+                    }
+                }
+                let source = match kind {
+                    0 => Source::Api,
+                    1 => Source::Handle,
+                    _ => Source::Static,
+                };
+                dials.list(&mut phone, source, desired);
+            }
+            2 | 3 => {
+                let Some(to) = steps.next() else { break };
+                if !dials.found(&mut phone, vec![rest % PEERS], target(*to)) {
+                    put_word(&mut out, "no");
+                }
+            }
+            4 => dials.lost(&mut phone, vec![rest % PEERS]),
+            5 => {
+                let peer = [rest % PEERS];
+                let which = match dials.get(&peer) {
+                    Some(it) => if it.has_ended() { None } else { Some(it.number()) },
+                    None => None,
+                };
+                if let Some(number) = which {
+                    dials.ended(&peer, number);
+                }
+            }
+            _ => dials.freeze(),
+        }
+        show(&mut out, &dials, &phone);
+    }
+    dials.stop(&mut phone);
+    if phone.running != 0 {
+        put(&mut out, "left", phone.running);
+    }
+    out
+}
+
+fn show(out: &mut String, dials: &Dials<Call>, phone: &Phone) {
+    let mut running = phone.running;
+    let mut peers = String::new();
+    for peer in 0..PEERS {
+        let Some(it) = dials.get(&[peer]) else { continue };
+        put(&mut peers, "peer", peer as u64);
+        put(&mut peers, "to", number(&it.dial().to));
+        if let Some(count) = phone.started.get(peer as usize) {
+            put(&mut peers, "dial", *count);
+        }
+        if it.has_ended() {
+            put_word(&mut peers, "over");
+            running = running.wrapping_sub(1);
+        }
+    }
+    put(out, "run", running);
+    out.push_str(&peers);
+    out.push('\n');
+}

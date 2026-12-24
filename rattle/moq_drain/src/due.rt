@@ -1,0 +1,50 @@
+//! Numbers by a time, of which the earliest is at hand.
+
+use std::collections::BTreeMap;
+
+use kio::clock::Instant;
+use rangemap::one_sided::at_or_after;
+
+#[derive(Drop)]
+pub struct Due {
+    map: BTreeMap<(Instant, u64), ()>,
+}
+
+impl Due {
+    pub fn new() -> Due
+        ensures { (by : _) (id : _) → specs.is_due result.map by id ≡ false }
+    {
+        Due { map: BTreeMap::new() }
+    }
+
+    pub fn set(&mut self, by: Instant, id: u64)
+        ensures {
+            (at : _) (k : _) → specs.is_due self.new.map at k ≡ (specs.is_pair at k by id || specs.is_due self.old.map at k)
+        }
+    {
+        self.map.insert((by, id), ());
+    }
+
+    pub fn remove(&mut self, by: Instant, id: u64)
+        ensures {
+            (at : _) (k : _) → specs.is_due self.new.map at k ≡ (not (specs.is_pair at k by id) && specs.is_due self.old.map at k)
+        }
+    {
+        self.map.remove(&(by, id));
+    }
+
+    /// The earliest, and of those at the same time the lowest number.
+    pub fn first(&self) -> Option<(Instant, u64)>
+        ensures some {
+            (it : _) → result ≡ Some it
+            → (specs.is_due self.now.map it.0 it.1 ≡ true)
+              × ((at : _) (k : _) → specs.is_due self.now.map at k ≡ true → it.0.nanos ≤ at.nanos)
+        }
+        ensures none { result ≡ None → (at : _) (k : _) → specs.is_due self.now.map at k ≡ false }
+    {
+        match at_or_after(&self.map, &(Instant::ZERO, 0)) {
+            Some((it, _)) => Some(*it),
+            None => None,
+        }
+    }
+}

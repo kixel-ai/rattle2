@@ -1,13 +1,13 @@
 -- What a drain promises of each session.
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use
-    Bool, not, ◌&&◌, ◌-◌, None, Option, Some, List, cond, eqb, false, leb, min, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌^◌, ◌⊎◌
+    Bool, not, ◌&&◌, ◌||◌, ◌-◌, None, Option, Some, List, cond, eqb, false, leb, ltb, min, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌^◌, ◌⊎◌
 from Rattle.core.specs.Numbers.Int.Duration use nanos
 from Rattle.core.types use time-Duration as Duration
 from Rattle.kio.types use clock-Instant as Instant
 from Rattle.moq_drain.specs.Table use at
 from Rattle.moq_drain.types use
-    AcceptedLink, Client, Close, Cut, DialedLink, Ending, Fresh, Goaway, Pending, Release, Told, drain-Drain as Drain, drain-Phase as Phase, drain-Role as Role,
+    AcceptedLink, Client, Close, Cut, DialedLink, Ending, Fresh, Goaway, Moving, Pending, Release, Told, drain-Drain as Drain, drain-Phase as Phase, drain-Role as Role,
     drain-Session as Session, drain-Step as Step, drain-Window as Window
 
 abbrev pub is_late : Option Window → Instant → Bool
@@ -24,11 +24,13 @@ is_dialed AcceptedLink = false
 is_dialed DialedLink = true
 
 -- What the two marks and the next number say of a session.
+-- One that has to reconnect may be cut before the drain starts.
 abbrev pub Fits : (next told cut id : ℕ) → Role → Phase → Type 0
 Fits next told cut id role Pending = (id < next) × (cut ≤ id) × (is_dialed role ≡ true → told ≤ id)
 Fits next told cut id _ Fresh = (id < next) × (told ≤ id) × (cut ≤ id)
 Fits next told cut id _ Told = (id < told) × (cut ≤ id)
-Fits next told cut id _ Cut = (id < told) × (id < cut)
+Fits next told cut id _ (Moving _) = (id < next) × (cut ≤ id)
+Fits next _ _ id _ Cut = id < next
 Fits next _ _ id _ (Ending _) = id < next
 
 abbrev pub IsSound : (next told cut : ℕ) → List (ℕ × Session) → Type 0
@@ -36,21 +38,59 @@ IsSound next told cut sessions =
     (told ≤ next) × (cut ≤ told)
     × ((id : ℕ) (it : Session) → at sessions id ≡ Some it → Fits next told cut id it.role it.phase)
 
--- Whether a session is open. One that the deadline has closed is until Rust says that it `closed`.
+-- Whether a session is open. One that its deadline has closed is until Rust says that it `closed`.
 abbrev pub serves : Phase → Bool
 serves Pending = false
 serves Fresh = true
 serves Told = true
+serves (Moving _) = true
 serves Cut = true
 serves (Ending _) = false
 
--- Whether the deadline has nothing more to do about a session.
+-- Whether no deadline has anything more to do about a session.
 abbrev pub is_over : Phase → Bool
 is_over Pending = false
 is_over Fresh = false
 is_over Told = false
+is_over (Moving _) = false
 is_over Cut = true
 is_over (Ending _) = true
+
+-- Whether a session had its GOAWAY, and still has time.
+abbrev pub is_told : Phase → Bool
+is_told Pending = false
+is_told Fresh = false
+is_told Told = true
+is_told (Moving _) = true
+is_told Cut = false
+is_told (Ending _) = false
+
+-- Whether this session has to reconnect by then.
+abbrev pub is_moving_in : Phase → Instant → Bool
+is_moving_in Pending _ = false
+is_moving_in Fresh _ = false
+is_moving_in Told _ = false
+is_moving_in (Moving at) by = eqb by.nanos at.nanos
+is_moving_in Cut _ = false
+is_moving_in (Ending _) _ = false
+
+abbrev pub is_moving : Option Session → Instant → Bool
+is_moving None _ = false
+is_moving (Some it) by = is_moving_in it.phase by
+
+-- Whether an open session that ends now had to: its time was up, and the drain has started.
+abbrev pub is_forced : Option Window → Phase → Instant → Bool
+is_forced None _ _ = false
+is_forced (Some window) Pending now = is_late (Some window) now
+is_forced (Some window) Fresh now = is_late (Some window) now
+is_forced (Some window) Told now = is_late (Some window) now
+is_forced (Some window) (Moving by) now = leb by.nanos now.nanos || is_late (Some window) now
+is_forced (Some _) Cut _ = true
+is_forced (Some window) (Ending _) now = is_late (Some window) now
+
+abbrev pub counted : Bool → ℕ → ℕ
+counted false count = count
+counted true count = min (count + 1) (2 ^ 64 - 1)
 
 -- What the table of open accepted sessions has for a session.
 abbrev pub held : Option Session → Option (Unit {0})
@@ -98,9 +138,11 @@ Does old new now (Some (Goaway id left)) =
     × Becomes old new id (Some (record { role = it.role; phase = Told }))
 Does old new now (Some (Close id)) =
     (it : Session)
-    × (has old id ≡ Some it) × (old.window ≢ None)
-    × (((it.phase ≡ Pending) × ((is_late old.window now ≡ true) ⊎ (is_dialed it.role ≡ true)) × Becomes old new id None)
+    × (has old id ≡ Some it)
+    × (((it.phase ≡ Pending) × (old.window ≢ None) × ((is_late old.window now ≡ true) ⊎ (is_dialed it.role ≡ true)) × Becomes old new id None)
       ⊎ ((it.phase ≡ Told) × (is_late old.window now ≡ true)
+        × Becomes old new id (Some (record { role = it.role; phase = Cut })))
+      ⊎ ((by : Instant) × (it.phase ≡ Moving by) × ((by.nanos ≤ now.nanos) ⊎ (is_late old.window now ≡ true))
         × Becomes old new id (Some (record { role = it.role; phase = Cut }))))
 Does old new _ (Some (Release id)) =
     SameSessions old new × (old.window ≢ None) × (is_link (has old id) ≡ true)
@@ -118,10 +160,55 @@ Tells old new _ (Some (Close id)) =
     × Becomes old new id None
 Tells _ _ _ _ = ⊥
 
--- Nothing is left to do: each session has had its GOAWAY, no dial is still running, and past the deadline each was closed.
+-- Whoever has to reconnect has time left.
+abbrev pub InTime : Drain → Instant → Type 0
+InTime it now =
+    (id : ℕ) (session : Session) (by : Instant) → has it id ≡ Some session → session.phase ≡ Moving by → now.nanos < by.nanos
+
+-- Nothing is left to do: whoever has to reconnect has time left. Once the drain has started, each session has had its GOAWAY, no
+-- dial is still running, and past the deadline each was closed.
 abbrev pub IsQuiet : Drain → Instant → Type 0
 IsQuiet it now =
-    ((id : ℕ) (session : Session) → has it id ≡ Some session → session.phase ≢ Fresh)
-    × ((id : ℕ) (session : Session) → has it id ≡ Some session → session.phase ≡ Pending → is_dialed session.role ≡ false)
+    InTime it now
+    × (it.window ≢ None → (id : ℕ) (session : Session) → has it id ≡ Some session → session.phase ≢ Fresh)
+    × (it.window ≢ None → (id : ℕ) (session : Session) → has it id ≡ Some session → session.phase ≡ Pending
+        → is_dialed session.role ≡ false)
     × (is_late it.window now ≡ true
         → (id : ℕ) (session : Session) → has it id ≡ Some session → is_over session.phase ≡ true)
+
+-- No idle link is kept that no session needs. A drain that is late closes all of them anyway.
+abbrev pub IsFree : Drain → Instant → Type 0
+IsFree it now =
+    it.window ≢ None → is_late it.window now ≡ false → ((id : ℕ) → held (has it id) ≡ None)
+    → (id : ℕ) → at it.idle.map id ≡ None
+
+-- Whether this session can be told to reconnect.
+abbrev pub CanMove : Drain → ℕ → Type 0
+CanMove it id =
+    (session : Session) × (has it id ≡ Some session) × (session.phase ≡ Fresh) × (is_dialed session.role ≡ false)
+
+abbrev pub sooner : Option Window → ℕ → ℕ
+sooner None by = by
+sooner (Some window) by = min by window.deadline.nanos
+
+-- The session gets its goodbye, and a deadline of its own that is no later than the drain's.
+abbrev pub Reconnects : Drain → Drain → ℕ → Duration → Instant → Duration → Type 0
+Reconnects old new id patience now left =
+    (it : Session) × (by : Instant)
+    × (has old id ≡ Some it) × (it.phase ≡ Fresh)
+    × (by.nanos ≡ sooner old.window (min (now.nanos + nanos patience) (2 ^ 64 - 1)))
+    × (nanos left ≡ by.nanos - now.nanos)
+    × Becomes old new id (Some (record { role = it.role; phase = Moving by }))
+
+-- Nothing is due before then, unless something else happens first.
+abbrev pub NoneBefore : Drain → Instant → Type 0
+NoneBefore it at =
+    ((id : ℕ) (session : Session) (by : Instant) → has it id ≡ Some session → session.phase ≡ Moving by → at.nanos ≤ by.nanos)
+    × ((window : Window) → it.window ≡ Some window → it.cut ≢ it.next → at.nanos ≤ window.deadline.nanos)
+
+-- And something is then.
+abbrev pub IsWake : Drain → Instant → Type 0
+IsWake it at =
+    NoneBefore it at
+    × (((id : ℕ) × (session : Session) × (has it id ≡ Some session) × (session.phase ≡ Moving at))
+      ⊎ ((window : Window) × (it.window ≡ Some window) × (at ≡ window.deadline) × (it.cut ≢ it.next)))

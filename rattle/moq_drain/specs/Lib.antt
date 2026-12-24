@@ -1,10 +1,14 @@
 -- The names that the crate's clauses use.
 
 pub mod Drain
+pub mod Drains
+pub mod Due
 pub mod Lemmas
 pub mod Run
 pub mod Table
 pub mod Theorems
 unfoldable pub from Drain use *
+unfoldable pub from Drains use *
+unfoldable pub from Due use *
 unfoldable pub from Run use *
 unfoldable pub from Table use *

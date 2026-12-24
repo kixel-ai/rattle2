@@ -1,0 +1,288 @@
+//! The drains of a relay: one for all, or one for clients and a later one for the links to other relays.
+//!
+//! With two, clients leave while the links still serve them. Each session is in the drain of the way that it came, for as long as it
+//! is known, and its number counts only there.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+
+use crate::drain::{Drain, Role, Session, Step, Window};
+
+/// A drain. With one for all, that is the clients'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Clients,
+    Links,
+}
+
+/// How a session comes about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// On a public port, where another relay may come too. It leaves with the clients.
+    Public,
+    /// On the port that is only for other relays.
+    Cluster,
+    /// This relay dials it.
+    Dialed,
+}
+
+#[derive(Drop)]
+pub struct Drains {
+    clients: Drain,
+    /// `None` if one drain is for all.
+    links: Option<Drain>,
+    /// How long a session has that has to reconnect. That is the clients' for all, as in moq.
+    patience: Duration,
+}
+
+impl Drains {
+    /// `links` is how long the links have in a drain of their own, if they get one.
+    pub fn new(patience: Duration, links: Option<Duration>) -> Drains
+        ensures { ((side : _) → specs.window result side ≡ None) × ((side : _) (id : _) → specs.known result side id ≡ None) }
+        ensures two { specs.has_two result ≡ elim links [ None ↦ false | Some _ ↦ true ] }
+    {
+        Drains {
+            clients: Drain::new(patience),
+            links: match links {
+                Some(patience) => Some(Drain::new(patience)),
+                None => None,
+            },
+            patience,
+        }
+    }
+
+    /// When this drain started and when it ends, if it did start.
+    pub fn window(&self, side: Side) -> Option<Window>
+        ensures { result ≡ specs.window self.now side }
+    {
+        match self.drain(side) {
+            Some(drain) => drain.window(),
+            None => None,
+        }
+    }
+
+    /// What is known of a session.
+    pub fn session(&self, side: Side, id: u64) -> Option<Session>
+        ensures { result ≡ specs.known self.now side id }
+    {
+        match self.drain(side) {
+            Some(drain) => drain.session(id),
+            None => None,
+        }
+    }
+
+    /// The drain of this side, to see [how it went](Drain::drained).
+    pub fn drain(&self, side: Side) -> Option<&Drain>
+        ensures { elim result [ None ↦ None | Some it ↦ Some it.now ] ≡ specs.drain self.now side }
+    {
+        match side {
+            Side::Clients => Some(&self.clients),
+            Side::Links => self.links.as_ref(),
+        }
+    }
+
+    /// The clients' drain starts, or the one for all. With two, no link hears of it, and nobody new gets in on a public port.
+    pub fn start(&mut self, now: Instant)
+        ensures starts { specs.window self.new types.Clients ≢ None }
+        ensures links { specs.drain self.new types.Links ≡ specs.drain self.old types.Links }
+        ensures moves { specs.Goes self.old self.new None }
+    {
+        self.clients.start(now);
+    }
+
+    /// The links' drain starts, and the clients' too if it hasn't yet.
+    pub fn start_links(&mut self, now: Instant)
+        ensures starts { (side : _) → specs.drain self.old side ≢ None → specs.window self.new side ≢ None }
+        ensures moves { specs.Goes self.old self.new None }
+    {
+        self.clients.start(now);
+        if let Some(links) = &mut self.links {
+            links.start(now);
+        }
+    }
+
+    /// Someone connected, or this relay dials a link. It gets its number in the drain that is given. `None` refuses it.
+    pub fn enter(&mut self, way: Way, role: Role, now: Instant) -> Option<(Side, u64)>
+        ensures side { (it : _) → result ≡ Some it → it.0 ≡ specs.side_of self.old way }
+        ensures adds { specs.Enters self.old self.new way (specs.role_of way role) (elim result [ None ↦ None | Some it ↦ Some it.1 ]) }
+        ensures closed {
+            specs.has_two self.old ≡ true → specs.window self.old types.Clients ≢ None → way ≡ types.Public → result ≡ None
+        }
+        ensures late { specs.is_late (specs.window self.old (specs.side_of self.old way)) now ≡ true → result ≡ None }
+        ensures moves { specs.Goes self.old self.new None }
+    {
+        let role = match (way, role) {
+            (Way::Dialed, _) => Role::DialedLink,
+            (_, Role::DialedLink) => Role::AcceptedLink,
+            (_, role) => role,
+        };
+        if !matches!(way, Way::Public) {
+            if let Some(links) = &mut self.links {
+                let id = links.enter(role, now)?;
+                return Some((Side::Links, id));
+            }
+        }
+        if self.links.is_some() && self.clients.window().is_some() {
+            return None;
+        }
+        let id = self.clients.enter(role, now)?;
+        Some((Side::Clients, id))
+    }
+
+    /// A pending connection has a session now, which has this number in the same drain. `None` refuses it, as [`Drain::serve`] does.
+    pub fn serve(&mut self, side: Side, pending: u64, now: Instant) -> Option<u64>
+        ensures serves {
+            (it : _) (id : _) → specs.drain self.old side ≡ Some it → result ≡ Some id
+            → (new : _) × (specs.drain self.new side ≡ Some new) × specs.Serves it new pending id
+        }
+        ensures late { specs.is_late (specs.window self.old side) now ≡ true → result ≡ None }
+        ensures other { specs.drain self.new (specs.other side) ≡ specs.drain self.old (specs.other side) }
+        ensures moves { specs.Goes self.old self.new None }
+    {
+        match side {
+            Side::Clients => self.clients.serve(pending, now),
+            Side::Links => match &mut self.links {
+                Some(links) => links.serve(pending, now),
+                None => None,
+            },
+        }
+    }
+
+    /// A session closed, by either side. It holds its drain until it `left`.
+    pub fn closed(&mut self, side: Side, id: u64, now: Instant)
+        ensures ends { specs.is_known_open self.new side id ≡ false }
+        ensures other { specs.drain self.new (specs.other side) ≡ specs.drain self.old (specs.other side) }
+        ensures moves { specs.Goes self.old self.new None }
+    {
+        match side {
+            Side::Clients => self.clients.closed(id, now),
+            Side::Links => {
+                if let Some(links) = &mut self.links {
+                    links.closed(id, now);
+                }
+            }
+        }
+    }
+
+    /// A session has reported its end, or a pending connection failed. Its drain waits for it no more.
+    pub fn left(&mut self, side: Side, id: u64, now: Instant)
+        ensures gone { specs.known self.new side id ≡ None }
+        ensures other { specs.drain self.new (specs.other side) ≡ specs.drain self.old (specs.other side) }
+        ensures moves { specs.Goes self.old self.new None }
+    {
+        match side {
+            Side::Clients => self.clients.left(id, now),
+            Side::Links => {
+                if let Some(links) = &mut self.links {
+                    links.left(id, now);
+                }
+            }
+        }
+    }
+
+    /// Whether a dialed link carries nothing now.
+    pub fn idle(&mut self, side: Side, id: u64, is_idle: bool)
+        ensures other { specs.drain self.new (specs.other side) ≡ specs.drain self.old (specs.other side) }
+        ensures moves { specs.Goes self.old self.new None }
+    {
+        match side {
+            Side::Clients => self.clients.idle(id, is_idle),
+            Side::Links => {
+                if let Some(links) = &mut self.links {
+                    links.idle(id, is_idle);
+                }
+            }
+        }
+    }
+
+    /// The session has to reconnect, as [`Drain::reconnect`] says. Gives how long it has to do so.
+    pub fn reconnect(&mut self, side: Side, id: u64, now: Instant) -> Option<Duration>
+        ensures some {
+            (it : _) (left : _) → specs.drain self.old side ≡ Some it → result ≡ Some left
+            → (new : _) × (specs.drain self.new side ≡ Some new) × specs.Reconnects it new id self.old.patience now left
+        }
+        ensures none {
+            (it : _) → specs.drain self.old side ≡ Some it → result ≡ None → specs.CanMove it id → ⊥
+        }
+        ensures other { specs.drain self.new (specs.other side) ≡ specs.drain self.old (specs.other side) }
+        ensures moves { specs.Goes self.old self.new (elim result [ None ↦ None | Some _ ↦ Some (side, id) ]) }
+    {
+        match side {
+            Side::Clients => self.clients.reconnect(id, self.patience, now),
+            Side::Links => match &mut self.links {
+                Some(links) => links.reconnect(id, self.patience, now),
+                None => None,
+            },
+        }
+    }
+
+    /// What Rust has to do next, to a session of this drain. Call it as [`Drain::next`] says.
+    pub fn next(&mut self, now: Instant) -> Option<(Side, Step)>
+        ensures does { specs.DoesBoth self.old self.new now result }
+        ensures frees {
+            (side : _) (id : _) → result ≡ Some (side, types.Release id)
+            → (some : _) (k : _) → specs.held (specs.known self.old some k) ≡ None
+        }
+        ensures quiet {
+            result ≡ None → (side : _) (it : _) → specs.drain self.new side ≡ Some it
+            → specs.IsQuiet it now × ((specs.is_late it.window now ≡ true) → it.cut ≡ it.next)
+        }
+        ensures moves { specs.Goes self.old self.new (specs.told_side result) }
+    {
+        let is_held = match &self.links {
+            Some(links) => links.has_accepted(),
+            None => false,
+        };
+        if let Some(step) = self.clients.step(is_held, now) {
+            return Some((Side::Clients, step));
+        }
+        let is_held = self.clients.has_accepted();
+        let Some(links) = &mut self.links else { return None };
+        match links.step(is_held, now) {
+            Some(step) => Some((Side::Links, step)),
+            None => None,
+        }
+    }
+
+    /// When to ask for the next step though nothing else happened, as [`Drain::wake`] says of each.
+    pub fn wake(&self) -> Option<Instant>
+        ensures some {
+            (at : _) → result ≡ Some at
+            → ((side : _) (it : _) → specs.drain self.now side ≡ Some it → specs.NoneBefore it at)
+              × ((side : _) × (it : _) × (specs.drain self.now side ≡ Some it) × specs.IsWake it at)
+        }
+        ensures none {
+            result ≡ None → (side : _) (it : _) (id : _) (session : _) → specs.drain self.now side ≡ Some it
+            → specs.has it id ≡ Some session → it.window ≢ None → specs.is_over session.phase ≡ true
+        }
+    {
+        let clients = self.clients.wake();
+        let links = match &self.links {
+            Some(links) => links.wake(),
+            None => None,
+        };
+        match (clients, links) {
+            (Some(one), Some(two)) => Some(if two < one { two } else { one }),
+            (Some(at), None) => Some(at),
+            (None, at) => at,
+        }
+    }
+
+    /// Whether the relay may exit: each drain has started, and every session has left.
+    pub fn is_over(&self) -> bool
+        ensures over {
+            result ≡ true → (side : _) (it : _) → specs.drain self.now side ≡ Some it
+            → (it.window ≢ None) × ((id : _) → specs.has it id ≡ None)
+        }
+        ensures waits {
+            ((side : _) (it : _) → specs.drain self.now side ≡ Some it → (it.window ≢ None) × ((id : _) → specs.has it id ≡ None))
+            → result ≡ true
+        }
+    {
+        self.clients.is_over() && match &self.links {
+            Some(links) => links.is_over(),
+            None => true,
+        }
+    }
+}

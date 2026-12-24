@@ -1,13 +1,22 @@
 -- What holds of any number of calls to a drain, whatever they are and whatever the sessions do.
 from RattleGenerated.Prelude use
     Bool, None, Option, Some, false, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌
+from Rattle.kio.types use clock-Instant as Instant
 from Rattle.moq_drain.specs.Drain use has, serves
 from Rattle.moq_drain.types use
-    Fresh, Goaway, drain-Drain as Drain, drain-Session as Session, drain-Step as Step, drain-Window as Window
+    Cut, Fresh, Goaway, Moving, drain-Drain as Drain, drain-Session as Session, drain-Step as Step, drain-Window as Window
 
 -- Whether this session waits for its GOAWAY.
 abbrev pub Waits : Drain → ℕ → Type 0
 Waits it id = (session : Session) × (has it id ≡ Some session) × (session.phase ≡ Fresh)
+
+-- Whether this session has to reconnect by then.
+abbrev pub Moves_by : Drain → ℕ → Instant → Type 0
+Moves_by it id by = (session : Session) × (has it id ≡ Some session) × (session.phase ≡ Moving by)
+
+-- Whether this session was closed, by its deadline or otherwise.
+abbrev pub IsClosed : Drain → ℕ → Type 0
+IsClosed it id = (session : Session) → has it id ≡ Some session → (session.phase ≡ Cut) ⊎ (serves session.phase ≡ false)
 
 -- Whether this session is open.
 abbrev pub is_open : Drain → ℕ → Bool
@@ -32,5 +41,7 @@ pub record Moves (old new : Drain) (goes : Option ℕ) : Type 0 where
   pub heard : (id : ℕ) → Waits old id → (Waits new id → ⊥) → (goes ≡ Some id) ⊎ (is_open new id ≡ false)
   -- What closed stays so.
   pub closed : (id : ℕ) → id < old.next → is_open old id ≡ false → is_open new id ≡ false
+  -- Whoever has to reconnect keeps its deadline until it is closed.
+  pub moving : (id : ℕ) (by : Instant) → Moves_by old id by → Moves_by new id by ⊎ IsClosed new id
   -- Once it is over, it stays so.
   pub over : old.window ≢ None → ((id : ℕ) → has old id ≡ None) → (id : ℕ) → has new id ≡ None

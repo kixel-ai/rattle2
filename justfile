@@ -110,6 +110,10 @@ mir2wasm: toolchain
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
 
+# Check that Rattle refuses each planted mistake in how rattle/cpython_bytes treats an object of CPython's, the GIL or an exception.
+cpython-bugs: toolchain
+    quest gate python3 -I rattle/cpython_bytes/bugs.py
+
 # Compile the leaves in wasm2lean to WebAssembly, or only these, and check the Lean proofs about those bytes. Only azure-x64
 # and azure-arm may run Lean.
 wasm2lean *leaves:

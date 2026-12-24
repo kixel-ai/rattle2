@@ -6,13 +6,13 @@
 
 #![targets("x86_64-linux")]
 
-use c_abi_raw::{Point, Sample, Span};
+use c_abi_raw::{Point, Sample, Span, Visit};
 
 mod calls;
 
 #[unsafe(defines(c_abi_raw::call))]
-unsafe fn call(function: *const u8, context: *mut u8) {
-    let _ = (function, context);
+fn call(visit: &mut Visit<'_>) {
+    let _ = visit;
 }
 
 #[unsafe(defines(c_abi_raw::is_odd))]

@@ -25,6 +25,8 @@ pub struct Library<'t> {
     pub sources: Vec<PathBuf>,
     /// The names of all that it exports.
     pub exports: BTreeSet<String>,
+    /// The names in C that it calls and only the process has which loads it. Any other that nothing has is refused.
+    pub host: BTreeSet<String>,
     /// How far LLVM optimizes the modules, from 0 to 3.
     pub level: u32,
     /// How long each step may take.
@@ -128,23 +130,44 @@ impl Library<'_> {
             .args(["--extern-only", "--defined-only", "--format=just-symbols"])
             .arg(&object))?)?;
 
+        let undefined = names(&run(Command::new("llvm-nm")
+            .args(["--undefined-only", "--format=just-symbols"])
+            .arg(&object))?);
+        if let Some(it) = self.host.difference(&undefined).next() {
+            return Err(format!(
+                "the library doesn't take {it} from the program that loads it"
+            ));
+        }
+
         let is_mac = options.target.triple().contains("apple");
         let end = if is_mac { "dylib" } else { "so" };
         let shared = folder.join(format!("lib{}.{end}", self.name));
-        let mut clang = tools::clang(options.target);
-        // For `ceil` and the like, where the processor has no instruction.
-        clang.arg("-shared").arg(&object).arg("-lm");
-        if is_mac {
-            clang.arg(format!("-Wl,-install_name,@rpath/lib{}.dylib", self.name));
+        // A name that nothing has is an error now, and not when a program starts.
+        let link = |more: &[&Path], refuses: bool, output: &Path| {
+            let mut clang = tools::clang(options.target);
+            // For `ceil` and the like, where the processor has no instruction.
+            clang.arg("-shared").arg(&object).args(more).arg("-lm");
+            if is_mac {
+                clang.arg(format!("-Wl,-install_name,@rpath/lib{}.dylib", self.name));
+                clang.args(self.host.iter().map(|it| format!("-Wl,-U,_{it}")));
+            } else {
+                clang.arg(format!("-Wl,-soname,lib{}.so", self.name));
+                clang.args(refuses.then_some("-Wl,-z,defs"));
+            }
+            if options.is_sanitized {
+                clang.args(["-fsanitize=address", "-shared-libasan"]);
+            }
+            run(clang.arg("-o").arg(output))
+        };
+        if is_mac || self.host.is_empty() {
+            link(&[], true, &shared)?;
         } else {
-            clang.arg(format!("-Wl,-soname,lib{}.so", self.name));
-            // A name that nothing has is an error now, and not when a program starts.
-            clang.arg("-Wl,-z,defs");
+            // Only a Mac's linker takes a list. This one first gets something for each name on ours, in a library that nobody loads.
+            let all = self.host.iter().map(|it| format!("int {it};\n"));
+            let source = save(work.join("host.c"), &all.collect::<String>())?;
+            link(&[&source], true, &work.join("checked.so"))?;
+            link(&[], false, &shared)?;
         }
-        if options.is_sanitized {
-            clang.args(["-fsanitize=address", "-shared-libasan"]);
-        }
-        run(clang.arg("-o").arg(&shared))?;
 
         let archive = folder.join(format!("lib{}.a", self.name));
         if archive.exists() {
@@ -160,13 +183,7 @@ impl Library<'_> {
 
     /// Compares what the object shows with the list.
     fn check_names(&self, printed: &str) -> Result<()> {
-        // A Mac puts a `_` before each name of C's.
-        let is_mac = Target::host().is_some_and(|it| it.triple().contains("apple"));
-        let name = |it: &str| match is_mac {
-            true => it.strip_prefix('_').unwrap_or(it).to_string(),
-            false => it.to_string(),
-        };
-        let own: BTreeSet<String> = printed.lines().map(|it| name(it.trim())).collect();
+        let own = names(printed);
         if own == self.exports {
             return Ok(());
         }
@@ -180,4 +197,15 @@ impl Library<'_> {
             of(&own, &self.exports)
         ))
     }
+}
+
+/// The names of C's in what `llvm-nm` printed on this host.
+fn names(printed: &str) -> BTreeSet<String> {
+    // A Mac puts a `_` before each.
+    let is_mac = Target::host().is_some_and(|it| it.triple().contains("apple"));
+    let name = |it: &str| match is_mac {
+        true => it.strip_prefix('_').unwrap_or(it).to_string(),
+        false => it.to_string(),
+    };
+    printed.lines().map(|it| name(it.trim())).collect()
 }

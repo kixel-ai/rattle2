@@ -106,6 +106,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mir2llvm`](#straight-to-llvm) writes LLVM's IR without `rustc`, and its objects compute what the MIR says | **Tested**, [as below](#straight-to-llvm) |
 | [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](rattle/c_abi_models/imports.axioms), and if its callers keep each `requires` |
 | `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls) |
+| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](rattle/cpython_models/imports.axioms) |
+| It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
@@ -2931,12 +2933,12 @@ So we'd go on only for a small core where the trust in LLVM matters more than sp
 - **Rust is a poor step on the way from Rattle to C.** Its rules for `unsafe` code, such as those for aliasing, come on top of what the MIR says, and `mir2rs` has to keep them all. Without it there is no `rustc` to trust, and whoever builds a binding needs no Rust toolchain.
 - **The code is as fast as that of `mir2rs`, and slower than that of Rattle's own compiler**, which [is faster by 8% to 39% of the cycles](#what-it-builds) on five of six crates. What Rattle proved gains about 1%.
 
-`just ci` tests it when it, [`rattle-ir`](rattle-ir), `mir2rs` or the MIR of one of these crates changes. That takes 50 to 70 seconds of the processor's time, of which `moq_wire` at `-O3` is 11, `moq_track` 9 and [all of C's calls](#a-library-that-c-calls) 7 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
+`just ci` tests it when it, [`rattle-ir`](rattle-ir), `mir2rs` or the MIR of one of these crates changes. That takes 50 to 70 seconds of the processor's time, of which `moq_wire` at `-O3` is 11, `moq_track` 9 and [all calls of C and CPython](#a-library-that-c-calls) 8 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
 
 | | How we know |
 |---|---|
 | The objects of `spike`, `boundary`, `varint`, `h264_transform`, `wire_simd`, `moq_wire` and `moq_track` compute what the MIR says | **Tested.** Every export gives what Rattle's interpreter recorded, at `-O0` and `-O3`, with no facts, with each kind alone and with all, on x86-64 Linux, ARM64 Linux and ARM64 macOS. |
-| They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 230 lines of C for allocation, `abort`, the futex, output and [a call by address](#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
+| They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 236 lines of C for allocation, `abort`, the futex, output and [a call by address](#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
 | They work on x86-64 macOS, iOS, Android and Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
 | It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
 | `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
@@ -3090,7 +3092,7 @@ sources = ["imports.c"]
 
 ```rust
 // rattle/c_abi/src/lib.rt
-pub unsafe fn nth(values: &[u32], index: usize, visit: Visit) -> u32
+pub unsafe fn nth(values: &[u32], index: usize, mut visit: Visit<'_>) -> u32
     requires { index < length values.now }
 ```
 
@@ -3101,8 +3103,8 @@ uint32_t c_abi_nth(const uint32_t *values, uintptr_t count, uintptr_t index, Vis
 - **An export is an ordinary function**, whose `requires` is what C has to keep. Beside that, a value has to be one of its type: a `bool` is 0 or 1, an enum has one of its numbers, a float isn't a NaN, and a reference or a slice leads to memory with its elements. A slice may be null if it is empty.
 - **What it calls in C is only declared**, in an `unsafe extern "Rattle"` block of [a library crate](rattle/c_abi_raw/src/lib.rt). [A thin program](rattle/c_abi_models/src/main.rt) defines each function with a small body, a model, and calls each export. Rattle proves that program without any axiom, so the contracts can be kept, and its interpreter runs it. Then `mir2llvm` calls C where a model was.
 - **What is trusted of C is in a file.** [`imports.axioms`](rattle/c_abi_models/imports.axioms) has the contract of each function, with a reason why C keeps it. `just mir`, `just c` and `just ci` compare it with the declarations, and fail if one differs or lacks a reason. `just prove` doesn't, as the program with its models needs no axiom.
-- **Rattle holds a function of C's as an address**, and calls it through `mir2llvm_call`, which the runtime has. Its contract says only that it returns.
-- **The types** are numbers of up to 64 bits, `bool`, `f32`, `f64`, addresses, references, slices, structs with just `repr(C)`, and enums with the `repr` of a number. Those with data are a `union` in C. A reference or a slice leads to one of these too, and a `Vec` or a struct in Rattle's own layout crosses only by a raw pointer. In a field, a reference leads to numbers. Any other type is refused by name, and so is a declared function without a name in C.
+- **A callback is one value**, [`Visit<'a>`](rattle/c_abi_raw/src/lib.rt): the function and its `Context`, a type of its own. C owns that and lends it for `'a`, so nothing here can keep it for longer, free it, look into it, or give it to another function. The fields are private, and `mir2llvm_call` in the runtime takes the address of the pair. Its contract says only that it returns: what the function does is nobody's promise, and C has to pass a pair that belongs together.
+- **The types** are numbers of up to 64 bits, `bool`, `f32`, `f64`, addresses, references, slices, structs with just `repr(C)` or `repr(transparent)`, and enums with the `repr` of a number. Those with data are a `union` in C. A reference or a slice leads to one of these too, and a `Vec` or a struct in Rattle's own layout crosses only by a raw pointer. In a field, a reference leads to numbers. Any other type is refused by name, and so is a declared function without a name in C.
 - **One kind of enum is refused for `clang`'s sake**: by value, with a number of 64 bits, where only some variants have an `f64` or two `f32` after it. On x86-64, `clang` 23 passes four of those eight bytes, also between two functions in C. GCC passes all.
 
 | | How we know |
@@ -3110,28 +3112,72 @@ uint32_t c_abi_nth(const uint32_t *values, uintptr_t count, uintptr_t index, Vis
 | `c_abi` keeps its contracts, whatever C is behind the declarations, as long as that keeps its own | **Proven** by Rattle, about its MIR |
 | The contracts can be kept | **Proven**, by the models |
 | [The C of `c_abi`](rattle/c_abi_models/imports.c) keeps them, ends and unwinds nothing | Assumed, and **tested** by the calls below |
-| A struct, a slice or a number is passed and returned as `clang` does it | **Tested** on 400 random signatures, each for an export and for an import, on x86-64 Linux, macOS and Windows, ARM64 Linux, macOS and Windows, iOS, and both of Android: LLVM's text has the same parameters as `clang`'s for the same C declaration, and `clang` agrees on where each field is. On x86-64 Linux, ARM64 Linux and ARM64 macOS, each function also gets random values from C, sends them back into C, and returns what C gives |
+| A struct, a slice or a number is passed and returned as `clang` does it | **Tested** on 400 random signatures, each for an export and for an import, with opaque types and values without bytes too, on x86-64 Linux, macOS and Windows, ARM64 Linux, macOS and Windows, iOS, and both of Android: LLVM's text has the same parameters as `clang`'s for the same C declaration, and `clang` agrees on where each field is. On x86-64 Linux, ARM64 Linux and ARM64 macOS, each function also gets random values from C, sends them back into C, and returns what C gives |
 | Both libraries answer as Rattle's interpreter does | **Tested** on the same three hosts: a C program makes the calls that it recorded, at `-O0` with AddressSanitizer and at `-O3` |
 | A library shows the names on the list and no other, and lacks none | Checked each time that one is made |
 
-We planted a length before its address, the rules of another platform for a struct, a wrong name, a library that hides nothing, and a function that C doesn't have. `just ci` checks that a test sees each.
+We planted a length before its address, the rules of another platform for a struct, a wrong name, a library that hides nothing, and a function that C doesn't have. `just ci` checks that a test sees each, and each of five more [in CPython](#cpythons-rules-as-types).
 
-`c_abi`'s library takes 0.2 s of the processor's time to make. The shared one has 15.6 KB on x86-64 Linux, and the static one 2.4 KB.
+`c_abi`'s library takes 0.2 s of the processor's time to make. The shared one has 15.5 KB on x86-64 Linux, and the static one 2.5 KB.
 
-**Four limits:**
+**Three limits:**
 
 - A crate can't both call a declared function and have a type that is in its signature, so types and declarations go into a crate below, as `c_abi_raw`.
 - A contract that no body in Rattle can keep has no model, and so no library. That goes for clauses about IO, which Rattle refuses for [foreign code](#foreign-calls) too.
-- Every name that a library needs has to be there when it is linked. So it can't call what only the program has that loads it, as an extension of Python does.
 - `just c` takes several programs for one library, and each brings its own copy of what they share, statics included.
+
+### CPython's rules as types
+
+**An import never takes or gives a bare address where the other side has a rule about it.** [`cpython_raw`](rattle/cpython_raw/src/lib.rt) shows that for four functions of CPython's stable ABI. `mir2llvm` calls CPython's own, with no C of ours in between.
+
+```rust
+/// `PyObject *PyBytes_FromStringAndSize(const char *, Py_ssize_t)`: a new object with a copy of these bytes. Null is the `Err`.
+pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised>
+    ensures { elim result [ Ok object ↦ object ≡ Some bytes.now | Err _ ↦ ⊤ ] };
+```
+
+| CPython's rule | In Rattle | In C | What refuses a mistake |
+|---|---|---|---|
+| A strong reference is given back once, and not used after | `Owned`, which is linear | its address | the compiler |
+| A borrowed one ends with its owner | `&Object` | its address | the compiler |
+| Only a thread that holds the GIL calls | `Python<'_>`, which can't go to another thread | nothing | the compiler |
+| Null, or a length of -1, says that an exception is set | a `Result`, or a `Length` that has to become one, with a linear `Raised` | null, or -1 | the compiler |
+| A new `bytes` object has the bytes that it was made of | the `ensures` | nothing | the proof |
+
+`just cpython-bugs` plants ten mistakes, and `just ci` checks that Rattle refuses each for the right reason: a reference that is leaked, given back twice, used after that or borrowed for too long, no GIL, a call on another thread, a new object or a length that nobody looks at, an exception that nobody clears, and wrong contents. **Only the last is the proof's.** Rattle's compiler finds the others by types, moves and lifetimes, which no theorem states, so it is trusted there as `rustc` would be. None of it costs an instruction: [`length_or`](rattle/cpython_bytes/src/lib.rt) is a call, a test of the sign and `PyErr_Clear`.
+
+```toml
+# rattle/cpython_models/snek.toml
+[c]
+opaque = ["cpython_raw::Object"]
+host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
+```
+
+`host` has the names that only the process has which loads the library. Any other that is missing is an error, and so is one on the list that nothing calls.
+
+| | How we know |
+|---|---|
+| `cpython_bytes` keeps its contracts, such as that a new object has the right length and `is_kept` is true, as long as CPython keeps its own | **Proven** by Rattle, about its MIR |
+| CPython keeps [those four](rattle/cpython_models/imports.axioms) | Assumed, from its documentation |
+| `mir2llvm` calls each as CPython's `Python.h` declares it | **Tested**, by what `clang` makes of that header |
+| The library works in CPython 3.14 | **Tested** at `-O0` with AddressSanitizer and at `-O3`: it answers as Rattle's interpreter does, raises CPython's own `TypeError`, and after 1,000 calls no reference and no object is left or lost. The test sees `Py_IncRef` in the place of `Py_DecRef` |
+
+**What isn't possible, and what is there instead:**
+
+- **No proof is about CPython's object.** To Rattle, an `Object` is a list of bytes or none, which the models make on Rattle's heap. The contracts speak of that, and the real one is assumed to act alike. `opaque` makes this safe: `mir2llvm` has no layout for the type, so it refuses code that reads, copies, measures or drops one, and only its address goes through.
+- **The GIL is no ghost.** A ghost parameter in Rattle has no lifetime, and may be used again on another thread. So the token is a value without bytes, for which C passes nothing. Whoever calls an export promises to hold the GIL, as `ctypes.PyDLL` does.
+- **`unsafe` can forge** a token, an exception or a reference, and nothing notices. We found no way to have Rattle forbid it. `cpython_bytes` has none, which `just cpython-bugs` checks, and generated glue has to be the same.
+- **Nothing says that no exception is set** when a function is called. A `Raised` has to be used up at some point, and another call may come first.
+- **Contents hold only where nobody can change them**, as in `bytes`. A callee may let go of the GIL or run Python code, so a clause about a list would be false. A borrowed reference out of a list has no owner that keeps it, so take a function that gives a strong one, as `PyList_GetItemRef`.
+- **Nothing says that a call ends**, as the last `Py_DecRef` of an object may run Python code.
 
 ### What it lacks for a binding
 
-- **Strings, lists and objects.** C calls functions whose types it has too. [The C functions of `snek ffi`](quest/m13/ffi-glue-c.md) have to be written over those.
+- **Strings, lists and objects of ours.** C calls functions whose types it has too. [The C functions of `snek ffi`](quest/m13/ffi-glue-c.md) have to be written over those.
 - **A rule for closures**, and for what a module of Rust stands in for. It refuses both.
 - **Debug information.** It writes none, so a debugger and a crash report have only the names of functions.
 - **Runs on Windows, iOS, Android and x86-64 macOS.** It is only compiled for them. `just c` makes no library for the first three, and nobody tried the one that it makes on the last.
-- **Less C.** Its runtime is 230 lines that only tests cover. The goal is Rattle there too.
+- **Less C.** Its runtime is 236 lines that only tests cover. The goal is Rattle there too.
 
 ## A proof of compiled bytes
 
@@ -3626,7 +3672,7 @@ Rattle's binary finds the end of its stack with a system call that Valgrind does
 
 `snek` finds the crates by these files, so a new one edits no shared list. A port also pins its commit in the [root's](snek.toml), unless it is there already. The file has what the crate uses, and `[rs]` if Rust is made of its MIR: [what Rust can call, what Rattle's interpreter runs, and where that Rust is tested](rattle/worker/snek.toml). An unknown key is an error, and so are proofs without the file. The root's pins Rattle, its standard library and each commit that we ported from. A crate sees only what it names and what those use in turn, so an edit to any other makes no proof of it stale. Of one that is a program too, it sees only the library: a file that `lib.rt` doesn't reach is that program's own. `snek` doesn't complain if a crate uses one that it only has through another.
 
-**`[c]` is for a program of which `just c` makes [a library that C calls](#a-library-that-c-calls)**, [such as `c_abi_models`](rattle/c_abi_models/snek.toml). It has the functions that C can call, what a crate below declares, each with its name in C, and the C files that are part of the library. A program has only one of `[c]`, `[rs]` and `[foreign]`. Its MIR is kept, uploaded and fetched like that of `[rs]`.
+**`[c]` is for a program of which `just c` makes [a library that C calls](#a-library-that-c-calls)**, [such as `c_abi_models`](rattle/c_abi_models/snek.toml). It has the functions that C can call, what a crate below declares, each with its name in C, the C files that are part of the library, the names that [only its host has](#cpythons-rules-as-types), and the types that only C knows what is in. A program has only one of `[c]`, `[rs]` and `[foreign]`. Its MIR is kept, uploaded and fetched like that of `[rs]`.
 
 **`[foreign]` is for a program that calls [foreign code](#foreign-calls)**, [such as `native_ffi`](rattle/native_ffi/snek.toml). It names the script that links that code with what Rattle writes, all files that this comes from, the committed list of axioms, and the stack that the code gets. `just prove` then links the image, proves the program with it, and fails if the verdict took other axioms than the list has. Both are steps like any other, so they run only after an edit, and one of the code, the script, the list or a declaration makes the proof `stale`. That script runs outside of `snek`'s sandbox, so it could read a file that `[foreign]` doesn't name, and nobody would notice an edit of that one. For a program without a `snek.toml`, there are `--foreign`, `--image` and `--axiom`.
 
@@ -3721,6 +3767,8 @@ just moq lockstep debug         # run moq's own tests on the translated kongest,
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
+just c cpython_models           # do that for a library that CPython loads
+just cpython-bugs               # check that Rattle refuses planted mistakes with CPython's references, GIL and errors
 just mir2wasm-bugs              # check that its tests see planted bugs, which Rattle proves all the same
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just llvm                       # compare the objects of mir2llvm with Rattle's interpreter

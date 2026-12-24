@@ -1,19 +1,15 @@
 crate c_abi_models "x86_64-linux"
 public_impl c_abi_models::calls "Show<Here>" for "f32"
 public_impl c_abi_models::calls "Show<Here>" for "f64"
-public_impl c_abi_models::calls "Show<Here>" for "Visit"
+public_impl c_abi_models::calls "Show<Here>" for "Visit<'_>"
 public_impl c_abi_models "Show < Here >" for "Sample"
 public_impl c_abi_models "Show < Here >" for "Point"
 public_impl c_abi_models "Show < Here >" for "Span"
 public_impl c_abi_models "Show < Here >" for "Side"
 public_import c_abi_raw::call {
-    source pub unsafe fn call(function: *const u8, context: *mut u8)
-    source     requires { ⊤ };
-    unsafe
+    source pub safe fn call(visit: &mut Visit<'_>);
     total
-    parameter function "*const u8"
-    parameter context "*mut u8"
-    clause "requires"
+    parameter visit "&mut Visit<'_>" "c_abi_raw::Visit"
 }
 public_import c_abi_raw::is_odd {
     source pub safe fn is_odd(small: i8) -> bool;
@@ -94,7 +90,7 @@ public_fn c_abi::nth {
     total
     parameter values "&[u32]"
     parameter index "usize"
-    parameter visit "Visit" "c_abi_raw::Visit"
+    parameter visit "Visit<'_>" "c_abi_raw::Visit"
     result "u32"
     clause "requires"
 }
@@ -132,7 +128,7 @@ public_fn c_abi::crowded {
     parameter b "u64"
     parameter c "u64"
     parameter d "u64"
-    parameter visit "Visit" "c_abi_raw::Visit"
+    parameter visit "Visit<'_>" "c_abi_raw::Visit"
     parameter sample "Sample" "c_abi_raw::Sample"
     parameter side "Side" "c_abi_raw::Side"
     parameter last "u8"
@@ -187,13 +183,14 @@ public_type c_abi_raw::Side {
     implements "Clone"
 }
 public_type c_abi_raw::Visit {
-    doc A function of C's and what it wants to get, both as addresses.
+    doc A function of C's with its context, which C lends for `'a`: nothing here can keep it for longer, or give it to another function.
+    lifetime "'a"
     repr "C"
-    derive "Clone"
-    derive "Copy"
-    field "function" "*const u8" public
-    field "context" "*mut u8" public
-    implements "Clone"
+    derive "Drop"
+    field "function" "*const Function" private
+    field "context" "*mut Context" private
+    field "lent" "PhantomData<&'a mut Context>" private
+    drop "c_abi_raw::Visit::impl-Drop::drop"
 }
 crate c_abi "x86_64-linux"
 crate record

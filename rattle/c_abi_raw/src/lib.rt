@@ -7,6 +7,8 @@
 
 ghost { from native.List use get_elem? };
 
+use core::marker::PhantomData;
+
 /// 16 bytes with a float that shares its word with a number.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -40,18 +42,28 @@ pub enum Side {
     Right,
 }
 
-/// A function of C's and what it wants to get, both as addresses.
+/// A function of C's that takes a [`Context`]. Nothing here can look into either.
+pub struct Function {
+    set: (),
+}
+
+/// What a function of C's wants to get. It stays C's, which alone knows what is in it and frees it.
+pub struct Context {
+    set: (),
+}
+
+/// A function of C's with its context, which C lends for `'a`: nothing here can keep it for longer, or give it to another function.
 #[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Visit {
-    pub function: *const u8,
-    pub context: *mut u8,
+#[derive(Drop)]
+pub struct Visit<'a> {
+    function: *const Function,
+    context: *mut Context,
+    lent: PhantomData<&'a mut Context>,
 }
 
 unsafe extern "Rattle" {
-    /// Calls the function at an address with that context, unless it is null. No proof covers what that does.
-    pub unsafe fn call(function: *const u8, context: *mut u8)
-        requires { ⊤ };
+    /// Calls the function with its context, unless it is null. No proof covers what that does.
+    pub safe fn call(visit: &mut Visit<'_>);
 
     pub safe fn is_odd(small: i8) -> bool;
 
@@ -69,4 +81,16 @@ unsafe extern "Rattle" {
     pub safe fn shifted(by: u64, span: Span) -> Span
         requires { (span.start + by < 2 ^ 64) × (span.end + by < 2 ^ 64) }
         ensures { (result.start ≡ span.start + by) × (result.end ≡ span.end + by) };
+}
+
+/// For the program that has Rattle's interpreter run these functions, where no C is.
+pub mod model {
+    use super::Visit;
+    use core::marker::PhantomData;
+
+    pub unsafe fn visit() -> Visit<'static>
+        requires { ⊤ }
+    {
+        Visit { function: std::ptr::null(), context: std::ptr::null_mut(), lent: PhantomData }
+    }
 }

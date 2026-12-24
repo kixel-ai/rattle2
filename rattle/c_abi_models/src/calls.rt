@@ -1,7 +1,7 @@
 //! The calls in `mir/calls.txt`, which a C program makes again.
 
 use c_abi::{crowded, loudest, moved, nth, peeked, picked, retimed, turned};
-use c_abi_raw::{Point, Sample, Side, Span, Visit};
+use c_abi_raw::{Point, Sample, Side, Span, Visit, model};
 use record::{Log, Show, shown};
 
 struct Here;
@@ -10,7 +10,7 @@ struct Here;
 macro_rules! call {
     ($log:ident, $name:ident ( $($value:expr),* )) => {{
         $log.call(stringify!($name));
-        let result = $name($(match $value { it => { let _ = $log.argument(it); it } }),*);
+        let result = $name($(match $value { it => { let _ = $log.argument(&it); it } }),*);
         let _ = $log.returned(result);
         $log.end();
     }};
@@ -30,7 +30,7 @@ impl Show<Here> for f64 {
 }
 
 /// The interpreter has no function of C's. The program in C puts one there.
-impl Show<Here> for Visit {
+impl Show<Here> for Visit<'_> {
     fn show(&self, log: &mut Log<Here>) {
         log.raw("{\"callback\":[[]]}");
     }
@@ -40,10 +40,6 @@ shown! { struct Sample { time, level, channel } }
 shown! { struct Point { x, y } }
 shown! { struct Span { start, end, side } }
 shown! { enum Side { Left, Right } }
-
-fn visit() -> Visit {
-    Visit { function: std::ptr::null(), context: std::ptr::null_mut() }
-}
 
 pub fn script() -> String {
     let mut log: Log<Here> = Log::empty();
@@ -57,14 +53,14 @@ pub fn script() -> String {
         call!(log, peeked(None, 4000000000u32));
         call!(log, peeked(Some(&4294967295u32), 7u32));
         for index in 0usize..3 {
-            call!(log, nth(&[16909060u32, 2, 4294967295], index, visit()));
+            call!(log, nth(&[16909060u32, 2, 4294967295], index, model::visit()));
         }
         let sample = Sample { time: 4294967303, level: -0.5, channel: 40000 };
         call!(log, retimed(sample, 1u64));
         call!(log, turned(Point { x: 1.5, y: -2.25 }));
         call!(log, moved(Span { start: 1, end: 4294967303, side: Side::Right }, 4294967296u64));
-        call!(log, crowded(1u64, 2, 3, 4, visit(), sample, Side::Left, 255u8));
-        call!(log, crowded(5u64, 6, 7, 8, visit(), sample, Side::Right, 254u8));
+        call!(log, crowded(1u64, 2, 3, 4, model::visit(), sample, Side::Left, 255u8));
+        call!(log, crowded(5u64, 6, 7, 8, model::visit(), sample, Side::Right, 254u8));
     }
     log.into_text()
 }

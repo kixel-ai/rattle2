@@ -3,7 +3,7 @@
 //! The declarations come from the crate's interface, as a person would write them for C. `rattle/record` says what a line has.
 
 use mir2llvm::Binding;
-use rattle_ir::interface::{Interface, Shape, Written};
+use rattle_ir::interface::{Field, Interface, Shape, Written};
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -40,12 +40,18 @@ impl<'t> Caller<'t> {
             "u64" => return number("uint64_t"),
             "i64" => return number("int64_t"),
             "usize" => return number("uintptr_t"),
-            "*const u8" => return number("const void *"),
-            "*mut u8" => return number("void *"),
             "f32" => return Ok(Ty::Float("float")),
             "f64" => return Ok(Ty::Float("double")),
             _ => {}
         }
+        // What it leads to is only C's.
+        if text.starts_with("*mut ") {
+            return number("void *");
+        }
+        if text.starts_with("*const ") {
+            return number("const void *");
+        }
+        let text = text.strip_suffix("<'_>").unwrap_or(text);
         if let Some(inner) = text.strip_prefix("&[").and_then(|it| it.strip_suffix(']')) {
             return Ok(Ty::Slice(Box::new(self.ty(inner)?)));
         }
@@ -75,7 +81,8 @@ impl<'t> Caller<'t> {
                 }
                 None => {
                     own += "typedef struct {\n";
-                    for it in &shape.fields {
+                    let is_there = |it: &&Field| !it.ty.starts_with("PhantomData<");
+                    for it in shape.fields.iter().filter(is_there) {
                         let _ = writeln!(own, "  {} {};", self.ty(&it.ty)?.name(), it.name);
                     }
                     let _ = writeln!(own, "}} {name};");

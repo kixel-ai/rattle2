@@ -132,15 +132,22 @@ fn facts_are_off_unless_asked_for() {
     }
 }
 
-/// Translates a function of this one parameter, which C calls, for each target. `written` is its type in the source.
+/// Translates a function of this one parameter, which C calls, for each target. `written` is its type in the source, and `ty` is it in
+/// MIR, as the last of `t1` and those after it.
 fn to_c(ty: &str, written: &str, types: &str, shapes: &str) -> Result<(), String> {
+    let last = 1 + ty.matches(" term ").count();
     let mir = format!(
-        "fn t::f(_0: t1) -> u32 {{ term t0 = non_null term t1 = {ty} return 0:u32 }} {types}"
+        "fn t::f(_0: t{last}) -> u32 {{ term t0 = non_null term t1 = {ty} return 0:u32 }} {types}"
     );
     let function = format!("public_fn t::f {{\nparameter it {written}\nresult \"u32\"\n}}\n");
     let interface = interface::parse("t", &(function + shapes))?;
     let binding = Binding {
         exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        opaque: types
+            .contains("type t::Object")
+            .then(|| "t::Object".into())
+            .into_iter()
+            .collect(),
         ..Binding::default()
     };
     for target in Target::ALL {
@@ -352,6 +359,141 @@ fn a_reference_leads_to_what_c_has() {
     }
 }
 
+/// `t::Object` is opaque, `t::Owned` is a strong reference to one, and `t::Token` has no bytes.
+const OPAQUE: &str = "type t::Object { variant(u64) }
+    type t::Owned { term t0 = t::Object term t1 = alloc::alloc::Global term t2 = alloc::boxed::Box<t0, t1> variant(t2) }
+    type t::Token { variant(unit) }
+    type t::Array { term t0 = [u8; 4] variant(t0) }
+    type alloc::alloc::Global { variant() }
+    type alloc::boxed::Box<t0, t1> { variant(non_null, t1) }
+    type core::option::Option<t0> { variant() variant(t0) }
+    type core::result::Result<t0, t1> { variant(t0) variant(t1) }";
+const OPAQUE_SHAPES: &str = "public_type t::Object {\nfield \"a\" \"u64\" private\n}
+public_type t::Owned {\nrepr \"transparent\"\nfield \"object\" \"Box<Object>\" private\n}
+public_type t::Token {\nfield \"set\" \"()\" private\n}
+public_type t::Array {\nrepr \"transparent\"\nfield \"0\" \"[u8; 4]\" private\n}\n";
+
+/// Only an address of what C alone knows goes to C and back, and null is an error only if nothing more has to be said of it.
+#[test]
+fn an_opaque_type_is_only_an_address() {
+    let owned = "t::Owned";
+    for (ty, written) in [
+        (owned, "\"Owned\" \"t::Owned\""),
+        ("non_null", "\"&Object\" \"t::Object\""),
+        ("t::Token", "\"Token\" \"t::Token\""),
+    ] {
+        let made = to_c(ty, written, OPAQUE, OPAQUE_SHAPES);
+        made.unwrap_or_else(|it| panic!("{written}: {it}"));
+    }
+    let within = |outer: &str| format!("t::Owned term t2 = t::Token term t3 = {outer}");
+    for (ty, written, message) in [
+        (
+            "t::Object",
+            "\"Object\" \"t::Object\"",
+            "t::Object in C: a struct needs `repr(C)`",
+        ),
+        (
+            "t::Array",
+            "\"Array\" \"t::Array\"",
+            "in C: it is only a field there",
+        ),
+        (
+            &within("core::result::Result<t0, t2>"),
+            "\"Result<&Object, Token>\" \"t::Object\" \"t::Token\"",
+            "in C: a reference there needs an `Option`",
+        ),
+        (
+            &within("core::result::Result<t1, t0>"),
+            "\"Result<Owned, &u8>\" \"t::Owned\"",
+            "in C: it needs an address, and an error without bytes",
+        ),
+        (
+            &within("core::option::Option<t2>"),
+            "\"Option<Token>\" \"t::Token\"",
+            "in C: only an address can be missing",
+        ),
+        (
+            "u64 term t2 = alloc::alloc::Global term t3 = alloc::boxed::Box<t1, t2>",
+            "\"Box<u64>\"",
+            "in C: only our heap can free one",
+        ),
+    ] {
+        let error = to_c(ty, written, OPAQUE, OPAQUE_SHAPES).expect_err(message);
+        assert!(error.contains(message), "{written}: {error}");
+    }
+}
+
+/// The proven crate's own idea of an opaque type isn't C's, so no code may use it.
+#[test]
+fn nothing_looks_into_an_opaque_type() {
+    let interface = interface::parse("t", OPAQUE_SHAPES).expect("an interface");
+    let translate = |statement: &str, opaque: &str| {
+        let mir = format!(
+            "fn t::f(_0: non_null) -> non_null {{ term t0 = t::Object let _1: u64 let _2: non_null {statement} return _0 }} {OPAQUE}"
+        );
+        let binding = Binding {
+            opaque: [opaque.to_string()].into(),
+            ..Binding::default()
+        };
+        let request = Request {
+            exports: &["t::f".to_string()],
+            binding: Some(&binding),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        mir2llvm::translate(&mir, &request, &Options::default())
+    };
+    translate("_2 = _0", "t::Object").expect("an address alone");
+    for statement in [
+        "_1 = load *(_0: t0).0.0",
+        "_2 = address_of *(_0: t0).0.0",
+        "store *(_0: t0).0.0 = 1:u64",
+        "let _3: t0 _3 = load *(_0: t0)",
+        "_1 = size_of t0",
+        "with_storage _2: t0 { }",
+    ] {
+        translate(statement, "t::Array").unwrap_or_else(|it| panic!("{statement}: {it}"));
+        let error = translate(statement, "t::Object").expect_err(statement);
+        assert!(
+            error.contains("only C knows what is in t::Object, so nothing here can look into one"),
+            "{statement}: {error}"
+        );
+    }
+    let error = translate("", "t::Other").expect_err("no such type");
+    assert!(
+        error.contains("t::Other can't be opaque: this program has no such type"),
+        "{error}"
+    );
+}
+
+/// What the models are made of is fine in Rattle's interpreter, and no part of a library.
+#[test]
+fn a_model_of_an_object_is_refused() {
+    let folder = folder("cpython_models");
+    let mut binding = Binding::default();
+    let mir = proof::mir(&folder).expect("its MIR, which `just fetch` gets");
+    let text = proof::interface(&folder).expect("its interface");
+    let interface = interface::parse("cpython_models", &text).expect("an interface");
+    let exports = ["object", "bytes", "free"].map(|it| format!("cpython_raw::model::{it}"));
+    for is_opaque in [false, true] {
+        for it in exports.each_ref() {
+            let request = Request {
+                exports: std::slice::from_ref(it),
+                binding: Some(&binding),
+                interface: Some(&interface),
+                ..Request::default()
+            };
+            let made = mir2llvm::translate(&mir, &request, &Options::default());
+            let refusal = "only C knows what is in cpython_raw::Object";
+            match made {
+                Ok(_) => assert!(!is_opaque, "{it}"),
+                Err(error) => assert!(is_opaque && error.contains(refusal), "{it}: {error}"),
+            }
+        }
+        binding.opaque = ["cpython_raw::Object".to_string()].into();
+    }
+}
+
 fn folder(name: &str) -> PathBuf {
     let root = std::env::current_dir().expect("a folder");
     let root = root.ancestors().find(|it| it.join("snek.toml").exists());
@@ -362,7 +504,7 @@ fn folder(name: &str) -> PathBuf {
 #[test]
 fn a_binding_names_what_there_is() {
     let folder = folder("c_abi_models");
-    let (binding, _) = kit::binding(&folder).expect("its [c]");
+    let binding = kit::foreign(&folder).expect("its [c]").binding;
     let text = proof::interface(&folder).expect("its interface");
     let interface = interface::parse("c_abi_models", &text).expect("an interface");
     let mir = proof::mir(&folder).expect("its MIR, which `just fetch` gets");
@@ -423,7 +565,7 @@ fn a_binding_names_what_there_is() {
 #[test]
 fn each_contract_of_c_has_a_reason() {
     let folder = folder("c_abi_models");
-    let (binding, _) = kit::binding(&folder).expect("its [c]");
+    let binding = kit::foreign(&folder).expect("its [c]").binding;
     let text = proof::interface(&folder).expect("its interface");
     let committed = proof::read(&folder.join(AXIOMS)).expect("its axioms");
     let own = tempfile::tempdir().expect("a folder");

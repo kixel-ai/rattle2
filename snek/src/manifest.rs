@@ -195,9 +195,16 @@ pub struct C {
     /// whose place that goes. The file `imports.axioms` beside this says why it can.
     #[serde(default)]
     pub imports: BTreeMap<String, String>,
+    /// The types that only C knows what is in. What the crate has there is for those models.
+    #[serde(default)]
+    pub opaque: BTreeSet<String>,
     /// The C files in the crate's folder that are part of the library, such as those with the imports.
     #[serde(default)]
     pub sources: Vec<String>,
+    /// The names of the imports that only the process has which loads the library, as an extension of Python does. A library that
+    /// lacks any other name is refused.
+    #[serde(default)]
+    pub host: BTreeSet<String>,
     /// The functions that Rattle's interpreter runs, for the tests to compare.
     #[serde(default)]
     pub interpreted: Vec<String>,

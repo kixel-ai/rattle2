@@ -14,6 +14,9 @@ pub struct Binding {
     /// The functions of an `unsafe extern "Rattle"`, each with the C function that is one. The program that was proven has a body for
     /// each, which is a model: it shows that the contract can be kept, and Rattle's interpreter runs it. C's takes its place here.
     pub imports: BTreeMap<String, String>,
+    /// The types that only C knows what is in. What a crate has there is for the models, and code that needs the layout of one is refused:
+    /// it can hold its address, and nothing more.
+    pub opaque: BTreeSet<String>,
 }
 
 /// The file in a crate's folder with the contracts that its imports are trusted to keep.

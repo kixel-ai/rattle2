@@ -34,10 +34,10 @@ pub unsafe fn peeked(value: Option<&u32>, otherwise: u32) -> u32
 }
 
 /// Goes through the callback once, and then through a slice in C.
-pub unsafe fn nth(values: &[u32], index: usize, visit: Visit) -> u32
+pub unsafe fn nth(values: &[u32], index: usize, mut visit: Visit<'_>) -> u32
     requires { index < length values.now }
 {
-    unsafe { raw::call(visit.function, visit.context) };
+    raw::call(&mut visit);
     raw::first(&values[index..])
 }
 
@@ -63,10 +63,10 @@ pub unsafe fn moved(span: Span, by: u64) -> Span
 }
 
 /// Each value after the first few is in memory, where C also puts it.
-pub unsafe fn crowded(a: u64, b: u64, c: u64, d: u64, visit: Visit, sample: Sample, side: Side, last: u8) -> Sample
+pub unsafe fn crowded(a: u64, b: u64, c: u64, d: u64, mut visit: Visit<'_>, sample: Sample, side: Side, last: u8) -> Sample
     requires { sample.time < 2 ^ 63 }
 {
-    unsafe { raw::call(visit.function, visit.context) };
+    raw::call(&mut visit);
     let mixed = a ^ b.rotate_left(1) ^ c.rotate_left(2) ^ d.rotate_left(3) ^ last as u64;
     let sample = raw::later(sample, mixed >> 1);
     match side {

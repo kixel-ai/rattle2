@@ -96,7 +96,7 @@ fn a_program_names_its_foreign_code() {
 
 #[test]
 fn a_library_for_c_is_kept_beside_the_packages() {
-    let c = "[c]\nsources = [\"b.c\"]\nexports = { \"b::f\" = \"b_f\" }\nimports = { \"a::g\" = \"g\" }";
+    let c = "[c]\nsources = [\"b.c\"]\nopaque = [\"a::T\"]\nhost = [\"g\"]\nexports = { \"b::f\" = \"b_f\" }\nimports = { \"a::g\" = \"g\" }";
     let below = "deps = [\"a\"]\n".to_owned() + c;
     let manifest = of(&[("a", ""), ("b", &below), ("d", "[rs]\nexports = []")]).unwrap();
     let kept: Vec<_> = manifest.kept().collect();
@@ -107,6 +107,8 @@ fn a_library_for_c_is_kept_beside_the_packages() {
     let it = manifest.c("b").unwrap();
     assert_eq!((&*it.exports["b::f"], &*it.imports["a::g"]), ("b_f", "g"));
     assert_eq!(it.sources, ["b.c"]);
+    assert_eq!(it.opaque, ["a::T".to_owned()].into());
+    assert_eq!(it.host, ["g".to_owned()].into());
     assert!(manifest.c("d").is_none() && manifest.rs("b").is_none());
 }
 

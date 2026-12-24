@@ -213,10 +213,16 @@ int64_t mir2llvm_write(uint32_t file, const void *bytes, uint64_t size) {
 
 // ---- Functions by their address
 
-// Calls a function of C's with what it wants to get, and does nothing without one. MIR has it only as an address, so a crate that
-// takes one from C declares this to call it. No proof covers what that does, or on which thread.
-void mir2llvm_call(const void *function, void *context) {
-  if (function != NULL) ((void (*)(void *))function)(context);
+// A function of C's and what it wants to get, as a crate has the two in one `repr(C)` struct.
+struct mir2llvm_callback {
+  void (*function)(void *context);
+  void *context;
+};
+
+// Calls such a function, and does nothing without one. MIR has it only as an address, so a crate that takes one from C declares this
+// to call it. No proof covers what that does, or on which thread.
+void mir2llvm_call(const struct mir2llvm_callback *it) {
+  if (it->function != NULL) it->function(it->context);
 }
 
 // ---- Tests

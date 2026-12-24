@@ -62,6 +62,19 @@ enum Kind {
     /// An address that may be missing.
     Optional,
     Slice(Scalar),
+    /// The address of what only C can look into.
+    Opaque(Hold),
+    /// What C passes nothing for.
+    Token,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hold {
+    Owned,
+    Optional,
+    /// Null is the error.
+    Fallible,
+    Borrowed,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -77,6 +90,8 @@ struct Definition {
     /// Of an enum: Rattle's name and C's for its number, and each variant's.
     tag: Option<(&'static str, &'static str, Vec<i64>)>,
     is_transparent: bool,
+    /// Whether each variant ends in a `PhantomData`, which C doesn't have.
+    has_phantom: bool,
     variants: Vec<Vec<Field>>,
 }
 
@@ -129,17 +144,32 @@ impl Cases {
 
     /// A type that C passes by itself.
     fn kind(&self, random: &mut Random, is_parameter: bool) -> Kind {
-        match random.below(20) {
+        match random.below(24) {
             0 => Kind::Optional,
             1 if is_parameter => Kind::Slice(random.pick(&SCALARS)),
-            2..8 => Kind::Scalar(random.pick(&SCALARS)),
+            2 => Kind::Token,
+            3 => Kind::Opaque(Hold::Borrowed),
+            4..6 => owner(random),
+            6..12 => Kind::Scalar(random.pick(&SCALARS)),
             _ => loop {
                 let it = random.below(self.definitions.len());
-                if !self.definitions[it].is_transparent {
+                if self.is_passed(it) {
                     return Kind::Defined(it);
                 }
             },
         }
+    }
+
+    /// Whether C passes this type by itself. An array is only a field there, and a `transparent` type is what is in it.
+    fn is_passed(&self, index: usize) -> bool {
+        let it = &self.definitions[index];
+        if !it.is_transparent {
+            return true;
+        }
+        let only = it.variants[0][0];
+        only.count.is_none()
+            && !only.is_uninit
+            && !matches!(only.kind, Kind::Defined(it) if !self.is_passed(it))
     }
 
     fn definition(&self, random: &mut Random) -> Definition {
@@ -147,9 +177,10 @@ impl Cases {
         let fields = |most: usize, random: &mut Random| -> Vec<Field> {
             let count = 1 + random.below(most);
             let one = |random: &mut Random| Field {
-                kind: match random.below(12) {
+                kind: match random.below(13) {
                     0..3 if known > 0 => Kind::Defined(random.below(known)),
                     3 => Kind::Optional,
+                    12 => owner(random),
                     4 => Kind::Slice(random.pick(&SCALARS)),
                     _ => Kind::Scalar(random.pick(&SCALARS)),
                 },
@@ -161,6 +192,7 @@ impl Cases {
         let mut definition = Definition {
             tag: None,
             is_transparent: false,
+            has_phantom: random.below(6) == 0,
             variants: Vec::new(),
         };
         match random.below(12) {
@@ -192,6 +224,7 @@ impl Cases {
                 let has_floats = random.below(3) == 0;
                 for _ in 0..count {
                     let float = |random: &mut Random| field(Kind::Scalar(random.pick(&FLOATS)));
+                    definition.has_phantom &= has_data;
                     definition.variants.push(match (has_data, has_floats) {
                         (false, _) => Vec::new(),
                         (true, true) => (0..1 + random.below(2)).map(|_| float(random)).collect(),
@@ -224,6 +257,19 @@ impl Cases {
             Kind::Slice(it) => {
                 let element = term(it.1, terms);
                 format!("core::slice::RefSlice<{element}>")
+            }
+            Kind::Token => "t::Token".into(),
+            Kind::Opaque(Hold::Borrowed) => return "non_null".into(),
+            Kind::Opaque(hold) => {
+                let owned = term("t::Owned", terms);
+                match hold {
+                    Hold::Optional => format!("core::option::Option<{owned}>"),
+                    Hold::Fallible => {
+                        let error = term("t::Token", terms);
+                        format!("core::result::Result<{owned}, {error}>")
+                    }
+                    _ => return owned,
+                }
             }
         };
         term(&text, terms)
@@ -266,11 +312,13 @@ impl Cases {
             let mut variants = String::new();
             for fields in &it.variants {
                 let fields = fields.iter().map(|it| self.field_in_mir(*it, &mut terms));
-                let _ = write!(
-                    variants,
-                    "variant({}) ",
-                    fields.collect::<Vec<_>>().join(", ")
-                );
+                let mut fields: Vec<_> = fields.collect();
+                if it.has_phantom {
+                    let inner = term("u64", &mut terms);
+                    let phantom = format!("core::marker::PhantomData<{inner}>");
+                    fields.push(term(&phantom, &mut terms));
+                }
+                let _ = write!(variants, "variant({}) ", fields.join(", "));
             }
             if let Some((number, _, numbers)) = &it.tag {
                 let _ = write!(variants, "discriminants {numbers:?} tag {number} ");
@@ -278,7 +326,14 @@ impl Cases {
             let _ = writeln!(text, "type t::T{index} {{ {} {variants}}}", written(&terms));
         }
         text + "type core::option::Option<t0> { variant() variant(t0) }\n\
-                type core::slice::RefSlice<t0> { variant(non_null, usize) }\n"
+                type core::result::Result<t0, t1> { variant(t0) variant(t1) }\n\
+                type core::slice::RefSlice<t0> { variant(non_null, usize) }\n\
+                type core::marker::PhantomData<t0> { variant() }\n\
+                type alloc::alloc::Global { variant() }\n\
+                type alloc::boxed::Box<t0, t1> { variant(non_null, t1) }\n\
+                type t::Object { variant(u64) }\n\
+                type t::Owned { term t0 = t::Object term t1 = alloc::alloc::Global term t2 = alloc::boxed::Box<t0, t1> variant(t2) }\n\
+                type t::Token { variant(unit) }\n"
     }
 
     /// As the source has it, with the path of the type in it.
@@ -288,6 +343,13 @@ impl Cases {
             Kind::Defined(it) => format!("\"T{it}\" \"t::T{it}\""),
             Kind::Optional => "\"Option<&u8>\"".into(),
             Kind::Slice(it) => format!("\"&[{}]\"", it.0),
+            Kind::Token => "\"Token\" \"t::Token\"".into(),
+            Kind::Opaque(Hold::Owned) => "\"Owned\" \"t::Owned\"".into(),
+            Kind::Opaque(Hold::Borrowed) => "\"&Object\" \"t::Object\"".into(),
+            Kind::Opaque(Hold::Optional) => "\"Option<Owned>\" \"t::Owned\"".into(),
+            Kind::Opaque(Hold::Fallible) => {
+                "\"Result<Owned, Token>\" \"t::Owned\" \"t::Token\"".into()
+            }
         }
     }
 
@@ -304,7 +366,10 @@ impl Cases {
     }
 
     pub fn interface(&self) -> interface::Interface {
-        let mut text = String::new();
+        let mut text = "public_type t::Object {\nfield \"a\" \"u64\" private\n}\n\
+             public_type t::Owned {\nrepr \"transparent\"\nfield \"object\" \"Box<Object>\" private\n}\n\
+             public_type t::Token {\nfield \"set\" \"()\" private\n}\n"
+            .to_string();
         for (index, it) in self.signatures.iter().enumerate() {
             let mut own = String::new();
             for it in &it.parameters {
@@ -332,6 +397,9 @@ impl Cases {
                 for (at, it) in fields.iter().enumerate() {
                     own += &self.field_in_interface(at, *it);
                 }
+                if it.has_phantom {
+                    own += "field \"last\" \"PhantomData<u64>\" private\n";
+                }
             }
             let _ = write!(text, "public_type t::T{index} {{\n{repr}\n{own}}}\n");
         }
@@ -346,6 +414,7 @@ impl Cases {
         };
         Binding {
             exports: names("f", "f"),
+            opaque: ["t::Object".to_string()].into(),
             imports: names("g", "g"),
         }
     }
@@ -359,6 +428,8 @@ impl Cases {
             Kind::Defined(it) => format!("T{it}"),
             Kind::Optional => "void *".into(),
             Kind::Slice(it) => format!("Slice_{}", it.1),
+            Kind::Opaque(_) => "struct Object *".into(),
+            Kind::Token => "void".into(),
         }
     }
 
@@ -422,7 +493,8 @@ impl Cases {
                 layout.size
             );
             for (variant, offsets) in layout.offsets.iter().enumerate() {
-                for (at, offset) in offsets.iter().enumerate().filter(|_| !it.is_transparent) {
+                let named = offsets.iter().take(it.variants[variant].len());
+                for (at, offset) in named.enumerate().filter(|_| !it.is_transparent) {
                     let place = if it.tag.is_some() {
                         format!("v{variant}.f{at}")
                     } else {
@@ -451,6 +523,15 @@ impl Cases {
                 into.push((place.into(), it.replace("(void *)", "").to_string()));
                 let last = into.last_mut().expect("it was just added");
                 last.1 = format!("(void *){}", last.1);
+            }
+            Kind::Token => {}
+            Kind::Opaque(hold) => {
+                let has_null = [Hold::Optional, Hold::Fallible].contains(&hold);
+                let it = match has_null && random.below(2) == 0 {
+                    true => "0".into(),
+                    false => address(random),
+                };
+                into.push((place.into(), format!("(struct Object *){it}")));
             }
             Kind::Slice(it) => {
                 into.push((
@@ -511,6 +592,9 @@ impl Cases {
             let (mut checks, mut before) = (String::new(), String::new());
             for (at, kind) in it.parameters.iter().enumerate() {
                 let name = format!("a{at}");
+                if *kind == Kind::Token {
+                    continue;
+                }
                 if let Kind::Slice(element) = kind {
                     own.extend([
                         format!("{} const *{name}", element.2),
@@ -564,7 +648,7 @@ impl Cases {
             );
             let call = format!("f{index}({})", given.join(", "));
             let _ = write!(calls, "static void call{index}(void) {{\n{before}");
-            if let Some(kind) = it.result {
+            if let Some(kind) = it.result.filter(|it| *it != Kind::Token) {
                 let mut leaves = Vec::new();
                 self.leaves(kind, "r", &mut random, &mut leaves);
                 let _ = writeln!(text, "  {result} r;");
@@ -604,6 +688,11 @@ fn written(terms: &[String]) -> String {
     all.collect::<Vec<_>>().join(" ")
 }
 
+/// An owned address of C's, which may be missing.
+fn owner(random: &mut Random) -> Kind {
+    Kind::Opaque(random.pick(&[Hold::Owned, Hold::Optional, Hold::Fallible]))
+}
+
 fn address(random: &mut Random) -> String {
     format!("0x{:x}u", 1 + random.next() % (1 << 47))
 }
@@ -631,7 +720,7 @@ fn number((_, mir, c): Scalar, random: &mut Random) -> String {
 // ---- What a module says of a call
 
 /// The lines of a module that say how a function of `f` or `g` is called, by its name.
-pub fn signatures(module: &str) -> BTreeMap<String, Vec<String>> {
+pub fn signatures(module: &str, has: impl Fn(&str) -> bool) -> BTreeMap<String, Vec<String>> {
     let mut structs: BTreeMap<&str, &str> = BTreeMap::new();
     for line in module.lines() {
         if let Some((name, fields)) = line.split_once(" = type ") {
@@ -652,8 +741,7 @@ pub fn signatures(module: &str) -> BTreeMap<String, Vec<String>> {
         let Some((name, rest)) = rest.split_once('(') else {
             continue;
         };
-        let digits = name.strip_prefix(['f', 'g']).unwrap_or("-");
-        if digits.is_empty() || !digits.bytes().all(|it| it.is_ascii_digit()) {
+        if !has(name) {
             continue;
         }
         let mut words = vec![format!("-> {}", flat(&plain(result), &structs).join(" "))];
@@ -666,6 +754,12 @@ pub fn signatures(module: &str) -> BTreeMap<String, Vec<String>> {
         found.insert(name.to_string(), words);
     }
     found
+}
+
+/// Whether a function is one of ours, by its name.
+pub fn is_own(name: &str) -> bool {
+    let digits = name.strip_prefix(['f', 'g']).unwrap_or_default();
+    !digits.is_empty() && digits.bytes().all(|it| it.is_ascii_digit())
 }
 
 /// The parameters of a list, up to the `)` that ends it.

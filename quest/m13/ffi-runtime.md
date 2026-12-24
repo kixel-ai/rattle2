@@ -14,7 +14,8 @@ A Rattle crate decides who may use a handle, a buffer or a borrow that crosses t
   - Any other use fails with the `Status` that it has today, before code of the crate runs.
   - What C has to keep is in the `requires` alone: a handle that wasn't freed, a buffer as long as it says, and a call from no signal handler.
 - Start with one count for each handle, without the table that keeps readers on many threads apart ([BRAVO](/snek-std/src/borrow.rs)). Measure one handle that 1, 8 and 32 threads read. Bring the table back, proven, only if `moq` has a handle that so many threads share.
-- A buffer of another library in the process is freed through a function pointer from it, by [`mir2llvm_call`](/README.md#a-library-that-c-calls), the runtime's function that calls one. Declare that once, with its model, for the runtime and [the C functions](/quest/m13/ffi-glue-c.md). No proof covers what it calls, so name that in the README.
+- **What crosses has a type, and never is a bare address where there is a rule about it**, [as with CPython](/README.md#cpythons-rules-as-types): a handle that C gives back is a linear value, one that it lends is a reference, and what a use can fail with is a `Result`.
+- A buffer of another library in the process is freed through a function pointer from it, by [`mir2llvm_call`](/README.md#a-library-that-c-calls), the runtime's function that calls one. The two are one linear value, which freeing uses up. Declare it once, with its model, for the runtime and [the C functions](/quest/m13/ffi-glue-c.md). No proof covers what it calls, so name that in the README.
 - **Test** it from a C program, with what [`handles.c`](/snek-ffi/replay/handles.c) and `snek-std`'s `tests/runtime` do, under AddressSanitizer. List for each model in `tests/models` which claim of the proof takes its place, and keep any that none does.
 - Count instructions of a call, a borrow and a buffer against today's runtime.
 

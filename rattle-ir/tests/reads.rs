@@ -80,7 +80,9 @@ fn what_c_shares() {
             "    ensures { get_elem? values.now 0 ≡ Some result };"
         ]
     );
-    assert!(read.imports["c_abi_raw::call"].is_unsafe);
+    let visit = &read.imports["c_abi_raw::call"].parameters[0].ty;
+    assert_eq!(visit.text, "&mut Visit<'_>");
+    assert_eq!(visit.paths, ["c_abi_raw::Visit"]);
     assert!(!read.functions.contains_key("c_abi_raw::first"));
     assert_eq!(read.types["c_abi_raw::Sample"].reprs, ["C"]);
     assert_eq!(read.types["c_abi_raw::Side"].reprs, ["u8"]);
@@ -94,6 +96,9 @@ fn what_c_shares() {
         assert!(program.functions.contains_key(&path), "MIR has no {path}");
     }
 
+    let one = "public_import c::f {\n    unsafe\n    source pub unsafe fn f();\n}\n";
+    let read = interface::parse("c", one).expect("an interface");
+    assert!(read.imports["c::f"].is_unsafe);
     let twice = "public_import c::f {\n}\npublic_import c::f {\n}\n";
     assert!(interface::parse("c", twice).is_err());
     let elsewhere = "public_fn c::f {\nsource pub fn f();\n}\n";

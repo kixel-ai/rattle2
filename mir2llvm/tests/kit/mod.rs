@@ -7,6 +7,7 @@ pub mod tools;
 
 use mir2llvm::{Binding, Options, Request, Target};
 use rattle_ir::interface::{self, Interface};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// What the command line calls a target.
@@ -25,8 +26,16 @@ pub fn name(target: Target) -> &'static str {
     }
 }
 
-/// What the `[c]` of a crate says: the names in C, and the C files that are part of the library.
-pub fn binding(folder: &Path) -> Result<(Binding, Vec<PathBuf>), String> {
+/// What the `[c]` of a crate says.
+pub struct Foreign {
+    pub binding: Binding,
+    /// The C files that are part of the library.
+    pub sources: Vec<PathBuf>,
+    /// The names that only the process has which loads it.
+    pub host: BTreeSet<String>,
+}
+
+pub fn foreign(folder: &Path) -> Result<Foreign, String> {
     let path = folder.join("snek.toml");
     let text = std::fs::read_to_string(&path).map_err(|it| format!("{path:?}: {it}"))?;
     let manifest: toml::Table = text.parse().map_err(|it| format!("{path:?}: {it}"))?;
@@ -37,14 +46,21 @@ pub fn binding(folder: &Path) -> Result<(Binding, Vec<PathBuf>), String> {
         all.filter_map(|(path, name)| Some((path.clone(), name.as_str()?.to_string())))
             .collect()
     };
-    let sources = c.get("sources").and_then(|it| it.as_array());
-    let sources = sources.into_iter().flatten();
-    let sources = sources.filter_map(|it| Some(folder.join(it.as_str()?)));
-    let binding = Binding {
-        exports: names("exports"),
-        imports: names("imports"),
+    let list = |key: &str| {
+        let all = c.get(key).and_then(|it| it.as_array());
+        let all = all.into_iter().flatten();
+        all.filter_map(|it| Some(it.as_str()?.to_string()))
+            .collect::<Vec<_>>()
     };
-    Ok((binding, sources.collect()))
+    Ok(Foreign {
+        binding: Binding {
+            exports: names("exports"),
+            imports: names("imports"),
+            opaque: list("opaque").into_iter().collect(),
+        },
+        sources: list("sources").iter().map(|it| folder.join(it)).collect(),
+        host: list("host").into_iter().collect(),
+    })
 }
 
 /// A Rattle crate that has a translation.

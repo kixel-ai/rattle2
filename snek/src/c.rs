@@ -52,6 +52,7 @@ pub fn run(task: Task) -> Result<()> {
         modules: Vec::new(),
         sources: Vec::new(),
         exports: BTreeSet::new(),
+        host: BTreeSet::new(),
         level: task.level,
         limit: LIMIT,
     };
@@ -66,6 +67,7 @@ pub fn run(task: Task) -> Result<()> {
         library
             .sources
             .extend(c.sources.iter().map(|it| folder.join(it)));
+        library.host.extend(c.host.iter().cloned());
         for it in binding.exports.into_values() {
             if !library.exports.insert(it.clone()) {
                 bail!("two of these crates export {it}");
@@ -95,6 +97,7 @@ fn binding(c: &C) -> Binding {
     Binding {
         exports: c.exports.clone(),
         imports: c.imports.clone(),
+        opaque: c.opaque.clone(),
     }
 }
 

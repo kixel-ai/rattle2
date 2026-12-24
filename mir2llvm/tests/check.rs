@@ -8,9 +8,10 @@
 mod kit;
 
 use kit::replay::{self, SUBJECTS, Subject};
-use kit::{Crate, caller, cases, tools};
-use mir2llvm::library::{self, Library};
-use mir2llvm::{Binding, Facts, Mistake, Options, Request, Target};
+use kit::{Crate, Foreign, caller, cases, tools};
+use mir2llvm::library::{self, Built, Library};
+use mir2llvm::{Facts, Mistake, Options, Request, Target};
+use rattle_ir::interface::Interface;
 use rattle_ir::{interface, proof};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -278,14 +279,7 @@ fn replay(replay: &Replay, variant: &Variant, folder: &Path) -> Result<()> {
         };
         command.env(search, folder);
         if variant.options.is_sanitized {
-            let runtime = tools::address_sanitizer()?;
-            let preload = if cfg!(target_os = "macos") {
-                "DYLD_INSERT_LIBRARIES"
-            } else {
-                "LD_PRELOAD"
-            };
-            command.env(preload, runtime);
-            command.env("ASAN_OPTIONS", "detect_leaks=1");
+            sanitize(&mut command)?;
         }
         tools::run(&mut command)?;
     }
@@ -360,8 +354,57 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
         "c_abi_second",
         move |folder| {
             linked(root, folder, &all(), |it| {
-                it.imports
-                    .insert("c_abi_raw::first".into(), "c_abi_second".into());
+                let imports = &mut it.binding.imports;
+                imports.insert("c_abi_raw::first".into(), "c_abi_second".into());
+            })
+        },
+    ));
+    for variant in [tested(), all()] {
+        jobs.push(Job {
+            name: format!("cpython-{}", variant.name),
+            run: Box::new(move |folder| python(root, folder, &variant, |_| ())),
+        });
+    }
+    jobs.push(Job {
+        name: "cpython-header".into(),
+        run: Box::new(move |folder| header(root, folder, |_| ())),
+    });
+    jobs.push(seen(
+        "cpython-another",
+        "CPython's PyErr_Occurred is `-> ptr`, and not `-> void`",
+        move |folder| {
+            header(root, folder, |it| {
+                let imports = &mut it.binding.imports;
+                imports.insert("cpython_raw::PyErr_Clear".into(), "PyErr_Occurred".into());
+            })
+        },
+    ));
+    // It has the same signature, so only counting shows that a reference is never given back.
+    jobs.push(seen("cpython-IncRef", "leaks", move |folder| {
+        python(root, folder, &all(), |it| {
+            it.host.remove("Py_DecRef");
+            it.host.insert("Py_IncRef".into());
+            let imports = &mut it.binding.imports;
+            imports.insert("cpython_raw::Py_DecRef".into(), "Py_IncRef".into());
+        })
+    }));
+    // CPython then gets an address as the length, and has no such memory.
+    jobs.push(seen("cpython-SwappedSlice", "MemoryError", move |folder| {
+        let mut variant = all();
+        variant.options.mistake = Some(Mistake::SwappedSlice);
+        python(root, folder, &variant, |_| ())
+    }));
+    jobs.push(seen("cpython-unlisted", "PyBytes_Size", move |folder| {
+        python(root, folder, &all(), |it| {
+            it.host.remove("PyBytes_Size");
+        })
+    }));
+    jobs.push(seen(
+        "cpython-uncalled",
+        "doesn't take PyBytes_AsString from",
+        move |folder| {
+            python(root, folder, &all(), |it| {
+                it.host.insert("PyBytes_AsString".into());
             })
         },
     ));
@@ -384,35 +427,18 @@ fn seen<'t>(
     }
 }
 
-/// Makes the libraries of `c_abi_models`, and has a C program make the recorded calls through each.
+/// The library of `c_abi`, shared and static, and a C program that makes the recorded calls again. That is what `just c` makes.
 fn linked(
     root: &Path,
     folder: &Path,
     variant: &Variant,
-    changes: impl Fn(&mut Binding),
+    changes: impl Fn(&mut Foreign),
 ) -> Result<String> {
     let own = root.join("rattle/c_abi_models");
-    let (mut binding, sources) = kit::binding(&own)?;
-    let interface = interface::parse("c_abi_models", &proof::interface(&own)?)?;
-    library::check_axioms(&own, &binding, &interface)?;
-    changes(&mut binding);
-    let request = Request {
-        binding: Some(&binding),
-        interface: Some(&interface),
-        ..Request::default()
-    };
+    let (built, interface, foreign) = library(&own, "c_abi", folder, variant, changes)?;
     let options = &variant.options;
-    let library = Library {
-        name: "c_abi",
-        modules: vec![mir2llvm::translate(&proof::mir(&own)?, &request, options)?],
-        sources,
-        exports: binding.exports.values().cloned().collect(),
-        level: variant.level,
-        limit: tools::LIMIT,
-    };
-    let built = library.build(options, folder)?;
     let calls = proof::read(&own.join("mir/calls.txt"))?;
-    let (text, count) = caller::program(&interface, &binding, &calls)?;
+    let (text, count) = caller::program(&interface, &foreign.binding, &calls)?;
     let source = folder.join("calls.c");
     std::fs::write(&source, text).map_err(|it| it.to_string())?;
     for (kind, library) in [("shared", &built.shared), ("static", &built.archive)] {
@@ -431,6 +457,117 @@ fn linked(
         tools::run(&mut Command::new(&program)).map_err(|it| format!("{kind}: {it}"))?;
     }
     Ok(format!(" ({count} calls)"))
+}
+
+/// Makes the library of a crate with a `[c]`, as it is after these changes.
+fn library(
+    own: &Path,
+    name: &str,
+    folder: &Path,
+    variant: &Variant,
+    changes: impl Fn(&mut Foreign),
+) -> Result<(Built, Interface, Foreign)> {
+    let options = &variant.options;
+    let (module, interface, foreign) = bound(own, options, changes)?;
+    let library = Library {
+        name,
+        modules: vec![module],
+        sources: foreign.sources.clone(),
+        exports: foreign.binding.exports.values().cloned().collect(),
+        host: foreign.host.clone(),
+        level: variant.level,
+        limit: tools::LIMIT,
+    };
+    let built = library.build(options, folder)?;
+    Ok((built, interface, foreign))
+}
+
+/// The module of a crate with a `[c]`, as it is after these changes.
+fn bound(
+    own: &Path,
+    options: &Options,
+    changes: impl Fn(&mut Foreign),
+) -> Result<(String, Interface, Foreign)> {
+    let mut foreign = kit::foreign(own)?;
+    let interface = interface::parse("the interface", &proof::interface(own)?)?;
+    library::check_axioms(own, &foreign.binding, &interface)?;
+    changes(&mut foreign);
+    let request = Request {
+        binding: Some(&foreign.binding),
+        interface: Some(&interface),
+        ..Request::default()
+    };
+    let module = mir2llvm::translate(&proof::mir(own)?, &request, options)?;
+    Ok((module, interface, foreign))
+}
+
+/// CPython loads the library of `cpython_bytes` and makes the recorded calls again. What that calls is CPython's own.
+fn python(
+    root: &Path,
+    folder: &Path,
+    variant: &Variant,
+    changes: impl Fn(&mut Foreign),
+) -> Result<String> {
+    let own = root.join("rattle/cpython_models");
+    let (built, _, _) = library(&own, "cpython_bytes", folder, variant, changes)?;
+    let mut python = Command::new("python3");
+    python.arg("-I").arg(root.join("mir2llvm/tests/cpython.py"));
+    python.arg(&built.shared).arg(own.join("mir/calls.txt"));
+    if variant.options.is_sanitized {
+        sanitize(&mut python)?;
+        // Or the sanitizer sees only the blocks that hold many of CPython's.
+        python.env("PYTHONMALLOC", "malloc");
+    }
+    let said = tools::run(&mut python)?;
+    Ok(format!(" ({})", said.trim()))
+}
+
+/// Compares how we call each of CPython's functions with what `clang` makes of the declarations in CPython's own header.
+fn header(root: &Path, folder: &Path, changes: impl Fn(&mut Foreign)) -> Result<String> {
+    std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
+    let options = tested().options;
+    let own = root.join("rattle/cpython_models");
+    let (module, _, foreign) = bound(&own, &options, changes)?;
+    let names: BTreeSet<&str> = foreign
+        .binding
+        .imports
+        .values()
+        .map(String::as_str)
+        .collect();
+    let print = "import sysconfig; print(sysconfig.get_path('include'))";
+    let include = tools::run(Command::new("python3").args(["-I", "-c", print]))?;
+    let mut text = "#define Py_LIMITED_API 0x030b0000\n#include <Python.h>\n".to_string();
+    for it in &names {
+        text += &format!("void *address_of_{it}(void) {{ return (void *){it}; }}\n");
+    }
+    let source = folder.join("header.c");
+    std::fs::write(&source, text).map_err(|it| it.to_string())?;
+    let mut clang = tools::clang(options.target);
+    clang.args(["-S", "-emit-llvm", "-O0", "-o", "-", "-isystem"]);
+    clang.arg(include.trim()).arg(&source);
+    let theirs = cases::signatures(&tools::run(&mut clang)?, |it| names.contains(it));
+    let ours = cases::signatures(&module, |it| names.contains(it));
+    for it in &names {
+        let (Some(own), Some(header)) = (ours.get(*it), theirs.get(*it)) else {
+            return Err(format!("{it} isn't declared in both"));
+        };
+        if !cases::are_same(options.target, own, header) {
+            let (own, header) = (own.join(", "), header.join(", "));
+            return Err(format!("CPython's {it} is `{header}`, and not `{own}`"));
+        }
+    }
+    Ok(format!(" ({} functions)", names.len()))
+}
+
+/// Loads AddressSanitizer before a program that wasn't built with it.
+fn sanitize(command: &mut Command) -> Result<()> {
+    let preload = match cfg!(target_os = "macos") {
+        true => "DYLD_INSERT_LIBRARIES",
+        false => "LD_PRELOAD",
+    };
+    command.env(preload, tools::address_sanitizer()?);
+    command.env("ASAN_OPTIONS", "detect_leaks=1");
+    Ok(())
 }
 
 /// The variant that looks for the most.
@@ -544,10 +681,10 @@ fn crossings(folder: &Path, mistake: Option<Mistake>) -> Result<String> {
             mistake,
             ..Options::default()
         };
-        let ours = cases::signatures(&translate(&options)?);
+        let ours = cases::signatures(&translate(&options)?, cases::is_own);
         let mut clang = tools::clang(target);
         clang.args(["-std=c23", "-S", "-emit-llvm", "-O0", "-o", "-"]);
-        let theirs = cases::signatures(&tools::run(clang.arg(&source))?);
+        let theirs = cases::signatures(&tools::run(clang.arg(&source))?, cases::is_own);
         if ours.len() != 2 * cases.count() || !ours.keys().eq(theirs.keys()) {
             return Err(format!("{} has other functions", kit::name(target)));
         }

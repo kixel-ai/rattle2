@@ -127,6 +127,14 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         thread_locals: Names::new(),
         queue: VecDeque::new(),
     };
+    for it in request.binding.iter().flat_map(|it| &it.opaque) {
+        if !emitter.types.program.definitions.contains_key(it) {
+            return Err(format!(
+                "{it} can't be opaque: this program has no such type"
+            ));
+        }
+        emitter.types.hide(it);
+    }
     let mut exports = String::new();
     for path in request.exports {
         exports += &emitter

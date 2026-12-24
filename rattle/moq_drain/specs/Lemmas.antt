@@ -1,10 +1,13 @@
 -- What the proofs need of a table.
 from RattleGenerated.Prelude use
-    None, Option, Some, List, [], cond, eqb, false, true, ℕ, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, refl
-from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
-from Rattle.core.specs.Traits.Cmp use Equal, is_eq, nat_cmp
+    None, Option, Some, List, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌<◌, ◌||◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌∷◌, refl
+from Rattle.core.specs.Lemmas.Traits.Cmp use all_tied, nat_total, then_total, total_on
+from Rattle.core.specs.Traits.Cmp use Equal, IsTotalOrder, is_eq, nat_cmp
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_drain.specs.Due use due_cmp, is_due, is_pair, is_there
 from Rattle.moq_drain.specs.Table use at
-from Rattle.std.specs.Collections.BTree use Ascends, altered
+from Rattle.rangemap.specs.OneSided use IsAtOrAfter
+from Rattle.std.specs.Collections.BTree use Ascends, altered, lookup
 from Rattle.std.specs.Lemmas.Ordered use lookup-inserted, lookup-removed
 from std.Bool use Bool
 from std.Path use ap, sym, ◌∙◌
@@ -27,3 +30,49 @@ removed_at id map k ascends =
 pub none_there : {V : Type 0} (map : List (ℕ × V)) → ((k : ℕ) → at map k ≡ None) → map ≡ []
 none_there [] _ = refl
 none_there (first ∷ rest) none = absurd (grind_qf (none first.0))
+
+-- By the time first, and then by the number.
+pub due_total : IsTotalOrder due_cmp
+due_total =
+    then_total (total_on (λ (it : Instant × ℕ). it.0.nanos) (then_total nat_total all_tied))
+      (total_on (λ (it : Instant × ℕ). it.1) (then_total nat_total all_tied))
+
+pub same_pair : (at : Instant) (k : ℕ) (by : Instant) (id : ℕ) → is_eq (due_cmp (at, k) (by, id)) ≡ is_pair at k by id
+same_pair at k by id = grind
+
+there_cond : (is : Bool) (one two : Option (Unit {0})) → is_there (cond is one two) ≡ cond is (is_there one) (is_there two)
+there_cond false _ _ = refl
+there_cond true _ _ = refl
+
+pub due_set : (by : Instant) (id : ℕ) (map : List ((Instant × ℕ) × Unit {0})) (at : Instant) (k : ℕ)
+    → Ascends due_cmp map
+    → is_due (altered (due_cmp (by, id)) (Some ((by, id), tt)) (Some tt) map) at k ≡ (is_pair at k by id || is_due map at k)
+due_set by id map at k ascends =
+    ap is_there (lookup-inserted due_total (by, id) tt (at, k) map ascends)
+    ∙ grind (there_cond (is_eq (due_cmp (at, k) (by, id))) (Some tt), same_pair at k by id)
+
+pub due_removed : (by : Instant) (id : ℕ) (map : List ((Instant × ℕ) × Unit {0})) (at : Instant) (k : ℕ)
+    → Ascends due_cmp map
+    → is_due (altered (due_cmp (by, id)) None None map) at k ≡ (not (is_pair at k by id) && is_due map at k)
+due_removed by id map at k ascends =
+    ap is_there (lookup-removed due_total (by, id) (at, k) map ascends)
+    ∙ grind (there_cond (is_eq (due_cmp (at, k) (by, id))) None, same_pair at k by id)
+
+-- What the first one after the earliest time there is says of all.
+pub first_due : (map : List ((Instant × ℕ) × Unit {0})) (it : Instant × ℕ)
+    → IsAtOrAfter due_cmp (record { nanos = 0 }, 0) map (Some (it, tt))
+    → (is_due map it.0 it.1 ≡ true) × ((at : Instant) (k : ℕ) → is_due map at k ≡ true → it.0.nanos ≤ at.nanos)
+first_due map it found = (ap is_there found.0, λ at k. by at k (lookup (due_cmp (at, k)) map) refl)
+  where
+    by : (at : Instant) (k : ℕ) (there : Option (Unit {0})) → lookup (due_cmp (at, k)) map ≡ there
+        → is_there (lookup (due_cmp (at, k)) map) ≡ true → it.0.nanos ≤ at.nanos
+    by at k None none is = absurd (grind only (none, is))
+    by at k (Some tt) some _ = grind (found.2 (at, k) tt some)
+
+pub none_due : (map : List ((Instant × ℕ) × Unit {0})) → IsAtOrAfter due_cmp (record { nanos = 0 }, 0) map None
+    → (at : Instant) (k : ℕ) → is_due map at k ≡ false
+none_due map none at k = by (lookup (due_cmp (at, k)) map) refl
+  where
+    by : (there : Option (Unit {0})) → lookup (due_cmp (at, k)) map ≡ there → is_there (lookup (due_cmp (at, k)) map) ≡ false
+    by None is = ap is_there is
+    by (Some tt) is = absurd (grind (none (at, k) tt is))

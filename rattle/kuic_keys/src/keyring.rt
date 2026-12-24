@@ -108,6 +108,15 @@ impl<H: HeaderKey, S: PacketKey, O: OpenKey> Keyring<H, S, O> {
         }
     }
 
+    /// Whether the keys of the phase before are kept. Until they go, where a path began this phase tells its packets apart.
+    #[inline]
+    pub fn keeps_prev(&self) -> bool {
+        match &self.one_rtt {
+            Some(data) => data.keeps_prev(),
+            None => false,
+        }
+    }
+
     #[inline]
     pub fn is_confirmed(&self) -> bool
         ensures { result ≡ self.now.confirmed }

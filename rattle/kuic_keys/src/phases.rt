@@ -86,6 +86,13 @@ impl<H: HeaderKey, S: PacketKey, O: OpenKey> Phases<H, S, O> {
         self.phase
     }
 
+    #[inline]
+    pub fn keeps_prev(&self) -> bool
+        ensures { result ≡ specs.some self.now.kept }
+    {
+        self.prev.is_some()
+    }
+
     /// Whether enough was sealed with this key.
     #[inline]
     pub fn is_due(&self) -> bool {

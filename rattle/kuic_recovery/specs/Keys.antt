@@ -1,0 +1,24 @@
+-- What the keys of the tests open.
+from Prim.Native.Nat use bit_xor
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, leb, length, take, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
+from native.List use get_or
+
+abbrev pub step : (sum byte : ℕ) → ℕ
+step sum byte = bit_xor (sum % 0x80 * 2 + sum / 0x80) byte
+
+abbrev pub sum : (key : ℕ) → List ℕ → ℕ
+sum key [] = key
+sum key (byte ∷ rest) = sum (step key byte) rest
+
+abbrev pub mix : (secret path number : ℕ) → ℕ
+mix secret path number = bit_xor (bit_xor (number % 0x100) (path % 0x100)) secret
+
+-- Behind a packet are the sum of its bytes, its key, and the sum's bits turned over.
+abbrev pub is_good : (key : ℕ) (packet : List ℕ) (end : ℕ) → Bool
+is_good key packet end =
+    eqb (get_or packet end 0) (sum key (take end packet))
+    && (eqb (get_or packet (end + 1) 0) key && eqb (get_or packet (end + 2) 0) (0xff - sum key (take end packet)))
+
+abbrev pub opens : (secret path number header_len : ℕ) (packet : List ℕ) → Option ℕ
+opens secret path number header_len packet =
+    cond (leb 3 (length packet - header_len) && is_good (mix secret path number) packet (length packet - 3)) (Some (length packet - 3 - header_len)) None

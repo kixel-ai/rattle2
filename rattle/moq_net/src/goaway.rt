@@ -13,8 +13,8 @@ pub fn error(refused: Refused) -> Error {
 }
 
 /// Leave the session for another to the same peer. `relay` is whether the session links two relays: this side declared a
-/// Node ID, and the peer did or has yet to say. A GOAWAY would name this whole node as draining to the mesh, so it is sent
-/// only to any other peer, which has no other way to learn of it.
+/// Node ID, and the peer did or has yet to say. A relay learns from the routes over the session that they drain, and any other
+/// peer only from a GOAWAY.
 pub fn leave(drain: &mut Drain, relay: bool) -> Result<(), Error> {
     if relay {
         drain.leave();

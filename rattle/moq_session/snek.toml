@@ -18,6 +18,7 @@ deps = [
   "session_answer",
   "session_asks",
   "session_routes",
+  "session_lists",
 ]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
@@ -44,6 +45,9 @@ exports = [
   "moq_session::edge::impl-Endpoint::is_quiet",
   "moq_session::edge::impl-Endpoint::is_synced",
   "moq_session::edge::impl-Endpoint::leave",
+  "moq_session::edge::impl-Endpoint::list",
+  "moq_session::edge::impl-Endpoint::listed",
+  "moq_session::edge::impl-Endpoint::listed_name",
   "moq_session::edge::impl-Endpoint::new",
   "moq_session::edge::impl-Endpoint::next",
   "moq_session::edge::impl-Endpoint::open_reader",
@@ -52,12 +56,16 @@ exports = [
   "moq_session::edge::impl-Endpoint::poll",
   "moq_session::edge::impl-Endpoint::pop_woken",
   "moq_session::edge::impl-Endpoint::publish",
+  "moq_session::edge::impl-Endpoint::publish_datagrams",
   "moq_session::edge::impl-Endpoint::recv",
   "moq_session::edge::impl-Endpoint::reset",
+  "moq_session::edge::impl-Endpoint::set_complete",
   "moq_session::edge::impl-Endpoint::stopped",
   "moq_session::edge::impl-Endpoint::subscribe",
   "moq_session::edge::impl-Endpoint::unannounce",
+  "moq_session::edge::impl-Endpoint::unlist",
   "moq_session::edge::impl-Endpoint::unpublish",
+  "moq_session::edge::impl-Endpoint::unpublish_datagrams",
   "moq_session::edge::impl-Endpoint::unsubscribe",
   "moq_session::edge::impl-Endpoint::unwant",
   "moq_session::edge::impl-Endpoint::update",
@@ -85,6 +93,11 @@ exports = [
   "moq_session::edge::impl-Endpoint::want_estimate",
   "moq_session::edge::impl-Endpoint::with_config",
   "moq_session::edge::impl-Endpoint::withdraw",
+  "moq_session::edge::impl-Identity::as_str",
+  "moq_session::edge::impl-Identity::copy",
+  "moq_session::edge::impl-Identity::is_minted",
+  "moq_session::edge::impl-Identity::named",
+  "moq_session::edge::impl-Info::new",
   "moq_session::edge::impl-Origin::new",
   "moq_session::edge::impl-Rights::all",
   "moq_session::edge::impl-Rights::none",
@@ -96,6 +109,7 @@ exports = [
   "moq_session::cases::pair_cases",
   "moq_session::cases::peer_cases",
   "moq_session::life::life_cases",
+  "moq_session::naming::list_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -104,6 +118,7 @@ interpreted = [
   "moq_session::cases::pair_cases",
   "moq_session::cases::peer_cases",
   "moq_session::life::life_cases",
+  "moq_session::naming::list_cases",
 ]
 
 # What `snek rs bench` compares it with.

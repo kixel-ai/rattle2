@@ -1,4 +1,4 @@
-//! What the scripts call, by names that the real crates have too in `parity/wire`.
+//! What the scripts call, by names that the real crates have too in `parity/net`.
 
 use std::collections::BTreeSet;
 use std::fmt::{Debug, Write};
@@ -133,15 +133,15 @@ impl Hub {
         self.node.disconnect(key);
     }
 
-    pub fn forward(&self, tag: u64, named: Option<NodeName>, broadcast: &Broadcast) -> Forward {
+    pub fn forward(&mut self, tag: u64, named: Option<NodeName>, broadcast: &Broadcast) -> Forward {
         self.node.forward(tag, named, broadcast)
     }
 
-    pub fn blocks(&self, broadcast: &Broadcast) -> bool {
+    pub fn blocks(&mut self, broadcast: &Broadcast) -> bool {
         self.node.blocks(broadcast)
     }
 
-    pub fn blocks_for(&self, tag: u64, broadcast: &Broadcast) -> bool {
+    pub fn blocks_for(&mut self, tag: u64, broadcast: &Broadcast) -> bool {
         self.node.blocks_for(tag, broadcast)
     }
 
@@ -151,6 +151,10 @@ impl Hub {
 
     pub fn wire(&mut self, key: u64) -> Option<Msg> {
         self.node.wire(key)
+    }
+
+    pub fn presented(&self, key: u64) -> usize {
+        self.node.presented(key)
     }
 
     pub fn serve(&mut self, key: u64) -> Option<Output> {
@@ -163,6 +167,10 @@ impl Hub {
 
     pub fn reshape(&mut self, key: u64, edit: Edit) -> Result<(), Error> {
         self.node.reshape(key, edit)
+    }
+
+    pub fn price(&mut self, key: u64, cost: u64) -> Result<(), Error> {
+        self.node.price(key, cost)
     }
 
     pub fn flush(&mut self) {

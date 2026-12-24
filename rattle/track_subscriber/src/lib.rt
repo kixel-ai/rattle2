@@ -1,0 +1,7 @@
+//! A reader of many ranges of a track at once: moq-net's `track::Subscriber`. It says which group is next, and opens a reader of
+//! `track_engine` for it.
+#![total]
+
+mod spans;
+pub mod subscriber;
+mod unread;

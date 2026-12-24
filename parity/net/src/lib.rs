@@ -7,19 +7,32 @@ pub mod scripts;
 #[path = "../../words.rs"]
 mod words;
 
+use rand::SeedableRng;
+use rand_pcg::Pcg64Mcg;
+
 use words::Work;
 
 /// Compares a crate with moq's own on that many random inputs of each kind, or records inputs and what the real crates answer,
-/// for the tests that can't download them. With `again NAME BYTES`, compares that script once more.
+/// for the tests that can't download them. With `again NAME BYTES`, compares that script once more, and with `only NAME COUNT` that
+/// many random ones of that kind.
 pub fn run() {
     let words: Vec<_> = std::env::args().skip(1).collect();
-    if run::again(&words, &[&scripts::SCRIPTS, &scripts::MODEL]) {
+    if run::again(
+        &words,
+        &[&scripts::SCRIPTS, &scripts::MODEL, &scripts::ROUTES],
+    ) {
         return;
     }
     let (name, work) = words::asked();
     match (name.as_str(), work) {
         ("moq_wire", Work::Record) => record::print(),
         ("moq_model", Work::Record) => record::print_model(),
+        // The route layer needs longer scripts.
+        ("moq_route", Work::Record) => {
+            let mut random = Pcg64Mcg::seed_from_u64(10);
+            run::print(&mut random, &scripts::ROUTES, 120, 200);
+        }
+        ("moq_route", Work::Compare(count)) => run::fuzz(&scripts::ROUTES, count, 400),
         ("moq_wire", Work::Compare(count)) => {
             run::fuzz(&scripts::SCRIPTS, count / 8, 160);
             scripts::fuzz_announces(count / 8);

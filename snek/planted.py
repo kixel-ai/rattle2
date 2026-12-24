@@ -75,11 +75,11 @@ UNIT = [
     ("modules.rs", "it.split(\"//\").next().unwrap_or(it)", "it"),
     ("modules.rs", "                reached.push(*own);\n", ""),
     # What Rattle prints.
-    ("goals.rs", "        reader.take(line);", "        if line.len() < 200 {\n            reader.take(line);\n        }"),
-    ("goals.rs", "            if printed != report.problems.len()", "            if printed < report.problems.len()"),
-    ("goals.rs", "self.known.remove(index);", "let _ = index;"),
-    ("goals.rs", "    reader.unparsed.append(&mut reader.unused);\n", ""),
-    ("goals.rs", "                None => self.unparsed.push(line.to_owned()),", "                None => {}"),
+    ("goals.rs", "            reader.take(at, line);", "            if line.len() < 200 {\n                reader.take(at, line);\n            }"),
+    ("goals.rs", "count.min(MOST_PRINTED) == report.problems.len()", "count.min(MOST_PRINTED) <= report.problems.len()"),
+    ("goals.rs", "self.known.retain(|it| !lost.contains(&it.name.as_str()));", "let _ = lost;"),
+    ("goals.rs", "        unparsed.append(&mut reader.unused);\n", ""),
+    ("goals.rs", "                None => self.refuse(at, whole),", "                None => {}"),
     # Why a step ran.
     ("explain.rs", "(State::Reused(_), ..) => Why::Reused", "(State::Reused(_), ..) => Why::New"),
     ("explain.rs", "        changes.extend(removed.cloned());\n", "        let _ = removed;\n"),

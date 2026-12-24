@@ -1,0 +1,8 @@
+-- The names that the crate's clauses use.
+
+pub mod Lemmas
+pub mod Pieces
+pub mod Printed
+pub mod Reading
+unfoldable pub from Pieces use *
+unfoldable pub from Reading use *

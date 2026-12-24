@@ -5,7 +5,7 @@ mod cases;
 
 use cases::Case;
 use parity_wire::run::Script;
-use parity_wire::scripts::{ROUTES, TRACK};
+use parity_wire::scripts::TRACK;
 use swole::bench;
 
 fn all() -> Vec<Case> {
@@ -15,11 +15,8 @@ fn all() -> Vec<Case> {
             cases::pair(&format!("{name}/{kind}"), inputs, original, port)
         })
     };
-    let route = include_str!("../../../rattle/moq_route/moq.txt");
     let track = include_str!("../../../rattle/moq_track/moq.txt");
-    of("moq_route", route, &ROUTES)
-        .chain(of("moq_track", track, &TRACK))
-        .collect()
+    of("moq_track", track, &TRACK).collect()
 }
 
 #[bench(args = all(), setup = Case::ready)]

@@ -1,0 +1,11 @@
+deps = []
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# Nothing ships it: only its tests run it, beside `snek`.
+targets = ["host"]
+# What safe Rust can call.
+exports = ["snek_goals::replay::replay", "snek_goals::replay::replayed"]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["snek_goals::replay::replayed"]

@@ -1,17 +1,23 @@
 //! What safe Rust drives: one session with an engine of its own. It can't have a linear value, so this holds both and only
 //! ends them when it is dropped.
 
-use crate::session::{Action, Next, STREAMS_MAX, Session};
+use crate::session::{Action, Next, Options, STREAMS_MAX, Session};
+use crate::stream::Notice;
+use kixel_net::{Prefix, Prefixes};
+use moq_coding::SessionError;
+use moq_lite::ProbeLevel;
+use session_control::access::Rights as Held;
 use session_tracks::publish::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
+use kio::clock::Instant;
 use moq_coding::Order;
 use moq_lite::{Anchor, Position, Range};
-use moq_track::config::Config;
-use moq_track::engine::{Engine, Event as Told, Taken};
-use moq_track::read::Step as Found;
+use track_engine::config::Config as Slabs;
+use track_engine::engine::{Engine, Event as Told, Taken};
+use track_engine::read::Step as Found;
 use std::slot::{self, Slot};
 use std::time::Duration;
-use track_parts::table::Id;
+use track_ledger::table::Id;
 
 /// A stream of the session, until `next` said how both of its halves ended.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,6 +42,93 @@ pub struct Group(Id);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Reader(Id);
 
+/// One of our tokens, until it is withdrawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Token(u64);
+
+impl Token {
+    /// What tells it from any other that this endpoint has or had.
+    pub fn serial(self) -> u64 {
+        self.0
+    }
+}
+
+/// What a peer may do with the paths of this side. It starts with nothing.
+#[derive(Clone, Drop)]
+pub struct Rights(Held);
+
+impl Rights {
+    pub fn none() -> Rights {
+        Rights(Held::default())
+    }
+
+    /// Everything.
+    pub fn all() -> Rights {
+        Rights(Held::all())
+    }
+
+    /// The peer may also subscribe to this path and all beneath it. False if it isn't one, or if the peer can't be told of so
+    /// many, for which there are 8,192 bytes. Then nothing changes.
+    pub fn subscribe(&mut self, prefix: &str) -> bool {
+        let Some(paths) = with(self.0.subscribe(), prefix) else { return false };
+        self.put(self.0.publish().clone(), paths)
+    }
+
+    /// It may also publish to these.
+    pub fn publish(&mut self, prefix: &str) -> bool {
+        let Some(paths) = with(self.0.publish(), prefix) else { return false };
+        self.put(paths, self.0.subscribe().clone())
+    }
+
+    fn put(&mut self, publish: Prefixes, subscribe: Prefixes) -> bool {
+        match Held::new(publish, subscribe) {
+            Some(it) => {
+                self.0 = it;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+fn with(paths: &Prefixes, prefix: &str) -> Option<Prefixes> {
+    let Ok(prefix) = Prefix::parse(prefix) else { return None };
+    let mut paths = paths.clone();
+    paths.insert(prefix);
+    Some(paths)
+}
+
+/// What this side does when the peer wants to know the bandwidth of the path to it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Probing {
+    /// Nothing.
+    None,
+    /// It says what it estimates.
+    Report,
+    /// It also sends more than it has, up to the bitrate that the peer wants to know of.
+    Increase,
+}
+
+/// Which side a session is, and what it does for its peer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Config {
+    pub limits: Limits,
+    /// This side opened the connection.
+    pub is_client: bool,
+    /// The application decides on the peer's tokens. Otherwise none is taken.
+    pub takes_tokens: bool,
+    pub probing: Probing,
+}
+
+/// What the peer says of the path to this side, where `None` is unknown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Estimate {
+    /// In bits per second.
+    pub bitrate: Option<u64>,
+    /// In milliseconds.
+    pub rtt: Option<u64>,
+}
+
 /// What the driver does next.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Event {
@@ -57,6 +150,21 @@ pub enum Event {
     Unsubscribed(Stream),
     /// The peer refused or broke it, with this code.
     Refused(Stream, u32),
+    /// The peer's SETUP came, so its path and its credential are known.
+    Setup(Stream),
+    /// It presents a token, which `token` gives, for `grant` or `refuse`.
+    Token(Stream),
+    /// It granted one of our tokens something, or something else.
+    Granted(Token),
+    /// It grants a token nothing any more, with this code. If it couldn't decide, the token is presented again, and may still
+    /// be granted something.
+    Denied(Token, u32),
+    /// It said GOAWAY, and `goaway_uri` says where to go.
+    Goaway(Stream),
+    /// It estimates otherwise; see `estimate`.
+    Estimate(Stream),
+    /// It wants another bitrate; see `target`.
+    Target(Stream),
     /// Close the connection with this code. All of its subscriptions are over.
     Close(u32),
     /// Something was done. Ask again.
@@ -102,6 +210,21 @@ pub struct Limits {
     pub groups: u32,
 }
 
+/// In nanoseconds.
+const MILLISECOND: u64 = 1_000_000;
+
+/// The instant so many milliseconds after the start.
+fn at(millis: u64) -> Instant {
+    Instant::from_nanos(millis.saturating_mul(MILLISECOND))
+}
+
+fn until(millis: Option<u64>) -> Option<Instant> {
+    match millis {
+        Some(it) => Some(at(it)),
+        None => None,
+    }
+}
+
 struct Both {
     session: Session,
     engine: Engine,
@@ -137,8 +260,38 @@ impl Endpoint {
 
     /// The same with lower limits. Each works with fewer streams at once, and gets all the same groups.
     pub fn with_limits(capacity: u64, slab: u32, slabs: u32, limits: Limits) -> Endpoint {
-        let mut engine = Engine::new(Config::new(capacity).with_slabs(slab, slabs));
-        let session = Session::new(&mut engine, 1, limits.streams, limits.groups as usize);
+        let config = Config { limits, is_client: false, takes_tokens: false, probing: Probing::None };
+        Endpoint::with_config(capacity, slab, slabs, config, Rights::all(), None, None)
+    }
+
+    /// One whose peer has these rights by the connection itself, until `permit` changes them. Those of `new` have all.
+    ///
+    /// A client's SETUP has the path and the credential, if its transport has no place for them.
+    pub fn with_config(
+        capacity: u64, slab: u32, slabs: u32, config: Config, rights: Rights, path: Option<&str>, token: Option<&[u8]>,
+    ) -> Endpoint {
+        let mut engine = Engine::new(Slabs::new(capacity).with_slabs(slab, slabs));
+        let options = Options {
+            streams: config.limits.streams,
+            groups: config.limits.groups as usize,
+            is_client: config.is_client,
+            rights: rights.0,
+            takes_tokens: config.takes_tokens,
+            probe: match config.probing {
+                Probing::None => ProbeLevel::None,
+                Probing::Report => ProbeLevel::Report,
+                Probing::Increase => ProbeLevel::Increase,
+            },
+            path: match path {
+                Some(it) => Some(String::from(it)),
+                None => None,
+            },
+            token: match token {
+                Some(it) => Some(it.to_vec()),
+                None => None,
+            },
+        };
+        let session = Session::new(&mut engine, Instant::ZERO, 1, options);
         let [slot] = slot::from_array([Both { session, engine }]);
         Endpoint { slot, is_open: true, woken: Vec::new() }
     }
@@ -205,13 +358,18 @@ impl Endpoint {
     pub fn advance(&mut self, now: u64) {
         let Some(it) = self.it_mut() else { return };
         it.engine.advance(now / 100);
-        it.session.advance(&it.engine);
+        it.session.advance(&mut it.engine, at(now));
     }
 
     /// When `advance` has something to do.
     pub fn due(&self) -> u64 {
         let Some(it) = self.it() else { return u64::MAX };
-        it.engine.due().min(it.session.due(&it.engine)).saturating_mul(100)
+        let due = it.engine.due().min(it.session.due_group(&it.engine)).saturating_mul(100);
+        match it.session.due() {
+            // The first millisecond that isn't before it.
+            Some(at) => due.min(at.to_nanos().div_ceil(MILLISECOND)),
+            None => due,
+        }
     }
 
     /// What to do next.
@@ -246,6 +404,17 @@ impl Endpoint {
                 Action::Done(it, Outcome::Unsubscribed) => Event::Unsubscribed(Stream(it)),
                 Action::Done(it, Outcome::Refused(code)) => Event::Refused(Stream(it), code),
                 Action::Close(code) => Event::Close(code),
+                Action::Heard(it, notice) => match notice {
+                    Notice::Setup => Event::Setup(Stream(it)),
+                    Notice::Token => Event::Token(Stream(it)),
+                    Notice::Goaway => Event::Goaway(Stream(it)),
+                    Notice::Estimate => Event::Estimate(Stream(it)),
+                    Notice::Target => Event::Target(Stream(it)),
+                },
+                Action::Verdict(number) => match it.session.denied(number) {
+                    Some(code) => Event::Denied(Token(number), code),
+                    None => Event::Granted(Token(number)),
+                },
             },
         }
     }
@@ -309,6 +478,136 @@ impl Endpoint {
     pub fn unsubscribe(&mut self, stream: Stream) {
         let Some(it) = self.it_mut() else { return };
         it.session.unsubscribe(&mut it.engine, stream.0);
+    }
+
+    // ---- What the peer may do. Times are those of `advance`, and `None` is for ever.
+
+    /// The connection itself gives the peer these rights, in place of those that it gave before.
+    pub fn permit(&mut self, rights: Rights, end: Option<u64>) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.permit(&mut it.engine, rights.0, until(end));
+    }
+
+    /// The path that the peer's SETUP asked for.
+    pub fn peer_path(&self) -> Option<&str> {
+        self.it()?.session.peer_path()
+    }
+
+    /// The credential that it had.
+    pub fn peer_token(&self) -> Option<&[u8]> {
+        self.it()?.session.peer_token()
+    }
+
+    /// The token that the peer presents on this stream, unless it was refused or withdrawn.
+    pub fn token(&self, stream: Stream) -> Option<&[u8]> {
+        self.it()?.session.token(stream.0)
+    }
+
+    /// Gives it these rights, in place of those that it had. False if it is over.
+    pub fn grant(&mut self, stream: Stream, rights: Rights, end: Option<u64>) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        it.session.grant(&mut it.engine, stream.0, rights.0, until(end))
+    }
+
+    /// Takes them away, or gives it none. With a code of the session, and a reason, which is left out
+    /// if it has over 1000 bytes. False if it is over.
+    pub fn refuse(&mut self, stream: Stream, code: u32, reason: &str) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        it.session.refuse(&mut it.engine, stream.0, code, reason)
+    }
+
+    // ---- What we may do
+
+    /// Presents a token until `withdraw`, or asks what the connection itself may do if it is empty. `None` if there are too
+    /// many, or it is too long, or the session is going away.
+    pub fn present(&mut self, token: &[u8]) -> Option<Token> {
+        let it = self.it_mut()?;
+        Some(Token(it.session.present(&mut it.engine, token)?))
+    }
+
+    pub fn withdraw(&mut self, token: Token) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.withdraw_token(token.0);
+    }
+
+    /// Whether the peer lets us subscribe to this path.
+    pub fn may_subscribe(&self, path: &str) -> bool {
+        let Some(it) = self.it() else { return false };
+        it.session.may(path, false)
+    }
+
+    /// Whether it lets us publish to it.
+    pub fn may_publish(&self, path: &str) -> bool {
+        let Some(it) = self.it() else { return false };
+        it.session.may(path, true)
+    }
+
+    /// Why it denied a token.
+    pub fn reason(&self, token: Token) -> Option<&str> {
+        let (_, reason) = self.it()?.session.refusal(token.0)?;
+        Some(reason)
+    }
+
+    // ---- Probes
+
+    /// What the transport estimates of the path to the peer.
+    pub fn set_estimate(&mut self, estimate: Estimate) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.set_estimate(estimate.bitrate, estimate.rtt);
+    }
+
+    /// The bitrate that the peer wants to know whether the path to it holds.
+    pub fn target(&self) -> Option<u64> {
+        self.it()?.session.peer_target()
+    }
+
+    /// Asks the peer for its estimate, or doesn't any more.
+    pub fn want_estimate(&mut self, wants: bool) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.want_estimate(&mut it.engine, wants);
+    }
+
+    /// The bitrate that the peer should try, if it does that.
+    pub fn set_target(&mut self, bitrate: Option<u64>) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.set_target(bitrate);
+    }
+
+    /// What the peer estimates.
+    pub fn estimate(&self) -> Estimate {
+        let Some(it) = self.it() else { return Estimate { bitrate: None, rtt: None } };
+        let estimate = it.session.peer_estimate();
+        Estimate { bitrate: estimate.bitrate, rtt: estimate.rtt }
+    }
+
+    // ---- The end
+
+    /// Asks the peer to go to `uri`, or to connect again if that is empty, and closes the connection after so many
+    /// milliseconds at the latest. False if that can't be said.
+    pub fn goaway(&mut self, uri: &str, millis: Option<u64>) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        let time = match millis {
+            Some(it) => Some(Duration::from_millis(it)),
+            None => None,
+        };
+        it.session.goaway(&mut it.engine, uri, time)
+    }
+
+    /// Where the peer asked us to go.
+    pub fn goaway_uri(&self) -> Option<&str> {
+        self.it()?.session.goaway_uri()
+    }
+
+    /// Closes the connection once the peer has all that it asked for, or after a second.
+    pub fn finish_session(&mut self) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.finish();
+    }
+
+    /// Closes it now, with a code of the session.
+    pub fn abort_session(&mut self, code: u32) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.abort(SessionError::from_code(code));
     }
 
     // ---- The engine

@@ -1,0 +1,150 @@
+-- What each source wants of a peer after a step, and what happens to its dial.
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, false, inl, inr, refl, true, ℕ, ◌≡◌, ◌≢◌
+from Rattle.moq_dial.specs.Dials use Found, IsAimed, Moves, Turned, Wish, following, if_same, marked, nobody, target, turned, wanted, wish
+from Rattle.moq_dial.specs.Lemmas use either, equal, itself
+from Rattle.moq_dial.specs.Targets use first, in_turn, leads, put, same_bytes, want
+from Rattle.moq_dial.types use
+    Api, Handle, Static, dials-Entry as Entry, target-Source as Source, target-Target as Target, target-Wants as Wants
+from std.Path use ap, subst, sym, ◌∙◌
+
+nobody_left : (it : Wants) → first it ≡ None → (source : Source) → want it source ≡ None
+nobody_left it none Static = grind
+nobody_left it none Api = grind
+nobody_left it none Handle = grind
+nobody_left it none Found = grind
+
+still_wants : (it : Wants) (active source : Source) → wanted (following (in_turn (want it active) active (first it)) it) source ≡ want it source
+still_wants it active source = with_first (want it active) (first it) refl
+  where
+    with_first : (own : Option Target) (next : Option Source) → first it ≡ next
+        → wanted (following (in_turn own active next) it) source ≡ want it source
+    with_first (Some _) _ _ = refl
+    with_first None (Some _) _ = refl
+    with_first None None none = sym (nobody_left it none source)
+
+put_there : (it : Wants) (source : Source) (to : Option Target) → want (put it source to) source ≡ to
+put_there it Static to = refl
+put_there it Api to = refl
+put_there it Handle to = refl
+put_there it Found to = refl
+
+put_elsewhere : (it : Wants) (source : Source) (to : Option Target) → source ≢ Found → want (put it source to) Found ≡ it.found
+put_elsewhere it Static to _ = refl
+put_elsewhere it Api to _ = refl
+put_elsewhere it Handle to _ = refl
+put_elsewhere it Found to other = absurd (other refl)
+
+pub turned_wants : (it : Option Wish) (source : Source) (to : Option Target) → wanted (turned it source to) source ≡ to
+turned_wants None source None = refl
+turned_wants None source (Some to) = put_there nobody source (Some to)
+turned_wants (Some it) source to = still_wants (put it.wants source to) it.active source ∙ put_there it.wants source to
+
+pub turned_elsewhere : (it : Option Wish) (source : Source) (to : Option Target) → source ≢ Found
+    → wanted (turned it source to) Found ≡ wanted it Found
+turned_elsewhere None source None _ = refl
+turned_elsewhere None source (Some to) other = put_elsewhere nobody source (Some to) other
+turned_elsewhere (Some it) source to other = still_wants (put it.wants source to) it.active Found ∙ put_elsewhere it.wants source to other
+
+-- ---- A source that wants nothing, and lets go
+
+put_same : (it : Wants) (source : Source) → want it source ≡ None → put it source None ≡ it
+put_same it Static none = λ i. record { fixed = sym none i; api = it.api; handle = it.handle; found = it.found }
+put_same it Api none = λ i. record { fixed = it.fixed; api = sym none i; handle = it.handle; found = it.found }
+put_same it Handle none = λ i. record { fixed = it.fixed; api = it.api; handle = sym none i; found = it.found }
+put_same it Found none = λ i. record { fixed = it.fixed; api = it.api; handle = it.handle; found = sym none i }
+
+-- The dial follows a source that wants the peer.
+abbrev pub IsLed : Option Wish → Type 0
+IsLed None = Unit
+IsLed (Some it) = (to : Target) × (want it.wants it.active ≡ Some to)
+
+pub turned_same : (it : Option Wish) (source : Source) → IsLed it → wanted it source ≡ None → turned it source None ≡ it
+turned_same None _ _ _ = refl
+turned_same (Some it) source (to, led) none =
+    ap (λ wants. following (in_turn (want wants it.active) it.active (first wants)) wants) (put_same it.wants source none)
+      ∙ ap (λ own. following (in_turn own it.active (first it.wants)) it.wants) led
+
+mod _ {D : Type 0} where
+  leads_itself : (it : Target) (has_ended : Bool) → leads it it has_ended ≡ true
+  leads_itself it has_ended = grind only (itself it.rights, itself it.address)
+
+  pub stays : (it : Option (Entry D)) → Moves it it
+  stays None = tt
+  stays (Some it) = λ was to first second.
+      let same : was ≡ to = grind only (first, second) in
+      (λ _. refl, λ _. (refl, refl),
+        λ not. grind only (not, ap (λ t. leads was t it.has_ended) (sym same), leads_itself was it.has_ended))
+
+  pub let_go : (it : Option (Entry D)) (source : Source) → IsLed (wish it) → wanted (wish it) source ≡ None
+      → Turned source None it it
+  let_go it source led none = (sym (turned_same (wish it) source led none), stays it)
+
+  -- One that let go already changes nothing by doing so again.
+  pub again : (was now : Option (Entry D)) (source : Source) → IsLed (wish was) → wanted (wish was) source ≡ None
+      → Turned source None was now → now ≡ was
+  again was now source led none (wishes, moves) = alike was now led (wishes ∙ turned_same (wish was) source led none) moves
+    where
+      alike : (was now : Option (Entry D)) → IsLed (wish was) → wish now ≡ wish was → Moves was now → now ≡ was
+      alike None None _ _ _ = refl
+      alike None (Some _) _ e _ = absurd (grind only e)
+      alike (Some _) None _ e _ = absurd (grind only e)
+      alike (Some was) (Some now) (to, led) e moves =
+          let wants : now.wants ≡ was.wants = grind only e in
+          let active : now.active ≡ was.active = grind only e in
+          let step = moves to to led (ap (λ w. want w now.active) wants ∙ ap (want was.wants) active ∙ led) in
+          let numbers = step.1 (inl refl) in
+          λ i. Some (record {
+            wants = wants i;
+            active = active i;
+            number = numbers.0 i;
+            has_ended = numbers.1 i;
+            dial = step.0 refl i;
+          })
+
+  -- What a step for one peer does to each.
+  pub one_moves : (peer other : List ℕ) (f : List ℕ → Option (Entry D)) (g : List ℕ → Option (Entry D))
+      → Moves (f peer) (g peer) → (same_bytes peer other ≡ false → g other ≡ f other) → Moves (f other) (g other)
+  one_moves peer other f g ours theirs = elim (either (same_bytes peer other)) [
+      | inl same ↦ subst (λ k. Moves (f k) (g k)) (equal peer other same) ours
+      | inr else ↦ subst (Moves (f other)) (sym (theirs else)) (stays (f other))
+    ]
+
+  pub one_wishes : (peer other : List ℕ) (source : Source) (to : Option Target) (f g : List ℕ → Option (Entry D))
+      → wish (g peer) ≡ turned (wish (f peer)) source to → (same_bytes peer other ≡ false → g other ≡ f other)
+      → wish (g other) ≡ cond (same_bytes peer other) (turned (wish (f other)) source to) (wish (f other))
+  one_wishes peer other source to f g ours theirs = elim (either (same_bytes peer other)) [
+      | inl same ↦
+        subst (λ k. wish (g k) ≡ turned (wish (f k)) source to) (equal peer other same) ours
+          ∙ ap (λ b. cond b (turned (wish (f other)) source to) (wish (f other))) (sym same)
+      | inr else ↦
+        ap wish (theirs else) ∙ ap (λ b. cond b (turned (wish (f other)) source to) (wish (f other))) (sym else)
+    ]
+
+  -- A dial that gave up is still the peer's.
+  pub marked_aimed : (aims : D → List ℕ → Target → Type 0) (peer other : List ℕ) (number : ℕ) (was now : Option (Entry D))
+      → now ≡ if_same peer other (marked number) was
+      → ((it : Entry D) → was ≡ Some it → IsAimed aims other it)
+      → (it : Entry D) → now ≡ Some it → IsAimed aims other it
+  marked_aimed aims peer other number was now is each it there = elim (either (same_bytes peer other)) [
+      | inl same ↦ of_marked was each (sym (is ∙ ap (λ b. cond b (marked number was) was) same) ∙ there)
+      | inr else ↦ each it (sym (is ∙ ap (λ b. cond b (marked number was) was) else) ∙ there)
+    ]
+    where
+      of_marked : (was : Option (Entry D)) → ((it : Entry D) → was ≡ Some it → IsAimed aims other it)
+          → marked number was ≡ Some it → IsAimed aims other it
+      of_marked None _ e = absurd (grind only e)
+      of_marked (Some own) each e =
+          let (to, led, aimed) = each own refl in
+          let wants : own.wants ≡ it.wants = grind only e in
+          let active : own.active ≡ it.active = grind only e in
+          let dial : own.dial ≡ it.dial = grind only e in
+          (to, ap (λ w. want w it.active) (sym wants) ∙ ap (want own.wants) (sym active) ∙ led, subst (λ d. aims d other to) dial aimed)
+
+  pub marked_wish : (peer other : List ℕ) (number : ℕ) (was now : Option (Entry D))
+      → now ≡ if_same peer other (marked number) was → wish now ≡ wish was
+  marked_wish peer other number was now is = ap wish is ∙ either_way (same_bytes peer other) was
+    where
+      either_way : (same : Bool) (was : Option (Entry D)) → wish (cond same (marked number was) was) ≡ wish was
+      either_way false _ = refl
+      either_way true None = refl
+      either_way true (Some _) = refl

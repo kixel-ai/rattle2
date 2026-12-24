@@ -1,0 +1,335 @@
+//! Who uses how much of a budget. Each entry counts for up to three accounts, such as what eviction spares, what pins
+//! hold, and a session's live edges. Every account is the sum over all entries, at all times.
+
+/// The account that nobody asks for: what eviction may take.
+pub const FREE: u32 = 0;
+/// What eviction spares for sure: finished live edges, pinned groups and kept floors.
+pub const PINNED: u32 = 1;
+/// Floors of sessions without a budget, which are spared while they fit.
+pub const FLOATING: u32 = 2;
+/// Answers that wait for the reader who asked, which are spared while they fit.
+pub const HELD: u32 = 3;
+/// What pins hold, whatever else spares it.
+pub const PINS: u32 = 4;
+/// What readers keep on record.
+pub const RECORDED: u32 = 5;
+
+const FIXED: usize = 6;
+
+ghost { from native.List use get_elem?, set };
+
+/// Accounts can't overflow if no ledger holds more.
+const MOST: u64 = 1 << 61;
+
+/// What one thing counts for.
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub bytes: u64,
+    /// One of `FREE`, `PINNED`, `FLOATING`, `HELD` and `RECORDED`.
+    pub class: u32,
+    /// The session that pays for it, or `FREE`.
+    pub tab: u32,
+    /// `PINS`, or `FREE`.
+    pub pin: u32,
+    /// When it was used last.
+    pub stamp: u64,
+    /// Whether the average of all stamps has this one.
+    pub sampled: bool,
+}
+
+impl Entry {
+    #[total]
+    pub fn new(bytes: u64, class: u32, stamp: u64) -> Entry
+        ensures { result ≡ record { bytes = bytes; class = class; tab = 0; pin = 0; stamp = stamp; sampled = false } }
+    {
+        Entry { bytes, class, tab: FREE, pin: FREE, stamp, sampled: false }
+    }
+}
+
+/// Bytes of the budget. It is linear, so whoever has it has to [`close`](Ledger::close) it.
+pub struct Bill {
+    slot: u32,
+}
+
+#[derive(Drop)]
+pub struct Ledger {
+    entries: Vec<Entry>,
+    free: Vec<u32>,
+    sums: Vec<u64>,
+    used: u64,
+    max: u64,
+    stamps: u128,
+    count: u64,
+    ghost within: { (used ≤ max) × (max ≤ 2 ^ 61) },
+    ghost used_is: { used ≡ specs.used_by entries },
+    ghost sums_are: { (i : ℕ) → specs.at sums i ≡ specs.share_of i entries },
+    ghost sampled: { (stamps ≡ specs.stamps_of entries) × (count ≡ specs.count_of entries) },
+    ghost few: { length entries ≤ 2 ^ 32 },
+    ghost fixed: { 6 ≤ length sums },
+    ghost sound: { (i : ℕ) (it : _) → get_elem? entries i ≡ Some it → specs.Known it (length sums) × (it.stamp < 2 ^ 64) },
+}
+
+impl Ledger {
+    /// Never holds more than `max` bytes, or 2^61.
+    #[total]
+    pub fn new(max: u64) -> Ledger
+        ensures { (result.used ≡ 0) × (result.entries ≡ []) × (result.max ≡ min max (2 ^ 61)) }
+    {
+        let sums = Vec::zeroed(FIXED);
+        Ledger { entries: Vec::new(), free: Vec::new(), sums, used: 0, max: max.min(MOST), stamps: 0, count: 0 }
+    }
+
+    #[inline]
+    #[total]
+    pub fn used(&self) -> u64
+        ensures { (result ≡ specs.used_by self.now.entries) × (result ≤ self.now.max) }
+    {
+        self.used
+    }
+
+    /// What more it can hold.
+    #[inline]
+    #[total]
+    pub fn room(&self) -> u64
+        ensures { result ≡ self.now.max - specs.used_by self.now.entries }
+    {
+        self.max - self.used
+    }
+
+    /// What an account holds.
+    #[inline]
+    #[total]
+    pub fn sum(&self, account: u32) -> u64
+        ensures { result ≡ specs.share_of account self.now.entries }
+    {
+        if account as usize >= self.sums.len() {
+            return 0;
+        }
+        self.sums[account as usize]
+    }
+
+    /// The mean stamp of the sampled entries.
+    #[total]
+    pub fn average(&self) -> Option<u64> {
+        if self.count == 0 {
+            return None;
+        }
+        Some(u64::try_from(self.stamps / self.count as u128).unwrap_or(u64::MAX))
+    }
+
+    /// One more account, for a session. `None` if there are 2^32.
+    #[total]
+    pub fn account(&mut self) -> Option<u32>
+        ensures { self.new.entries ≡ self.old.entries }
+    {
+        let account = u32::try_from(self.sums.len()).ok()?;
+        self.sums.push(0);
+        Some(account)
+    }
+
+    /// Opens a bill. `None` if the budget has no room.
+    #[total]
+    pub fn open(&mut self, entry: Entry) -> Option<Bill>
+        ensures {
+            elim result [
+                | Some bill ↦ (get_elem? self.new.entries bill.slot ≡ Some entry)
+                    × (self.new.used ≡ self.old.used + entry.bytes)
+                | None ↦ self.new.used ≡ self.old.used
+            ]
+        }
+    {
+        let none = Entry::new(0, FREE, 0);
+        if let Some(slot) = self.free.pop() {
+            if self.is_vacant(slot) {
+                return self.fill(slot, entry);
+            }
+        }
+        let slot = u32::try_from(self.entries.len()).ok()?;
+        self.entries.push(none);
+        self.fill(slot, entry)
+    }
+
+    /// Opens a bill in a vacant slot.
+    #[total]
+    fn fill(&mut self, slot: u32, entry: Entry) -> Option<Bill>
+        requires { (vacant : _) × (get_elem? self.old.entries slot ≡ Some vacant) × (vacant.bytes ≡ 0) }
+        ensures {
+            elim result [
+                | Some bill ↦ (get_elem? self.new.entries bill.slot ≡ Some entry)
+                    × (self.new.used ≡ self.old.used + entry.bytes)
+                | None ↦ self.new.used ≡ self.old.used
+            ]
+        }
+    {
+        let bill = Bill { slot };
+        if self.change(&bill, entry) {
+            return Some(bill);
+        }
+        let Bill { slot } = bill;
+        self.free.push(slot);
+        None
+    }
+
+    #[total]
+    fn is_vacant(&self, slot: u32) -> bool
+        ensures { result ≡ true → (entry : _) × (get_elem? self.now.entries slot ≡ Some entry) × (entry.bytes ≡ 0) }
+    {
+        if slot as usize >= self.entries.len() {
+            return false;
+        }
+        let entry = self.entries[slot as usize];
+        entry.bytes == 0 && !entry.sampled
+    }
+
+    #[inline]
+    #[total]
+    pub fn entry(&self, bill: &Bill) -> Entry
+        ensures { (entry : _) → get_elem? self.now.entries bill.now.slot ≡ Some entry → result ≡ entry }
+    {
+        if bill.slot as usize >= self.entries.len() {
+            return Entry::new(0, FREE, 0);
+        }
+        self.entries[bill.slot as usize]
+    }
+
+    /// A bill counts for something else now. False, and nothing changes, if the budget has no room.
+    #[inline]
+    #[total]
+    pub fn change(&mut self, bill: &Bill, new: Entry) -> bool
+        ensures {
+            cond result
+              ((old : _) × (get_elem? self.old.entries bill.now.slot ≡ Some old)
+                  × (self.new.entries ≡ set self.old.entries bill.now.slot new)
+                  × (self.new.used + old.bytes ≡ self.old.used + new.bytes))
+              (self.new ≡ self.old)
+        }
+        ensures shrinks {
+            (old : _) → get_elem? self.old.entries bill.now.slot ≡ Some old → specs.Known new (length self.old.sums)
+            → new.bytes ≤ old.bytes → result ≡ true
+        }
+    {
+        let most = self.sums.len();
+        if new.class as usize >= most || new.tab as usize >= most || new.pin as usize >= most {
+            return false;
+        }
+        let slot = bill.slot as usize;
+        if slot >= self.entries.len() {
+            return false;
+        }
+        let old = self.entries[slot];
+        let rest = self.used - old.bytes;
+        if new.bytes > self.max - rest {
+            return false;
+        }
+        self.entries[slot] = new;
+        self.used = rest + new.bytes;
+        let sums = self.sums.as_mut_slice();
+        take(sums, old.class, old.bytes);
+        take(sums, old.tab, old.bytes);
+        take(sums, old.pin, old.bytes);
+        give(sums, new.class, new.bytes);
+        give(sums, new.tab, new.bytes);
+        give(sums, new.pin, new.bytes);
+        if old.sampled {
+            self.stamps -= old.stamp as u128;
+            self.count -= 1;
+        }
+        if new.sampled {
+            self.stamps += new.stamp as u128;
+            self.count += 1;
+        }
+        true
+    }
+
+    /// Gives a bill back, and says how much it was.
+    #[total]
+    pub fn close(&mut self, bill: Bill) -> u64
+        ensures {
+            (entry : _) → get_elem? self.old.entries bill.slot ≡ Some entry
+            → (result ≡ entry.bytes) × (self.new.used + entry.bytes ≡ self.old.used)
+        }
+    {
+        let bytes = self.entry(&bill).bytes;
+        self.change(&bill, Entry::new(0, FREE, 0));
+        let Bill { slot } = bill;
+        self.free.push(slot);
+        bytes
+    }
+}
+
+/// What something costs now, which its bill doesn't say yet. It is linear, so whoever changes a cost has to
+/// [`bill`](Unbilled::bill) it.
+pub struct Unbilled {
+    cost: u64,
+    /// How much less it costs than before.
+    freed: u64,
+}
+
+impl Unbilled {
+    #[inline]
+    #[total]
+    pub fn new(before: u64, cost: u64) -> Unbilled
+        ensures { result.cost ≡ cost }
+    {
+        Unbilled { cost, freed: before.saturating_sub(cost) }
+    }
+
+    #[inline]
+    #[total]
+    pub fn cost(&self) -> u64
+        ensures { result ≡ self.now.cost }
+    {
+        self.cost
+    }
+
+    #[inline]
+    #[total]
+    pub fn freed(&self) -> u64 {
+        self.freed
+    }
+
+    /// It changed once more, and only the last cost counts.
+    #[total]
+    pub fn then(self, last: Unbilled) -> Unbilled
+        ensures { result.cost ≡ last.cost }
+    {
+        let Unbilled { cost: _, freed } = self;
+        let Unbilled { cost, freed: more } = last;
+        Unbilled { cost, freed: freed.saturating_add(more) }
+    }
+
+    /// Bills it, which is the only way to be rid of one. False if the budget has no room, so the thing has to go.
+    #[inline]
+    #[total]
+    pub fn bill(self, ledger: &mut Ledger, bill: &Bill, entry: Entry) -> bool
+        requires { entry.bytes ≡ self.cost }
+        ensures {
+            cond result
+              ((old : _) × (get_elem? ledger.old.entries bill.now.slot ≡ Some old)
+                  × (ledger.new.entries ≡ set ledger.old.entries bill.now.slot entry)
+                  × (ledger.new.used + old.bytes ≡ ledger.old.used + self.cost))
+              (ledger.new ≡ ledger.old)
+        }
+    {
+        let Unbilled { cost: _, freed: _ } = self;
+        ledger.change(bill, entry)
+    }
+}
+
+#[inline]
+#[total]
+fn take(sums: &mut [u64], account: u32, bytes: u64)
+    requires { (account < length sums.old) × (bytes ≤ specs.at sums.old account) }
+    ensures { (length sums.new ≡ length sums.old) × ((i : ℕ) → specs.at sums.new i + specs.hit account i bytes ≡ specs.at sums.old i) }
+{
+    sums[account as usize] -= bytes;
+}
+
+#[inline]
+#[total]
+fn give(sums: &mut [u64], account: u32, bytes: u64)
+    requires { (account < length sums.old) × (specs.at sums.old account + bytes < 2 ^ 64) }
+    ensures { (length sums.new ≡ length sums.old) × ((i : ℕ) → specs.at sums.new i ≡ specs.at sums.old i + specs.hit account i bytes) }
+{
+    sums[account as usize] += bytes;
+}

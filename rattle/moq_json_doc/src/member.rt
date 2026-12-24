@@ -1,0 +1,73 @@
+//! One member of a container.
+
+/// What is at the front of a container.
+#[derive(Clone, Copy, Drop)]
+pub struct Member<'a> {
+    pub tag: u64,
+    /// The whole member: the header, the key and the payload.
+    pub all: &'a [u8],
+    pub key: &'a [u8],
+    pub payload: &'a [u8],
+    /// What follows the member.
+    pub rest: &'a [u8],
+}
+
+/// How long the key is in 28 bits, the tag in 4 and how long the payload is in 32.
+#[inline(always)]
+pub fn header(key: usize, tag: u64, payload: usize) -> u64
+    requires { key < 0x10000000 × tag < 16 × payload < 0x100000000 }
+    ensures { result ≡ specs.word key tag payload }
+{
+    key as u64 + tag * 0x1000_0000 + payload as u64 * 0x1_0000_0000
+}
+
+/// The number in the first 8 bytes.
+#[inline(always)]
+pub fn load64(bytes: &[u8]) -> u64
+    requires { 8 ≤ length bytes.now }
+    ensures { specs.little_endian 8 result ≡ take 8 bytes.now }
+{
+    let word: [u8; 8] = core::slice::copy_chunk_at(bytes, 0);
+    u64::from_le_bytes(word)
+}
+
+/// The first member, given its header.
+#[inline(always)]
+fn cut(members: &[u8], word: u64) -> Member<'_>
+    requires front { specs.little_endian 8 word ≡ take 8 members.now }
+    requires fits { 8 + word % 0x10000000 + word / 0x100000000 ≤ length members.now }
+    ensures { specs.IsFirst members.now result }
+{
+    let key = (word % 0x1000_0000) as usize;
+    let payload = (word / 0x1_0000_0000) as usize;
+    let (all, rest) = members.split_at(8 + key + payload);
+    let (key, payload) = all.split_at(8).1.split_at(key);
+    Member { tag: word / 0x1000_0000 % 16, all, key, payload, rest }
+}
+
+/// The first member of a block that has one.
+#[inline(always)]
+pub fn first(members: &[u8]) -> Member<'_>
+    requires { specs.HasFirst members.now }
+    ensures { specs.IsFirst members.now result }
+{
+    cut(members, load64(members))
+}
+
+/// The first member, unless the block is shorter than its header says.
+#[inline(always)]
+pub fn split(members: &[u8]) -> Option<Member<'_>>
+    ensures found { (it : _) → result ≡ Some it → specs.IsFirst members.now it }
+    ensures missed { result ≡ None → ¬ (specs.HasFirst members.now) }
+{
+    if members.len() < 8 {
+        return None;
+    }
+    let word = load64(members);
+    let left = members.len() - 8;
+    let key = (word % 0x1000_0000) as usize;
+    if left < key || left - key < (word / 0x1_0000_0000) as usize {
+        return None;
+    }
+    Some(cut(members, word))
+}

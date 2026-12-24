@@ -2,6 +2,7 @@
 // Copyright (C) 1995-2026 Jean-loup Gailly
 // For conditions of distribution and use, see copyright notice in zlib.h
 // Modified by Anthropic, 2026-12-14
+// Modified by Kixel, 2026-12-24
 
 //! The symbols of lengths and distances (RFC 1951, 3.2.5), and the format's other tables.
 
@@ -163,20 +164,20 @@ pub fn order(place: usize) -> usize
     ORDER[place] as usize
 }
 
-pub fn fixed_lengths() -> &'static [u8]
+pub const fn fixed_lengths() -> &'static [u8]
     ensures { result.now ≡ specs.fixed_lengths }
 {
     &FIXED_LENGTHS
 }
 
-pub fn fixed_distances() -> &'static [u8]
+pub const fn fixed_distances() -> &'static [u8]
     ensures { result.now ≡ specs.fixed_distances }
 {
     &FIXED_DISTANCES
 }
 
 #[inline(always)]
-pub fn reversed_byte(byte: usize) -> u32
+pub const fn reversed_byte(byte: usize) -> u32
     requires { byte < 256 }
     ensures value { result ≡ specs.turn 8 byte }
     ensures bound { result < 256 }

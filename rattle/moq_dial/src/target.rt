@@ -1,0 +1,93 @@
+//! Who wants a peer dialed, and how.
+
+/// The most durable first. If the one that a dial follows lets go, it follows the first of those that are left.
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
+pub enum Source {
+    /// The relay's own configuration.
+    Static,
+    /// The list that `--cluster-api-url` gives.
+    Api,
+    /// A handle that the program around the relay holds.
+    Handle,
+    /// mDNS, on the local network.
+    Found,
+}
+
+/// How to dial a peer, as bytes that the caller only compares.
+#[derive(Clone, PartialEq, Eq, Drop)]
+pub struct Target {
+    /// What the two may exchange, and which certificate the peer has. Another one needs another dial.
+    pub rights: Vec<u8>,
+    /// Where the peer is, and what the link costs. A dial follows it.
+    pub address: Vec<u8>,
+    /// The peer's own token, which a live session renews.
+    pub token: Option<Vec<u8>>,
+}
+
+impl Target {
+    /// Whether a dial to `self` goes on when the target is `to`, given that it gave up or not. One that gave up is worth
+    /// another try only if more than its token changed.
+    pub(crate) fn leads_to(&self, to: &Target, has_ended: bool) -> bool
+        ensures { result ≡ specs.leads self.now to.now has_ended }
+    {
+        self.rights == to.rights && (self.address == to.address || !has_ended)
+    }
+}
+
+/// What each source wants of one peer.
+#[derive(Drop)]
+pub struct Wants {
+    pub fixed: Option<Target>,
+    pub api: Option<Target>,
+    pub handle: Option<Target>,
+    pub found: Option<Target>,
+}
+
+impl Wants {
+    pub(crate) fn none() -> Wants
+        ensures { result ≡ specs.nobody }
+    {
+        Wants { fixed: None, api: None, handle: None, found: None }
+    }
+
+    pub fn get(&self, source: Source) -> Option<&Target>
+        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.want self.now source }
+    {
+        match source {
+            Source::Static => self.fixed.as_ref(),
+            Source::Api => self.api.as_ref(),
+            Source::Handle => self.handle.as_ref(),
+            Source::Found => self.found.as_ref(),
+        }
+    }
+
+    /// Gives what it was.
+    pub(crate) fn set(&mut self, source: Source, to: Option<Target>) -> Option<Target>
+        ensures { self.new ≡ specs.put self.old source to }
+        ensures was { result ≡ specs.want self.old source }
+    {
+        match source {
+            Source::Static => std::mem::replace(&mut self.fixed, to),
+            Source::Api => std::mem::replace(&mut self.api, to),
+            Source::Handle => std::mem::replace(&mut self.handle, to),
+            Source::Found => std::mem::replace(&mut self.found, to),
+        }
+    }
+
+    /// The most durable source that wants the peer.
+    pub(crate) fn first(&self) -> Option<Source>
+        ensures { result ≡ specs.first self.now }
+    {
+        if self.fixed.is_some() {
+            Some(Source::Static)
+        } else if self.api.is_some() {
+            Some(Source::Api)
+        } else if self.handle.is_some() {
+            Some(Source::Handle)
+        } else if self.found.is_some() {
+            Some(Source::Found)
+        } else {
+            None
+        }
+    }
+}

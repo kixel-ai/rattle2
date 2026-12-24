@@ -1,0 +1,6 @@
+//! What the readers of a track ask for, and what that adds up to for its publisher.
+#![never_panics]
+
+pub mod cover;
+pub mod demand;
+pub mod script;

@@ -1,0 +1,144 @@
+-- What a playlist's rows are, and which of all rows it has.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.types use Reset, grid-Slot as Slot
+pub from Rattle.hls_grid.specs use slot_segment
+from Rattle.hls_grid.specs use Count
+from Rattle.hls_window.types use
+    Done, Ended, Failed, Live, Pending, Ready, cursor-Cursor as Cursor, cursor-Lost as Lost, cursor-Next as Next, listing-Row as Row,
+    window-Kept as Kept, window-Phase as Phase, window-Window as Window
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, not, true, ⊤, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+pub from native.List use drop, get_elem?, length
+
+-- There is nothing to fetch.
+abbrev pub is_gap : Row → Bool
+is_gap row = elim row.content [ Some _ ↦ false | None ↦ true ]
+
+-- What a listing makes of a slot, if it had started or not before and after: a row with the slot's number, or none before it
+-- has started.
+abbrev pub Lists : Slot → (old new : Bool) → Option Row → Type 0
+Lists slot _ new (Some row) = (slot_segment slot ≡ Some row.segment) × (new ≡ true)
+Lists slot old new None = (new ≡ old) × ((old ≡ false) ⊎ (slot ≡ Reset))
+
+-- ---- What a window has
+
+abbrev pub Gets : List Row → (index : ℕ) → Option (RefValue Row) → Type 0
+Gets rows index (Some row) = get_elem? rows index ≡ Some row.now
+Gets rows index None = length rows ≤ index
+
+-- The number of the first row, or of the last one that was first.
+abbrev pub sequence : Window → ℕ
+sequence it = elim it.rows [ [] ↦ it.sequence | row ∷ _ ↦ row.segment ]
+
+abbrev pub Lacks : (segment : ℕ) → List Row → Type 0
+Lacks _ [] = ⊤
+Lacks segment (row ∷ rows) = (row.segment ≢ segment) × Lacks segment rows
+
+-- The oldest row with this number, or `None` if there is none.
+abbrev pub Finds : (segment : ℕ) → List Row → Option (RefValue Row) → Type 0
+Finds segment rows (Some row) =
+    (before after : List Row) × (rows ≡ before ++ (row.now ∷ after)) × (row.now.segment ≡ segment) × Lacks segment before
+Finds segment rows None = Lacks segment rows
+
+-- Each row has the number after the one before it.
+abbrev pub Rising : (first : ℕ) → List Row → Type 0
+Rising _ [] = ⊤
+Rising first (row ∷ rows) = (row.segment ≡ first) × Rising (first + 1) rows
+
+abbrev pub Consecutive : List Row → Type 0
+Consecutive rows = (first : ℕ) × Rising first rows
+
+-- The oldest row with media that starts in this millisecond, or `None` if there is none.
+abbrev pub starts_at : (millis : ℕ) → Row → Bool
+starts_at millis row = not (is_gap row) && eqb (row.media / 1000000) millis
+
+abbrev pub NoneAt : (millis : ℕ) → List Row → Type 0
+NoneAt _ [] = ⊤
+NoneAt millis (row ∷ rows) = (starts_at millis row ≡ false) × NoneAt millis rows
+
+abbrev pub FindsAt : (millis : ℕ) → List Row → Option (RefValue Row) → Type 0
+FindsAt millis rows (Some row) = ((index : ℕ) × (get_elem? rows index ≡ Some row.now)) × (starts_at millis row.now ≡ true)
+FindsAt millis rows None = NoneAt millis rows
+
+-- ---- What a window drops
+
+-- The rows with media, each with how many rows came before it, if `at` came before the first.
+abbrev pub media_from : (at : ℕ) → List Row → List Kept
+media_from _ [] = []
+media_from at (row ∷ rows) = cond (is_gap row) (media_from (at + 1) rows) (record { at = at; row = row } ∷ media_from (at + 1) rows)
+
+-- `history` has all rows since the timeline last started anew, of which `base` came before. The newest are in the playlist. A
+-- recording may read the media of those that are `gone` from it, and not what is `lost`.
+pub record Holds (base : ℕ) (history : List Row) (window : Window) : Type 0 where
+  pub lost : List Row
+  pub gone : List Row
+  pub is : history ≡ lost ++ (gone ++ window.rows)
+  pub retained : window.retained ≡ media_from (base + length lost) gone
+  pub produced : window.produced ≡ base + length history
+  pub dropped : ((lost ≡ []) × (window.lost_before ≤ base)) ⊎ (window.lost_before ≡ base + length lost)
+
+-- What a window does as it moves a row on.
+pub record Keeps (old new : Window) : Type 0 where
+  pub phase : new.phase ≡ old.phase
+  pub produced : new.produced ≡ old.produced
+  pub resets : new.resets ≡ old.resets
+  pub holds : (base : ℕ) (history : List Row) → Holds base history old → Holds base history new
+
+-- What adding `row` does. It drops rows only from the front, so the numbers in a playlist only go forward. If the timeline went
+-- back or it can't count more, it drops all of them.
+abbrev pub Pushes : (old : Window) (row : Row) (new : Window) → Type 0
+Pushes old row new = ((new.phase ≡ Failed) × (new.rows ≡ []))
+  ⊎ ((new.phase ≡ Live) × (count : ℕ) × (count ≤ length old.rows) × (new.rows ≡ drop count (old.rows ++ [ row ]))
+      × (length new.rows ≤ 256)
+      × ((base : ℕ) (history : List Row) → Holds base history old
+          → ((new.resets ≡ old.resets) × Holds base (history ++ [ row ]) new) ⊎ Holds old.produced [ row ] new))
+
+-- ---- What a recording reads
+
+abbrev pub Before : (next : ℕ) → List Kept → Type 0
+Before _ [] = ⊤
+Before next (kept ∷ rest) = (kept.at < next) × Before next rest
+
+-- The first from row `next` on.
+abbrev pub FindsKept : (next : ℕ) → List Kept → Option (RefValue Kept) → Type 0
+FindsKept next all (Some kept) =
+    (before after : List Kept) × (all ≡ before ++ (kept.now ∷ after)) × (next ≤ kept.now.at) × Before next before
+FindsKept next all None = Before next all
+
+-- Rows `from` up to `to` have no media.
+abbrev pub Gaps : (base : ℕ) (history : List Row) (from to : ℕ) → Type 0
+Gaps base history from to =
+    (at : ℕ) (row : Row) → from ≤ base + at → base + at < to → get_elem? history at ≡ Some row → is_gap row ≡ true
+
+-- A cursor gives the row at its place, after gaps only. Without one, there is no media left. It is lost if the timeline started
+-- anew, or if the window dropped media that it didn't read.
+abbrev pub Reads : (base : ℕ) (history : List Row) (old : Cursor) (window : Window) (new : Cursor) → Result Next Lost → Type 0
+Reads base history old window new (Ok (Ready row)) =
+    (at : ℕ) × (new.next ≡ base + at) × (old.next ≤ new.next) × (get_elem? history at ≡ Some row.now)
+    × Gaps base history old.next new.next
+Reads base history old window new (Ok Pending) = (new ≡ old) × (window.phase ≡ Live) × Gaps base history old.next (base + length history)
+Reads base history old window new (Ok Done) = (new ≡ old) × (window.phase ≢ Live) × Gaps base history old.next (base + length history)
+Reads base history old window new (Err _) = (old.resets ≢ window.resets) ⊎ (old.next < window.lost_before)
+
+-- ---- Rows of a grid
+
+-- The rows that a grid's slots gave, numbered as `count` has them. Older ones may be left from before a skip, but then those
+-- after it fill a playlist, or will once the gaps that must follow are there.
+pub record Follows (count : Count) (rows : List Row) : Type 0 where
+  pub older : List Row
+  pub recent : List Row
+  pub is : rows ≡ older ++ recent
+  pub first : ℕ
+  pub rising : Rising first recent
+  pub next : elim count.next [ None ↦ rows ≡ [] | Some next ↦ first + length recent ≡ next ]
+  pub full : (older ≡ []) ⊎ (256 ≤ length recent + count.owed)
+
+-- The same for a window to which `more` rows are to be added, while it takes any.
+abbrev pub Fits : Phase → Count → (rows more : List Row) → Type 0
+Fits Live count rows more = Follows count (rows ++ more)
+Fits Ended _ rows _ = Consecutive rows
+Fits Failed _ rows _ = Consecutive rows

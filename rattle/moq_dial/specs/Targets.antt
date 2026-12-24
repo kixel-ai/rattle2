@@ -1,0 +1,33 @@
+-- Who wants a peer dialed, and how.
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, false, true, not, ℕ, ◌&&◌, ◌||◌
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from Rattle.moq_dial.types use
+    Api, Found, Handle, Static, target-Source as Source, target-Target as Target, target-Wants as Wants
+
+abbrev pub want : Wants → Source → Option Target
+want it Static = it.fixed
+want it Api = it.api
+want it Handle = it.handle
+want it Found = it.found
+
+abbrev pub put : Wants → Source → Option Target → Wants
+put it Static to = record { fixed = to; api = it.api; handle = it.handle; found = it.found }
+put it Api to = record { fixed = it.fixed; api = to; handle = it.handle; found = it.found }
+put it Handle to = record { fixed = it.fixed; api = it.api; handle = to; found = it.found }
+put it Found to = record { fixed = it.fixed; api = it.api; handle = it.handle; found = to }
+
+abbrev pub in_turn : Option Target → Source → Option Source → Option Source
+in_turn None _ rest = rest
+in_turn (Some _) source _ = Some source
+
+-- The most durable source that wants the peer.
+abbrev pub first : Wants → Option Source
+first it = in_turn it.fixed Static (in_turn it.api Api (in_turn it.handle Handle (in_turn it.found Found None)))
+
+abbrev pub same_bytes : List ℕ → List ℕ → Bool
+same_bytes = list_eq (λ x y. is_eq (nat_cmp x y))
+
+-- Whether a dial goes on when its target changes. A change of rights always replaces it. If it gave up, so does a new address.
+abbrev pub leads : (was to : Target) (has_ended : Bool) → Bool
+leads was to has_ended =
+    same_bytes was.rights to.rights && (same_bytes was.address to.address || not has_ended)

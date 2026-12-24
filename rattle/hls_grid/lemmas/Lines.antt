@@ -1,0 +1,89 @@
+-- The arithmetic of the grid: lines rise, and the number of a group follows from its timestamps.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs use boundary, is_on_line, latest, line, number, rounded
+from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌≢◌, ◌⊎◌, inl, inr, refl, true
+from native.Decide use dec_le
+from native.Nat use
+    div-add-mod', div-mul-le_self, le_of_mul-le-mul_right, lt_of_mul-lt-mul_right, mod-lt, mul-le-mul_right,
+    le-div_iff_mul-le
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- Division
+
+pub below_next : (length at : ℕ) → 1 ≤ length → at < (at / length + 1) * length
+below_next length at some = omega (div-add-mod' at length, mod-lt at some)
+
+pub quotient_rises : (length : ℕ) {one other : ℕ} → 1 ≤ length → one ≤ other → one / length ≤ other / length
+quotient_rises length {one} {other} some le =
+    let step : (one / length) * length < (other / length + 1) * length
+          = omega (div-mul-le_self one length, below_next length other some, le)
+    in omega (lt_of_mul-lt-mul_right length step)
+
+-- The least multiple of `unit` that is at least `at`.
+pub least_multiple : (at unit count : ℕ) → 1 ≤ unit → at ≤ count * unit → (at + unit - 1) / unit * unit ≤ count * unit
+least_multiple at unit count some enough =
+    let step : (at + unit - 1) / unit * unit < (count + 1) * unit
+          = omega (div-mul-le_self (at + unit - 1) unit, enough, some)
+    in mul-le-mul_right unit (omega (lt_of_mul-lt-mul_right unit step))
+
+-- ---- Rounding
+
+pub rounded-below : (at : ℕ) → rounded at ≤ at
+unfolding rounded
+rounded-below at = grind (div-mul-le_self at 1000, div-mul-le_self at 1000000, div-mul-le_self at 1000000000)
+
+-- Times are exact for the first 73 years.
+pub rounded-exact : (at : ℕ) → at ≤ 2305843009213693951 → rounded at ≡ at
+unfolding rounded
+rounded-exact at early = grind
+
+-- Later ones lose less than a second.
+pub rounded-near : (at : ℕ) → at ≤ latest → at < rounded at + 1000000000
+unfolding rounded
+rounded-near at fits = grind (below_next 1000 at, below_next 1000000 at, below_next 1000000000 at)
+
+pub rounded-bounded : (at : ℕ) → rounded at ≤ latest
+unfolding rounded
+rounded-bounded at = grind (div-mul-le_self at 1000, div-mul-le_self at 1000000)
+
+pub rounded-late : (at : ℕ) → latest ≤ at → rounded at ≡ latest
+unfolding rounded
+rounded-late at late = grind (
+    le-div_iff_mul-le {k = 1000000000} {x = 2305843009213693951} {y = at} omega, div-mul-le_self at 1000,
+    div-mul-le_self at 1000000, below_next 1000 at, below_next 1000000 at)
+
+-- A segment is a second or longer, so that its lines rise however they are rounded.
+pub line-rises : (length segment : ℕ) → 1000000000 ≤ length → line length segment ≤ line length (segment + 1)
+line-rises length segment long = elim (dec_le latest ((segment + 1) * length)) [
+  | yes late ↦ rw (rounded-late ((segment + 1) * length) late) (rounded-bounded (segment * length))
+  | no early ↦
+      let near : (segment + 1) * length < line length (segment + 1) + 1000000000
+            = rounded-near ((segment + 1) * length) (omega early)
+      in omega (rounded-below (segment * length), near, long)
+]
+
+-- ---- Numbers
+
+-- A group whose place depends on its end has the same number for each end past the next line. So a frame past that line tells
+-- it as well as the end does.
+pub number-settled : (length pts : ℕ) {one other : ℕ} → (pts / length + 1) * length < one → one ≤ other
+    → number length pts one ≡ number length pts other
+number-settled length pts past le = grind
+
+-- And one on a line has the same number whatever its end.
+pub number-on_line : (length pts one other : ℕ) → is_on_line length pts ≡ true → number length pts one ≡ number length pts other
+number-on_line length pts one other on = grind
+
+-- A group that ends before another starts has no later number, whatever either's end.
+pub number-rises : (length : ℕ) {pts end pts' : ℕ} (end' : ℕ) → 1 ≤ length → pts ≤ pts' → end ≤ pts'
+    → number length pts end ≤ number length pts' end'
+number-rises length {pts} {end} {pts'} end' some le before = grind (
+    quotient_rises length some le, quotient_rises length some before, below_next length pts' some,
+    lt_of_mul-lt-mul_right length {m = pts / length + 1} {n = pts' / length + 1})
+
+-- A group is after the line before its segment's, and before the next.
+pub number-low : (length pts end : ℕ) → (number length pts end - 1) * length ≤ pts
+number-low length pts end = grind (div-mul-le_self pts length)
+
+pub number-high : (length pts end : ℕ) → 1 ≤ length → pts < (number length pts end + 1) * length
+number-high length pts end some = grind (below_next length pts some)

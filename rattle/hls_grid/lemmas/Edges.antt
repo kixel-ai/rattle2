@@ -1,0 +1,832 @@
+-- Two edges that serve one track, of which one came later. What it lists is the end of what the other one does, so a segment has
+-- one number and the same groups and times wherever it is served.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs.Lemmas.Lines use rounded-below
+from Rattle.hls_grid.specs.Lemmas.Streams use next-segment, past-line
+from Rattle.hls_grid.specs use
+    Arrives, Breaks, Change, Comes, Declares, Ends, EndsWith, Event, Finishes, Reaches, Rising, State, Stops, begins, boundary, closed,
+    closes, complete, content, declared, early, empty, ended, finished, first_gap, follows, from_whole, grouped, is_on_line, joined,
+    last_end, line, marked, number, opened, placed, puts, reached, run, settled, severed, skipped, soon, step, still, stopped, stopping,
+    taken
+from Rattle.hls_grid.types use
+    Broken, Clean, Gap, Media, Nothing, Open, Reset, grid-ContentEnd as ContentEnd, grid-Group as Group, grid-Newest as Newest,
+    grid-Segment as Segment, grid-Slot as Slot
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, ltb, max, refl, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Decide use dec_le, dec_lt
+from native.Nat use div-mul-le_self
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Lists
+
+-- The late edge has nothing to list yet.
+abbrev Passes : List Slot → Type 0
+Passes slots = (more : List Slot) → from_whole (slots ++ more) ≡ from_whole more
+
+-- What it lists from here on is what the other one does.
+abbrev Meets : (late early : List Slot) → Type 0
+Meets late early = (more : List Slot) → EndsWith (early ++ more) (from_whole (late ++ more))
+
+whole-ends : (slots : List Slot) → EndsWith slots (from_whole slots)
+whole-ends [] = ([], refl)
+whole-ends (Media it ∷ slots) = go it.is_whole (whole-ends slots)
+  where
+    go : (test : Bool) → EndsWith slots (from_whole slots)
+        → EndsWith (Media it ∷ slots) (cond test (Media it ∷ slots) (from_whole slots))
+    go true _ = ([], refl)
+    go false (front, is) = (Media it ∷ front, ap (λ more. Media it ∷ more) is)
+whole-ends (Gap segment start end ∷ slots) =
+    let rest = whole-ends slots in (Gap segment start end ∷ rest.0, ap (λ more. Gap segment start end ∷ more) rest.1)
+whole-ends (Reset ∷ slots) = let rest = whole-ends slots in (Reset ∷ rest.0, ap (λ more. Reset ∷ more) rest.1)
+
+longer : (front : List Slot) {all tail : List Slot} → EndsWith all tail → EndsWith (front ++ all) tail
+longer front {tail = tail} (more, is) = (front ++ more, ap (λ rest. front ++ rest) is ∙ sym (append_assoc front more tail))
+
+-- The late one passes over `head`, whatever the other one had there, and then both have the same.
+meets-after : (head front same : List Slot) → Passes head → Meets (head ++ same) (front ++ same)
+meets-after head front same passes more =
+    rw (append_assoc head same more, append_assoc front same more, passes (same ++ more))
+        (longer front (whole-ends (same ++ more)))
+
+-- It has nothing yet, whatever the other one had.
+meets-none : (front : List Slot) → Meets [] front
+meets-none front more = longer front (whole-ends more)
+
+meets-same : (slots : List Slot) → Meets slots slots
+meets-same slots more = whole-ends (slots ++ more)
+
+part-passes : (length : ℕ) (it : Segment) (end : ℕ) (content : ContentEnd) → it.is_whole ≡ false
+    → Passes [ complete length it end content ]
+part-passes length it end content part more = rw part refl
+
+-- ---- What they have
+
+-- How the late edge and the other one may differ, until they no longer do.
+data Apart : Type 0 where
+  -- The late one is in the newest segment, but may have missed its first groups.
+  Joined : (pending : Option Group) → (late early : Segment) → Apart
+  -- Before it came, groups were missing, so that the other one gave up on that segment.
+  Missed : (pending : Option Group) → (late : Segment) → Apart
+  -- It ended.
+  Passed : (pending : Option Group) → (last : ℕ) → Apart
+  -- The late one has a group without a place.
+  Waits : (is_broken : Bool) → Group → (early : Newest) → Apart
+  -- It has none.
+  Fresh : (is_broken : Bool) → (early : State) → Apart
+
+abbrev begun : (is_broken : Bool) → Newest
+begun true = Broken None false
+begun false = Nothing
+
+abbrev late : Apart → State
+late (Joined pending one _) = record { pending = pending; newest = Open one }
+late (Missed pending one) = record { pending = pending; newest = Open one }
+late (Passed pending last) = record { pending = pending; newest = Clean last }
+late (Waits is_broken group _) = record { pending = Some group; newest = begun is_broken }
+late (Fresh is_broken _) = record { pending = None; newest = begun is_broken }
+
+abbrev other : Apart → State
+other (Joined pending _ it) = record { pending = pending; newest = Open it }
+other (Missed pending one) = record { pending = pending; newest = Broken (Some one.segment) true }
+other (Passed pending last) = record { pending = pending; newest = Broken (Some last) true }
+other (Waits _ group newest) = record { pending = Some group; newest = newest }
+other (Fresh _ it) = it
+
+-- The line of the newest segment is before `time`.
+abbrev Before : (length : ℕ) → Newest → (time : ℕ) → Type 0
+Before _ Nothing _ = ⊤
+Before length (Open it) time = it.segment * length < time
+Before length (Clean last) time = last * length < time
+Before _ (Broken None _) _ = ⊤
+Before length (Broken (Some last) _) time = last * length < time
+
+abbrev Started : Option Group → (time : ℕ) → Type 0
+Started None _ = ⊤
+Started (Some group) time = group.pts < time
+
+abbrev NotBefore : Option Group → (time : ℕ) → Type 0
+NotBefore None _ = ⊤
+NotBefore (Some group) time = time ≤ group.pts
+
+abbrev Fits : (length time : ℕ) → Apart → Type 0
+Fits _ _ (Joined _ one it) = (one.segment ≡ it.segment) × (one.stop ≡ it.stop) × (one.is_whole ≡ false)
+Fits _ _ (Missed _ one) = one.is_whole ≡ false
+Fits length time (Passed pending last) = ((last + 1) * length ≤ time) × NotBefore pending ((last + 1) * length)
+Fits length time (Waits _ group newest) = Before length newest group.pts × (group.pts < time)
+Fits length time (Fresh _ it) = Before length it.newest time × Started it.pending time
+
+abbrev Differ : (length time : ℕ) → (one two : Change) → Type 0
+Differ length time one two =
+    (it : Apart) × (one.0 ≡ late it) × (two.0 ≡ other it) × Fits length time it × Passes one.1
+
+abbrev Goes : (length time : ℕ) → (one two : Change) → Type 0
+Goes length time one two = ((one.0 ≡ two.0) × Meets one.1 two.1) ⊎ Differ length time one two
+
+-- ---- A group is put in a segment
+
+before-later : (length : ℕ) (newest : Newest) {time after : ℕ} → time ≤ after → Before length newest time → Before length newest after
+before-later length Nothing _ _ = _
+before-later length (Open it) le before = omega (le, before)
+before-later length (Clean last) le before = omega (le, before)
+before-later length (Broken None _) _ _ = _
+before-later length (Broken (Some last) _) le before = omega (le, before)
+
+not-on : (length segment pts : ℕ) → segment * length < pts → leb pts (line length segment) ≡ false
+not-on length segment pts lt = grind (rounded-below (segment * length), lt)
+
+-- The late edge starts with `group`. If that is at the line or before it, no group is missing.
+opens : (length time : ℕ) (group : Group) (segment : ℕ) (is_continuous : Bool) (slots : List Slot)
+    → Goes length time (still (record { pending = None; newest = Open (opened length group segment false) }))
+        (record { pending = None; newest = Open (opened length group segment is_continuous) }, slots)
+opens length time group segment false slots = inl (refl, meets-none slots)
+opens length time group segment true slots = go (leb group.pts (line length segment)) refl
+  where
+    go : (test : Bool) → leb group.pts (line length segment) ≡ test
+        → Goes length time (still (record { pending = None; newest = Open (opened length group segment false) }))
+            (record { pending = None; newest = Open (opened length group segment true) }, slots)
+    go true is = rw is (inl (refl, meets-none slots))
+    go false is = inr (
+        Joined None (opened length group segment false) (opened length group segment true), refl, refl, (refl, refl, is), λ more. refl)
+
+follows-goes : (length time before : ℕ) (group : Group) (segment : ℕ) (is_continuous : Bool)
+    → Goes length time (still (record { pending = None; newest = Open (opened length group segment false) }))
+        (record { pending = None; newest = (follows length before is_continuous group segment).0 },
+            (follows length before is_continuous group segment).1)
+follows-goes length time before group segment is_continuous = go (ltb before segment)
+  where
+    go : (test : Bool) → Goes length time (still (record { pending = None; newest = Open (opened length group segment false) }))
+        (record { pending = None; newest = (cond {A = Newest × List Slot} test
+            (Open (opened length group segment is_continuous), skipped length before segment group.pts)
+            (Open (opened length group segment false), [ Reset ])).0 },
+        (cond {A = Newest × List Slot} test
+            (Open (opened length group segment is_continuous), skipped length before segment group.pts)
+            (Open (opened length group segment false), [ Reset ])).1)
+    go true = opens length time group segment is_continuous (skipped length before segment group.pts)
+    go false = opens length time group segment false [ Reset ]
+
+-- The other one may have groups of that segment already, and then the late one knows that it has not.
+joins : (length time : ℕ) (newest : Newest) (group : Group) (segment : ℕ) → Before length newest group.pts
+    → Goes length time (still (record { pending = None; newest = Open (opened length group segment false) }))
+        (puts length newest group segment)
+joins length time Nothing group segment _ = opens length time group segment false []
+joins length time (Open it) group segment before = go (eqb segment it.segment) (ltb it.segment segment) refl
+  where
+    go : (is_same is_later : Bool) → eqb segment it.segment ≡ is_same
+        → Goes length time (still (record { pending = None; newest = Open (opened length group segment false) }))
+            (record { pending = None; newest = (cond {A = Newest × List Slot} is_same (Open (joined it group), [])
+                (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+                    complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+                    ∷ skipped length it.segment segment group.pts) (Open (opened length group segment false), [ Reset ]))).0 },
+            (cond {A = Newest × List Slot} is_same (Open (joined it group), [])
+                (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+                    complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+                    ∷ skipped length it.segment segment group.pts) (Open (opened length group segment false), [ Reset ]))).1)
+    go true _ is =
+        let here : segment ≡ it.segment = grind (is) in
+        inr (Joined None (opened length group segment false) (joined it group), refl, refl,
+            (here, refl, not-on length segment group.pts (rw here before)), λ more. refl)
+    go false true _ = opens length time group segment true
+        (complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+            ∷ skipped length it.segment segment group.pts)
+    go false false _ = opens length time group segment false [ Reset ]
+joins length time (Clean last) group segment _ = follows-goes length time last group segment true
+joins length time (Broken None is_continuous) group segment _ = opens length time group segment is_continuous []
+joins length time (Broken (Some last) is_continuous) group segment before = go (eqb segment last) refl
+  where
+    go : (is_same : Bool) → eqb segment last ≡ is_same
+        → Goes length time (still (record { pending = None; newest = Open (opened length group segment false) }))
+            (record { pending = None; newest = (cond {A = Newest × List Slot} is_same (Broken (Some last) true, [])
+                (follows length last is_continuous group segment)).0 },
+            (cond {A = Newest × List Slot} is_same (Broken (Some last) true, [])
+                (follows length last is_continuous group segment)).1)
+    go true is =
+        let here : segment ≡ last = grind (is) in
+        inr (Missed None (opened length group segment false), refl,
+            ap (λ at. record { pending = None; newest = Broken (Some at) true }) (sym here),
+            not-on length segment group.pts (rw here before), λ more. refl)
+    go false _ = follows-goes length time last group segment is_continuous
+
+-- Whether an edge may put `group` in `segment`.
+abbrev Places : (length : ℕ) → Apart → Group → (segment : ℕ) → Type 0
+Places _ (Joined _ _ _) _ _ = ⊤
+Places _ (Missed _ _) _ _ = ⊤
+Places _ (Passed _ last) _ segment = last < segment
+Places length (Waits _ _ newest) group _ = Before length newest group.pts
+Places length (Fresh _ it) group _ = Before length it.newest group.pts
+
+begun-goes : (length time : ℕ) (is_broken : Bool) (newest : Newest) (group : Group) (segment : ℕ) → Before length newest group.pts
+    → Goes length time (puts length (begun is_broken) group segment) (puts length newest group segment)
+begun-goes length time true newest group segment before = joins length time newest group segment before
+begun-goes length time false newest group segment before = joins length time newest group segment before
+
+-- Both know the same of what comes after a segment that they both had.
+puts-goes : (length time : ℕ) (it : Apart) (group : Group) (segment : ℕ) → Fits length time it → Places length it group segment
+    → Goes length time (puts length (late it).newest group segment) (puts length (other it).newest group segment)
+puts-goes length time (Joined pending one it) group segment (same, _, part) _ =
+    rw (ap (λ at. eqb segment at) (sym same), ap (λ at. ltb at segment) (sym same))
+        (go (eqb segment one.segment) (ltb one.segment segment))
+  where
+    next : List Slot
+    next = skipped length one.segment segment group.pts
+    go : (is_same is_later : Bool) → Goes length time
+        (record { pending = None; newest = (cond {A = Newest × List Slot} is_same (Open (joined one group), [])
+            (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+                complete length one (boundary length (one.segment + 1) segment group.pts) (content one group.media) ∷ next)
+                (Open (opened length group segment false), [ Reset ]))).0 },
+        (cond {A = Newest × List Slot} is_same (Open (joined one group), [])
+            (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+                complete length one (boundary length (one.segment + 1) segment group.pts) (content one group.media) ∷ next)
+                (Open (opened length group segment false), [ Reset ]))).1)
+        (record { pending = None; newest = (cond {A = Newest × List Slot} is_same (Open (joined it group), [])
+            (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+                complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+                    ∷ skipped length it.segment segment group.pts)
+                (Open (opened length group segment false), [ Reset ]))).0 },
+        (cond {A = Newest × List Slot} is_same (Open (joined it group), [])
+            (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+                complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+                    ∷ skipped length it.segment segment group.pts)
+                (Open (opened length group segment false), [ Reset ]))).1)
+    go true _ = inr (Joined None (joined one group) (joined it group), refl, refl, (same, refl, part), λ more. refl)
+    go false true = 
+        let end : ℕ = boundary length (one.segment + 1) segment group.pts in
+        let end' : ℕ = boundary length (it.segment + 1) segment group.pts in
+        inl (refl, subst (λ at. Meets (complete length one end (content one group.media) ∷ next)
+                (complete length it end' (content it group.media) ∷ skipped length at segment group.pts)) same
+            (meets-after [ complete length one end (content one group.media) ] [ complete length it end' (content it group.media) ]
+                next (part-passes length one end (content one group.media) part)))
+    go false false = inl (refl, meets-same [ Reset ])
+puts-goes length time (Missed pending one) group segment part _ = go (eqb segment one.segment) (ltb one.segment segment)
+  where
+    next : List Slot
+    next = skipped length one.segment segment group.pts
+    go : (is_same is_later : Bool) → Goes length time
+        (record { pending = None; newest = (cond {A = Newest × List Slot} is_same (Open (joined one group), [])
+            (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+                complete length one (boundary length (one.segment + 1) segment group.pts) (content one group.media) ∷ next)
+                (Open (opened length group segment false), [ Reset ]))).0 },
+        (cond {A = Newest × List Slot} is_same (Open (joined one group), [])
+            (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+                complete length one (boundary length (one.segment + 1) segment group.pts) (content one group.media) ∷ next)
+                (Open (opened length group segment false), [ Reset ]))).1)
+        (record { pending = None; newest = (cond {A = Newest × List Slot} is_same (Broken (Some one.segment) true, [])
+            (cond {A = Newest × List Slot} is_later (Open (opened length group segment true), next)
+                (Open (opened length group segment false), [ Reset ]))).0 },
+        (cond {A = Newest × List Slot} is_same (Broken (Some one.segment) true, [])
+            (cond {A = Newest × List Slot} is_later (Open (opened length group segment true), next)
+                (Open (opened length group segment false), [ Reset ]))).1)
+    go true _ = inr (Missed None (joined one group), refl, refl, part, λ more. refl)
+    go false true =
+        let end : ℕ = boundary length (one.segment + 1) segment group.pts in
+        inl (refl, meets-after [ complete length one end (content one group.media) ] [] next
+            (part-passes length one end (content one group.media) part))
+    go false false = inl (refl, meets-same [ Reset ])
+puts-goes length time (Passed pending last) group segment _ lt =
+    let differs : eqb segment last ≡ false = grind in
+    rw differs (inl (refl, meets-same (follows length last true group segment).1))
+puts-goes length time (Waits is_broken _ newest) group segment _ before =
+    begun-goes length time is_broken newest group segment before
+puts-goes length time (Fresh is_broken it) group segment _ before =
+    begun-goes length time is_broken it.newest group segment before
+
+-- ---- The other edge, before the late one has a group
+
+number-before : (length pts end time : ℕ) → pts < time → end ≤ time → number length pts end * length < time
+number-before length pts end time lt le = grind (div-mul-le_self pts length)
+
+opened-before : (length time : ℕ) (group : Group) (segment : ℕ) (is_continuous : Bool) → segment * length < time
+    → Before length (Open (opened length group segment is_continuous)) time
+opened-before length time group segment is_continuous lt = lt
+
+follows-before : (length time before : ℕ) (is_continuous : Bool) (group : Group) (segment : ℕ) → segment * length < time
+    → Before length (follows length before is_continuous group segment).0 time
+follows-before length time before is_continuous group segment lt = go (ltb before segment)
+  where
+    go : (test : Bool) → Before length (cond {A = Newest × List Slot} test
+        (Open (opened length group segment is_continuous), skipped length before segment group.pts)
+        (Open (opened length group segment false), [ Reset ])).0 time
+    go true = lt
+    go false = lt
+
+placed-before : (length time : ℕ) (newest : Newest) (group : Group) (segment : ℕ) → Before length newest time
+    → segment * length < time → Before length (placed length newest group segment).0 time
+placed-before length time Nothing group segment _ lt = lt
+placed-before length time (Open it) group segment before lt = go (eqb segment it.segment) (ltb it.segment segment)
+  where
+    go : (is_same is_later : Bool) → Before length (cond {A = Newest × List Slot} is_same (Open (joined it group), [])
+        (cond {A = Newest × List Slot} is_later (Open (opened length group segment true),
+            complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+            ∷ skipped length it.segment segment group.pts) (Open (opened length group segment false), [ Reset ]))).0 time
+    go true _ = before
+    go false true = lt
+    go false false = lt
+placed-before length time (Clean last) group segment _ lt = follows-before length time last true group segment lt
+placed-before length time (Broken None _) group segment _ lt = lt
+placed-before length time (Broken (Some last) is_continuous) group segment before lt = go (eqb segment last)
+  where
+    go : (test : Bool) → Before length (cond {A = Newest × List Slot} test (Broken (Some last) true, [])
+        (follows length last is_continuous group segment)).0 time
+    go true = before
+    go false = follows-before length time last is_continuous group segment lt
+
+settled-before : (length time : ℕ) (pending : Option Group) (newest : Newest) (end : ℕ) → Before length newest time
+    → Started pending time → end ≤ time
+    → Before length (settled length (record { pending = pending; newest = newest }) end).0.newest time
+        × Started (settled length (record { pending = pending; newest = newest }) end).0.pending time
+settled-before length time None newest end before _ _ = (before, _)
+settled-before length time (Some group) newest end before lt le =
+    (placed-before length time newest group (number length group.pts end) before (number-before length group.pts end time lt le), _)
+
+stopping-before : (length time : ℕ) (newest : Newest) (at : ℕ) → Before length newest time → Before length (stopping newest at) time
+stopping-before length time Nothing at before = before
+stopping-before length time (Open it) at before = before
+stopping-before length time (Clean _) at before = before
+stopping-before length time (Broken None _) at before = before
+stopping-before length time (Broken (Some _) _) at before = before
+
+marked-before : (length time : ℕ) (newest : Newest) (at : ℕ) → Before length newest time → Before length (marked newest at) time
+marked-before length time Nothing at before = before
+marked-before length time (Open it) at before = go it.stop
+  where
+    go : (stop : Option ℕ)
+        → Before length (elim stop [ None ↦ Open (record it { stop = Some at }) | Some _ ↦ Open it ]) time
+    go None = before
+    go (Some _) = before
+marked-before length time (Clean _) at before = before
+marked-before length time (Broken None _) at before = before
+marked-before length time (Broken (Some _) _) at before = before
+
+closed-before : (length time : ℕ) (newest : Newest) (at : ℕ) → Before length newest time
+    → Before length (closed length newest at).0.newest time × Started (closed length newest at).0.pending time
+closed-before length time Nothing at before = (before, _)
+closed-before length time (Open it) at before = go (leb (line length (it.segment + 1)) at)
+  where
+    done : Change
+    done = (record { pending = None; newest = Clean it.segment },
+        [ complete length it (line length (it.segment + 1)) (record { at = at; is_declared = true }) ])
+    go : (test : Bool) → Before length (cond test done (still (record { pending = None; newest = Open it }))).0.newest time
+        × Started (cond test done (still (record { pending = None; newest = Open it }))).0.pending time
+    go true = (before, _)
+    go false = (before, _)
+closed-before length time (Clean _) at before = (before, _)
+closed-before length time (Broken None _) at before = (before, _)
+closed-before length time (Broken (Some _) _) at before = (before, _)
+
+severed-before : (length time : ℕ) (newest : Newest) → Before length newest time
+    → Before length (severed length newest).0.newest time × Started (severed length newest).0.pending time
+severed-before length time Nothing before = (_, _)
+severed-before length time (Open it) before = (before, _)
+severed-before length time (Clean last) before = (before, _)
+severed-before length time (Broken None _) before = (_, _)
+severed-before length time (Broken (Some _) _) before = (before, _)
+
+-- ---- Each event
+
+fits-later : (length : ℕ) {time after : ℕ} (it : Apart) → time ≤ after → Fits length time it → Fits length after it
+fits-later length (Joined _ _ _) _ fits = fits
+fits-later length (Missed _ _) _ fits = fits
+fits-later length (Passed _ _) le (past, pending) = (omega (le, past), pending)
+fits-later length (Waits _ group newest) le (before, lt) = (before, omega (le, lt))
+fits-later length {time = time} {after = after} (Fresh _ it) le (before, started) =
+    (before-later length it.newest le before, go it.pending started)
+  where
+    go : (pending : Option Group) → Started pending time → Started pending after
+    go None _ = _
+    go (Some group) lt = omega (le, lt)
+
+stays : (length : ℕ) {time after : ℕ} (it : Apart) → time ≤ after → Fits length time it
+    → Goes length after (still (late it)) (still (other it))
+stays length it le fits = inr (it, refl, refl, fits-later length it le fits, λ more. refl)
+
+-- One change after another, if both edges do the same with what they have.
+then-goes : (length time after : ℕ) (one two : Change) (next : State → Change) → Goes length time one two
+    → ((it : Apart) → Fits length time it → Goes length after (next (late it)) (next (other it)))
+    → Goes length after ((next one.0).0, one.1 ++ (next one.0).1) ((next two.0).0, two.1 ++ (next two.0).1)
+then-goes length time after one two next (inl (same, meets)) _ = inl (ap (λ it. (next it).0) same, λ more.
+    rw (same, append_assoc one.1 (next two.0).1 more, append_assoc two.1 (next two.0).1 more) (meets ((next two.0).1 ++ more)))
+then-goes length time after one two next (inr (it, is, is', fits, passes)) step = rw (is, is') (go (step it fits))
+  where
+    go : Goes length after (next (late it)) (next (other it))
+        → Goes length after ((next (late it)).0, one.1 ++ (next (late it)).1) ((next (other it)).0, two.1 ++ (next (other it)).1)
+    go (inl (same, meets)) = inl (same, λ more.
+        rw (append_assoc one.1 (next (late it)).1 more, append_assoc two.1 (next (other it)).1 more, passes ((next (late it)).1 ++ more))
+            (longer two.1 (meets more)))
+    go (inr (it', is, is', fits', passes')) = inr (it', is, is', fits', λ more.
+        ap from_whole (append_assoc one.1 (next (late it)).1 more) ∙ passes ((next (late it)).1 ++ more) ∙ passes' more)
+
+settled-goes : (length time after : ℕ) (it : Apart) (end : ℕ) → 1 ≤ length → Fits length time it → time ≤ after → end ≤ after
+    → Goes length after (settled length (late it) end) (settled length (other it) end)
+settled-goes length time after (Joined None one it) end some fits le _ = stays length (Joined None one it) le fits
+settled-goes length time after (Joined (Some group) one it) end some fits le _ =
+    puts-goes length after (Joined None one it) group (number length group.pts end) fits _
+settled-goes length time after (Missed None one) end some fits le _ = stays length (Missed None one) le fits
+settled-goes length time after (Missed (Some group) one) end some fits le _ =
+    puts-goes length after (Missed None one) group (number length group.pts end) fits _
+settled-goes length time after (Passed None last) end some fits le _ = stays length (Passed None last) le fits
+settled-goes length time after (Passed (Some group) last) end some (past, there) le _ =
+    puts-goes length after (Passed None last) group (number length group.pts end) (omega (past, le), _)
+        (omega (next-segment length (last + 1) ((last + 1) * length) group.pts end some omega there))
+settled-goes length time after (Waits is_broken group newest) end some (before, _) _ _ =
+    begun-goes length after is_broken newest group (number length group.pts end) before
+settled-goes length time after (Fresh is_broken it) end some fits le enough =
+    let (before, started) = fits-later length (Fresh is_broken it) le fits in
+    inr (Fresh is_broken (settled length it end).0, refl, refl,
+        settled-before length after it.pending it.newest end before started enough, λ more. refl)
+
+waits-goes : (length time : ℕ) (it : Apart) (group : Group) → Fits length time it → time ≤ group.pts
+    → Goes length (group.pts + 1) (still (record { pending = Some group; newest = (late it).newest }))
+        (still (record { pending = Some group; newest = (other it).newest }))
+waits-goes length time (Joined _ one it) group fits le = inr (Joined (Some group) one it, refl, refl, fits, λ more. refl)
+waits-goes length time (Missed _ one) group fits le = inr (Missed (Some group) one, refl, refl, fits, λ more. refl)
+waits-goes length time (Passed _ last) group (past, _) le =
+    inr (Passed (Some group) last, refl, refl, (omega (past, le), omega (past, le)), λ more. refl)
+waits-goes length time (Waits is_broken it newest) group (before, lt) le =
+    inr (Waits is_broken group newest, refl, refl, (before-later length newest (omega (lt, le)) before, omega), λ more. refl)
+waits-goes length time (Fresh is_broken it) group (before, _) le =
+    inr (Waits is_broken group it.newest, refl, refl, (before-later length it.newest le before, omega), λ more. refl)
+
+places : (length time : ℕ) (it : Apart) (group : Group) → 1 ≤ length → Fits length time it → time ≤ group.pts
+    → Places length it group (number length group.pts group.pts)
+places length time (Joined _ _ _) group some fits le = _
+places length time (Missed _ _) group some fits le = _
+places length time (Passed _ last) group some (past, _) le =
+    omega (next-segment length (last + 1) time group.pts group.pts some past le)
+places length time (Waits _ _ newest) group some (before, lt) le = before-later length newest (omega (lt, le)) before
+places length time (Fresh _ it) group some (before, _) le = before-later length it.newest le before
+
+taken-goes : (length time : ℕ) (it : Apart) (group : Group) → 1 ≤ length → Fits length time it → time ≤ group.pts
+    → Goes length (group.pts + 1) (taken length (late it) group) (taken length (other it) group)
+taken-goes length time it group some fits le = go (is_on_line length group.pts)
+  where
+    go : (test : Bool) → Goes length (group.pts + 1)
+        (cond test (puts length (late it).newest group (number length group.pts group.pts))
+            (still (record { pending = Some group; newest = (late it).newest })))
+        (cond test (puts length (other it).newest group (number length group.pts group.pts))
+            (still (record { pending = Some group; newest = (other it).newest })))
+    go true = puts-goes length (group.pts + 1) it group (number length group.pts group.pts)
+        (fits-later length it (omega le) fits) (places length time it group some fits le)
+    go false = waits-goes length time it group fits le
+
+grouped-goes : (length time : ℕ) (it : Apart) (group : Group) → 1 ≤ length → Fits length time it → time ≤ group.pts
+    → Goes length (group.pts + 1) (grouped length (late it) group) (grouped length (other it) group)
+grouped-goes length time it group some fits le =
+    then-goes length group.pts (group.pts + 1) (settled length (late it) group.pts) (settled length (other it) group.pts)
+        (λ it'. taken length it' group) (settled-goes length time group.pts it group.pts some fits le omega)
+        (λ it' fits'. taken-goes length group.pts it' group some fits' omega)
+
+reached-goes : (length time after : ℕ) (it : Apart) (at : ℕ) → 1 ≤ length → Fits length time it → time ≤ after → at ≤ after
+    → Goes length after (reached length (late it) at) (reached length (other it) at)
+reached-goes length time after it at some fits le enough = cases it fits
+  where
+    go : (it : Apart) (test : Bool) → Fits length time it
+        → Goes length after (cond test (settled length (late it) at) (still (late it)))
+            (cond test (settled length (other it) at) (still (other it)))
+    go it true fits = settled-goes length time after it at some fits le enough
+    go it false fits = stays length it le fits
+    alone : (is_broken : Bool) (pending : Option Group) (newest : Newest)
+        → Before length newest after → Started pending after
+        → Goes length after (still (late (Fresh is_broken (record { pending = pending; newest = newest }))))
+            (reached length (record { pending = pending; newest = newest }) at)
+    alone is_broken None newest before _ =
+        inr (Fresh is_broken (record { pending = None; newest = newest }), refl, refl, (before, _), λ more. refl)
+    alone is_broken (Some group) newest before lt = choose (ltb ((group.pts / length + 1) * length) at)
+      where
+        waiting : State
+        waiting = record { pending = Some group; newest = newest }
+        choose : (test : Bool) → Goes length after (still (late (Fresh is_broken waiting)))
+            (cond test (settled length waiting at) (still waiting))
+        choose true = inr (Fresh is_broken (settled length waiting at).0, refl, refl,
+            settled-before length after (Some group) newest at before lt enough, λ more. refl)
+        choose false = inr (Fresh is_broken waiting, refl, refl, (before, lt), λ more. refl)
+    cases : (it : Apart) → Fits length time it → Goes length after (reached length (late it) at) (reached length (other it) at)
+    cases (Joined None one it) fits = stays length (Joined None one it) le fits
+    cases (Joined (Some group) one it) fits =
+        go (Joined (Some group) one it) (ltb ((group.pts / length + 1) * length) at) fits
+    cases (Missed None one) fits = stays length (Missed None one) le fits
+    cases (Missed (Some group) one) fits = go (Missed (Some group) one) (ltb ((group.pts / length + 1) * length) at) fits
+    cases (Passed None last) fits = stays length (Passed None last) le fits
+    cases (Passed (Some group) last) fits = go (Passed (Some group) last) (ltb ((group.pts / length + 1) * length) at) fits
+    cases (Waits is_broken group newest) fits =
+        go (Waits is_broken group newest) (ltb ((group.pts / length + 1) * length) at) fits
+    cases (Fresh is_broken it) fits =
+        let (before, started) = fits-later length (Fresh is_broken it) le fits in alone is_broken it.pending it.newest before started
+
+-- Where the newest segment's content ends, as far as the newest group says.
+abbrev marks : Segment → (at : ℕ) → Segment
+marks it at = record it { stop = Some at }
+
+begun-stopping : (is_broken : Bool) (at : ℕ) → stopping (begun is_broken) at ≡ begun is_broken
+begun-stopping true at = refl
+begun-stopping false at = refl
+
+declared-goes : (length time after : ℕ) (it : Apart) (at : ℕ) → Fits length time it → time ≤ after
+    → Goes length after (still (declared (late it) at)) (still (declared (other it) at))
+declared-goes length time after (Joined None one it) at (same, _, part) le =
+    inr (Joined None (marks one at) (marks it at), refl, refl, (same, refl, part), λ more. refl)
+declared-goes length time after (Joined (Some group) one it) at fits le =
+    inr (Joined (Some (record group { stop = Some at })) one it, refl, refl, fits, λ more. refl)
+declared-goes length time after (Missed None one) at part le = inr (Missed None (marks one at), refl, refl, part, λ more. refl)
+declared-goes length time after (Missed (Some group) one) at part le =
+    inr (Missed (Some (record group { stop = Some at })) one, refl, refl, part, λ more. refl)
+declared-goes length time after (Passed None last) at fits le = stays length (Passed None last) le fits
+declared-goes length time after (Passed (Some group) last) at (past, there) le =
+    inr (Passed (Some (record group { stop = Some at })) last, refl, refl, (omega (past, le), there), λ more. refl)
+declared-goes length time after (Waits is_broken group newest) at (before, lt) le =
+    inr (Waits is_broken (record group { stop = Some at }) newest, refl, refl, (before, omega (lt, le)), λ more. refl)
+declared-goes length time after (Fresh is_broken it) at fits le =
+    let (before, started) = fits-later length (Fresh is_broken it) le fits in
+    inr (Fresh is_broken (declared it at), ap (λ newest. record { pending = None; newest = newest }) (begun-stopping is_broken at),
+        refl, go it.pending before started, λ more. refl)
+  where
+    go : (pending : Option Group) → Before length it.newest after → Started pending after
+        → Fits length after (Fresh is_broken (declared (record { pending = pending; newest = it.newest }) at))
+    go None before _ = (stopping-before length after it.newest at before, _)
+    go (Some group) before lt = (before, lt)
+
+begun-closed : (length : ℕ) (is_broken : Bool) (at : ℕ)
+    → closed length (stopping (begun is_broken) at) at ≡ still (record { pending = None; newest = begun is_broken })
+begun-closed length true at = refl
+begun-closed length false at = refl
+
+ended-goes : (length time after : ℕ) (it : Apart) (at : ℕ) → Fits length time it → time ≤ after → at ≤ after → at ≤ early
+    → Goes length after (ended length (late it) at) (ended length (other it) at)
+ended-goes length time after (Joined None one it) at (same, _, part) le _ _ =
+    rw (ap (λ segment. leb (line length (segment + 1)) at) (sym same)) (go (leb (line length (one.segment + 1)) at))
+  where
+    ends : Segment → Slot
+    ends it = complete length (marks it at) (line length (it.segment + 1)) (record { at = at; is_declared = true })
+    closing : (test : Bool) → Segment → Change
+    closing test it = cond test (record { pending = None; newest = Clean it.segment }, [ ends it ])
+        (still (record { pending = None; newest = Open (marks it at) }))
+    go : (test : Bool) → Goes length after (closing test one) (closing test it)
+    go true = inl (ap (λ segment. record { pending = None; newest = Clean segment }) same,
+        meets-after [ ends one ] [ ends it ] [] (part-passes length (marks one at) (line length (one.segment + 1))
+            (record { at = at; is_declared = true }) part))
+    go false = inr (Joined None (marks one at) (marks it at), refl, refl, (same, refl, part), λ more. refl)
+ended-goes length time after (Joined (Some group) one it) at fits le _ _ =
+    declared-goes length time after (Joined (Some group) one it) at fits le
+ended-goes length time after (Missed None one) at part le enough soon = go (leb (line length (one.segment + 1)) at) refl
+  where
+    ends : Slot
+    ends = complete length (marks one at) (line length (one.segment + 1)) (record { at = at; is_declared = true })
+    go : (test : Bool) → leb (line length (one.segment + 1)) at ≡ test
+        → Goes length after (cond test (record { pending = None; newest = Clean one.segment }, [ ends ])
+            (still (record { pending = None; newest = Open (marks one at) }))) (still (other (Missed None one)))
+    go true is = inr (Passed None one.segment, refl, refl, 
+        (omega (past-line length (one.segment + 1) at soon (grind (is)), enough), _),
+        part-passes length (marks one at) (line length (one.segment + 1)) (record { at = at; is_declared = true }) part)
+    go false _ = inr (Missed None (marks one at), refl, refl, part, λ more. refl)
+ended-goes length time after (Missed (Some group) one) at fits le _ _ =
+    declared-goes length time after (Missed (Some group) one) at fits le
+ended-goes length time after (Passed None last) at fits le _ _ = stays length (Passed None last) le fits
+ended-goes length time after (Passed (Some group) last) at fits le _ _ =
+    declared-goes length time after (Passed (Some group) last) at fits le
+ended-goes length time after (Waits is_broken group newest) at fits le _ _ =
+    declared-goes length time after (Waits is_broken group newest) at fits le
+ended-goes length time after (Fresh is_broken it) at fits le _ _ =
+    let (before, started) = fits-later length (Fresh is_broken it) le fits in
+    rw (begun-closed length is_broken at) (inr (Fresh is_broken (ended length it at).0, refl, refl, go it.pending before started,
+        λ more. refl))
+  where
+    go : (pending : Option Group) → Before length it.newest after → Started pending after
+        → Fits length after (Fresh is_broken (ended length (record { pending = pending; newest = it.newest }) at).0)
+    go None before _ = closed-before length after (stopping it.newest at) at (stopping-before length after it.newest at before)
+    go (Some group) before lt = (before, lt)
+
+begun-marked : (is_broken : Bool) (at : ℕ) → marked (begun is_broken) at ≡ begun is_broken
+begun-marked true at = refl
+begun-marked false at = refl
+
+abbrev halted : Change → (at : ℕ) → Change
+halted change at = (record { pending = None; newest = marked change.0.newest at }, change.1)
+
+halted-goes : (length time : ℕ) (left right : Change) (at : ℕ) → Goes length time left right
+    → Goes length time (halted left at) (halted right at)
+halted-goes length time left right at (inl (same, meets)) =
+    inl (ap (λ it. record { pending = None; newest = marked it.newest at }) same, meets)
+halted-goes length time left right at (inr (it, is, is', fits, passes)) = rw (is, is') (cases it fits)
+  where
+    cases : (it : Apart) → Fits length time it → Goes length time (halted (late it, left.1) at) (halted (other it, right.1) at)
+    cases (Joined _ one it) (same, stops, part) = subst (λ stop. Goes length time (halted (record { pending = None; newest = Open one }, left.1) at)
+        (record { pending = None; newest = elim stop [ None ↦ Open (marks it at) | Some _ ↦ Open it ] }, right.1)) stops (go one.stop refl)
+      where
+        go : (stop : Option ℕ) → one.stop ≡ stop → Goes length time
+            (record { pending = None; newest = elim stop [ None ↦ Open (marks one at) | Some _ ↦ Open one ] }, left.1)
+            (record { pending = None; newest = elim stop [ None ↦ Open (marks it at) | Some _ ↦ Open it ] }, right.1)
+        go None _ = inr (Joined None (marks one at) (marks it at), refl, refl, (same, refl, part), passes)
+        go (Some _) _ = inr (Joined None one it, refl, refl, (same, stops, part), passes)
+    cases (Missed _ one) part = go one.stop
+      where
+        go : (stop : Option ℕ) → Goes length time
+            (record { pending = None; newest = elim stop [ None ↦ Open (marks one at) | Some _ ↦ Open one ] }, left.1)
+            (record { pending = None; newest = Broken (Some one.segment) true }, right.1)
+        go None = inr (Missed None (marks one at), refl, refl, part, passes)
+        go (Some _) = inr (Missed None one, refl, refl, part, passes)
+    cases (Passed _ last) (past, _) = inr (Passed None last, refl, refl, (past, _), passes)
+    cases (Waits is_broken group newest) (before, lt) =
+        inr (Fresh is_broken (record { pending = None; newest = marked newest at }),
+            ap (λ newest. record { pending = None; newest = newest }) (begun-marked is_broken at), refl,
+            (marked-before length time newest at (before-later length newest omega before), _), passes)
+    cases (Fresh is_broken it) (before, _) =
+        inr (Fresh is_broken (record { pending = None; newest = marked it.newest at }),
+            ap (λ newest. record { pending = None; newest = newest }) (begun-marked is_broken at), refl,
+            (marked-before length time it.newest at before, _), passes)
+
+severed-goes : (length time : ℕ) (it : Apart) → Fits length time it
+    → Goes length time (severed length (late it).newest) (severed length (other it).newest)
+severed-goes length time (Joined _ one it) (same, _, _) =
+    inl (ap (λ segment. record { pending = None; newest = Broken (Some segment) false }) same,
+        meets-after [ Gap one.segment (begins length one.segment one.pts) (line length (one.segment + 1)) ]
+            [ Gap it.segment (begins length it.segment it.pts) (line length (it.segment + 1)) ] [] (λ more. refl))
+severed-goes length time (Missed _ one) _ =
+    inl (refl, meets-after [ Gap one.segment (begins length one.segment one.pts) (line length (one.segment + 1)) ] [] [] (λ more. refl))
+severed-goes length time (Passed _ last) _ = inl (refl, meets-same [])
+severed-goes length time (Waits is_broken group newest) (before, lt) = go is_broken
+  where
+    go : (is_broken : Bool) → Goes length time (severed length (begun is_broken)) (severed length newest)
+    go true = inr (Fresh true (severed length newest).0, refl, refl,
+        severed-before length time newest (before-later length newest omega before), λ more. refl)
+    go false = inr (Fresh true (severed length newest).0, refl, refl,
+        severed-before length time newest (before-later length newest omega before), λ more. refl)
+severed-goes length time (Fresh is_broken it) (before, _) = go is_broken
+  where
+    go : (is_broken : Bool) → Goes length time (severed length (begun is_broken)) (severed length it.newest)
+    go true = inr (Fresh true (severed length it.newest).0, refl, refl, severed-before length time it.newest before, λ more. refl)
+    go false = inr (Fresh true (severed length it.newest).0, refl, refl, severed-before length time it.newest before, λ more. refl)
+
+stopped-goes : (length time after : ℕ) (it : Apart) (at : ℕ) → 1 ≤ length → Fits length time it → time ≤ after → at ≤ after
+    → Goes length after (stopped length (late it) at) (stopped length (other it) at)
+stopped-goes length time after it at some fits le enough =
+    halted-goes length after (settled length (late it) at) (settled length (other it) at) at
+        (settled-goes length time after it at some fits le enough)
+
+-- ---- The end of the track
+
+-- An edge that never knew that it has all of a segment's groups lists nothing.
+closes-nothing : (length time : ℕ) (it : Apart) (reach end : Option ℕ) → Fits length time it
+    → from_whole (closes length (late it).newest reach end).1 ≡ []
+closes-nothing length time (Joined _ one _) reach end (_, _, part) = rw part refl
+closes-nothing length time (Missed _ one) reach end part = rw part refl
+closes-nothing length time (Passed _ _) _ _ _ = refl
+closes-nothing length time (Waits true _ _) _ _ _ = refl
+closes-nothing length time (Waits false _ _) _ _ _ = refl
+closes-nothing length time (Fresh true _) _ _ _ = refl
+closes-nothing length time (Fresh false _) _ _ _ = refl
+
+finished-goes : (length time : ℕ) (it : Apart) (reach end : Option ℕ) → 1 ≤ length → Fits length time it
+    → EndsWith (finished length (other it) reach end).1 (from_whole (finished length (late it) reach end).1)
+finished-goes length time it reach end some fits = cases it fits
+  where
+    go : (one two : Change) (after : ℕ) → Goes length after one two
+        → EndsWith (two.1 ++ (closes length two.0.newest reach end).1) (from_whole (one.1 ++ (closes length one.0.newest reach end).1))
+    go one two after (inl (same, meets)) = rw same (meets (closes length two.0.newest reach end).1)
+    go one two after (inr (it, is, is', fits, passes)) =
+        rw (is, passes (closes length (late it).newest reach end).1, closes-nothing length after it reach end fits)
+            (two.1 ++ (closes length two.0.newest reach end).1, sym (append-nil _))
+    settles : (it : Apart) (at : ℕ) → Fits length time it
+        → EndsWith ((settled length (other it) at).1 ++ (closes length (settled length (other it) at).0.newest reach end).1)
+            (from_whole ((settled length (late it) at).1 ++ (closes length (settled length (late it) at).0.newest reach end).1))
+    settles it at fits = go (settled length (late it) at) (settled length (other it) at) (max time at)
+        (settled-goes length time (max time at) it at some fits omega omega)
+    cases : (it : Apart) → Fits length time it
+        → EndsWith (finished length (other it) reach end).1 (from_whole (finished length (late it) reach end).1)
+    cases (Joined pending one it) fits =
+        settles (Joined pending one it) (last_end (late (Joined pending one it)) reach) fits
+    cases (Missed pending one) fits = settles (Missed pending one) (last_end (late (Missed pending one)) reach) fits
+    cases (Passed pending last) fits = settles (Passed pending last) (last_end (late (Passed pending last)) reach) fits
+    cases (Waits is_broken group newest) fits =
+        settles (Waits is_broken group newest) (last_end (late (Waits is_broken group newest)) reach) fits
+    cases (Fresh true it) _ = ((finished length it reach end).1, sym (append-nil _))
+    cases (Fresh false it) _ = ((finished length it reach end).1, sym (append-nil _))
+
+-- ---- Streams
+
+-- What follows one step, if it does for each way in which the edges may differ.
+carries : (length time : ℕ) (one two : Change) (events : List Event) → Goes length time one two
+    → ((it : Apart) → Fits length time it → EndsWith (run length (other it) events).1 (from_whole (run length (late it) events).1))
+    → EndsWith (two.1 ++ (run length two.0 events).1) (from_whole (one.1 ++ (run length one.0 events).1))
+carries length time one two events (inl (same, meets)) _ = rw same (meets (run length two.0 events).1)
+carries length time one two events (inr (it, is, is', fits, passes)) rest =
+    rw (is, is', passes (run length (late it) events).1) (longer two.1 (rest it fits))
+
+run-from : (length time : ℕ) (it : Apart) (events : List Event) → 1 ≤ length → Fits length time it → Rising time events
+    → EndsWith (run length (other it) events).1 (from_whole (run length (late it) events).1)
+run-from length time it [] some fits _ = ([], refl)
+run-from length time it (Arrives is_back group ∷ events) some fits ((forward, le), order) =
+    rw forward (carries length (group.pts + 1) (grouped length (late it) group) (grouped length (other it) group) events
+        (grouped-goes length time it group some fits le)
+        (λ it' fits'. run-from length (group.pts + 1) it' events some fits' order))
+run-from length time it (Reaches at ∷ events) some fits (_, order) =
+    carries length (max time at) (reached length (late it) at) (reached length (other it) at) events
+        (reached-goes length time (max time at) it at some fits omega omega)
+        (λ it' fits'. run-from length (max time at) it' events some fits' order)
+run-from length time it (Declares at ∷ events) some fits (_, order) =
+    carries length (max time at) (still (declared (late it) at)) (still (declared (other it) at)) events
+        (declared-goes length time (max time at) it at fits omega)
+        (λ it' fits'. run-from length (max time at) it' events some fits' order)
+run-from length time it (Ends at ∷ events) some fits (soon, order) =
+    carries length (max time at) (ended length (late it) at) (ended length (other it) at) events
+        (ended-goes length time (max time at) it at fits omega omega soon)
+        (λ it' fits'. run-from length (max time at) it' events some fits' order)
+run-from length time it (Stops at ∷ events) some fits (_, order) =
+    carries length (max time at) (stopped length (late it) at) (stopped length (other it) at) events
+        (stopped-goes length time (max time at) it at some fits omega omega)
+        (λ it' fits'. run-from length (max time at) it' events some fits' order)
+run-from length time it (Breaks ∷ events) some fits (_, order) =
+    carries length time (severed length (late it).newest) (severed length (other it).newest) events
+        (severed-goes length time it fits)
+        (λ it' fits'. run-from length time it' events some fits' order)
+run-from length time it (Finishes reach end ∷ events) some fits none =
+    rw (none, append-nil (finished length (other it) reach end).1, append-nil (finished length (late it) reach end).1)
+        (finished-goes length time it reach end some fits)
+
+-- ---- Before the late edge comes
+
+-- An edge that heard what comes before `time`.
+abbrev Stands : (length time : ℕ) → State → Type 0
+Stands length time it = Before length it.newest time × Started it.pending time
+
+stands-later : (length : ℕ) {time after : ℕ} (it : State) → time ≤ after → Stands length time it → Stands length after it
+stands-later length it le stands = fits-later length (Fresh false it) le stands
+
+settled-stands : (length time : ℕ) (it : State) (end : ℕ) → Stands length time it → end ≤ time → Stands length time (settled length it end).0
+settled-stands length time it end (before, started) le = settled-before length time it.pending it.newest end before started le
+
+grouped-stands : (length time : ℕ) (it : State) (group : Group) → Stands length time it → time ≤ group.pts
+    → Stands length (group.pts + 1) (grouped length it group).0
+grouped-stands length time it group stands le = go (is_on_line length group.pts)
+  where
+    after : Stands length (group.pts + 1) (settled length it group.pts).0
+    after = settled-stands length (group.pts + 1) it group.pts (stands-later length it omega stands) omega
+    go : (test : Bool) → Stands length (group.pts + 1) (cond test
+        (puts length (settled length it group.pts).0.newest group (number length group.pts group.pts))
+        (still (record { pending = Some group; newest = (settled length it group.pts).0.newest }))).0
+    go true = settled-before length (group.pts + 1) (Some group) (settled length it group.pts).0.newest group.pts after.0 omega omega
+    go false = (after.0, omega)
+
+reached-stands : (length time : ℕ) (it : State) (at : ℕ) → Stands length time it → at ≤ time → Stands length time (reached length it at).0
+reached-stands length time it at stands le = go it.pending stands
+  where
+    go : (pending : Option Group) → Stands length time (record { pending = pending; newest = it.newest })
+        → Stands length time (reached length (record { pending = pending; newest = it.newest }) at).0
+    go None stands = stands
+    go (Some group) stands = choose (ltb ((group.pts / length + 1) * length) at)
+      where
+        waiting : State
+        waiting = record { pending = Some group; newest = it.newest }
+        choose : (test : Bool) → Stands length time (cond test (settled length waiting at) (still waiting)).0
+        choose true = settled-stands length time waiting at stands le
+        choose false = stands
+
+declared-stands : (length time : ℕ) (it : State) (at : ℕ) → Stands length time it → Stands length time (declared it at)
+declared-stands length time it at (before, started) = go it.pending started
+  where
+    go : (pending : Option Group) → Started pending time
+        → Stands length time (declared (record { pending = pending; newest = it.newest }) at)
+    go None _ = (stopping-before length time it.newest at before, _)
+    go (Some group) lt = (before, lt)
+
+ended-stands : (length time : ℕ) (it : State) (at : ℕ) → Stands length time it → Stands length time (ended length it at).0
+ended-stands length time it at (before, started) = go it.pending started
+  where
+    go : (pending : Option Group) → Started pending time
+        → Stands length time (ended length (record { pending = pending; newest = it.newest }) at).0
+    go None _ = closed-before length time (stopping it.newest at) at (stopping-before length time it.newest at before)
+    go (Some group) lt = (before, lt)
+
+none-after : (before events : List Event) → before ++ events ≡ [] → events ≡ []
+none-after [] events none = none
+none-after (event ∷ before) events none = grind (none)
+
+-- `before` is what only the other edge heard.
+agree-from : (length time : ℕ) (it : State) (before events : List Event) → 1 ≤ length → Stands length time it
+    → Rising time (before ++ events) → EndsWith (run length it (before ++ events)).1 (from_whole (run length empty events).1)
+agree-from length time it [] events some stands order = run-from length time (Fresh false it) events some stands order
+agree-from length time it (Arrives is_back group ∷ before) events some stands ((forward, le), order) =
+    rw forward (longer (grouped length it group).1 (agree-from length (group.pts + 1) (grouped length it group).0 before events some
+        (grouped-stands length time it group stands le) order))
+agree-from length time it (Reaches at ∷ before) events some stands (_, order) =
+    longer (reached length it at).1 (agree-from length (max time at) (reached length it at).0 before events some
+        (reached-stands length (max time at) it at (stands-later length it omega stands) omega) order)
+agree-from length time it (Declares at ∷ before) events some stands (_, order) =
+    agree-from length (max time at) (declared it at) before events some
+        (declared-stands length (max time at) it at (stands-later length it omega stands)) order
+agree-from length time it (Ends at ∷ before) events some stands (_, order) =
+    longer (ended length it at).1 (agree-from length (max time at) (ended length it at).0 before events some
+        (ended-stands length (max time at) it at (stands-later length it omega stands)) order)
+agree-from length time it (Stops at ∷ before) events some stands (_, order) =
+    let there = settled-stands length (max time at) it at (stands-later length it omega stands) omega in
+    longer (stopped length it at).1 (agree-from length (max time at) (stopped length it at).0 before events some
+        (marked-before length (max time at) (settled length it at).0.newest at there.0, _) order)
+agree-from length time it (Breaks ∷ before) events some (there, _) (_, order) =
+    longer (severed length it.newest).1 (agree-from length time (severed length it.newest).0 before events some
+        (severed-before length time it.newest there) order)
+agree-from length time it (Finishes reach end ∷ before) events some stands none =
+    rw (none-after before events none) ((run length it (Finishes reach end ∷ before ++ [])).1, sym (append-nil _))
+
+-- An edge that came after `before` lists, from the first segment on of which it has every group, what an edge that heard all of it
+-- lists at its end: the same numbers, times and groups.
+pub edges-agree : (length : ℕ) (before events : List Event) → 1 ≤ length → Rising 0 (before ++ events)
+    → EndsWith (run length empty (before ++ events)).1 (from_whole (run length empty events).1)
+edges-agree length before events some order = agree-from length 0 empty before events some (_, _) order

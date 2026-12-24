@@ -6,14 +6,32 @@ use session_tracks::group_in::GroupIn;
 use session_tracks::group_out::GroupOut;
 use session_tracks::publish::Publication;
 use session_tracks::subscribe::{Outcome, Subscription};
-use moq_track::engine::Engine;
+use moq_coding::Path;
+use track_engine::engine::Engine;
+use session_control::access::{Access, Permit};
+use session_control::answer::Answer;
+use session_control::probe::{Ask, Report};
+use session_parts::control::Silent;
 use session_parts::half::How;
 use session_parts::inbox::Inbox;
 use session_parts::pipe::Pipe;
 use session_parts::talk::{Answers, Once};
-use track_parts::table::Id;
+use track_ledger::table::Id;
 
 /// What a stream is for, and what it knows.
+///
+/// To add a kind of stream:
+///
+/// 1. Give it one variant here, whose type is in a crate of its own. It keeps what that stream knows, with a type of
+///    `session_parts::talk` to write with. What several streams share is a field of the [`Session`](crate::session::Session).
+/// 2. Name it by its number in `Session::greet` if the peer opens it. If we do, keep it with `Session::add`, which gives it a
+///    place among those of its kind, or none.
+/// 3. Every `match` on a role names all of them, so the compiler lists the rest: its [`Pipe`] here, and in `hear.rt` what it
+///    does when bytes came (`hear`), when the peer ended (`fin`, `reset`) or stopped it (`stopped`), and when it was touched
+///    (`work`).
+///
+/// A step that has more to do calls `Session::touch`, and one that has to wait calls `Session::sleep` with an instant, which
+/// touches it then. An error for the session goes to `Session::fail`, and one for the stream to `Session::cut`.
 pub enum Role {
     /// The peer opened it, and hasn't said what for. One in both directions has our half.
     Fresh(Option<Pipe>),
@@ -35,6 +53,33 @@ pub enum Role {
     /// The peer will say GROUP.
     Group,
     GroupIn(GroupIn),
+    /// The peer presents a token.
+    Answer(Answer),
+    /// We present this one.
+    Token(Once, u64),
+    /// The peer asks for our estimate.
+    Report(Report),
+    /// We ask for the peer's.
+    Ask(Ask),
+    /// Our GOAWAY.
+    GoawayOut(Once),
+    /// The peer's, and whether it came.
+    GoawayIn(Silent, bool),
+}
+
+/// What the application has to hear of a stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Notice {
+    /// The peer's SETUP came.
+    Setup,
+    /// It presents a token, on which the application decides.
+    Token,
+    /// It said GOAWAY.
+    Goaway,
+    /// It estimates otherwise, or not any more.
+    Estimate,
+    /// It wants another bitrate, or none any more.
+    Target,
 }
 
 /// How the driver opens a stream.
@@ -55,6 +100,11 @@ pub struct Stream {
     pub open: Option<Opened>,
     pub stop: Option<u32>,
     pub done: Option<Outcome>,
+    pub notice: Option<Notice>,
+    /// What it sends of a track, the peer may only have with this.
+    pub permit: Option<Permit>,
+    /// The broadcast of a publication.
+    pub broadcast: Option<Path>,
     pub rereads: bool,
     /// The peer has more bytes that weren't taken, and there is no use in offering them yet.
     pub is_waiting: bool,
@@ -82,6 +132,9 @@ impl Stream {
             open: None,
             stop: None,
             done: None,
+            notice: None,
+            permit: None,
+            broadcast: None,
             rereads: false,
             is_waiting: false,
             is_offered: false,
@@ -102,6 +155,9 @@ impl Stream {
             open: Some(opened),
             stop: None,
             done: None,
+            notice: None,
+            permit: None,
+            broadcast: None,
             rereads: false,
             is_waiting: false,
             is_offered: false,
@@ -121,6 +177,11 @@ impl Stream {
             Role::Publication(it) => Some(it.answers.pipe()),
             Role::Subscription(it) => Some(it.asks.pipe()),
             Role::GroupOut(it) => Some(it.frames.pipe()),
+            Role::Answer(it) => Some(it.pipe()),
+            Role::Token(it, _) | Role::GoawayOut(it) => Some(it.pipe()),
+            Role::Report(it) => Some(it.pipe()),
+            Role::Ask(it) => Some(it.pipe()),
+            Role::GoawayIn(it, _) => Some(it.pipe()),
             Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) => None,
         }
     }
@@ -133,6 +194,11 @@ impl Stream {
             Role::Publication(it) => Some(it.answers.pipe_mut()),
             Role::Subscription(it) => Some(it.asks.pipe_mut()),
             Role::GroupOut(it) => Some(it.frames.pipe_mut()),
+            Role::Answer(it) => Some(it.pipe_mut()),
+            Role::Token(it, _) | Role::GoawayOut(it) => Some(it.pipe_mut()),
+            Role::Report(it) => Some(it.pipe_mut()),
+            Role::Ask(it) => Some(it.pipe_mut()),
+            Role::GoawayIn(it, _) => Some(it.pipe_mut()),
             Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) => None,
         }
     }
@@ -155,6 +221,39 @@ impl Stream {
                 Some(it) => it.len() > 0,
                 None => false,
             },
+        }
+    }
+
+    /// The bytes to write next. Those of a track only while the peer may have them.
+    pub fn bytes<'a>(&'a self, engine: &'a Engine, access: &Access) -> &'a [u8]
+        ensures { 0 < length result.now → specs.SendsTrack self.now.role → specs.Permitted access.now self.now.permit }
+    {
+        match &self.role {
+            Role::GroupOut(it) => {
+                if !self.is_permitted(access) {
+                    return &[];
+                }
+                it.bytes(engine)
+            }
+            Role::Publication(it) => {
+                if !self.is_permitted(access) {
+                    return &[];
+                }
+                it.answers.pipe().pending()
+            }
+            _ => match self.pipe() {
+                Some(it) => it.pending(),
+                None => &[],
+            },
+        }
+    }
+
+    fn is_permitted(&self, access: &Access) -> bool
+        ensures { result ≡ true → specs.Permitted access.now self.now.permit }
+    {
+        match self.permit {
+            Some(it) => access.is_current(it),
+            None => false,
         }
     }
 
@@ -199,7 +298,7 @@ impl Stream {
             Some(it) => it.is_told(),
             None => true,
         };
-        is_told && self.is_deaf && !self.is_ending && self.open.is_none() && self.stop.is_none() && self.done.is_none() && !self.is_busy
+        is_told && self.is_deaf && !self.is_ending && self.open.is_none() && self.stop.is_none() && self.done.is_none() && self.notice.is_none() && !self.is_busy
     }
 
     /// The engine's part of it goes. Gives our half, if it has one, and how it ended if the driver doesn't know.
@@ -212,6 +311,9 @@ impl Stream {
             open: _,
             stop: _,
             done: _,
+            notice: _,
+            permit: _,
+            broadcast: _,
             rereads: _,
             is_waiting: _,
             is_offered: _,
@@ -235,6 +337,12 @@ impl Stream {
             }
             Role::Subscription(it) => Some(it.close(engine)),
             Role::GroupOut(it) => Some(it.close(engine).into_pipe()),
+            Role::Answer(it) => Some(it.into_pipe()),
+            Role::Token(it, _) => Some(it.into_pipe()),
+            Role::GoawayOut(it) => Some(it.into_pipe()),
+            Role::Report(it) => Some(it.into_pipe()),
+            Role::Ask(it) => Some(it.into_pipe()),
+            Role::GoawayIn(it, _) => Some(it.into_pipe()),
             Role::SetupIn(_) | Role::Group => None,
             Role::GroupIn(it) => {
                 let mut it = it;

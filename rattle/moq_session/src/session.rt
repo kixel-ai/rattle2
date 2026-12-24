@@ -3,21 +3,31 @@
 //! It has one owner, and does nothing by itself: no IO, no lock and no clock. The engine that keeps the tracks is passed in,
 //! so all sessions of a worker can share it. A step takes one input or gives one output.
 
+ghost { use Rattle.paths.specs as paths };
+ghost { use Rattle.session_control.specs as control };
 ghost { use Rattle.session_parts.types as parts };
 
 use session_tracks::publish::Publication;
-use crate::stream::{Opened, Role, Stream};
+use crate::stream::{Notice, Opened, Role, Stream};
+use session_control::access::{Access, Permit, Rights};
+use session_control::leave::{Leave, Why};
+use session_control::present::Credentials;
+use session_control::probe::UNKNOWN;
 use session_tracks::subscribe::{Outcome, Subscription};
 use session_tracks::wire::{VERSION, place};
 use moq_coding::{Path, SessionError, StreamError};
-use moq_lite::{Range, Setup, Subscribe, Track};
-use moq_track::engine::Engine;
+use moq_ietf::Token;
+use moq_lite::setup::encode_target;
+use moq_lite::{Probe, ProbeLevel, Range, Setup, Subscribe, Track};
+use kio::clock::Instant;
+use track_engine::engine::Engine;
 use session_parts::half::How;
 use session_parts::inbox::IN_MAX;
 use session_parts::pipe::{OUT_MAX, Pipe};
 use session_parts::talk::{Asks, Once};
+use session_parts::timers::{Alarm, Timers};
 use std::collections::{BTreeMap, VecDeque};
-use track_parts::table::{Id, Table};
+use track_ledger::table::{Id, Table};
 
 /// How many streams there are at once, in both directions.
 pub const STREAMS_MAX: u32 = 256;
@@ -48,6 +58,10 @@ pub enum Action {
     Read(Id),
     /// A subscription is over.
     Done(Id, Outcome),
+    /// Something else came on a stream.
+    Heard(Id, Notice),
+    /// The peer said something else of one of our tokens, by its number.
+    Verdict(u64),
     /// Close the connection.
     Close(u32),
 }
@@ -75,7 +89,9 @@ pub(crate) struct Used {
 }
 
 impl Used {
-    fn of(&self, is_theirs: bool, is_bidi: bool) -> u32 {
+    fn of(&self, is_theirs: bool, is_bidi: bool) -> u32
+        ensures { (share : _) → specs.Within share self.now → result ≤ share }
+    {
         match (is_theirs, is_bidi) {
             (true, true) => self.asks,
             (true, false) => self.groups_in,
@@ -84,7 +100,9 @@ impl Used {
         }
     }
 
-    pub(crate) fn set(&mut self, is_theirs: bool, is_bidi: bool, count: u32) {
+    pub(crate) fn set(&mut self, is_theirs: bool, is_bidi: bool, count: u32)
+        ensures { (share : _) → count ≤ share → specs.Within share self.old → specs.Within share self.new }
+    {
         match (is_theirs, is_bidi) {
             (true, true) => self.asks = count,
             (true, false) => self.groups_in = count,
@@ -100,6 +118,24 @@ struct Offer {
     broadcast: Path,
     name: String,
     track: Id,
+}
+
+/// What a session is, and what its peer may do.
+pub struct Options {
+    /// About how many streams there are at most, and how many groups of one subscription of the peer's.
+    pub streams: u32,
+    pub groups: usize,
+    /// We opened the connection.
+    pub is_client: bool,
+    /// What the peer may do by the connection itself, without another token.
+    pub rights: Rights,
+    /// The application decides on the peer's tokens. Otherwise none is taken.
+    pub takes_tokens: bool,
+    /// How far this side goes when the peer asks for a bitrate.
+    pub probe: ProbeLevel,
+    /// The path and the credential of a client whose transport has no place for them.
+    pub path: Option<String>,
+    pub token: Option<Vec<u8>>,
 }
 
 pub struct Session {
@@ -120,16 +156,41 @@ pub struct Session {
     pub(crate) subscriptions: BTreeMap<u64, Id>,
     subscribe: u64,
     pub(crate) heard_setup: bool,
+    /// The time, and when a stream goes on by itself. Groups whose time is up aren't among these, as the engine has it.
+    pub(crate) timers: Timers,
+    /// What the peer may do, and which tokens it lets us present.
+    pub(crate) access: Access,
+    pub(crate) takes_tokens: bool,
+    pub(crate) credentials: Credentials,
+    pub(crate) leave: Leave,
+    /// The session ends as soon as nothing is owed.
+    pub(crate) is_leaving: bool,
+    /// Where our GOAWAY sends the peer, while it waits for a stream.
+    pub(crate) farewell: Option<String>,
+    /// What each side said of probes, the peer's once its SETUP came.
+    pub(crate) probe: ProbeLevel,
+    pub(crate) peer: Option<Setup>,
+    /// What we estimate, for the peer.
+    pub(crate) estimate: Probe,
+    /// The application wants the peer's estimate, up to this bitrate.
+    pub(crate) wants_estimate: bool,
+    pub(crate) target: Option<u64>,
+    /// Our Probe Stream, and whether the peer ended one, after which there is no other.
+    pub(crate) ask: Option<Id>,
+    pub(crate) has_no_estimate: bool,
     closing: Option<SessionError>,
     pub(crate) is_closed: bool,
     ghost bounded: { streams.max ≡ types.session-STREAMS_MAX },
     ghost few: { length offers ≤ types.session-OFFERS_MAX },
+    ghost agreed: { specs.Agreed timers access leave },
+    /// Neither side has more than its share of any kind, and all shares fit the table.
+    ghost fair: { specs.Within share used × (4 * share ≤ types.session-STREAMS_MAX) },
 }
 
 impl Session {
-    /// Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot. It has about
-    /// `streams` streams at most, and `groups` of them for one subscription of the peer's.
-    pub fn new(engine: &mut Engine, tag: u32, streams: u32, groups: usize) -> Session {
+    /// Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot.
+    pub fn new(engine: &mut Engine, now: Instant, tag: u32, options: Options) -> Session {
+        let Options { streams, groups, is_client, rights, takes_tokens, probe, path, token } = options;
         let mut session = Session {
             tag,
             streams: Table::bounded(STREAMS_MAX),
@@ -143,14 +204,40 @@ impl Session {
             subscriptions: BTreeMap::new(),
             subscribe: 0,
             heard_setup: false,
+            timers: Timers::new(now),
+            access: Access::new(now, rights),
+            takes_tokens,
+            credentials: Credentials::new(),
+            leave: Leave::new(now, is_client),
+            is_leaving: false,
+            farewell: None,
+            probe,
+            peer: None,
+            estimate: UNKNOWN,
+            wants_estimate: false,
+            target: None,
+            ask: None,
+            has_no_estimate: false,
             closing: None,
             is_closed: false,
         };
+        let mut hello = Setup::default();
+        hello.probe = probe;
+        if is_client {
+            // As the peer refuses what isn't one.
+            hello.path = match &path {
+                Some(it) => Some(encode_target(it.as_str())),
+                None => None,
+            };
+            hello.token = token.map(|value| Token { kind: Token::OUT_OF_BAND, value });
+        }
         let mut setup = Once::new(Pipe::new());
-        if setup.say(Some(1), &Setup::default(), VERSION) {
+        if setup.say(Some(1), &hello, VERSION) {
             setup.finish();
         } else {
+            // The path or the token isn't one.
             setup.pipe_mut().reset(StreamError::Internal.to_code());
+            session.fail(SessionError::Internal);
         }
         let stream = Stream::ours(Role::SetupOut(setup), Opened { is_bidi: false, priority: CONTROL });
         session.add(engine, stream);
@@ -172,8 +259,23 @@ impl Session {
         held
     }
 
-    /// When `advance` has something to do: a group's time is up, whose stream may be stuck.
-    pub fn due(&self, engine: &Engine) -> u64 {
+    /// When something of the session is due, but for the groups. It is later than the last `advance`.
+    ///
+    /// It is no later than the end of the session, if that is set.
+    pub fn due(&self) -> Option<Instant>
+        ensures later { (at : _) → result ≡ Some at → self.now.timers.now.nanos < at.nanos }
+        ensures ends {
+            (end : _) → self.now.is_closed ≡ false → specs.EndsAt self.now.leave.course end → specs.IsBy end result
+        }
+    {
+        if self.is_closed {
+            return None;
+        }
+        earlier(self.timers.due(), earlier(self.access.due(), self.leave.due()))
+    }
+
+    /// When a group's time is up, whose stream may be stuck, in the engine's ticks.
+    pub fn due_group(&self, engine: &Engine) -> u64 {
         let mut due = u64::MAX;
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
@@ -203,8 +305,21 @@ impl Session {
         }
     }
 
-    /// Goes on with the groups whose time is up.
-    pub fn advance(&mut self, engine: &Engine) {
+    /// It is `now`, for the engine too. Goes on with the streams that waited for that, and the groups whose time is up.
+    pub fn advance(&mut self, engine: &mut Engine, now: Instant)
+        ensures ends { control.EndsBy now.nanos self.old.leave.course → control.IsOver self.new.leave.course }
+    {
+        self.leave.advance(now);
+        let end = self.leave.over();
+        let over = self.access.advance(now);
+        let reached = self.timers.advance(now);
+        self.expire(engine, over);
+        'reached: for alarm in reached.iter() {
+            match alarm {
+                Alarm::Stream(id) => self.touch(*id),
+                Alarm::Token(number) => self.present_again(engine, *number),
+            }
+        }
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let is_late = match self.streams.get(id) {
@@ -217,6 +332,10 @@ impl Session {
             if is_late {
                 self.touch(id);
             }
+        }
+        // Nothing above takes that back, and this proves it.
+        if let Some(why) = end {
+            self.leave.end(why);
         }
     }
 
@@ -256,7 +375,22 @@ impl Session {
         }
     }
 
-    pub(crate) fn offer(&self, broadcast: &Path, name: &str) -> Option<Id> {
+    /// The offered track of this name, if the peer may have it.
+    pub(crate) fn find(&self, broadcast: &Path, name: &str) -> Result<(Id, Permit), StreamError>
+        ensures {
+            (track : _) (permit : _) → result ≡ Ok (track, permit)
+            → (permit.epoch ≡ self.now.access.epoch) × (control.gives self.now.access.held (paths.names broadcast.now.text) ≡ true)
+        }
+    {
+        // Who may not have it doesn't hear whether there is one.
+        let Some(permit) = self.access.allows(broadcast.as_str()) else { return Err(StreamError::Unauthorized) };
+        match self.offer(broadcast, name) {
+            Some(track) => Ok((track, permit)),
+            None => Err(StreamError::NotFound),
+        }
+    }
+
+    fn offer(&self, broadcast: &Path, name: &str) -> Option<Id> {
         'offers: for offer in self.offers.iter() {
             if offer.broadcast == *broadcast && offer.name.as_str() == name {
                 return Some(offer.track);
@@ -340,22 +474,38 @@ impl Session {
     // ---- What to do
 
     /// The next thing to do, or a step towards it. After it says [`Next::Idle`], it says so until something comes in.
-    pub fn next(&mut self, engine: &mut Engine) -> Next {
+    ///
+    /// Once the time of the session is over, it only ends our subscriptions, one in each call, and then the connection.
+    pub fn next(&mut self, engine: &mut Engine) -> Next
+        ensures last { control.IsOver self.old.leave.course → specs.IsLast self.old self.new result }
+    {
         if self.is_closed {
             return Next::Idle;
+        }
+        if let Some(why) = self.leave.over() {
+            self.fail(why.error());
         }
         if let Some(error) = self.closing.take() {
             // Nobody waits for more of our subscriptions.
             if let Some((_, id)) = self.subscriptions.pop_first() {
                 let outcome = Outcome::Refused(StreamError::Session(error.clone()).to_code());
                 self.closing = Some(error);
-                self.conclude(engine, id, outcome);
+                self.conclude_one(engine, id, outcome);
                 return Next::Do(Action::Done(id, outcome));
             }
             self.is_closed = true;
             return Next::Do(Action::Close(error.to_code()));
         }
-        let Some(id) = self.first else { return Next::Idle };
+        if let Some(number) = self.credentials.pop_news() {
+            return Next::Do(Action::Verdict(number));
+        }
+        let Some(id) = self.first else {
+            if self.is_leaving && !self.owes() {
+                self.leave.end(Why::Close);
+                return Next::Busy;
+            }
+            return Next::Idle;
+        };
         if let Some(action) = self.tell(engine, id) {
             return Next::Do(action);
         }
@@ -392,6 +542,9 @@ impl Session {
         if let Some(outcome) = stream.done.take() {
             return Some(Action::Done(id, outcome));
         }
+        if let Some(notice) = stream.notice.take() {
+            return Some(Action::Heard(id, notice));
+        }
         if let Some(code) = stream.stop.take() {
             return Some(Action::Stop(id, code));
         }
@@ -416,13 +569,7 @@ impl Session {
     /// The bytes to write next on a stream. If there are none, call `wrote` with 0.
     pub fn bytes<'a>(&'a self, engine: &'a Engine, id: Id) -> &'a [u8] {
         match self.streams.get(id) {
-            Some(stream) => match &stream.role {
-                Role::GroupOut(it) => it.bytes(engine),
-                _ => match stream.pipe() {
-                    Some(it) => it.pending(),
-                    None => &[],
-                },
-            },
+            Some(stream) => stream.bytes(engine, &self.access),
             None => &[],
         }
     }
@@ -442,6 +589,20 @@ impl Session {
             subscriptions: _,
             subscribe: _,
             heard_setup: _,
+            timers: _,
+            access: _,
+            takes_tokens: _,
+            credentials: _,
+            leave: _,
+            is_leaving: _,
+            farewell: _,
+            probe: _,
+            peer: _,
+            estimate: _,
+            wants_estimate: _,
+            target: _,
+            ask: _,
+            has_no_estimate: _,
             closing: _,
             is_closed: _,
         } = self;
@@ -455,20 +616,22 @@ impl Session {
     // ---- Streams
 
     /// How many more streams there may be of a kind.
-    fn room(&self, is_theirs: bool, is_bidi: bool) -> u32 {
+    pub(crate) fn room(&self, is_theirs: bool, is_bidi: bool) -> u32 {
         self.share.saturating_sub(self.used.of(is_theirs, is_bidi))
     }
 
     /// Keeps a stream, unless there are too many. Then its engine's part goes.
-    fn keep(&mut self, engine: &mut Engine, stream: Stream) -> Option<Id> {
+    fn keep(&mut self, engine: &mut Engine, stream: Stream) -> Option<Id>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let (is_theirs, is_bidi) = (stream.is_theirs, stream.is_bidi);
-        if self.room(is_theirs, is_bidi) == 0 {
+        let count = self.used.of(is_theirs, is_bidi);
+        if count >= self.share {
             stream.close(engine, 0);
             return None;
         }
         match self.streams.insert(stream) {
             Ok(id) => {
-                let count = self.used.of(is_theirs, is_bidi);
                 self.used.set(is_theirs, is_bidi, count.saturating_add(1));
                 Some(id)
             }
@@ -480,7 +643,9 @@ impl Session {
     }
 
     /// Keeps a stream, and has `next` look at it.
-    pub(crate) fn add(&mut self, engine: &mut Engine, stream: Stream) -> Option<Id> {
+    pub(crate) fn add(&mut self, engine: &mut Engine, stream: Stream) -> Option<Id>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let id = self.keep(engine, stream)?;
         self.mark(id);
         Some(id)
@@ -544,7 +709,9 @@ impl Session {
     }
 
     /// Has `next` look at a stream.
-    pub(crate) fn mark(&mut self, id: Id) {
+    pub(crate) fn mark(&mut self, id: Id)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let Some(stream) = self.streams.get_mut(id) else { return };
         if stream.is_queued {
             return;
@@ -562,22 +729,35 @@ impl Session {
         self.last = Some(id);
     }
 
+    /// Has `next` go on with a stream at an instant, and not at the one that it had before. If that is reached, it does so now.
+    pub(crate) fn sleep(&mut self, id: Id, until: Instant) {
+        if !self.timers.set(Alarm::Stream(id), until) {
+            self.touch(id);
+        }
+    }
+
     /// Has `next` go on with a stream.
-    pub(crate) fn touch(&mut self, id: Id) {
+    pub(crate) fn touch(&mut self, id: Id)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         if let Some(stream) = self.streams.get_mut(id) {
             stream.is_busy = true;
         }
         self.mark(id);
     }
 
-    pub(crate) fn subscription(&mut self, id: Id) -> Option<&mut Subscription> {
+    pub(crate) fn subscription(&mut self, id: Id) -> Option<&mut Subscription>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match &mut self.streams.get_mut(id)?.role {
             Role::Subscription(it) => Some(it),
             _ => None,
         }
     }
 
-    pub(crate) fn publication(&mut self, id: Id) -> Option<&mut Publication> {
+    pub(crate) fn publication(&mut self, id: Id) -> Option<&mut Publication>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match &mut self.streams.get_mut(id)?.role {
             Role::Publication(it) => Some(it),
             _ => None,
@@ -585,14 +765,19 @@ impl Session {
     }
 
     /// The peer broke the protocol.
-    pub(crate) fn fail(&mut self, error: SessionError) {
+    pub(crate) fn fail(&mut self, error: SessionError)
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures closes { self.old.is_closed ≡ false → self.new.closing ≢ None }
+    {
         if !self.is_closed && self.closing.is_none() {
             self.closing = Some(error);
         }
     }
 
     /// Gives up both directions of a stream.
-    pub(crate) fn cut(&mut self, id: Id, error: StreamError) {
+    pub(crate) fn cut(&mut self, id: Id, error: StreamError)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         if let Some(stream) = self.streams.get_mut(id) {
             stream.cut(error.to_code());
         }
@@ -601,9 +786,18 @@ impl Session {
 
     /// Ends one of our subscriptions, once, with its groups that are still coming.
     pub(crate) fn conclude(&mut self, engine: &mut Engine, id: Id, outcome: Outcome) {
-        let Some(it) = self.subscription(id) else { return };
+        if let Some(name) = self.conclude_one(engine, id, outcome) {
+            self.subscriptions.remove(&name);
+        }
+    }
+
+    /// The same, but for its place among them, and gives its Subscribe ID if it wasn't over.
+    fn conclude_one(&mut self, engine: &mut Engine, id: Id, outcome: Outcome) -> Option<u64>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        let it = self.subscription(id)?;
         if it.outcome.is_some() {
-            return;
+            return None;
         }
         it.outcome = Some(outcome);
         engine.finish_track(it.track);
@@ -618,7 +812,6 @@ impl Session {
                 self.cut(info, StreamError::Cancel);
             }
         }
-        self.subscriptions.remove(&name);
         if let Some(stream) = self.streams.get_mut(id) {
             stream.done = Some(outcome);
         }
@@ -633,10 +826,13 @@ impl Session {
             }
         }
         self.touch(id);
+        Some(name)
     }
 
     /// Reads no more of a group.
-    pub(crate) fn drop_group(&mut self, engine: &mut Engine, id: Id, error: StreamError) {
+    pub(crate) fn drop_group(&mut self, engine: &mut Engine, id: Id, error: StreamError)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let Some(stream) = self.streams.get_mut(id) else { return };
         if let Role::GroupIn(group) = &mut stream.role {
             group.close(engine);
@@ -646,4 +842,15 @@ impl Session {
     }
 }
 
-const CONTROLS: Opened = Opened { is_bidi: true, priority: CONTROL };
+/// The earlier of two instants that may be none.
+fn earlier(one: Option<Instant>, other: Option<Instant>) -> Option<Instant>
+    ensures { specs.IsEarlier one other result }
+{
+    match (one, other) {
+        (Some(one), Some(other)) => Some(if other < one { other } else { one }),
+        (Some(one), None) => Some(one),
+        (None, other) => other,
+    }
+}
+
+pub(crate) const CONTROLS: Opened = Opened { is_bidi: true, priority: CONTROL };

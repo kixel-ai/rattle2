@@ -1,0 +1,159 @@
+-- Patches of whole documents.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Document ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.moq_json_doc.specs.Document use Members, add, end, flat, one
+from Rattle.moq_json_doc.specs.Lemmas.Documents use Root, root_of
+from Rattle.moq_json_doc.specs.Lemmas.Headers use first_length
+from Rattle.moq_json_doc.specs.Reading use Is, IsDocument, IsFirst
+from Rattle.moq_json_doc.specs.Values use Contents
+from Rattle.moq_json_doc.types use member-Member as Member
+from Rattle.moq_json_patch.crate.needs use
+    document-apply-finish-requires-goal, document-apply-known-6, document-apply-known-9, document-apply-merge-requires-clause-old-goal,
+    document-apply-merge-requires-clause-patch-goal, document-apply-merge-requires-clause-small-goal,
+    document-apply-returns-clause-applies-goal, document-apply-returns-clause-document-goal,
+    document-apply-returns-clause-short-goal, document-apply-returns-then-tag-ne8-clause-applies-goal,
+    document-change-diff-fits-requires-clause-new-goal, document-change-diff-fits-requires-clause-old-goal,
+    document-change-diff-fits-requires-clause-small-goal, document-change-finish-requires-goal,
+    document-change-returns-goal
+from Rattle.moq_json_patch.specs.Lemmas.Sizes use diff_size, merge_size
+from Rattle.moq_json_patch.specs.Lemmas.Whole use Applied, applied, brings, object_inside, replaces, root_base
+from Rattle.moq_json_patch.specs.Lemmas.Writes use started
+from Rattle.moq_json_patch.specs.Patch use diff, inside, merge
+from native.List use length
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+begins : (out payload begun wrote : List ℕ) → out ≡ []
+    → begun ≡ out ++ (little_endian 8 0 ++ []) → wrote ≡ begun ++ payload
+    → wrote ≡ [] ++ ((little_endian 8 0 ++ []) ++ payload)
+begins out payload begun wrote empty one two =
+    started out [] payload begun wrote one two ∙ ap (λ out. out ++ ((little_endian 8 0 ++ []) ++ payload)) empty
+
+-- What is inside a document that is an object.
+payload_of : (block : List ℕ) (it : Member) → IsDocument block → IsFirst block it → it.tag ≡ 8 → Contents 8 it.payload.now
+payload_of block it is found object =
+    let (tag, bytes, inner, are) = is in
+    let root = root_of block (add [] tag bytes inner end) it is found are in
+    (root.inner, object_inside (add [] tag bytes inner end) it root object)
+
+pub document-apply-returns-then-tag-ne8-clause-applies {𝓁} : document-apply-returns-then-tag-ne8-clause-applies-goal {𝓁}
+document-apply-returns-then-tag-ne8-clause-applies known old change is_old is_change =
+    let root = root_of _ change _ known.requires.patch known.first-change.ensures.value is_change in
+    known.extend_from_copies.ensures.value ∙ ap (λ out. out ++ known.args.patch.now) known.requires.empty
+    ∙ is_change.0 ∙ sym (ap flat (replaces old change _ root known.if-tag-ne8.is))
+
+-- What `apply` merges.
+base_of {𝓁} : (known : document-apply-known-6 {𝓁}) → Contents 8 known.if-tag-eq8.base.now
+base_of known =
+    let (tag, bytes, inner, are) = known.requires.old in
+    let root = root_of _ (add [] tag bytes inner end) _ known.requires.old known.first-was.ensures.value are in
+    (inside known.first-was.result.tag root.inner,
+      root_base (add [] tag bytes inner end) known.first-was.result known.if-tag-eq8.base.now root
+        (λ object. elim known.if-tag-eq8.branch [
+          | inl way ↦ ap (λ base. base.now) way.base-is
+          | inr way ↦ absurd (way.if-tag-eq8.is object)
+          ])
+        (λ other. elim known.if-tag-eq8.branch [
+          | inl way ↦ absurd (other way.if-tag-eq8.is)
+          | inr way ↦ ap (λ base. base.now) way.base-is
+          ]))
+
+change_of {𝓁} : (known : document-apply-known-6 {𝓁}) → Contents 8 known.first-change.result.payload.now
+change_of known = payload_of _ _ known.requires.patch known.first-change.ensures.value known.if-tag-ne8.is
+
+both_small {𝓁} : (known : document-apply-known-6 {𝓁})
+    → length known.if-tag-eq8.base.now + length known.first-change.result.payload.now < 0x100000000
+both_small known = elim known.if-tag-eq8.branch [
+  | inl way ↦ omega (ap (λ base. length base.now) way.base-is, first_length _ _ known.first-was.ensures.value,
+      first_length _ _ known.first-change.ensures.value, known.requires.small)
+  | inr way ↦ omega (ap (λ base. length base.now) way.base-is, first_length _ _ known.first-was.ensures.value,
+      first_length _ _ known.first-change.ensures.value, known.requires.small)
+  ]
+
+pub document-apply-merge-requires-clause-old {𝓁} : document-apply-merge-requires-clause-old-goal {𝓁}
+document-apply-merge-requires-clause-old known = base_of known.before
+
+pub document-apply-merge-requires-clause-patch {𝓁} : document-apply-merge-requires-clause-patch-goal {𝓁}
+document-apply-merge-requires-clause-patch known = change_of known.before
+
+pub document-apply-merge-requires-clause-small {𝓁} : document-apply-merge-requires-clause-small-goal {𝓁}
+document-apply-merge-requires-clause-small known = both_small known.before
+
+pub document-apply-finish-requires {𝓁} : document-apply-finish-requires-goal {𝓁}
+document-apply-finish-requires known =
+    let (x, is_x) = base_of known.before in
+    let (y, is_y) = change_of known.before in
+    let small = both_small known.before in
+    ([], [], flat (merge x y),
+      begins _ _ _ _ known.requires.empty known.start-at.ensures.wrote (known.merge.ensures.value x y is_x is_y),
+      sym (known.start-at.ensures.place ∙ ap length known.requires.empty), refl, omega,
+      omega (merge_size y x, ap length is_x.0, ap length is_y.0, small))
+
+all_applied {𝓁} : (known : document-apply-known-9 {𝓁})
+    → Applied known.args.old.now known.args.patch.now known.args.out.new
+all_applied known =
+    applied _ _ _ known.if-tag-eq8.base.now _ _ known.requires.old known.requires.patch known.requires.small
+      known.first-was.ensures.value known.first-change.ensures.value known.if-tag-ne8.is
+      (λ object. elim known.if-tag-eq8.branch [
+        | inl way ↦ ap (λ base. base.now) way.base-is
+        | inr way ↦ absurd (way.if-tag-eq8.is object)
+        ])
+      (λ other. elim known.if-tag-eq8.branch [
+        | inl way ↦ absurd (other way.if-tag-eq8.is)
+        | inr way ↦ ap (λ base. base.now) way.base-is
+        ])
+      (λ a b is_a is_b.
+        known.finish.ensures.value _ _ (flat (merge a b))
+          (started _ _ _ _ _ known.start-at.ensures.wrote (known.merge.ensures.value a b is_a is_b))
+          (sym known.start-at.ensures.place) refl
+        ∙ ap (λ out. out ++ one [] 8 (flat (merge a b))) known.requires.empty)
+
+pub document-apply-returns-clause-document {𝓁} : document-apply-returns-clause-document-goal {𝓁}
+document-apply-returns-clause-document known = (all_applied known).document
+
+pub document-apply-returns-clause-applies {𝓁} : document-apply-returns-clause-applies-goal {𝓁}
+document-apply-returns-clause-applies known = (all_applied known).applies
+
+pub document-apply-returns-clause-short {𝓁} : document-apply-returns-clause-short-goal {𝓁}
+document-apply-returns-clause-short known = (all_applied known).short
+
+pub document-change-diff-fits-requires-clause-old {𝓁} : document-change-diff-fits-requires-clause-old-goal {𝓁}
+document-change-diff-fits-requires-clause-old known =
+    payload_of _ _ known.requires.old known.first-was.ensures.value known.if-tag-ne8.is
+
+pub document-change-diff-fits-requires-clause-new {𝓁} : document-change-diff-fits-requires-clause-new-goal {𝓁}
+document-change-diff-fits-requires-clause-new known =
+    payload_of _ _ known.requires.new known.first-is.ensures.value known.if-tag-ne8-else-tag-ne8.is
+
+pub document-change-diff-fits-requires-clause-small {𝓁} : document-change-diff-fits-requires-clause-small-goal {𝓁}
+document-change-diff-fits-requires-clause-small known =
+    omega (first_length _ _ known.first-was.ensures.value, first_length _ _ known.first-is.ensures.value,
+      known.requires.small)
+
+pub document-change-finish-requires {𝓁} : document-change-finish-requires-goal {𝓁}
+document-change-finish-requires known =
+    let (x, is_x) = payload_of _ _ known.requires.old known.first-was.ensures.value known.if-tag-ne8.is in
+    let (y, is_y) = payload_of _ _ known.requires.new known.first-is.ensures.value known.if-tag-ne8-else-tag-ne8.is in
+    ([], [], flat (diff x y),
+      begins _ _ _ _ known.requires.empty known.start-at.ensures.wrote (known.diff-fits.ensures.value x y is_x is_y).0,
+      sym (known.start-at.ensures.place ∙ ap length known.requires.empty), refl, omega,
+      omega (diff_size x y, ap length is_x.0, ap length is_y.0, first_length _ _ known.first-was.ensures.value,
+        first_length _ _ known.first-is.ensures.value, known.requires.small))
+
+pub document-change-returns {𝓁} : document-change-returns-goal {𝓁}
+document-change-returns known fitting =
+    brings _ _ _ _ _ _ known.requires.old known.requires.new known.requires.small
+      known.first-was.ensures.value known.first-is.ensures.value known.if-tag-ne8.is known.if-tag-ne8-else-tag-ne8.is
+      (λ a b is_a is_b.
+        let (wrote, fit) = known.diff-fits.ensures.value a b is_a is_b in
+        (known.finish.ensures.value _ _ (flat (diff a b)) (started _ _ _ _ _ known.start-at.ensures.wrote wrote)
+            (sym known.start-at.ensures.place) refl
+          ∙ ap (λ out. out ++ one [] 8 (flat (diff a b))) known.requires.empty,
+          fit))
+      fitting

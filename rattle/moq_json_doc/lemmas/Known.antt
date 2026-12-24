@@ -1,0 +1,71 @@
+-- What a valid container says of the members of another.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.moq_json_doc.specs.Document use add, end, one
+from Rattle.moq_json_doc.specs.Lemmas.Checking use Front, has_first, nested_payload, opened
+from Rattle.moq_json_doc.specs.Lemmas.Headers use same_first
+from Rattle.moq_json_doc.specs.Lemmas.Order use same_text
+from Rattle.moq_json_doc.specs.Reading use HasFirst, IsDocument, IsFirst, IsPlace, Known
+from Rattle.moq_json_doc.types use member-Member as Member
+from native.List use length
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use none
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub known_has_first : (container depth : ℕ) (known : List ℕ) → Known container depth known → length known ≢ 0 → HasFirst known
+known_has_first container depth known (m, is) some_left = has_first container depth m known is some_left
+
+pub known_first : (container depth : ℕ) (known : List ℕ) (was : Member) → Known container depth known → length known ≢ 0
+    → IsFirst known was → Front container depth none was
+known_first container depth known was (m, is) some_left found =
+    opened container depth none m known was (is, λ _. tt) some_left found
+
+nothing_known : (container depth : ℕ) → Known container depth []
+nothing_known container depth = (end, (refl, tt, omega))
+
+-- The same member is there.
+pub place_same : (container depth : ℕ) (known block : List ℕ) (was it : Member) → Front container depth none was
+    → IsFirst known was → IsFirst block it → text_eq was.all.now it.all.now ≡ true
+    → IsPlace container depth it (record { is_same = true; inside = record { now = []; }; rest = was.rest; })
+place_same container depth known block was it front found_was found same =
+    let all = same_text was.all.now it.all.now same in
+    let equal = same_first block it was.key.now was.tag was.payload.now it.rest.now found
+      (found.is ∙ ap (λ all. all ++ it.rest.now) (sym found.all_is ∙ sym all ∙ found_was.all_is))
+      found_was.short_key found_was.small_tag found_was.short_payload in
+    record {
+      same = λ _. record {
+        bytes = front.bytes;
+        inner = front.inner;
+        payload = equal.2 ∙ front.payload;
+        value = rw (sym equal.1) at front.value;
+        inside = rw (sym equal.1) at front.inside;
+        deep = rw (sym equal.1) at front.deep;
+        text = rw (sym equal.0) at front.follows.text;
+      };
+      inside = λ _. nothing_known it.tag (depth - 1);
+      rest = (front.rest, front.left.0);
+    }
+
+-- Another one is, which may be a container of the same kind.
+pub place_other : (container depth : ℕ) (was it : Member) (inside : List ℕ) → Front container depth none was
+    → ((was.tag ≡ it.tag) × (inside ≡ was.payload.now)) ⊎ (inside ≡ [])
+    → IsPlace container depth it (record { is_same = false; inside = record { now = inside; }; rest = was.rest; })
+place_other container depth was it inside front which = record {
+  same = λ is. absurd (grind only is);
+  inside = λ large. elim which [
+    | inl (tag, is) ↦ rw (is, sym tag) (front.inner, nested_payload container depth none was front (rw tag large))
+    | inr is ↦ rw is (nothing_known it.tag (depth - 1))
+    ];
+  rest = (front.rest, front.left.0);
+}
+
+-- What was a whole document, or nothing.
+pub known_document : (known : List ℕ) → (known ≢ [] → IsDocument known) → Known 7 127 known
+known_document [] _ = nothing_known 7 127
+known_document (x ∷ xs) document =
+    let (tag, bytes, inner, is) = document (λ none. grind only none) in
+    (add [] tag bytes inner end, is)

@@ -1,0 +1,155 @@
+//! Times and rates. A playlist has seconds as a decimal that `format!` makes of an `f64`, so these round twice, as it does.
+
+use std::num::MaybeNan;
+use std::num::casts::FloatCast;
+
+use crate::number::{decimal, digits};
+use crate::text::write;
+
+const SECOND: u128 = 1_000_000_000;
+
+/// The nearest float to that many seconds, as `Duration::as_secs_f64` has it.
+fn float(nanos: u128) -> MaybeNan<f64> {
+    let whole: MaybeNan<f64> = (nanos / SECOND).cast();
+    let part: MaybeNan<f64> = (nanos % SECOND).cast();
+    whole + part / 1_000_000_000.0
+}
+
+/// A float of zero or more as `mantissa * 2^(exponent - 1075)`.
+fn parts(value: MaybeNan<f64>) -> (u64, u64)
+    ensures { (result.0 < 2 ^ 53) × (1 ≤ result.1) × (result.1 < 2048) }
+{
+    let bits = value.to_bits();
+    let (exponent, fraction) = (bits >> 52 & 0x7ff, bits & 0xf_ffff_ffff_ffff);
+    if exponent == 0 { (fraction, 1) } else { (fraction + 0x10_0000_0000_0000, exponent) }
+}
+
+/// `value` times `scale`, rounded to the nearest whole number. A half goes to the even one, or up if `is_up`.
+fn whole(value: MaybeNan<f64>, scale: u32, is_up: bool) -> u128 {
+    let (mantissa, exponent) = parts(value);
+    let scaled = mantissa as u128 * scale as u128;
+    if exponent >= 1075 {
+        // Above 2^95 it is no time or rate that means anything.
+        return scaled << (exponent - 1075).min(40);
+    }
+    let shift = 1075 - exponent;
+    if shift > 100 {
+        return 0;
+    }
+    let below = scaled >> shift;
+    let (rest, half) = (scaled - (below << shift), 1_u128 << (shift - 1));
+    if rest > half || rest == half && (is_up || below % 2 == 1) { below + 1 } else { below }
+}
+
+/// A float with five decimals, as `{:.5}`.
+fn fixed(value: MaybeNan<f64>, out: &mut Vec<u8>)
+    ensures { specs.Adds specs.IsPlain out.old out.new }
+{
+    let value = whole(value, 100_000, false);
+    decimal(value / 100_000, out);
+    out.push(b'.');
+    digits(5, value % 100_000, out);
+}
+
+/// Nanoseconds as seconds with five decimals.
+pub fn seconds(nanos: u128, out: &mut Vec<u8>)
+    ensures { specs.Adds specs.IsPlain out.old out.new }
+{
+    fixed(float(nanos), out);
+}
+
+/// Rounded up to the fifth decimal, but as a float, which can be just below that.
+fn ceiling(value: MaybeNan<f64>) -> MaybeNan<f64> {
+    let scaled = value * 100_000.0;
+    let below: u128 = scaled.cast();
+    let float: MaybeNan<f64> = below.cast();
+    let above: MaybeNan<f64> = if float < scaled { below.saturating_add(1).cast() } else { float };
+    above / 100_000.0
+}
+
+/// Nanoseconds as seconds, rounded up to the fifth decimal.
+pub fn ends_above(nanos: u128, out: &mut Vec<u8>)
+    ensures { specs.Adds specs.IsPlain out.old out.new }
+{
+    fixed(ceiling(float(nanos)), out);
+}
+
+/// `PART-HOLD-BACK`: three times the longest of two part targets, rounded up.
+pub fn hold_back(longest: u128, target: u128, out: &mut Vec<u8>)
+    ensures { specs.Adds specs.IsPlain out.old out.new }
+{
+    let one = float(longest) * 3.0;
+    let two = ceiling(float(target)) * 3.0;
+    fixed(ceiling(if one < two { two } else { one }), out);
+}
+
+/// Nanoseconds as an `xs:duration`, exactly, with at least three decimals.
+pub fn xs_duration(nanos: u128, out: &mut Vec<u8>)
+    ensures { specs.Adds specs.IsPlain out.old out.new }
+{
+    let mut fraction = nanos % SECOND;
+    let mut width = 9;
+    'zeros: while width > 3 && fraction % 10 == 0 {
+        fraction /= 10;
+        width -= 1;
+    }
+    write(b"PT", out);
+    decimal(nanos / SECOND, out);
+    out.push(b'.');
+    digits(width, fraction, out);
+    out.push(b'S');
+}
+
+/// `@frameRate`, for the bits of an `f64`: a whole number, or thousandths. False for a rate that isn't one, which adds nothing.
+pub fn frame_rate(bits: u64) -> Option<(u64, bool)> {
+    let is_finite = bits >> 52 < 0x7ff;
+    if !is_finite || bits == 0 {
+        return None;
+    }
+    let rate: MaybeNan<f64> = f64::from_bits(bits).into();
+    let whole_rate: u64 = rate.cast();
+    let (mantissa, exponent) = parts(rate);
+    let is_whole = if exponent >= 1075 {
+        true
+    } else {
+        let shift = 1075 - exponent;
+        shift < 53 && mantissa % (1 << shift) == 0
+    };
+    if is_whole {
+        return Some((whole_rate, true));
+    }
+    let thousandths = whole(rate * 1000.0, 1, true);
+    Some((u64::try_from(thousandths).unwrap_or(u64::MAX), false))
+}
+
+/// The UTC date and time, that many nanoseconds after 1970, with milliseconds.
+pub fn date(nanos: u64, out: &mut Vec<u8>)
+    ensures { specs.Adds specs.IsPlain out.old out.new }
+{
+    let millis = nanos / 1_000_000;
+    let (days, time) = (millis / 86_400_000, millis % 86_400_000);
+    // Years that start in March have their leap day last. There are 146,097 days in 400 of them, and 719,468 days from the
+    // first of March in year 0 to 1970.
+    let days = days + 719_468;
+    let (era, day) = (days / 146_097, days % 146_097);
+    let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    // Months have 153 days in each five from March.
+    let month = (5 * day + 2) / 153;
+    let day = day - (153 * month + 2) / 5 + 1;
+    let (year, month) = (400 * era + year + if month >= 10 { 1 } else { 0 }, if month < 10 { month + 3 } else { month - 9 });
+    digits(4, year as u128, out);
+    out.push(b'-');
+    digits(2, month as u128, out);
+    out.push(b'-');
+    digits(2, day as u128, out);
+    out.push(b'T');
+    digits(2, (time / 3_600_000) as u128, out);
+    out.push(b':');
+    digits(2, (time / 60_000 % 60) as u128, out);
+    out.push(b':');
+    digits(2, (time / 1_000 % 60) as u128, out);
+    out.push(b'.');
+    digits(3, (time % 1_000) as u128, out);
+    out.push(b'Z');
+}

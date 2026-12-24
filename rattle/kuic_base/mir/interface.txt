@@ -445,6 +445,13 @@ public_fn "kuic_base::range_set::impl-RangeSet::is_empty" {
     result "bool"
     clause "ensures"
 }
+public_fn "kuic_base::range_set::impl-RangeSet::heap" {
+    doc About how many bytes its ranges take on the heap: none for one range, and else those of a tree whose nodes are half full.
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
+    receiver "&self" "kuic_base::range_set::RangeSet"
+    result "u64"
+}
 public_fn "kuic_base::range_set::impl-RangeSet::contains" {
     on "RangeSet" "kuic_base::range_set::RangeSet"
     total

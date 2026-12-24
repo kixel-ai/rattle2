@@ -1,0 +1,200 @@
+-- What `diff` does with one member of either side.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, text_cmp, text_eq
+from Rattle.moq_json_doc.specs.Document use Members, add, end, flat, one
+from Rattle.moq_json_doc.specs.Lemmas.Checking use Cut, cut_of
+from Rattle.moq_json_doc.specs.Lemmas.Contents use nothing
+from Rattle.moq_json_doc.specs.Lemmas.Headers use same_first
+from Rattle.moq_json_doc.specs.Lemmas.Order use key_itself, same_text
+from Rattle.moq_json_doc.specs.Reading use Is, IsFirst
+from Rattle.moq_json_doc.types use member-Member as Member
+from Rattle.moq_json_patch.specs.Patch use diff, fits, is_plain, no_null
+from Rattle.moq_json_patch.specs.Steps use Diffing
+from native.Bool use eqb
+from native.List use length, length-eq-zero_iff
+from std.Bool use Bool, and_assoc, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use ◌≢◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- What is left to write after one more member is what was left before it.
+abbrev pub Step : (a b out : List ℕ) (fit : Bool) (a' b' out' : List ℕ) (fit' : Bool) → Type 0
+Step a b out fit a' b' out' fit' =
+    (x y : Members) → Is 8 126 x a → Is 8 126 y b
+    → (x' y' : Members) × Is 8 126 x' a' × Is 8 126 y' b'
+      × (out' ++ flat (diff x' y') ≡ out ++ flat (diff x y))
+      × ((fit' && fits x' y') ≡ (fit && fits x y))
+
+pub advance : (old new before a b out : List ℕ) (fit : Bool) (a' b' out' : List ℕ) (fit' : Bool)
+    → Diffing old new before a b out fit → Step a b out fit a' b' out' fit'
+    → length a' + length b' ≤ length a + length b
+    → Diffing old new before a' b' out' fit'
+advance old new before a b out fit a' b' out' fit' so_far step less =
+    let (x, is_x) = so_far.a_valid in
+    let (y, is_y) = so_far.b_valid in
+    let (x', y', is_x', is_y', _, _) = step x y is_x is_y in
+    record {
+      a_valid = (x', is_x');
+      b_valid = (y', is_y');
+      shorter = omega (so_far.shorter, less);
+      all = λ m n is_m is_n.
+        let (v, w, is_v, is_w, wrote, fitted) = so_far.all m n is_m is_n in
+        let (v', w', is_v', is_w', wrote', fitted') = step v w is_v is_w in
+        (v', w', is_v', is_w', wrote' ∙ wrote, fitted' ∙ fitted);
+    }
+
+-- The whole member, as it is in the specification.
+pub whole : (bytes : List ℕ) (depth : ℕ) (m : Members) (it : Member) → IsFirst bytes it → (cut : Cut 8 depth m it)
+    → it.all.now ≡ one it.key.now it.tag (cut.bytes ++ flat cut.inner)
+whole bytes depth m it found cut = found.all_is ∙ ap (one it.key.now it.tag) cut.payload
+
+-- It is there in both.
+pub same : (a b out : List ℕ) (fit : Bool) (was is : Member) → length a ≢ 0 → length b ≢ 0 → IsFirst a was → IsFirst b is
+    → text_eq was.all.now is.all.now ≡ true
+    → Step a b out fit was.rest.now is.rest.now out fit
+same a b out fit was is some_a some_b first_a first_b equal x y is_x is_y =
+    let one_a = cut_of 8 126 x a was is_x some_a first_a in
+    let one_b = cut_of 8 126 y b is is_y some_b first_b in
+    let bytes : one was.key.now was.tag was.payload.now ≡ one is.key.now is.tag is.payload.now =
+      sym first_a.all_is ∙ same_text _ _ equal ∙ first_b.all_is in
+    let keys = same_first b is was.key.now was.tag was.payload.now is.rest.now first_b
+      (first_b.is ∙ ap (λ first. first ++ is.rest.now) (sym bytes)) first_a.short_key first_a.small_tag first_a.short_payload in
+    let key : text_cmp was.key.now is.key.now ≡ Equal = rw keys.0 (key_itself was.key.now) in
+    let all : text_eq (one was.key.now was.tag (one_a.bytes ++ flat one_a.inner))
+        (one is.key.now is.tag (one_b.bytes ++ flat one_b.inner)) ≡ true =
+      rw (whole a 126 x was first_a one_a, whole b 126 y is first_b one_b) at equal in
+    (one_a.rest, one_b.rest, one_a.left, one_b.left, rw (one_a.is, one_b.is, key, all) refl, rw (one_a.is, one_b.is, key, all) refl)
+
+joined : (out one rest whole out' : List ℕ) → out' ≡ out ++ one → whole ≡ one ++ rest → out' ++ rest ≡ out ++ whole
+joined out one rest whole out' wrote is =
+    ap (λ all. all ++ rest) wrote ∙ append_assoc {A = ℕ} out one rest ∙ ap (◌++◌ out) (sym is)
+
+-- It is gone.
+pub gone : (a b out out' : List ℕ) (fit : Bool) (was is : Member) → length a ≢ 0 → length b ≢ 0 → IsFirst a was → IsFirst b is
+    → text_cmp was.key.now is.key.now ≡ Less
+    → out' ≡ out ++ one was.key.now 0 []
+    → Step a b out fit was.rest.now b out' fit
+gone a b out out' fit was is some_a some_b first_a first_b less wrote x y is_x is_y =
+    let one_a = cut_of 8 126 x a was is_x some_a first_a in
+    let one_b = cut_of 8 126 y b is is_y some_b first_b in
+    (one_a.rest, y, one_a.left, is_y,
+      joined out (one was.key.now 0 []) (flat (diff one_a.rest y)) (flat (diff x y)) out' wrote
+        (rw (one_a.is, one_b.is, less) refl),
+      rw (one_a.is, one_b.is, less) refl)
+
+pub gone_last : (a b out out' : List ℕ) (fit : Bool) (was : Member) → length a ≢ 0 → length b ≡ 0 → IsFirst a was
+    → out' ≡ out ++ one was.key.now 0 []
+    → Step a b out fit was.rest.now b out' fit
+gone_last a b out out' fit was some_a no_b first_a wrote x y is_x is_y =
+    let one_a = cut_of 8 126 x a was is_x some_a first_a in
+    let empty : y ≡ end = nothing y (sym is_y.0 ∙ (length-eq-zero_iff b).0 no_b) in
+    (one_a.rest, y, one_a.left, is_y,
+      joined out (one was.key.now 0 []) (flat (diff one_a.rest y)) (flat (diff x y)) out' wrote
+        (rw (one_a.is, empty) refl),
+      rw (one_a.is, empty) refl)
+
+-- What `is_plain` answers.
+abbrev pub Plain : (plain : Bool) (it : Member) → Type 0
+Plain plain it =
+    (bytes : List ℕ) (inner : Members) → it.payload.now ≡ bytes ++ flat inner
+    → (it.tag ≡ 8 → Is 8 126 inner it.payload.now) → plain ≡ is_plain it.tag inner
+
+-- An object in an object.
+pub nested : (m : Members) (it : Member) → (cut : Cut 8 126 m it) → it.tag ≡ 8 → Is 8 126 cut.inner it.payload.now
+nested m it cut is =
+    (cut.payload ∙ ap (λ bytes. bytes ++ flat cut.inner) (cut.value.nested (omega is)),
+      rw is at cut.inside, omega (cut.deep (omega is)))
+
+-- It is new.
+pub fresh : (a b out out' : List ℕ) (fit plain : Bool) (was is : Member)
+    → length a ≢ 0 → length b ≢ 0 → IsFirst a was → IsFirst b is
+    → text_cmp was.key.now is.key.now ≡ Greater
+    → Plain plain is
+    → out' ≡ out ++ is.all.now
+    → Step a b out fit a is.rest.now out' (fit && plain)
+fresh a b out out' fit plain was is some_a some_b first_a first_b greater answer wrote x y is_x is_y =
+    let one_a = cut_of 8 126 x a was is_x some_a first_a in
+    let one_b = cut_of 8 126 y b is is_y some_b first_b in
+    let ok = answer one_b.bytes one_b.inner one_b.payload (nested y is one_b) in
+    (x, one_b.rest, is_x, one_b.left,
+      joined out is.all.now (flat (diff x one_b.rest)) (flat (diff x y)) out' wrote
+        (rw (one_a.is, one_b.is, greater, whole b 126 y is first_b one_b) refl),
+      rw (one_a.is, one_b.is, greater, ok) (and_assoc fit (is_plain is.tag one_b.inner) _))
+
+-- It is another value now: `piece` is written for it, and `deep` says whether that brings the value back.
+record Changes (x y : Members) (was is : Member) (one_a : Cut 8 126 x was) (one_b : Cut 8 126 y is) (piece : List ℕ) (deep : Bool)
+    : Type 0 where
+  written : piece ≡ one is.key.now is.tag
+      (one_b.bytes ++ flat (cond (eqb was.tag 8 && eqb is.tag 8) (diff one_a.inner one_b.inner) one_b.inner))
+  fitting : deep ≡ cond (eqb was.tag 8 && eqb is.tag 8) (fits one_a.inner one_b.inner) (is_plain is.tag one_b.inner)
+
+changed : (a b out out' piece : List ℕ) (fit deep : Bool) (was is : Member)
+    → length a ≢ 0 → length b ≢ 0 → IsFirst a was → IsFirst b is
+    → text_cmp was.key.now is.key.now ≡ Equal
+    → text_eq was.all.now is.all.now ≡ false
+    → ((x y : Members) (one_a : Cut 8 126 x was) (one_b : Cut 8 126 y is) → Changes x y was is one_a one_b piece deep)
+    → out' ≡ out ++ piece
+    → Step a b out fit was.rest.now is.rest.now out' (fit && deep)
+changed a b out out' piece fit deep was is some_a some_b first_a first_b equal other changes wrote x y is_x is_y =
+    let one_a = cut_of 8 126 x a was is_x some_a first_a in
+    let one_b = cut_of 8 126 y b is is_y some_b first_b in
+    let change = changes x y one_a one_b in
+    let all : text_eq (one was.key.now was.tag (one_a.bytes ++ flat one_a.inner))
+        (one is.key.now is.tag (one_b.bytes ++ flat one_b.inner)) ≡ false =
+      rw (whole a 126 x was first_a one_a, whole b 126 y is first_b one_b) at other in
+    (one_a.rest, one_b.rest, one_a.left, one_b.left,
+      joined out piece (flat (diff one_a.rest one_b.rest)) (flat (diff x y)) out' wrote
+        (rw (one_a.is, one_b.is, equal, all, change.written) refl),
+      rw (one_a.is, one_b.is, equal, all, change.fitting) (and_assoc fit _ _))
+
+-- What `diff` says of two objects.
+abbrev pub Answers : (old new wrote : List ℕ) (deep : Bool) → Type 0
+Answers old new wrote deep =
+    (x y : Members) → Is 8 126 x old → Is 8 126 y new → (wrote ≡ flat (diff x y)) × (deep ≡ fits x y)
+
+pub deeper : (a b out out' payload : List ℕ) (fit deep : Bool) (was is : Member)
+    → length a ≢ 0 → length b ≢ 0 → IsFirst a was → IsFirst b is
+    → text_cmp was.key.now is.key.now ≡ Equal
+    → text_eq was.all.now is.all.now ≡ false
+    → was.tag ≡ 8 → is.tag ≡ 8
+    → Answers was.payload.now is.payload.now payload deep
+    → out' ≡ out ++ one is.key.now 8 payload
+    → Step a b out fit was.rest.now is.rest.now out' (fit && deep)
+deeper a b out out' payload fit deep was is some_a some_b first_a first_b equal other object object' answers =
+    changed a b out out' (one is.key.now 8 payload) fit deep was is some_a some_b first_a first_b equal other
+      (λ x y one_a one_b.
+        let (wrote, fitting) = answers one_a.inner one_b.inner (nested x was one_a object) (nested y is one_b object') in
+        record {
+          written = rw (object, object', one_b.value.nested (omega object'), wrote) refl;
+          fitting = rw (object, object', fitting) refl;
+        })
+
+pub replaced : (a b out out' : List ℕ) (fit plain : Bool) (was is : Member)
+    → length a ≢ 0 → length b ≢ 0 → IsFirst a was → IsFirst b is
+    → text_cmp was.key.now is.key.now ≡ Equal
+    → text_eq was.all.now is.all.now ≡ false
+    → (eqb was.tag 8 && eqb is.tag 8) ≡ false
+    → Plain plain is
+    → out' ≡ out ++ is.all.now
+    → Step a b out fit was.rest.now is.rest.now out' (fit && plain)
+replaced a b out out' fit plain was is some_a some_b first_a first_b equal other values answer =
+    changed a b out out' is.all.now fit plain was is some_a some_b first_a first_b equal other
+      (λ x y one_a one_b. record {
+          written = rw values (whole b 126 y is first_b one_b);
+          fitting = rw values (answer one_b.bytes one_b.inner one_b.payload (nested y is one_b));
+        })
+
+-- Nothing is left of the old members: the rest is new.
+pub done : (old new before a b out out' : List ℕ) (fit plain : Bool)
+    → Diffing old new before a b out fit
+    → length a ≡ 0
+    → ((m : Members) → Is 8 126 m b → plain ≡ no_null m)
+    → out' ≡ out ++ b
+    → (x y : Members) → Is 8 126 x old → Is 8 126 y new
+    → (out' ≡ before ++ flat (diff x y)) × ((fit && plain) ≡ fits x y)
+done old new before a b out out' fit plain so_far no_a answer wrote x y is_x is_y =
+    let (v, w, is_v, is_w, all, fitted) = so_far.all x y is_x is_y in
+    let empty : v ≡ end = nothing v (sym is_v.0 ∙ (length-eq-zero_iff a).0 no_a) in
+    (wrote ∙ ap (◌++◌ out) is_w.0 ∙ (rw empty at all), ap (λ last. fit && last) (answer w is_w) ∙ (rw empty at fitted))

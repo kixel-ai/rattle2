@@ -1,21 +1,67 @@
 -- Which bytes of an init segment a track keeps.
-from Prim.Native.Nat use ℕ
-from Rattle.moq_mux_core.specs.Written use boxes, item
-pub from Rattle.moq_mux_core.specs.Written use box, word
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+pub from Rattle.moq_mux_core.specs.Written use Each, Item, box, boxes, item, word
 pub from Rattle.core.specs.Numbers.Int use Fits
-from Rattle.mux_carry.types use Source
+from Rattle.mux_carry.types use Own, Source, sample-Entry as Entry
+from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
 from std.Path use ◌≡◌
 
--- These bytes are somewhere in those.
-abbrev pub Within : (part all : List ℕ) → Type 0
-Within part all = (before : List ℕ) × (after : List ℕ) × (all ≡ before ++ (part ++ after))
+abbrev pub long : ℕ → List ℕ
+long = big_endian 8
 
--- Its brands and the boxes that say how to read its samples are the segment's own, byte for byte.
+-- A header of a box: with its size in 32 bits, in 64, or as the 0 of one that goes on to the end.
+abbrev pub IsHeader : (kind : ℕ) → (body header : List ℕ) → Type 0
+IsHeader kind body header =
+    (header ≡ word (8 + length body) ++ word kind)
+    ⊎ ((header ≡ word 1 ++ (word kind ++ long (16 + length body)))
+    ⊎ (header ≡ word 0 ++ word kind))
+
+-- A box of this kind and with this body is somewhere in there.
+abbrev pub Has : (kind : ℕ) → (body all : List ℕ) → Type 0
+Has kind body all =
+    (before : List ℕ) × (header : List ℕ) × (after : List ℕ)
+    × (all ≡ before ++ (header ++ (body ++ after))) × IsHeader kind body header
+
+-- A box is one of these bytes, or an `esds` that was written anew where they have one.
+abbrev pub Kept : (all : List ℕ) → Item → Type 0
+Kept all it = Has it.kind it.body all ⊎ ((it.kind ≡ 0x65736473) × (old : List ℕ) × Has 0x65736473 old all)
+
+-- A sample entry has the fields of one in these bytes, and only boxes of that one, of which the codec's record is the first.
+pub record IsEntry (all : List ℕ) (it : Entry) : Type 0 where
+  pub fields : List ℕ
+  pub inner : List ℕ
+  pub there : Has it.kind (fields ++ inner) all
+  pub record_ : Item
+  pub front : List Item
+  pub shape : List Item
+  pub back : List Item
+  pub front_is : it.front ≡ fields ++ boxes (record_ ∷ front)
+  pub shape_is : it.shape ≡ boxes shape
+  pub back_is : it.back ≡ boxes back
+  pub front_kept : Each (Kept inner) (record_ ∷ front)
+  pub shape_kept : Each (Kept inner) shape
+  pub back_kept : Each (Kept inner) back
+
+-- Its brands, what says which kind of track it is, and its sample entry are the segment's own.
 pub record Carries (init : List ℕ) (it : Source) : Type 0 where
-  pub brands_are : Within (box 0x66747970 it.brands) init
-  pub hdlr : List ℕ
-  pub minf : List ℕ
-  pub handler_is : it.handler ≡ boxes [ item 0x68646c72 hdlr, item 0x6d696e66 minf ]
-  pub has_hdlr : Within (box 0x68646c72 hdlr) init
-  pub has_minf : Within (box 0x6d696e66 minf) init
+  pub brands_are : (brands : _) → it.brands ≡ some brands → Has 0x66747970 brands init
+  pub hdlr_is : Has 0x68646c72 it.own.hdlr init
+  pub entry_is : IsEntry init it.own.entry
+
+-- What is written of a sample entry, with a shape between its boxes if it has none.
+abbrev pub entry : Entry → (shape : List Item) → List ℕ
+entry it shape = it.front ++ (it.shape ++ (boxes shape ++ it.back))
+
+-- The boxes of `mdia` after `mdhd` that a track is declared with.
+abbrev pub handler : Own → (shape : List Item) → (language : List ℕ) → List ℕ
+handler it shape language =
+    box 0x68646c72 it.hdlr
+    ++ (box 0x6d696e66
+        (box 0x64696e66 (box 0x64726566 (word 0 ++ (word 1 ++ box 0x75726c20 (word 1))))
+        ++ (box 0x7374626c (box 0x73747364 (word 0 ++ (word 1 ++ box it.entry.kind (entry it.entry shape))) ++ it.tables)
+        ++ it.kind))
+    ++ language)

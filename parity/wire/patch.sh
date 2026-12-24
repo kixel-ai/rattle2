@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Adds our `moq-net` and `kixel-net` folders to the crates of those names of the moq that `rattle/moq_wire`, `rattle/moq_route` and
-# `rattle/moq_model` port, so that our scripts can call what is private to them. `snek` gets that moq into `.tmp/wire`.
+# Adds our `moq-net` and `kixel-net` folders to the crates of those names of the moq that `rattle/moq_wire`, `rattle/moq_route`,
+# `rattle/moq_model` and `rattle/moq_track` port, so that our scripts can call what is private to them. `snek` gets that moq into
+# `.tmp/wire`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -23,7 +24,6 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	sed -i 's/^mod priority;/pub(crate) mod priority;/' "$net/ietf/mod.rs"
 	# Private to a file.
 	sed -i 's/^const RUN_OVERHEAD/pub(super) &/' "$net/model/skips.rs"
-	sed -i 's/^const CHUNK/pub(super) &/' "$net/model/flate.rs"
 	sed -i 's/^fn offset/pub(super) &/' "$net/model/clock.rs"
 	sed -i 's/^\tfn new(widest/\tpub(in crate::model) fn new(widest/' "$net/model/subscription/window.rs"
 	# Of a hash that a script picks, and not only of the clock's.
@@ -41,17 +41,43 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 		#[path = "../../../../../../../parity/wire/moq-net/probe.rs"]
 		pub(super) mod probe;
 	RUST
+	# A smaller head, so that a script needn't write megabytes.
+	sed -i 's/^pub(super) const WARM: u64 = 1024 \* 1024;/pub(super) const WARM: u64 = 2048;/' "$net/model/group.rs"
 	# How much it has, which only its own tests ask.
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(impl\b)/$1/' "$net"/model/{expiry,weak_cache}.rs
 	# A clock that a script moves, and what the cache has counted.
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(#\[derive\(Clone, Copy\)\]\npub\(super\) struct RawCounters)/$1/; s/#\[cfg\(test\)\]\n(\tpub\(super\) fn (?:raw_counters|step)\b)/$1/g; s/#\[cfg\(test\)\]\n(\tfn date\b)/$1/' "$net/model/cache.rs"
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(\tpub\(in super::super\) fn date_cache_accesses\b)/$1/' "$net/model/track/state.rs"
+	# That clock also notes what was used of a track that ended, as a sweep does.
+	perl -0pi -e 's/if let Some\(state\) = track\.track\(\) \{\n(\t+)state\.read\(\)\.date_cache_accesses\(self\.now\(\)\);/if let Some(state) = &track.state {\n$1state.read(|state| state.date_cache_accesses(self.now()));/' "$net/model/cache.rs"
+	perl -0pi -e 's/#\[cfg\(test\)\]\n(\tpub fn holds\(&self, groups)/$1/' "$net/model/track/miss.rs"
+	sed -i 's/^pub(super) struct Captured(Box/pub(super) struct Captured(pub(super) Box/' "$net/model/clock.rs"
+	cat >>"$net/model/datagram.rs" <<-'RUST'
+
+		#[path = "../../../../../../../parity/wire/moq-net/datagrams.rs"]
+		pub mod datagrams;
+	RUST
 	cat >>"$net/model/track.rs" <<-'RUST'
 
+		#[path = "../../../../../../../parity/wire/moq-net/ahead.rs"]
+		pub mod ahead;
+		#[path = "../../../../../../../parity/wire/moq-net/asked.rs"]
+		pub mod asked;
 		#[path = "../../../../../../../parity/wire/moq-net/cached.rs"]
 		pub mod cached;
+		#[path = "../../../../../../../parity/wire/moq-net/heads.rs"]
+		pub mod heads;
+		#[path = "../../../../../../../parity/wire/moq-net/late.rs"]
+		pub mod late;
+		#[path = "../../../../../../../parity/wire/moq-net/moves.rs"]
+		pub mod moves;
 	RUST
 	cat >>"$net/model/group.rs" <<-'RUST'
+
+		/// What a group's codec is billed to.
+		pub(super) fn extra(group: &Handle) -> cache::Extra {
+			group.state.read().charge.extra()
+		}
 
 		/// What the log of a group's frames costs for each slot, and for each segment of them.
 		pub(super) fn slot_costs() -> [u64; 2] {

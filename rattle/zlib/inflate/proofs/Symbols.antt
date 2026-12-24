@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 from RattleGenerated.Prelude use ThisTarget
 mod Symbols {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -11,7 +12,7 @@ from Rattle.common.specs.Reading use Reads, position
 from Rattle.format.specs.Bytes use little_endian
 from Rattle.format.specs.Tables use length_bases
 from Rattle.lemmas.specs.Base use
-    List, and_mask, inl, inr, length, length-take-le, lengths, read_at, some, sym, take, ℕ, ◌+◌,
+    List, and_mask, ap, inl, inr, length, length-take-le, lengths, read_at, refl, some, sym, take, ℕ, ◌+◌,
     ◌-◌, ◌<◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.lemmas.specs.HeaderLaws use All-get_or
 from Rattle.lemmas.specs.Look use At-short, At-unique
@@ -23,32 +24,29 @@ from Rattle.inflate.crate.proofs.Lemmas.Symbols use
     Last, Running, as_length, as_whole, distance_bits, entry_at, entry_here, last_match, last_split,
     last_whole, length_bits, length_goes, near_enough, no_match, running_on, seen, split_bits,
     split_length, unseen, whole_bounds, whole_goes
-from Rattle.inflate.specs.Entries use HasEntries, Whole, from
+from Rattle.inflate.specs.Entries use HasEntries, Whole, from, table
 from Rattle.inflate.specs.Symbols use IsNext, Looked, Moved, Splits, Went, rest
 
 pub symbols-place-returns-clause-looked : needs.symbols-place-returns-clause-looked-goal
 symbols-place-returns-clause-looked known =
-    let view = known.ranges.view-invariant in
+    let (room, masks) = known.requires in
     λ input r. record {
-      at = known.at.is ∙ rw (view.same.0, and_mask) (peek r _ view.room.0);
-      total = rw (← view.same.2) (
-          sym
-            (read_at known.args.view.totals.now known.at.result _ 0
-              known.element-view-totals.is).1);
+      at = known.at.is ∙ rw (masks, and_mask) (peek r _ (omega room.0));
+      total = (sym (read_at _ known.at.result _ 0 known.element-view-totals.is).1);
     }
 
 -- ---- whole
 
 is_whole : (known : needs.symbols-whole-at-number-distance-requires) {ds input : List ℕ}
-    → HasEntries known.args.main.table.now ds
-    → Looked known.args.main.table.now input known.args.p
+    → HasEntries (table known.args.main) ds
+    → Looked (table known.args.main) input known.args.p
     → Whole
-        (lengths_of known.args.main.table.now.code)
+        (lengths_of (table known.args.main).code)
         ds
         (num input (position known.args.p.bits))
         known.element-main-steps.value known.args.p.total
 is_whole known f l =
-    as_whole (entry_at f l _ (rw known.ranges.main-invariant.same.1 at known.element-main-steps.is))
+    as_whole (entry_at f l _ known.element-main-steps.is)
       known.requires.whole.0
 
 pub symbols-whole-number-distance-requires : needs.symbols-whole-number-distance-requires-goal
@@ -102,7 +100,7 @@ pub symbols-split-number-run-requires : needs.symbols-split-number-run-requires-
 symbols-split-number-run-requires known =
     let it = known.requires.split.1 in
     (length_bits it.entries.canonical.code
-      (split_length it (rw known.ranges.main-invariant.same.1 at known.element-main-steps.is))).0
+      (split_length it known.element-main-steps.is)).0
 
 pub symbols-split-overflow_add-next : needs.symbols-split-overflow_add-next-goal
 symbols-split-overflow_add-next known = omega (split_bits known.requires.split.1)
@@ -112,9 +110,9 @@ symbols-split-skip-requires known =
     let it = known.requires.split.1 in omega (split_bits it, it.first.3, it.first.0.few)
 
 the_last : (known : needs.symbols-split-at-number-distance-requires) {input : List ℕ}
-    → Splits known.args.main.table.now known.args.back.table.now input known.args.p known.args.q
-    → let ls = lengths_of known.args.main.table.now.code in
-      let ds = lengths_of known.args.back.table.now.code in
+    → Splits (table known.args.main) (table known.args.back) input known.args.p known.args.q
+    → let ls = lengths_of (table known.args.main).code in
+      let ds = lengths_of (table known.args.back).code in
       let out = take known.args.p.end known.args.window.old in
       Last ls ds input out
         (from ls ds input (position known.args.p.bits) out)
@@ -122,8 +120,8 @@ the_last : (known : needs.symbols-split-at-number-distance-requires) {input : Li
         (known.args.q.total - 128)
       × known.number-run.result ≢ 0
 the_last known it = rw known.number-run.ensures.value (
-    last_split it (rw known.ranges.main-invariant.same.1 at known.element-main-steps.is) _
-      (rw known.ranges.back-invariant.same.1 at known.element-back-steps.is))
+    last_split it known.element-main-steps.is _
+      known.element-back-steps.is)
 
 pub symbols-split-number-distance-requires : needs.symbols-split-number-distance-requires-goal
 symbols-split-number-distance-requires known = (the_last known known.requires.split.1).0.bounds.0
@@ -181,18 +179,18 @@ refilled : (known : needs.symbols-fast-at-cast)
 refilled known =
     let (went, looked, end) = known.steps.invariant in
     let stays = known.refill-bits.ensures.stays in
-    ((known.refill-bits.ensures.reads, rw stays went.1, went.2, rw stays went.3),
+    ((known.refill-bits.ensures.reads, rw stays went.1, went.2, rw stays went.3, went.4),
       record { at = rw stays looked.at; total = looked.total }, end)
 
 first_move : (known : needs.symbols-fast-at-cast-then-total)
-    → Moved known.args.tables.now.main
-        (lengths_of known.args.tables.now.back.code)
+    → Moved (table known.args.tables.now.main)
+        (lengths_of known.args.tables.now.back.code.now)
         known.args.input.now
         (record known.steps.p { bits = known.refill-bits.result })
         known.steps.window 25 34 39 known.borrow-whole.new known.in_ok-p.field-0
 first_move known =
     let r = refilled known.at-cast in
-    (rw (known.view.ensures.value, known.in_ok-p.is) at known.whole-p.ensures.value) _ _ 27
+    (rw (known.in_ok-p.is) at known.whole-p.ensures.value) _ _ 27
       known.requires.ready.main r.1 r.0.0
 
 once : (known : needs.symbols-fast-at-cast-then-total)
@@ -207,13 +205,13 @@ pub symbols-fast-returns-in_err-p : needs.symbols-fast-returns-in_err-p-goal
 symbols-fast-returns-in_err-p known =
     let r = refilled known.at-cast in
     r.0.3
-    ∙ (rw (known.view.ensures.value, known.in_err-p.is) at known.whole-p.ensures.value) _ _ 27
+    ∙ (rw (known.in_err-p.is) at known.whole-p.ensures.value) _ _ 27
         known.requires.ready.main r.1 r.0.0
 
 pub symbols-fast-whole-p-then-total-requires-clause-looked :
     needs.symbols-fast-whole-p-then-total-requires-clause-looked-goal
 symbols-fast-whole-p-then-total-requires-clause-looked known =
-    (known.args.input.now, rw known.view.ensures.value (once known.at-cast-then-total).1)
+    (known.args.input.now, (once known.at-cast-then-total).1)
 
 pub symbols-fast-whole-p-then-total-requires-clause-whole :
     needs.symbols-fast-whole-p-then-total-requires-clause-whole-goal
@@ -229,7 +227,7 @@ pub symbols-fast-returns-in_err-p-2 : needs.symbols-fast-returns-in_err-p-2-goal
 symbols-fast-returns-in_err-p-2 known =
     let r = once known.at-cast-then-total in
     r.0.3
-    ∙ (rw (known.view.ensures.value, known.in_err-p-2.is) at known.whole-p-then-total.ensures.value)
+    ∙ (rw (known.in_err-p-2.is) at known.whole-p-then-total.ensures.value)
         _ _ 2 known.requires.ready.main r.1 r.0.0
 
 twice : (known : needs.symbols-fast-at-steps-preserved)
@@ -244,7 +242,7 @@ twice known =
     elim known.if-total-then-total.branch [
       | inl way ↦
           let w =
-            (rw (known.view.ensures.value, way.in_ok-p-2.is) at
+            (rw (way.in_ok-p-2.is) at
                 way.whole-p-then-total.ensures.value)
               _ _ 0 known.requires.ready.main r.1 (fewer r.0.0 37 omega) in
           rw (way.window-is, way.p-is)
@@ -253,7 +251,7 @@ twice known =
               omega (v.end, w.end))
       | inr way ↦
           rw (way.window-is, way.p-is)
-            (((fewer r.0.0 12 omega, r.0.1, r.0.2, r.0.3), r.1, r.2), v.end.0)
+            (((fewer r.0.0 12 omega, r.0.1, r.0.2, r.0.3, r.0.4), r.1, r.2), v.end.0)
     ]
 
 pub symbols-fast-steps-preserved : needs.symbols-fast-steps-preserved-goal
@@ -270,8 +268,8 @@ length_fits known =
 pub symbols-fast-skip-requires : needs.symbols-fast-skip-requires-goal
 symbols-fast-skip-requires known = omega (length_fits known, known.refill-bits.ensures.reads.few)
 
-splits : (known : needs.symbols-fast-at-split-p-requires-clause-split)
-    → Splits known.args.tables.now.main known.args.tables.now.back known.args.input.now
+splits : (known : needs.symbols-fast-at-split-p-requires-clause-shown)
+    → Splits (table known.args.tables.now.main) (table known.args.tables.now.back) known.args.input.now
         (record known.steps.p { bits = known.refill-bits.result })
         known.place-q.result
 splits known =
@@ -284,7 +282,7 @@ splits known =
       distances = known.requires.ready.back;
       first = (r.0.0, r.1, omega, omega);
       second = (rw same (fewer after 28 omega),
-          rw (← known.view-2.ensures.value) (known.place-q.ensures.looked _ (fewer after 12 omega)),
+          known.place-q.ensures.looked _ (fewer after 12 omega),
           known.if-total-then-end-last-2.is);
       apart = rw same moved;
     }
@@ -292,25 +290,25 @@ splits known =
 pub symbols-fast-split-p-requires-clause-split :
     needs.symbols-fast-split-p-requires-clause-split-goal
 symbols-fast-split-p-requires-clause-split known =
-    (known.args.input.now, rw (known.view.ensures.value, known.view-2.ensures.value) (splits known))
+    (known.args.input.now, splits known)
 
 pub symbols-fast-returns-in_err-p-3 : needs.symbols-fast-returns-in_err-p-3-goal
 symbols-fast-returns-in_err-p-3 known =
     (refilled known.at-cast).0.3
-    ∙ (rw (known.view.ensures.value, known.view-2.ensures.value, known.in_err-p-3.is) at
+    ∙ (rw (known.in_err-p-3.is) at
           known.split-p.ensures.value)
-        _ (splits known.at-split-p-requires-clause-split)
+        _ (splits known.at-split-p-requires-clause-shown)
 
 split_move : (known : needs.symbols-fast-at-steps-preserved-2)
-    → Moved known.args.tables.now.main
-        (lengths_of known.args.tables.now.back.code)
+    → Moved (table known.args.tables.now.main)
+        (lengths_of known.args.tables.now.back.code.now)
         known.args.input.now
         (record known.steps.p { bits = known.refill-bits.result })
         known.steps.window 48 258 12 known.borrow-split.new known.in_ok-p-3.field-0
 split_move known =
-    (rw (known.view.ensures.value, known.view-2.ensures.value, known.in_ok-p-3.is) at
+    (rw (known.in_ok-p-3.is) at
         known.split-p.ensures.value)
-      _ (splits known.at-split-p-requires-clause-split)
+      _ (splits known.at-split-p-requires-clause-shown)
 
 pub symbols-fast-steps-preserved-2 : needs.symbols-fast-steps-preserved-2-goal
 symbols-fast-steps-preserved-2 known =
@@ -325,18 +323,18 @@ symbols-fast-steps-smaller-2 known = omega (split_move known).end
 pub symbols-find-returns-then-total : needs.symbols-find-returns-then-total-goal
 symbols-find-returns-then-total known = λ input r.
     let looked =
-      rw known.view.ensures.value at (known.place-p.ensures.looked input (fewer r 12 omega)) in
+      known.place-p.ensures.looked input (fewer r 12 omega) in
     (known.if-total.is,
       rw known.place-p.ensures.same.0 at (
         entry_at known.requires.main looked _
-          (rw known.deref.ensures.value at known.element-value.is)))
+          known.element-tables-main-steps.is))
 
 pub symbols-find-entry-step-requires : needs.symbols-find-entry-step-requires-goal
 unfolding length_bases
 symbols-find-entry-step-requires known = rw known.lengths.ensures.value.0 (
     omega (
       At-short _ _ _ _ known.requires.main.canonical.code
-        (known.find-symbol.ensures.some known.if-length-eq0.is)))
+        ((known.find-symbol.ensures.some known.if-length-eq0.is))))
 
 pub symbols-find-overflow_add-result : needs.symbols-find-overflow_add-result-goal
 symbols-find-overflow_add-result known = omega (known.entry-step.ensures.counts.all,
@@ -349,12 +347,13 @@ unfolding length_bases
 symbols-find-returns known = λ input r.
     let c = known.requires.main.canonical.code in
     let (v, n) = known.find-symbol.result in
-    let at = λ (h : n ≢ 0). seen r c omega v n (known.find-symbol.ensures.some h) in
+    let symbol = known.find-symbol.ensures in
+    let at = λ (h : n ≢ 0). seen r c omega v n (symbol.some h) in
     elim known.after-if-length-eq0.branch [
       | inl lost ↦ rw lost.value-is λ u m a. elim lost.after-if-length-eq0-2.branch [
         | inl way ↦
             absurd
-              (known.find-symbol.ensures.none way.if-length-eq0.is u m (unseen r c omega u m a))
+              (symbol.none way.if-length-eq0.is u m (unseen r c omega u m a))
         | inr way ↦
             omega (way.if-symbol-gt285.is, At-unique _ u m v n _ c a (at way.if-length-eq0.is))
       ]
@@ -399,14 +398,14 @@ symbols-any-returns-then-total-count known = λ input next.
     length_goes _ _ input _ next.reads c omega it
     ∙ beyond _ _ _ (omega (next.full, next.reads.counted, length_bits c it))
 
-pub symbols-any-returns-else-number : needs.symbols-any-returns-else-number-goal
-symbols-any-returns-else-number known = λ input next.
+pub symbols-any-returns-in_err-back : needs.symbols-any-returns-in_err-back-goal
+symbols-any-returns-in_err-back known = λ input next.
     let c = known.requires.ready.main.canonical.code in
     let it = as_length next.found.1 (omega next.found.0) in
     let (after, moved) = known.skip-after.ensures.reads input _ next.reads in
     no_match _ _ input _ next.reads c omega it known.requires.ready.back.canonical.code _ moved
       after
-      (rw (known.in-None.is, known.distances.ensures.value.0) at
+      (rw (known.in_err-back.is, known.distances.ensures.value.0) at
         (known.number-back.ensures.value input (fewer after 15 (omega (length_bits c it)))))
 
 remains : (known : needs.symbols-any-at-cast-total-2) (input : List ℕ)
@@ -416,8 +415,8 @@ remains : (known : needs.symbols-any-at-cast-total-2) (input : List ℕ)
       let b = known.if-total-lt128.value-field-0 in
       let total = known.if-total-lt128.value-field-3 in
       Last
-        (lengths_of t.main.code)
-        (lengths_of t.back.code)
+        (lengths_of t.main.code.now)
+        (lengths_of t.back.code.now)
         input out
         (rest t input known.args.bits out)
         b known.if-total-lt128.value-field-1 known.if-total-lt128.value-field-2 total
@@ -437,7 +436,7 @@ remains known input next = elim known.if-total-lt128.branch [
       let first = length_bits c it in
       let (after, moved) = way.skip-after.ensures.reads input _ next.reads in
       let far =
-        rw (way.in-Some.is, way.distances.ensures.value.0, way.distances.ensures.value.1) at
+        rw (way.in_ok-back.is, way.distances.ensures.value.0, way.distances.ensures.value.1) at
           (way.number-back.ensures.value input (fewer after 15 omega)) in
       let second = distance_bits e far in
       rw (way.value-field-0-is, way.value-field-1-is, way.value-field-2-is, way.value-field-3-is,
@@ -451,35 +450,32 @@ pub symbols-any-returns-then-total-count-2 : needs.symbols-any-returns-then-tota
 symbols-any-returns-then-total-count-2 known = λ input next.
     let (last, r, full, _) = remains known.at-cast-total-2 input next in last.cut (omega r.counted)
 
-pub symbols-any-returns-then-count-room : needs.symbols-any-returns-then-count-room-goal
-symbols-any-returns-then-count-room known = λ input next.
-    let (last, r, _, _) = remains known.at-cast-total-2 input next in
-    let few = last.bounds.2 known.if-run-eq0.is in
-    rw known.end-window
-      (overflows (last.literal (omega (r.inside, r.counted)) known.if-run-eq0.is) (omega lengths))
-
-pub symbols-any-put_literals-requires : needs.symbols-any-put_literals-requires-goal
-symbols-any-put_literals-requires known =
-    ((remains known.at-cast-total-2 _ known.requires.found.1).0.bounds.2 known.if-run-eq0.is, omega)
-
 pub symbols-any-returns-then-run-eq0 : needs.symbols-any-returns-then-run-eq0-goal
 symbols-any-returns-then-run-eq0 known = λ input next.
     let (last, r, _, on) = remains known.at-cast-total-2 input next in
     let (after, moved) = known.skip.ensures.reads input _ r in
-    (fewer after 12 omega, omega, omega known.put_literals.ensures.end,
+    let few = last.bounds.2 known.if-run-eq0.is in
+    let low = known.if-total-lt128.value-field-2.low in
+    (fewer after 12 omega, omega, omega (lengths, few, known.requires.room),
       last.literal (omega (after.inside, after.counted)) known.if-run-eq0.is
-        ∙ rw (moved, known.end-window, known.put_literals.ensures.written))
+        ∙ rw (moved, known.end-window, known.store16.ensures.value,
+            take-paste_part known.args.end known.args.window.old (little_endian 2 low) omega _ few) refl,
+      omega lengths)
 
 pub symbols-any-number-distance-requires : needs.symbols-any-number-distance-requires-goal
 symbols-any-number-distance-requires known =
     (remains known.at-cast-total-2 _ known.requires.found.1).0.bounds.0
 
-pub symbols-any-copy_exact-requires-clause-distance :
-    needs.symbols-any-copy_exact-requires-clause-distance-goal
-symbols-any-copy_exact-requires-clause-distance known =
+pub symbols-any-copy-requires-clause-distance :
+    needs.symbols-any-copy-requires-clause-distance-goal
+symbols-any-copy-requires-clause-distance known =
     (rw known.number-distance.ensures.value
         ((remains known.at-cast-total-2 _ known.requires.found.1).0.bounds.3 known.if-run-eq0.is),
       known.if-distance-end.is)
+
+pub symbols-any-copy-requires-clause-room : needs.symbols-any-copy-requires-clause-room-goal
+symbols-any-copy-requires-clause-room known =
+    omega ((remains known.at-cast-total-2 _ known.requires.found.1).0.bounds.1, known.requires.room)
 
 pub symbols-any-returns-then-distance-end : needs.symbols-any-returns-then-distance-end-goal
 symbols-any-returns-then-distance-end known = λ input next.
@@ -488,26 +484,18 @@ symbols-any-returns-then-distance-end known = λ input next.
           ← known.number-distance.ensures.value)
         known.if-distance-end.is)
 
-pub symbols-any-returns-then-run-room : needs.symbols-any-returns-then-run-room-goal
-symbols-any-returns-then-run-room known = λ input next.
-    let (last, r, _, _) = remains known.at-cast-total-2 input next in
-    rw known.end-window (
-      overflows
-        (last.near (omega (r.inside, r.counted)) known.if-run-eq0.is
-          (omega (lengths, known.number-distance.ensures.value)))
-        (omega (lengths, length-copy_back)))
-
 pub symbols-any-returns : needs.symbols-any-returns-goal
 symbols-any-returns known = λ input next.
     let (last, r, _, on) = remains known.at-cast-total-2 input next in
     let (after, moved) = known.skip-2.ensures.reads input _ r in
-    (fewer after 12 omega, omega, omega known.copy_exact.ensures.end,
+    (fewer after 12 omega, omega, omega known.copy.ensures.end,
       last.near (omega (after.inside, after.counted)) known.if-run-eq0.is (
           rw (length-take-le known.args.end known.args.window.old omega,
               ← known.number-distance.ensures.value)
             known.if-distance-end.is)
-        ∙ rw (moved, known.end-window, known.copy_exact.ensures.written,
-            known.number-distance.ensures.value))
+        ∙ rw (moved, known.end-window, known.copy.ensures.written,
+            known.number-distance.ensures.value),
+      omega (known.copy.ensures.end, lengths))
 
 -- ---- symbols
 
@@ -530,8 +518,9 @@ symbols-symbols-returns-in-End known =
             (ends ∙ beyond _ _ _ (omega (way.if-length-count.is, r.counted, At-short _ _ _ _ c a)))
       | inr way ↦
           let (after, moved) = way.skip.ensures.reads _ _ r in
-          rw (way.value-is, known.end-window) (fewer after 0 omega, known.turns.invariant.2,
-              ends ∙ within _ _ _ (omega (after.inside, after.counted)) ∙ rw moved)
+          rw (way.value-is, known.end-window) (fewer after 0 omega,
+              omega (moved, known.fill-bits.ensures.stays, known.turns.invariant.3), omega (known.turns.invariant.4, lengths),
+              omega known.turns.invariant.2, ends ∙ within _ _ _ (omega (after.inside, after.counted)) ∙ rw moved)
     ]
 
 pub symbols-symbols-returns-in-Nothing : needs.symbols-symbols-returns-in-Nothing-goal
@@ -561,44 +550,61 @@ took known =
     rw known.in_ok-reached.is at
       (known.any-reached.ensures.value _ (is_next known.at-any-reached-requires-clause-ready))
 
-pub symbols-symbols-fast-further-requires-clause-reads :
-    needs.symbols-symbols-fast-further-requires-clause-reads-goal
-symbols-symbols-fast-further-requires-clause-reads known = (took known.at-overflow_sub-len).0
+pub symbols-symbols-fast-reached-requires-clause-reads :
+    needs.symbols-symbols-fast-reached-requires-clause-reads-goal
+symbols-symbols-fast-reached-requires-clause-reads known = (took known.at-overflow_sub-len).0
 
 pub symbols-symbols-overflow_sub-len-then-reached-gt128 :
     needs.symbols-symbols-overflow_sub-len-then-reached-gt128-goal
 symbols-symbols-overflow_sub-len-then-reached-gt128 known = omega (took known.at-overflow_sub-len).2
 
-pub symbols-symbols-returns-else-fast : needs.symbols-symbols-returns-else-fast-goal
-symbols-symbols-returns-else-fast known =
+pub symbols-symbols-returns-in_err-reached-2 : needs.symbols-symbols-returns-in_err-reached-2-goal
+symbols-symbols-returns-in_err-reached-2 known =
     filled known.at-find-requires
     ∙ (took known.at-overflow_sub-len).3
-    ∙ rw known.in-None.is at known.fast-further.ensures.value
+    ∙ rw known.in_err-reached-2.is at known.fast-reached.ensures.value
 
-turned : (known : needs.symbols-symbols-at-turns-preserved)
+turned : (known : needs.symbols-symbols-at-overflow_sub-len-2)
     → Went known.args.tables.now known.args.input.now 1 0 known.fill-bits.result
         (take known.turns.end known.turns.window)
         known.after-if-len-ge8.window
         (some (known.after-if-len-ge8.reached-field-0, known.after-if-len-ge8.reached-field-1))
 turned known =
-    let (r, on, inside, same) = took known.at-overflow_sub-len in
+    let (r, on, inside, same, grown) = took known.at-overflow_sub-len in
     elim known.after-if-len-ge8.branch [
       | inl way ↦
-          let ran = rw way.in-Some.is at way.fast-further.ensures.value in
+          let ran = rw way.in_ok-reached-2.is at way.fast-reached.ensures.value in
           rw (way.reached-field-0-is, way.reached-field-1-is, way.window-is)
-            (ran.0, omega ran.1, ran.2, same ∙ ran.3)
+            (ran.0, omega ran.1, ran.2, same ∙ ran.3, omega (grown, ran.4, inside, lengths))
       | inr way ↦
           rw (way.reached-field-0-is, way.reached-field-1-is, way.window-is)
-            (fewer r 0 omega, on, inside, same)
+            (fewer r 0 omega, on, inside, same, grown)
     ]
+
+pub symbols-symbols-returns-in_err-reached : needs.symbols-symbols-returns-in_err-reached-goal
+symbols-symbols-returns-in_err-reached known =
+    filled known.at-find-requires
+    ∙ rw known.in_err-reached.is at
+        (known.any-reached.ensures.value _ (is_next known.at-any-reached-requires-clause-ready))
+
+pub symbols-symbols-returns-then-len-lt322 : needs.symbols-symbols-returns-then-len-lt322-goal
+symbols-symbols-returns-then-len-lt322 known =
+    let (r, on, inside, same, grown) = turned known.at-overflow_sub-len-2 in
+    rw known.end-window (r, omega (on, known.fill-bits.ensures.stays, known.turns.invariant.3),
+        omega (grown, known.turns.invariant.4, known.turns.invariant.2, lengths), inside,
+        (omega (on, known.fill-bits.ensures.stays, known.turns.invariant.3), omega,
+          filled known.at-find-requires ∙ same))
 
 pub symbols-symbols-turns-preserved : needs.symbols-symbols-turns-preserved-goal
 symbols-symbols-turns-preserved known =
-    let (r, _, inside, same) = turned known in (r, filled known.at-find-requires ∙ same, inside)
+    let (r, on, inside, same, grown) = turned known.at-overflow_sub-len-2 in
+    (r, filled known.at-find-requires ∙ same, omega,
+      omega (on, known.fill-bits.ensures.stays, known.turns.invariant.3),
+      omega (grown, known.turns.invariant.4, known.turns.invariant.2, lengths))
 
 pub symbols-symbols-turns-smaller : needs.symbols-symbols-turns-smaller-goal
 symbols-symbols-turns-smaller known =
-    let (r, on, _, _) = turned known in omega (r.inside, r.counted, known.fill-bits.ensures.stays)
+    let (r, on, _, _, _) = turned known.at-overflow_sub-len-2 in omega (r.inside, r.counted, known.fill-bits.ensures.stays)
 
 pub symbols-write-returns-clause-written : needs.symbols-write-returns-clause-written-goal
 symbols-write-returns-clause-written known =
@@ -607,20 +613,3 @@ symbols-write-returns-clause-written known =
       take-paste_part end window.old (little_endian 2 step.now.low) omega step.now.count omega in
     rw (known.end-window, ← literals, ← known.store16.ensures.value)
       known.copy_short.ensures.written
-
-pub symbols-put_literals-returns-clause-written :
-    needs.symbols-put_literals-returns-clause-written-goal
-symbols-put_literals-returns-clause-written known =
-    let record { window = window; end = end; step = step } = known.args in
-    let both = little_endian 2 step.now.low in
-    rw (known.end-window, known.count.is)
-      (elim known.if-len-ge2.branch [
-        | inl way ↦
-            rw (way.window-is, way.store16.ensures.value)
-              (take-paste_part end window.old both omega step.now.count omega)
-        | inr way ↦
-            rw (way.window-is, way.put.ensures.value, way.split_at.ensures.front,
-                way.to_le_bytes.ensures.value, known.count.is)
-              (take-paste end window.old (take step.now.count both) (omega lengths) _
-                (omega lengths))
-      ])

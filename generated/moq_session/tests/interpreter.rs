@@ -29,15 +29,12 @@ macro_rules! agree {
 }
 
 agree! {
-    pair_cases peer_cases
+    pair_cases peer_cases life_cases
 }
 
-/// Random scripts, which end with 0 if an endpoint is stuck, breaks a rule or gives a wrong byte. Most have so few streams that
-/// groups wait for each other.
-#[test]
-#[cfg_attr(miri, ignore = "the recorded cases are enough")]
-fn any_script_comes_to_rest() {
-    let mut state = 11u64;
+/// Random bytes, whose count is below `most`.
+fn scripts(seed: u64, most: u64, mut each: impl FnMut(&[u8])) {
+    let mut state = seed;
     let mut next = || {
         // SplitMix64
         state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -48,8 +45,30 @@ fn any_script_comes_to_rest() {
     };
     let count = std::env::var("SCRIPTS").map_or(5000, |it| it.parse().expect("a number"));
     for _ in 0..count {
-        let len = next() % 300;
+        let len = next() % most;
         let script: Vec<u8> = (0..len).map(|_| next() as u8).collect();
-        assert_ne!(moq_session::pair_cases(&script), 0, "{script:?}");
+        each(&script);
     }
+}
+
+/// Random scripts, which end with 0 if an endpoint is stuck, breaks a rule or gives a wrong byte. Most have so few streams that
+/// groups wait for each other.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn any_script_comes_to_rest() {
+    scripts(11, 300, |script| {
+        assert_ne!(moq_session::pair_cases(script), 0, "{script:?}");
+    });
+}
+
+/// The same with time that passes, tokens, rights that end, estimates and a GOAWAY. A failure also means that a byte of the track went
+/// to a peer that may not have it, that something is due in the past, or that the session ended too early or too late.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn any_life_comes_to_rest() {
+    scripts(12, 300, |script| {
+        let hash = moq_session::life_cases(script);
+        // Less says which `return` of `life.rt` it was.
+        assert!(hash >= 100, "{hash} from {script:?}");
+    });
 }

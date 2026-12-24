@@ -77,10 +77,10 @@ Slabs = List store-Slab
 -- ---- What a store is after one of its slabs changed
 
 with_slabs : (new old : store-StreamSlab) (slabs : Slabs)
-    → new ≡ record { slabs = slabs; free = old.free; stream = old.stream; small = old.small; size = old.size; limit = old.limit; tail = old.tail; in_use = old.in_use; }
+    → new ≡ record { slabs = slabs; free = old.free; stream = old.stream; small = old.small; size = old.size; limit = old.limit; tail = old.tail; in_use = old.in_use; heap = old.heap; }
     → slabs ≡ old.slabs → new ≡ old
 with_slabs new old slabs is same =
-    is ∙ ap (λ s. record { slabs = s; free = old.free; stream = old.stream; small = old.small; size = old.size; limit = old.limit; tail = old.tail; in_use = old.in_use; }) same
+    is ∙ ap (λ s. record { slabs = s; free = old.free; stream = old.stream; small = old.small; size = old.size; limit = old.limit; tail = old.tail; in_use = old.in_use; heap = old.heap; }) same
 
 stands : (old new : Slabs) → new ≡ old → Follows old [] new
 stands old new same = subst (Follows old []) (sym same) (still old)

@@ -1,0 +1,259 @@
+//! The tokens that we present, and what the peer makes of them.
+
+use kio::clock::Instant;
+use moq_coding::SessionError;
+use moq_coding::coding::{DecodeError, Decoder};
+use moq_lite::{AuthOk, AuthReply};
+use session_parts::inbox::Inbox;
+use session_tracks::wire::VERSION;
+use std::time::Duration;
+use track_ledger::table::Id;
+
+/// How many tokens a session presents at once.
+pub const TOKENS_MAX: usize = 32;
+
+/// The longest token that fits on a stream of ours.
+pub const TOKEN_MAX: usize = 8000;
+
+/// How long it waits before it presents a token again that the peer couldn't decide on. This doubles up to the most.
+const DELAY: u64 = 1000;
+const DELAY_MAX: u64 = 30_000;
+
+/// One token of ours, until it is withdrawn.
+#[derive(Drop)]
+pub struct Credential {
+    number: u64,
+    token: Vec<u8>,
+    /// Its Auth Stream. It has none while it waits to be presented again, and none any more once it was refused.
+    pub stream: Option<Id>,
+    grant: Option<(AuthOk, Option<Instant>)>,
+    refusal: Option<(u32, String)>,
+    /// With which code it grants nothing, for good or until it is asked again.
+    denied: Option<u32>,
+    /// The application hasn't heard of the last verdict.
+    is_news: bool,
+    /// In milliseconds.
+    delay: u64,
+    ghost patient: { (delay ≤ types.present-DELAY_MAX) × (0 < delay) },
+}
+
+/// What a reply did.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Replied {
+    /// It isn't whole yet.
+    Nothing,
+    Granted,
+    /// The peer didn't decide, so it is asked again after this.
+    Undecided(Duration),
+    Refused(u32),
+}
+
+impl Credential {
+    pub fn token(&self) -> &[u8] {
+        &self.token
+    }
+
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
+    /// What the peer grants it now.
+    pub fn granted(&self, now: Instant) -> Option<&AuthOk> {
+        let (grant, until) = self.grant.as_ref()?;
+        if let Some(at) = until {
+            if *at <= now {
+                return None;
+            }
+        }
+        Some(grant)
+    }
+
+    /// With which code and why the peer refused it.
+    pub fn refusal(&self) -> Option<(u32, &str)> {
+        match &self.refusal {
+            Some((code, reason)) => Some((*code, reason.as_str())),
+            None => None,
+        }
+    }
+
+    /// With which code the peer grants it nothing, if that was its last verdict.
+    pub fn denied(&self) -> Option<u32> {
+        self.denied
+    }
+
+    /// The peer has no verdict on it yet.
+    pub fn is_undecided(&self) -> bool {
+        self.grant.is_none() && self.refusal.is_none()
+    }
+
+    /// Reads a reply. An error ends the session.
+    pub fn hear(&mut self, inbox: &mut Inbox, now: Instant) -> Result<Replied, SessionError> {
+        let mut r = Decoder::new(inbox.unread(), VERSION.form());
+        let read = AuthReply::decode(&mut r, VERSION);
+        let count = r.position();
+        let replied = match read {
+            Ok(AuthReply::Ok(ok)) => {
+                let until = match ok.expires {
+                    Some(time) => match now.checked_add(time) {
+                        Some(at) => Some(at),
+                        None => return Err(SessionError::ProtocolViolation),
+                    },
+                    None => None,
+                };
+                self.grant = Some((ok, until));
+                self.denied = None;
+                self.delay = DELAY;
+                self.is_news = true;
+                Replied::Granted
+            }
+            Ok(AuthReply::Error(error)) => {
+                let Ok(code) = u32::try_from(error.code) else { return Err(SessionError::ProtocolViolation) };
+                if error.undecided() { self.again(code) } else { self.end(code, error.reason) }
+            }
+            Err(DecodeError::Short) => return Ok(Replied::Nothing),
+            Err(_) => return Err(SessionError::ProtocolViolation),
+        };
+        inbox.skip(count);
+        Ok(replied)
+    }
+
+    /// The peer didn't decide. It will be asked again. The application only hears of that if the peer had granted something.
+    fn again(&mut self, code: u32) -> Replied {
+        if self.grant.is_some() {
+            self.is_news = true;
+        }
+        self.denied = Some(code);
+        let delay = self.delay;
+        self.delay = (delay * 2).min(DELAY_MAX);
+        self.grant = None;
+        self.stream = None;
+        Replied::Undecided(Duration::from_millis(delay))
+    }
+
+    /// The peer grants it nothing, for good.
+    fn end(&mut self, code: u32, reason: &str) -> Replied {
+        self.grant = None;
+        self.stream = None;
+        self.denied = Some(code);
+        self.refusal = Some((code, String::from(reason)));
+        self.is_news = true;
+        Replied::Refused(code)
+    }
+}
+
+/// All of them.
+#[derive(Drop)]
+pub struct Credentials {
+    list: Vec<Credential>,
+    next: u64,
+    /// Some may have news.
+    has_news: bool,
+    ghost few: { length list ≤ types.present-TOKENS_MAX },
+}
+
+impl Credentials {
+    pub fn new() -> Credentials {
+        Credentials { list: Vec::new(), next: 0, has_news: false }
+    }
+
+    /// A token to present, and its number. `None` if there are too many, or it is too long.
+    pub fn add(&mut self, token: &[u8]) -> Option<u64> {
+        if self.list.len() >= TOKENS_MAX || token.len() > TOKEN_MAX {
+            return None;
+        }
+        let number = self.next;
+        self.next = number.checked_add(1)?;
+        self.list.push(Credential {
+            number,
+            token: token.to_vec(),
+            stream: None,
+            grant: None,
+            refusal: None,
+            denied: None,
+            is_news: false,
+            delay: DELAY,
+        });
+        Some(number)
+    }
+
+    fn place(&self, number: u64) -> usize
+        ensures { result ≤ length self.now.list }
+    {
+        let mut at = 0;
+        'list: while at < self.list.len() {
+            if self.list[at].number == number {
+                break;
+            }
+            at += 1;
+        }
+        at
+    }
+
+    pub fn get(&self, number: u64) -> Option<&Credential> {
+        self.list.get(self.place(number))
+    }
+
+    pub fn get_mut(&mut self, number: u64) -> Option<&mut Credential> {
+        let at = self.place(number);
+        // It may get some.
+        self.has_news = true;
+        self.list.get_mut(at)
+    }
+
+    /// The peer grants one nothing any more, for good.
+    pub fn end(&mut self, number: u64, code: u32, reason: &str) {
+        if let Some(it) = self.get_mut(number) {
+            it.end(code, reason);
+        }
+    }
+
+    /// One of which the peer said something else.
+    pub fn pop_news(&mut self) -> Option<u64> {
+        if !self.has_news {
+            return None;
+        }
+        let mut at = 0;
+        'list: while at < self.list.len() {
+            let it = &mut self.list[at];
+            if it.is_news {
+                it.is_news = false;
+                return Some(it.number);
+            }
+            at += 1;
+        }
+        self.has_news = false;
+        None
+    }
+
+    /// Forgets one, and gives its stream.
+    pub fn remove(&mut self, number: u64) -> Option<Id> {
+        let at = self.place(number);
+        if at >= self.list.len() {
+            return None;
+        }
+        self.list.swap_remove(at).stream
+    }
+
+    /// Whether the peer lets us publish to this path, or subscribe to it.
+    pub fn allows(&self, path: &str, is_publish: bool, now: Instant) -> bool {
+        'list: for it in self.list.iter() {
+            if let Some(rights) = it.granted(now) {
+                let paths = if is_publish { &rights.publish } else { &rights.subscribe };
+                if paths.matches(path) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether the peer has yet to decide on a token that isn't empty, for which what it doesn't allow yet has to wait.
+    pub fn is_undecided(&self) -> bool {
+        'list: for it in self.list.iter() {
+            if !it.token.is_empty() && it.is_undecided() {
+                return true;
+            }
+        }
+        false
+    }
+}

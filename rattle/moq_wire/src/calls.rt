@@ -478,8 +478,21 @@ const DRAFTS: [Draft; 4] = [Draft::Draft18, Draft::Draft20, Draft::Draft22, Draf
 fn all(log: &mut Log<Here>, kind: DraftKind, message: DraftMessage) {
     for draft in [Draft::Draft18, Draft::Draft23] {
         if let Ok(bytes) = call!(log, write_draft(draft, message.clone())) {
-            call!(log, read_draft(draft, kind, bytes.as_slice()));
+            let cluster = has_route(&message);
+            call!(log, read_draft(draft, kind, cluster, bytes.as_slice()));
+            if cluster {
+                call!(log, read_draft(draft, kind, false, bytes.as_slice()));
+            }
         }
+    }
+}
+
+/// Only a session with the MoQ Cluster extension has such a message.
+fn has_route(message: &DraftMessage) -> bool {
+    match message {
+        DraftMessage::PublishNamespace(it) => it.route.is_some(),
+        DraftMessage::Namespace(it) => it.route.is_some(),
+        _ => false,
     }
 }
 
@@ -500,9 +513,9 @@ fn drafts(log: &mut Log<Here>) {
         call!(log, message_id(Draft::Draft23, kind));
     }
     for draft in DRAFTS {
-        call!(log, read_draft(draft, DraftKind::Goaway, &[]));
-        call!(log, read_draft(draft, DraftKind::Datagram, &[0]));
-        call!(log, read_draft(draft, DraftKind::RequestOk, &[0, 1, 0]));
+        call!(log, read_draft(draft, DraftKind::Goaway, false, &[]));
+        call!(log, read_draft(draft, DraftKind::Datagram, false, &[0]));
+        call!(log, read_draft(draft, DraftKind::RequestOk, false, &[0, 1, 0]));
     }
     let options = vec![Property { id: 1, value: Value::Bytes(vec![b'/', b'a']) }, Property { id: 4, value: Value::Int(0) }];
     all(log, DraftKind::Setup, DraftMessage::Setup(options));

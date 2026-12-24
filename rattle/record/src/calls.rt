@@ -87,7 +87,9 @@ impl<Here> Log<Here> {
         self.ends_line();
     }
 
+    /// Starts the next line, in which no name of this one counts.
     fn ends_line(&mut self) {
+        self.hidden.clear();
         self.text.push('\n');
         self.lines.push_str(&self.text);
         self.text.clear();

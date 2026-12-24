@@ -1542,7 +1542,7 @@ That test found a difference that no test of Rust alone had: a declared length a
 | `mux` alone | 135,815 | 51,484 | 118,271 | 47,652 |
 | None: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
 
-`read` and `write` take any message, so a page that reads one kind has the code of all. With only the four that the tests send, the messages took 98,785 bytes at `opt-level = 3`, 36,588 gzipped.
+`read` and `write` take any message, so a page that reads one kind has the code of all. Before, `moq_wire` had only the four kinds that the tests send, and took 98,785 bytes at `opt-level = 3`, 36,588 gzipped.
 
 | With a payload of 1,200 bytes | Calls into the .wasm | Bytes in | Bytes out | Copies of the payload by Rust | Rust | Node | Python |
 |---|---|---|---|---|---|---|---|

@@ -8,7 +8,7 @@ use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
 use moq_coding::object::Property;
 use moq_coding::{Hop, Version as Either};
 use moq_ietf::cluster::{Advert, HopPath};
-use moq_ietf::publish_namespace::AdvertParams;
+use moq_ietf::publish_namespace::{AdvertParams, Negotiated};
 use moq_ietf::token::RequestToken;
 use moq_ietf::{
     self as wire, Fill, Filter, FetchSubgroup, GroupHeader, GroupOrder, Location, Message, Parameters, RequestId, RequestOk,
@@ -559,7 +559,21 @@ pub fn message_id(draft: Draft, kind: DraftKind) -> Option<u64> {
     })
 }
 
-fn decode(version: Version, kind: DraftKind, bytes: &[u8]) -> Result<DraftRead, DecodeError> {
+/// Takes a message's body, which has all of its own bytes.
+fn body<'a>(r: &mut Decoder<'a>, version: Version) -> Result<Decoder<'a>, DecodeError> {
+    let size = message::decode_length(r, version)?;
+    r.sub(size)
+}
+
+/// What a body was read as, if nothing is left of it.
+fn whole<T: Drop>(body: Decoder<'_>, it: Result<T, DecodeError>) -> Result<T, DecodeError> {
+    match it {
+        Ok(it) => if body.is_empty() { Ok(it) } else { Err(DecodeError::Long) },
+        Err(err) => Err(err.complete()),
+    }
+}
+
+fn decode(version: Version, kind: DraftKind, negotiated: Negotiated, bytes: &[u8]) -> Result<DraftRead, DecodeError> {
     let mut r = Decoder::new(bytes, version.form());
     let message = match kind {
         DraftKind::Setup => {
@@ -698,7 +712,9 @@ fn decode(version: Version, kind: DraftKind, bytes: &[u8]) -> Result<DraftRead, 
             })
         }
         DraftKind::PublishNamespace => {
-            let it = message::decode::<wire::PublishNamespace>(&mut r, version)?;
+            let mut body = body(&mut r, version)?;
+            let it = wire::PublishNamespace::decode_body(&mut body, version, negotiated);
+            let it = whole(body, it)?;
             DraftMessage::PublishNamespace(PublishNamespace {
                 request_id: it.request_id.0,
                 track_namespace: it.track_namespace.as_str().to_string(),
@@ -728,7 +744,9 @@ fn decode(version: Version, kind: DraftKind, bytes: &[u8]) -> Result<DraftRead, 
             })
         }
         DraftKind::Namespace => {
-            let it = message::decode::<wire::Namespace>(&mut r, version)?;
+            let mut body = body(&mut r, version)?;
+            let it = wire::Namespace::decode_body(&mut body, version, negotiated);
+            let it = whole(body, it)?;
             DraftMessage::Namespace(Namespace {
                 suffix: it.suffix.as_str().to_string(),
                 route: match it.params {
@@ -1016,6 +1034,9 @@ pub fn write_draft(draft: Draft, message: DraftMessage) -> Result<Vec<u8>, Encod
 }
 
 /// Reads the message that `bytes` start with. A datagram has all of them.
-pub fn read_draft(draft: Draft, kind: DraftKind, bytes: &[u8]) -> Result<DraftRead, ReadError> {
-    decode(draft.version(), kind, bytes).map_err(read_error)
+///
+/// `cluster` says that the session negotiated the MoQ Cluster extension. An advertisement then has to have a route, and must
+/// not have one otherwise.
+pub fn read_draft(draft: Draft, kind: DraftKind, cluster: bool, bytes: &[u8]) -> Result<DraftRead, ReadError> {
+    decode(draft.version(), kind, Negotiated { cluster }, bytes).map_err(read_error)
 }

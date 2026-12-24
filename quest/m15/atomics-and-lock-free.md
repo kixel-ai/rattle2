@@ -18,7 +18,6 @@ Determine where Rattle's low-level atomics (`core::sync::atomic::Atomic<T>`, `Se
 ## Related
 
 - [Full track parity](/quest/m11/moq-track-full-parity.md) - shares hot-path fanout and worker state
-- [snek bench](/quest/m7/snek-bench-parity.md) - compares native Rattle and Rust/LLVM timings
 
 ## Hosts
 

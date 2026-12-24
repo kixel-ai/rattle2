@@ -10,7 +10,10 @@ folder=.tmp/$1
 shift
 moq=$folder/moq
 modules=$folder/node_modules
-wanted=$(sha256sum "$moq/bun.lock" "$0"; echo "$@")
+wanted=$(
+	sha256sum "$moq/bun.lock" "$0"
+	echo "$@"
+)
 if [ "$(cat "$modules/pin" 2>/dev/null)" = "$wanted" ]; then exit; fi
 rm -rf "$modules"
 mkdir -p "$modules/@moq"

@@ -17,7 +17,6 @@ Extend Rattle's verified one-shot `examples/zlib` with streaming `Z_SYNC_FLUSH` 
 ## Related
 
 - [Investigate verified asm fn, faithful/nearest math and bulk primitives](/quest/m15/asm-simd-math-and-bulk.md) - SIMD/wide-load levers for match finding and bit packing
-- [snek bench](/quest/m7/snek-bench-parity.md) - compares native Rattle `-O3` and Rust/LLVM timings
 
 ## Hosts
 

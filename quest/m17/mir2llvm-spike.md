@@ -53,10 +53,6 @@ It ships nothing.
 
 - [rattle-ir and the core](/quest/m13/rattle-ir-and-ffi-core.md) - has the parser, the types and the layouts
 
-## Related
-
-- [snek bench](/quest/m7/snek-bench-parity.md) - measures Rattle's own binary beside LLVM's
-
 ## Hosts
 
 - linux - from committed or fetched MIR. ARM64 runs on `azure-arm`, and x86-64 with Rattle's own binary on `fedora` or `desktop`

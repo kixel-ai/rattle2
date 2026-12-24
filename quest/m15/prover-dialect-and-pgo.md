@@ -17,7 +17,6 @@ Determine which of Rattle's non-advertised compiler, type-system and proof-engin
 
 ## Related
 
-- [snek bench](/quest/m7/snek-bench-parity.md) - native Rattle vs Rust/LLVM benchmarking harness
 - [Spike mir2llvm on six programs](/quest/m17/mir2llvm-spike.md) - compares LLVM optimization against native Rattle
 
 ## Hosts

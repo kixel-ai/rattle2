@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Bounds
+pub mod Keeps
+pub mod Lists
+pub mod Registries
+
+from Rattle.std.specs.Lemmas.Lookups use with_maps
+from Rattle.webrtc_mux.crate.proofs.Lists use kept, removed, whole
+from Rattle.webrtc_mux.crate.needs use addrs-unlist-loop-i-preserved-goal, addrs-unlist-returns-goal
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌
+from std.List use List
+
+pub ruleset default_tactic = with_maps
+
+pub addrs-unlist-loop-i-preserved {𝓁} : addrs-unlist-loop-i-preserved-goal {𝓁}
+addrs-unlist-loop-i-preserved known =
+    let (_, free, same) = known.loop-i.invariant in
+    elim known.if-eq.branch [
+      | inl way ↦
+        let done = removed known.args.addr known.element-value.value (grind only (known.element-value.is, known.deref.ensures.value)) free
+          (grind only (way.if-eq.is, known.eq.ensures.value)) in
+        grind only (done.0, done.1, done.2, same, way.list-is, way.i-is, way.remove.ensures.rest)
+      | inr way ↦
+        let done = kept known.args.addr known.element-value.value (grind only (known.element-value.is, known.deref.ensures.value)) free
+          (grind only (way.if-eq.is, known.eq.ensures.value)) in
+        grind only (done, same, way.list-is, way.i-is, way.i.is, known.loop-i-test.is, known.len.ensures.value)
+    ]
+
+pub addrs-unlist-returns {𝓁} : addrs-unlist-returns-goal {𝓁}
+addrs-unlist-returns known =
+    let (_, free, same) = known.loop-i.invariant in
+    known.end-list
+      ∙ sym (whole known.loop-i.list known.loop-i.i known.args.addr (grind only (known.loop-i-test.is, known.len.ensures.value)) free)
+      ∙ same

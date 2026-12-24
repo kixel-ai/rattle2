@@ -1,0 +1,395 @@
+//! Per-session routing tables. See moq-webrtc's `server/mux.rs` for why each rule is there.
+
+use crate::addrs::{is_listed, unlist};
+use crate::datagram::{Datagram, Integrity};
+use crate::key::{Addr, Seeds};
+use moq_data::seeds::Tagged;
+use std::collections::HashMap;
+
+/// The most addresses that one session holds or claims at once.
+pub const MAX_ADDRS: usize = 16;
+
+/// A registered session.
+#[derive(Drop)]
+pub struct Session {
+    pub(crate) name: Tagged<Vec<u8>>,
+    /// The session's ICE password, which only its peer can sign a binding request with.
+    pub(crate) pass: Vec<u8>,
+    /// False once its inbox is gone. Its registration may still last.
+    pub(crate) live: bool,
+    /// Each address that it holds or claims, the least recently signed first.
+    pub(crate) addrs: Vec<Tagged<Addr>>,
+}
+
+/// Who gets an address's datagrams, by the number of the session.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Hold {
+    pub holder: Option<u64>,
+    /// Who sent a signed request from there while another session holds it, until its ICE connects or the holder ends.
+    pub claim: Option<u64>,
+}
+
+impl Hold {
+    fn less(self, id: u64) -> Hold
+        ensures { result ≡ specs.less id self }
+    {
+        Hold {
+            holder: if self.holder == Some(id) { None } else { self.holder },
+            claim: if self.claim == Some(id) { None } else { self.claim },
+        }
+    }
+}
+
+/// Where a datagram goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Routed {
+    pub first: Option<u64>,
+    pub second: Option<u64>,
+    /// It is a request that the session's own peer signed.
+    pub signed: bool,
+}
+
+/// How many entries a registry's tables have.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Sizes {
+    pub sessions: usize,
+    pub names: usize,
+    pub addrs: usize,
+}
+
+#[derive(Drop)]
+pub struct Registry {
+    seeds: Seeds,
+    /// The next session's number.
+    next: u64,
+    closed: bool,
+    sessions: HashMap<u64, Session>,
+    names: HashMap<Tagged<Vec<u8>>, u64>,
+    held: HashMap<Tagged<Addr>, Hold>,
+    ghost valid: { specs.Valid next sessions names held },
+}
+
+impl Registry {
+    pub fn new(seeds: Seeds) -> Registry
+        ensures { (id : ℕ) → specs.session result.sessions id ≡ None }
+        ensures { (addr : _) → specs.who result.held addr ≡ specs.nobody }
+    {
+        Registry { seeds, next: 0, closed: false, sessions: HashMap::new(), names: HashMap::new(), held: HashMap::new() }
+    }
+
+    fn is_live(&self, id: u64) -> bool
+        ensures { result ≡ specs.lives self.now.sessions id }
+    {
+        match self.sessions.get(&id) {
+            Some(session) => session.live,
+            None => false,
+        }
+    }
+
+    /// Who holds and claims an address now.
+    fn who(&self, addr: Tagged<Addr>) -> Hold
+        ensures { result ≡ specs.who self.now.held addr }
+    {
+        match self.held.get(&addr) {
+            Some(hold) => *hold,
+            None => Hold { holder: None, claim: None },
+        }
+    }
+
+    /// Says who holds and claims an address, and keeps no entry for nobody.
+    fn set(&mut self, addr: Tagged<Addr>, hold: Hold)
+        requires apart { specs.IsApart hold }
+        requires listed { (id : ℕ) → specs.has hold id ≡ true → specs.lists (specs.addrs_of self.old.sessions id) addr ≡ true }
+        ensures same { (self.new.sessions ≡ self.old.sessions) × (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures who { (other : _) → specs.who self.new.held other ≡ cond (specs.same other addr) hold (specs.who self.old.held other) }
+    {
+        if hold.holder.is_none() && hold.claim.is_none() {
+            self.held.remove(&addr);
+        } else {
+            self.held.insert(addr, hold);
+        }
+    }
+
+    /// Takes an address off a session's list, once the session neither holds nor claims it.
+    fn unlist(&mut self, id: u64, addr: Tagged<Addr>)
+        requires { specs.has (specs.who self.old.held addr) id ≡ false }
+        ensures same { (self.new.held ≡ self.old.held) × (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures sessions { specs.Relists (specs.without addr) id self.old.sessions self.new.sessions }
+    {
+        if let Some(session) = self.sessions.get_mut(&id) {
+            unlist(&mut session.addrs, addr);
+        }
+    }
+
+    /// Lists an address as the most recently signed.
+    fn append(&mut self, id: u64, addr: Tagged<Addr>)
+        requires { length (specs.without addr (specs.addrs_of self.old.sessions id)) < 16 }
+        ensures same { (self.new.held ≡ self.old.held) × (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures sessions { specs.Relists (specs.latest addr) id self.old.sessions self.new.sessions }
+    {
+        if let Some(session) = self.sessions.get_mut(&id) {
+            unlist(&mut session.addrs, addr);
+            session.addrs.push(addr);
+        }
+    }
+
+    /// Takes a session's hold or claim off an address, and leaves any other's.
+    fn release(&mut self, id: u64, addr: Tagged<Addr>)
+        ensures same { (self.new.sessions ≡ self.old.sessions) × (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures who {
+            (other : _) → specs.who self.new.held other
+            ≡ cond (specs.same other addr) (specs.less id (specs.who self.old.held addr)) (specs.who self.old.held other)
+        }
+    {
+        let hold = self.who(addr).less(id);
+        self.set(addr, hold);
+    }
+
+    /// The address that a session has to give up before it lists this one.
+    fn oldest(&self, id: u64, addr: Tagged<Addr>) -> Option<Tagged<Addr>>
+        ensures some {
+            (oldest : _) → result ≡ Some oldest
+            → (specs.lists (specs.addrs_of self.now.sessions id) oldest ≡ true) × (specs.same oldest addr ≡ false)
+        }
+        ensures none { result ≡ None → length (specs.without addr (specs.addrs_of self.now.sessions id)) < 16 }
+    {
+        let session = self.sessions.get(&id)?;
+        if session.addrs.len() < MAX_ADDRS || is_listed(&session.addrs, addr) {
+            return None;
+        }
+        Some(session.addrs[0])
+    }
+
+    /// Lists an address as a session's most recently signed one, and evicts its oldest if there is no room.
+    fn touch(&mut self, id: u64, addr: Tagged<Addr>)
+        ensures same { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures sessions { specs.SameButLists self.old.sessions self.new.sessions }
+        ensures listed { specs.is_some (specs.session self.old.sessions id) ≡ true → specs.lists (specs.addrs_of self.new.sessions id) addr ≡ true }
+        ensures here { specs.who self.new.held addr ≡ specs.who self.old.held addr }
+        ensures who { (other : _) → specs.IsLess id (specs.who self.old.held other) (specs.who self.new.held other) }
+    {
+        if let Some(oldest) = self.oldest(id, addr) {
+            self.release(id, oldest);
+            self.unlist(id, oldest);
+        }
+        self.append(id, addr);
+    }
+
+    /// Who holds and claims an address, after its claimant takes it if its holder's inbox is gone.
+    fn settle(&mut self, addr: Tagged<Addr>) -> Hold
+        ensures value { result ≡ specs.settled self.old.sessions (specs.who self.old.held addr) }
+        ensures same { (self.new.sessions ≡ self.old.sessions) × (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures who { (other : _) → specs.who self.new.held other ≡ cond (specs.same other addr) result (specs.who self.old.held other) }
+    {
+        let hold = self.who(addr);
+        if let Some(id) = hold.holder {
+            if self.is_live(id) {
+                return hold;
+            }
+        }
+        let holder = match hold.claim {
+            Some(id) => if self.is_live(id) { Some(id) } else { None },
+            None => None,
+        };
+        let settled = Hold { holder, claim: None };
+        self.set(addr, settled);
+        settled
+    }
+
+    /// The session's peer signed a request from this address: it takes it if no live session holds it, or else claims it.
+    fn claim(&mut self, id: u64, addr: Tagged<Addr>)
+        requires { specs.is_some (specs.session self.old.sessions id) ≡ true }
+        ensures same { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures sessions { specs.SameButLists self.old.sessions self.new.sessions }
+        ensures here { specs.who self.new.held addr ≡ specs.claimed id (specs.settled self.old.sessions (specs.who self.old.held addr)) }
+        ensures who {
+            (other : _) → specs.same other addr ≡ false
+            → specs.IsLess id (specs.who self.old.held other) (specs.who self.new.held other)
+        }
+    {
+        let hold = self.settle(addr);
+        self.touch(id, addr);
+        let next = match hold.holder {
+            None => Hold { holder: Some(id), claim: None },
+            // The holder's own request leaves any claim, which waits for its claimant to connect.
+            Some(holder) => if holder == id { hold } else { Hold { holder: Some(holder), claim: Some(id) } },
+        };
+        self.set(addr, next);
+        if let Some(replaced) = hold.claim {
+            if next.claim != Some(replaced) {
+                self.unlist(replaced, addr);
+            }
+        }
+    }
+
+    /// The session that a request names.
+    fn named(&self, name: &[u8]) -> Option<u64>
+        ensures { result ≡ specs.named_id self.now.seeds self.now.names name.now }
+    {
+        let id = self.names.get(Tagged { tag: self.seeds.name(name), key: name })?;
+        Some(*id)
+    }
+
+    fn is_signed<I: Integrity>(&self, id: u64, integrity: &I) -> bool
+        ensures { result ≡ specs.is_signed (I-Integrity.signs integrity.now) (specs.session self.now.sessions id) }
+    {
+        match self.sessions.get(&id) {
+            Some(session) => integrity.check(&session.pass),
+            None => false,
+        }
+    }
+
+    /// The sessions that a datagram goes to.
+    ///
+    /// A request goes to the session that it names. With that session's password it takes the address, or claims it. A
+    /// forged one moves nothing. An answer goes to the holder and the claimant, as either may have sent the check, and so
+    /// does DTLS, as a peer's first flight can beat its claim's `confirm`. Media goes to the holder alone.
+    pub fn route<I: Integrity>(&mut self, src: Addr, datagram: Datagram<'_>, integrity: &I) -> Routed
+        ensures to { specs.RoutesTo (I-Integrity.signs integrity.now) src datagram self.old result }
+        ensures moves { specs.Moves src datagram self.old self.new result }
+        ensures same { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures sessions { specs.SameButLists self.old.sessions self.new.sessions }
+    {
+        let addr = self.seeds.addr(src);
+        let named = match datagram {
+            Datagram::Request(Some(name)) => self.named(name),
+            _ => None,
+        };
+        if let Some(id) = named {
+            let signed = self.is_signed(id, integrity);
+            if signed {
+                self.claim(id, addr);
+            }
+            return Routed { first: Some(id), second: None, signed };
+        }
+        let hold = self.settle(addr);
+        let second = match datagram {
+            Datagram::Answer | Datagram::Dtls => hold.claim,
+            _ => None,
+        };
+        Routed { first: hold.holder, second, signed: false }
+    }
+
+    /// A session's ICE connected after this address answered one of its checks, so the address is its own if it claimed it.
+    pub fn confirm(&mut self, id: u64, src: Addr) -> bool
+        ensures value { result ≡ specs.is (specs.hold_of self.old src).claim id }
+        ensures moves {
+            (other : _) → specs.who self.new.held other
+            ≡ cond (result && specs.same other (specs.tag_addr self.old.seeds src)) (specs.only id) (specs.who self.old.held other)
+        }
+        ensures same { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures sessions { specs.SameButLists self.old.sessions self.new.sessions }
+    {
+        let addr = self.seeds.addr(src);
+        let hold = self.who(addr);
+        if hold.claim != Some(id) {
+            return false;
+        }
+        self.set(addr, Hold { holder: Some(id), claim: None });
+        if let Some(replaced) = hold.holder {
+            self.unlist(replaced, addr);
+        }
+        true
+    }
+
+    /// Adds a session under the ufrag that its answer names. None if a session has that name, or after `shut`.
+    pub fn register(&mut self, name: &[u8], pass: Vec<u8>) -> Option<u64>
+        ensures refused { result ≡ None → self.new ≡ self.old }
+        ensures added { (id : ℕ) → result ≡ Some id → specs.Adds name.now pass id self.old self.new }
+    {
+        if self.closed {
+            return None;
+        }
+        let name = Tagged { tag: self.seeds.name(name), key: name.to_vec() };
+        if self.names.contains_key(&name) {
+            return None;
+        }
+        let id = self.next;
+        let next = id.checked_add(1)?;
+        self.next = next;
+        let own = Tagged { tag: name.tag, key: name.key.clone() };
+        self.names.insert(own, id);
+        self.sessions.insert(id, Session { name, pass, live: true, addrs: Vec::new() });
+        Some(id)
+    }
+
+    /// The session's inbox is gone, so its claimant gets each address that it holds.
+    pub fn close(&mut self, id: u64)
+        ensures same { (self.new.held ≡ self.old.held) × (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures sessions {
+            (other : ℕ) → specs.session self.new.sessions other
+            ≡ cond (specs.same_id id other) (specs.ended (specs.session self.old.sessions id)) (specs.session self.old.sessions other)
+        }
+    {
+        if let Some(session) = self.sessions.get_mut(&id) {
+            session.live = false;
+        }
+    }
+
+    /// The last address that a session lists.
+    fn last(&self, id: u64) -> Option<Tagged<Addr>>
+        ensures some { (addr : _) → result ≡ Some addr → specs.lists (specs.addrs_of self.now.sessions id) addr ≡ true }
+        ensures none { result ≡ None → specs.addrs_of self.now.sessions id ≡ [] }
+    {
+        let session = self.sessions.get(&id)?;
+        if session.addrs.len() == 0 {
+            return None;
+        }
+        Some(session.addrs[session.addrs.len() - 1])
+    }
+
+    /// Removes a session, and leaves nothing of it in any table.
+    pub fn end(&mut self, id: u64)
+        ensures session { (other : ℕ) → specs.session self.new.sessions other ≡ cond (specs.same_id id other) None (specs.session self.old.sessions other) }
+        ensures names { (name : _) → specs.named self.new.names name ≡ specs.other_than id (specs.named self.old.names name) }
+        ensures who { (addr : _) → specs.who self.new.held addr ≡ specs.less id (specs.who self.old.held addr) }
+        ensures next { self.new.next ≡ self.old.next }
+    {
+        'listed: while let Some(addr) = self.last(id) {
+            self.release(id, addr);
+            self.unlist(id, addr);
+        }
+        if let Some(session) = self.sessions.remove(&id) {
+            self.names.remove(&session.name);
+        }
+    }
+
+    /// The feed ended: drops every session, and refuses new ones.
+    pub fn shut(&mut self)
+        ensures { (self.new.sessions ≡ []) × (self.new.names ≡ []) × (self.new.held ≡ []) }
+        ensures { self.new.closed ≡ true }
+    {
+        self.closed = true;
+        self.sessions = HashMap::new();
+        self.names = HashMap::new();
+        self.held = HashMap::new();
+    }
+
+    /// How many entries each table has. Strangers add none: the port remembers as much as its sessions allow.
+    pub fn sizes(&self) -> Sizes
+        ensures { (result.sessions ≡ length self.now.sessions) × (result.names ≡ length self.now.names) × (result.addrs ≡ length self.now.held) }
+        ensures bound { (result.names ≤ result.sessions) × (result.addrs ≤ 16 * result.sessions) }
+    {
+        Sizes { sessions: self.sessions.len(), names: self.names.len(), addrs: self.held.len() }
+    }
+
+    /// Who holds and claims an address.
+    pub fn hold(&self, src: Addr) -> Hold
+        ensures { result ≡ specs.hold_of self.now src }
+    {
+        self.who(self.seeds.addr(src))
+    }
+
+    /// A session's addresses, the least recently signed first.
+    pub fn listed(&self, id: u64) -> Vec<Addr>
+        ensures { length result ≤ 16 }
+    {
+        let mut addrs = Vec::new();
+        if let Some(session) = self.sessions.get(&id) {
+            for addr in &session.addrs {
+                addrs.push(addr.key);
+            }
+        }
+        addrs
+    }
+}

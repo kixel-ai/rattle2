@@ -1,0 +1,11 @@
+-- The names that the crate's clauses use.
+pub mod Adding
+pub mod Keys
+pub mod Routes
+pub mod Tables
+pub from Adding use *
+pub from Keys use *
+pub from Routes use *
+pub from Tables use *
+pub from Rattle.kuic_tokens.specs.Hashes use siphash
+pub from Rattle.std.specs.Collections.Hashed use is_some

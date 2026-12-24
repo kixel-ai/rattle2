@@ -1,0 +1,195 @@
+-- The goals of `registry.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Registries ⦃this_target : ThisTarget⦄ where
+
+use Rattle.webrtc_mux.crate.needs as needs
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.webrtc_mux.crate.proofs.Bounds use few_held, few_names, same_own
+from Rattle.webrtc_mux.crate.proofs.Keeps use added_valid, appended_valid, ended_valid, holds_nothing, never_named, unlisted_valid, unnamed
+from Rattle.webrtc_mux.crate.proofs.Lists use length_without, listed_at, lists_append, same_refl, without_listed
+from Rattle.webrtc_mux.specs.Keys use lists, without
+from Rattle.webrtc_mux.specs.Tables use Relists, addrs, addrs_of, is_live, Valid, latest, named, other_than, relisted, same_name, same_id, session
+from Rattle.webrtc_mux.types use registry-Session as Session
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.kuic_tokens.specs.Hashes use siphash
+from Rattle.std.specs.Collections.Hashed use is_some
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from native.List use get_elem?, length
+from std.Bool use cond, false, true, ◌||◌
+from std.List use List, []
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub registry-impl-Registry-unlist-invariant_of-self {𝓁} : needs.registry-impl-Registry-unlist-invariant_of-self-goal {𝓁}
+registry-impl-Registry-unlist-invariant_of-self known =
+    let each : Relists (without known.args.addr) known.args.id known.args.self.old.sessions known.borrow-get_mut.new =
+      λ other. grind (default_hasher) in
+    record { valid = unlisted_valid known.ranges.self-invariant.valid known.args.id known.args.addr known.requires each }
+
+pub registry-impl-Registry-append-invariant_of-self {𝓁} : needs.registry-impl-Registry-append-invariant_of-self-goal {𝓁}
+registry-impl-Registry-append-invariant_of-self known =
+    let each : Relists (latest known.args.addr) known.args.id known.args.self.old.sessions known.borrow-get_mut.new =
+      λ other. grind (default_hasher) in
+    record { valid = appended_valid known.ranges.self-invariant.valid known.args.id known.args.addr known.requires each }
+
+-- What a session's list is after it changed.
+changed : {change : List _ → List _} {id : ℕ} {old new : List (ℕ × Session)} → Relists change id old new
+    → session new id ≡ relisted change (session old id)
+changed {change} {id} {old} each = each id ∙ ap (λ b. cond b (relisted change (session old id)) (session old id)) (same_own id)
+
+shorter : (change : List _ → List _) (it : Option Session) {bound : ℕ} → length (change (addrs it)) < bound → length (addrs (relisted change it)) < bound
+shorter _ none less = omega only less
+shorter _ (some _) less = less
+
+pub registry-impl-Registry-oldest-returns-then-is_listed-clause-none {𝓁} : needs.registry-impl-Registry-oldest-returns-then-is_listed-clause-none-goal {𝓁}
+registry-impl-Registry-oldest-returns-then-is_listed-clause-none known _ =
+    let list = known.in_ok-session.field-0.now.addrs in
+    let is : addrs_of known.args.self.now.sessions known.args.id ≡ list = grind (default_hasher) in
+    subst (λ l. length (without known.args.addr l) < 16) (sym is)
+      (elim known.after-if-len-lt16-2.branch [
+        | inl way ↦ let short : length list < 16 = grind in omega only (short, length_without known.args.addr list)
+        | inr way ↦
+          let listed : lists list known.args.addr ≡ true = grind in
+          let few : length list ≤ 16 = subst (λ l. length l ≤ 16) is (known.ranges.self-invariant.valid.few known.args.id) in
+          omega only (few, without_listed known.args.addr list listed)
+      ])
+
+pub registry-impl-Registry-touch-append-requires {𝓁} : needs.registry-impl-Registry-touch-append-requires-goal {𝓁}
+registry-impl-Registry-touch-append-requires known =
+    elim known.after-match-oldest.branch [
+      | inl way ↦
+        let old = addrs_of known.args.self.old.sessions known.args.id in
+        let oldest = way.in-Some.field-0 in
+        let listed = (known.oldest.ensures.some oldest way.in-Some.is).0 in
+        let few = known.ranges.self-invariant.valid.few known.args.id in
+        let after : session known.after-match-oldest.self.sessions known.args.id
+            ≡ relisted (without oldest) (session known.args.self.old.sessions known.args.id) =
+          ap (λ r. session r.sessions known.args.id) way.self-is ∙ changed way.unlist.ensures.sessions
+            ∙ ap (λ s. relisted (without oldest) (session s known.args.id)) way.release.ensures.same.0 in
+        let short : length (addrs_of known.after-match-oldest.self.sessions known.args.id) < 16 =
+          subst (λ s. length (addrs s) < 16) (sym after)
+            (shorter (without oldest) (session known.args.self.old.sessions known.args.id) (omega only (without_listed oldest old listed, few))) in
+        omega only (short, length_without known.args.addr (addrs_of known.after-match-oldest.self.sessions known.args.id))
+      | inr way ↦
+        subst (λ r. length (without known.args.addr (addrs_of r.sessions known.args.id)) < 16) (sym way.self-is)
+          (known.oldest.ensures.none way.in-None.is)
+    ]
+
+relisted_lists : (list : Option Session) (addr : _) → is_some list ≡ true → lists (addrs (relisted (latest addr) list)) addr ≡ true
+relisted_lists none _ there = absurd (grind only there)
+relisted_lists (some it) addr _ = lists_append (without addr it.addrs) _ addr ∙ grind only (same_refl addr)
+
+relisted_there : {change : List _ → List _} (it : Option Session) → is_some it ≡ true → is_some (relisted change it) ≡ true
+relisted_there none there = there
+relisted_there (some _) _ = refl
+
+pub registry-impl-Registry-touch-returns-clause-listed {𝓁} : needs.registry-impl-Registry-touch-returns-clause-listed-goal {𝓁}
+registry-impl-Registry-touch-returns-clause-listed known there =
+    let id = known.args.id in
+    let still : is_some (session known.after-match-oldest.self.sessions id) ≡ true =
+      elim known.after-match-oldest.branch [
+        | inl way ↦
+          ap (λ r. is_some (session r.sessions id)) way.self-is ∙ ap is_some (changed way.unlist.ensures.sessions)
+            ∙ relisted_there (session way.borrow-release.new.sessions id)
+              (ap (λ s. is_some (session s id)) way.release.ensures.same.0 ∙ there)
+        | inr way ↦ ap (λ r. is_some (session r.sessions id)) way.self-is ∙ there
+      ] in
+    ap (λ s. lists (addrs s) known.args.addr) (changed known.append.ensures.sessions)
+      ∙ relisted_lists (session known.after-match-oldest.self.sessions id) known.args.addr still
+
+if_none : {A : Type 0} (it : Option A) → is_some it ≡ false → it ≡ none
+if_none none _ = refl
+if_none (some _) e = absurd (grind only e)
+
+pub registry-impl-Registry-register-invariant_of-self {𝓁} : needs.registry-impl-Registry-register-invariant_of-self-goal {𝓁}
+registry-impl-Registry-register-invariant_of-self known =
+    let old = known.args.self.old in
+    let name : Tagged (List ℕ) = record { tag = known.name.result; key = known.to_vec.result } in
+    let own : Session = record { name = name; pass = known.args.pass; live = true; addrs = known.new.result } in
+    let cloned : known.clone.result ≡ known.to_vec.result = grind only (equal_clones, known.clone.ensures.value) in
+    let named_so : (other : Tagged (List ℕ)) → named known.borrow-insert.new other ≡ cond (same_name name other) (some old.next) (named old.names other) =
+      λ other. (known.insert.ensures.value default_hasher).1.lookups other
+        ∙ ap (λ k. cond (same_name (record { tag = known.name.result; key = k }) other) (some old.next) (named old.names other)) cloned in
+    record {
+      valid = added_valid known.ranges.self-invariant.valid own known.new.ensures.value
+        (grind only (known.checked_add-next.ensures.value, known.in_ok-next.is))
+        (if_none (named old.names name) (sym (known.contains_key.ensures.value default_hasher) ∙ known.if-contains_key.is))
+        (known.insert-2.ensures.value default_hasher).1.lookups named_so;
+    }
+
+left_names : {known_names left : List (Tagged (List ℕ) × ℕ)} {next id : ℕ} {sessions : List (ℕ × Session)} {held : _}
+    → Valid next sessions known_names held
+    → (there : Option Session) → there ≡ session sessions id
+    → ((own : Session) → there ≡ some own → (name : Tagged (List ℕ)) → named left name ≡ cond (same_name own.name name) none (named known_names name))
+    → (there ≡ none → left ≡ known_names)
+    → (name : Tagged (List ℕ)) → named left name ≡ other_than id (named known_names name)
+left_names {id} valid none is _ same name = ap (λ l. named l name) (same refl) ∙ never_named valid id (sym is) name
+left_names {id} valid (some own) is less _ name = less own refl name ∙ unnamed valid id own (sym is) name
+
+pub registry-impl-Registry-last-returns-clause-some {𝓁} : needs.registry-impl-Registry-last-returns-clause-some-goal {𝓁}
+registry-impl-Registry-last-returns-clause-some known addr is =
+    let list = known.in_ok-session.field-0.now.addrs in
+    let same_list : addrs_of known.args.self.now.sessions known.args.id ≡ list = grind (default_hasher) in
+    let there : get_elem? list (known.len-2.result - 1) ≡ some addr = grind in
+    ap (λ l. lists l addr) same_list ∙ listed_at list (known.len-2.result - 1) addr there
+
+pub registry-impl-Registry-sizes-returns-clause-bound {𝓁} : needs.registry-impl-Registry-sizes-returns-clause-bound-goal {𝓁}
+registry-impl-Registry-sizes-returns-clause-bound known =
+    let valid = known.ranges.self-invariant.valid in
+    let sessions = known.len.ensures.is_map default_hasher in
+    let names = few_names valid (known.len-2.ensures.is_map default_hasher).distinct in
+    let held = few_held valid sessions.distinct (known.len-3.ensures.is_map default_hasher).distinct in
+    (grind only (names, known.len-2.ensures.size, known.len.ensures.size),
+      omega only (held, known.len-3.ensures.size, known.len.ensures.size))
+
+pub registry-impl-Registry-end-listed-smaller {𝓁} : needs.registry-impl-Registry-end-listed-smaller-goal {𝓁}
+registry-impl-Registry-end-listed-smaller known =
+    let id = known.args.id in
+    let addr = known.in-Some.field-0 in
+    let there = known.last.ensures.some addr known.in-Some.is in
+    let is : session known.borrow-unlist.new.sessions id ≡ relisted (without addr) (session known.listed.self.sessions id) =
+      changed known.unlist.ensures.sessions ∙ ap (λ s. relisted (without addr) (session s id)) known.release.ensures.same.0 in
+    subst (λ s. length (addrs s) < length (addrs_of known.listed.self.sessions id)) (sym is)
+      (shorter (without addr) (session known.listed.self.sessions id) (without_listed addr (addrs_of known.listed.self.sessions id) there))
+
+pub registry-impl-Registry-end-invariant_of-self {𝓁} : needs.registry-impl-Registry-end-invariant_of-self-goal {𝓁}
+registry-impl-Registry-end-invariant_of-self known =
+    let id = known.args.id in
+    let now = known.listed.self in
+    let valid = known.listed.invariant.0 in
+    let free = holds_nothing valid id (known.last.ensures.none known.in-None.is) in
+    record {
+      valid = ended_valid valid id free (λ other. grind (default_hasher)) (left_names valid known.remove.result (known.remove.ensures.value default_hasher).0
+          (λ own is name. elim known.after-match-remove.branch [
+            | inl way ↦
+              let same_own_name : way.in-Some-remove.field-0 ≡ own = grind only (way.in-Some-remove.is, is) in
+              ap (λ l. named l name) way.self-names-is ∙ (way.remove-in-Some.ensures.value default_hasher).1.lookups name
+                ∙ ap (λ o. cond (same_name o.name name) none (named now.names name)) same_own_name
+            | inr way ↦ absurd (grind only (way.in-None-remove.is, is))
+          ])
+          λ is. elim known.after-match-remove.branch [
+            | inl way ↦ absurd (grind only (way.in-Some-remove.is, is))
+            | inr way ↦ way.self-names-is
+          ]);
+    }
+
+pub registry-impl-Registry-end-returns-clause-names {𝓁} : needs.registry-impl-Registry-end-returns-clause-names-goal {𝓁}
+registry-impl-Registry-end-returns-clause-names known name =
+    let now = known.listed.self in
+    let valid = known.listed.invariant.0 in
+    ap (λ r. named r.names name) known.end-self
+      ∙ left_names {id = known.args.id} valid known.remove.result (known.remove.ensures.value default_hasher).0
+          (λ own is name. elim known.after-match-remove.branch [
+            | inl way ↦
+              let same_own_name : way.in-Some-remove.field-0 ≡ own = grind only (way.in-Some-remove.is, is) in
+              ap (λ l. named l name) way.self-names-is ∙ (way.remove-in-Some.ensures.value default_hasher).1.lookups name
+                ∙ ap (λ o. cond (same_name o.name name) none (named now.names name)) same_own_name
+            | inr way ↦ absurd (grind only (way.in-None-remove.is, is))
+          ])
+          (λ is. elim known.after-match-remove.branch [
+            | inl way ↦ absurd (grind only (way.in-Some-remove.is, is))
+            | inr way ↦ way.self-names-is
+          ]) name
+      ∙ ap (λ l. other_than known.args.id (named l name)) known.listed.invariant.2

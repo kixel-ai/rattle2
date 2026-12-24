@@ -7,8 +7,8 @@ use moq_mux_core::time::{DurationError, Timescale, Timestamp};
 use mux_cut::export::Cut;
 use mux_cut::muxer::Muxer;
 use mux_cut::parts::{self, Part};
-use mux_order::lane;
-use mux_order::order::{Event, Order, Refusal, Step};
+use mux_order::lane::{self, Event};
+use mux_order::order::{Order, Refusal, Step};
 use mux_timing::opus::packet_duration;
 use mux_timing::timing::{Frame, MuxError};
 use mux_write::frames::WriteError;
@@ -270,7 +270,7 @@ impl Export {
         'passes: for _ in 0..PASSES {
             self.order.begin().map_err(refusal)?;
             match self.order.next().map_err(refusal)? {
-                Step::Fragment { cut, .. } => self.all.push(piece(cut)),
+                Step::Fragment(_, cut) => self.all.push(piece(cut)),
                 Step::Again | Step::Init => {}
                 Step::Wait | Step::Done => return Ok(()),
             }
@@ -280,7 +280,7 @@ impl Export {
 
     pub fn push(&mut self, it: &Given) -> Result<(), u8> {
         let frame = frame(it, self.is_opus)?;
-        self.order.push(0, Event::Frame { frame, bytes: &it.bytes, describes: true }).map_err(refusal)?;
+        self.order.push(0, Event::Frame(frame, &it.bytes, true)).map_err(refusal)?;
         self.write()
     }
 

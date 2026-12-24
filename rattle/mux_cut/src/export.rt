@@ -62,8 +62,8 @@ impl Track {
         sequence: u32,
     ) -> Result<Cut, MuxError>
         ensures {
-            (it : _) → result ≡ Ok it → 0 < length frames
-            → (base : ℕ) × (written : _)
+            (it : _) → result ≡ Ok it
+            → (0 < length frames) × (base : ℕ) × (written : _)
               × specs.IsWritten (specs.info_of self.old.muxer sequence) base (specs.sizes frames) payload.now written
               × (it.bytes ≡ written.bytes) × (self.new.end ≡ Some written.end) × (self.new.muxer ≡ self.old.muxer)
               × ((last : ℕ) → self.old.end ≡ Some last → last ≤ base)

@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌-◌, ◌≤◌
-from RattleGenerated.Prelude use ⊤, ◌≡◌
+from RattleGenerated.Prelude use true, ⊤, ◌≡◌
 from Rattle.mux_order.crate.given use
     lane-impl-Lane-emit-given,
     order-impl-Order-all_described-given,
@@ -14,7 +14,7 @@ from Rattle.mux_order.crate.given use
     order-impl-Order-ended-given,
     order-impl-Order-pending-given,
     order-impl-Order-stop-given
-from Rattle.mux_order.specs use Before
+from Rattle.mux_order.specs use Before, Drained, Keeps
 from native.List use length
 
 abbrev pub lane-impl-Lane-emit {𝓁} : lane-impl-Lane-emit-given {𝓁, _}
@@ -27,13 +27,13 @@ abbrev pub order-impl-Order-all_finished {𝓁} : order-impl-Order-all_finished-
 order-impl-Order-all_finished = record { lanes = λ now. ⊤; }
 
 abbrev pub order-impl-Order-all_drained {𝓁} : order-impl-Order-all_drained-given {𝓁, _}
-order-impl-Order-all_drained = record { lanes = λ now. ⊤; }
+order-impl-Order-all_drained = record { lanes = λ now. now.all ≡ true → Drained now.lanes-iterator → Drained now.self.now.lanes; }
 
 abbrev pub order-impl-Order-stop {𝓁} : order-impl-Order-stop-given {𝓁, _}
-order-impl-Order-stop = record { lanes = λ now. ⊤; lanes-measure = λ now. length now.self.lanes - now.track; }
+order-impl-Order-stop = record { lanes = λ now. Keeps now.args.self.old now.self.old; lanes-measure = λ now. length now.self.lanes - now.track; }
 
 abbrev pub order-impl-Order-begin {𝓁} : order-impl-Order-begin-given {𝓁, _}
-order-impl-Order-begin = record { lanes = λ now. ⊤; lanes-measure = λ now. length now.self.lanes - now.track; }
+order-impl-Order-begin = record { lanes = λ now. Keeps now.args.self.old now.self.old; lanes-measure = λ now. length now.self.lanes - now.track; }
 
 abbrev pub order-impl-Order-completed {𝓁} : order-impl-Order-completed-given {𝓁, _}
 order-impl-Order-completed = record {

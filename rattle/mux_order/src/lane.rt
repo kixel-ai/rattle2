@@ -10,6 +10,19 @@ use std::collections::VecDeque;
 /// What moq-mux counts for a frame besides its bytes, on a 64-bit machine.
 pub const FRAME_COST: u64 = 120;
 
+/// What a track has next.
+#[derive(Clone, Copy, Drop)]
+pub enum Event<'a> {
+    /// A frame with its bytes, and whether the init segment can declare the track with what came with it or before it.
+    Frame(Frame, &'a [u8], bool),
+    /// The latest frame ends here.
+    End(Timestamp),
+    /// The group ended, or broke off.
+    Close,
+    /// The track ended.
+    Finish,
+}
+
 /// What a track is, and what the catalog says of it.
 #[derive(Debug, Clone, Copy, Drop)]
 pub struct Kind {
@@ -46,7 +59,9 @@ pub struct Lane {
 }
 
 impl Lane {
-    pub fn new(kind: Kind) -> Lane {
+    pub fn new(kind: Kind) -> Lane
+        ensures { (specs.lane_sizes result ≡ []) × (result.payload ≡ []) × (result.muxer ≡ kind.muxer) × (result.track.muxer ≡ kind.muxer) }
+    {
         Lane {
             muxer: kind.muxer,
             track: Track::new(kind.muxer, kind.cadence),
@@ -77,16 +92,20 @@ impl Lane {
     }
 
     /// No frame is left.
-    pub fn is_drained(&self) -> bool {
+    pub fn is_drained(&self) -> bool
+        ensures { result ≡ true → (specs.lane_sizes self.now ≡ []) × (self.now.payload ≡ []) }
+    {
         let is_released = match &self.clock {
             Some(clock) => clock.is_empty(),
             None => true,
         };
-        self.run.is_empty() && self.pending.is_empty() && is_released
+        self.run.is_empty() && self.pending.is_empty() && is_released && self.payload.is_empty()
     }
 
-    /// Releases what the clock holds.
-    fn release(&mut self) -> Result<(), MuxError> {
+    /// Releases what the clock holds, all of it.
+    fn release(&mut self) -> Result<(), MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.Same self.old self.new × (specs.clock_sizes self.new.clock ≡ []) }
+    {
         match &mut self.clock {
             Some(clock) => clock.release(true, self.muxer.timescale, &mut self.pending),
             None => Ok(()),
@@ -94,7 +113,9 @@ impl Lane {
     }
 
     /// Starts a pass. Of a track that read its `share` before the init segment was written, the rest waits.
-    pub fn begin(&mut self, share: Option<u64>) -> Result<(), MuxError> {
+    pub fn begin(&mut self, share: Option<u64>) -> Result<(), MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.Same self.old self.new }
+    {
         if self.is_finished {
             self.release()?;
         }
@@ -114,8 +135,26 @@ impl Lane {
         !self.is_finished && !self.is_full && !self.is_closed && self.pending.is_empty()
     }
 
-    /// Takes the next frame, unless nothing has described the track yet. `is_waiting` says that the init segment does.
-    pub fn frame(&mut self, frame: Frame, bytes: &[u8], describes: bool, is_waiting: bool) -> Result<bool, MuxError> {
+    /// Takes what is next. False for a frame that came before anything described the track, which isn't written. `is_single` says
+    /// that each frame is a fragment, and `is_waiting` that the init segment isn't written.
+    pub fn push(&mut self, event: Event<'_>, is_single: bool, is_waiting: bool) -> Result<bool, MuxError>
+        ensures taken { result ≡ Ok true → specs.Added self.old event self.new }
+        ensures left { result ≡ Ok false → specs.Same self.old self.new }
+    {
+        match event {
+            Event::Frame(frame, bytes, describes) => return self.frame(frame, bytes, describes, is_waiting),
+            Event::End(end) => self.end(end, is_single)?,
+            Event::Close => self.close()?,
+            Event::Finish => self.finish()?,
+        }
+        Ok(true)
+    }
+
+    /// Takes the next frame, unless nothing has described the track yet.
+    fn frame(&mut self, frame: Frame, bytes: &[u8], describes: bool, is_waiting: bool) -> Result<bool, MuxError>
+        ensures taken { result ≡ Ok true → specs.Grew self.old [ length bytes.now ] bytes.now self.new }
+        ensures left { result ≡ Ok false → specs.Same self.old self.new }
+    {
         if describes {
             self.is_described = true;
         }
@@ -143,7 +182,10 @@ impl Lane {
     }
 
     /// Starts the clock of the next group, behind the end of what is written.
-    fn start_group(&mut self) {
+    fn start_group(&mut self)
+        requires { specs.clock_sizes self.old.clock ≡ [] }
+        ensures { specs.Same self.old self.new }
+    {
         let Some(depth) = self.muxer.depth else { return };
         let mut clock = match self.clock.take() {
             Some(mut clock) => {
@@ -158,8 +200,10 @@ impl Lane {
         self.clock = Some(clock);
     }
 
-    /// Where the latest frame ends. `is_single` says that each frame is a fragment.
-    pub fn end(&mut self, end: Timestamp, is_single: bool) -> Result<(), MuxError> {
+    /// Where the latest frame ends.
+    fn end(&mut self, end: Timestamp, is_single: bool) -> Result<(), MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.Same self.old self.new }
+    {
         if !self.muxer.is_video {
             return Ok(());
         }
@@ -179,18 +223,30 @@ impl Lane {
         }
         let start = latest.or(self.track.latest()).unwrap_or(last.at);
         if let Some(duration) = gap(start, end, scale)? {
-            if held.is_some() {
-                if let Some(clock) = &mut self.clock {
-                    clock.time_newest(duration);
-                }
-            } else if let Some(last) = self.run.pop() {
-                self.run.push(Frame { duration: Some(duration), ..last });
-            }
+            if held.is_some() { self.time_held(duration) } else { self.time_run(duration) }
         }
         if is_single && self.is_timed() {
             self.is_full = true;
         }
         Ok(())
+    }
+
+    /// Gives the newest frame of the clock a duration.
+    fn time_held(&mut self, duration: Timestamp)
+        ensures { specs.Same self.old self.new }
+    {
+        if let Some(clock) = &mut self.clock {
+            clock.time_newest(duration);
+        }
+    }
+
+    /// Gives the last frame of the run a duration.
+    fn time_run(&mut self, duration: Timestamp)
+        ensures { specs.Same self.old self.new }
+    {
+        if let Some(last) = self.run.pop() {
+            self.run.push(Frame { duration: Some(duration), ..last });
+        }
     }
 
     /// The run's last frame has a duration.
@@ -202,7 +258,9 @@ impl Lane {
     }
 
     /// The group ended, or broke off.
-    pub fn close(&mut self) -> Result<(), MuxError> {
+    fn close(&mut self) -> Result<(), MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.Same self.old self.new }
+    {
         self.release()?;
         if self.pending.is_empty() {
             self.is_closed = !self.run.is_empty();
@@ -213,14 +271,18 @@ impl Lane {
     }
 
     /// Nothing more comes.
-    pub fn finish(&mut self) -> Result<(), MuxError> {
+    fn finish(&mut self) -> Result<(), MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.Same self.old self.new }
+    {
         self.release()?;
         self.is_finished = true;
         Ok(())
     }
 
     /// Nothing more comes, and nothing describes it any longer.
-    pub fn stop(&mut self) {
+    pub fn stop(&mut self)
+        ensures { specs.Same self.old self.new }
+    {
         self.is_finished = true;
         self.is_described = false;
     }
@@ -252,7 +314,9 @@ impl Lane {
     }
 
     /// The first pending frame goes into the run.
-    fn take(&mut self) {
+    fn take(&mut self)
+        ensures { specs.Same self.old self.new }
+    {
         let Some(it) = self.pending.pop_front() else { return };
         if self.run.is_empty() {
             self.opens_group = it.is_keyframe;
@@ -260,19 +324,30 @@ impl Lane {
         self.run.push(it);
     }
 
+    /// Writes the run if it ended, and else goes on with the first pending frame.
+    pub fn advance(&mut self, is_ended: bool, cap: Option<u64>, sequence: u32) -> Result<Option<Cut>, MuxError>
+        ensures none { result ≡ Ok None → specs.Same self.old self.new }
+        ensures cut { (it : _) → result ≡ Ok (Some it) → specs.Cuts self.old sequence it self.new }
+    {
+        if is_ended { Ok(Some(self.emit(None, sequence)?)) } else { self.step(cap, sequence) }
+    }
+
     /// Takes the first pending frame, and writes the run if that ends it.
-    pub fn step(&mut self, cap: Option<u64>, sequence: u32) -> Result<Option<Cut>, MuxError> {
+    fn step(&mut self, cap: Option<u64>, sequence: u32) -> Result<Option<Cut>, MuxError>
+        ensures none { result ≡ Ok None → specs.Same self.old self.new }
+        ensures cut { (it : _) → result ≡ Ok (Some it) → specs.Cuts self.old sequence it self.new }
+    {
         let Some(next) = self.pending.front().copied() else { return Ok(None) };
         if cap == Some(0) {
             if !self.run.is_empty() {
-                return self.emit(Some(next), sequence).map(Some);
+                return Ok(Some(self.emit(Some(next), sequence)?));
             }
             self.take();
             // Only the next frame or a mark says how long this one is.
             if self.muxer.is_video && next.duration.is_none() {
                 return Ok(None);
             }
-            return self.emit(None, sequence).map(Some);
+            return Ok(Some(self.emit(None, sequence)?));
         }
         if self.is_closed || should_flush(self.run.as_slice(), next, cap) {
             let cut = self.emit(Some(next), sequence)?;
@@ -284,8 +359,10 @@ impl Lane {
     }
 
     /// Writes the run.
-    pub fn emit(&mut self, successor: Option<Frame>, sequence: u32) -> Result<Cut, MuxError> {
-        let frames = std::mem::take(&mut self.run);
+    fn emit(&mut self, successor: Option<Frame>, sequence: u32) -> Result<Cut, MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.Cuts self.old sequence it self.new }
+    {
+        let frames = std::mem::replace(&mut self.run, Vec::new());
         self.is_closed = false;
         let mut size: usize = 0;
         'frames: for it in frames.iter() {

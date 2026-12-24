@@ -2,7 +2,8 @@
 
 use crate::writer::{frame, is_opus, lane, piece, refusal, time, Given, Kind, Piece, PASSES};
 use moq_mux_core::time::Timestamp;
-use mux_order::order::{Event, Order, Step, INIT_SHARE};
+use mux_order::lane::Event;
+use mux_order::order::{Order, Step, INIT_SHARE};
 use mux_timing::timing::Frame;
 use std::collections::VecDeque;
 
@@ -98,7 +99,7 @@ impl Stream {
                     let Some(source) = self.sources.get_mut(track) else { return Err(61) };
                     let Some(it) = source.arrived.pop_front() else { break };
                     let event = match &it {
-                        Arrived::Frame(frame, bytes, describes) => Event::Frame { frame: *frame, bytes, describes: *describes },
+                        Arrived::Frame(frame, bytes, describes) => Event::Frame(*frame, bytes, *describes),
                         Arrived::End(at) => Event::End(*at),
                         Arrived::Close => Event::Close,
                         Arrived::Finish => Event::Finish,
@@ -109,7 +110,7 @@ impl Stream {
             match self.order.next().map_err(refusal)? {
                 Step::Again => {}
                 Step::Init => return Ok(Next::Init),
-                Step::Fragment { cut, .. } => return Ok(Next::Fragment(piece(cut))),
+                Step::Fragment(_, cut) => return Ok(Next::Fragment(piece(cut))),
                 Step::Wait => return Ok(Next::Wait),
                 Step::Done => return Ok(Next::Done),
             }

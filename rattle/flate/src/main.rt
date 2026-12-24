@@ -1,0 +1,108 @@
+//! What safe Rust can call of the DEFLATE that moq-net sends a group's frames as: one raw stream (RFC 1951) with a sync flush
+//! after each frame, whose last four bytes are left out (RFC 7692, 7.2.1).
+
+#![total]
+
+mod cases;
+mod trip;
+
+ghost { use Rattle.flate_deflate.specs as deflate };
+ghost { use Rattle.flate_inflate.specs as inflate };
+ghost { from Rattle.moq_data.specs.Flate use bound };
+ghost { from std.Option use some };
+
+pub use trip::round_trip;
+
+/// Writes the frames of a group.
+#[derive(Drop)]
+pub struct Encoder {
+    of: flate_deflate::Encoder,
+}
+
+impl Encoder {
+    /// For a new group.
+    pub fn new() -> Encoder
+        ensures { deflate.kept result.of ≡ [] }
+    {
+        Encoder { of: flate_deflate::Encoder::new() }
+    }
+
+    /// Starts another group in the same memory.
+    pub fn reset(&mut self)
+        ensures { deflate.kept self.new.of ≡ [] }
+    {
+        self.of.reset();
+    }
+
+    /// Writes the next frame. An empty one stays empty.
+    pub fn frame(&mut self, frame: &[u8]) -> Vec<u8>
+        ensures gives {
+            deflate.Gives frame.now (deflate.kept self.old.of) (deflate.kept self.new.of) result
+        }
+        ensures short { length result ≤ bound (length frame.now) }
+    {
+        self.of.frame(frame)
+    }
+
+    /// How many bytes it keeps of what the group had, which are 64 KiB at most.
+    pub fn held(&self) -> usize
+        ensures { result ≤ 65536 }
+    {
+        self.of.held()
+    }
+}
+
+/// Why a frame is refused.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Refused {
+    /// It gives another size than it said, or it isn't valid either.
+    WrongSize,
+    /// It isn't whole deflate blocks, or it has the stream's last one, which a group never sends.
+    Malformed,
+}
+
+/// Reads them.
+#[derive(Drop)]
+pub struct Decoder {
+    of: flate_inflate::Decoder,
+}
+
+impl Decoder {
+    /// For a new group.
+    pub fn new() -> Decoder
+        ensures { inflate.kept result.of ≡ some [] }
+    {
+        Decoder { of: flate_inflate::Decoder::new() }
+    }
+
+    /// Starts another group in the same memory.
+    pub fn reset(&mut self)
+        ensures { inflate.kept self.new.of ≡ some [] }
+    {
+        self.of.reset();
+    }
+
+    /// Reads the next frame, which says that it has `size` bytes. After an error, the rest of the group is refused too.
+    ///
+    /// A size that no frame this long can have is refused before anything is allocated for it.
+    pub fn frame(&mut self, sent: &[u8], size: usize) -> Result<Vec<u8>, Refused>
+        ensures {
+            specs.Answers sent.now size (2 ^ usize_bits) (inflate.kept self.old.of) (inflate.kept self.new.of) result
+        }
+    {
+        match self.of.frame(sent, size) {
+            Ok(frame) => Ok(frame),
+            Err(flate_inflate::Refused::WrongSize) => Err(Refused::WrongSize),
+            Err(flate_inflate::Refused::Malformed) => Err(Refused::Malformed),
+        }
+    }
+
+    /// How many bytes it keeps of what the group had, which are 65,858 at most.
+    pub fn held(&self) -> usize
+        ensures { result ≤ 65858 }
+    {
+        self.of.held()
+    }
+}
+
+fn main() {}

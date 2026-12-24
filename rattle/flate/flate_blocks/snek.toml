@@ -1,0 +1,7 @@
+deps = [
+  "flate/flate_flush",
+  "zlib/bytes",
+  "zlib/common",
+  "zlib/format",
+  "zlib/lemmas",
+]

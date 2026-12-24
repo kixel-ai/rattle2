@@ -1,0 +1,81 @@
+-- What an end of the group's content says of the whole. An encoder and a decoder keep only an end of it.
+from Rattle.flate_flush.specs.Bounds use flush_within
+from Rattle.flate_flush.specs.Flush use flush
+from Rattle.flate_flush.specs.Grows use Reaches, flush_moves, flush_refused, reaches_on
+from Rattle.lemmas.specs.Base use
+    List, Option, [], ap, append_assoc, drop, drop_at, inl, inr, length, lengths, none, none-ne-some, refl, some,
+    some-injective, subst, sym, take, take-append-drop, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use IsBits
+
+-- w is the end of what the group had, and no match can reach further back.
+pub record Keeps (past w : List ℕ) : Type 0 where
+  pub before : List ℕ
+  pub is : past ≡ before ++ w
+  pub far : Reaches before w
+
+pub keeps_all : (w : List ℕ) → Keeps w w
+keeps_all w = record { before = []; is = refl; far = inl refl }
+
+-- An end of an end is one too.
+pub keeps_less : (past w v : List ℕ) → Keeps past w → Keeps w v → Keeps past v
+keeps_less past w v k l = record {
+  before = k.before ++ l.before;
+  is = k.is ∙ ap (λ (x : List ℕ). k.before ++ x) l.is ∙ sym (append_assoc k.before l.before v);
+  far = far l.far k.far;
+}
+  where
+    far : Reaches l.before v → Reaches k.before w → Reaches (k.before ++ l.before) v
+    far (inr h) _ = inr h
+    far (inl e) (inl e') = inl (ap (λ (x : List ℕ). x ++ l.before) e' ∙ e)
+    far (inl e) (inr h) =
+        let same : w ≡ v = l.is ∙ ap (λ (x : List ℕ). x ++ v) e in
+        inr (omega (h, ap (λ (x : List ℕ). length x) same))
+
+pub cancel : (xs a b : List ℕ) → xs ++ a ≡ xs ++ b → a ≡ b
+cancel xs a b e =
+    sym (drop_at xs a (length xs) refl)
+    ∙ ap (λ (x : List ℕ). drop (length xs) x) e
+    ∙ drop_at xs b (length xs) refl
+
+mod _ (bs past w : List ℕ) (b : IsBits bs) (k : Keeps past w) where
+  whole : (o : Option (List ℕ)) → flush bs (k.before ++ w) ≡ o → flush bs past ≡ o
+  whole o e = ap (λ (x : List ℕ). flush bs x) k.is ∙ e
+
+  -- What a frame adds to the end is what it adds to the whole.
+  pub flush_keeps : (o : List ℕ)
+      → flush bs w ≡ some o
+      → (t : List ℕ) × (o ≡ w ++ t) × (flush bs past ≡ some (past ++ t)) × Keeps (past ++ t) o
+  flush_keeps o e =
+      let (t, is, moved) = flush_moves bs k.before w b k.far o e in
+      let on : past ++ t ≡ k.before ++ o =
+        ap (λ (x : List ℕ). x ++ t) k.is ∙ append_assoc k.before w t ∙ ap (λ (x : List ℕ). k.before ++ x) (sym is) in
+      (t, is, whole _ moved ∙ ap {B = Option (List ℕ)} some (sym on), record {
+        before = k.before;
+        is = on;
+        far = subst (λ (x : List ℕ). Reaches k.before x) (sym is) (reaches_on k.before w t k.far);
+      })
+
+  pub refused_keeps : flush bs w ≡ none → flush bs past ≡ none
+  refused_keeps e = whole none (flush_refused bs k.before w b k.far e)
+
+  -- and the other way
+  pub flush_of_whole : (t : List ℕ) → flush bs past ≡ some (past ++ t) → flush bs w ≡ some (w ++ t)
+  flush_of_whole t e = go (flush bs w) refl
+    where
+      go : (r : Option (List ℕ)) → flush bs w ≡ r → flush bs w ≡ some (w ++ t)
+      go none is = absurd (none-ne-some (past ++ t) (sym (refused_keeps is) ∙ e))
+      go (some o) is =
+          let (t', at, moved, _) = flush_keeps o is in
+          let same : t' ≡ t = cancel past t' t (some-injective _ _ (sym moved ∙ e)) in
+          is ∙ ap {B = Option (List ℕ)} some (at ∙ ap (λ (x : List ℕ). w ++ x) same)
+
+  pub flush_adds_few : (t : List ℕ) → flush bs past ≡ some (past ++ t) → length t ≤ 129 * length bs
+  flush_adds_few t e = omega (flush_within bs past (past ++ t) b e, lengths)
+
+-- Without its first n bytes, where that leaves what is in reach.
+pub keeps_drop : (w : List ℕ) (n : ℕ) → (n ≡ 0) ⊎ (32768 + n ≤ length w) → Keeps w (drop n w)
+keeps_drop w n h = record { before = take n w; is = sym (take-append-drop n w); far = far h }
+  where
+    far : (n ≡ 0) ⊎ (32768 + n ≤ length w) → Reaches (take n w) (drop n w)
+    far (inl e) = inl (ap (λ (k : ℕ). take k w) e)
+    far (inr m) = inr (omega (m, lengths))

@@ -1,0 +1,19 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Modified by Kixel, 2026-12-23
+
+//! Writes literals and matches as deflate blocks that go on after any others.
+
+#![total]
+
+mod block;
+mod codes;
+mod header;
+mod lengths;
+mod sink;
+mod spelling;
+mod tokens;
+
+pub use block::{Codes, finish, write_block};
+pub use sink::Sink;
+pub use tokens::{literal, repeat};

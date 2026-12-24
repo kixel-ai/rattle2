@@ -1,0 +1,219 @@
+//! What a reader makes of the frames. It keeps no entries, only which there are.
+
+use moq_json_doc::{elements, value, Elements, Value};
+
+use crate::frame::{self, Op};
+use crate::{Error, MAX_INDEX};
+
+/// Where a reader is in a window.
+#[derive(Drop)]
+pub struct Decoder {
+    /// The index of the window's first entry.
+    front: u64,
+    /// The index after its last.
+    end: u64,
+    /// Whether it had a header.
+    joined: bool,
+    /// Whether the group's frames were all taken so far, its header first.
+    reading: bool,
+    max_block: usize,
+    max_entries: u64,
+    ghost valid: { specs.Reading front end joined reading },
+}
+
+/// The new entries. The first has [`Change::index`].
+#[derive(Clone, Copy, Drop)]
+pub enum Fresh<'a> {
+    One(Value<'a>),
+    Many(Elements<'a>),
+}
+
+/// What a frame does to the window, in this order. Each range is from the first index to the one after the last.
+#[derive(Clone, Copy, Drop)]
+pub struct Change<'a> {
+    /// These entries are gone. The reader had each, or was told that it is skipped.
+    pub popped_from: u64,
+    pub popped_to: u64,
+    /// These were lost before the reader got them.
+    pub skipped_from: u64,
+    pub skipped_to: u64,
+    pub index: u64,
+    pub fresh: Fresh<'a>,
+}
+
+impl Decoder {
+    /// No frame's block is larger than `max_block`, and no window longer than `max_entries`, those that were skipped among them.
+    pub fn new(max_block: usize, max_entries: u64) -> Decoder
+        ensures { (result.joined ≡ false) × (result.max_block ≡ max_block) × (result.max_entries ≡ max_entries) }
+    {
+        Decoder { front: 0, end: 0, joined: false, reading: false, max_block, max_entries }
+    }
+
+    /// Takes the first frame of a group. After an error, all is as before, and the group's other frames are refused.
+    pub fn header<'a>(&mut self, block: &'a [u8]) -> Result<Change<'a>, Error>
+        ensures limits { (self.new.max_block ≡ self.old.max_block) × (self.new.max_entries ≡ self.old.max_entries) }
+        ensures read {
+            (change : _) → result ≡ Ok change → (offset start : ℕ) × (entries : List (List ℕ))
+              × specs.IsFrame block.now (specs.header offset start entries)
+              × ((before : _) → specs.Stands self.old.joined self.old.front self.old.end before → (after : specs.Reader)
+                × specs.Reads before (specs.header offset start entries) after
+                × specs.Stands self.new.joined self.new.front self.new.end (Some after)
+                × specs.Tells (specs.begun before offset) change after)
+              × (self.new.reading ≡ true)
+        }
+        ensures refused {
+            (error : _) → result ≡ Err error → (self.new.joined ≡ self.old.joined) × (self.new.front ≡ self.old.front)
+              × (self.new.end ≡ self.old.end) × (self.new.reading ≡ false)
+        }
+        ensures takes {
+            (offset start : ℕ) (entries : List (List ℕ)) (before : _) (after : specs.Reader)
+              → length block.now ≤ self.old.max_block → specs.IsFrame block.now (specs.header offset start entries)
+              → specs.Stands self.old.joined self.old.front self.old.end before
+              → specs.Reads before (specs.header offset start entries) after
+              → length after.places ≤ self.old.max_entries → (change : _) × (result ≡ Ok change)
+        }
+    {
+        self.reading = false;
+        if block.len() > self.max_block {
+            return Err(Error::TooLarge);
+        }
+        let it = match frame::header(block) {
+            Ok(it) => it,
+            Err(error) => return Err(error),
+        };
+        if it.start < it.offset {
+            return Err(Error::NotAFrame);
+        }
+        let count = frame::count(it.records);
+        if it.start > MAX_INDEX || count > MAX_INDEX - it.start {
+            return Err(Error::TooFar);
+        }
+        let end = it.start + count;
+        // The first header says where to begin.
+        let (front, known) = if self.joined { (self.front, self.end) } else { (it.offset, it.offset) };
+        if it.offset < front || end < known {
+            return Err(Error::Backwards);
+        }
+        if end - it.offset > self.max_entries {
+            return Err(Error::TooLarge);
+        }
+        let popped_to = if known < it.offset { known } else { it.offset };
+        let index = if known < it.start { it.start } else { known };
+        let fresh = elements(frame::skip(it.records, index - it.start));
+        self.front = it.offset;
+        self.end = end;
+        self.joined = true;
+        self.reading = true;
+        Ok(Change {
+            popped_from: front,
+            popped_to,
+            skipped_from: known,
+            skipped_to: index,
+            index,
+            fresh: Fresh::Many(fresh),
+        })
+    }
+
+    /// Takes a later frame of a group, which pushes one entry or pops some.
+    pub fn op<'a>(&mut self, block: &'a [u8]) -> Result<Change<'a>, Error>
+        ensures limits { (self.new.max_block ≡ self.old.max_block) × (self.new.max_entries ≡ self.old.max_entries) }
+        ensures read {
+            (change : _) → result ≡ Ok change → (frame : specs.Frame) × specs.IsFrame block.now frame
+              × ((before : specs.Reader) → specs.Stands self.old.joined self.old.front self.old.end (Some before)
+                → (after : specs.Reader) × specs.Reads (Some before) frame after
+                  × specs.Stands self.new.joined self.new.front self.new.end (Some after) × specs.Tells before change after)
+              × (self.old.reading ≡ true) × (self.new.reading ≡ true)
+        }
+        ensures refused {
+            (error : _) → result ≡ Err error → (self.new.joined ≡ self.old.joined) × (self.new.front ≡ self.old.front)
+              × (self.new.end ≡ self.old.end) × (self.new.reading ≡ false)
+        }
+        ensures takes_push {
+            (entry : List ℕ) (before after : specs.Reader)
+              → self.old.reading ≡ true → length block.now ≤ self.old.max_block → specs.IsFrame block.now (specs.push entry)
+              → specs.Stands self.old.joined self.old.front self.old.end (Some before)
+              → specs.Reads (Some before) (specs.push entry) after
+              → length after.places ≤ self.old.max_entries → (change : _) × (result ≡ Ok change)
+        }
+        ensures takes_pop {
+            (count : ℕ) (before after : specs.Reader)
+              → self.old.reading ≡ true → length block.now ≤ self.old.max_block → specs.IsFrame block.now (specs.pop count)
+              → specs.Stands self.old.joined self.old.front self.old.end (Some before)
+              → specs.Reads (Some before) (specs.pop count) after → (change : _) × (result ≡ Ok change)
+        }
+    {
+        if !self.reading {
+            return Err(Error::MissingHeader);
+        }
+        self.reading = false;
+        if block.len() > self.max_block {
+            return Err(Error::TooLarge);
+        }
+        let op = match frame::op(block) {
+            Ok(op) => op,
+            Err(error) => return Err(error),
+        };
+        let front = self.front;
+        let end = self.end;
+        match op {
+            Op::Adds(it) => {
+                if end >= MAX_INDEX {
+                    return Err(Error::TooFar);
+                }
+                if end - front >= self.max_entries {
+                    return Err(Error::TooLarge);
+                }
+                self.end = end + 1;
+                self.reading = true;
+                Ok(Change {
+                    popped_from: front,
+                    popped_to: front,
+                    skipped_from: end,
+                    skipped_to: end,
+                    index: end,
+                    fresh: Fresh::One(value(it)),
+                })
+            }
+            Op::Drops(count) => {
+                if count > end - front {
+                    return Err(Error::TooFew);
+                }
+                self.front = front + count;
+                self.reading = true;
+                Ok(Change {
+                    popped_from: front,
+                    popped_to: front + count,
+                    skipped_from: end,
+                    skipped_to: end,
+                    index: end,
+                    fresh: Fresh::Many(elements(&[])),
+                })
+            }
+        }
+    }
+
+    /// Refuses what is left of the group, as after a frame that isn't JSON.
+    pub fn close(&mut self)
+        ensures {
+            (self.new.joined ≡ self.old.joined) × (self.new.front ≡ self.old.front) × (self.new.end ≡ self.old.end)
+              × (self.new.reading ≡ false) × (self.new.max_block ≡ self.old.max_block)
+              × (self.new.max_entries ≡ self.old.max_entries)
+        }
+    {
+        self.reading = false;
+    }
+
+    /// The index of the window's first entry.
+    pub fn front(&self) -> u64
+        ensures { result ≡ self.now.front }
+    {
+        self.front
+    }
+
+    /// The index of the next entry.
+    pub fn end(&self) -> u64
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+}

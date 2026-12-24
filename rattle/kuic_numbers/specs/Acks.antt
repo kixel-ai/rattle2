@@ -1,0 +1,8 @@
+-- The packets to acknowledge.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_base.specs.Sets use Intervals, covers
+from RattleGenerated.Prelude use true, ◌<◌, ◌^◌, ◌≡◌
+
+-- Each fits in a frame.
+abbrev pub Small : Intervals → Type 0
+Small ranges = (key : ℕ) → covers ranges key ≡ true → key < 2 ^ 62

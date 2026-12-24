@@ -1,0 +1,295 @@
+-- The map and the chunks together.
+from RattleGenerated.Prelude use ThisTarget
+mod Store ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_sent.crate.needs as needs
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, nat_cmp
+from Rattle.kuic_sent.specs.Chunks use Value, flat
+from Rattle.kuic_sent.specs.Entries use Each, EndsBefore, Last, Next, Rising, find, seen, without
+from Rattle.kuic_sent.specs.Lemmas.Held use at_end, empty_map, last_is, last_or_none, last_second, next_first, next_second, none_last, only_first, pair, same_seen, second_out
+from Rattle.kuic_sent.specs.Lemmas.Listed use lent_second, lent_rising, lent_first, absent, each_join, each_map, each_split, empty, find_first, find_join, find_second, holds_at, nil_right, none_kept, rising_push, rising_split, rising_without, together, without_join
+from Rattle.kuic_sent.specs.Lemmas.Sorted use lends, has, Compares, above, adds_last, compares, each_found, ends_last, looks_up, not_above, order, takes_out
+from Rattle.rangemap.specs.OneSided use IsAtOrAfter
+from Rattle.std.specs.Collections.BTree use lookup
+use Rattle.std.specs.Collections.BTree as BTree
+from Rattle.kuic_sent.types use chunk-Chunk, store-Store
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], eqb, false, inl, inr, length, refl, true, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+-- ---- Looking up
+
+pub store-impl-Store-last-last_sparse-requires {𝓁} : needs.store-impl-Store-last-last_sparse-requires-goal {𝓁}
+store-impl-Store-last-last_sparse-requires known =
+    let self = known.args.self.now in (rising_split self.sparse (flat self.chunks.list) known.ranges.self-invariant.rising).0
+
+pub store-impl-Store-last-returns {𝓁} : needs.store-impl-Store-last-returns-goal {𝓁}
+store-impl-Store-last-returns known =
+    let self = known.args.self.now in
+    let chunks = flat self.chunks.list in
+    elim known.match-last.branch [
+      inl some ↦
+        let last : Last chunks some.in-Some.field-0 = subst (λ it. last_or_none self.chunks.list it) some.in-Some.is known.last.ensures.value in
+        rw some.value-is (last_second self.sparse chunks some.in-Some.field-0 known.ranges.self-invariant.rising last)
+      | inr none ↦
+        let alone : self.chunks.list ≡ [] = grind only (known.last.ensures.value, none.in-None.is) in
+        rw (none.value-is, alone) (subst (λ all. last_is all none.last_sparse.result) (sym (nil_right self.sparse)) none.last_sparse.ensures.value)
+    ]
+
+pub store-impl-Store-get-get_sparse-requires {𝓁} : needs.store-impl-Store-get-get_sparse-requires-goal {𝓁}
+store-impl-Store-get-get_sparse-requires known =
+    let self = known.args.self.now in (rising_split self.sparse (flat self.chunks.list) known.ranges.self-invariant.rising).0
+
+pub store-impl-Store-get-returns-in-Some {𝓁} : needs.store-impl-Store-get-returns-in-Some-goal {𝓁}
+store-impl-Store-get-returns-in-Some known =
+    let self = known.args.self.now in
+    let found : find known.args.number self.sparse ≡ Some known.in-Some.field-0.now = grind only (known.get_sparse.ensures.value, known.in-Some.is) in
+    rw (find_join known.args.number self.sparse (flat self.chunks.list), found) refl
+
+pub store-impl-Store-get-returns {𝓁} : needs.store-impl-Store-get-returns-goal {𝓁}
+store-impl-Store-get-returns known =
+    let self = known.args.self.now in
+    let none : find known.args.number self.sparse ≡ None = elim known.if-not-is_empty.branch [
+        inl some ↦ grind only (some.get_sparse.ensures.value, some.in-None.is)
+        | inr nothing ↦ rw (empty_map self.sparse known.is_empty.result known.is_empty.ensures.value nothing.if-not-is_empty.is) refl
+      ] in
+    known.get.ensures.value ∙ sym (find_join known.args.number self.sparse (flat self.chunks.list) ∙ rw none refl)
+
+pub store-impl-Store-next-next_sparse-requires {𝓁} : needs.store-impl-Store-next-next_sparse-requires-goal {𝓁}
+store-impl-Store-next-next_sparse-requires known =
+    let self = known.args.self.now in (rising_split self.sparse (flat self.chunks.list) known.ranges.self-invariant.rising).0
+
+pub store-impl-Store-next-returns-in-Some {𝓁} : needs.store-impl-Store-next-returns-in-Some-goal {𝓁}
+store-impl-Store-next-returns-in-Some known =
+    let self = known.args.self.now in
+    next_first self.sparse (flat self.chunks.list) known.args.low known.in-Some.field-0 known.ranges.self-invariant.rising
+      (subst (λ it. Next self.sparse known.args.low it) known.in-Some.is known.next_sparse.ensures.value)
+
+pub store-impl-Store-next-returns {𝓁} : needs.store-impl-Store-next-returns-goal {𝓁}
+store-impl-Store-next-returns known =
+    let self = known.args.self.now in
+    let under : Each (λ n. n < known.args.low) self.sparse = elim known.if-not-is_empty.branch [
+        inl some ↦ subst (λ it. Next self.sparse known.args.low it) some.in-None.is some.next_sparse.ensures.value
+        | inr nothing ↦ rw (empty_map self.sparse known.is_empty.result known.is_empty.ensures.value nothing.if-not-is_empty.is) _
+      ] in
+    next_second self.sparse (flat self.chunks.list) known.args.low known.next.result known.ranges.self-invariant.rising under known.next.ensures.value
+
+-- ---- Changes
+
+pub store-impl-Store-insert-push-value-requires-clause-last {𝓁} : needs.store-impl-Store-insert-push-value-requires-clause-last-goal {𝓁}
+store-impl-Store-insert-push-value-requires-clause-last known =
+    let self = known.args.self.old in (each_split self.sparse (flat self.chunks.list) known.requires.last).1
+
+pub store-impl-Store-insert-invariant_of-self {𝓁} : needs.store-impl-Store-insert-invariant_of-self-goal {𝓁}
+store-impl-Store-insert-invariant_of-self known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let value = known.args.value in
+    let grew : flat known.borrow-push.new.list ≡ flat self.chunks.list ++ [ (number, value) ] = grind only (known.push-value.ensures.value, known.in-Ok.is) in
+    record { rising = rw (at_end self.sparse (flat self.chunks.list) (flat known.borrow-push.new.list) (number, value) grew)
+      (rising_push number value (self.sparse ++ flat self.chunks.list) known.ranges.self-invariant.rising known.requires.last) }
+
+pub store-impl-Store-insert-returns-else-push {𝓁} : needs.store-impl-Store-insert-returns-else-push-goal {𝓁}
+store-impl-Store-insert-returns-else-push known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let value = known.args.value in
+    let grew : flat known.borrow-push.new.list ≡ flat self.chunks.list ++ [ (number, value) ] = grind only (known.push-value.ensures.value, known.in-Ok.is) in
+    rw known.end-self (at_end self.sparse (flat self.chunks.list) (flat known.borrow-push.new.list) (number, value) grew)
+
+-- All that is left after `compact`, if it ran, is what was there.
+pub store-impl-Store-insert-invariant_of-self-2 {𝓁} : needs.store-impl-Store-insert-invariant_of-self-2-goal {𝓁}
+store-impl-Store-insert-invariant_of-self-2 known =
+    let self = known.args.self.old in
+    let ready = known.if-is_sparse.self in
+    let number = known.args.number in
+    let kept : (known.in-Err.field-0 ≡ known.args.value) × (known.borrow-push.new.list ≡ self.chunks.list) = grind only (known.push-value.ensures.value, known.in-Err.is) in
+    let stays : ready.sparse ++ flat ready.chunks.list ≡ self.sparse ++ flat self.chunks.list = elim known.if-is_sparse.branch [
+        inl moved ↦ rw moved.self-is (moved.compact.ensures.value ∙ ap (λ all. self.sparse ++ flat all) kept.1)
+        | inr stay ↦ rw stay.self-is (ap (λ all. self.sparse ++ flat all) kept.1)
+      ] in
+    record { rising = rw (at_end ready.sparse (flat ready.chunks.list) (flat known.borrow-push_apart.new.list) (number, known.in-Err.field-0) known.push_apart.ensures.value, stays)
+      (rising_push number known.in-Err.field-0 (self.sparse ++ flat self.chunks.list) known.ranges.self-invariant.rising known.requires.last) }
+
+pub store-impl-Store-insert-returns {𝓁} : needs.store-impl-Store-insert-returns-goal {𝓁}
+store-impl-Store-insert-returns known =
+    let self = known.args.self.old in
+    let ready = known.if-is_sparse.self in
+    let number = known.args.number in
+    let kept : (known.in-Err.field-0 ≡ known.args.value) × (known.borrow-push.new.list ≡ self.chunks.list) = grind only (known.push-value.ensures.value, known.in-Err.is) in
+    let stays : ready.sparse ++ flat ready.chunks.list ≡ self.sparse ++ flat self.chunks.list = elim known.if-is_sparse.branch [
+        inl moved ↦ rw moved.self-is (moved.compact.ensures.value ∙ ap (λ all. self.sparse ++ flat all) kept.1)
+        | inr stay ↦ rw stay.self-is (ap (λ all. self.sparse ++ flat all) kept.1)
+      ] in
+    rw known.end-self (at_end ready.sparse (flat ready.chunks.list) (flat known.borrow-push_apart.new.list) (number, known.in-Err.field-0) known.push_apart.ensures.value
+      ∙ ap₂ (λ all it. all ++ [ (number, it) ]) stays kept.0)
+
+pub store-impl-Store-compact-values-preserved {𝓁} : needs.store-impl-Store-compact-values-preserved-goal {𝓁}
+store-impl-Store-compact-values-preserved known =
+    let sparse = known.values.self-sparse in
+    let it = known.in-Some.field-0 in
+    let rest = flat known.borrow-pop.new.list in
+    let first : flat known.values.self-chunks.list ≡ (it.0, it.1) ∷ rest = grind only (known.pop.ensures.value, known.in-Some.is) in
+    let rising : Rising (sparse ++ ((it.0, it.1) ∷ rest)) = subst (λ all. Rising (sparse ++ all)) first known.values.invariant.0 in
+    let before = (rising_split sparse ((it.0, it.1) ∷ rest) rising).2 in
+    let ends : EndsBefore sparse it.0 = each_map sparse (λ n less. less.0) before in
+    let moved : known.borrow-insert.new ++ rest ≡ sparse ++ ((it.0, it.1) ∷ rest) =
+      ap (λ all. all ++ rest) (known.insert.ensures.value.1.1 ∙ adds_last nat_cmp compares it.0 it.1 sparse ends) ∙ together sparse [ (it.0, it.1) ] rest in
+    (subst (λ all. Rising all) (sym moved) rising, moved ∙ ap (λ all. sparse ++ all) (sym first) ∙ known.values.invariant.1)
+
+pub store-impl-Store-remove-remove_sparse-requires {𝓁} : needs.store-impl-Store-remove-remove_sparse-requires-goal {𝓁}
+store-impl-Store-remove-remove_sparse-requires known =
+    let self = known.args.self.old in (rising_split self.sparse (flat self.chunks.list) known.ranges.self-invariant.rising).0
+
+pub store-impl-Store-remove-invariant_of-self {𝓁} : needs.store-impl-Store-remove-invariant_of-self-goal {𝓁}
+store-impl-Store-remove-invariant_of-self known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let chunks = flat self.chunks.list in
+    let found : find number self.sparse ≡ Some known.in-Some.field-0 = sym known.remove_sparse.ensures.value ∙ known.in-Some.is in
+    let less : known.borrow-remove_sparse.new ++ chunks ≡ without number (self.sparse ++ chunks) =
+      ap₂ (λ one two. one ++ two) known.remove_sparse.ensures.rest (sym (only_first self.sparse chunks number known.in-Some.field-0 known.ranges.self-invariant.rising found))
+      ∙ sym (without_join number self.sparse chunks) in
+    record { rising = rw less (rising_without number (self.sparse ++ chunks) known.ranges.self-invariant.rising) }
+
+pub store-impl-Store-remove-returns-in-Some {𝓁} : needs.store-impl-Store-remove-returns-in-Some-goal {𝓁}
+store-impl-Store-remove-returns-in-Some known =
+    let self = known.args.self.old in
+    let found : find known.args.number self.sparse ≡ Some known.in-Some.field-0 = sym known.remove_sparse.ensures.value ∙ known.in-Some.is in
+    rw (find_join known.args.number self.sparse (flat self.chunks.list), found) refl
+
+pub store-impl-Store-remove-returns-in-Some-clause-rest {𝓁} : needs.store-impl-Store-remove-returns-in-Some-clause-rest-goal {𝓁}
+store-impl-Store-remove-returns-in-Some-clause-rest known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let chunks = flat self.chunks.list in
+    let found : find number self.sparse ≡ Some known.in-Some.field-0 = sym known.remove_sparse.ensures.value ∙ known.in-Some.is in
+    rw known.end-self
+      (ap₂ (λ one two. one ++ two) known.remove_sparse.ensures.rest (sym (only_first self.sparse chunks number known.in-Some.field-0 known.ranges.self-invariant.rising found))
+        ∙ sym (without_join number self.sparse chunks))
+
+pub store-impl-Store-remove-invariant_of-self-2 {𝓁} : needs.store-impl-Store-remove-invariant_of-self-2-goal {𝓁}
+store-impl-Store-remove-invariant_of-self-2 known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let left : known.if-not-is_empty.self-sparse ≡ without number self.sparse = elim known.if-not-is_empty.branch [
+        inl some ↦ some.self-sparse-is ∙ some.remove_sparse.ensures.rest
+        | inr nothing ↦ rw (nothing.self-sparse-is, empty_map self.sparse known.is_empty.result known.is_empty.ensures.value nothing.if-not-is_empty.is) refl
+      ] in
+    record { rising = rw (second_out self.sparse known.if-not-is_empty.self-sparse (flat self.chunks.list) (flat known.borrow-remove.new.list) number left known.remove.ensures.rest)
+      (rising_without number (self.sparse ++ flat self.chunks.list) known.ranges.self-invariant.rising) }
+
+pub store-impl-Store-remove-returns {𝓁} : needs.store-impl-Store-remove-returns-goal {𝓁}
+store-impl-Store-remove-returns known =
+    let self = known.args.self.old in
+    let none : find known.args.number self.sparse ≡ None = elim known.if-not-is_empty.branch [
+        inl some ↦ sym some.remove_sparse.ensures.value ∙ some.in-None.is
+        | inr nothing ↦ rw (empty_map self.sparse known.is_empty.result known.is_empty.ensures.value nothing.if-not-is_empty.is) refl
+      ] in
+    known.remove.ensures.value ∙ sym (find_join known.args.number self.sparse (flat self.chunks.list) ∙ rw none refl)
+
+pub store-impl-Store-remove-returns-clause-rest {𝓁} : needs.store-impl-Store-remove-returns-clause-rest-goal {𝓁}
+store-impl-Store-remove-returns-clause-rest known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let left : known.if-not-is_empty.self-sparse ≡ without number self.sparse = elim known.if-not-is_empty.branch [
+        inl some ↦ some.self-sparse-is ∙ some.remove_sparse.ensures.rest
+        | inr nothing ↦ rw (nothing.self-sparse-is, empty_map self.sparse known.is_empty.result known.is_empty.ensures.value nothing.if-not-is_empty.is) refl
+      ] in
+    rw known.end-self (second_out self.sparse known.if-not-is_empty.self-sparse (flat self.chunks.list) (flat known.borrow-remove.new.list) number left known.remove.ensures.rest)
+
+-- ---- The map
+
+pub store-last_sparse-returns-in_err-number {𝓁} : needs.store-last_sparse-returns-in_err-number-goal {𝓁}
+store-last_sparse-returns-in_err-number known =
+    none_last known.args.sparse.now (grind only (known.last_key_value-number.ensures.value, known.in_err-number.is))
+
+pub store-last_sparse-returns {𝓁} : needs.store-last_sparse-returns-goal {𝓁}
+store-last_sparse-returns known =
+    let it = known.in_ok-number.field-0 in
+    ends_last known.args.sparse.now (it.0.now, it.1.now) known.requires (grind only (known.last_key_value-number.ensures.value, known.in_ok-number.is))
+
+pub store-get_sparse-returns {𝓁} : needs.store-get_sparse-returns-goal {𝓁}
+store-get_sparse-returns known = same_seen known.get.result ∙ known.get.ensures.value ∙ looks_up nat_cmp compares known.args.number known.args.sparse.now known.requires
+
+pub store-next_sparse-returns-in_err-number {𝓁} : needs.store-next_sparse-returns-in_err-number-goal {𝓁}
+store-next_sparse-returns-in_err-number known =
+    let all = known.args.sparse.now in
+    let low = known.args.low in
+    let past : IsAtOrAfter nat_cmp low all None = subst (λ it. IsAtOrAfter nat_cmp low all (pair it)) known.in_err-number.is known.at_or_after-number.ensures.found in
+    each_found {P = λ n. n < low} all known.requires (λ n value is. above low n (past n value (looks_up nat_cmp compares n all known.requires ∙ is)))
+
+pub store-next_sparse-returns {𝓁} : needs.store-next_sparse-returns-goal {𝓁}
+store-next_sparse-returns known =
+    let all = known.args.sparse.now in
+    let low = known.args.low in
+    let it = known.in_ok-number.field-0 in
+    let next : IsAtOrAfter nat_cmp low all (Some (it.0.now, it.1.now)) =
+      subst (λ it. IsAtOrAfter nat_cmp low all (pair it)) known.in_ok-number.is known.at_or_after-number.ensures.found in
+    let found : find it.0.now all ≡ Some it.1.now = sym (looks_up nat_cmp compares it.0.now all known.requires) ∙ next.0 in
+    (not_above low it.0.now next.1, λ none. absurd (grind only (none, found)),
+      each_found {P = λ n. low ≤ n → it.0.now ≤ n} all known.requires (λ n value is from.
+        let cases : (it.0.now ≤ n) ⊎ (n < it.0.now) = omega in
+        elim cases [
+          inl over ↦ over
+          | inr under ↦ absurd (omega (from, above low n (next.2 n value (looks_up nat_cmp compares n all known.requires ∙ is) ((compares it.0.now n).2 under))))
+        ]))
+
+pub store-remove_sparse-returns {𝓁} : needs.store-remove_sparse-returns-goal {𝓁}
+store-remove_sparse-returns known = known.remove.ensures.removes.0 ∙ looks_up nat_cmp compares known.args.number known.args.sparse.old known.requires
+
+pub store-remove_sparse-returns-clause-rest {𝓁} : needs.store-remove_sparse-returns-clause-rest-goal {𝓁}
+store-remove_sparse-returns-clause-rest known = known.remove.ensures.removes.1.1 ∙ takes_out nat_cmp compares known.args.number known.args.sparse.old known.requires
+
+pub store-has_sparse-returns {𝓁} : needs.store-has_sparse-returns-goal {𝓁}
+store-has_sparse-returns known =
+    let all = known.args.sparse.now in
+    has known.args.number all known.contains_key.result (lookup (nat_cmp known.args.number) all) known.contains_key.ensures.value
+      (looks_up nat_cmp compares known.args.number all known.requires)
+
+pub store-impl-Store-get_mut-has_sparse-requires {𝓁} : needs.store-impl-Store-get_mut-has_sparse-requires-goal {𝓁}
+store-impl-Store-get_mut-has_sparse-requires known =
+    let self = known.args.self.old in (rising_split self.sparse (flat self.chunks.list) known.ranges.self-invariant.rising).0
+
+pub store-impl-Store-get_mut-returns-then-has_sparse {𝓁} : needs.store-impl-Store-get_mut-returns-then-has_sparse-goal {𝓁}
+store-impl-Store-get_mut-returns-then-has_sparse known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let there : find number self.sparse ≢ None = subst (λ b. elim b [ true ↦ find number self.sparse ≢ None | false ↦ find number self.sparse ≡ None ]) known.if-has_sparse.is known.has_sparse.ensures.value in
+    let rising = (rising_split self.sparse (flat self.chunks.list) known.ranges.self-invariant.rising).0 in
+    rw known.end-self (lent_first number self.sparse known.borrow-get_mut.new (flat self.chunks.list) known.get_mut.result there
+      (lends number self.sparse known.borrow-get_mut.new known.get_mut.result rising there known.get_mut.ensures.value))
+
+pub store-impl-Store-get_mut-invariant_of-self {𝓁} : needs.store-impl-Store-get_mut-invariant_of-self-goal {𝓁}
+store-impl-Store-get_mut-invariant_of-self known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let chunks = flat self.chunks.list in
+    let there : find number self.sparse ≢ None = subst (λ b. elim b [ true ↦ find number self.sparse ≢ None | false ↦ find number self.sparse ≡ None ]) known.if-has_sparse.is known.has_sparse.ensures.value in
+    let rising = known.ranges.self-invariant.rising in
+    let lent = lent_first number self.sparse known.borrow-get_mut.new chunks known.get_mut.result there
+      (lends number self.sparse known.borrow-get_mut.new known.get_mut.result (rising_split self.sparse chunks rising).0 there known.get_mut.ensures.value) in
+    record { rising = lent_rising number (self.sparse ++ chunks) (known.borrow-get_mut.new ++ chunks) known.get_mut.result lent rising }
+
+pub store-impl-Store-get_mut-returns {𝓁} : needs.store-impl-Store-get_mut-returns-goal {𝓁}
+store-impl-Store-get_mut-returns known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let none : find number self.sparse ≡ None = elim known.not-then-not-is_empty.branch [
+        inl nothing ↦ rw (empty_map self.sparse known.is_empty.result known.is_empty.ensures.value nothing.if-not-is_empty.is) refl
+        | inr some ↦ subst (λ b. elim b [ true ↦ find number self.sparse ≢ None | false ↦ find number self.sparse ≡ None ]) some.if-has_sparse.is some.has_sparse.ensures.value
+      ] in
+    rw known.end-self (lent_second number self.sparse (flat self.chunks.list) (flat known.borrow-get_mut-2.new.list) known.get_mut-2.result none known.get_mut-2.ensures.value)
+
+pub store-impl-Store-get_mut-invariant_of-self-2 {𝓁} : needs.store-impl-Store-get_mut-invariant_of-self-2-goal {𝓁}
+store-impl-Store-get_mut-invariant_of-self-2 known =
+    let self = known.args.self.old in
+    let number = known.args.number in
+    let none : find number self.sparse ≡ None = elim known.not-then-not-is_empty.branch [
+        inl nothing ↦ rw (empty_map self.sparse known.is_empty.result known.is_empty.ensures.value nothing.if-not-is_empty.is) refl
+        | inr some ↦ subst (λ b. elim b [ true ↦ find number self.sparse ≢ None | false ↦ find number self.sparse ≡ None ]) some.if-has_sparse.is some.has_sparse.ensures.value
+      ] in
+    let lent = lent_second number self.sparse (flat self.chunks.list) (flat known.borrow-get_mut-2.new.list) known.get_mut-2.result none known.get_mut-2.ensures.value in
+    record { rising = lent_rising number (self.sparse ++ flat self.chunks.list) (self.sparse ++ flat known.borrow-get_mut-2.new.list) known.get_mut-2.result lent known.ranges.self-invariant.rising }

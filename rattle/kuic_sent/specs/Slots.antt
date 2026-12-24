@@ -1,0 +1,25 @@
+-- What some slots hold.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_sent.specs.Entries use Each
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, true, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌
+from native.Bits use test_bit
+from native.List use get_elem?
+
+mod _ {T : Type 0} where
+  abbrev pub is_full : Option (Option T) → Bool
+  is_full (Some (Some _)) = true
+  is_full (Some None) = false
+  is_full None = false
+
+  abbrev pub Agrees : (mask : ℕ) → List (Option T) → Type 0
+  Agrees mask slots = (at : ℕ) → test_bit mask at ≡ is_full (get_elem? slots at)
+
+  -- The values of these slots, whose first is that of `number`.
+  abbrev pub listed : (number : ℕ) → List (Option T) → List (ℕ × T)
+  listed number [] = []
+  listed number (None ∷ rest) = listed (number + 1) rest
+  listed number (Some value ∷ rest) = (number, value) ∷ listed (number + 1) rest
+
+  -- Every number of the first is below each of the second.
+  abbrev pub Before : (first second : List (ℕ × T)) → Type 0
+  Before first second = Each (λ low. Each (λ high. low < high) second) first

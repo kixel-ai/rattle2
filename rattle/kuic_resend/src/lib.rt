@@ -1,0 +1,14 @@
+//! `kuic`'s frames to send, and to send again once the packet that carried them is lost.
+//!
+//! A sent packet keeps a [`ThinRetransmits`] with what it carried besides stream data. If it's lost, [`Retransmits::requeue`]
+//! queues what is still of use, which the connection's [`Streams`] tell.
+
+#![total]
+
+pub mod frames;
+pub mod path_frames;
+pub mod retransmits;
+
+pub use frames::{Crypto, IssuedCid, Streams, queue_crypto};
+pub use path_frames::PathFrames;
+pub use retransmits::{Retransmits, ThinRetransmits, TooManyRetired};

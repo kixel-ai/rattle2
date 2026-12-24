@@ -1,0 +1,10 @@
+-- What follows from the specs.
+mod Lemmas {𝓁} where
+
+pub mod Flat
+pub mod Held
+pub mod Listed
+pub mod Mask
+pub mod Sorted
+pub mod Sums
+pub mod Totals

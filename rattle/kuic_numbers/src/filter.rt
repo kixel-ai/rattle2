@@ -1,0 +1,94 @@
+//! The numbers of sent packets. They only grow, and a few are skipped to catch a peer that acknowledges what it never got.
+
+/// Where random numbers come from.
+pub trait Random {
+    /// A number up to `high`, each as likely.
+    fn random_to(&mut self, high: u64) -> u64
+        ensures { result ≤ high };
+}
+
+/// The next number of a space.
+#[derive(Copy, Clone)]
+pub struct SentNumbers {
+    next: u64,
+    ghost small: { next ≤ 2 ^ 62 },
+}
+
+impl SentNumbers {
+    /// None was sent.
+    pub fn new() -> SentNumbers
+        ensures { result.next ≡ 0 }
+    {
+        SentNumbers { next: 0 }
+    }
+
+    /// One more than the last.
+    pub fn next(&self) -> u64
+        ensures { result ≡ self.now.next }
+    {
+        self.next
+    }
+
+    /// Takes the next number, or `None` if there are no more.
+    pub fn take(&mut self) -> Option<u64>
+        ensures { result ≡ cond (ltb self.old.next (2 ^ 62)) (Some self.old.next) None }
+        ensures next { self.new.next ≡ min (self.old.next + 1) (2 ^ 62) }
+        ensures takes { specs.Takes self.old.next result self.new.next }
+    {
+        if self.next == 1 << 62 {
+            return None;
+        }
+        let number = self.next;
+        self.next += 1;
+        Some(number)
+    }
+}
+
+/// Which number is skipped next, and which one was last.
+#[derive(Copy, Clone)]
+pub struct PacketNumberFilter {
+    next: u64,
+    last: Option<u64>,
+    /// The one after `next` is at least `2^exponent`, and less than twice that.
+    exponent: u32,
+    ghost far: { (6 ≤ exponent) × (exponent ≤ 63) × (6 < exponent → 2 ^ (exponent - 1) ≤ next) },
+}
+
+impl PacketNumberFilter {
+    /// The first one skipped is one of the first 64.
+    pub fn new<R: Random>(random: &mut R) -> PacketNumberFilter {
+        PacketNumberFilter { next: random.random_to(63), last: None, exponent: 6 }
+    }
+
+    /// The number that `take` would give.
+    pub fn peek(&self, numbers: &SentNumbers) -> u64
+        ensures { result ≡ specs.unskipped self.now numbers.now.next }
+    {
+        let number = numbers.next();
+        if number == self.next { number + 1 } else { number }
+    }
+
+    /// Takes the next number that isn't skipped, or `None` if there are no more.
+    pub fn take<R: Random>(&mut self, random: &mut R, numbers: &mut SentNumbers) -> Option<u64>
+        ensures { specs.Takes numbers.old.next result numbers.new.next }
+        ensures number { (it : _) → result ≡ Some it → it ≡ specs.unskipped self.old numbers.old.next }
+        ensures skipped { self.new.last ≡ cond (eqb numbers.old.next self.old.next && ltb numbers.old.next (2 ^ 62)) (Some numbers.old.next) self.old.last }
+    {
+        let number = numbers.take()?;
+        if number != self.next {
+            return Some(number);
+        }
+        self.last = Some(number);
+        let least = 1 << self.exponent;
+        self.next = least + random.random_to(least - 1);
+        self.exponent += 1;
+        numbers.take()
+    }
+
+    /// Whether the last number that was skipped is one of these.
+    pub fn is_skipped(&self, first: u64, last: u64) -> bool
+        ensures { result ≡ specs.is_skipped self.now first last }
+    {
+        self.last.is_some_and(|it| first <= it && it <= last)
+    }
+}

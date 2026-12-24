@@ -1,0 +1,57 @@
+//! What was read, as numbers.
+
+use kio::clock::Instant;
+use kuic_base::array_range_set::ArrayRangeSet;
+use kuic_base::varint::VarInt;
+use std::time::Duration;
+
+/// Notes bytes, and how many there are.
+pub fn note_bytes(log: &mut Vec<u64>, bytes: &[u8]) {
+    log.push(bytes.len() as u64);
+    for byte in bytes {
+        log.push(*byte as u64);
+    }
+}
+
+pub fn note_flag(log: &mut Vec<u64>, flag: bool) {
+    log.push(if flag { 1 } else { 0 });
+}
+
+/// Notes a number that may be missing.
+pub fn note_some(log: &mut Vec<u64>, number: Option<u64>) {
+    match number {
+        Some(number) => {
+            log.push(1);
+            log.push(number);
+        }
+        None => log.push(0),
+    }
+}
+
+pub fn note_time(log: &mut Vec<u64>, at: Option<Instant>) {
+    match at {
+        Some(at) => note_some(log, Some(at.to_nanos())),
+        None => log.push(0),
+    }
+}
+
+pub fn note_ranges(log: &mut Vec<u64>, ranges: &ArrayRangeSet) {
+    log.push(ranges.len() as u64);
+    for range in ranges.iter() {
+        log.push(range.start);
+        log.push(range.end);
+    }
+}
+
+/// A duration as nanoseconds. None here are too long for it.
+pub fn nanos(duration: Duration) -> u64 {
+    match u64::try_from(duration.as_nanos()) {
+        Ok(nanos) => nanos,
+        Err(_) => u64::MAX,
+    }
+}
+
+/// The largest varint for a number that is none.
+pub fn var(value: u64) -> VarInt {
+    VarInt::from_u64(value).unwrap_or(VarInt::MAX)
+}

@@ -1,0 +1,163 @@
+//! One value for each path, in the order of their numbers.
+
+use kuic_fields::PathId;
+
+/// It never gets empty, and has no more entries than paths may be open. The first is without indirection, as it's mostly the only one,
+/// and is looked up many times for each packet.
+#[derive(Drop)]
+pub struct PathMap<T> {
+    lowest: PathId,
+    first: T,
+    /// The paths after the first, and the value of each.
+    others: Vec<PathId>,
+    values: Vec<T>,
+    ghost rising: { specs.Over lowest.field-0 others },
+    ghost even: { length others ≡ length values },
+}
+
+/// Where a path is.
+fn position(paths: &[PathId], id: PathId) -> Option<usize>
+    ensures {
+        elim result [
+          | Some at ↦ specs.IsAt paths.now id.field-0 at
+          | None ↦ specs.has id.field-0 (specs.numbers paths.now) ≡ false
+        ]
+    }
+{
+    let mut at = 0;
+    'paths: while at < paths.len() {
+        if paths[at].0 == id.0 {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// How many are no higher than this one.
+fn count_to(paths: &[PathId], id: PathId) -> usize
+    requires { (low : ℕ) × specs.Over low paths.now }
+    ensures { specs.Splits paths.now id.field-0 result }
+{
+    let mut at = 0;
+    'paths: while at < paths.len() {
+        if paths[at].0 > id.0 {
+            break;
+        }
+        at += 1;
+    }
+    at
+}
+
+impl<T> PathMap<T> {
+    pub fn new(id: PathId, value: T) -> PathMap<T>
+        ensures { specs.ids result ≡ [ id.field-0 ] }
+    {
+        PathMap { lowest: id, first: value, others: Vec::new(), values: Vec::new() }
+    }
+
+    #[inline]
+    pub fn get(&self, id: PathId) -> Option<&T>
+        ensures { specs.has id.field-0 (specs.ids self.now) ≡ specs.some result }
+    {
+        if self.lowest.0 == id.0 {
+            return Some(&self.first);
+        }
+        let at = position(&self.others, id)?;
+        Some(&self.values[at])
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, id: PathId) -> Option<&mut T>
+        ensures { specs.has id.field-0 (specs.ids self.old) ≡ specs.some result }
+        ensures same { specs.ids self.new ≡ specs.ids self.old }
+    {
+        if self.lowest.0 == id.0 {
+            return Some(&mut self.first);
+        }
+        let at = position(&self.others, id)?;
+        Some(&mut self.values[at])
+    }
+
+    /// The lowest path.
+    #[inline]
+    pub fn lowest(&self) -> PathId
+        ensures { result ≡ self.now.lowest }
+    {
+        self.lowest
+    }
+
+    /// The value of the lowest path.
+    #[inline]
+    pub fn first(&self) -> &T {
+        &self.first
+    }
+
+    /// The lowest path above this one, which may be none of these.
+    pub fn after(&self, id: PathId) -> Option<PathId>
+        ensures {
+            elim result [
+              | Some it ↦ (id.field-0 < it.field-0) × (specs.has it.field-0 (specs.ids self.now) ≡ true) × specs.Each (λ n. id.field-0 < n → it.field-0 ≤ n) (specs.ids self.now)
+              | None ↦ specs.Each (λ n. n ≤ id.field-0) (specs.ids self.now)
+            ]
+        }
+    {
+        if self.lowest.0 > id.0 {
+            return Some(self.lowest);
+        }
+        let at = count_to(&self.others, id);
+        if at < self.others.len() { Some(self.others[at]) } else { None }
+    }
+
+    /// Adds a path, or gives the value back if there is one of that number.
+    pub fn insert(&mut self, id: PathId, value: T) -> Result<(), T>
+        ensures {
+            elim result [
+              | Ok _ ↦ (specs.has id.field-0 (specs.ids self.old) ≡ false) × ((n : _) → specs.has n (specs.ids self.new) ≡ (eqb n id.field-0 || specs.has n (specs.ids self.old)))
+              | Err _ ↦ (specs.has id.field-0 (specs.ids self.old) ≡ true) × (specs.ids self.new ≡ specs.ids self.old)
+            ]
+        }
+    {
+        if self.get(id).is_some() {
+            return Err(value);
+        }
+        if id.0 < self.lowest.0 {
+            self.others.insert(0, std::mem::replace(&mut self.lowest, id));
+            self.values.insert(0, std::mem::replace(&mut self.first, value));
+        } else {
+            let at = count_to(&self.others, id);
+            self.others.insert(at, id);
+            self.values.insert(at, value);
+        }
+        Ok(())
+    }
+
+    /// Takes a path out, unless it's the last, which stays.
+    pub fn remove(&mut self, id: PathId) -> Option<T>
+        ensures {
+            elim result [
+              | Some _ ↦ (specs.has id.field-0 (specs.ids self.old) ≡ true) × (specs.ids self.new ≡ specs.without id.field-0 (specs.ids self.old))
+              | None ↦ (specs.ids self.new ≡ specs.ids self.old) × (specs.has id.field-0 (specs.ids self.old) ≡ true → length (specs.ids self.old) ≡ 1)
+            ]
+        }
+    {
+        if self.lowest.0 != id.0 {
+            let at = position(&self.others, id)?;
+            let _ = self.others.remove(at);
+            return Some(self.values.remove(at));
+        }
+        if self.others.is_empty() {
+            return None;
+        }
+        self.lowest = self.others.remove(0);
+        let next = self.values.remove(0);
+        Some(std::mem::replace(&mut self.first, next))
+    }
+
+    /// How many paths there are.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length (specs.ids self.now) }
+    {
+        1 + self.others.len()
+    }
+}

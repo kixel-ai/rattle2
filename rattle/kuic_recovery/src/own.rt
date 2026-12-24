@@ -1,0 +1,397 @@
+//! What `kuic`'s own tests and models do, as scripts, with other numbers than theirs too.
+
+use crate::api;
+use crate::script::{Ack, START, byte, fold, small};
+
+/// The first byte says which test, and the others change it.
+pub fn own_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    match byte(&mut rest) % 17 {
+        0 => numbers_in_a_row(&mut rest, &mut log),
+        1 => numbers_ahead(&mut rest, &mut log),
+        2 => reordered(&mut rest, &mut log),
+        3 => silent_peer(&mut rest, &mut log),
+        4 => holes(&mut rest, &mut log),
+        5 => forgotten_loss(&mut rest, &mut log),
+        6 => long_flight(&mut rest, &mut log),
+        7 => search(&mut rest, &mut log),
+        8 => lost_probes(&mut rest, &mut log),
+        9 => black_hole(&mut rest, &mut log),
+        10 => delays(&mut rest, &mut log),
+        11 => ends(&mut rest, &mut log),
+        12 => flights(&mut rest, &mut log),
+        13 => padded_ack(&mut rest, &mut log),
+        14 => challenges(&mut rest, &mut log),
+        15 => stalls(&mut rest, &mut log),
+        _ => every_range(&mut rest, &mut log),
+    }
+    fold(&log)
+}
+
+/// `sanity` and `happypath` of the duplicates.
+fn numbers_in_a_row(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut received = api::Received::new(4, 3);
+    let skips = 2 + small(rest, 9) as u64;
+    for packet in 0..260u64 {
+        if packet % skips != 1 {
+            received.take(packet, START, true, log);
+        }
+        received.take(packet.saturating_sub(skips), START, true, log);
+        received.take(packet.saturating_sub(127), START, true, log);
+        received.take(packet.saturating_sub(128), START, true, log);
+        received.take(packet.saturating_sub(129), START, true, log);
+    }
+}
+
+/// `jump`, and those that look for the smallest number that is missing.
+fn numbers_ahead(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut received = api::Received::new(4, 3);
+    let far = small(rest, 5) as u64;
+    let mut highest = 0u64;
+    for packet in [0, 1, 5, 7, 2, 170, 172, 300, 500] {
+        received.take(packet, START, true, log);
+        highest = highest.max(packet);
+        for (low, high) in [(0, 3), (0, 7), (5, 7), (1, 7), (170, 172), (0, 372), (0, 373), (0, 500)] {
+            // `kuic` asks for none above the highest.
+            if high <= highest {
+                received.missing(low, high, log);
+            }
+        }
+    }
+    for packet in [256u64, 128, 129, 127, 130] {
+        received.take(packet.saturating_add(500).saturating_add(far), START, true, log);
+    }
+}
+
+/// The tables of draft-ietf-quic-ack-frequency-14, section 6.2.1, after an ACK.
+fn reordered(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut received = api::Received::new(4, 3);
+    received.ask(1000, small(rest, 8) as u64);
+    let first = small(rest, 14) as u64;
+    for packet in 0..first {
+        received.take(packet, START, true, log);
+    }
+    if first > 0 {
+        received.send(20, log);
+    }
+    let sends = byte(rest);
+    for (at, packet) in [0, 1, 3, 4, 5, 8, 9, 10, 6].into_iter().enumerate() {
+        received.take(first.saturating_add(packet), START, true, log);
+        received.note(START, log);
+        if at < 8 && sends >> (at % 8) as u32 & 1 == 1 {
+            received.send(20, log);
+        }
+    }
+}
+
+/// `silent_peer_is_bounded` and `forgets_oldest_ack_only`.
+fn silent_peer(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut sent = api::Sent::new();
+    let mut next = 0u64;
+    for _ in 0..32 {
+        sent.insert(next, START, 1200, true, log);
+        next = next.saturating_add(1);
+    }
+    for probe in 0..5u32 {
+        for at in 0..100u32 << probe.min(2) {
+            sent.insert(next, START, if at % 2 == 0 { 1200 } else { 0 }, false, log);
+            next = next.saturating_add(1);
+        }
+        sent.insert(next, START, 1200, true, log);
+        next = next.saturating_add(1);
+        sent.remove(small(rest, 200) as u64, log);
+        sent.note(small(rest, 200) as u64, log);
+    }
+    sent.take(0, next, log);
+    sent.note(0, log);
+}
+
+/// The tests of the slots: holes, chunks that are emptied, and gaps between them.
+fn holes(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut sent = api::Sent::new();
+    let keep = 2 + small(rest, 70) as u64;
+    let gap = small(rest, 200) as u64;
+    let mut next = 0u64;
+    for at in 0..400u64 {
+        sent.insert(next, START, 100, true, log);
+        if at % keep != 0 {
+            sent.remove(next, log);
+        }
+        next = next.saturating_add(if at % 64 == 63 { gap.saturating_add(1) } else { 1 });
+    }
+    for low in [0, 1, 63, 64, 65, 127, 191, 300, 6400] {
+        sent.note(low, log);
+    }
+    sent.take(64, 128, log);
+    sent.take(0, next, log);
+    sent.insert(next, START, 100, true, log);
+    sent.note(0, log);
+}
+
+/// An ACK of the numbers from `first` to `last`.
+fn all(first: u64, last: u64) -> Ack {
+    let mut blocks = Vec::new();
+    blocks.push((last.saturating_sub(first) % 64) as u8);
+    (last, 0, blocks, None)
+}
+
+/// `makes_room_from_the_oldest`, `expires_by_age` and `a_forgotten_loss_is_never_spurious`.
+fn forgotten_loss(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut lost = api::Lost::new();
+    for number in 0..10u64 {
+        lost.insert(number, START + number, 7, 100, false, true);
+    }
+    lost.make_room(START, 1000, 0, log);
+    lost.make_room(START, (small(rest, 11) as u64).saturating_mul(100), 0, log);
+    lost.note(7, log);
+    lost.acked(&all(8, 9), log);
+    lost.note(7, log);
+    let age = small(rest, 8) as u64;
+    for at in 9..18u64 {
+        lost.expire(START + at, age);
+        lost.note(7, log);
+        if at == 12 {
+            lost.insert(12, START + 12, 7, 100, false, true);
+            lost.acked(&all(12, 12), log);
+        }
+    }
+}
+
+/// `a_flights_losses_outlive_a_cut_window`.
+fn long_flight(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut lost = api::Lost::new();
+    let at = 10 + small(rest, 30) as u64;
+    lost.make_room(START + 10, 1000, 1200, log);
+    for number in 0..10u64 {
+        lost.insert(number, START + number, 7, 100, false, true);
+    }
+    lost.expire(START + at, 20);
+    lost.make_room(START + at, 300, 200, log);
+    lost.note(7, log);
+    lost.insert(10, START + 10, 7, 100, false, true);
+    lost.acked(&all(small(rest, 10) as u64, 10), log);
+    lost.note(7, log);
+    lost.note(8, log);
+}
+
+/// Looks for the MTU of a path that carries `most`.
+fn drive(mtu: &mut api::Mtu, now: u64, first: u64, most: u16, log: &mut Vec<u64>) {
+    for at in 0..24u64 {
+        let number = first.saturating_add(at);
+        if !mtu.send(now, number, log) {
+            break;
+        }
+        if mtu.size() <= most {
+            mtu.acked(number, mtu.size(), log);
+        } else {
+            mtu.probe_lost();
+        }
+        mtu.note(log);
+    }
+}
+
+/// The searches for an MTU, and how they start again.
+fn search(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let highest = match small(rest, 5) as u64 {
+        0 => 1452,
+        1 => 9000,
+        2 => 10_000,
+        3 => 65_527,
+        _ => 1201 + small(rest, 9) as u16,
+    };
+    let mut mtu = api::Mtu::new(1200, 1200, Some((highest, 1 + small(rest, 30) as u16, 600, 60)));
+    if (small(rest, 3) as u64) == 0 {
+        mtu.limit(1300 + small(rest, 200) as u16);
+    }
+    let most = 1199 + byte(rest) as u16 * 2;
+    drive(&mut mtu, START, 0, most, log);
+    drive(&mut mtu, START, 100, most, log);
+    drive(&mut mtu, START + 600, 200, most.saturating_mul(4), log);
+}
+
+/// `mtu_search_survives_migration`: any order of ACKs and losses.
+fn lost_probes(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut mtu = api::Mtu::new(1200, 1200, Some((1452, 20, 600, 60)));
+    mtu.limit(1397);
+    let schedule = byte(rest) as u32 * 4 + byte(rest) as u32 % 4;
+    for number in 0..10u32 {
+        if !mtu.send(START, number as u64, log) {
+            break;
+        }
+        if schedule >> number & 1 == 0 {
+            mtu.probe_lost();
+        } else {
+            mtu.acked(number as u64, mtu.size(), log);
+        }
+        mtu.note(log);
+    }
+    mtu.fork();
+    mtu.note(log);
+}
+
+/// Bursts of losses, before and after a packet that came.
+fn black_hole(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let searches = (small(rest, 2) as u64) == 0;
+    let mut mtu = api::Mtu::new(1400, 1200, if searches { Some((1452, 20, 600, 60)) } else { None });
+    let came = 1200 + (small(rest, 4) as u64).saturating_mul(100).min(1000) as u16;
+    let step = 1 + small(rest, 4) as u64;
+    let sizes = byte(rest);
+    mtu.acked(step.saturating_mul(4), came, log);
+    for at in 0..8u64 {
+        let size = if sizes >> at as u32 & 1 == 0 { 1300 } else { 1400 };
+        mtu.lost(at.saturating_mul(step), size);
+        if at % 4 == 3 {
+            mtu.detect(START, log);
+            mtu.note(log);
+        }
+    }
+    let _ = mtu.send(START + small(rest, 90) as u64, 100, log);
+    mtu.note(log);
+}
+
+/// `pto_covers_every_possible_peer_delay`: requests of two paths are acknowledged, lost or forgotten in any order.
+fn delays(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut state = api::Frequency::new(101, 25, 1, None);
+    for (path, packet, quarter) in [(0, 1, 90u8), (1, 1, 30), (0, 2, 60), (1, 2, 45)] {
+        state.send((quarter as u64 * 4_000_000, 3, 24_000, 1200, false), true, path, packet, log);
+        state.note(log);
+    }
+    for _ in 0..4 {
+        let action = small(rest, 10);
+        let (path, packet) = (action as u32 / 2 % 2, 1 + action as u64 / 4);
+        if action >= 8 {
+            state.forget(action as u32 % 2);
+        } else if action % 2 == 0 {
+            state.acked(path, packet);
+        } else {
+            state.lost(path, packet);
+        }
+        state.note(log);
+    }
+}
+
+/// `phases_only_move_forward`: a connection ends in any order of steps.
+fn ends(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut life = api::Life::new();
+    for _ in 0..5 {
+        let step = byte(rest);
+        life.step(step % 4, step >= 128, 42, log);
+    }
+}
+
+/// `migration_conserves_flight`: any few packets around a migration.
+fn flights(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut path = api::Trail::new(0, 12_000, true, START);
+    for _ in 0..5 {
+        let last = path.next(2).saturating_sub(1);
+        match small(rest, 7) as u64 {
+            0 => path.send(2, START, 1200, 1, log),
+            1 => path.send(2, START, 1300, 2, log),
+            2 => path.send(2, START, 1200, 0, log),
+            3 => path.lose(2, START, log),
+            4 => path.acked(2, last, None, log),
+            5 => path.migrate(START, 2, 0, 12_000, 5),
+            _ => path.validated(START, (small(rest, 2) as u64) == 0),
+        }
+        path.note(last, log);
+    }
+}
+
+/// `forget_padded_ack_after_migration`: a padded ACK counts where it went, until it's forgotten.
+fn padded_ack(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut path = api::Trail::new(0, 12_000, false, START);
+    path.send(2, START, 1300, 2, log);
+    path.migrate(START, if small(rest, 2) == 0 { 8 } else { 10 }, 0, 12_000, 5);
+    path.note(0, log);
+    for _ in 0..257 {
+        path.send(2, START, 1200, 0, log);
+    }
+    path.note(0, log);
+    path.validated(START, (small(rest, 2) as u64) == 0);
+    path.note(0, log);
+}
+
+/// The tests of the answers to challenges.
+fn challenges(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut path = api::Trail::new(0, 12_000, false, START);
+    let count = 3 + small(rest, 20) as u64;
+    let from = byte(rest);
+    let heard = (small(rest, 3) as u64).saturating_mul(40);
+    for number in 0..count {
+        path.challenged(number ^ 1, number, if from >> (number % 8) as u32 & 1 == 0 { 0 } else { 2 + (number % 2) as u8 * 2 }, 0, heard);
+    }
+    if from % 3 == 0 {
+        path.migrate(START, 2, 0, 12_000, 5);
+    }
+    for at in 0..20u64 {
+        path.answer(at % 5 != 4, log);
+    }
+    // More than are kept, so the last ones are dropped.
+    let mut full = api::Trail::new(0, 12_000, false, START);
+    for number in 0..18u64 {
+        full.challenged(number, number, 0, 0, heard);
+    }
+    for _ in 0..18 {
+        full.answer(true, log);
+    }
+}
+
+/// The tests of the bandwidth probe: rounds that raise nothing, and how long it waits then.
+fn stalls(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut probing = api::Probing::new(0xff00, START);
+    let mut now = START;
+    let mut rate = 375_000;
+    let mut acked = 0u64;
+    probing.set_target(500_000);
+    probing.steer(Some(rate), Some(100_000));
+    for _ in 0..12 {
+        let how = byte(rest);
+        for _ in 0..4 {
+            probing.send(now, 1000, &[(1, 0, 90)]);
+        }
+        probing.fill(now, 3, 0, log);
+        probing.note(log);
+        now = now.saturating_add(if how >= 192 { 3_000_000_000 } else { 200_000_000 });
+        for _ in 0..3 + small(rest, 4) as u32 {
+            probing.acked(acked);
+            acked = acked.saturating_add(1);
+        }
+        if how % 4 == 0 {
+            rate = 375_000u64.saturating_add(how as u64);
+        }
+        probing.steer(Some(rate), if how % 16 == 1 { None } else { Some(100_000) });
+        if how % 32 == 2 {
+            probing.set_target(500_000u64.saturating_add(how as u64));
+        }
+    }
+}
+
+/// `newly_acked_covers_every_range`: an ACK of many ranges, while a packet is acknowledged already and others were skipped.
+fn every_range(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut sending = api::Sending::new((byte(rest) as u64).wrapping_mul(0x0101_0101_0101_0101));
+    for _ in 0..100 {
+        sending.send((byte(rest) as u64).wrapping_mul(0x0101_0101_0101_0101), log);
+    }
+    sending.remove(36 + small(rest, 9) as u64);
+    let (gap, len) = (small(rest, 4), small(rest, 6));
+    let largest = sending.next().saturating_sub(1 + small(rest, 3) as u64);
+    let mut blocks = Vec::new();
+    blocks.push(len);
+    let mut smallest = largest.saturating_sub(len as u64);
+    let mut more = 0u64;
+    let far = gap as u64 + 2 + len as u64;
+    for _ in 0..40 {
+        if far > smallest {
+            break;
+        }
+        blocks.push(gap);
+        blocks.push(len);
+        smallest -= far;
+        more = more.saturating_add(1);
+    }
+    let ack = (largest, more, blocks, None);
+    // Numbers are only skipped among those of 1-RTT packets.
+    sending.newly_acked(0, &ack, log);
+    sending.newly_acked(2, &ack, log);
+}

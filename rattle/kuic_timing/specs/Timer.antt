@@ -1,0 +1,43 @@
+-- Deadlines, and which is the first.
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_timing.types use timer-PathTimer, timer-Timer
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, false, leb, length, ltb, ◌≡◌, ◌≢◌
+from native.List use get_or
+
+-- The deadline of a timer, if it's set.
+abbrev pub at : List (Option clock-Instant) → (index : ℕ) → Option clock-Instant
+at deadlines index = get_or deadlines index None
+
+abbrev pub timer : timer-Timer → ℕ
+timer timer-Timer.Idle = 0
+timer timer-Timer.Close = 1
+timer timer-Timer.KeyDiscard = 2
+timer timer-Timer.Pacing = 3
+timer timer-Timer.PushNewCid = 4
+timer timer-Timer.Stale = 5
+timer timer-Timer.KeepAliveProbe = 6
+
+abbrev pub path_timer : timer-PathTimer → ℕ
+path_timer timer-PathTimer.LossDetection = 0
+path_timer timer-PathTimer.PathValidation = 1
+path_timer timer-PathTimer.KeepAlive = 2
+path_timer timer-PathTimer.MaxAckDelay = 3
+
+abbrev pub is_due : Option clock-Instant → (now : clock-Instant) → Bool
+is_due (Some it) now = leb it.nanos now.nanos
+is_due None now = false
+
+abbrev pub earlier : (a b : Option clock-Instant) → Option clock-Instant
+earlier (Some a) (Some b) = cond (ltb b.nanos a.nanos) (Some b) (Some a)
+earlier (Some a) None = Some a
+earlier None b = b
+
+-- No timer is due before the first, which is one of them. Without a first, none is set.
+abbrev pub IsFirstOf : (count : ℕ) → List (Option clock-Instant) → Option clock-Instant → Type 0
+IsFirstOf count deadlines (Some first) =
+    ((index : ℕ) × (index < count) × (at deadlines index ≡ Some first)) × ((index : ℕ) (it : clock-Instant) → index < count → at deadlines index ≡ Some it → first.nanos ≤ it.nanos)
+IsFirstOf count deadlines None = (index : ℕ) → index < count → at deadlines index ≡ None
+
+abbrev pub IsFirst : List (Option clock-Instant) → Option clock-Instant → Type 0
+IsFirst deadlines first = IsFirstOf (length deadlines) deadlines first

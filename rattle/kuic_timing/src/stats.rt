@@ -1,0 +1,150 @@
+//! What a connection counts. A counter that is full stays so.
+
+use kuic_fields::Dir;
+use kuic_frame::Frame;
+use std::time::Duration;
+
+/// The datagrams that were sent or received.
+#[derive(Copy, Clone, Debug)]
+pub struct UdpStats {
+    pub datagrams: u64,
+    pub bytes: u64,
+    /// System calls, which may take many datagrams each.
+    pub ios: u64,
+}
+
+impl UdpStats {
+    pub const ZERO: UdpStats = UdpStats { datagrams: 0, bytes: 0, ios: 0 };
+
+    /// One system call sent these.
+    pub fn on_sent(&mut self, datagrams: u64, bytes: usize) {
+        self.datagrams = self.datagrams.saturating_add(datagrams);
+        self.bytes = self.bytes.saturating_add(bytes as u64);
+        self.ios = self.ios.saturating_add(1);
+    }
+}
+
+macro_rules! frame_stats {
+    ($($name:ident),*) => {
+        /// How many frames of each type were sent or received.
+        #[derive(Copy, Clone, Debug)]
+        pub struct FrameStats {
+            $(pub $name: u64,)*
+            pub handshake_done: u8,
+        }
+
+        impl FrameStats {
+            pub const ZERO: FrameStats = FrameStats { $($name: 0,)* handshake_done: 0 };
+        }
+    };
+}
+
+frame_stats!(
+    acks, ack_frequency, crypto, connection_close, data_blocked, datagram, immediate_ack, max_data, max_stream_data, max_streams_bidi,
+    max_streams_uni, new_connection_id, new_token, observed_address, path_challenge, path_response, ping, reset_stream,
+    retire_connection_id, stream_data_blocked, streams_blocked_bidi, streams_blocked_uni, stop_sending, stream
+);
+
+impl FrameStats {
+    pub fn record(&mut self, frame: &Frame<'_>) {
+        let counter = match frame {
+            Frame::Ping => &mut self.ping,
+            Frame::Ack(_) | Frame::PathAck(_) => &mut self.acks,
+            Frame::ResetStream(_) => &mut self.reset_stream,
+            Frame::StopSending(_) => &mut self.stop_sending,
+            Frame::Crypto(_) => &mut self.crypto,
+            Frame::Datagram(_) => &mut self.datagram,
+            Frame::NewToken(_) => &mut self.new_token,
+            Frame::ObservedAddress(_) => &mut self.observed_address,
+            Frame::MaxData(_) => &mut self.max_data,
+            Frame::MaxStreamData { .. } => &mut self.max_stream_data,
+            Frame::MaxStreams { dir, .. } => if *dir == Dir::Bi { &mut self.max_streams_bidi } else { &mut self.max_streams_uni },
+            Frame::DataBlocked { .. } => &mut self.data_blocked,
+            Frame::Stream(_) => &mut self.stream,
+            Frame::StreamDataBlocked { .. } => &mut self.stream_data_blocked,
+            Frame::StreamsBlocked { dir, .. } => if *dir == Dir::Bi { &mut self.streams_blocked_bidi } else { &mut self.streams_blocked_uni },
+            Frame::NewConnectionId(_) => &mut self.new_connection_id,
+            Frame::RetireConnectionId(_) => &mut self.retire_connection_id,
+            Frame::PathChallenge(_) => &mut self.path_challenge,
+            Frame::PathResponse(_) => &mut self.path_response,
+            Frame::Close(_) => &mut self.connection_close,
+            Frame::AckFrequency(_) => &mut self.ack_frequency,
+            Frame::ImmediateAck => &mut self.immediate_ack,
+            Frame::HandshakeDone => {
+                self.handshake_done = self.handshake_done.saturating_add(1);
+                return;
+            }
+            // Those of multipath are counted elsewhere, so that a connection with one path has no counters for them.
+            _ => return,
+        };
+        *counter = counter.saturating_add(1);
+    }
+}
+
+/// What a path counts, and how it is now.
+#[derive(Copy, Clone, Debug)]
+pub struct PathStats {
+    pub rtt: Duration,
+    pub min_rtt: Duration,
+    /// The congestion window.
+    pub cwnd: u64,
+    /// Bytes a second, if the congestion controller has an estimate.
+    pub bandwidth_estimate: Option<u64>,
+    pub current_mtu: u16,
+    pub counters: PathCounters,
+}
+
+/// What a path counts.
+#[derive(Copy, Clone, Debug)]
+pub struct PathCounters {
+    pub congestion_events: u64,
+    pub spurious_congestion_events: u64,
+    pub lost_packets: u64,
+    pub lost_bytes: u64,
+    pub sent_packets: u64,
+    pub sent_plpmtud_probes: u64,
+    pub lost_plpmtud_probes: u64,
+    pub sent_bandwidth_probes: u64,
+    pub sent_bandwidth_probe_bytes: u64,
+    pub black_holes_detected: u64,
+    /// How long data waited for room in the congestion window.
+    pub cwnd_blocked: Duration,
+    /// How long data waited for the pacer.
+    pub pacing_blocked: Duration,
+}
+
+impl PathCounters {
+    pub const ZERO: PathCounters = PathCounters {
+        congestion_events: 0,
+        spurious_congestion_events: 0,
+        lost_packets: 0,
+        lost_bytes: 0,
+        sent_packets: 0,
+        sent_plpmtud_probes: 0,
+        lost_plpmtud_probes: 0,
+        sent_bandwidth_probes: 0,
+        sent_bandwidth_probe_bytes: 0,
+        black_holes_detected: 0,
+        cwnd_blocked: Duration::ZERO,
+        pacing_blocked: Duration::ZERO,
+    };
+
+    /// Adds what another path counted.
+    pub fn add(&mut self, other: &PathCounters) {
+        // It names all fields, so one that is added later can't be left out.
+        *self = PathCounters {
+            congestion_events: self.congestion_events.saturating_add(other.congestion_events),
+            spurious_congestion_events: self.spurious_congestion_events.saturating_add(other.spurious_congestion_events),
+            lost_packets: self.lost_packets.saturating_add(other.lost_packets),
+            lost_bytes: self.lost_bytes.saturating_add(other.lost_bytes),
+            sent_packets: self.sent_packets.saturating_add(other.sent_packets),
+            sent_plpmtud_probes: self.sent_plpmtud_probes.saturating_add(other.sent_plpmtud_probes),
+            lost_plpmtud_probes: self.lost_plpmtud_probes.saturating_add(other.lost_plpmtud_probes),
+            sent_bandwidth_probes: self.sent_bandwidth_probes.saturating_add(other.sent_bandwidth_probes),
+            sent_bandwidth_probe_bytes: self.sent_bandwidth_probe_bytes.saturating_add(other.sent_bandwidth_probe_bytes),
+            black_holes_detected: self.black_holes_detected.saturating_add(other.black_holes_detected),
+            cwnd_blocked: self.cwnd_blocked.saturating_add(other.cwnd_blocked),
+            pacing_blocked: self.pacing_blocked.saturating_add(other.pacing_blocked),
+        };
+    }
+}

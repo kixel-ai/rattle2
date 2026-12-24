@@ -1,0 +1,12 @@
+-- Frames in the order of their offsets.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_resend.types use frames-Crypto
+from RattleGenerated.Prelude use List, [], ◌≤◌, ◌∷◌
+
+abbrev pub All : (frames-Crypto → Type 0) → List frames-Crypto → Type 0
+All _ [] = Unit {0}
+All P (it ∷ rest) = P it × All P rest
+
+abbrev pub Ordered : List frames-Crypto → Type 0
+Ordered [] = Unit {0}
+Ordered (it ∷ rest) = All (λ later. it.offset ≤ later.offset) rest × Ordered rest

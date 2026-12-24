@@ -48,6 +48,26 @@ fn record(scripts: &[Script]) {
     }
 }
 
+/// A shorter input that they answer differently.
+fn shrink(script: Script, mut bytes: Vec<u8>) -> Vec<u8> {
+    let differ = |bytes: &[u8]| (script.kuic)(bytes) != (script.port)(bytes);
+    let mut size = bytes.len();
+    while size > 0 {
+        let mut at = 0;
+        while at < bytes.len() {
+            let mut less = bytes.clone();
+            less.drain(at..bytes.len().min(at + size));
+            if differ(&less) {
+                bytes = less;
+            } else {
+                at += size;
+            }
+        }
+        size /= 2;
+    }
+    bytes
+}
+
 fn fuzz(scripts: &[Script], count: u64) {
     let threads = 8;
     std::thread::scope(|scope| {
@@ -59,7 +79,14 @@ fn fuzz(scripts: &[Script], count: u64) {
                     for round in 0..count / threads {
                         let bytes = input(&mut random, 300);
                         let (real, port) = ((script.kuic)(&bytes), (script.port)(&bytes));
-                        assert_eq!(real, port, "{} {}", script.name, hex(&bytes));
+                        if real != port {
+                            let bytes = shrink(script, bytes);
+                            panic!(
+                                "{}: kuic and the port differ for {}",
+                                script.name,
+                                hex(&bytes)
+                            );
+                        }
                         if round < 1000 {
                             answers.insert(real);
                         }

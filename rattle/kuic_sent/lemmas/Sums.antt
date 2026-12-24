@@ -1,0 +1,112 @@
+-- What packets add up to, as some come and go.
+mod Sums {𝓁} where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_sent.specs.Chunks {𝓁} use Value
+from Rattle.kuic_sent.specs.Entries use Each, EndsBefore, Rising, find, replaced, without
+from Rattle.kuic_sent.specs.Lemmas.Listed use each_join, each_map, each_replaced, each_without, eq_false, eq_true, kept, none_kept, rising_without, same
+from Rattle.kuic_sent.specs.Sent {𝓁} use Fit, Forgets, Inserts, IsWeight, Same, counts, sum
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, inl, inr, length, refl, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub sum_push : (weigh : Value → ℕ) (all : List (ℕ × Value)) (number : ℕ) (packet : Value) → sum weigh (all ++ [ (number, packet) ]) ≡ sum weigh all + weigh packet
+sum_push weigh [] number packet = omega
+sum_push weigh (it ∷ rest) number packet = omega (sum_push weigh rest number packet)
+
+-- One that is taken out counts no more.
+pub sum_out : (weigh : Value → ℕ) (all : List (ℕ × Value)) (number : ℕ) (packet : Value) → Rising all → find number all ≡ Some packet
+    → sum weigh (without number all) + weigh packet ≡ sum weigh all
+sum_out weigh [] number packet rising is = absurd (grind only (is))
+sum_out weigh (it ∷ rest) number packet rising is = elim (same it.0 number) [
+    inl here ↦
+      let stay = kept number rest (each_map rest (λ later over. omega (over, here)) rising.0) in
+      let found : Some it.1 ≡ Some packet = subst (λ b. cond b (Some it.1) (find number rest) ≡ Some packet) (eq_true it.0 number here) is in
+      let packet_ : it.1 ≡ packet = grind only (found) in
+      rw (eq_true it.0 number here, stay, ← packet_) omega
+    | inr other ↦
+      let found = subst (λ b. cond b (Some it.1) (find number rest) ≡ Some packet) (eq_false it.0 number other) is in
+      rw (eq_false it.0 number other) (omega (sum_out weigh rest number packet rising.1 found))
+  ]
+
+pub sum_replaced : (weigh : Value → ℕ) (all : List (ℕ × Value)) (number : ℕ) (old new : Value) → find number all ≡ Some old → weigh new ≡ weigh old
+    → sum weigh (replaced number new all) ≡ sum weigh all
+sum_replaced weigh [] number old new is weighs = refl
+sum_replaced weigh (it ∷ rest) number old new is weighs = elim (same it.0 number) [
+    inl here ↦
+      let found : Some it.1 ≡ Some old = subst (λ b. cond b (Some it.1) (find number rest) ≡ Some old) (eq_true it.0 number here) is in
+      let old_ : it.1 ≡ old = grind only (found) in
+      rw (eq_true it.0 number here, old_, weighs) refl
+    | inr other ↦
+      let found = subst (λ b. cond b (Some it.1) (find number rest) ≡ Some old) (eq_false it.0 number other) is in
+      rw (eq_false it.0 number other) (ap (λ n. weigh it.1 + n) (sum_replaced weigh rest number old new found weighs))
+  ]
+
+-- Rising numbers below a limit are no more than that.
+pub crowd : (all : List (ℕ × Value)) (low limit : ℕ) → Rising all → Each (λ it. low ≤ it) all → EndsBefore all limit → low ≤ limit → length all + low ≤ limit
+crowd [] low limit rising from ends fits = omega fits
+crowd (it ∷ rest) low limit rising from ends fits =
+    omega (crowd rest (suc it.0) limit rising.1 (each_map rest (λ n over. omega over) rising.0) ends.1 (omega ends.0), from.0)
+
+pub from_zero : (all : List (ℕ × Value)) → Each (λ it. 0 ≤ it) all
+from_zero [] = _
+from_zero (it ∷ rest) = (omega, from_zero rest)
+
+pub few : (all : List (ℕ × Value)) (limit : ℕ) → Rising all → EndsBefore all limit → length all ≤ limit
+few all limit rising ends = omega (crowd all 0 limit rising (from_zero all) ends omega)
+
+pub counts_few : (all : List (ℕ × Value)) → sum counts all ≤ length all
+counts_few [] = omega
+counts_few (it ∷ rest) =
+    let one : counts it.1 ≤ 1 = grind in
+    omega (one, counts_few rest)
+
+pub fit_push : (all : List (ℕ × Value)) (number : ℕ) (packet : Value) → Fit all → packet.size < 2 ^ 16 → Fit (all ++ [ (number, packet) ])
+fit_push [] number packet fit fits = (fits, _)
+fit_push (it ∷ rest) number packet fit fits = (fit.0, fit_push rest number packet fit.1 fits)
+
+pub fit_without : (all : List (ℕ × Value)) (number : ℕ) → Fit all → Fit (without number all)
+fit_without [] number fit = _
+fit_without (it ∷ rest) number fit = elim (same it.0 number) [
+    inl here ↦ rw (eq_true it.0 number here) (fit_without rest number fit.1)
+    | inr other ↦ rw (eq_false it.0 number other) (fit.0, fit_without rest number fit.1)
+  ]
+
+pub fit_replaced : (all : List (ℕ × Value)) (number : ℕ) (new : Value) → Fit all → new.size < 2 ^ 16 → Fit (replaced number new all)
+fit_replaced [] number new fit fits = _
+fit_replaced (it ∷ rest) number new fit fits = elim (same it.0 number) [
+    inl here ↦ rw (eq_true it.0 number here) (fits, fit.1)
+    | inr other ↦ rw (eq_false it.0 number other) (fit.0, fit_replaced rest number new fit.1 fits)
+  ]
+
+pub fit_found : (all : List (ℕ × Value)) (number : ℕ) (packet : Value) → Fit all → find number all ≡ Some packet → packet.size < 2 ^ 16
+fit_found [] number packet fit is = absurd (grind only (is))
+fit_found (it ∷ rest) number packet fit is = elim (same it.0 number) [
+    inl here ↦
+      let found : Some it.1 ≡ Some packet = subst (λ b. cond b (Some it.1) (find number rest) ≡ Some packet) (eq_true it.0 number here) is in
+      let packet_ : it.1 ≡ packet = grind only (found) in
+      subst (λ it. it.size < 2 ^ 16) packet_ fit.0
+    | inr other ↦ fit_found rest number packet fit.1 (subst (λ b. cond b (Some it.1) (find number rest) ≡ Some packet) (eq_false it.0 number other) is)
+  ]
+
+pub same_refl : (all : List (ℕ × Value)) → Same all all
+same_refl all = ((λ weigh is. refl), (λ limit ends. ends), (λ fit. fit))
+
+pub same_then : (one two three : List (ℕ × Value)) → Same one two → Same two three → Same one three
+same_then one two three first second =
+    ((λ weigh is. second.0 weigh is ∙ first.0 weigh is), (λ limit ends. second.1 limit (first.1 limit ends)), (λ fit. second.2 (first.2 fit)))
+
+-- A packet that changed in other ways only.
+pub same_replaced : (all : List (ℕ × Value)) (number : ℕ) (old new : Value) → find number all ≡ Some old
+    → new.generation ≡ old.generation → new.size ≡ old.size → new.ack_eliciting ≡ old.ack_eliciting → Same all (replaced number new all)
+same_replaced all number old new is generation size asks =
+    ((λ weigh weighs. sum_replaced weigh all number old new is (weighs new old generation size asks)), (λ limit ends. each_replaced number new all ends),
+      (λ fit. fit_replaced all number new fit (rw size (fit_found all number old fit is))))
+
+pub forgets_none : (number : ℕ) (old new : List (ℕ × Value)) (it : Option Value) → it ≡ find number old → new ≡ without number old → Forgets old new it
+forgets_none number old new None is rest = rest ∙ none_kept number old (sym is)
+forgets_none number old new (Some it) is rest = (number, sym is, rest)
+
+-- What is left of the invariants when one is forgotten.
+pub forgets_ends : (old new : List (ℕ × Value)) (it : Option Value) (limit : ℕ) → Forgets old new it → EndsBefore old limit → EndsBefore new limit
+forgets_ends old new None limit forgets ends = rw forgets ends
+forgets_ends old new (Some it) limit forgets ends = rw forgets.2 (each_without {P = λ n. n < limit} forgets.0 old ends)

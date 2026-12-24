@@ -580,6 +580,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuic_recovery"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "kuic_wire"
 version = "0.0.0"
 dependencies = [

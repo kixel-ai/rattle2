@@ -10,8 +10,8 @@ ghost { from Rattle.kuic_packet.specs use MaySeal, next };
 /// How long the connection IDs are.
 const CID: usize = 8;
 
-/// Appends a packet with a short header to the bytes, and returns whether it could. Its number is above all that the key sealed. If not, none of its payload is left
-/// there.
+/// Appends a packet with a short header to the bytes, and returns whether it could. If not, none of its payload is left there.
+/// Its number has to be above all that the key sealed.
 #[total]
 pub fn seal(out: &mut Vec<u8>, keys: &mut Keys, number: u64, payload: &[u8]) -> bool
     requires { MaySeal keys.old.seal.sent 0 number }

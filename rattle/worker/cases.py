@@ -5,7 +5,7 @@ import random
 SEED = 1
 random.seed(SEED)
 
-# The shortest that notice the mistakes `TESTED` in bugs.py, as (what, for whom) for each byte. Random ones rarely do.
+# The shortest that notice a mistake in a hand-over, as (what, for whom) for each byte. Random ones rarely do.
 HAND_OVERS = [
     # Whoever takes a track over has to go on from the right group.
     "14/0 7/12 8/12 2/6 14/4 7/1 9/10",

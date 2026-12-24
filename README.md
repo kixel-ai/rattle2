@@ -474,7 +474,7 @@ All of this ran on the executables that have a verdict:
   - Wycheproof, from [its own repository](parity/crypto/fetch.sh): all 1,076 tests of X25519, HMAC-SHA-384 and 512 and ML-DSA-65, and the 66 of AES-GCM with a key, nonce and tag of the sizes that it takes.
   - 4,500 random inputs of X25519, SHA-2, HMAC and AES-GCM, and 25 keys of ML-DSA-65 with damaged signatures too. [`rind`](https://github.com/kixel-ai/rind) and [`aws-lc-rs`](https://github.com/aws/aws-lc-rs) give the same answers.
   - 150 JWS that we signed, damaged or wrote another way.
-  - Handshakes with `rustls` in both directions, on `rind` and on `aws-lc`, with several records each way and a clean end. In both, the client refuses a wrong name, an expired chain and a damaged record, and the handshake fails if one side has only X25519. Rattle's client also refuses a damaged certificate.
+  - Handshakes with `rustls` in both directions, on `rind` and on `aws-lc`, with several records each way and a clean end. Rattle's client refuses a wrong name, an expired chain, a damaged certificate and a damaged record. Its server refuses a name that isn't its own, and `rustls` refuses an expired chain or a damaged record from it. Neither direction connects if `rustls` offers only X25519.
 
 ### What it costs
 

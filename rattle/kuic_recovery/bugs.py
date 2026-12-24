@@ -9,7 +9,7 @@ BUGS = {
     "kuic_numbers": [
         # The window is off by one, so its oldest number counts as one that came.
         ("dedup.rt", "if back == 0 || back > WINDOW {", "if back == 0 || back >= WINDOW {", "dedup-impl-Dedup-insert", "returns", "own::own"),
-        ("dedup.rt", "if smallest < upper {", "if smallest <= upper {", "dedup-impl-Dedup-smallest_missing", "returns", "script::number"),
+        ("dedup.rt", "if smallest < upper {", "if smallest <= upper {", "dedup-impl-Dedup-smallest_missing", "returns", "own::own"),
         # Gives a number twice.
         ("filter.rt", "        self.next += 1;\n        Some(number)", "        Some(number)", "filter-impl-SentNumbers-take", "returns-clause-takes", "script::number"),
         ("filter.rt", "if number == self.next { number + 1 } else { number }", "number", "filter-impl-PacketNumberFilter-peek", "returns", "script::number"),
@@ -102,6 +102,12 @@ UNSEEN = [
     ("kuic_timing", "ack_frequency.rt", "            if sequence <= last {", "            if sequence < last {", "script::frequency"),
     # Never looks for a larger MTU again.
     ("kuic_probe", "mtu.rt", "Phase::Complete(now.saturating_add(self.settings.interval))", "Phase::Complete(Instant::from_nanos(u64::MAX))", "script::mtu"),
+    # Never acknowledges the last packet of a range.
+    ("kuic_spaces", "numbers.rt", "        if number > end {", "        if number >= end {", "own::own"),
+    # Believes an ACK of a number that was never sent.
+    ("kuic_spaces", "numbers.rt", "if space == SpaceId::Data && filter.is_skipped(start, end) {", "if space != SpaceId::Data && filter.is_skipped(start, end) {", "own::own"),
+    # Sends an older status of a path in place of the newest.
+    ("kuic_resend", "path_frames.rt", "queued.1 = queued.1.max(sequence);", "queued.1 = queued.1.min(sequence);", "script::queue"),
 ]
 
 ALONE = [

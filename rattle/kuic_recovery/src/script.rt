@@ -119,6 +119,9 @@ pub fn number_cases(bytes: &[u8]) -> u64 {
                 }
                 let first = number(&mut rest) % 200;
                 sending.acked(first, first.saturating_add(below(&mut rest, 8)), &mut log);
+                let next = sending.next();
+                sending.remove(next.saturating_sub(below(&mut rest, 12)));
+                sending.newly_acked(kind, &ack(&mut rest, next.saturating_sub(1 + kind as u64 % 3), None), &mut log);
             }
             _ => now = now.saturating_add(kind as u64 % 8 * 1000),
         }
@@ -252,7 +255,12 @@ pub fn queue_cases(bytes: &[u8]) -> u64 {
                 queue.retire(kind as u32 % 3, byte(&mut rest) as u64, count, below(&mut rest, 4), &mut log);
             }
             192..=223 => queue.pop(&mut log),
-            _ => queue.forget(kind, below(&mut rest, 32)),
+            224..=239 => queue.forget(kind, below(&mut rest, 32)),
+            _ => {
+                for _ in 0..1 + kind % 16 {
+                    queue.path(byte(&mut rest), small(&mut rest, 4) as u32, number(&mut rest));
+                }
+            }
         }
         queue.note(kind % 8 == 5, &mut log);
     }
@@ -427,7 +435,8 @@ pub fn frequency_cases(bytes: &[u8]) -> u64 {
             }
             128..=175 => state.acked(path, old),
             176..=207 => state.lost(path, old),
-            208..=211 => state.forget(path),
+            208..=210 => state.forget(path),
+            211 => state.said(delay(&mut rest)),
             _ => state.received(below(&mut rest, 40), number(&mut rest).saturating_mul(100), &mut log),
         }
         state.note(&mut log);
@@ -522,7 +531,7 @@ pub fn path_cases(bytes: &[u8]) -> u64 {
             }
             152..=163 => path.migrate(now, byte(&mut rest) % 16, byte(&mut rest), 900 + byte(&mut rest) as u64 * 50, old),
             164..=171 => path.validated(now, kind % 4 != 0),
-            172..=174 => path.rebuild(now, 1000 + byte(&mut rest) as u64 * 30),
+            172..=174 => path.rebuild(now, 1000 + byte(&mut rest) as u64 * 30, &mut log),
             175..=180 => path.heard(now, kind % 4 == 0),
             181..=184 => path.wait(now, if kind % 2 == 0 { None } else { Some(now.saturating_add(byte(&mut rest) as u64 * 10)) }),
             185..=190 => path.observe(now, kind % 4 == 0),

@@ -25,13 +25,6 @@ impl Store {
         Store { sparse: BTreeMap::new(), chunks: Chunks::new() }
     }
 
-    /// Whether there is no value.
-    pub fn is_empty(&self) -> bool
-        ensures { result ≡ eqb (length (specs.all self.now)) 0 }
-    {
-        self.chunks.is_empty() && self.sparse.is_empty()
-    }
-
     /// The highest number.
     pub fn last(&self) -> Option<u64>
         ensures { elim result [ Some it ↦ specs.Last (specs.all self.now) it | None ↦ specs.all self.now ≡ [] ] }

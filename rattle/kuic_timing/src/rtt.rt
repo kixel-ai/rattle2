@@ -61,18 +61,6 @@ impl RttEstimator {
         Duration::from_nanos(self.nanos().max(self.latest))
     }
 
-    pub fn latest(&self) -> Duration
-        ensures { specs.nanos result ≡ self.now.latest }
-    {
-        Duration::from_nanos(self.latest)
-    }
-
-    pub fn var(&self) -> Duration
-        ensures { specs.nanos result ≡ self.now.var }
-    {
-        Duration::from_nanos(self.var)
-    }
-
     pub fn min(&self) -> Duration
         ensures { (specs.nanos result ≡ self.now.min) × (self.now.min ≤ specs.nanos_of self.now) }
     {

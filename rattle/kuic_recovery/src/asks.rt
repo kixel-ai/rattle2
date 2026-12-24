@@ -1,12 +1,12 @@
 //! How often the peer acknowledges, and what each frame counts for.
 
-use crate::log::{nanos, note_flag, var};
+use crate::log::{nanos, note_bytes, note_flag, var};
 use kuic_fields::PathId;
 use kuic_frame::Frames;
 use kuic_frame::control::AckFrequency;
 use kuic_settings::transport;
 use kuic_timing::AckFrequencyState;
-use kuic_timing::ack_frequency::{BadDelay, Flow, Limits};
+use kuic_timing::ack_frequency::{Flow, Limits};
 use kuic_timing::stats::{FrameStats, PathCounters, UdpStats};
 use std::time::Duration;
 
@@ -68,6 +68,11 @@ impl Frequency {
         self.state.forget_path(PathId(path));
     }
 
+    /// The peer said its own delay, in milliseconds.
+    pub fn said(&mut self, delay: u64) {
+        self.state.set_peer_max_ack_delay(Duration::from_millis(delay));
+    }
+
     /// The peer asks us, with a delay in microseconds.
     pub fn received(&mut self, sequence: u64, delay: u64, log: &mut Vec<u64>) {
         let frame = AckFrequency {
@@ -76,16 +81,20 @@ impl Frequency {
             request_max_ack_delay: var(delay),
             reordering_threshold: var(0),
         };
-        log.push(match self.state.received(&frame) {
-            Ok(new) => new as u64,
-            Err(BadDelay::Short) => 2,
-            Err(BadDelay::Long) => 3,
-        });
+        match self.state.received(&frame) {
+            Ok(new) => log.push(new as u64),
+            Err(bad) => note_bytes(log, bad.reason().as_bytes()),
+        }
     }
 
     pub fn note(&self, log: &mut Vec<u64>) {
         log.push(nanos(self.state.max_ack_delay()));
         log.push(nanos(self.state.max_ack_delay_for_pto()));
+        if let Some(request) = self.state.latest() {
+            log.push(request.ack_eliciting_threshold);
+            log.push(nanos(request.max_ack_delay));
+        }
+        log.push(7);
     }
 }
 

@@ -786,11 +786,14 @@ Seven more crates know what a connection sent and received, and when it has to a
 | A path's packets are all dropped with it. A slot never drops its value, and to leak is safe, so only [one contract](rattle/kuic_sent/src/chunks.rt) says so | **Proven** for `Chunks::clear`, and **tested** with AddressSanitizer and Miri |
 | The next deadline is the first one that is set. A connection's phase only moves forward, and it keeps its first reason to close | **Proven** |
 | The MTU rises only when a probe is acknowledged, and no probe is larger than what the peer takes | **Proven** |
+| Which packets an ACK is the first to acknowledge, and that one of a skipped number is an error ([`newly_acked`](rattle/kuic_spaces/src/numbers.rt)). What waits to be sent again. When a path asks for fewer ACKs | Only **tested**, as in the last row. No contract says what they do, only that they end and never panic |
 | What a key does. [`OpenKey`](rattle/kuic_spaces/src/keys.rt) says what we ask of one | Trusted. The tests' keys only mix bytes |
 | When a loss is found, what an ACK does to the round trip, and which timer is set then. That is `kuic`'s connection, which [isn't ported yet](quest/m10/kuic-connection.md) | Neither |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just kuic-recovery` on 200,000 random inputs of each kind |
 
-`just kuic-recovery-bugs` plants 47 bugs. Rattle refuses 43 of them, such as a window that is off by one, a loss that counts twice, and a timer that is set once and never again. Its contracts say nothing of the other 4, such as an ACK's timer that is never set again. Those give other answers than `kuic` in the scripts, as do most that Rattle refuses.
+The scripts reach every function of the seven crates.
+
+`just kuic-recovery-bugs` plants 50 bugs. Rattle refuses 43 of them, such as a window that is off by one, a loss that counts twice, and a timer that is set once and never again. Its contracts say nothing of the other 7, such as an ACK's timer that is never set again, or an ACK that leaves out the last packet of each range. Those give other answers than `kuic` in the scripts, as do most that Rattle refuses.
 
 **It differs from `kuic` in shape, and in a few answers:**
 
@@ -807,11 +810,11 @@ Seven more crates know what a connection sent and received, and when it has to a
 
 | Instructions for each packet | `kuic` | Ours | |
 |---|---:|---:|---:|
-| Sent and acknowledged, 10 in flight | 825 | 969 | +17% |
-| The same, 1,000 in flight | 831 | 984 | +18% |
-| The same, and one in 10 is lost | 859 | 1,011 | +18% |
-| The same as the second, without stream data | 794 | 807 | +2% |
-| Received, with an ACK for every other one | 407 | 346 | -15% |
+| Sent and acknowledged, 10 in flight | 823 | 967 | +17% |
+| The same, 1,000 in flight | 836 | 983 | +18% |
+| The same, and one in 10 is lost | 858 | 1,010 | +18% |
+| The same as the second, without stream data | 792 | 807 | +2% |
+| Received, with an ACK for every other one | 408 | 349 | -14% |
 
 Nearly all of the difference is the stream frames of a packet. `kuic` keeps the first one inline, and ours are a `Vec`, which allocates.
 

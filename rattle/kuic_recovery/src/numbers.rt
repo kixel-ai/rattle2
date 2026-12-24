@@ -1,9 +1,16 @@
 //! The numbers of packets that come and go.
 
 use crate::log::{nanos, note_bytes, note_flag, note_ranges, note_some, note_time, var};
+use crate::lost::frame;
+use crate::script::Ack;
+use crate::sent::{plain, put};
+use crate::trail::space;
 use kio::clock::Instant;
+use kuic_base::array_range_set::ArrayRangeSet;
 use kuic_frame::control::AckFrequency;
-use kuic_numbers::{Arrivals, Dedup, PacketNumberFilter, PendingAcks, Random, SentNumbers};
+use kuic_numbers::{Arrivals, Dedup, PacketNumberFilter, PendingAcks, Random};
+use kuic_sent::SentPackets;
+use kuic_spaces::NumberSpace;
 use std::time::Duration;
 
 /// One less than how many numbers a space has.
@@ -115,19 +122,46 @@ impl Received {
 /// The numbers that are sent, and those that are skipped.
 #[derive(Drop)]
 pub struct Sending {
-    numbers: SentNumbers,
+    space: NumberSpace,
     filter: PacketNumberFilter,
+    packets: SentPackets,
 }
 
 impl Sending {
     pub fn new(draw: u64) -> Sending {
-        Sending { numbers: SentNumbers::new(), filter: PacketNumberFilter::new(&mut Draw(draw)) }
+        Sending {
+            space: NumberSpace::new(Instant::from_nanos(0)),
+            filter: PacketNumberFilter::new(&mut Draw(draw)),
+            packets: SentPackets::new(),
+        }
     }
 
     pub fn send(&mut self, draw: u64, log: &mut Vec<u64>) {
-        log.push(self.filter.peek(&self.numbers));
-        note_some(log, self.filter.take(&mut Draw(draw), &mut self.numbers));
-        log.push(self.numbers.next());
+        log.push(self.filter.peek(&self.space.sent));
+        let number = self.filter.take(&mut Draw(draw), &mut self.space.sent);
+        note_some(log, number);
+        if let Some(number) = number {
+            let _ = put(&mut self.packets, number, plain(0, 0, 1200, true));
+        }
+        log.push(self.next());
+    }
+
+    /// The number after the last.
+    pub fn next(&self) -> u64 {
+        self.space.sent.next()
+    }
+
+    /// A packet is acknowledged, or lost.
+    pub fn remove(&mut self, number: u64) {
+        let _ = self.packets.remove(number);
+    }
+
+    /// The packets that an ACK is the first to acknowledge, or that it has one which was never sent.
+    pub fn newly_acked(&self, kind: u8, ack: &Ack, log: &mut Vec<u64>) {
+        let Some(ack) = frame(ack) else { return };
+        let mut newly = ArrayRangeSet::new();
+        note_flag(log, self.space.newly_acked(&self.packets, &self.filter, space(kind), &ack, &mut newly).is_ok());
+        note_ranges(log, &newly);
     }
 
     /// Whether the peer may acknowledge these.

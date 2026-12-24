@@ -2,10 +2,15 @@
 
 use super::super::receive_timestamps::Log;
 use super::super::spaces::{NumberSpace, PacketNumberFilter};
+use super::lost::frame;
+use super::sent::plain;
+use super::trail::space;
 use super::{LAST, note_bytes, note_flag, note_ranges, note_some, note_time, var};
 use crate::entropy::{self, pick};
 use crate::packet::SpaceId;
-use crate::{Duration, duration_nanos, frame, instant};
+use crate::range_set::ArrayRangeSet;
+use crate::script::Ack;
+use crate::{Duration, duration_nanos, frame::AckFrequency, instant};
 
 /// What came in a space.
 pub(crate) struct Received {
@@ -58,7 +63,7 @@ impl Received {
     }
 
     pub(crate) fn ask(&mut self, eliciting: u64, reordering: u64) {
-        let frame = frame::AckFrequency {
+        let frame = AckFrequency {
             sequence: var(0),
             ack_eliciting_threshold: var(eliciting),
             request_max_ack_delay: var(0),
@@ -120,7 +125,28 @@ impl Sending {
         log.push(self.filter.peek(&self.space));
         let number = self.filter.allocate(&mut entropy::rng(), &mut self.space);
         note_some(log, Some(number));
-        log.push(self.space.next_packet_number);
+        self.space
+            .sent_packets
+            .insert(number, plain(0, 0, 1200, true));
+        log.push(self.next());
+    }
+
+    pub(crate) fn next(&self) -> u64 {
+        self.space.next_packet_number
+    }
+
+    pub(crate) fn remove(&mut self, number: u64) {
+        self.space.sent_packets.remove(number);
+    }
+
+    pub(crate) fn newly_acked(&self, kind: u8, ack: &Ack, log: &mut Vec<u64>) {
+        let Some(ack) = frame(ack) else { return };
+        let mut newly = ArrayRangeSet::new();
+        let answer = self
+            .space
+            .newly_acked(&self.filter, space(kind), &ack, &mut newly);
+        note_flag(log, answer.is_ok());
+        note_ranges(log, &newly);
     }
 
     pub(crate) fn acked(&self, first: u64, last: u64, log: &mut Vec<u64>) {

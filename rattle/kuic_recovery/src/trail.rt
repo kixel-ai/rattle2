@@ -10,7 +10,7 @@ use crate::script::Ack;
 use crate::sent::note_stamp;
 use crate::streams::{Toy, meta};
 use kio::clock::Instant;
-use kongest::{Delivery, Sent};
+use kongest::{Delivery, Init, Sent};
 use kuic_base::varint::VarInt;
 use kuic_fields::ConnectionId;
 use kuic_frame::StreamMeta;
@@ -281,8 +281,15 @@ impl Trail {
     }
 
     /// Each address has another controller.
-    pub fn rebuild(&mut self, now: u64, window: u64) {
-        let previous = if self.path.previous().is_some() { Some(Control(window)) } else { None };
+    pub fn rebuild(&mut self, now: u64, window: u64, log: &mut Vec<u64>) {
+        note_init(log, self.path.data.init(Instant::from_nanos(now), 7));
+        let previous = match self.path.previous() {
+            Some(prev) => {
+                note_init(log, prev.data.init(Instant::from_nanos(now), 7));
+                Some(Control(window))
+            }
+            None => None,
+        };
         self.path.rebuild_congestion(Instant::from_nanos(now), Control(window), previous);
     }
 
@@ -444,6 +451,14 @@ impl Trail {
         note_queue(log, &self.pending);
         log.push(self.streams.resent);
     }
+}
+
+/// Notes what a controller starts with.
+fn note_init(log: &mut Vec<u64>, it: Init) {
+    log.push(it.now.to_nanos());
+    log.push(it.mtu as u64);
+    log.push(nanos(it.rtt));
+    log.push(it.seed);
 }
 
 fn note_address(log: &mut Vec<u64>, ip: IpAddr, port: u16) {

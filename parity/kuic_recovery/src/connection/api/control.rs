@@ -5,8 +5,19 @@ use super::resend::address;
 use crate::congestion::{
     Ack, Ce, Controller, Delivery, Factory, Init, Loss, Metrics, Packet, Sent,
 };
-use crate::{Instant, instant, transport};
+use crate::{Duration, Instant, duration_nanos, instant, nanos, transport};
+use std::cell::RefCell;
 use std::sync::Arc;
+
+thread_local! {
+    /// What `kuic` told its controllers, which it keeps to itself.
+    static HEARD: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Takes what controllers were built with, and heard of the frequency of ACKs, since the last call.
+pub(super) fn heard() -> Vec<u64> {
+    HEARD.take()
+}
 
 /// `kuic` can only look at what is in its box, so the script steers what is behind it.
 #[derive(Copy, Clone)]
@@ -29,7 +40,15 @@ impl Control {
 }
 
 impl Factory for Control {
-    fn build(self: Arc<Self>, _: Init) -> Box<dyn Controller> {
+    fn build(self: Arc<Self>, init: Init) -> Box<dyn Controller> {
+        HEARD.with_borrow_mut(|it| {
+            it.extend([
+                nanos(init.now),
+                init.mtu.into(),
+                duration_nanos(init.rtt),
+                init.seed,
+            ]);
+        });
         Box::new(*self)
     }
 }
@@ -40,6 +59,10 @@ impl Controller for Control {
     fn on_loss(&mut self, _: Loss<'_>, _: &Delivery) {}
     fn on_ce(&mut self, _: Ce) {}
     fn on_mtu_update(&mut self, _: u16) {}
+
+    fn on_ack_frequency_update(&mut self, threshold: u64, delay: Duration) {
+        HEARD.with_borrow_mut(|it| it.extend([threshold, duration_nanos(delay)]));
+    }
 
     fn needs_dense_acks(&self) -> bool {
         self.dense

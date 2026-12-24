@@ -1,6 +1,6 @@
 //! What waits to be sent again.
 
-use super::super::spaces::{NumberSpace, PacketSpace, Retransmits, ThinRetransmits};
+use super::super::spaces::{NumberSpace, PacketSpace, PathFrames, Retransmits, ThinRetransmits};
 use super::super::streams::StreamsState;
 use super::{note_bytes, note_flag, note_some, var};
 use crate::frame::{Crypto, StopSending};
@@ -105,6 +105,7 @@ pub(crate) struct Queue {
     numbers: NumberSpace,
     streams: StreamsState,
     sent: ThinRetransmits,
+    frames: PathFrames,
 }
 
 impl Queue {
@@ -114,6 +115,7 @@ impl Queue {
             numbers: NumberSpace::new(instant(0)),
             streams: StreamsState::new(streams),
             sent: ThinRetransmits::default(),
+            frames: PathFrames::default(),
         }
     }
 
@@ -123,6 +125,7 @@ impl Queue {
 
     pub(crate) fn requeue(&mut self, log: &mut Vec<u64>) {
         let sent = std::mem::take(&mut self.sent);
+        note_flag(log, sent.get().is_some());
         note_flag(log, self.space.pending.requeue(sent, &self.streams));
     }
 
@@ -164,6 +167,19 @@ impl Queue {
         }
     }
 
+    pub(crate) fn path(&mut self, kind: u8, id: u32, value: u64) {
+        let (path, frames) = (path::Id(id), &mut self.frames);
+        match kind % 8 {
+            0 => frames.abandon(path, var(value)),
+            1 => frames.cids_blocked(path),
+            2 => frames.cids_unblocked(path),
+            3 | 4 => frames.status(path, value),
+            5 => frames.forget_path(path),
+            6 => frames.max_path_id = !frames.max_path_id,
+            _ => frames.paths_blocked = !frames.paths_blocked,
+        }
+    }
+
     pub(crate) fn note(&mut self, ping: bool, log: &mut Vec<u64>) {
         self.numbers.ping_pending = ping;
         note_flag(log, self.space.pending.is_empty(&self.streams));
@@ -174,5 +190,18 @@ impl Queue {
         note_flag(log, frames.is_empty());
         note_flag(log, self.space.pending.data_blocked);
         note_some(log, Some(self.space.overhead_1rtt(8, 2) as u64));
+        let frames = &self.frames;
+        note_flag(log, frames.is_empty());
+        note_flag(log, frames.max_path_id);
+        note_flag(log, frames.paths_blocked);
+        for (path, code) in &frames.abandon {
+            log.extend([path.0.into(), code.into_inner()]);
+        }
+        log.push(77);
+        log.extend(frames.cids_blocked.iter().map(|it| u64::from(it.0)));
+        log.push(77);
+        for (path, sequence) in &frames.status {
+            log.extend([path.0.into(), *sequence]);
+        }
     }
 }

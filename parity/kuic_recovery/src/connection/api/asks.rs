@@ -4,7 +4,7 @@ use super::super::ack_frequency::AckFrequencyState;
 use super::super::paths::RttEstimator;
 use super::super::stats::{FrameStats, PathStats, UdpStats};
 use super::control::{self, Control};
-use super::{note_flag, var};
+use super::{note_bytes, note_flag, var};
 use crate::frame::{AckFrequency, Iter};
 use crate::transport::ack_frequency;
 use crate::transport_parameters::TransportParameters;
@@ -86,6 +86,10 @@ impl Frequency {
         self.state.forget_path(path::Id(path));
     }
 
+    pub(crate) fn said(&mut self, delay: u64) {
+        self.state.peer_max_ack_delay = Duration::from_millis(delay);
+    }
+
     pub(crate) fn received(&mut self, sequence: u64, delay: u64, log: &mut Vec<u64>) {
         let frame = AckFrequency {
             sequence: var(sequence),
@@ -93,16 +97,21 @@ impl Frequency {
             request_max_ack_delay: var(delay),
             reordering_threshold: var(0),
         };
-        log.push(match self.state.ack_frequency_received(&frame) {
-            Ok(new) => new.into(),
-            Err(error) if error.reason.contains("less than") => 2,
-            Err(_) => 3,
-        });
+        match self.state.ack_frequency_received(&frame) {
+            Ok(new) => log.push(new.into()),
+            Err(error) => note_bytes(log, error.reason.as_bytes()),
+        }
     }
 
     pub(crate) fn note(&self, log: &mut Vec<u64>) {
         log.push(duration_nanos(self.state.max_ack_delay));
         log.push(duration_nanos(self.state.max_ack_delay_for_pto()));
+        // Only a controller hears of the last request.
+        let mut path = control::data(&control::config(Control::new(0)), 0);
+        control::heard();
+        self.state.sync_controller(&mut path);
+        log.extend(control::heard());
+        log.push(7);
     }
 }
 

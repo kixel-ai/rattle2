@@ -6,7 +6,7 @@ use crate::streams::Toy;
 use kio::clock::Instant;
 use kuic_fields::{ConnectionId, PathId, ResetToken, StreamId};
 use kuic_frame::control::StopSending;
-use kuic_resend::{Crypto, IssuedCid, Retransmits, ThinRetransmits};
+use kuic_resend::{Crypto, IssuedCid, PathFrames, Retransmits, ThinRetransmits};
 use kuic_spaces::{NumberSpace, PacketSpace};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
@@ -99,6 +99,8 @@ pub struct Queue {
     streams: Toy,
     /// What the next packet carries.
     sent: Retransmits,
+    /// What only a connection of many paths sends.
+    frames: PathFrames,
 }
 
 impl Queue {
@@ -108,6 +110,7 @@ impl Queue {
             numbers: NumberSpace::new(Instant::from_nanos(0)),
             streams: Toy::new(streams),
             sent: Retransmits::new(),
+            frames: PathFrames::new(),
         }
     }
 
@@ -119,6 +122,7 @@ impl Queue {
     pub fn requeue(&mut self, log: &mut Vec<u64>) {
         let mut sent = ThinRetransmits::new();
         sent.set(std::mem::replace(&mut self.sent, Retransmits::new()));
+        note_flag(log, sent.get().is_some());
         note_flag(log, self.space.pending.requeue(sent, &self.streams));
     }
 
@@ -156,6 +160,20 @@ impl Queue {
         }
     }
 
+    /// A frame about a path is due, or of no use any more.
+    pub fn path(&mut self, kind: u8, id: u32, value: u64) {
+        let path = PathId(id);
+        match kind % 8 {
+            0 => self.frames.abandon(path, var(value)),
+            1 => self.frames.cids_blocked(path),
+            2 => self.frames.cids_unblocked(path),
+            3 | 4 => self.frames.status(path, value),
+            5 => self.frames.forget_path(path),
+            6 => self.frames.max_path_id = !self.frames.max_path_id,
+            _ => self.frames.paths_blocked = !self.frames.paths_blocked,
+        }
+    }
+
     pub fn note(&mut self, ping: bool, log: &mut Vec<u64>) {
         self.numbers.ping_pending = ping;
         note_flag(log, self.space.pending.is_empty(&self.streams));
@@ -166,5 +184,22 @@ impl Queue {
         note_flag(log, frames.is_empty());
         note_flag(log, self.space.pending.data_blocked);
         note_some(log, Some(self.space.overhead_1rtt(8, 2) as u64));
+        let frames = &self.frames;
+        note_flag(log, frames.is_empty());
+        note_flag(log, frames.max_path_id);
+        note_flag(log, frames.paths_blocked);
+        for it in frames.abandon.iter() {
+            log.push(it.0.0 as u64);
+            log.push(it.1.into_inner());
+        }
+        log.push(77);
+        for it in frames.cids_blocked.iter() {
+            log.push(it.0 as u64);
+        }
+        log.push(77);
+        for it in frames.status.iter() {
+            log.push(it.0.0 as u64);
+            log.push(it.1);
+        }
     }
 }

@@ -310,9 +310,11 @@ impl Trail {
         self.path.prev = None;
     }
 
-    pub(crate) fn rebuild(&mut self, now: u64, window: u64) {
+    pub(crate) fn rebuild(&mut self, now: u64, window: u64, log: &mut Vec<u64>) {
+        control::heard();
         self.path
-            .rebuild_congestion(instant(now), || 0, &config(window));
+            .rebuild_congestion(instant(now), || 7, &config(window));
+        log.extend(control::heard());
     }
 
     pub(crate) fn heard(&mut self, now: u64, silent: bool) {

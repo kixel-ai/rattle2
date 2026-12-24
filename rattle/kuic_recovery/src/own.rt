@@ -7,7 +7,7 @@ use crate::script::{Ack, START, byte, fold, small};
 pub fn own_cases(bytes: &[u8]) -> u64 {
     let mut log = Vec::new();
     let mut rest = bytes;
-    match byte(&mut rest) % 16 {
+    match byte(&mut rest) % 17 {
         0 => numbers_in_a_row(&mut rest, &mut log),
         1 => numbers_ahead(&mut rest, &mut log),
         2 => reordered(&mut rest, &mut log),
@@ -23,7 +23,8 @@ pub fn own_cases(bytes: &[u8]) -> u64 {
         12 => flights(&mut rest, &mut log),
         13 => padded_ack(&mut rest, &mut log),
         14 => challenges(&mut rest, &mut log),
-        _ => stalls(&mut rest, &mut log),
+        15 => stalls(&mut rest, &mut log),
+        _ => every_range(&mut rest, &mut log),
     }
     fold(&log)
 }
@@ -51,7 +52,7 @@ fn numbers_ahead(rest: &mut &[u8], log: &mut Vec<u64>) {
     for packet in [0, 1, 5, 7, 2, 170, 172, 300, 500] {
         received.take(packet, START, true, log);
         highest = highest.max(packet);
-        for (low, high) in [(0, 7), (5, 7), (1, 7), (170, 172), (0, 372), (0, 373), (0, 500)] {
+        for (low, high) in [(0, 3), (0, 7), (5, 7), (1, 7), (170, 172), (0, 372), (0, 373), (0, 500)] {
             // `kuic` asks for none above the highest.
             if high <= highest {
                 received.missing(low, high, log);
@@ -326,6 +327,14 @@ fn challenges(rest: &mut &[u8], log: &mut Vec<u64>) {
     for at in 0..20u64 {
         path.answer(at % 5 != 4, log);
     }
+    // More than are kept, so the last ones are dropped.
+    let mut full = api::Trail::new(0, 12_000, false, START);
+    for number in 0..18u64 {
+        full.challenged(number, number, 0, 0, heard);
+    }
+    for _ in 0..18 {
+        full.answer(true, log);
+    }
 }
 
 /// The tests of the bandwidth probe: rounds that raise nothing, and how long it waits then.
@@ -356,4 +365,33 @@ fn stalls(rest: &mut &[u8], log: &mut Vec<u64>) {
             probing.set_target(500_000u64.saturating_add(how as u64));
         }
     }
+}
+
+/// `newly_acked_covers_every_range`: an ACK of many ranges, while a packet is acknowledged already and others were skipped.
+fn every_range(rest: &mut &[u8], log: &mut Vec<u64>) {
+    let mut sending = api::Sending::new((byte(rest) as u64).wrapping_mul(0x0101_0101_0101_0101));
+    for _ in 0..100 {
+        sending.send((byte(rest) as u64).wrapping_mul(0x0101_0101_0101_0101), log);
+    }
+    sending.remove(36 + small(rest, 9) as u64);
+    let (gap, len) = (small(rest, 4), small(rest, 6));
+    let largest = sending.next().saturating_sub(1 + small(rest, 3) as u64);
+    let mut blocks = Vec::new();
+    blocks.push(len);
+    let mut smallest = largest.saturating_sub(len as u64);
+    let mut more = 0u64;
+    let far = gap as u64 + 2 + len as u64;
+    for _ in 0..40 {
+        if far > smallest {
+            break;
+        }
+        blocks.push(gap);
+        blocks.push(len);
+        smallest -= far;
+        more = more.saturating_add(1);
+    }
+    let ack = (largest, more, blocks, None);
+    // Numbers are only skipped among those of 1-RTT packets.
+    sending.newly_acked(0, &ack, log);
+    sending.newly_acked(2, &ack, log);
 }

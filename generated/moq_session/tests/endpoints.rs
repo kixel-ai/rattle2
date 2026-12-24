@@ -1527,12 +1527,8 @@ fn a_group_waits_for_room_only_so_long() {
     assert_eq!(read(&mut pair.ends[1], reader), [Read::Lost]);
 }
 
-/// A frame without bytes needs room too, and no byte is left to offer again for it. The stream's end may follow at once.
-#[test]
-fn an_empty_frame_waits_for_room() {
-    if cfg!(miri) {
-        return;
-    }
+/// A subscriber whose engine has no room for a frame without bytes, and the groups that take it all.
+fn crowded() -> (Peer, Stream, Vec<moq_session::Group>) {
     let mut peer = Peer::new();
     peer.answer(1);
     let group = peer.end.accept(false).unwrap();
@@ -1548,6 +1544,16 @@ fn an_empty_frame_waits_for_room() {
         hogs.push(group);
     }
     assert_eq!(peer.end.recv(group, &[1]), 1);
+    (peer, group, hogs)
+}
+
+/// A frame without bytes needs room too, and no byte is left to offer again for it. The stream's end may follow at once.
+#[test]
+fn an_empty_frame_waits_for_room() {
+    if cfg!(miri) {
+        return;
+    }
+    let (mut peer, group, hogs) = crowded();
     peer.end.fin(group);
     peer.drive();
     assert_eq!(read(&mut peer.end, peer.reader), []);
@@ -1560,4 +1566,32 @@ fn an_empty_frame_waits_for_room() {
         [Read::Frame(Vec::new()), Read::Cut]
     );
     assert!(peer.events.iter().any(|it| is_complete(it, peer.asked)));
+}
+
+/// Nor does it wait for good. Its group is lost once, and the session has nothing left to do for it.
+#[test]
+fn an_empty_frame_waits_for_room_only_so_long() {
+    if cfg!(miri) {
+        return;
+    }
+    for ends in [false, true] {
+        let (mut peer, group, _) = crowded();
+        if ends {
+            peer.end.fin(group);
+        }
+        let mut stops = 0;
+        for now in 0..=20 {
+            peer.end.advance(now * 100);
+            let events = std::iter::from_fn(|| match peer.end.next() {
+                Event::Idle => None,
+                event => Some(event),
+            });
+            let events: Vec<Event> = events.take(1000).collect();
+            assert!(events.len() < 1000, "it is busy for good");
+            let is_stop = |it: &&Event| matches!(it, Event::Stop(_, EVICTED));
+            stops += events.iter().filter(is_stop).count();
+        }
+        assert_eq!(stops, 1);
+        assert_eq!(read(&mut peer.end, peer.reader), [Read::Lost]);
+    }
 }

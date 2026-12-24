@@ -170,7 +170,7 @@ impl GroupIn {
 
     /// Whether it has something to write also if no more bytes come.
     pub fn is_owing(&self) -> bool {
-        self.at == At::Empty
+        self.at == At::Empty && !self.is_finished
     }
 
     /// Gives how many bytes the engine took.

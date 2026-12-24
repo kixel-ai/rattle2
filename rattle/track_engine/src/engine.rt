@@ -558,14 +558,8 @@ impl Engine {
                 self.let_go(track, key, id);
                 return;
             }
-            // The newest was dropped, and is here again.
-            Landed::Late if key.saturating_add(1) == it.line.next() => {
-                it.latest = Some(id);
-                self.bill_gaps(track);
-                self.promote(id);
-                self.moved(track);
-                return;
-            }
+            // The newest was dropped, and is here again, or this one was skipped and came after all.
+            Landed::Late if key.saturating_add(1) == it.line.next() => false,
             Landed::Late => {
                 it.order.push_back(id);
                 self.refresh(id);

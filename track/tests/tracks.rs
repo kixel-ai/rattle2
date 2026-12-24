@@ -1,6 +1,6 @@
 //! What a caller sees: who is woken, what it reads, and that the budget holds.
 
-use rattle_track::{
+use rattle_track::{Commands, 
     Config, Ended, Event, Moment, Newest, Order, Range, Reader, Start, Step, Taken, Track, Tracks,
 };
 use std::sync::Arc;
@@ -620,6 +620,36 @@ fn a_reader_waits_for_what_is_expected() {
     tracks.set_end(&viewer.reader, 6);
     assert!(viewer.is_woken());
     assert_eq!(viewer.poll(&mut tracks), Some(Step::End(Ended::Range)));
+}
+
+/// A group that came although it was skipped is the newest all the same, and takes the place of the one before it.
+#[test]
+fn a_skipped_group_that_came_is_the_newest() {
+    let mut tracks = Tracks::new(Config::new(1 << 20).with_expiry(5));
+    let mut commands = tracks.commands();
+    let track = commands.open_track(None, 0, false).expect("room");
+    let newest = |commands: &Commands<'_>| commands.newest(track, u64::MAX).map(|it| it.key);
+    let mut write = |commands: &mut Commands<'_>, key| {
+        let group = commands.begin(track, key).expect("room");
+        commands.write(group, b"some", 0);
+        assert!(commands.finish(group));
+    };
+    write(&mut commands, 0);
+    commands.skip(track, 1, 10);
+    assert_eq!(newest(&commands), Some(0));
+    for key in [5, 3] {
+        write(&mut commands, key);
+        assert_eq!(newest(&commands), Some(5));
+    }
+    assert_eq!(commands.next_key(track), Some(6));
+    // It stays as the newest one does, and the others go.
+    commands.advance(10);
+    commands.sweep();
+    let sizes = [0, 3, 5].map(|key| commands.group_size(track, key));
+    assert_eq!(sizes[..2], [0, 0]);
+    assert!(sizes[2] > 0);
+    write(&mut commands, 10);
+    assert_eq!(newest(&commands), Some(10));
 }
 
 /// The newest group is known by how far it came, also once nothing of it is left.

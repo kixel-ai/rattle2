@@ -1716,10 +1716,10 @@ So the proof kept out panics, endless loops and buffers without a bound, and non
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 138,996 | 31,042 | −78% | 19,582 |
-| 30 of 64 B | 471,236 | 83,325 | −82% | 70,423 |
-| 30 of 1200 B | 474,829 | 279,349 | −41% | 150,916 |
-| 30 of 1200 B, each as it comes | 1,260,701 | 411,617 | −67% | 195,083 |
+| 1 of 64 B | 138,996 | 31,059 | −78% | 19,599 |
+| 30 of 64 B | 471,236 | 83,342 | −82% | 70,440 |
+| 30 of 1200 B | 474,829 | 279,606 | −41% | 151,173 |
+| 30 of 1200 B, each as it comes | 1,260,701 | 412,146 | −67% | 195,612 |
 
 These don't do the same work. `moq-net` also has announcements, timestamps, statistics, bandwidth estimates and timers, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 

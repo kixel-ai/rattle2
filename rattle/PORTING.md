@@ -256,7 +256,7 @@ Stage 5 started with one single-owner [track engine](/README.md#tracks) for the 
 
 This page kept the drivers of `lite/` and `ietf/` in Rust, since they are `kio` tasks. [One path of a `moq-lite` session](/README.md#sessions) shows that they needn't be. What it says for a port:
 
-- **The proof is cheap.** `session_parts`, `session_tracks` and `moq_session` have 2,865 lines of code without their cases and their edge to Rust, 109 of contracts and ghost state, and 175 of AnTT: 0.1 lines of proof for each line of code. The [engine's parts](/README.md#tracks) took 1.4. Types carry most of it, for a linear `Half` can't be forgotten, and the rest are the bounds of loops.
+- **The proof is cheap.** `session_parts`, `session_tracks` and `moq_session` have 2,906 lines of code without their cases and their edge to Rust, 109 of contracts and ghost state, and 177 of AnTT: 0.1 lines of proof for each line of code. The [engine's parts](/README.md#tracks) took 1.4. Types carry most of it, for a linear `Half` can't be forgotten, and the rest are the bounds of loops.
 - **It does what was asked.** No bytes from a peer cause a panic, each step ends, a session has a bound, and a stream ends once.
 - **It is no slower**, with 41% to 82% fewer instructions than `moq-net` for a group, though it also does less.
 
@@ -266,7 +266,7 @@ And against it:
 - **The engine comes first.** Most of `lite` needs timestamps, changing subscriptions, datagrams and fetches, which the engine [doesn't have yet](/quest/m11/moq-track-full-parity.md).
 - `ietf` is only judged by likeness. It has the same streams and groups, but its requests, aliases and joining fetches weren't tried. A slice of its own comes before the rest.
 
-So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, without tests and benchmarks. The slice has 2,865 lines for a part of what 9,980 of these do, and leaves out so much that a quarter is too low a guess for the rest. We plan with a half, which is a guess, and with at most 1,000 lines for each crate.
+So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, without tests and benchmarks. The slice has 2,906 lines for a part of what 9,980 of these do, and leaves out so much that a quarter is too low a guess for the rest. We plan with a half, which is a guess, and with at most 1,000 lines for each crate.
 
 | Part | Lines | Crates | Needs | Ready to plan |
 |---|---:|---:|---|---|

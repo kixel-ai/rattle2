@@ -1,0 +1,92 @@
+-- What an object is written as, in `moq_archive`'s words for what a reader has of it.
+from Rattle.moq_archive.specs.Written use BareStands, EndStands, StampStands, end_bytes, quic_end, rows as rows_of, stamp_bytes
+from Rattle.moq_archive.types use table-Entry, table-Frame, table-Run, table-Table
+from Rattle.moq_archive_objects.types use write-Group, write-Object, write-Unit
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], length, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≤◌
+pub from Rattle.moq_archive.specs.Keys use id_max
+pub from Rattle.moq_archive.specs.Tables use Apart, after
+pub from Rattle.moq_archive.specs.Written use IsWritten, RecordStands, frames_of, quic, record_bytes, runs_bytes, skips_bytes
+
+-- ---- What a reader has
+
+-- The frames of one group, whose payloads start at `at`.
+abbrev pub laid : (at : ℕ) → List write-Unit → List table-Frame
+laid _ [] = []
+laid at (unit ∷ rest) = record { timestamp = unit.timestamp; start = at; len = unit.len } ∷ laid (at + unit.len) rest
+
+abbrev pub size : List write-Unit → ℕ
+size [] = 0
+size (unit ∷ rest) = unit.len + size rest
+
+abbrev pub entry_of : write-Group → table-Entry
+entry_of group = record { sequence = group.sequence; end = group.end; frames = length group.frames }
+
+abbrev pub laid_groups : (at : ℕ) → List write-Group → List (table-Entry × List table-Frame)
+laid_groups _ [] = []
+laid_groups at (group ∷ rest) = (entry_of group, laid at group.frames) ∷ laid_groups (at + size group.frames) rest
+
+-- How long all payloads are.
+abbrev pub payload_size : List write-Group → ℕ
+payload_size [] = 0
+payload_size (group ∷ rest) = size group.frames + payload_size rest
+
+abbrev pub rows : List write-Group → List table-Entry
+rows [] = []
+rows (group ∷ rest) = entry_of group ∷ rows rest
+
+-- The table that a reader should have of an object, whose payloads start at `payload`.
+abbrev pub table_of : write-Object → (payload : ℕ) → table-Table
+table_of object payload =
+    record {
+      frame_start = object.frame_start;
+      entries = rows object.groups;
+      frames = frames_of (laid_groups 0 object.groups);
+      skips = object.skips;
+      payload = payload;
+    }
+
+-- ---- What was checked
+
+abbrev pub StampsStand : (timed : Bool) → (end : Option ℕ) → List write-Unit → Type 0
+StampsStand _ _ [] = ⊤
+StampsStand timed end (unit ∷ rest) = StampStands timed end unit.timestamp × StampsStand timed end rest
+
+abbrev pub GroupChecked : (timed : Bool) → (frame_start all : ℕ) → (last : Option ℕ) → write-Group → Type 0
+GroupChecked timed frame_start all last group =
+    (after last ≤ group.sequence) × (group.sequence ≤ id_max) × EndStands group.sequence group.end
+      × StampsStand timed group.end group.frames × BareStands frame_start all group.end (length group.frames)
+
+abbrev pub GroupsChecked : (timed : Bool) → (frame_start all : ℕ) → (last : Option ℕ) → List write-Group → Type 0
+GroupsChecked _ _ _ _ [] = ⊤
+GroupsChecked timed frame_start all last (group ∷ rest) =
+    GroupChecked timed frame_start all last group × GroupsChecked timed frame_start all (Some group.sequence) rest
+
+abbrev pub GroupsRise : (last : Option ℕ) → List write-Group → Type 0
+GroupsRise _ [] = ⊤
+GroupsRise last (group ∷ rest) = (after last ≤ group.sequence) × GroupsRise (Some group.sequence) rest
+
+-- ---- What was written
+
+abbrev pub unit_bytes : List write-Unit → List ℕ
+unit_bytes [] = []
+unit_bytes (unit ∷ rest) = stamp_bytes unit.timestamp ++ (quic unit.len ++ unit_bytes rest)
+
+abbrev pub group_bytes : (last : Option ℕ) → write-Group → List ℕ
+group_bytes last group =
+    quic (group.sequence - after last) ++ (end_bytes group.end ++ (quic (length group.frames) ++ unit_bytes group.frames))
+
+abbrev pub groups_bytes : (last : Option ℕ) → List write-Group → List ℕ
+groups_bytes _ [] = []
+groups_bytes last (group ∷ rest) = group_bytes last group ++ groups_bytes (Some group.sequence) rest
+
+abbrev pub UnitsFit : List write-Unit → Type 0
+UnitsFit [] = ⊤
+UnitsFit (unit ∷ rest) = (unit.len < quic_end) × UnitsFit rest
+
+abbrev pub GroupFits : write-Group → Type 0
+GroupFits group = (length group.frames < quic_end) × UnitsFit group.frames
+
+abbrev pub GroupsFit : List write-Group → Type 0
+GroupsFit [] = ⊤
+GroupsFit (group ∷ rest) = GroupFits group × GroupsFit rest

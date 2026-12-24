@@ -9,7 +9,13 @@ trap 'rm -rf "$work"' EXIT
 cargo build -q -p snek
 snek=$(realpath "${CARGO_TARGET_DIR:-target}")/debug/snek
 
-fail() { echo "FAIL: $*" >&2 && cat "$work/log" >&2 && exit 1; }
+fail() {
+	echo "FAIL: $*" >&2
+	cat "$work/log" >&2 || true
+	# The log is long, and of an output that was cut only the end is left.
+	echo "FAIL: $*" >&2
+	exit 1
+}
 
 # Rattle's own cache stays the same, and `snek` gets a new one.
 mkdir -p "$work/cache" "$work/one/rattle"

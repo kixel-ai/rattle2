@@ -36,12 +36,15 @@ pub enum Note {
 }
 
 /// What one worker has for another at one time.
+///
+/// If all of its fields were public, `mir2rs` would make a Rust struct of it, and refuse each `&mut` to one: a call would
+/// convert every element.
 #[derive(Drop, Default)]
 pub struct Batch {
-    pub notes: Vec<Note>,
+    pub(crate) notes: Vec<Note>,
     /// The engine's messages, each with the length of its part of `bytes`.
-    pub messages: Vec<(Message, usize)>,
-    pub bytes: Vec<u8>,
+    pub(crate) messages: Vec<(Message, usize)>,
+    pub(crate) bytes: Vec<u8>,
 }
 
 impl Batch {

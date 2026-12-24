@@ -4,7 +4,6 @@ use Rattle.core.specs.Lemmas.Traits.Cmp as laws
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, same_or_not
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, and_then, nat_cmp
-from Rattle.moq_priority.crate.impl_proofs use priority-impl-Ord-for-PriorityItem-total
 from Rattle.moq_priority.crate.proofs.Homes use
     counts_freed, counts_put, counts_set, listed_distinct, moved_away, moved_counts, moved_here, renumber_listed,
     renumbered_away, renumbered_counts, same_entries
@@ -12,6 +11,7 @@ from Rattle.moq_priority.crate.proofs.Lists use
     added, added_has, added_in, added_keeps, at_put_away, at_put_here, at_set_away, at_set_here, dropped_at, each_at,
     has_finds, in_has, nothing_past, removed, removed_in, removed_keeps, same_keys, with_last, with_one, with_one_after,
     with_one_before, with_one_cases, with_one_here, without, without_after, without_before, without_cases, without_last
+from Rattle.moq_priority.specs.Lemmas.Orders use item_total
 from Rattle.moq_priority.specs.Orders use item_cmp, priority_cmp
 from Rattle.moq_priority.specs.Queue use
     Among, Before, HasEntry, Home, IsFor, IsInOrder, IsListed, Queue, counts, moved, renumbered
@@ -28,7 +28,7 @@ abbrev pub Item : Type 0
 Item = priority-PriorityItem
 
 order : IsTotalOrder item_cmp
-order = priority-impl-Ord-for-PriorityItem-total
+order = item_total
 
 -- ---- The order
 

@@ -5,13 +5,13 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at
 from Rattle.core.specs.Sequences.Search use Finds
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Cmp use Greater, Less
-from Rattle.moq_priority.crate.impl_proofs use priority-impl-Ord-for-PriorityItem-total
 from Rattle.moq_priority.crate.proofs.Homes use
     counts_set, homes_at, homes_none, homes_set, moved_away, moved_counts, moved_here, moved_is_set
 from Rattle.moq_priority.crate.proofs.Lists use added, added_in, at_set_here, each_at, with_one, with_one_cases
 from Rattle.moq_priority.crate.proofs.Queues use
     Item, entry_set, into_list, into_overflow, off_list, off_overflow, onto_list, one_first, overflow_has_not, swapped,
     then_before, tied_ids
+from Rattle.moq_priority.specs.Lemmas.Orders use item_total
 from Rattle.moq_priority.specs.Orders use item_cmp
 from Rattle.moq_priority.specs.Queue use
     Among, Before, HasEntry, Home, IsFor, Queue, counts, home, homes, moved, renumbered
@@ -211,7 +211,7 @@ mod _ {hs : List (Option Home)} {list : List Item} {over : List (Item × ⊤)} w
   placed x p q _ _ _ (inl ((y, there, tie), _)) = absurd (q.out_of_list p y there (inl (tied_ids y x tie)))
   placed x p q is_for above inside (inr (before, after)) =
       into_list x p q (λ no_more. no_more) is_for inside (λ i y lt at_i. before i y lt at_i)
-        (λ i y ge at_i. laws.flipped priority-impl-Ord-for-PriorityItem-total {x = y} {y = x} (after i y ge at_i)) above
+        (λ i y ge at_i. laws.flipped item_total {x = y} {y = x} (after i y ge at_i)) above
 
   pub placed_entries : (x : Item) (p : ℕ) → Queue [ x.id ] hs list over → IsFor hs x → p ≤ length list
       → (i : ℕ) (y : Item) → HasAt (with_one list p x) i y → HasEntry hs y.id

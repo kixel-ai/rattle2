@@ -25,6 +25,7 @@ struct Stream {
 }
 
 impl Drop for Stream {
+	#[partial]
 	fn drop(&mut self)
 		panics_only_if { specs.kio.AWakerPanics };
 }

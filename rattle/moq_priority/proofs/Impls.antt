@@ -1,21 +1,14 @@
--- The laws of `specs/Impls.antt`: each is a total order, by one part and then another.
+-- The laws of `specs/Impls.antt`.
 use Rattle.core.specs.Traits.Cmp as cmp
 use Rattle.core.specs.Lemmas.Traits.Cmp as laws
 use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
 use Rattle.moq_priority.crate.impls as impls
 from Rattle.moq_priority.types use priority-Priority, priority-PriorityItem
-from Rattle.moq_priority.specs.Orders use is_ascending, newest, oldest
+from Rattle.moq_priority.specs.Lemmas.Orders use item_total, priority_total
 from RattleGenerated.Prelude use Bool, Option, Some, refl, ◌≡◌
 
 pub priority-impl-Ord-for-Priority-total : cmp.IsTotalOrder impls.priority-impl-Ord-for-Priority-cmp
-priority-impl-Ord-for-Priority-total =
-    laws.then_total (laws.total_on (λ (it : priority-Priority). it.track) (laws.backward laws.int_total))
-      (laws.then_total (laws.total_on (λ (it : priority-Priority). it.publisher) (laws.backward laws.int_total))
-        (laws.then_total (laws.total_on (λ (it : priority-Priority). it.subscribe) laws.nat_total)
-          (laws.then_total (laws.total_on (λ (it : priority-Priority). is_ascending it.order) laws.bool_total)
-            (laws.then_total (laws.total_on oldest laws.nat_total)
-              (laws.then_total (laws.total_on newest (laws.backward laws.nat_total))
-                (laws.total_on (λ (it : priority-Priority). it.start) laws.nat_total))))))
+priority-impl-Ord-for-Priority-total = priority_total
 
 pub priority-impl-Ord-for-Priority-matches_partial_cmp :
     (x y : priority-Priority) → impls.priority-impl-PartialOrd-for-Priority-partial_cmp x y
@@ -38,9 +31,7 @@ pub priority-impl-PartialOrd-for-Priority-laws :
 priority-impl-PartialOrd-for-Priority-laws = partial_laws.of_total priority-impl-Ord-for-Priority-total
 
 pub priority-impl-Ord-for-PriorityItem-total : cmp.IsTotalOrder impls.priority-impl-Ord-for-PriorityItem-cmp
-priority-impl-Ord-for-PriorityItem-total =
-    laws.then_total (laws.total_on (λ (it : priority-PriorityItem). it.priority) priority-impl-Ord-for-Priority-total)
-      (laws.total_on (λ (it : priority-PriorityItem). it.id) laws.nat_total)
+priority-impl-Ord-for-PriorityItem-total = item_total
 
 pub priority-impl-Ord-for-PriorityItem-matches_partial_cmp :
     (x y : priority-PriorityItem) → impls.priority-impl-PartialOrd-for-PriorityItem-partial_cmp x y

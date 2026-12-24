@@ -8,7 +8,6 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at
 from Rattle.core.specs.Sequences.Search use Finds
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, bool_cmp, int_cmp, nat_cmp
-from Rattle.moq_priority.crate.impl_proofs use priority-impl-Ord-for-PriorityItem-total
 from Rattle.moq_priority.crate.needs use
     priority-impl-Ord-for-Priority-cmp-returns-goal,
     priority-impl-PriorityHandle-current-closure-1-FnOnce-call_once-rank-requires-goal,
@@ -62,6 +61,7 @@ from Rattle.moq_priority.crate.proofs.Placing use
     backfilled, behind_list, demote, entry_there, first_is, found_listed, found_overflowed, last_is, leads_overflow, lends, lent_moves, lent_same,
     placed, placed_entries, popped, popped_none, prioritized, ready, renamed, swap, swap_is_new
 from Rattle.moq_priority.crate.proofs.Queues use Item, entry_added, entry_freed, from_overflow, out_list, overflow_has_not
+from Rattle.moq_priority.specs.Lemmas.Orders use item_total
 from Rattle.moq_priority.specs.Claims use Counts, fits, less, one
 from Rattle.moq_priority.specs.Orders use is_ascending, item_cmp, newest, oldest, priority_cmp
 from Rattle.moq_priority.specs.Queue use Among, Before, HasEntry, Home, Queue, counts, home, homes, moved, renumbered
@@ -287,8 +287,8 @@ priority-impl-PriorityState-extract-assert!abort-else-remove-allowed known _ =
       known.in-Overflow.is in
     let x : Item = record { id = id; priority = it.now.priority } in
     let among = found_overflowed id it.now.priority q there in
-    let has = in_has item_cmp priority-impl-Ord-for-PriorityItem-total x old.overflow q.overflow_in_order x among
-      (laws.equals_itself priority-impl-Ord-for-PriorityItem-total x) in
+    let has = in_has item_cmp item_total x old.overflow q.overflow_in_order x among
+      (laws.equals_itself item_total x) in
     absurd (grind only (has, known.assert!remove.ensures.removes.0, known.assert!if-remove.is))
 
 pub priority-impl-PriorityState-extract-returns-clause-out {𝓁} : priority-impl-PriorityState-extract-returns-clause-out-goal {𝓁}
@@ -471,7 +471,7 @@ priority-impl-PriorityState-place-returns-then-is_gt-clause-rests known =
     let low = known.unwrap-lowest_in_vec.result.now in
     let there : HasAt old.vec (n - 1) low =
       last_is known.deref.ensures.value known.last.ensures.value known.unwrap-lowest_in_vec.ensures.value in
-    let leads : Before low x = laws.flipped priority-impl-Ord-for-PriorityItem-total {x = x} {y = low}
+    let leads : Before low x = laws.flipped item_total {x = x} {y = low}
       (sym known.cmp-2.ensures.value ∙ known.is_gt.ensures.value.0 known.if-is_gt.is) in
     let (alters, made) = known.assert!insert-then-is_gt.ensures.value.1 in
     renamed (ap (λ s. homes s.entries) known.end-self ∙ known.update_location-then-is_gt.ensures.value)
@@ -519,7 +519,7 @@ priority-impl-PriorityState-place-place_in_vec-2-requires known =
     let last = known.unwrap-removed.result in
     let gone : HasAt old.vec (n - 1) last = sym known.pop.ensures.last ∙ known.unwrap-removed.ensures.value in
     let not_behind : ¬ (Before last x) = λ less.
-      let one = laws.flipped priority-impl-Ord-for-PriorityItem-total {x = last} {y = x} less in
+      let one = laws.flipped item_total {x = last} {y = x} less in
       let same : last ≡ low = grind only (gone, there) in
       absurd (grind only (known.is_gt.ensures.value.1 (known.cmp-2.ensures.value ∙ ap (item_cmp x) (sym same) ∙ one),
         known.if-is_gt.is)) in

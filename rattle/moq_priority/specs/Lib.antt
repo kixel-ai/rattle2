@@ -1,5 +1,6 @@
 pub mod Claims
 pub mod Kio
+pub mod Lemmas
 pub mod Orders
 pub mod Queue
 pub mod Slab

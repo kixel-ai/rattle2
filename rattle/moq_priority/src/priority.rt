@@ -611,26 +611,31 @@ pub struct PriorityHandle {
 
 // These drop their parts, a waker among them, which may run its executor's code.
 impl Drop for PriorityEntry {
+	#[partial]
 	fn drop(&mut self)
 		panics_only_if { specs.kio.AWakerPanics };
 }
 
 impl Drop for PriorityState {
+	#[partial]
 	fn drop(&mut self)
 		panics_only_if { specs.kio.AWakerPanics };
 }
 
 impl Drop for Shared {
+	#[partial]
 	fn drop(&mut self)
 		panics_only_if { specs.kio.AWakerPanics };
 }
 
 impl Drop for PriorityQueue {
+	#[partial]
 	fn drop(&mut self)
 		panics_only_if { specs.kio.AWakerPanics };
 }
 
 impl Drop for PriorityHandle {
+	#[partial]
 	fn drop(&mut self)
 		panics_only_if { specs.kio.AWakerPanics };
 }

@@ -12,6 +12,7 @@ pub struct Waiter {
 }
 
 impl Drop for Waiter {
+	#[partial]
 	fn drop(&mut self)
 		panics_only_if { specs.kio.AWakerPanics };
 }

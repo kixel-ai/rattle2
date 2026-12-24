@@ -1,5 +1,6 @@
 //! moq-net's priority queue, as Rust.
 
+#![never_panics]
 #![total(derives)]
 
 pub mod claims;

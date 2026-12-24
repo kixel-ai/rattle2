@@ -1,14 +1,14 @@
 //! What `snek test` decides: which crates each target tests, what each is made of, and what passed. The hash of all that a pass
 //! depends on is its key, and what has a key's pass isn't tested again.
 //!
-//! The text of most of these files is in every key, as anything there can decide what passes. [`target`] isn't, since a key has
+//! The text of most of these files is in every key, as anything there can decide what passes. [`targets`] isn't, since a key has
 //! the settings of its target instead.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 pub mod cargo;
-pub mod target;
+pub mod targets;
 pub mod verdict;
 pub mod workspace;
 

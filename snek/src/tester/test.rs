@@ -339,7 +339,7 @@ fn the_text_of_what_decides_is_in_each_key() {
         "tester/mistakes.rs",
         "tester/passes.rs",
         "tester/test.rs",
-        "testing/target.rs",
+        "testing/targets.rs",
     ]);
     known.sort_unstable();
     assert_eq!(files, known);

@@ -120,12 +120,12 @@ UNIT = [
     ("mir.rs", "it.state == \"uploaded\" && it.digest", "it.digest"),
     ("mir.rs", "whole.filter(|it| it.state == \"uploaded\")", "whole.filter(|_| true)"),
     # What `snek test` tests, and where.
-    ("testing/target.rs", "|| (host.contains(it) && !here.contains(it))", "|| !here.contains(it)"),
-    ("testing/target.rs", "unknown.find(|it| !members.contains(*it))", "unknown.find(|_| false)"),
-    ("testing/target.rs", "        if here.is_empty() {", "        if false {"),
-    ("testing/target.rs", "            Some(why) => chosen.skipped.push((it.name, why)),", "            Some(_) => {}"),
-    ("testing/target.rs", "if !is_build && !meant.iter().any(|it| runs(&it)) {", "if false && !is_build && !meant.iter().any(|it| runs(&it)) {"),
-    ("testing/target.rs", "{triple:?} {environment:?} {emulator:?}", "{triple:?} {emulator:?}"),
+    ("testing/targets.rs", "|| (host.contains(it) && !here.contains(it))", "|| !here.contains(it)"),
+    ("testing/targets.rs", "unknown.find(|it| !members.contains(*it))", "unknown.find(|_| false)"),
+    ("testing/targets.rs", "        if here.is_empty() {", "        if false {"),
+    ("testing/targets.rs", "            Some(why) => chosen.skipped.push((it.name, why)),", "            Some(_) => {}"),
+    ("testing/targets.rs", "if !is_build && !meant.iter().any(|it| runs(&it)) {", "if false && !is_build && !meant.iter().any(|it| runs(&it)) {"),
+    ("testing/targets.rs", "{triple:?} {environment:?} {emulator:?}", "{triple:?} {emulator:?}"),
     # What passed.
     ("testing/verdict.rs", "is_some_and(|it| *it > 0)", "is_some()"),
     ("testing/verdict.rs", "filter(|it| !ended.failed.contains(*it))", "filter(|_| true)"),

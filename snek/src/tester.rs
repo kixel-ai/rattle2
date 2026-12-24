@@ -20,7 +20,7 @@ use passes::Passes;
 use process::{Environment, Processes, inherited};
 use scratch::Scratch;
 use snek::Digest;
-use snek::testing::target::{Host, INTERPRETER, TOOLS, Target, Tool, choose, named};
+use snek::testing::targets::{Host, INTERPRETER, TOOLS, Target, Tool, choose, named};
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};

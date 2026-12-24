@@ -9,7 +9,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use snek::Digest;
 use snek::testing::key;
-use snek::testing::target::{Host, Target, named};
+use snek::testing::targets::{Host, Target, named};
 use snek::testing::verdict::is_out_of_room;
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::{BTreeMap, BTreeSet};

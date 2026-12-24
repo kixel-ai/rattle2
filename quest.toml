@@ -101,7 +101,7 @@ paths = [
 after = ["mir"]
 run = "cargo clippy --workspace --all-targets -- -D warnings"
 
-# The crates that no generated one is below, with `native`. `TOOLS` in snek/src/testing/target.rs names them, and `crates` tests all others.
+# The crates that no generated one is below, with `native`. `TOOLS` in snek/src/testing/targets.rs names them, and `crates` tests all others.
 [tests.tools]
 tier = "gate"
 paths = [

@@ -5,7 +5,7 @@ use super::miri;
 use super::process::{Done, Processes, each, of_signal, which};
 use anyhow::{Context, Result, ensure};
 use snek::testing::cargo::{Built, Message};
-use snek::testing::target::{Target, Tool};
+use snek::testing::targets::{Target, Tool};
 use snek::testing::verdict::{Ended, is_out_of_room, is_refusal, is_skipped, judge, passed_in};
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::{BTreeMap, BTreeSet};

@@ -6,7 +6,7 @@ use super::process::{Environment, Processes, which};
 use anyhow::{Context, Result};
 use snek::Digest;
 use snek::testing::key;
-use snek::testing::target::{Target, Tool};
+use snek::testing::targets::{Target, Tool};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};

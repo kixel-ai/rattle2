@@ -3,12 +3,14 @@
 //! The same walk runs twice. The first time finds what each pointer leads to, and nothing that it writes is kept. The
 //! second time knows that from the start, and only its text goes out.
 
+use crate::bounds::Known;
 use crate::emit::Emitter;
 use crate::facts::{Facts, Sum};
 use crate::flow::Flow;
 use crate::form::{Form, Leaf, Part, Unit};
 use crate::lines::{Line, Lines, atom};
-use crate::ops::{self, Literal};
+use crate::ops::{self, Literal, Number};
+use crate::range::Range;
 use crate::vars::{Target, Var};
 use rattle_ir::plant;
 use rattle_ir::syntax::*;
@@ -47,6 +49,60 @@ pub struct Value {
     pub vars: Vec<Var>,
     /// What else is known of a number of bytes, or of an address.
     pub sum: Option<Sum>,
+    /// Which parts TypeScript takes for integers that can have limbs. Without a word on one, it can't.
+    pub wide: Vec<bool>,
+    /// The range of each part, as far as it is known.
+    pub ranges: Vec<Range>,
+}
+
+impl Value {
+    pub fn new(ty: Id, parts: Vec<String>, vars: Vec<Var>) -> Value {
+        Value {
+            ty,
+            parts,
+            vars,
+            sum: None,
+            wide: Vec::new(),
+            ranges: Vec::new(),
+        }
+    }
+
+    /// One of constants, of which only those with limbs have names that start with a K.
+    pub fn constant(ty: Id, parts: Vec<String>, vars: Vec<Var>) -> Value {
+        let ranges = parts
+            .iter()
+            .map(|it| match it.trim_matches(['(', ')']).parse() {
+                Ok(it) => Range::one(it),
+                Err(_) => Range::ANY,
+            });
+        Value {
+            wide: parts.iter().map(|it| it.starts_with('K')).collect(),
+            ranges: ranges.collect(),
+            ..Value::new(ty, parts, vars)
+        }
+    }
+
+    fn is_wide(&self, part: usize) -> bool {
+        self.wide.get(part) == Some(&true)
+    }
+
+    fn range(&self, part: usize) -> Range {
+        self.ranges.get(part).copied().unwrap_or(Range::ANY)
+    }
+
+    /// Its one part, as an operand.
+    fn number(&self) -> Number<'_> {
+        Number {
+            text: &self.parts[0],
+            is_wide: self.is_wide(0),
+            range: self.range(0),
+        }
+    }
+
+    /// A part as a `number`, if that is what has to be there.
+    fn fit(&self, part: usize, is_number: bool) -> String {
+        ops::plain(&self.parts[part], is_number && self.is_wide(part))
+    }
 }
 
 /// A number of slots, some of which is known.
@@ -88,11 +144,14 @@ struct Address {
 }
 
 fn one(ty: Id, text: String) -> Value {
+    Value::new(ty, vec![text], Vec::new())
+}
+
+/// What the runtime gives for an integer of this type.
+fn one_of(ty: Id, leaf: Leaf, text: String) -> Value {
     Value {
-        ty,
-        parts: vec![text],
-        vars: Vec::new(),
-        sum: None,
+        wide: vec![matches!(leaf, Leaf::Wide(_))],
+        ..one(ty, text)
     }
 }
 
@@ -108,7 +167,8 @@ pub struct Body<'e, 't, 'p> {
     pub vars: Vec<Vec<Var>>,
     pub result: Id,
     pub result_vars: Vec<Var>,
-    pub is_final: bool,
+    /// The ranges of all integers here. The first walk needs none.
+    pub known: Option<Rc<Known>>,
     pub scopes: Vec<(bool, usize)>,
     pub labels: usize,
     pub lines: Lines,
@@ -229,10 +289,49 @@ impl Body<'_, '_, '_> {
 
     // ---- Statements
 
-    fn declare(&mut self, name: &str, part: Part, vars: &[Var]) -> Result<()> {
-        let (ty, zero) = self.emitter.declared(part, vars)?;
+    fn declare(&mut self, name: &str, part: Part, vars: &[Var], is_number: bool) -> Result<()> {
+        let (ty, zero) = self.emitter.declared(part, vars, is_number)?;
         self.lines.declare(name, ty, zero);
         Ok(())
+    }
+
+    fn is_final(&self) -> bool {
+        self.known.is_some()
+    }
+
+    /// Whether a part of one of the flow's variables is always a plain number.
+    fn is_number(&self, variable: usize, part: usize) -> bool {
+        let known = self.known.as_ref();
+        known.is_some_and(|it| it.is_number(variable, part))
+    }
+
+    /// Declares the variables of a value, and gives their names and whether each is one for any wide integer.
+    fn variables(
+        &mut self,
+        variable: usize,
+        form: &Form,
+        vars: &[Var],
+    ) -> Result<(Vec<String>, Vec<bool>)> {
+        let (mut names, mut wide) = (Vec::new(), Vec::new());
+        for (number, &part) in form.parts.iter().enumerate() {
+            let name = self.variable(variable, number);
+            let is_number = self.is_number(variable, number);
+            self.declare(&name, part, vars, is_number)?;
+            wide.push(matches!(part, Part::Leaf(Leaf::Wide(_))) && !is_number);
+            names.push(name);
+        }
+        Ok((names, wide))
+    }
+
+    /// Looks at each number that becomes the length of a block, unless it is known to be one.
+    fn check_length(&self, value: &mut Value, part: usize) {
+        if value.range(part).is_in(Range::LENGTHS) {
+            return;
+        }
+        value.parts[part] = format!("rs.length({})", value.parts[part]);
+        if let Some(it) = value.wide.get_mut(part) {
+            *it = false;
+        }
     }
 
     /// Gives the variables that a statement sets these values, all at once.
@@ -245,25 +344,20 @@ impl Body<'_, '_, '_> {
         self.unify(&vars, &value.vars)
             .map_err(|it| format!("at _{local}: {it}"))?;
         let form = self.form(own)?;
-        let names: Vec<String> = (0..form.parts.len())
-            .map(|it| self.variable(variable, it))
-            .collect();
-        for (name, &part) in names.iter().zip(&form.parts) {
-            self.declare(name, part, &vars)?;
-        }
+        let (names, wide) = self.variables(variable, &form, &vars)?;
         if value.parts.len() != names.len() {
             return Err("a value has another number of parts".into());
         }
         // A later part may read what an earlier one would have changed.
         let clashes =
             (1..names.len()).any(|it| crate::lines::mentions(&value.parts[it], &names[..it]));
-        let sum = value.sum;
-        let mut values = value.parts;
-        self.facts.sets(&names, &values, sum);
+        self.facts.sets(&names, &value.parts, value.sum.clone());
+        let fitting = wide.iter().enumerate();
+        let mut values: Vec<String> = fitting.map(|(at, wide)| value.fit(at, !wide)).collect();
         if clashes {
-            for (value, &part) in values.iter_mut().zip(&form.parts) {
+            for ((value, &part), wide) in values.iter_mut().zip(&form.parts).zip(wide) {
                 let name = self.lines.temporary();
-                self.declare(&name, part, &vars)?;
+                self.declare(&name, part, &vars, !wide)?;
                 self.lines
                     .push(Line::Set(name.clone(), std::mem::replace(value, name)));
             }
@@ -283,13 +377,17 @@ impl Body<'_, '_, '_> {
             }
             Statement::Store(place, operand) if self.is_plain(place) => {
                 let own = self.plain_at(place)?;
-                let value = self.operand(operand)?;
+                let mut value = self.operand(operand)?;
                 self.same(value.ty, own.ty)?;
                 self.unify(&own.vars, &value.vars)?;
                 // No value reads one of these: the statements that load from them give it to a local.
                 self.facts.sets(&own.parts, &value.parts, None);
-                for (name, value) in own.parts.into_iter().zip(value.parts) {
-                    self.lines.push(Line::Set(name, value));
+                for part in self.lengths_at(place)? {
+                    self.check_length(&mut value, part);
+                }
+                for (part, name) in own.parts.iter().enumerate() {
+                    let value = value.fit(part, !own.is_wide(part));
+                    self.lines.push(Line::Set(name.clone(), value));
                 }
             }
             Statement::Store(place, operand) => {
@@ -320,18 +418,19 @@ impl Body<'_, '_, '_> {
                 let ty = self.resolve(*ty)?;
                 let form = self.form(ty)?;
                 let own = self.fresh(form.pointers);
-                let has_array = form.parts.iter().any(|it| matches!(it, Part::Array(..)));
-                if self.flow.plain.contains(local) && !has_array {
-                    let names = 0..form.parts.len();
-                    let names: Vec<String> = names.map(|it| format!("_{local}$s{it}")).collect();
-                    for (name, &part) in names.iter().zip(&form.parts) {
-                        self.declare(name, part, &own)?;
+                if self.flow.is_plain(*local, &form) {
+                    let (mut names, mut wide) = (Vec::new(), Vec::new());
+                    for (number, &part) in form.parts.iter().enumerate() {
+                        let name = format!("_{local}$s{number}");
+                        let known = self.known.as_ref();
+                        let is_number = known.is_some_and(|it| it.is_stored_number(*local, number));
+                        self.declare(&name, part, &own, is_number)?;
+                        wide.push(matches!(part, Part::Leaf(Leaf::Wide(_))) && !is_number);
+                        names.push(name);
                     }
                     let value = Value {
-                        ty,
-                        parts: names,
-                        vars: own,
-                        sum: None,
+                        wide,
+                        ..Value::new(ty, names, own)
                     };
                     self.plain.insert(*local, value);
                     return self.statements(body);
@@ -340,12 +439,7 @@ impl Body<'_, '_, '_> {
                 self.leads_to(var, ty, &own)?;
                 let pointer = self.intern(Type::RawPointer);
                 let block = self.emitter.zeros(&form)?;
-                let value = Value {
-                    ty: pointer,
-                    parts: vec![block, "0".into()],
-                    vars: vec![var],
-                    sum: None,
-                };
+                let value = Value::new(pointer, vec![block, "0".into()], vec![var]);
                 self.set(statement, *local, value)?;
                 self.statements(body)?;
             }
@@ -392,7 +486,12 @@ impl Body<'_, '_, '_> {
                 self.same(value.ty, self.result)?;
                 let vars = self.result_vars.clone();
                 self.unify(&vars, &value.vars)?;
-                self.line(match &value.parts[..] {
+                let result = self.known.as_ref().map(|it| it.result.clone());
+                let parts = (0..value.parts.len()).map(|part| {
+                    let range = result.as_ref().and_then(|it| it.get(part));
+                    value.fit(part, range.is_some_and(|it| it.is_plain()))
+                });
+                self.line(match &parts.collect::<Vec<String>>()[..] {
                     [] => "return;".into(),
                     [one] => format!("return {one};"),
                     all => format!("return [{}];", all.join(", ")),
@@ -509,7 +608,7 @@ impl Body<'_, '_, '_> {
         for operand in operands {
             values.push(self.operand(operand)?);
         }
-        let (path, arguments) = self.callee(callee)?;
+        let (path, arguments) = self.emitter.callee(callee, &self.environment)?;
         let (parameters, result, vars) = self.emitter.scheme(&path, &arguments)?;
         if parameters.len() != values.len() {
             return Err(format!("a call of {path} has another number of arguments"));
@@ -533,45 +632,51 @@ impl Body<'_, '_, '_> {
         self.same(result, self.local(local)?)?;
         self.unify(&own, &vars[count..])
             .map_err(|it| format!("in what a call of {path} gives: {it}"))?;
-        let names: Vec<String> = (0..form.parts.len())
-            .map(|it| self.variable(variable, it))
-            .collect();
+        let (mut names, wide) = self.variables(variable, &form, &own)?;
         self.facts.sets(&names, &[], None);
-        if !self.is_final {
+        let Some(known) = self.known.clone() else {
             return Ok(());
+        };
+        let instance = (path, arguments);
+        let Ok(callee) = self.emitter.known(&instance) else {
+            // Nothing gets here, so nothing is known of what this would call.
+            self.unreachable();
+            return Ok(());
+        };
+        let name = self.emitter.function(&instance.0, &instance.1, &vars)?;
+        let mut texts = Vec::new();
+        for value in &values {
+            for part in 0..value.parts.len() {
+                let is_number = callee.parameters[texts.len()].is_plain();
+                texts.push(value.fit(part, is_number));
+            }
         }
-        let name = self.emitter.function(&path, &arguments, &vars)?;
-        let texts: Vec<String> = values.into_iter().flat_map(|it| it.parts).collect();
         let text = format!("{name}({})", texts.join(", "));
-        for (name, &part) in names.iter().zip(&form.parts) {
-            self.declare(name, part, &own)?;
+        // What this call gives can be known to be plain where what others give isn't.
+        let mut after = Vec::new();
+        for (number, &part) in form.parts.iter().enumerate() {
+            if !matches!(part, Part::Leaf(Leaf::Wide(_))) {
+                continue;
+            }
+            let own = names[number].clone();
+            if !wide[number] && !callee.result[number].is_plain() {
+                let name = self.lines.temporary();
+                self.declare(&name, part, &[], false)?;
+                after.push(Line::Set(own.clone(), ops::plain(&name, true)));
+                names[number] = name;
+            }
+            let range = known.write(statement, number);
+            if self.emitter.is_debug && range.is_plain() && !range.is_none() {
+                let Range { least, greatest } = range;
+                let own = ops::plain(&own, wide[number]);
+                after.push(Line::Text(format!(
+                    "rs.strict({own}, {least}, {greatest});"
+                )));
+            }
         }
         self.lines.push(Line::Call(names, text));
+        after.into_iter().for_each(|it| self.lines.push(it));
         Ok(())
-    }
-
-    fn callee(&mut self, callee: &Callee) -> Result<(String, Vec<Id>)> {
-        let known = |body: &Self, generics: &[Generic]| -> Result<Vec<Id>> {
-            generics
-                .iter()
-                .map(|it| match it {
-                    Generic::Known(term) => lookup(&body.environment, *term),
-                    _ => Err("no translation for a `dyn`".into()),
-                })
-                .collect()
-        };
-        match callee {
-            Callee::Function(path, arguments) => Ok((path.clone(), known(self, arguments)?)),
-            Callee::Method(Generic::Known(term), trait_name, index, more) => {
-                let more = known(self, more)?;
-                let witness = lookup(&self.environment, *term)?;
-                self.emitter
-                    .types
-                    .method(witness, trait_name, *index, &more)
-            }
-            Callee::Method(..) => Err("no translation for a call through a `dyn`".into()),
-            Callee::Indirect(_) => Err("no translation for a call through a pointer".into()),
-        }
     }
 
     // ---- Memory
@@ -604,6 +709,23 @@ impl Body<'_, '_, '_> {
             value = self.extract(&value, *variant, *index)?;
         }
         Ok(value)
+    }
+
+    /// Which parts of a place in such a storage are the length of a block.
+    fn lengths_at(&mut self, place: &Place) -> Result<Vec<usize>> {
+        let ty = self.resolve(place.ty)?;
+        let whole = self.form(ty)?;
+        let (mut form, mut first) = (whole.clone(), 0);
+        for it in &place.projections {
+            if let Projection::Field(variant, index) = it
+                && let Some(field) = form.fields.get(*variant).and_then(|it| it.get(*index))
+            {
+                first += field.part;
+                form = self.form(field.ty)?;
+            }
+        }
+        let parts = 0..form.parts.len();
+        Ok(parts.filter(|it| whole.lengths[first + it]).collect())
     }
 
     fn place(&mut self, place: &Place) -> Result<Address> {
@@ -728,11 +850,16 @@ impl Body<'_, '_, '_> {
         if slots == 0 {
             return Ok(());
         }
-        let count = &count.parts[0];
-        match (count.parse::<u64>(), slots) {
+        let text = &count.parts[0];
+        // No block has so many slots that an index isn't plain, but the output looks at one that isn't known to be.
+        let index = match count.range(0).is_plain() {
+            true => count.fit(0, true),
+            false => format!("rs.index({text})"),
+        };
+        match (text.parse::<u64>(), slots) {
             (Ok(it), _) => at.index.more += it * slots,
-            (_, 1) => at.index.plus(format!("rs.index({count})")),
-            _ => at.index.plus(format!("rs.index({count}) * {slots}")),
+            (_, 1) => at.index.plus(index),
+            _ => at.index.plus(format!("{index} * {slots}")),
         }
         Ok(())
     }
@@ -759,12 +886,7 @@ impl Body<'_, '_, '_> {
             Some(_) => at.index.more.to_string(),
             None => at.index.at(0),
         });
-        Ok(Value {
-            ty: pointer,
-            parts: vec![block, index],
-            vars: vec![var],
-            sum: None,
-        })
+        Ok(Value::new(pointer, vec![block, index], vec![var]))
     }
 
     fn load(&mut self, at: &Address) -> Result<Value> {
@@ -774,16 +896,13 @@ impl Body<'_, '_, '_> {
                 return Err("an unaligned place isn't of an integer".into());
             };
             let text = format!("rs.{}At({}, {})", int.rust(), at.block, at.index.at(0));
-            return Ok(Value {
-                ty: at.ty,
-                parts: vec![text],
-                vars: Vec::new(),
-                sum: None,
-            });
+            return Ok(one_of(at.ty, self.leaf(at.ty)?, text));
         }
         let form = self.form(at.ty)?;
-        let mut parts = Vec::new();
-        for (&part, &start) in form.parts.iter().zip(&form.starts) {
+        let (mut parts, mut wide) = (Vec::new(), Vec::new());
+        for ((&part, &start), &is_length) in form.parts.iter().zip(&form.starts).zip(&form.lengths)
+        {
+            wide.push(matches!(part, Part::Leaf(Leaf::Wide(_))) && !is_length);
             let (block, index) = (&at.block, at.index.at(start));
             let read = |name: &str| format!("rs.{name}({block}, {index})");
             parts.push(match part {
@@ -793,6 +912,7 @@ impl Body<'_, '_, '_> {
                     _ => read("num"),
                 },
                 Part::Leaf(Leaf::Bool) => read("boolean"),
+                Part::Leaf(_) if is_length => read("lengthAt"),
                 Part::Leaf(_) => read("wide"),
                 Part::Block(number) => match self.kind(at.vars[number]) {
                     Kind::Numbers => read("numbersAt"),
@@ -813,10 +933,8 @@ impl Body<'_, '_, '_> {
             });
         }
         Ok(Value {
-            ty: at.ty,
-            parts,
-            vars: at.vars.clone(),
-            sum: None,
+            wide,
+            ..Value::new(at.ty, parts, at.vars.clone())
         })
     }
 
@@ -868,7 +986,8 @@ impl Body<'_, '_, '_> {
             self.leads_to(var, ty, &vars)?;
         }
         self.emitter.vars.count(var);
-        self.emitter.slots(var, sum, self.is_final)
+        self.emitter
+            .slots(var, sum, &self.lines, self.known.is_some())
     }
 
     fn bulk(&mut self, bulk: Bulk, operands: &[Operand]) -> Result<()> {
@@ -912,17 +1031,15 @@ impl Body<'_, '_, '_> {
                 let variable = self.flow.read(operand)?;
                 let form = self.form(ty)?;
                 let vars = self.vars[variable].clone();
-                let parts: Vec<String> = (0..form.parts.len())
-                    .map(|it| self.variable(variable, it))
-                    .collect();
-                for (name, &part) in parts.iter().zip(&form.parts) {
-                    self.declare(name, part, &vars)?;
-                }
+                let (parts, wide) = self.variables(variable, &form, &vars)?;
+                let ranges = match &self.known {
+                    Some(it) => (0..parts.len()).map(|at| it.read(operand, at)).collect(),
+                    None => Vec::new(),
+                };
                 Ok(Value {
-                    ty,
-                    parts,
-                    vars,
-                    sum: None,
+                    wide,
+                    ranges,
+                    ..Value::new(ty, parts, vars)
                 })
             }
             Operand::Constant(bits, ty) => {
@@ -965,7 +1082,17 @@ impl Body<'_, '_, '_> {
                     Unary::IsNan => bool,
                     _ => self.float_or(*ty, hint)?,
                 };
-                one(result, ops::unary(*op, leaf, &value.parts[0], is_debug)?)
+                let plain = match leaf {
+                    Leaf::Wide(int) => ops::plain_unary(*op, int, value.number(), is_debug),
+                    _ => None,
+                };
+                match plain {
+                    Some(it) => one(result, it),
+                    None => {
+                        let text = ops::unary(*op, leaf, &value.parts[0], is_debug)?;
+                        one_of(result, leaf, text)
+                    }
+                }
             }
             Rvalue::Binary(op, ty, left, right) => {
                 let a = self.operand_as(*ty, left)?;
@@ -974,7 +1101,17 @@ impl Body<'_, '_, '_> {
                     return self.compare(*op, &a, &b);
                 }
                 let (left, right) = (self.leaf(a.ty)?, self.leaf(b.ty)?);
-                let text = ops::binary(*op, left, right, &a.parts[0], &b.parts[0], is_debug)?;
+                let plain = match left {
+                    Leaf::Wide(int) => {
+                        ops::plain_binary(*op, int, a.number(), b.number(), right, is_debug)
+                    }
+                    _ => None,
+                };
+                let is_plain = plain.is_some();
+                let text = match plain {
+                    Some(it) => it,
+                    None => ops::binary(*op, left, right, &a.parts[0], &b.parts[0], is_debug)?,
+                };
                 let result = match op {
                     Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
                         bool
@@ -989,6 +1126,7 @@ impl Body<'_, '_, '_> {
                         }
                         _ => None,
                     },
+                    wide: vec![!is_plain && matches!(self.leaf(result)?, Leaf::Wide(_))],
                     ..one(result, text)
                 }
             }
@@ -1007,10 +1145,14 @@ impl Body<'_, '_, '_> {
                 let to = self.float_or(*to, hint)?;
                 let (own, leaf) = (self.leaf(value.ty)?, self.leaf(to)?);
                 let has_bits = self.has_bits(to);
-                one(
-                    to,
-                    ops::cast(*kind, own, leaf, &value.parts[0], has_bits, is_debug)?,
-                )
+                match ops::plain_cast(*kind, own, leaf, value.number(), is_debug) {
+                    Some(it) if !has_bits => one(to, it),
+                    _ => {
+                        let text = &value.parts[0];
+                        let text = ops::cast(*kind, own, leaf, text, has_bits, is_debug)?;
+                        one_of(to, leaf, text)
+                    }
+                }
             }
             // MIR lets us choose the NaN's bits, and the runtime always gives the same.
             Rvalue::ChooseBits(format, operand) => {
@@ -1089,12 +1231,8 @@ impl Body<'_, '_, '_> {
             }
             Rvalue::StaticPointer(path) => {
                 let (name, var) = self.emitter.static_of(path)?;
-                Value {
-                    ty: self.intern(Type::RawPointer),
-                    parts: vec![name, "0".into()],
-                    vars: vec![var],
-                    sum: None,
-                }
+                let pointer = self.intern(Type::RawPointer);
+                Value::new(pointer, vec![name, "0".into()], vec![var])
             }
             Rvalue::Intrinsic(intrinsic, types, operands) => {
                 self.intrinsic(intrinsic, types, operands)?
@@ -1184,11 +1322,18 @@ impl Body<'_, '_, '_> {
             return Err(format!("{} has another number of fields", self.name(ty)));
         }
         let mut result = self.zero(ty)?;
+        result.wide = vec![false; form.parts.len()];
         if form.has_tag {
             result.parts[0] = plant!(variant, "js-enum-tag" => variant ^ 1).to_string();
         }
-        for (field, value) in fields.iter().zip(values) {
+        for (field, mut value) in fields.iter().zip(values) {
             self.same(value.ty, field.ty)?;
+            for index in 0..value.parts.len() {
+                if form.lengths[field.part + index] {
+                    self.check_length(&mut value, index);
+                }
+                result.wide[field.part + index] = value.is_wide(index);
+            }
             for (index, text) in value.parts.into_iter().enumerate() {
                 result.parts[field.part + index] = text;
             }
@@ -1207,12 +1352,7 @@ impl Body<'_, '_, '_> {
             self.unify(&vars, &value.vars)?;
         }
         if self.form(ty)?.parts.is_empty() {
-            return Ok(Value {
-                ty,
-                parts: Vec::new(),
-                vars,
-                sum: None,
-            });
+            return Ok(Value::new(ty, Vec::new(), vars));
         }
         let has_arrays = inner.parts.iter().any(|it| matches!(it, Part::Array(..)));
         let text = if !has_arrays {
@@ -1221,7 +1361,7 @@ impl Body<'_, '_, '_> {
         } else {
             let name = self.lines.temporary();
             let form = self.form(ty)?;
-            self.declare(&name, form.parts[0], &vars)?;
+            self.declare(&name, form.parts[0], &vars, false)?;
             let zeros = self.emitter.zeros(&form)?;
             self.line(format!("{name} = {zeros};"));
             for (number, value) in values.iter().enumerate() {
@@ -1241,12 +1381,7 @@ impl Body<'_, '_, '_> {
             }
             name
         };
-        Ok(Value {
-            ty,
-            parts: vec![text],
-            vars,
-            sum: None,
-        })
+        Ok(Value::new(ty, vec![text], vars))
     }
 
     fn extract(&mut self, value: &Value, variant: usize, index: usize) -> Result<Value> {
@@ -1274,11 +1409,15 @@ impl Body<'_, '_, '_> {
         let field = form.fields.get(variant).and_then(|it| it.get(index));
         let field = *field.ok_or_else(missing)?;
         let own = self.form(field.ty)?;
+        let parts = field.part..field.part + own.parts.len();
         Ok(Value {
-            ty: field.ty,
-            parts: value.parts[field.part..field.part + own.parts.len()].to_vec(),
-            vars: value.vars[field.pointer..field.pointer + own.pointers].to_vec(),
-            sum: None,
+            wide: parts.clone().map(|it| value.is_wide(it)).collect(),
+            ranges: parts.clone().map(|it| value.range(it)).collect(),
+            ..Value::new(
+                field.ty,
+                value.parts[parts].to_vec(),
+                value.vars[field.pointer..field.pointer + own.pointers].to_vec(),
+            )
         })
     }
 
@@ -1318,13 +1457,22 @@ impl Body<'_, '_, '_> {
                     _ => return Err(wrong()),
                 };
                 let ty = int(self, a)?;
+                if carry.is_empty()
+                    && let Leaf::Wide(int) = self.leaf(a.ty)?
+                    && let Some([sum, over]) =
+                        ops::plain_overflowing(sign, int, a.number(), b.number())
+                {
+                    let mut value = self.pair(&named, sum, over)?;
+                    value.wide.clear();
+                    return Ok(value);
+                }
                 let [first, mut over] = ops::overflowing(sign, ty, &a.parts[0], &b.parts[0]);
                 let mut result = first;
                 if let [carry] = carry {
                     // If both steps overflow then a signed number is back in range. An unsigned one overflows once at most.
                     let form = self.form(a.ty)?;
                     let name = self.lines.temporary();
-                    self.declare(&name, form.parts[0], &[])?;
+                    self.declare(&name, form.parts[0], &[], false)?;
                     self.lines.push(Line::Set(name.clone(), result));
                     let more = format!("Number({})", carry.parts[0]);
                     let [second, again] = ops::overflowing(sign, ty, &name, &more);
@@ -1351,7 +1499,7 @@ impl Body<'_, '_, '_> {
                     text = wrapping(Binary::Add(Mode::Wrapping), &atom(&text), &atom(&up(it)?))?;
                 }
                 let name = self.lines.temporary();
-                self.declare(&name, Part::Leaf(wide), &[])?;
+                self.declare(&name, Part::Leaf(wide), &[], false)?;
                 self.lines.push(Line::Set(name.clone(), text));
                 let low = Leaf::of(&Type::Int(ops::unsigned(own))).ok_or_else(wrong)?;
                 let low = cast(Cast::Truncating, wide, low, &name)?;
@@ -1368,8 +1516,11 @@ impl Body<'_, '_, '_> {
                 self.unify(&a.vars, &b.vars)?;
                 let test = &condition.parts[0];
                 let parts = a.parts.iter().zip(&b.parts);
+                let either = (0..a.parts.len()).map(|it| a.is_wide(it) || b.is_wide(it));
                 Value {
                     parts: parts.map(|(a, b)| format!("{test} ? {a} : {b}")).collect(),
+                    wide: either.collect(),
+                    ranges: Vec::new(),
                     ..a.clone()
                 }
             }
@@ -1393,12 +1544,8 @@ impl Body<'_, '_, '_> {
             (Intrinsic::Offset, [at, bytes]) if self.is_pointer(at.ty) && bytes.ty == isize => {
                 let var = at.vars[0];
                 let more = self.slots(var, &bytes.parts[0])?;
-                Value {
-                    ty: pointer,
-                    parts: vec![at.parts[0].clone(), format!("{} + {more}", at.parts[1])],
-                    vars: vec![var],
-                    sum: None,
-                }
+                let index = format!("{} + {more}", at.parts[1]);
+                Value::new(pointer, vec![at.parts[0].clone(), index], vec![var])
             }
             (Intrinsic::Distance, [to, from]) if self.is_pointer(to.ty) => {
                 self.unify(&to.vars, &from.vars)?;
@@ -1410,7 +1557,7 @@ impl Body<'_, '_, '_> {
                         format!("{slots} / {} * {}", it.slots, it.bytes)
                     }
                     Some(_) => slots,
-                    None if self.is_final => {
+                    None if self.is_final() => {
                         return Err(
                             "no translation for a distance in memory of an unknown type".into()
                         );
@@ -1445,7 +1592,7 @@ impl Body<'_, '_, '_> {
                 let at = self.at(at, named[0])?;
                 let leaf = self.leaf(named[0])?;
                 let old = self.lines.temporary();
-                self.declare(&old, Part::Leaf(leaf), &[])?;
+                self.declare(&old, Part::Leaf(leaf), &[], false)?;
                 let before = self.load(&at)?.parts[0].clone();
                 self.lines.push(Line::Set(old.clone(), before));
                 let new = match intrinsic {
@@ -1456,7 +1603,7 @@ impl Body<'_, '_, '_> {
                     _ => value.parts[0].clone(),
                 };
                 self.store(&at, &one(named[0], new))?;
-                one(named[0], old)
+                one_of(named[0], leaf, old)
             }
             // The message of a panic.
             (Intrinsic::SystemCall(name), [bytes, size]) if name == "report" => {
@@ -1486,16 +1633,12 @@ impl Body<'_, '_, '_> {
             vec![at.parts[0].clone(), format!("{} + {more}", at.parts[1])]
         } else if base.is_none() && own == ["rs.NOWHERE", "0"] {
             // One without memory. Rattle has it wherever a slice or a `Vec` is empty.
-            vec!["rs.NOWHERE".into(), crate::emit::index(&address.parts[0])]
+            let index = crate::emit::index(&address.parts[0], &self.lines);
+            vec!["rs.NOWHERE".into(), index]
         } else {
             return Err("no translation for a pointer with another one's address".into());
         };
-        Ok(Value {
-            ty: pointer,
-            parts,
-            vars: at.vars.clone(),
-            sum: None,
-        })
+        Ok(Value::new(pointer, parts, at.vars.clone()))
     }
 
     /// The place that a pointer leads to.
@@ -1519,12 +1662,7 @@ impl Body<'_, '_, '_> {
 
     fn repeat(&mut self, ty: Id, element: Id, count: u64, value: &Value) -> Result<Value> {
         let form = self.form(ty)?;
-        let mut result = Value {
-            ty,
-            parts: Vec::new(),
-            vars: value.vars.clone(),
-            sum: None,
-        };
+        let mut result = Value::new(ty, Vec::new(), value.vars.clone());
         if form.parts.is_empty() {
             return Ok(result);
         }
@@ -1582,10 +1720,12 @@ impl Body<'_, '_, '_> {
             return self.zero(to);
         }
         if own.items == form.items && own.parts.len() == form.parts.len() {
-            return Ok(Value {
-                ty: to,
-                ..value.clone()
-            });
+            let mut value = value.clone();
+            value.ty = to;
+            for (part, _) in form.lengths.iter().enumerate().filter(|it| *it.1) {
+                self.check_length(&mut value, part);
+            }
+            return Ok(value);
         }
         let types = (
             self.emitter.types.get(value.ty).clone(),
@@ -1603,7 +1743,7 @@ impl Body<'_, '_, '_> {
                 match Leaf::of(&ty) {
                     Some(Leaf::Small(int) | Leaf::Wide(int)) => {
                         let text = format!("rs.{}At({}, 0)", int.rust(), value.parts[0]);
-                        Ok(one(to, text))
+                        Ok(one_of(to, self.leaf(to)?, text))
                     }
                     _ => refused,
                 }
@@ -1645,11 +1785,11 @@ impl Body<'_, '_, '_> {
         if form.has_tag || form.parts.len() != 2 || form.fields.first().map(Vec::len) != Some(2) {
             return Err("an operator's two results aren't in a struct".into());
         }
+        let wide = form.parts.iter();
+        let wide = wide.map(|it| matches!(it, Part::Leaf(Leaf::Wide(_))));
         Ok(Value {
-            ty: *ty,
-            parts: vec![first, second],
-            vars: Vec::new(),
-            sum: None,
+            wide: wide.collect(),
+            ..Value::new(*ty, vec![first, second], Vec::new())
         })
     }
 }

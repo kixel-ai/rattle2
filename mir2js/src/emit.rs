@@ -5,6 +5,7 @@
 //! what it stores there.
 
 use crate::body::{Body, Kind, Value};
+use crate::bounds::{self, Instance, Known};
 use crate::facts::{Facts, Sum};
 use crate::flow::{self, Flow};
 use crate::form::{Form, Forms, Leaf, Part, Unit};
@@ -13,8 +14,8 @@ use crate::ops::{self, Literal};
 use crate::vars::{Target, Var, Vars};
 use rattle_ir::layout::{Layout, Width};
 use rattle_ir::plant;
-use rattle_ir::syntax::{Constant, Format, Function, Int, Term};
-use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types};
+use rattle_ir::syntax::{Callee, Constant, Format, Function, Generic, Int, Term};
+use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fmt::Write;
 use std::rc::Rc;
@@ -28,8 +29,6 @@ const SKIP_VALID: &str = "core::str::utf8::automaton::skip_valid";
 /// The most slots that a new block has as a list of them all.
 pub const LITERAL: u64 = 16;
 
-/// A function with its generic arguments.
-type Instance = (String, Vec<Id>);
 /// The types of a function's parameters and of its result, and what all pointers in those lead to.
 type Scheme = (Vec<Id>, Id, Vec<Var>);
 
@@ -50,6 +49,8 @@ pub struct Emitter<'t, 'p> {
     schemes: HashMap<Instance, (Scheme, bool)>,
     flows: HashMap<String, Rc<Flow>>,
     functions: HashMap<(Instance, String), String>,
+    /// The ranges in each function, once all exports are there.
+    known: HashMap<Instance, Rc<Known>>,
     queue: VecDeque<Item>,
     statics: HashMap<String, (String, Var)>,
     limbs: HashMap<String, String>,
@@ -77,11 +78,16 @@ pub fn array_type(leaf: Leaf) -> Option<&'static str> {
 }
 
 /// A `usize` as a number that JavaScript takes for an index.
-pub fn index(text: &str) -> String {
-    match text.parse::<u64>() {
-        Ok(_) => text.to_string(),
-        Err(_) => format!("rs.index({text})"),
+pub fn index(text: &str, lines: &Lines) -> String {
+    match text.parse::<u64>().is_ok() || lines.is_number(text) {
+        true => text.to_string(),
+        false => format!("rs.index({text})"),
     }
+}
+
+/// Whether a function isn't translated from its MIR.
+pub fn is_special(path: &str) -> bool {
+    path == HAS_KEPT || path == SKIP_VALID || path.starts_with(HEAP)
 }
 
 /// The end of a path as a name.
@@ -101,6 +107,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             schemes: HashMap::new(),
             flows: HashMap::new(),
             functions: HashMap::new(),
+            known: HashMap::new(),
             queue: VecDeque::new(),
             statics: HashMap::new(),
             limbs: HashMap::new(),
@@ -141,11 +148,17 @@ impl<'t, 'p> Emitter<'t, 'p> {
         })
     }
 
-    /// The TypeScript type of a variable, and a value that it can start with.
-    pub fn declared(&mut self, part: Part, vars: &[Var]) -> Result<(String, String)> {
+    /// The TypeScript type of a variable, and a value that it can start with. `is_number` is whether a wide integer there is
+    /// always plain.
+    pub fn declared(
+        &mut self,
+        part: Part,
+        vars: &[Var],
+        is_number: bool,
+    ) -> Result<(String, String)> {
         let (ty, zero) = match part {
             Part::Leaf(Leaf::Bool) => ("boolean", "false"),
-            Part::Leaf(Leaf::Wide(_)) => ("rs.Wide", "0"),
+            Part::Leaf(Leaf::Wide(_)) if !is_number => ("rs.Wide", "0"),
             Part::Leaf(_) | Part::Index => ("number", "0"),
             Part::Block(number) => {
                 let var = vars.get(number).ok_or("a pointer leads to nothing known")?;
@@ -158,7 +171,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
 
     // ---- Functions
 
-    fn function_of(&self, path: &str) -> Result<&'p Function> {
+    pub fn function_of(&self, path: &str) -> Result<&'p Function> {
         let program = self.types.program;
         program.functions.get(path).ok_or_else(|| {
             match path.starts_with('#') {
@@ -167,6 +180,58 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 false => format!("the function {path} isn't in the input"),
             }
         })
+    }
+
+    /// The types of a function's parameters, and of its result.
+    pub fn signature(&mut self, path: &str, arguments: &[Id]) -> Result<(Vec<Id>, Id)> {
+        let function = self.function_of(path)?;
+        let environment = self.types.instantiate(&function.generics, arguments, 0)?;
+        let mut parameters = Vec::new();
+        for &ty in &function.locals[..function.parameters] {
+            parameters.push(self.types.resolve(ty, &environment)?);
+        }
+        let result = self.types.resolve(function.result, &environment)?;
+        Ok((parameters, result))
+    }
+
+    /// The function that a call is of.
+    pub fn callee(&mut self, callee: &Callee, environment: &Environment) -> Result<Instance> {
+        let known = |generics: &[Generic]| -> Result<Vec<Id>> {
+            generics
+                .iter()
+                .map(|it| match it {
+                    Generic::Known(term) => lookup(environment, *term),
+                    _ => Err("no translation for a `dyn`".into()),
+                })
+                .collect()
+        };
+        match callee {
+            Callee::Function(path, arguments) => Ok((path.clone(), known(arguments)?)),
+            Callee::Method(Generic::Known(term), trait_name, index, more) => {
+                let witness = lookup(environment, *term)?;
+                self.types
+                    .method(witness, trait_name, *index, &known(more)?)
+            }
+            Callee::Method(..) => Err("no translation for a call through a `dyn`".into()),
+            Callee::Indirect(_) => Err("no translation for a call through a pointer".into()),
+        }
+    }
+
+    pub fn flow(&mut self, path: &str) -> Result<Rc<Flow>> {
+        if let Some(it) = self.flows.get(path) {
+            return Ok(it.clone());
+        }
+        let function = self.function_of(path)?;
+        let statements = function.body.as_ref().map_err(Clone::clone)?;
+        let it = Rc::new(flow::flow(function, statements)?);
+        self.flows.insert(path.to_string(), it.clone());
+        Ok(it)
+    }
+
+    /// The ranges in a function that some export calls.
+    pub fn known(&self, instance: &Instance) -> Result<Rc<Known>> {
+        let it = self.known.get(instance).cloned();
+        it.ok_or_else(|| format!("nothing is known of a call of {}", instance.0))
     }
 
     /// What a call of this function takes and gives. Each call may want its pointers to lead to something else.
@@ -178,17 +243,11 @@ impl<'t, 'p> Emitter<'t, 'p> {
                     "no translation for {path}, which needs a copy for each of endless types"
                 ));
             }
-            let function = self.function_of(path)?;
-            let environment = self.types.instantiate(&function.generics, arguments, 0)?;
-            let mut parameters = Vec::new();
+            let (parameters, result) = self.signature(path, arguments)?;
             let mut count = 0;
-            for &ty in &function.locals[..function.parameters] {
-                let ty = self.types.resolve(ty, &environment)?;
+            for &ty in parameters.iter().chain([&result]) {
                 count += self.form(ty)?.pointers;
-                parameters.push(ty);
             }
-            let result = self.types.resolve(function.result, &environment)?;
-            count += self.form(result)?.pointers;
             let vars: Vec<Var> = (0..count).map(|_| self.vars.fresh()).collect();
             let scheme = (parameters, result, vars.clone());
             self.schemes.insert(instance.clone(), (scheme, false));
@@ -263,8 +322,11 @@ impl<'t, 'p> Emitter<'t, 'p> {
         Ok(name)
     }
 
-    /// Writes all functions that something asked for.
+    /// Writes all functions that something asked for, after which there can't be another export.
     pub fn finish(&mut self) -> Result<()> {
+        let exports: Vec<Instance> = self.queue.iter().map(|it| it.instance.clone()).collect();
+        self.known = bounds::find(self, &exports)
+            .map_err(|error| format!("in the ranges of integers: {error}"))?;
         while let Some(item) = self.queue.pop_front() {
             let before = self.vars.key(&item.vars);
             let mut text = String::new();
@@ -301,14 +363,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let result = self.types.resolve(function.result, &environment)?;
         let statements = function.body.as_ref().map_err(Clone::clone)?;
 
-        let flow = match self.flows.get(path) {
-            Some(it) => it.clone(),
-            None => {
-                let it = Rc::new(flow::flow(function, statements)?);
-                self.flows.insert(path.clone(), it.clone());
-                it
-            }
-        };
+        let flow = self.flow(path)?;
         let mut own = Vec::new();
         for &(local, _) in &flow.variables {
             let count = self.form(locals[local])?.pointers;
@@ -336,7 +391,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             vars: own,
             result,
             result_vars: given.to_vec(),
-            is_final: false,
+            known: None,
             scopes: Vec::new(),
             labels: 0,
             lines: Lines::default(),
@@ -349,14 +404,18 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let Some((item, text)) = item else {
             return Ok(());
         };
+        let known = body.emitter.known(instance)?;
+        body.known = Some(known.clone());
         if special.is_none() {
-            body.is_final = true;
             body.run(statements)?;
         }
         for (index, &variable) in flow.parameters.iter().enumerate() {
             let form = body.emitter.form(body.locals[index])?;
             for (number, &part) in form.parts.iter().enumerate() {
-                let (ty, _) = body.emitter.declared(part, &body.vars[variable])?;
+                let is_number = known.is_number(variable, number);
+                let (ty, _) = body
+                    .emitter
+                    .declared(part, &body.vars[variable], is_number)?;
                 let name = body.variable(variable, number);
                 declared.push(format!("{name}: {ty}"));
                 names.push(name);
@@ -364,8 +423,10 @@ impl<'t, 'p> Emitter<'t, 'p> {
         }
         let form = body.emitter.form(result)?;
         let mut results = Vec::new();
-        for &part in &form.parts {
-            results.push(body.emitter.declared(part, &body.result_vars)?.0);
+        for (&part, range) in form.parts.iter().zip(&known.result) {
+            let is_number = range.is_plain();
+            let (ty, _) = body.emitter.declared(part, &body.result_vars, is_number)?;
+            results.push(ty);
         }
         let result = match &results[..] {
             [] => "void".to_string(),
@@ -465,7 +526,13 @@ impl<'t, 'p> Emitter<'t, 'p> {
     }
 
     /// The text of a number of bytes as slots of what a pointer leads to.
-    pub fn slots(&mut self, var: Var, bytes: &Sum, is_final: bool) -> Result<String> {
+    pub fn slots(
+        &mut self,
+        var: Var,
+        bytes: &Sum,
+        lines: &Lines,
+        is_final: bool,
+    ) -> Result<String> {
         if bytes.terms.is_empty() && bytes.more == 0 {
             return Ok("0".into());
         }
@@ -482,9 +549,12 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let mut texts = Vec::new();
         for (name, times) in &bytes.terms {
             texts.push(match (times % own, times / own * slots) {
-                (0, 1) => index(name),
-                (0, times) => format!("{} * {times}", index(name)),
-                _ => format!("rs.units({} * {times}, {own}) * {slots}", index(name)),
+                (0, 1) => index(name, lines),
+                (0, times) => format!("{} * {times}", index(name, lines)),
+                _ => format!(
+                    "rs.units({} * {times}, {own}) * {slots}",
+                    index(name, lines)
+                ),
             });
         }
         if bytes.more % own != 0 {
@@ -524,12 +594,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 Part::Index => "0".into(),
             });
         }
-        Ok(Value {
-            ty,
-            parts,
-            vars,
-            sum: None,
-        })
+        Ok(Value::new(ty, parts, vars))
     }
 
     /// The text of a new block with the zeros of a type.
@@ -580,12 +645,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             (_, Type::Unit | Type::MaybeUninit(_)) if bits == 0 => return self.zero(ty),
             _ => return Err(format!("{bits} isn't a {}", self.types.name(ty))),
         };
-        Ok(Value {
-            ty,
-            parts,
-            vars,
-            sum: None,
-        })
+        Ok(Value::constant(ty, parts, vars))
     }
 
     /// The value of a witness's constant.
@@ -612,12 +672,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                     ));
                 }
                 let (parts, vars) = self.initial(&item.initial, &environment)?;
-                Ok(Value {
-                    ty,
-                    parts,
-                    vars,
-                    sum: None,
-                })
+                Ok(Value::constant(ty, parts, vars))
             }
         }
     }

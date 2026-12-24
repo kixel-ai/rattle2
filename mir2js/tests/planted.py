@@ -20,6 +20,8 @@ OPERATORS = "each_operator_on_each_type"
 MEMORY = "memory_and_control"
 CARRIES = "results_of_two_parts"
 UNALIGNED = "unaligned_integers"
+WITHIN = "operators_within_ranges"
+RANGES = "ranges_of_wide_integers"
 # Seconds of CPU time for each program that a test starts, of which a right one takes about one. An endless loop ends there, and
 # isn't what any mistake here is to be seen by.
 MOST = 20
@@ -50,6 +52,15 @@ MISTAKES = {
     "js-overlap": (MEMORY, "moved"),
     "js-endian": (UNALIGNED, "load_u16"),
     "js-store-word": (UNALIGNED, "store_u64"),
+    # A plain number that is one too large to be one.
+    "js-past-safe": (WITHIN, "add_strict_u64"),
+    # Numbers that are taken for plain ones and aren't: the length of a slice whose elements take no room, a sum of any two,
+    # one that grows in a loop, what a second caller gives, and what the other side of a test leaves.
+    "js-length-of-nothing": (RANGES, "units"),
+    "js-sum-of-any": (RANGES, "both"),
+    "js-one-round": (RANGES, "tripled"),
+    "js-first-caller": (RANGES, "called"),
+    "js-other-branch": (RANGES, "capped"),
 }
 
 

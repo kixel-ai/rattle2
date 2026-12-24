@@ -6,6 +6,7 @@
 //! - [`flow`] gives each unrelated use of a local a variable of its own.
 //! - [`facts`] knows how a number of bytes came about.
 //! - [`vars`] finds what each pointer leads to.
+//! - [`bounds`] finds which wide integers are always plain numbers, from what [`range`] says of each operator.
 //! - [`body`] writes a function, [`ops`] an operator, and [`emit`] all that the exports need.
 //! - [`config`] reads what a crate exports, and [`describe`] says what the exports take and give.
 
@@ -15,6 +16,7 @@
 )]
 
 mod body;
+mod bounds;
 mod config;
 mod describe;
 mod emit;
@@ -25,6 +27,7 @@ mod lines;
 mod ops;
 #[cfg(feature = "planted")]
 mod planted;
+mod range;
 mod runtime;
 mod vars;
 

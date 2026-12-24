@@ -1,9 +1,11 @@
 //! Operators on scalars as TypeScript. `logic/semantics/language/src/Operators.antt` in Rattle says what each computes.
 //!
 //! An operand's text is a name or a literal in parentheses where it needs them. Integers of up to 32 bits are numbers, and
-//! JavaScript's own operators do the most of them. The runtime has a function for each operator on wider ones.
+//! JavaScript's own operators do the most of them. The runtime has a function for each operator on wider ones, and those
+//! which `bounds` found to be plain numbers take JavaScript's own too.
 
 use crate::form::Leaf;
+use crate::range::{self, Range};
 use rattle_ir::plant;
 use rattle_ir::syntax::{Binary, Cast, Format, Int, Mode, Rounding, Unary};
 use rattle_ir::types::Result;
@@ -230,6 +232,250 @@ fn comparison(op: Binary, leaf: Leaf, a: &str, b: &str) -> Option<String> {
         },
         _ => return None,
     })
+}
+
+/// An operand that is an integer.
+#[derive(Clone, Copy)]
+pub struct Number<'a> {
+    pub text: &'a str,
+    /// Whether TypeScript takes it for one that can have limbs.
+    pub is_wide: bool,
+    pub range: Range,
+}
+
+/// A text as a `number`, which it always is.
+pub fn plain(text: &str, is_wide: bool) -> String {
+    match is_wide {
+        true => format!("rs.plain({text})"),
+        false => text.to_string(),
+    }
+}
+
+impl Number<'_> {
+    fn plain(&self) -> Option<String> {
+        let is_plain = self.range.is_plain();
+        is_plain.then(|| plain(self.text, self.is_wide))
+    }
+
+    /// The one number that it can be, if that is plain. Past some end, a range doesn't say which.
+    fn constant(&self) -> Option<i128> {
+        let is_one = self.range.least == self.range.greatest && self.range.is_plain();
+        is_one.then_some(self.range.least)
+    }
+}
+
+/// What a debug build looks at: whether a number is in the range that this relies on.
+fn ranged(text: String, range: Range, is_debug: bool) -> String {
+    match is_debug {
+        true => format!("rs.strict({text}, {}, {})", range.least, range.greatest),
+        false => text,
+    }
+}
+
+const WORD: i128 = 1 << 32;
+/// JavaScript's operators on 32 bits give a number below 0 from here on.
+const HALF: i128 = 1 << 31;
+
+/// An operator on wide integers by JavaScript's own, or `None` if their ranges leave a chance that it gives something else.
+/// JavaScript computes on doubles, so each number on the way has to be plain.
+pub fn plain_binary(
+    op: Binary,
+    int: Int,
+    a: Number,
+    b: Number,
+    right: Leaf,
+    is_debug: bool,
+) -> Option<String> {
+    if let Binary::Shl(_) | Binary::Shr(_) = op {
+        return plain_shift(op, int, a, b, is_debug);
+    }
+    if right != Leaf::Wide(int) {
+        return None;
+    }
+    // TypeScript refuses to compare two constants, as nobody writes that.
+    if let (Some(x), Some(y)) = (a.constant(), b.constant())
+        && let Some(it) = known(op, x, y)
+    {
+        return (!is_debug).then(|| it.to_string());
+    }
+    // One number is never equal to limbs.
+    if let Binary::Eq | Binary::Ne = op
+        && (a.range.is_plain() || b.range.is_plain())
+    {
+        return comparison(op, Leaf::Small(Int::U32), a.text, b.text);
+    }
+    let result = range::binary(op, int, a.range, b.range);
+    if let Binary::BitAnd = op {
+        // An operator on 32 bits drops the others of either number, and one of them has none.
+        let is_word = |it: &Number| it.range.is_word();
+        if !is_word(&a) && !is_word(&b) {
+            return None;
+        }
+        let low = |it: &Number| it.plain().unwrap_or(format!("rs.low({})", it.text));
+        let text = format!("{} & {}", low(&a), low(&b));
+        return Some(ranged(unsigned_word(text, result), result, is_debug));
+    }
+    let x = a.plain()?;
+    // What Rattle proved can be taken off a number is no more than that.
+    let y = match op {
+        Binary::Sub(Mode::Strict) if !int.is_signed() => plain(b.text, b.is_wide),
+        _ => b.plain()?,
+    };
+    let is_negative = a.range.least < 0 || b.range.least < 0;
+    if let Some(it) = comparison(op, Leaf::Small(Int::U32), &x, &y) {
+        return Some(match op {
+            Binary::ThreeWay => format!("rs.order({x}, {y})"),
+            _ => it,
+        });
+    }
+    let text = match op {
+        Binary::Add(mode) | Binary::Sub(mode) | Binary::Mul(mode) => {
+            let (exact, _) = range::exact(op, a.range, b.range)?;
+            let sign = match op {
+                Binary::Add(_) => '+',
+                Binary::Sub(_) => '-',
+                _ => '*',
+            };
+            // A product can be -0, which `+ 0` makes a 0.
+            let zero = match sign == '*' && is_negative {
+                true => " + 0",
+                false => "",
+            };
+            let text = format!("{x} {sign} {y}{zero}");
+            match mode {
+                _ if !result.is_plain() => return None,
+                Mode::Strict => text,
+                _ if range::has_room(exact, int) => text,
+                Mode::Saturating if sign == '-' && !int.is_signed() => {
+                    format!("Math.max({text}, 0)")
+                }
+                _ => return None,
+            }
+        }
+        // Rattle proved that the divisor isn't 0, and no quotient of plain numbers rounds up to the next one.
+        Binary::Div(_) | Binary::Rem(_) => {
+            let divisor = match is_debug {
+                true => format!("rs.divisor({y})"),
+                false => y,
+            };
+            let is_words = a.range.is_word() && b.range.is_word();
+            match op {
+                Binary::Rem(_) if is_negative => format!("{x} % {divisor} + 0"),
+                Binary::Rem(_) => format!("{x} % {divisor}"),
+                _ if is_negative => format!("Math.trunc({x} / {divisor}) + 0"),
+                _ if is_words => format!("({x} / {divisor}) >>> 0"),
+                _ => format!("Math.floor({x} / {divisor})"),
+            }
+        }
+        Binary::Min => format!("Math.min({x}, {y})"),
+        Binary::Max => format!("Math.max({x}, {y})"),
+        Binary::BitOr | Binary::BitXor if a.range.is_word() && b.range.is_word() => {
+            let sign = if op == Binary::BitOr { '|' } else { '^' };
+            unsigned_word(format!("{x} {sign} {y}"), result)
+        }
+        _ => return None,
+    };
+    Some(ranged(text, result, is_debug))
+}
+
+/// What a comparison of two known numbers gives.
+fn known(op: Binary, a: i128, b: i128) -> Option<bool> {
+    Some(match op {
+        Binary::Eq => a == b,
+        Binary::Ne => a != b,
+        Binary::Lt => a < b,
+        Binary::Le => a <= b,
+        Binary::Gt => a > b,
+        Binary::Ge => a >= b,
+        _ => return None,
+    })
+}
+
+/// The result of an operator on 32 bits, which is negative if its top bit is set.
+fn unsigned_word(text: String, range: Range) -> String {
+    match range.greatest < HALF {
+        true => text,
+        false => format!("({text}) >>> 0"),
+    }
+}
+
+fn plain_shift(op: Binary, int: Int, a: Number, by: Number, is_debug: bool) -> Option<String> {
+    let result = range::shift(op, int, a.range, by.range);
+    let (x, n) = (a.plain()?, by.plain()?);
+    let is_known = by.range.is_in(Range::new(0, i128::from(int.bits()) - 1));
+    if !is_known || !result.is_plain() {
+        return None;
+    }
+    // JavaScript's shifts take the low five bits of how far to go.
+    let is_short = by.range.greatest < 32;
+    let power = by.constant().map(|it| 1i128 << it.min(100));
+    let text = match op {
+        Binary::Shl(_) => {
+            let (exact, _) = range::exact(
+                Binary::Mul(Mode::Strict),
+                a.range,
+                Range::new(0, 1i128 << by.range.greatest.min(100)),
+            )?;
+            match power {
+                _ if !range::has_room(exact, int) => return None,
+                Some(power) => format!("{x} * {power}"),
+                None if is_short && a.range.is_word() && result.greatest < WORD => {
+                    unsigned_word(format!("{x} << {n}"), result)
+                }
+                None => return None,
+            }
+        }
+        _ if is_short && a.range.is_word() => format!("{x} >>> {n}"),
+        _ => format!("Math.floor({x} / {})", power?),
+    };
+    Some(ranged(text, result, is_debug))
+}
+
+/// The same for an operator on one integer.
+pub fn plain_unary(op: Unary, int: Int, a: Number, is_debug: bool) -> Option<String> {
+    let result = range::unary(op, int, a.range);
+    let x = a.plain()?;
+    let more = i128::from(int.bits()) - 32;
+    let text = match op {
+        Unary::LeadingZeros if a.range.is_word() => format!("Math.clz32({x}) + {more}"),
+        Unary::TrailingZeros if a.range.is_word() => {
+            format!("rs.trailingZeros({x}, {})", int.bits())
+        }
+        Unary::CountOnes if a.range.is_word() => format!("rs.countOnes({x})"),
+        _ if !result.is_plain() => return None,
+        Unary::Neg => format!("0 - {x}"),
+        Unary::Abs(_) => format!("Math.abs({x})"),
+        Unary::Not if int.is_signed() => format!("-{x} - 1"),
+        _ => return None,
+    };
+    Some(ranged(text, result, is_debug))
+}
+
+/// The same for a cast from or to a wide integer.
+pub fn plain_cast(kind: Cast, from: Leaf, to: Leaf, a: Number, is_debug: bool) -> Option<String> {
+    let x = a.plain()?;
+    let int = match (from, to) {
+        (Leaf::Wide(_), Leaf::Small(int) | Leaf::Wide(int)) | (Leaf::Small(_), Leaf::Wide(int)) => {
+            int
+        }
+        // A number is its own nearest double.
+        (Leaf::Wide(_), Leaf::Float(format)) if matches!(kind, Cast::Exact | Cast::Rounding) => {
+            return Some(float(format, x));
+        }
+        _ => return None,
+    };
+    let result = range::cast(kind, int, a.range);
+    let is_same = result == a.range;
+    let text = match (kind, to) {
+        _ if is_same => x,
+        (Cast::Exact, _) => x,
+        (Cast::Truncating, Leaf::Small(int)) => wrap(int, &x),
+        (Cast::Saturating, _) if result.is_plain() => {
+            format!("rs.clamp({x}, {}, {})", result.least, result.greatest)
+        }
+        _ => return None,
+    };
+    Some(ranged(text, result, is_debug))
 }
 
 /// How far to shift, of which JavaScript and the runtime only take the low bits.
@@ -527,6 +773,17 @@ pub fn cast(
         }
         _ => return refused(),
     })
+}
+
+/// The same for an operator on plain numbers, if it always has room.
+pub fn plain_overflowing(sign: char, int: Int, a: Number, b: Number) -> Option<[String; 2]> {
+    let op = match sign {
+        '+' => Binary::Add(Mode::Wrapping),
+        '-' => Binary::Sub(Mode::Wrapping),
+        _ => Binary::Mul(Mode::Wrapping),
+    };
+    let text = plain_binary(op, int, a, b, Leaf::Wide(int), false)?;
+    Some([text, "false".into()])
 }
 
 /// What an operator that never overflows gives, and whether that isn't the exact result.

@@ -98,11 +98,11 @@ fn exchange(log: &mut Log<Here>, one: &mut Node, two: &mut Node, one_key: u64, t
         let mut is_quiet = true;
         while let Some(msg) = call!(log, Node::wire(log.object("one", &mut *one), one_key)) {
             is_quiet = false;
-            call!(log, Node::recv(log.object("two", &mut *two), two_key, &msg));
+            call!(log, Node::recv(log.object("two", &mut *two), two_key, msg));
         }
         while let Some(msg) = call!(log, Node::wire(log.object("two", &mut *two), two_key)) {
             is_quiet = false;
-            call!(log, Node::recv(log.object("one", &mut *one), one_key, &msg));
+            call!(log, Node::recv(log.object("one", &mut *one), one_key, msg));
         }
         call!(log, Node::flush(log.object("one", &mut *one)));
         call!(log, Node::flush(log.object("two", &mut *two)));
@@ -128,13 +128,13 @@ fn relays(log: &mut Log<Here>) {
     let Ok(mut two) = call!(log, Node::new(name(2), true, 0)) else { return };
     call!(log, Node::me(log.object("two", &two)));
     call!(log, Node::own(log.object("one", &mut one), own(claim(1))));
-    let Ok(one_key) = call!(log, Node::connect(log.object("one", &mut one), 10, &port(Role::Routing(name(2))))) else { return };
-    let Ok(two_key) = call!(log, Node::connect(log.object("two", &mut two), 20, &port(Role::Routing(name(1))))) else { return };
+    let Ok(one_key) = call!(log, Node::connect(log.object("one", &mut one), 10, port(Role::Routing(name(2))))) else { return };
+    let Ok(two_key) = call!(log, Node::connect(log.object("two", &mut two), 20, port(Role::Routing(name(1))))) else { return };
     call!(log, Node::observe(log.object("two", &mut two), two_key, 7));
     let everything = Edit { remove: Vec::new(), add: list(&[""]) };
     call!(log, Node::price(log.object("two", &mut two), two_key, 4));
-    call!(log, Node::ask(log.object("one", &mut one), one_key, &everything));
-    call!(log, Node::ask(log.object("two", &mut two), two_key, &everything));
+    call!(log, Node::ask(log.object("one", &mut one), one_key, everything.clone()));
+    call!(log, Node::ask(log.object("two", &mut two), two_key, everything.clone()));
     call!(log, Node::asking(log.object("two", &two), two_key));
     call!(log, Node::answered(log.object("two", &two), two_key));
     exchange(log, &mut one, &mut two, one_key, two_key);
@@ -151,18 +151,18 @@ fn relays(log: &mut Log<Here>) {
 
     // An application that asks for a part, and one mount of it.
     let app = port(Role::Scoped(list(&["demo"])));
-    if let Ok(key) = call!(log, Node::connect(log.object("two", &mut two), 30, &app)) {
+    if let Ok(key) = call!(log, Node::connect(log.object("two", &mut two), 30, app)) {
         if let Ok(mount) = call!(log, Node::mount(log.object("two", &mut two), key)) {
-            call!(log, Node::reshape(log.object("two", &mut two), mount, &Edit { remove: Vec::new(), add: list(&["demo/camera"]) }));
+            call!(log, Node::reshape(log.object("two", &mut two), mount, Edit { remove: Vec::new(), add: list(&["demo/camera"]) }));
             call!(log, Node::flush(log.object("two", &mut two)));
             while call!(log, Node::wire(log.object("two", &mut two), mount)).is_some() {}
             call!(log, Node::disconnect(log.object("two", &mut two), mount));
         }
-        call!(log, Node::recv(log.object("two", &mut two), key, &Msg::Ask(Edit { remove: Vec::new(), add: list(&["demo"]) })));
+        call!(log, Node::recv(log.object("two", &mut two), key, Msg::Ask(Edit { remove: Vec::new(), add: list(&["demo"]) })));
         call!(log, Node::flush(log.object("two", &mut two)));
         while call!(log, Node::wire(log.object("two", &mut two), key)).is_some() {}
         let other = Edit { remove: list(&["demo"]), add: list(&["demo/a", "live"]) };
-        call!(log, Node::ask(log.object("two", &mut two), key, &other));
+        call!(log, Node::ask(log.object("two", &mut two), key, other));
         call!(log, Node::asking(log.object("two", &two), key));
         call!(log, Node::finished(log.object("two", &mut two), key));
         call!(log, Node::disconnect(log.object("two", &mut two), key));
@@ -204,11 +204,11 @@ fn refusals(log: &mut Log<Here>) {
     call!(log, Node::mount(log.object("endpoint", &mut node), 77));
     call!(log, Node::price(log.object("endpoint", &mut node), 77, 1));
     call!(log, Node::serve(log.object("endpoint", &mut node), 77));
-    call!(log, Node::connect(log.object("endpoint", &mut node), 1, &port(Role::Scoped(list(&["a//b"])))));
+    call!(log, Node::connect(log.object("endpoint", &mut node), 1, port(Role::Scoped(list(&["a//b"])))));
     let mut free = port(Role::Routing(name(3)));
     free.cost = 0;
-    call!(log, Node::connect(log.object("endpoint", &mut node), 1, &free));
-    if let Ok(key) = call!(log, Node::connect(log.object("endpoint", &mut node), 1, &port(Role::Endpoint))) {
+    call!(log, Node::connect(log.object("endpoint", &mut node), 1, free));
+    if let Ok(key) = call!(log, Node::connect(log.object("endpoint", &mut node), 1, port(Role::Endpoint))) {
         let nameless = Broadcast { path: text("demo"), identity: text(""), minted: false };
         call!(log, Node::blocks(log.object("endpoint", &node), &nameless));
         let changed = Changed { broadcast: camera(), change: claim(1) };
@@ -232,7 +232,7 @@ fn refusals(log: &mut Log<Here>) {
             Msg::Ask(Edit { remove: list(&["x"]), add: Vec::new() }),
         ];
         for msg in messages {
-            call!(log, Node::recv(log.object("endpoint", &mut node), key, &msg));
+            call!(log, Node::recv(log.object("endpoint", &mut node), key, msg));
         }
     }
     log.drops("endpoint");

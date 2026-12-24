@@ -39,13 +39,20 @@
 {"call":"Engine::begin","args":[{"object":"engine"},{"object":"track"},"2"],"result":{"object":"second group"}}
 {"call":"Engine::abort","args":[{"object":"engine"},{"object":"second group"}],"result":null}
 {"call":"Engine::write","args":[{"object":"engine"},{"object":"second group"},"04",true],"result":null}
-{"call":"Engine::refuse","args":[{"object":"engine"},{"object":"track"},"3"],"result":null}
+{"call":"Engine::begin","args":[{"object":"engine"},{"object":"track"},"3"],"result":{"object":"third group"}}
+{"call":"Engine::write","args":[{"object":"engine"},{"object":"third group"},"05",true],"result":"All"}
+{"call":"Engine::cut","args":[{"object":"engine"},{"object":"third group"}],"result":true}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Skipped":"2"}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Group":"3"}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Chunk":{"len":1,"last":true}}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Cut":"3"}}
+{"call":"Engine::refuse","args":[{"object":"engine"},{"object":"track"},"4"],"result":null}
 {"call":"Engine::finish_track","args":[{"object":"engine"},{"object":"track"}],"result":null}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":{"Skipped":"2"}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":"End"}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":"End"}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":"End"}
 {"call":"Engine::close_reader","args":[{"object":"engine"},{"object":"reader"}],"result":null}
-{"call":"Engine::used","args":[{"object":"engine"}],"result":"43"}
+{"call":"Engine::used","args":[{"object":"engine"}],"result":"84"}
 {"call":"Engine::allocated","args":[{"object":"engine"}],"result":"64"}
 {"call":"Engine::due","args":[{"object":"engine"}],"result":"18446744073709551615"}
 {"call":"Engine::advance","args":[{"object":"engine"},"1000"],"result":null}

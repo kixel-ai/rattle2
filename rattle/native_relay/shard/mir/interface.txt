@@ -1396,6 +1396,7 @@ public_type moq_lite::subscribe::SubscribeResponse {
     drop "moq_lite::subscribe::SubscribeResponse::impl-Drop::drop"
 }
 crate rangemap
+crate record
 crate slab
 crate track_parts
 crate moq_track

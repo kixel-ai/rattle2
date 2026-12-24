@@ -527,7 +527,7 @@ impl Node {
     }
 
     /// Adds an announce stream of the session `tag`, and gives its key.
-    pub fn connect(&mut self, tag: u64, port: &Port) -> Result<u64, Refused> {
+    pub fn connect(&mut self, tag: u64, port: Port) -> Result<u64, Refused> {
         let port = port.rule()?;
         ruled(self.node.connect(tag, port))
     }
@@ -588,13 +588,13 @@ impl Node {
 
     /// Takes a message that the peer sent. An error closes the session. The other sessions hear of it at the next
     /// [`Node::flush`].
-    pub fn recv(&mut self, key: u64, msg: &Msg) -> Result<(), Refused> {
+    pub fn recv(&mut self, key: u64, msg: Msg) -> Result<(), Refused> {
         let msg = msg.rule()?;
         ruled(self.node.recv(key, msg))
     }
 
     /// Changes what the peer asks for, without telling it. The other sessions hear of it at the next [`Node::flush`].
-    pub fn reshape(&mut self, key: u64, edit: &Edit) -> Result<(), Refused> {
+    pub fn reshape(&mut self, key: u64, edit: Edit) -> Result<(), Refused> {
         let edit = edit.rule()?;
         ruled(self.node.reshape(key, edit))
     }
@@ -605,7 +605,7 @@ impl Node {
     }
 
     /// Changes what this node asks the peer for.
-    pub fn ask(&mut self, key: u64, edit: &Edit) -> Result<(), Refused> {
+    pub fn ask(&mut self, key: u64, edit: Edit) -> Result<(), Refused> {
         let edit = edit.rule()?;
         ruled(self.node.ask(key, edit))
     }

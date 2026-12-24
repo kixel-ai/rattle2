@@ -720,7 +720,9 @@ impl Host {
             .map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
         if let Some((_, calls)) = files.iter().find(|it| it.0 == "calls.txt") {
             if let Some(line) = answers::malformed(calls) {
-                bail!("a line for {folder}/mir/calls.txt isn't JSON, so its script has to name each object: {line}");
+                bail!(
+                    "a line for {folder}/mir/calls.txt isn't JSON, so its script has to name each object: {line}"
+                );
             }
             let uncalled = wanted.uncalled(calls);
             ensure!(

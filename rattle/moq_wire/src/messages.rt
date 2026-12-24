@@ -1231,10 +1231,10 @@ fn decode(version: Version, kind: Kind, bytes: &[u8]) -> Result<Read, DecodeErro
 ///
 /// `Version` says that the version has no such message, or not with these fields. `InvalidState` also says that a path, an
 /// identity, a node's number, a hop or a timescale isn't one.
-pub fn write(version: Version, message: &Message) -> Result<Vec<u8>, EncodeError> {
+pub fn write(version: Version, message: Message) -> Result<Vec<u8>, EncodeError> {
     let either = Either::Lite(version);
     let mut w = Encoder::new(Vec::new(), version.form());
-    match message {
+    match &message {
         Message::Group(it) => message::encode(it, &mut w, version)?,
         Message::Probe(it) => message::encode(it, &mut w, version)?,
         Message::Datagram(it) => {

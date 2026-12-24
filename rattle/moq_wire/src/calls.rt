@@ -209,7 +209,7 @@ pub fn script() -> String {
 
 /// Writes a message, and reads it again.
 fn both(log: &mut Log<Here>, version: Version, kind: Kind, message: Message) {
-    if let Ok(bytes) = call!(log, write(version, &message)) {
+    if let Ok(bytes) = call!(log, write(version, message)) {
         call!(log, read(version, kind, bytes.as_slice()));
     }
 }
@@ -477,7 +477,7 @@ const DRAFTS: [Draft; 4] = [Draft::Draft18, Draft::Draft20, Draft::Draft22, Draf
 /// Writes a message for the oldest draft and the newest, and reads it again.
 fn all(log: &mut Log<Here>, kind: DraftKind, message: DraftMessage) {
     for draft in [Draft::Draft18, Draft::Draft23] {
-        if let Ok(bytes) = call!(log, write_draft(draft, &message)) {
+        if let Ok(bytes) = call!(log, write_draft(draft, message.clone())) {
             call!(log, read_draft(draft, kind, bytes.as_slice()));
         }
     }

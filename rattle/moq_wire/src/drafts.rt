@@ -791,10 +791,10 @@ fn decode(version: Version, kind: DraftKind, bytes: &[u8]) -> Result<DraftRead, 
 ///
 /// `Version` says that the draft has no such message, or not with these fields. `InvalidState` also says that a path, a hop or
 /// a timescale isn't one.
-pub fn write_draft(draft: Draft, message: &DraftMessage) -> Result<Vec<u8>, EncodeError> {
+pub fn write_draft(draft: Draft, message: DraftMessage) -> Result<Vec<u8>, EncodeError> {
     let version = draft.version();
     let mut w = Encoder::new(Vec::new(), version.form());
-    match message {
+    match &message {
         DraftMessage::Setup(options) => {
             let either = Either::Ietf(version);
             Parameters::new(options.clone()).encode(&mut w)?;

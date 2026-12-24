@@ -377,6 +377,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::allocated" {
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "u64"
 }
+crate record
 crate slab
 crate rangemap
 public_type rangemap::runs::Runs {

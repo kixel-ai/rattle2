@@ -10,7 +10,7 @@ struct Here;
 
 shown! { hidden Config, Engine, Group, Pin, Reader, Session, Track }
 shown! { enum Event { Fetch { track, key }, Evicted { track, key }, Fold { track, bytes } } }
-shown! { enum Step { Wait, Chunk { len, last }, Group(key), Finished(key), Shed(count), Dropped(key), Skipped(key), End } }
+shown! { enum Step { Wait, Chunk { len, last }, Group(key), Finished(key), Cut(key), Shed(count), Dropped(key), Skipped(key), End } }
 shown! { enum Taken { All, Part(count) } }
 
 pub fn script() -> String {
@@ -111,8 +111,21 @@ fn commands(log: &mut Log<Here>, engine: &mut Engine) {
         let to = log.object("engine", &mut *engine);
         call!(log, Engine::write(to, log.object("second group", second), &[4], true));
     }
+    // The third has less than its publisher had, and its reader gets that.
     let to = log.object("engine", &mut *engine);
-    call!(log, Engine::refuse(to, log.object("track", track), 3));
+    log.gives("third group");
+    if let Some(third) = call!(log, Engine::begin(to, log.object("track", track), 3)) {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::write(to, log.object("third group", third), &[5], true));
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::cut(to, log.object("third group", third)));
+    }
+    for _ in [1, 2, 3, 4] {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::poll(to, log.object("reader", reader), 8));
+    }
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::refuse(to, log.object("track", track), 4));
     let to = log.object("engine", &mut *engine);
     call!(log, Engine::finish_track(to, log.object("track", track)));
     for _ in [1, 2, 3] {

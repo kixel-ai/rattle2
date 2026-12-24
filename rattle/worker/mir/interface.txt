@@ -234,4 +234,5 @@ public_fn worker::cases::worker_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+crate record
 crate slab

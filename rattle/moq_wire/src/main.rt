@@ -201,9 +201,10 @@ pub fn message_cases(bytes: &[u8]) -> u64 {
         _ => return 0,
     };
     let Ok(it) = read(version, kind, rest) else { return 0 };
-    match write(version, &it.message) {
-        Ok(bytes) => mix(it.consumed as u64, &bytes),
-        Err(_) => mix(it.consumed as u64, &[1]),
+    let messages::Read { message, consumed } = it;
+    match write(version, message) {
+        Ok(bytes) => mix(consumed as u64, &bytes),
+        Err(_) => mix(consumed as u64, &[1]),
     }
 }
 

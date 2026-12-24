@@ -1,0 +1,79 @@
+//! The language of a track, as `mdhd` says it: ISO 639-2 letters, 5 bits each.
+
+/// `und`, for a language that nothing says.
+pub const UNDETERMINED: u16 = 0x55c4;
+
+/// Each language with a code of two letters in ISO 639-1, and its three of ISO 639-3 after that.
+const SHORT: &[u8] = b"\
+aaaarababkaeaveafafrakakaamamhanargararaasasmavavaayaymazazebabakbebelbgbulbibisbmbambnbenbobodbrbre\
+bsboscacatcechechchacocoscrcrecscescuchucvchvcycymdadandedeudvdivdzdzoeeeweelellenengeoepoesspaetest\
+eueusfafasfffulfifinfjfijfofaofrfrafyfrygaglegdglaglglggngrngugujgvglvhahauhehebhihinhohmohrhrvhthat\
+huhunhyhyehzheriainaidindieileigiboiiiiiikipkioidoisislititaiuikujajpnjvjavkakatkgkonkikikkjkuakkkaz\
+klkalkmkhmknkankokorkrkaukskaskukurkvkomkwcorkykirlalatlbltzlgluglilimlnlinlolaoltlitlulublvlavmgmlg\
+mhmahmimrimkmkdmlmalmnmonmrmarmsmsamtmltmymyananaunbnobndndenenepngndonlnldnnnnononornrnblnvnavnynya\
+ocociojojiomormororiososspapanpipliplpolpspusptporququermrohrnrunroronrurusrwkinsasanscsrdsdsndsesme\
+sgsagshhbssisinskslkslslvsmsmosnsnasosomsqsqisrsrpsssswstsotsusunsvsweswswatatamteteltgtgkththatitir\
+tktuktltgltntsntotontrturtstsotttattwtwitytahuguigukukrururduzuzbvevenvivievovolwawlnwowolxhxhoyiyid\
+yoyorzazhazhzhozuzul";
+
+/// The bibliographic codes of ISO 639-2, each with the code of the same language in ISO 639-3.
+const BIBLIOGRAPHIC: &[u8] = b"\
+albsqiarmhyebaqeusburmyachizhoczecesdutnldfrefrageokatgerdeugreellice\
+islmacmkdmaomrimaymsaperfasrumronsloslktibbodwelcym";
+
+/// The letters after `key` in a table of rows of `size` bytes, which each start with one.
+fn find(table: &[u8], size: usize, key: &[u8]) -> Option<(u8, u8, u8)>
+    requires { 0 < size }
+{
+    let mut at = 0;
+    'rows: while at < table.len() {
+        let row = table.get(at..)?;
+        if row.starts_with(key) {
+            let rest = row.get(key.len()..)?;
+            return Some((*rest.first()?, *rest.get(1)?, *rest.get(2)?));
+        }
+        at = at.checked_add(size)?;
+    }
+    None
+}
+
+/// Three letters of ASCII, small or not, packed.
+fn pack(letters: (u8, u8, u8)) -> u16 {
+    (((letters.0 % 32) as u16) << 10) | (((letters.1 % 32) as u16) << 5) | (letters.2 % 32) as u16
+}
+
+/// A tag's first part, which is the language.
+fn primary(tag: &[u8]) -> &[u8] {
+    let mut at = 0;
+    'bytes: while at < tag.len() && tag[at] != b'-' {
+        at += 1;
+    }
+    &tag[..at]
+}
+
+/// Whether a track's box names a language: three letters, and not those that say there is none.
+pub fn is_named(code: u16) -> bool {
+    let is_letter = |at: u16| matches!(code >> at & 31, 1..=26);
+    is_letter(10) && is_letter(5) && is_letter(0) && code != UNDETERMINED
+}
+
+/// What a track has for the catalog's BCP 47 tag.
+pub fn packed(tag: Option<&[u8]>) -> u16 {
+    let Some(tag) = tag else { return UNDETERMINED };
+    let primary = primary(tag);
+    if primary.len() < 2 || primary.len() > 3 || !primary.iter().all(|it| it.is_ascii_alphabetic()) {
+        return UNDETERMINED;
+    }
+    let (one, two) = (primary[0].to_ascii_lowercase(), primary[1].to_ascii_lowercase());
+    let found = match primary.get(2) {
+        Some(three) => {
+            let three = three.to_ascii_lowercase();
+            Some(find(BIBLIOGRAPHIC, 6, &[one, two, three]).unwrap_or((one, two, three)))
+        }
+        None => find(SHORT, 5, &[one, two]),
+    };
+    match found {
+        Some(letters) => pack(letters),
+        None => UNDETERMINED,
+    }
+}

@@ -236,6 +236,22 @@ fn a_crate_without_a_manifest_is_noticed() {
 }
 
 #[test]
+fn a_crate_can_be_named_as_a_part() {
+    let folder = tempfile::tempdir().unwrap();
+    for (file, text) in [
+        ("group/lemmas/snek.toml", ""),
+        ("group/lemmas/specs/Lib.antt", ""),
+        ("group/lemmas/lemmas/Lib.antt", ""),
+    ] {
+        write(&folder.path().join(file), text.as_bytes()).unwrap();
+    }
+    let mut found = Vec::new();
+    find(folder.path(), "", &mut found).unwrap();
+    let names: Vec<_> = found.iter().map(|it| it.0.as_str()).collect();
+    assert_eq!(names, ["group/lemmas"]);
+}
+
+#[test]
 fn the_shell_gets_the_pins() {
     let root: Root = toml::from_str(ROOT).unwrap();
     let pins = Repo::pins(&root, Path::new("/home/it's/$HOME")).unwrap();

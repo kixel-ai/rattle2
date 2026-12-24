@@ -420,7 +420,8 @@ fn find(folder: &Path, name: &str, found: &mut Vec<(String, Entry)>) -> Result<(
         if !entry.file_type().with_context(failed)?.is_dir() {
             continue;
         }
-        let is_other = |it: &&str| PARTS.contains(it) || OTHERS.contains(it);
+        let is_other =
+            |it: &&str| (file.is_file() && PARTS.contains(it)) || OTHERS.contains(it);
         if let Some(it) = entry.file_name().to_str().filter(|it| !is_other(it)) {
             find(
                 &entry.path(),

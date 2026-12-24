@@ -576,16 +576,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kernels"
-version = "0.0.0"
-dependencies = [
- "memchr",
- "mir2rs",
- "moq_mux_core",
- "swole",
-]
-
-[[package]]
 name = "kio"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1020,6 +1010,7 @@ dependencies = [
  "rand_pcg",
  "snek",
  "snek_ledger",
+ "snek_plan",
 ]
 
 [[package]]
@@ -1331,6 +1322,17 @@ name = "rattle2_spike"
 version = "0.0.0"
 dependencies = [
  "spike",
+]
+
+[[package]]
+name = "rbsp"
+version = "0.0.0"
+dependencies = [
+ "kodecs_h264",
+ "memchr",
+ "mir2rs",
+ "moq_mux_core",
+ "swole",
 ]
 
 [[package]]
@@ -1714,6 +1716,13 @@ dependencies = [
 
 [[package]]
 name = "snek_ledger"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_plan"
 version = "0.0.0"
 dependencies = [
  "mir2rs",

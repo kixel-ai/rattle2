@@ -15,6 +15,8 @@ enum Language {
     C,
     /// C++23 over the C ABI, with that
     Cpp,
+    /// Go over the C ABI, with that, through cgo
+    Go,
     /// A CPython extension, which calls the Rust directly
     Python,
 }
@@ -56,6 +58,10 @@ pub fn run(task: Task) -> Result<()> {
             Language::Cpp => {
                 write(&out, snek_ffi::files(&library))?;
                 write(&out, snek_ffi::cpp::files(&library))?;
+            }
+            Language::Go => {
+                write(&out, snek_ffi::files(&library))?;
+                write(&out, snek_ffi::go::files(&library))?;
             }
             Language::Python => {
                 let paths = snek_ffi::python::Paths {

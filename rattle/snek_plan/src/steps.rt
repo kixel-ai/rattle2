@@ -1,0 +1,430 @@
+//! The steps of a proof, as `snek`'s plan has them (`snek/src/plan.rs`): what each runs, reads and writes.
+
+use crate::crates::{ANTT, Crate, LEMMAS, Logic, PROOFS, Part, SPECS, is_in, is_one_of, is_there};
+use crate::draft::{Draft, joined};
+use snek_ledger::command::{
+    AN_ANTT, AN_BODIES, AN_CHECKED_LOGIC, AN_CODEGEN_INTERFACE, AN_CODEGEN_OUTPUT, AN_CONTRACTS, AN_CRATE_NAME, AN_EXPORT_OUTPUT,
+    AN_INTERFACE, AN_LIBRARY_CRATES, AN_LOGIC, AN_LOGIC_HASHES, AN_MIR, AN_O3, AN_OUTPUT, AN_SPEC, AN_THREADS, AN_UNTRACKED,
+    AN_WHOLE_PROGRAM, BODIES, CONTRACTS, INTERFACE, RATTLE, THEOREM, TYPING, VERDICT,
+};
+use snek_ledger::ledger::Source;
+
+/// The steps that others need of a crate that is proved as a library, by their numbers in the plan.
+#[derive(Drop)]
+pub struct Planned {
+    pub name: Vec<u8>,
+    pub interface: usize,
+    pub bodies: usize,
+    pub contracts: usize,
+    pub theorem: usize,
+    pub typing: usize,
+}
+
+/// What a verdict makes of a program.
+#[derive(Clone, Copy)]
+pub enum Making {
+    /// Its MIR.
+    Mir,
+    /// An executable.
+    Executable,
+    /// One that runs as fast as it can.
+    Fast,
+}
+
+pub const IN_PROOFS: [u8; 8] = *b"/proofs/";
+pub const IN_CRATES: [u8; 8] = *b"/crates/";
+pub const IN_LIBRARY: [u8; 15] = *b"/stdlib/crates/";
+pub const IN_LOGIC: [u8; 15] = *b"=/stdlib/logic/";
+pub const LOGIC_SRC: [u8; 4] = *b"/src";
+pub const SLASH: [u8; 1] = *b"/";
+pub const IS: [u8; 1] = *b"=";
+pub const UP: [u8; 3] = *b"../";
+pub const IN_LEMMAS: [u8; 7] = *b"Lemmas/";
+
+pub const RTI: [u8; 4] = *b".rti";
+pub const RTC: [u8; 4] = *b".rtc";
+pub const RTB: [u8; 4] = *b".rtb";
+pub const RTG: [u8; 4] = *b".rtg";
+pub const DOT_CONTRACTS: [u8; 10] = *b".contracts";
+pub const DOT_BELOW: [u8; 16] = *b".contracts.below";
+pub const DOT_LAYOUTS: [u8; 18] = *b".contracts.layouts";
+pub const DOT_RECORDS: [u8; 18] = *b".contracts.records";
+pub const DOT_THEOREM: [u8; 8] = *b".theorem";
+pub const DOT_TYPING: [u8; 7] = *b".typing";
+pub const DOT_MIR: [u8; 4] = *b".mir";
+
+pub const LIB_ROOT: [u8; 10] = *b"src/lib.rt";
+pub const MAIN_ROOT: [u8; 11] = *b"src/main.rt";
+/// The threads that Rattle's Bazel rules give a proof.
+pub const THREADS: [u8; 2] = *b"12";
+pub const CRATES_LOGIC: [u8; 21] = *b"/stdlib/checked_logic";
+pub const CRATES_HASHES: [u8; 20] = *b"/stdlib/logic.hashes";
+pub const LINUX_LOGIC: [u8; 27] = *b"/stdlib/checked_linux_logic";
+pub const LINUX_HASHES: [u8; 26] = *b"/stdlib/linux_logic.hashes";
+
+// The crates of the standard library, each after those that it uses.
+pub const CORE: [u8; 4] = *b"core";
+pub const OS: [u8; 2] = *b"os";
+pub const ACCESS: [u8; 6] = *b"access";
+pub const GLOBAL: [u8; 6] = *b"global";
+pub const ALLOC: [u8; 5] = *b"alloc";
+pub const HEAP: [u8; 4] = *b"heap";
+pub const STD: [u8; 3] = *b"std";
+pub const ALL_OF_LIBRARY: [u8; 36] = *b"core,os,access,global,alloc,heap,std";
+
+/// The file of a crate's proof that ends in this.
+pub fn in_proofs(name: &[u8], end: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.in_proofs name.now end.now }
+{
+    joined(&IN_PROOFS, name, end, &[])
+}
+
+/// Where a step has this file of a crate.
+pub fn at(it: &Crate, path: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.at_path it.now path.now }
+{
+    joined(&IN_CRATES, &it.name, &SLASH, path)
+}
+
+/// What Rattle calls this file, and where it is.
+fn named_file(it: &Crate, part: Part, path: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.named_file it.now part path.now }
+{
+    let to = at(it, path);
+    match part {
+        Part::Src => joined(path, &IS, &to, &[]),
+        Part::Specs => joined(rest(path, SPECS.len()), &IS, &to, &[]),
+        Part::Lemmas => joined(&IN_LEMMAS, rest(path, LEMMAS.len()), &IS, &to),
+        Part::Impls => joined(&UP, path, &IS, &to),
+        Part::Proofs => joined(rest(path, PROOFS.len()), &IS, &to, &[]),
+    }
+}
+
+fn rest(path: &[u8], count: usize) -> &[u8]
+    ensures { result.now ≡ drop count path.now }
+{
+    if count <= path.len() { &path[count..] } else { &[] }
+}
+
+/// An option and its value.
+fn option(draft: &mut Draft, option: &[u8], value: &[u8])
+    ensures { draft.new ≡ specs.option option.now value.now draft.old }
+{
+    draft.say(option);
+    draft.say(value);
+}
+
+/// Starts a step of Rattle's for a crate, whose first output is this.
+fn start(step: &[u8], output: &[u8]) -> Draft
+    ensures { result ≡ specs.start step.now output.now }
+{
+    let mut draft = Draft::new();
+    draft.say(&RATTLE);
+    draft.say(step);
+    option(&mut draft, &AN_OUTPUT, output);
+    draft.write(output);
+    draft
+}
+
+/// The same for one that uses AnTT.
+fn start_proof(step: &[u8], output: &[u8]) -> Draft
+    ensures { result ≡ specs.start_proof step.now output.now }
+{
+    let mut draft = start(step, output);
+    option(&mut draft, &AN_THREADS, &THREADS);
+    draft
+}
+
+fn in_library(name: &[u8], end: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.in_library name.now end.now }
+{
+    joined(&IN_LIBRARY, name, end, &[])
+}
+
+/// This file of each crate of the standard library, after this option.
+fn library(draft: &mut Draft, with: &[u8], end: &[u8])
+    ensures { draft.new ≡ specs.library with.now end.now draft.old }
+{
+    option(draft, with, &in_library(&CORE, end));
+    option(draft, with, &in_library(&OS, end));
+    option(draft, with, &in_library(&ACCESS, end));
+    option(draft, with, &in_library(&GLOBAL, end));
+    option(draft, with, &in_library(&ALLOC, end));
+    option(draft, with, &in_library(&HEAP, end));
+    option(draft, with, &in_library(&STD, end));
+}
+
+fn library_theorems(draft: &mut Draft)
+    ensures { draft.new ≡ specs.library_theorems draft.old }
+{
+    draft.say(&in_library(&CORE, &DOT_THEOREM));
+    draft.say(&in_library(&OS, &DOT_THEOREM));
+    draft.say(&in_library(&ACCESS, &DOT_THEOREM));
+    draft.say(&in_library(&GLOBAL, &DOT_THEOREM));
+    draft.say(&in_library(&ALLOC, &DOT_THEOREM));
+    draft.say(&in_library(&HEAP, &DOT_THEOREM));
+    draft.say(&in_library(&STD, &DOT_THEOREM));
+}
+
+/// The logic that a step may import.
+fn logic(draft: &mut Draft, checked: &[u8], hashes: &[u8], libraries: &[Vec<u8>])
+    ensures { draft.new ≡ specs.logic checked.now hashes.now libraries.now draft.old }
+{
+    option(draft, &AN_CHECKED_LOGIC, checked);
+    option(draft, &AN_LOGIC_HASHES, hashes);
+    for it in libraries {
+        option(draft, &AN_LOGIC, &joined(it, &IN_LOGIC, it, &LOGIC_SRC));
+    }
+}
+
+/// What Rattle resolves names in, of the crates that this one uses.
+fn interfaces(draft: &mut Draft, it: &Crate, made: &[Planned], with: &[u8], end: &[u8])
+    ensures { draft.new ≡ specs.interfaces it.now.below with.now end.now made.now draft.old }
+{
+    option(draft, with, &in_library(&CORE, end));
+    option(draft, with, &in_library(&STD, end));
+    for other in made {
+        if is_one_of(&it.below, &other.name) {
+            let path = in_proofs(&other.name, end);
+            option(draft, with, &path);
+            draft.read(&path, Source::Step(other.interface));
+        }
+    }
+}
+
+/// The interfaces, and the layouts that go with them.
+fn sources(draft: &mut Draft, it: &Crate, made: &[Planned])
+    ensures { draft.new ≡ specs.sources it.now.below made.now draft.old }
+{
+    interfaces(draft, it, made, &AN_INTERFACE, &RTI);
+    interfaces(draft, it, made, &AN_CODEGEN_INTERFACE, &RTC);
+}
+
+/// The contracts of all that a crate uses, each with a file beside it.
+fn contracts_below(draft: &mut Draft, it: &Crate, made: &[Planned], beside: &[u8])
+    ensures { draft.new ≡ specs.contracts_below it.now.below beside.now made.now draft.old }
+{
+    library(draft, &AN_CONTRACTS, &DOT_CONTRACTS);
+    for other in made {
+        if is_one_of(&it.below, &other.name) {
+            let path = in_proofs(&other.name, &DOT_CONTRACTS);
+            option(draft, &AN_CONTRACTS, &path);
+            draft.read(&path, Source::Step(other.contracts));
+            draft.read(&in_proofs(&other.name, beside), Source::Step(other.contracts));
+        }
+    }
+}
+
+/// What the contracts and the theorem of a crate both take.
+fn common(draft: &mut Draft, it: &Crate, logics: &Logic, made: &[Planned])
+    ensures { draft.new ≡ specs.common it.now.below logics.now made.now draft.old }
+{
+    logic(draft, &CRATES_LOGIC, &CRATES_HASHES, &logics.crates);
+    sources(draft, it, made);
+    contracts_below(draft, it, made, &DOT_BELOW);
+    draft.say(&AN_UNTRACKED);
+}
+
+/// Reads this part of a crate's files.
+fn see(draft: &mut Draft, it: &Crate, as_program: bool, part: Part)
+    ensures { draft.new ≡ specs.see it.now as_program part it.now.files draft.old }
+{
+    for file in &it.files {
+        if is_in(part, &file.path) && is_there(file, as_program) {
+            draft.read(&at(it, &file.path), Source::File(file.digest));
+        }
+    }
+}
+
+/// Names the AnTT in this part.
+fn name(draft: &mut Draft, it: &Crate, as_program: bool, part: Part, with: &[u8])
+    ensures { draft.new ≡ specs.name it.now as_program part with.now it.now.files draft.old }
+{
+    for file in &it.files {
+        if is_in(part, &file.path) && is_there(file, as_program) && file.path.ends_with(&ANTT) {
+            option(draft, with, &named_file(it, part, &file.path));
+        }
+    }
+}
+
+/// Names what states the contracts.
+fn name_specs(draft: &mut Draft, it: &Crate, as_program: bool, with: &[u8])
+    ensures { draft.new ≡ specs.name_specs it.now as_program with.now draft.old }
+{
+    name(draft, it, as_program, Part::Specs, with);
+    name(draft, it, as_program, Part::Lemmas, with);
+    name(draft, it, as_program, Part::Impls, with);
+}
+
+fn see_specs(draft: &mut Draft, it: &Crate, as_program: bool)
+    ensures { draft.new ≡ specs.see_specs it.now as_program draft.old }
+{
+    see(draft, it, as_program, Part::Specs);
+    see(draft, it, as_program, Part::Lemmas);
+    see(draft, it, as_program, Part::Impls);
+}
+
+/// Names the crate's root, and reads its source.
+fn root(draft: &mut Draft, it: &Crate, as_program: bool)
+    ensures { draft.new ≡ specs.root it.now as_program draft.old }
+{
+    let path = if as_program { at(it, &MAIN_ROOT) } else { at(it, &LIB_ROOT) };
+    draft.say(&path);
+    see(draft, it, as_program, Part::Src);
+}
+
+/// Reads what other crates are checked against.
+pub fn interface(it: &Crate, as_program: bool, made: &[Planned]) -> Draft
+    ensures { result ≡ specs.interface it.now as_program made.now }
+{
+    let layouts = in_proofs(&it.name, &RTC);
+    let mut draft = start(&INTERFACE, &in_proofs(&it.name, &RTI));
+    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    option(&mut draft, &AN_CODEGEN_OUTPUT, &layouts);
+    draft.write(&layouts);
+    sources(&mut draft, it, made);
+    root(&mut draft, it, as_program);
+    draft
+}
+
+/// Compiles its MIR.
+pub fn bodies(it: &Crate, as_program: bool, made: &[Planned]) -> Draft
+    ensures { result ≡ specs.bodies it.now as_program made.now }
+{
+    let exported = in_proofs(&it.name, &RTG);
+    let mut draft = start(&BODIES, &in_proofs(&it.name, &RTB));
+    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    option(&mut draft, &AN_EXPORT_OUTPUT, &exported);
+    draft.write(&exported);
+    sources(&mut draft, it, made);
+    root(&mut draft, it, as_program);
+    draft
+}
+
+/// Checks a library's contracts, which others' proofs rely on.
+pub fn contracts(it: &Crate, logics: &Logic, made: &[Planned]) -> Draft
+    ensures { result ≡ specs.contracts it.now logics.now made.now }
+{
+    let mut draft = start_proof(&CONTRACTS, &in_proofs(&it.name, &DOT_CONTRACTS));
+    draft.write(&in_proofs(&it.name, &DOT_BELOW));
+    draft.write(&in_proofs(&it.name, &DOT_LAYOUTS));
+    draft.write(&in_proofs(&it.name, &DOT_RECORDS));
+    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    option(&mut draft, &AN_LIBRARY_CRATES, &ALL_OF_LIBRARY);
+    common(&mut draft, it, logics, made);
+    name_specs(&mut draft, it, false, &AN_ANTT);
+    root(&mut draft, it, false);
+    see_specs(&mut draft, it, false);
+    draft
+}
+
+/// Checks a library's proofs, of the contracts that this step checked.
+pub fn theorem(it: &Crate, logics: &Logic, made: &[Planned], contracts: usize) -> Draft
+    ensures { result ≡ specs.theorem it.now logics.now made.now contracts }
+{
+    let stated = in_proofs(&it.name, &DOT_CONTRACTS);
+    let mut draft = start_proof(&THEOREM, &in_proofs(&it.name, &DOT_THEOREM));
+    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    common(&mut draft, it, logics, made);
+    option(&mut draft, &AN_CONTRACTS, &stated);
+    draft.read(&stated, Source::Step(contracts));
+    draft.read(&in_proofs(&it.name, &DOT_BELOW), Source::Step(contracts));
+    draft.read(&in_proofs(&it.name, &DOT_RECORDS), Source::Step(contracts));
+    name(&mut draft, it, false, Part::Proofs, &AN_ANTT);
+    root(&mut draft, it, false);
+    see(&mut draft, it, false, Part::Proofs);
+    draft
+}
+
+/// Checks a program's proofs, and its contracts too.
+pub fn theorem_of_program(it: &Crate, logics: &Logic, made: &[Planned]) -> Draft
+    ensures { result ≡ specs.theorem_of_program it.now logics.now made.now }
+{
+    let mut draft = start_proof(&THEOREM, &in_proofs(&it.name, &DOT_THEOREM));
+    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    common(&mut draft, it, logics, made);
+    name(&mut draft, it, true, Part::Proofs, &AN_ANTT);
+    name_specs(&mut draft, it, true, &AN_SPEC);
+    root(&mut draft, it, true);
+    see(&mut draft, it, true, Part::Specs);
+    see(&mut draft, it, true, Part::Lemmas);
+    // Those that contracts read are among them.
+    see(&mut draft, it, true, Part::Proofs);
+    draft
+}
+
+/// Checks the types of a library's MIR, without which it isn't proved.
+pub fn typing(it: &Crate, logics: &Logic, made: &[Planned], theorem: usize) -> Draft
+    ensures { result ≡ specs.typing it.now logics.now made.now theorem }
+{
+    let proved = in_proofs(&it.name, &DOT_THEOREM);
+    let mut draft = start_proof(&TYPING, &in_proofs(&it.name, &DOT_TYPING));
+    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    logic(&mut draft, &CRATES_LOGIC, &CRATES_HASHES, &logics.crates);
+    contracts_below(&mut draft, it, made, &DOT_LAYOUTS);
+    draft.say(&proved);
+    draft.read(&proved, Source::Step(theorem));
+    draft
+}
+
+/// Links the theorems of a program and of all that it uses, and writes what that covers.
+pub fn verdict(it: &Crate, logics: &Logic, made: &[Planned], own: (usize, usize), making: Making) -> Draft
+    ensures { result ≡ specs.verdict it.now logics.now made.now own.0 own.1 making }
+{
+    let compiled = in_proofs(&it.name, &RTB);
+    let proved = in_proofs(&it.name, &DOT_THEOREM);
+    let mut draft = start_proof(&VERDICT, &made_by(&it.name, making));
+    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    logic(&mut draft, &LINUX_LOGIC, &LINUX_HASHES, &logics.linux);
+    match making {
+        Making::Mir => draft.say(&AN_MIR),
+        Making::Executable => {}
+        Making::Fast => {
+            draft.say(&AN_O3);
+            draft.say(&AN_WHOLE_PROGRAM);
+        }
+    }
+    library(&mut draft, &AN_BODIES, &RTB);
+    all_bodies(&mut draft, it, made);
+    option(&mut draft, &AN_BODIES, &compiled);
+    draft.read(&compiled, Source::Step(own.0));
+    library_theorems(&mut draft);
+    all_typings(&mut draft, it, made);
+    draft.say(&proved);
+    draft.read(&proved, Source::Step(own.1));
+    draft
+}
+
+/// What a verdict writes.
+pub fn made_by(name: &[u8], making: Making) -> Vec<u8>
+    ensures { result ≡ specs.made_by name.now making }
+{
+    match making {
+        Making::Mir => in_proofs(name, &DOT_MIR),
+        _ => in_proofs(name, &[]),
+    }
+}
+
+fn all_bodies(draft: &mut Draft, it: &Crate, made: &[Planned])
+    ensures { draft.new ≡ specs.all_bodies it.now.below made.now draft.old }
+{
+    for other in made {
+        if is_one_of(&it.below, &other.name) {
+            let path = in_proofs(&other.name, &RTB);
+            option(draft, &AN_BODIES, &path);
+            draft.read(&path, Source::Step(other.bodies));
+        }
+    }
+}
+
+fn all_typings(draft: &mut Draft, it: &Crate, made: &[Planned])
+    ensures { draft.new ≡ specs.all_typings it.now.below made.now draft.old }
+{
+    for other in made {
+        if is_one_of(&it.below, &other.name) {
+            let path = in_proofs(&other.name, &DOT_TYPING);
+            draft.say(&path);
+            draft.read(&path, Source::Step(other.typing));
+        }
+    }
+}

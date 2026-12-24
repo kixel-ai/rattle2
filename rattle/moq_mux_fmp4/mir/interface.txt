@@ -605,6 +605,7 @@ public_fn moq_mux_fmp4::muxer_cases {
     result "u64"
 }
 crate rangemap
+crate rbsp
 crate record
 crate moq_mux_core
 crate mux_init
@@ -651,7 +652,6 @@ public_type mux_catalog::rendition::Rendition {
     implements "Clone"
     drop "mux_catalog::rendition::Rendition::impl-Drop::drop"
 }
-crate rbsp
 crate kodecs_h265
 crate mux_sets
 crate av1_sequence

@@ -1259,4 +1259,5 @@ public_impl moq_mux_core "crate::fmt::Debug" for "Sei < >"
 public_impl moq_mux_core "crate::fmt::Debug" for "Frame < >"
 public_impl moq_mux_core "crate::fmt::Debug" for "Entry < >"
 crate rangemap
+crate rbsp
 crate record

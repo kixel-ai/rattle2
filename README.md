@@ -84,7 +84,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`lock_free`](#without-a-lock), an audio ring whose ends never wait or allocate, gives out each sample once and in order. A cell keeps what a key determines beside that key | **Proven** by Rattle, about its MIR, [as below](#without-a-lock) |
 | Every sample that goes into that ring arrives | **Tested**, [as below](#without-a-lock) |
 | [`snek_ledger`](#the-ledger-in-rattle) calls a crate `proven` only if a process finished on exactly the inputs of each step that this needs, and none was a trial. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any history of runs, [as below](#the-ledger-in-rattle) |
-| It gives the same answers as the Rust `snek`, which still decides | **Tested**, [as below](#the-ledger-in-rattle) |
+| [`snek_plan`](#the-plan-in-rattle) calls it `proven` only if the plan is also a whole proof of the crates that it is given. So such a process read each of their files under `src/`, `specs/`, `lemmas/` and `proofs/` with the hash that the file has there, but for those of a library that only its own program has. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any plan, [as below](#the-plan-in-rattle) |
+| The ledger gives the same answers as the Rust `snek`, which still decides, and so does `snek_plan` for the plans that `snek` makes | **Tested**, [as below](#the-plan-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -107,9 +108,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
-| [`kernels`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
+| [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
-| [`snek ffi`](#other-languages-without-rust2) gives C and C++ the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
+| [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
@@ -503,11 +504,12 @@ No test lost a region. `sets_cases` of `moq_mux_fmp4` has a list from `--all`. A
 
 ### On a Mac
 
-`just ci` also passes on an ARM Mac, where it sees every planted mistake too, leaks included. It names what it skips:
+`just ci` also passes on an ARM Mac, where it sees the planted mistakes too, leaks included. It names what it skips:
 
 - **armv7, and NEON on Linux**: QEMU runs Linux programs only on Linux. The debug tests use the Mac's own NEON, and the crates are still built for armv7.
 - **AVX2**, as on any ARM host.
 - **Three contracts of [`native_udp`](rattle/native_udp/src/foreign.rt)**: the [C behind them](native/src/udp.c) needs Linux's `UDP_SEGMENT` and `UDP_GRO`.
+- **AddressSanitizer in [Go](#go)**, which has none there. Go's tests run without it, and four of its planted mistakes only show with it.
 - **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](mir2rs/src/rt.rs).
 
 ### Rattle's own tests
@@ -739,16 +741,16 @@ A script that `just rs-bench` has replaced compared them with loops over the lan
 
 ### A start code, and the low-level helpers
 
-Two loops gained from Rattle's less known helpers. [`rattle/kernels`](rattle/kernels/src/start_code.rt) searches for `0 0 1`, which starts each unit of H.264 and H.265. [`rattle/loudness`](rattle/loudness/src/levels.rt) has the decibels and gains that [moq-audio's compressor](https://github.com/moq-dev/moq/blob/da3c0153f2554a0b0aa4e2e6bf4fc0e09675f284/rs/moq-audio/src/filter/dynamics.rs#L174) works out for each sample. Nothing calls either yet: [an issue](https://github.com/kixel-ai/rattle2/issues/176) is to move the search to `rbsp` and `moq_mux_core`, and `loudness` isn't worth it until a build has FMA.
+Two loops gained from Rattle's less known helpers. [`rattle/rbsp`](rattle/rbsp/src/start_code.rt) searches for `0 0 1`, which starts each unit of H.264 and H.265. `kodecs_h264`, `kodecs_h265` and `moq_mux_core` [all find their units by it](#whole-streams). [`rattle/loudness`](rattle/loudness/src/levels.rt) has the decibels and gains that [moq-audio's compressor](https://github.com/moq-dev/moq/blob/da3c0153f2554a0b0aa4e2e6bf4fc0e09675f284/rs/moq-audio/src/filter/dynamics.rs#L174) works out for each sample. Nothing calls that one yet, as it isn't worth it until a build has FMA.
 
 | Claim | How we know |
 |---|---|
 | Neither panics, overflows or reads out of bounds, and both end | **Proven** |
-| **`find` gives the first place where `0 0 1` begins,** or `None` if there is none | **Proven** ([`IsFirstCode`](rattle/kernels/specs/Lib.antt)) |
+| **`find` gives the first place where `0 0 1` begins,** or `None` if there is none | **Proven** ([`IsFirstCode`](rattle/rbsp/specs/Lib.antt)) |
 | Each logarithm and power is one of the two floats around the true value | **Proven** in Rattle's `core`. We prove nothing of the product around it |
-| The Rust does what Rattle's interpreter does | **Tested** on 88 and 39 inputs, against `memchr` on 100,000 random buffers, and against `f64` maths on 2,000 lengths. Three planted mistakes are seen. `kernels` runs on wasm32, armv7 and each set of vector registers too, and `loudness` only on 64-bit hosts |
+| The Rust does what Rattle's interpreter does | **Tested** on 88 and 39 inputs, against `memchr` on 100,000 random buffers, and against `f64` maths on 2,000 lengths. Three planted mistakes are seen. The search runs on wasm32, armv7 and each set of vector registers too, and `loudness` only on 64-bit hosts |
 
-Instructions, and the median time of five runs, on a shared Xeon 6973P-C. "Loop" is what `moq_mux_core` and `rbsp` do now, and moq calls [`memchr`](https://github.com/BurntSushi/memchr), which picks AVX2 as it runs:
+Instructions, and the median time of five runs, on a shared Xeon 6973P-C. "Loop" is what `moq_mux_core` had, and moq calls [`memchr`](https://github.com/BurntSushi/memchr), which picks AVX2 as it runs:
 
 | | SSE2, our default | AVX2 | AVX2 and FMA | By hand, at the default |
 |---|---:|---:|---:|---:|
@@ -765,7 +767,40 @@ Instructions, and the median time of five runs, on a shared Xeon 6973P-C. "Loop"
 - **An `asm fn` gained nothing.** [The same search in AVX2 by hand](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/start_code_asm/src/main.rt) is **proven** to meet the contract of the `Simd` one. It runs 12 instructions for 32 places and not 16, but takes 1,275 ns for 30,000 bytes, and `Simd` 1,150 ns in the same executable. Native Rattle assumes AVX2 and FMA, so its `Simd` has both already. Rattle also can't write a program with an `asm fn` to a file of MIR, so `just prove` fails on it.
 - **`find_byte` alone is a trap.** A search for each 1 takes 21,920 instructions for the 30,000 random bytes, but 779,994 if all are 1, which is 6 times the loop's.
 
-[The guide](rattle/GUIDE.md#cores-low-level-helpers) says which of the other helpers are worth it. `just rs-bench kernels loudness --wall` repeats its first and last columns, with `RUSTFLAGS=-Ctarget-feature=+avx2,+fma` for another, and [an older commit](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/generated/kernels/benches/helpers.rs) has the experiments that we didn't keep.
+[The guide](rattle/GUIDE.md#cores-low-level-helpers) says which of the other helpers are worth it. `just rs-bench rbsp loudness --wall` repeats its first and last columns, with `RUSTFLAGS=-Ctarget-feature=+avx2,+fma` for another, and [an older commit](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/generated/kernels/benches/helpers.rs) has the experiments that we didn't keep.
+
+#### Whole streams
+
+Both readers had a loop over bytes that skips three at a time: `split` in `rbsp`, and `next_unit` in `moq_mux_core`. Cycles of the search for each 100 of that loop, to read all units of a stream:
+
+| | SSE2 | AVX2 | ARM64 | `simd128` | wasm32 without it |
+|---|---:|---:|---:|---:|---:|
+| **`split`**, a keyframe of 60,000 bytes | 25 | 22 | 73 | 29 | 218 |
+| A frame of 1,200 bytes | 35 | 36 | 80 | 38 | 222 |
+| Frames of 20 to 275 bytes, each after a delimiter | 65 | 64 | 94 | 59 | 174 |
+| Units of 1 to 4 bytes | 67 | 68 | 120 | 76 | 144 |
+| Units of 1 byte | 221 | 225 | 313 | 166 | 313 |
+| 30,000 bytes of `0 0 1` | 64 | 73 | 91 | 99 | 109 |
+| 30,000 bytes of `0 0 2` | 33 | 26 | 76 | 27 | 244 |
+| 30,000 bytes of 1 | 13 | 12 | 42 | 30 | 196 |
+| **`next_unit`**, a keyframe of 60,000 bytes | 19 | 12 | 10 | 18 | 144 |
+| A frame of 1,200 bytes | 25 | 25 | 12 | 31 | 155 |
+| Frames of 20 to 275 bytes, each after a delimiter | 66 | 64 | 28 | 45 | 139 |
+| Units of 1 to 4 bytes | 88 | 90 | 141 | 65 | 121 |
+| Units of 1 byte | 319 | 337 | 197 | 188 | 368 |
+| 30,000 bytes of `0 0 1` | 91 | 80 | 126 | 213 | 422 |
+| 30,000 bytes of `0 0 2` | 19 | 12 | 10 | 19 | 160 |
+| 30,000 bytes of 1 | 20 | 15 | 42 | 18 | 148 |
+
+Medians of three runs in turn, by `perf`, on a shared Core Ultra 7 270K, with wasm32 in wasmtime, and on a shared Neoverse V3. Cycles varied by up to half from run to run, and instructions by almost none.
+
+- **False starts are the search's best case.** It tests 32 places for the same price whatever is in them, so no bytes without a code cost more than others. A peer's worst is many units: in 30,000 bytes, 10,000 empty ones take `next_unit` 80,000 to 470,000 cycles with vectors, from 0.8 to 2.1 times the loop's.
+- **Many tiny units in a row are where the loop wins,** most when all are alike: the CPU then guesses each branch of the loop right, but has to wait for the place that the vectors give. That is about 26 cycles more for a unit at most. A real stream has one or two of those for each frame, so it stays without a loop of its own.
+- **`split` looks at the front first,** since each unit but the first is right behind its code. Without that it took twice the cycles on small units.
+- **Without vector registers it loses:** 1.4 to 2.2 times the loop's cycles on frames on wasm32, and we didn't time armv7. So [the .wasm for browsers](#other-languages) has `simd128` on. Another build for wasm32 needs `-Ctarget-feature=+simd128`, until [`mir2rs` can call a loop there](https://github.com/kixel-ai/rattle2/issues/239).
+- **To compare only the third byte first** takes up to half off the cycles on frames with registers. But it takes 10 to 34% more on frames of 20 to 275 bytes, about a third more for `split` on small units on ARM64, and nearly twice as many without registers. So each block compares all three.
+
+`just rs-bench rbsp` counts the instructions of both readers beside that loop on five such streams. Both gave the same answers as before on 4 million random ones, once. kodecs' own streams of H.264 take 2 to 14% fewer instructions to parse.
 
 ## Ranges
 
@@ -1928,12 +1963,14 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 | Bytes of .wasm | `opt-level = 3` | Gzipped | `"z"` | Gzipped |
 |---|---|---|---|---|
-| All | 649,726 | 208,818 | 450,858 | 162,704 |
-| Messages alone | 398,888 | 126,912 | 271,548 | 98,152 |
-| Cache alone | 100,192 | 37,323 | 90,378 | 35,922 |
-| `auth` alone | 213,830 | 78,363 | 177,422 | 69,210 |
-| `mux` alone | 135,815 | 51,484 | 118,271 | 47,652 |
-| None: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
+| All | 643,185 | 208,065 | 454,671 | 164,089 |
+| Messages alone | 392,773 | 126,043 | 272,953 | 98,775 |
+| Cache alone | 101,167 | 37,828 | 91,895 | 36,460 |
+| `auth` alone | 211,853 | 77,914 | 177,353 | 69,139 |
+| `mux` alone | 136,506 | 51,906 | 119,017 | 48,119 |
+| None: rust2's own code and `std` | 53,707 | 21,040 | 50,868 | 20,386 |
+
+It is built with `simd128`, so it needs Chrome 91, Firefox 89 or Safari 16.4. Each browser that has WebCodecs' `VideoDecoder` has it. To find a unit then takes 164 ns from Node. It took 301 ns with a loop over bytes, and 593 ns by [the search for start codes](#whole-streams) without the registers.
 
 `read` and `write` take any message, so a page that reads one kind has the code of all. Before, `moq_wire` had only the four kinds that the tests send, and took 98,785 bytes at `opt-level = 3`, 36,588 gzipped.
 
@@ -1946,7 +1983,7 @@ That test found a difference that no test of Rust alone had: a declared length a
 | Put a frame in the cache | 1 | 1,216 | 4 | 1 | 27 ns | 0.1 µs | 0.2 µs |
 | Get one | 2 | 16 | 20 | 1 | 3 ns | 0.4 µs | 0.2 µs |
 | Find the sample of a fragment | 2 | 1,325 | 38 | 0 | 93 ns | 0.5 µs | 0.5 µs |
-| Find an Annex B unit | 2 | 1,216 | 17 | 0 | 128 ns | 0.3 µs | 0.4 µs |
+| Find an Annex B unit | 2 | 1,216 | 17 | 0 | 28 ns | 0.2 µs | 0.3 µs |
 | Rescale a timestamp | 2 | 32 | 42 | | 9 ns | 0.2 µs | 0.2 µs |
 | Authorize a path | 5 | 80 | 28 | | 198 ns | 1.2 µs | 0.8 µs |
 
@@ -1985,11 +2022,12 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 ## Other languages without rust2
 
-`snek ffi` writes the C, the C++ or the [Python](#python) of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It is [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Only [`sum`](snek-ffi/rattle2_spike/src/lib.rs) uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
+`snek ffi` writes the C, the C++, the [Go](#go) or the [Python](#python) of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It is [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Only [`sum`](snek-ffi/rattle2_spike/src/lib.rs) uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
 
 ```bash
 rattle/snek.sh ffi slab --lang c --out FOLDER   # slab.h, snek/std.h and the Rust under them
 rattle/snek.sh ffi slab --lang cpp --out FOLDER # those, slab.hpp and snek/std.hpp
+rattle/snek.sh ffi slab --lang go --out FOLDER  # the C ones, and a package for cgo
 ```
 
 ```c
@@ -2008,7 +2046,7 @@ snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, 
 | Each of the 1,300 or so C++ functions over them does too, and every object and buffer is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
 | A borrow that C kept too long is refused, and not read | **Tested** there too, from [C](snek-ffi/replay/handles.c) and [C++](snek-ffi/replay/handles.cpp), with handles used after they moved or were freed, from several threads |
 | The checks behind that hold in every order of a few threads | **Tested** with [`loom`](snek-std/tests/models.rs), about small models of the runtime's own code |
-| Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 25, one at a time: swapped arguments, a wrong discriminant and a missing free in either language, a freed lender, an ignored status and [wrong leaves](#leaf-calls) among them. None hangs |
+| Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 37, one at a time: swapped arguments, a wrong discriminant and a missing free in each language, a freed lender, an ignored status and [wrong leaves](#leaf-calls) among them, and 12 in [Go](#go). None hangs |
 
 **A function has up to three forms.** The plain one takes handles and views. `_ref` takes and gives checked borrows, so what it lends isn't copied, and a later use fails with a status once the lender moved on. `_homed` runs a type that isn't `Send` on one thread of Rust's.
 
@@ -2062,6 +2100,63 @@ Ours reads with the `_ref` twin, which takes views and borrows alike. In C that 
 
 These are medians of nine rounds on a shared Core Ultra 7 270K, and we don't know why rust2's push is slower from C. 84 of the 91 functions that rust2 has for `slab` are the same in both headers but for the prefix `snek_` for its `std_`.
 
+### Go
+
+`snek ffi --lang go` writes a package over that C, for [cgo](https://pkg.go.dev/cmd/cgo): `go/slab/` with the headers it needs. The caller builds the library, and names it in `CGO_LDFLAGS`.
+
+```go
+cache := slab.NewCache(65536, 64, 1<<20)
+defer cache.Free()
+track, err := cache.Open()
+group, err := cache.Begin(track)
+kept, err := cache.Push(group, payload)
+
+chunk, err := cache.Chunk(group, 0) // *slab.Bytes, or nil: a loan, and no copy
+err = chunk.View(func(bytes []byte) { hash.Write(bytes) }) // where they are
+bytes, err := chunk.Copy() // Go's own
+chunk.Free()
+
+message := moqwire.Message_Group{Value: moqwire.Group{Subscribe: 7, Key: 900}}
+sent, err := moqwire.Write(moqwire.Version_Lite07, moqwire.Copy[moqwire.Message](message))
+```
+
+- **Nothing is copied without a word.** What a call returns stays in Rust's memory, as a `Held[T]`: `Bytes`, `Text`, or that of a list, a struct or an enum. `Copy` makes a value of Go's own, `View` looks at its text and bytes where they are, and `Free` ends it. Each fails with `ErrFreed` after that. A value whose type has no memory, such as a number or a struct of numbers, is Go's at once.
+- **What Rust keeps a copy of**, a call takes as a `Copied[T]`, which only `Copy(value)` makes. What it only reads, it takes as a `[]byte` or a `string`, and reads it where it is. So a message that one call returned is still copied on its way into the next. [Types of our own](quest/m13/ffi-own-types.md) are to end that, for C, C++, Python and Go together.
+- **An object is a handle.** `Free` ends it, or else the garbage collector does. Rust's rules of borrowing hold while Go runs: a call that would break them, or that uses what was freed or taken, does nothing and returns `ErrBorrowed` or `ErrFreed`. It never waits. Use the pointer that a call returned: a copy of what it points to only gives `ErrFreed`. If another goroutine is in a call or a view, `Free` returns at once, and the last user frees the value.
+- **Left out**, and refused by name: what neither `moq_wire` nor `slab` has, such as callbacks, tuples, floats, types that aren't `Send` and `Sync`, a struct with bytes in it as a parameter, an error with memory, and results that keep a borrow. Rust's `==`, `Clone` and `Debug` are left out without a word.
+
+**A loan blocks its object until `Free`.** As long as Go holds the `Bytes` of a chunk, the cache can be read, and lend more, but each call that changes it, such as `Push` or `Trim`, returns `ErrBorrowed`. The `BytesMut` of `StreamSlab.Tail`, which Go writes to, blocks every other call. So free a loan as soon as it's used:
+
+- Freeing the object is always possible. Its memory then stays until the last loan ends.
+- The garbage collector ends a loan that was forgotten, but only when it next runs, which may take minutes. It can't end one too early: that needs that nothing has the loan and that no `Copy` or `View` of it runs, and until then the loan keeps its object. It ends it on a goroutine of its own, which is safe as every object is `Send` and `Sync`.
+- Only the function given to `View` may use the bytes, and none but those of a `BytesMut` may be written to. Go can't check either.
+
+**All of it is tested, and none of it proven.** [The tests](snek-ffi/go/) are part of [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer and Go's own check of pointers:
+
+- Go makes each call that Rattle's interpreter recorded of `moq_wire` and `slab`, and gets the same, both in place and as a copy. A function that no test calls fails them.
+- [Others](snek-ffi/go/uses_test.go) use objects and loans after and while another goroutine frees them, take them twice, panic in a view, and leave them to the garbage collector.
+- Each of [12 planted mistakes](snek-ffi/planted.sh) is seen, a second free, a too early finalizer, and a loan that never ends or ends at once among them. None hangs, and Go stops the tests after a minute.
+- On a Mac, where Go has no AddressSanitizer, they run without it. So nothing there finds a leak or a use after free, and 4 of the 12 mistakes are only planted on Linux.
+
+**It costs less than rust2's Go for bytes, and more for a small message or a handle.** The CPU time of the whole process for each call and the `Free` of what it returned, with a payload of 1,200 bytes, by [the same benchmark](snek-ffi/go/bench_test.go) over both:
+
+| | `snek ffi` | rust2 |
+|---|---|---|
+| Call a function of numbers | 22 ns | 24 ns |
+| Call a method | 38 ns | 41 ns |
+| Borrow a chunk of `slab`, and look at it | 182 ns | 380 ns |
+| Look at it again | 10 ns | |
+| Borrow one, look, and leave it to the garbage collector | 240 ns | |
+| Borrow one, and copy it | 282 ns | 519 ns |
+| Get a handle, and free it | 167 ns | 150 ns |
+| Get one, and leave it to the garbage collector | 258 ns | 341 ns |
+| Read a `GROUP`, and look at it | 118 ns | 92 ns |
+| Write one, and look at it | 215 ns | 147 ns |
+| Read a datagram, and look at it | 294 ns | 454 ns |
+| Write one, and look at it | 357 ns | 532 ns |
+
+These are medians of five rounds on a shared Core Ultra 7 270K, one after the other. About 85 ns of each loan, buffer or handle are its own memory in Go and the finalizer that ends it if nobody does. A callback in place of a loan took 78 ns, but could only lend for one call. rust2 makes handles in batches, which we left out, and gives a message as a copy that Go owns.
+
 ### Python
 
 `--lang python` writes a CPython extension that calls the safe Rust directly, with no C between, and the package around it with [its types](snek-ffi/src/python/stub.rs). One build works on every CPython from 3.11 on, and another, with `--no-default-features --features abi3t`, from 3.15 on also without a GIL.
@@ -2108,7 +2203,7 @@ with cache.chunk(group, 0) as chunk:  # a memoryview of Rust's own bytes, not a 
 | Put a frame in the cache | 1 | 1 | 158 ns | 180 ns | 197 ns |
 | Get one | 0 | 1 | 100 ns | 152 ns | 124 ns |
 | Find the sample of a fragment | 0 | 0 | 266 ns | 501 ns | 278 ns |
-| Find an Annex B unit | 0 | 0 | 293 ns | 482 ns | 301 ns |
+| Find an Annex B unit | 0 | 0 | 184 ns | 384 ns | 200 ns |
 | Rescale a timestamp | | | 61 ns | 315 ns | 85 ns |
 | Authorize a path | | | 336 ns | 493 ns | 358 ns |
 
@@ -3238,10 +3333,10 @@ By `swole`, in instructions:
 
 | | kodecs | Port |
 |---|---|---|
-| H.264, all units of a [progressive stream](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7/kodecs-h264/tests/data), 40 frames | 542,875 | 216,594 |
-| An interlaced one with 4:2:2, 6 frames | 128,043 | 44,814 |
-| A 1080i broadcast's headers | 947,023 | 631,262 |
-| Small slices, 5 frames | 41,259 | 18,448 |
+| H.264, all units of a [progressive stream](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7/kodecs-h264/tests/data), 40 frames | 542,875 | 189,849 |
+| An interlaced one with 4:2:2, 6 frames | 128,043 | 38,324 |
+| A 1080i broadcast's headers | 947,023 | 610,828 |
+| Small slices, 5 frames | 41,259 | 17,944 |
 | All of kodecs-opus, SILK in wide band | 37,978,397 | 37,284,795 (-1.8%) |
 | Hybrid in full band | 66,070,410 | 65,357,715 (-1.1%) |
 | CELT in full band, stereo | 74,187,286 | 74,353,683 (+0.2%) |
@@ -3545,7 +3640,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [159 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
 
 ### The ledger in Rattle
 
@@ -3557,10 +3652,24 @@ These are single runs. The MIR had the same bytes each time.
 |---|---|
 | Whoever reports a run, and the cache | That a process with these inputs did finish with status 0, and wrote these files |
 | Whoever hashes the files | The theorem is about their hashes |
-| [The plan](snek/src/plan.rs) | Which steps a crate needs, and which files each reads |
+| [The plan](snek/src/plan.rs) | Which steps a crate needs, and which files each reads. [`snek_plan`](#the-plan-in-rattle) checks that |
 | Rattle | What its own verdict is worth |
 
 **What is only tested** is that it says `proven` when it should: one that always said `unknown` would pass the proof. [One test](parity/tests/ledger/main.rs) gives the same random histories to the Rust and to [what `snek rs` makes of the Rattle](generated/snek_ledger), with steps that fail, finish out of turn, or were spoiled, such as by `--trial`. Every answer has to be the same. This found that the Rust said `conditional` of a foreign step that starts from a folder in no key, which it now refuses.
+
+### The plan in Rattle
+
+[`snek_plan`](rattle/snek_plan) checks a plan, and makes none. Given the crates of a claim, it builds [the steps of their proof](rattle/snek_plan/src/steps.rt) again, and says `proven` only if the ledger does and the plan has just those: the same commands, inputs, producers and outputs, with no checkout of Rattle's to see and no path twice. A library's claim also takes no crate with foreign functions, whose contracts nothing proves. A program's can, since its verdict refuses every axiom that it isn't told to take. Whoever made the plan needn't be trusted, so what will make plans in Rattle needs no proof of its own. **The Rust still decides, and doesn't check this.**
+
+**What is proven** is [`nothing_is_stale`](rattle/snek_plan/lemmas/Current.antt). If it says `proven`, then for each file under `src/`, `specs/`, `lemmas/` and `proofs/` of the crates, but for those that only a library's own program has, some process finished with status 0 that had that file with this hash, but for the ledger's one exception, two texts with the same SHA-256. Its command was that of the theorem or of the contracts, so an edited file, one that is missing from a step, or a trial never counts. A second theorem there, `nothing_else_is_read`, says that these steps read no other file of ours. Both rest on [what the steps of a proof are](rattle/snek_plan/specs/Plans.antt), which is a definition to read, and no theorem about Rattle.
+
+| It trusts | For |
+|---|---|
+| Whoever reads the crates | Their files and hashes, what each uses, which files only its program has, and whether it declares a foreign function |
+| Whoever names the logic | The names of the libraries that a proof may import, in their order |
+| All that the ledger trusts, but for the plan | The same |
+
+**What is only tested** is that those steps are the ones that `snek` runs. [Another test](parity/tests/plan/main.rs) spoils plans, crates and claims, and has `snek` make the plan again for the crates as they are then. The Rattle has to say what `snek` says, but `proven` only if the two plans are the same. An answer that isn't `proven` rests on the ledger alone, and so does `conditional`. This found that the Rust called `specs/specs/It.antt` just `It.antt`, which no crate here has.
 
 ### How fast a crate is
 

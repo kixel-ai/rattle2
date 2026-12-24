@@ -3,7 +3,7 @@
 //! Each reader takes the front of a buffer and says where a unit is in it. Every unit found moves on by at least a byte,
 //! so a loop over a buffer ends, whatever is in it.
 
-ghost { from native.List use get_elem? };
+use rbsp::start_code::find;
 
 /// Why Annex B or length-prefixed units can't be read.
 #[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
@@ -120,24 +120,12 @@ pub fn find_start_code(data: &[u8]) -> Option<StartCode>
     }
     ensures none { result ≡ None → (i : ℕ) → ¬ (specs.IsCode data.now i) }
 {
-    let len = data.len();
-    let mut at = 0;
-    'scan: while len - at >= 3 {
-        let third = data[at + 2];
-        if third == 0 {
-            at += 1;
-        } else if third == 1 && data[at] == 0 && data[at + 1] == 0 {
-            return if at > 0 && data[at - 1] == 0 {
-                Some(StartCode { at: at - 1, len: 4 })
-            } else {
-                Some(StartCode { at, len: 3 })
-            };
-        } else {
-            // No `0 0 1` begins at any of these three.
-            at += 3;
-        }
+    let at = find(data)?;
+    if at > 0 && data[at - 1] == 0 {
+        Some(StartCode { at: at - 1, len: 4 })
+    } else {
+        Some(StartCode { at, len: 3 })
     }
-    None
 }
 
 /// The first unit of a buffer that begins with a start code, without that code. The next one begins at its end.

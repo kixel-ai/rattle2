@@ -1,8 +1,7 @@
 //! The loops of `kernels` beside hand-written Rust, for `just simd-bench`.
 
-use kernels::{amplitudes, decibels, find};
+use kernels::find;
 use std::fmt;
-use std::hint::black_box;
 use swole::bench;
 
 #[derive(Clone, Copy)]
@@ -13,8 +12,6 @@ impl fmt::Display for Length {
         write!(f, "{}B", self.0)
     }
 }
-
-// ---- Start codes
 
 /// A parameter set, a small frame and a large one.
 const UNITS: [Length; 3] = [Length(24), Length(1200), Length(30_000)];
@@ -76,46 +73,6 @@ fn ones_loop(it: &mut Box<[u8]>) -> Option<usize> {
 #[bench(args = UNITS, setup = ones)]
 fn ones_memchr(it: &mut Box<[u8]>) -> Option<usize> {
     memchr::memmem::find(it, &[0, 0, 1])
-}
-
-// ---- Levels
-
-/// 10 ms of sound at 48 kHz.
-const FRAMES: usize = 480;
-
-fn peaks() -> Vec<f32> {
-    (0..FRAMES)
-        .map(|it| (it as f32 * 0.1).sin().abs())
-        .collect()
-}
-
-fn levels() -> Vec<f32> {
-    (0..FRAMES).map(|it| it as f32 * -0.1).collect()
-}
-
-#[bench(setup = peaks)]
-fn decibels_faithful(it: &mut Vec<f32>) {
-    decibels(it);
-}
-
-/// As moq-audio's compressor does.
-#[bench(setup = peaks)]
-fn decibels_std(it: &mut Vec<f32>) {
-    for it in black_box(it) {
-        *it = 20.0 * it.max(1e-9).log10();
-    }
-}
-
-#[bench(setup = levels)]
-fn amplitudes_faithful(it: &mut Vec<f32>) {
-    amplitudes(it);
-}
-
-#[bench(setup = levels)]
-fn amplitudes_std(it: &mut Vec<f32>) {
-    for it in black_box(it) {
-        *it = 10f32.powf(*it / 20.0);
-    }
 }
 
 fn main() {

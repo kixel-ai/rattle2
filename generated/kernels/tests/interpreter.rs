@@ -1,9 +1,6 @@
 //! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote. Both run the same
 //! source, and here it calls only the safe functions.
 
-mod levels {
-    pub use kernels::{amplitudes, decibels};
-}
 mod start_code {
     pub use kernels::find;
 }
@@ -29,13 +26,5 @@ fn start_codes() {
     compare(
         cases::start_code_cases,
         include_str!("../../../rattle/kernels/mir/start_code_cases.txt"),
-    );
-}
-
-#[test]
-fn levels_of_sound() {
-    compare(
-        cases::level_cases,
-        include_str!("../../../rattle/kernels/mir/level_cases.txt"),
     );
 }

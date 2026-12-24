@@ -1,13 +1,12 @@
-//! Loops that try `core`'s low-level helpers on real work: a search for start codes, and the gains of a compressor.
+//! A search for start codes that tests `core`'s `Simd` on real work.
 
 #![never_panics]
 #![total]
 
 mod cases;
-pub mod levels;
 pub mod start_code;
 
-/// Reaches all of them, since a verdict keeps only what `main` uses.
+/// Reaches all of it, since a verdict keeps only what `main` uses.
 fn main() -> u8 {
-    if cases::start_code_cases(&[1, 0, 0, 1]) == cases::level_cases(&[1, 2, 3, 4]) { 1 } else { 0 }
+    if cases::start_code_cases(&[1, 0, 0, 1]) == 2 { 0 } else { 1 }
 }

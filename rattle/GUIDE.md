@@ -170,7 +170,7 @@ What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Ra
 | `words::find_byte`, `rfind_byte` | **Yes, for one search:** 478 and not 8,439 for 1,200 bytes. **Not in a loop that goes on after each hit,** since a peer can make every byte one: that takes 6 times the plain loop's instructions, and 17 times its time. `str::find(char)` has it already |
 | `extend_from_copies`, `extend_from_slice`, `slot::copy_from`, `clone` | **Yes,** and never a loop of `push`: 546 and not 12,396 for 1,200 bytes. These reach `clone_in_bulk` by themselves |
 | `==` on slices | **Yes:** it reaches `eq_in_bulk` by itself, which takes 60% of a loop's instructions, and a sixth with AVX2 |
-| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma`. Else it is slower than one scalar call for each lane ([the numbers](../README.md#a-start-code-and-the-low-level-helpers)) |
+| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target ([the numbers](../README.md#a-start-code-and-the-low-level-helpers)) |
 | `*_nearest` | **Only where every machine has to give the same bits,** as in `kongest` |
 | `FloatCast` | **Yes, for Rust's `as` from a float.** It isn't faster |
 | `carrying_mul` and its kin | For clearer contracts. `u128` takes the same instructions |

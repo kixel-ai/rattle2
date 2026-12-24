@@ -697,6 +697,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "loudness"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "swole",
+]
+
+[[package]]
 name = "marks"
 version = "0.0.0"
 

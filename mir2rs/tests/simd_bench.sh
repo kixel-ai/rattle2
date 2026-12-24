@@ -83,7 +83,7 @@ for kernel in " ".join(KERNELS.values()).split():
 PY
 	exit
 fi
-crates=(-p h264_transform -p wire_simd -p kernels --benches)
+crates=(-p h264_transform -p wire_simd -p kernels -p loudness --benches)
 jobs=()
 for it in "${sets[@]}"; do
 	one "$it" "${flags[$it]}" cargo bench "${crates[@]}" --no-run &

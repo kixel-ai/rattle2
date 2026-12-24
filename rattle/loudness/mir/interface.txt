@@ -1,0 +1,12 @@
+public_fn loudness::levels::decibels {
+    doc Replaces each peak, from 0 up, with its level in decibels, at least -180.
+    total
+    parameter peaks "&mut [f32]"
+    clause "ensures"
+}
+public_fn loudness::levels::amplitudes {
+    doc Replaces each level in decibels with the factor that it stands for.
+    total
+    parameter levels "&mut [f32]"
+    clause "ensures"
+}

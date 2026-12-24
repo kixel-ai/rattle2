@@ -46,7 +46,9 @@ python() {
 	env "PYTHONPATH=$out/$abi:snek-ffi/python" "${malloc[@]}" "${run[@]}" "$pythons/$version/bin/python3" "${@:2}"
 }
 replay() {
-	python "$1" "$out/replay/replay_$2.py" "rattle/$2/mir" "$3" $(elsewhere "$2")
+	local others
+	read -ra others <<<"$(elsewhere "$2")"
+	python "$1" "$out/replay/replay_$2.py" "rattle/$2/mir" "$3" "${others[@]}"
 }
 snek-ffi/example.sh replay "$out/writer"
 writer() {

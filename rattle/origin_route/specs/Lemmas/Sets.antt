@@ -2,6 +2,7 @@
 
 from Rattle.core.specs.Lemmas.Traits.Cmp use flipped
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering
+pub from Rattle.kixel_net.specs.Lemmas.Paths use Has
 from Rattle.origin_route.specs.Pick use any, only
 from Rattle.origin_route.types use route-Route as Route
 from Rattle.std.specs.Collections.BTree use Ascends, Each, altered, lookup
@@ -11,11 +12,6 @@ from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
-mod _ {A : Type 0} where
-  abbrev pub Has : A → List A → Type 0
-  Has _ [] = ⊥
-  Has x (first ∷ rest) = (x ≡ first) ⊎ Has x rest
 
 -- Some route is, if any is.
 pub any-has : (is : Route → Bool) (list : List (RefValue Route)) → any is list ≡ true

@@ -6,6 +6,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Traits.Iterator.Counted use IsExact
 from Rattle.kixel_net.specs.Path use heads, texts
 from Rattle.origin_route.specs.Pick use any, is_open, only
+from Rattle.origin_route.specs.Route use depth
 from Rattle.origin_table.crate.given use
     table-impl-Table-at-given, table-impl-Table-covering-given, table-impl-Table-covers-given,
     table-impl-Table-in_force-given, table-impl-Table-is_exact-given, table-impl-Table-open-given,
@@ -52,13 +53,13 @@ abbrev pub table-impl-Table-in_force {𝓁} : table-impl-Table-in_force-given {�
 table-impl-Table-in_force = record {
   verdicts = λ now.
     (now.verdicts.now ≡ verdicts_at now.args.self.now.verdicts now.args.path.now.text)
-    × (now.found ++ counting now.args.self.now.nodes now.args.path.now.text now.verdicts.now now.verdicts-iterator
-      ≡ counting now.args.self.now.nodes now.args.path.now.text now.verdicts.now now.verdicts.now);
+    × (now.found ++ counting (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdicts.now now.verdicts-iterator
+      ≡ counting (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdicts.now now.verdicts.now);
   onward = λ now.
     (now.onward-end ≡ length now.verdicts.now)
-    × (last_after now.args.self.now.nodes now.args.path.now.text now.verdicts.now (now.onward-end - now.onward-counter) now.live.now (seen now.reached)
-      ≡ last_after now.args.self.now.nodes now.args.path.now.text now.verdicts.now (length now.verdicts.now) now.verdict.now.live
-          (if_leads now.args.self.now.nodes now.args.path.now.text now.verdict.now.live None));
+    × (last_after (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdicts.now (now.onward-end - now.onward-counter) now.live.now (seen now.reached)
+      ≡ last_after (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdicts.now (length now.verdicts.now) now.verdict.now.live
+          (if_leads (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdict.now.live None));
 }
 
 abbrev pub table-impl-Table-retire {𝓁} : table-impl-Table-retire-given {𝓁, _}

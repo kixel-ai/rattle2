@@ -95,31 +95,35 @@ abbrev pub leads : (depth : ℕ) → Identity → (is_available : Bool) → Rout
 leads depth identity is_available it =
     (is_same_identity it.says.identity identity && stands it) && (eqb (tier it) depth && (not is_available || it.says.is_available))
 
--- Whether a route of this identity stands at the path itself, and if asked, leads to its publisher.
-abbrev pub is_exact : Nodes → (text : List ℕ) → Identity → (is_available : Bool) → Bool
-is_exact nodes text identity is_available = any (leads (depth text) identity is_available) (at nodes text)
+-- Whether a route of this identity stands at the path itself, and if asked, leads to its publisher. `here` is what is filed there.
+abbrev pub leads_in : (here : List (RefValue Route)) (depth : ℕ) → Identity → (is_available : Bool) → Bool
+leads_in here depth identity is_available = any (leads depth identity is_available) here
 
-abbrev pub if_leads : Nodes → (text : List ℕ) → Identity → Option Identity → Option Identity
-if_leads nodes text live other = cond (is_exact nodes text live true) (Some live) other
+abbrev pub is_exact : Nodes → (text : List ℕ) → Identity → (is_available : Bool) → Bool
+is_exact nodes text identity is_available = leads_in (at nodes text) (depth text) identity is_available
+
+abbrev pub if_leads : (here : List (RefValue Route)) (depth : ℕ) → Identity → Option Identity → Option Identity
+if_leads here depth live other = cond (leads_in here depth live true) (Some live) other
 
 -- The last stream after this one that leads to its publisher, within so many verdicts.
-abbrev pub last_after : Nodes → (text : List ℕ) → List Verdict → (left : ℕ) → (live : Identity) → Option Identity → Option Identity
+abbrev pub last_after : (here : List (RefValue Route)) (depth : ℕ) → List Verdict → (left : ℕ) → (live : Identity) → Option Identity
+    → Option Identity
 last_after _ _ _ zero _ last = last
-last_after nodes text all (suc left) live last =
-    elim (against all live) [ None ↦ last | Some next ↦ last_after nodes text all left next.live (if_leads nodes text next.live last) ]
+last_after here depth all (suc left) live last =
+    elim (against all live) [ None ↦ last | Some next ↦ last_after here depth all left next.live (if_leads here depth next.live last) ]
 
 abbrev pub goes_on : Verdict → Option Identity → List Verdict
 goes_on _ None = []
 goes_on it (Some live) = [ record { silent = it.silent; live = live; epoch = it.epoch } ]
 
-abbrev pub counting : Nodes → (text : List ℕ) → (all : List Verdict) → List Verdict → List Verdict
+abbrev pub counting : (here : List (RefValue Route)) (depth : ℕ) → (all : List Verdict) → List Verdict → List Verdict
 counting _ _ _ [] = []
-counting nodes text all (first ∷ rest) =
-    goes_on first (last_after nodes text all (length all) first.live (if_leads nodes text first.live None)) ++ counting nodes text all rest
+counting here depth all (first ∷ rest) =
+    goes_on first (last_after here depth all (length all) first.live (if_leads here depth first.live None)) ++ counting here depth all rest
 
 -- The verdicts that count at a path, for a reader who sees the routes of any node.
 abbrev pub in_force : Table → (text : List ℕ) → Whose → List Verdict
-in_force table text Any = counting table.nodes text (verdicts_at table.verdicts text) (verdicts_at table.verdicts text)
+in_force table text Any = counting (at table.nodes text) (depth text) (verdicts_at table.verdicts text) (verdicts_at table.verdicts text)
 in_force _ _ Own = []
 in_force _ _ (One _) = []
 

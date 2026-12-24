@@ -3,7 +3,9 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-out=$(mktemp -d)
+# On the checkout's own disk, since all agents share /tmp.
+mkdir -p "$PWD/.tmp"
+out=$(mktemp -d -p "$PWD/.tmp")
 trap 'rm -rf "$out"' EXIT
 
 ffi/build.sh "$out/built" &

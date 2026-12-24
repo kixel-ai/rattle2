@@ -161,7 +161,8 @@ class Failure(Exception):
 # ---- Processes
 
 RUNNING = set()
-RUNNING_LOCK = threading.Lock()
+# A signal may come while the main thread has it.
+RUNNING_LOCK = threading.RLock()
 
 
 def execute(command, environment=None, folder=REPO, split=False):
@@ -176,6 +177,8 @@ def execute(command, environment=None, folder=REPO, split=False):
             stderr=subprocess.PIPE if split else subprocess.STDOUT,
             text=True,
             errors="replace",
+            # So that `stop` also reaches what it starts.
+            start_new_session=True,
         )
         RUNNING.add(process)
     try:
@@ -196,10 +199,15 @@ def output_of(*command):
 def stop(*_):
     with RUNNING_LOCK:
         for process in RUNNING:
-            process.terminate()
-    # The threads would wait for each other's work, and `Scratch` removes its folder at exit.
-    remove_scratch()
-    os._exit(143)
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        # Nothing starts anymore, as this keeps the lock.
+        for process in RUNNING:
+            process.wait()
+        remove_scratch()
+        os._exit(143)
 
 
 SCRATCH = []
@@ -214,18 +222,23 @@ def scratch():
     """A folder on the checkout's own disk, and never in /tmp, which all agents share. It is gone when we are."""
     parent = REPO / ".tmp/ci"
     parent.mkdir(parents=True, exist_ok=True)
+    # Whoever holds this makes or removes one.
+    turn = os.open(parent, os.O_RDONLY)
+    fcntl.flock(turn, fcntl.LOCK_EX)
     # One that was killed leaves its own, without its lock.
     for old in parent.iterdir():
+        lock = os.open(old, os.O_RDONLY)
         try:
-            with open(old / "lock") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                shutil.rmtree(old, ignore_errors=True)
-        except OSError:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            shutil.rmtree(old, ignore_errors=True)
+        except BlockingIOError:
             pass
+        os.close(lock)
     folder = Path(tempfile.mkdtemp(dir=parent))
     SCRATCH.append(folder)
-    scratch.lock = open(folder / "lock", "w")
-    fcntl.flock(scratch.lock, fcntl.LOCK_EX)
+    # It is ours until we end.
+    fcntl.flock(os.open(folder, os.O_RDONLY), fcntl.LOCK_EX)
+    os.close(turn)
     atexit.register(remove_scratch)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
@@ -351,8 +364,8 @@ class Workspace:
     def check_read(self, name, built):
         """Fails if rustc read a file of ours for a crate that `inputs` doesn't have."""
         known, own = set(self.inputs(name)), set(self.closure(name)[0])
-        for crate, files in built.read.items():
-            if crate in own and (missed := files - known):
+        for (crate, is_test), files in built.read.items():
+            if crate in own and (crate == name or not is_test) and (missed := files - known):
                 raise Failure(f"{name} reads {sorted(missed)}, which gate.py's `inputs` doesn't have")
 
 
@@ -483,7 +496,7 @@ class Built:
     tests: dict = field(default_factory=dict)
     # rustc's errors in each crate.
     errors: dict = field(default_factory=dict)
-    # Our files that rustc read for each.
+    # Our files that rustc read for each, and for its tests.
     read: dict = field(default_factory=dict)
     printed: str = ""
 
@@ -518,8 +531,10 @@ def build(workspace, target, folder, names, select, extra=(), environment=None, 
         if message["reason"] == "compiler-message" and message["message"]["level"].startswith("error"):
             built.errors[name] = built.errors.get(name, "") + message["message"]["rendered"]
         elif message["reason"] == "compiler-artifact":
-            if message["profile"]["test"] or "bin" not in message["target"]["kind"]:
-                built.read.setdefault(name, set()).update(files_read(message["filenames"]))
+            is_test = message["profile"]["test"]
+            # `cargo build` leaves Cargo's own lists instead, which also have what build scripts read. `debug` checks those crates.
+            if not target.is_only_built and (is_test or "bin" not in message["target"]["kind"]):
+                built.read.setdefault((name, is_test), set()).update(files_read(message["filenames"]))
             if message["executable"] and message["profile"]["test"]:
                 built.tests.setdefault(name, {})[message["target"]["name"]] = message["executable"]
     if status != 0 and is_out_of_room(errors):
@@ -656,8 +671,8 @@ def gate(kind, workspace, translator, passes, folder):
     if problems:
         print(f"{kind}: FAILED\n" + "\n".join(problems), flush=True)
         return False
-    ran = sum(counts.values())
-    print(f"{kind}: {ran} tests of {', '.join(passed)}. {len(keys) - len(missing)} others passed before", flush=True)
+    did = "built" if target.is_only_built else f"{sum(counts.values())} tests of"
+    print(f"{kind}: {did} {', '.join(passed)}. {len(keys) - len(missing)} others passed before", flush=True)
     return True
 
 

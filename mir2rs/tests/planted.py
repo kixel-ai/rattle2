@@ -8,6 +8,7 @@ One `mir2rs` has all of the mistakes, and MIR2RS_PLANTED picks one at run time. 
 isn't tested with it. What was seen before with the same Rust and tests isn't tried again, as gate.py has it."""
 
 import re
+import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -90,7 +91,7 @@ def try_group(workspace, folder, mistake, kind, group):
     pairs = [(row, crate) for row, changed in group for crate in changed]
     with ThreadPoolExecutor(LANES) as pool:
         outcomes = dict(zip(pairs, pool.map(run, pairs)))
-    gate.shutil.rmtree(into, ignore_errors=True)
+    shutil.rmtree(into, ignore_errors=True)
     problems = {}
     for row, changed in group:
         found = [outcomes[row, crate] for crate in changed]

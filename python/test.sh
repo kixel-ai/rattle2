@@ -3,7 +3,9 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-out=$(mktemp -d)
+# On the checkout's own disk, since all agents share /tmp.
+mkdir -p ../.tmp
+out=$(mktemp -d -p "$(realpath ../.tmp)")
 trap 'rm -rf "$out"' EXIT
 
 rust2-ffi --out "$out/ffi"

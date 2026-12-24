@@ -6,6 +6,11 @@ public_type worker::engine::Reader {
     send
     sync
 }
+public_fn "worker::engine::impl-Reader::slot" {
+    on "Reader" "worker::engine::Reader"
+    receiver "self" "worker::engine::Reader"
+    result "u32"
+}
 public_type worker::engine::Message {
     derive "Clone"
     derive "Copy"
@@ -104,6 +109,11 @@ public_fn "worker::engine::impl-Engine::evict" {
     parameter "u64"
     result "bool"
 }
+public_fn "worker::engine::impl-Engine::forget" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "u32"
+}
 public_fn "worker::engine::impl-Engine::open" {
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
@@ -120,6 +130,18 @@ public_fn "worker::engine::impl-Engine::poll" {
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
     result "Option<Reader>" "worker::engine::Reader"
+}
+public_fn "worker::engine::impl-Engine::hold" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "bool"
+}
+public_fn "worker::engine::impl-Engine::resume" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "bool"
 }
 public_fn "worker::engine::impl-Engine::bytes" {
     on "Engine" "worker::engine::Engine"

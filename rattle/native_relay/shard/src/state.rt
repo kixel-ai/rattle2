@@ -1,0 +1,225 @@
+//! What a worker has, and its peers' coming and going.
+
+use moq_track::config::Config;
+use moq_track::edge;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use worker::engine::{Engine, Message};
+
+use crate::home::Home;
+use crate::note::Note;
+use crate::peer::{Address, Peer};
+
+/// The worker with the routes.
+pub const HOME: u32 = 0;
+/// The peers of one worker.
+pub const MAX_PEERS: usize = 16384;
+/// The groups that a track keeps.
+pub const DEPTH: u32 = 16;
+/// The most bytes that a group has: a group is never in two slabs.
+pub const MAX_GROUP: u32 = 256 * 1024;
+/// The slabs of one worker, so 64 MiB of groups.
+pub const SLABS: u32 = 256;
+/// The most bytes that a worker holds of groups that have yet to end.
+pub const MAX_PARTS: u64 = 64 * 1024 * 1024;
+/// How much one worker gives another at one time, and at most one group more.
+pub const BATCH: usize = 1024 * 1024;
+/// Once so many notes wait for the home worker, peers that have another one for it are closed.
+pub const MAX_NOTES: usize = 65536;
+/// `moq_track` counts in tenths of a second.
+const TICK: u64 = 100_000_000;
+
+/// How a worker starts.
+#[derive(Clone, Copy, Drop)]
+pub struct Setup {
+    pub worker: u32,
+    pub workers: u32,
+    /// Where this worker takes datagrams.
+    pub port: u16,
+    /// Names this run of the relay in routes.
+    pub node: u64,
+}
+
+/// What this worker knows of a track.
+#[derive(Drop)]
+pub(crate) struct Track {
+    pub(crate) publisher: u64,
+    pub(crate) is_datagrams: bool,
+    pub(crate) is_ended: bool,
+    /// The readers here, by their slots.
+    pub(crate) readers: BTreeSet<u32>,
+    /// Where groups are that come in parts, once one did.
+    pub(crate) parts: Option<edge::Track>,
+    pub(crate) open: Option<Open>,
+}
+
+/// A group of which some came. A track has one at a time.
+#[derive(Clone, Copy, Drop)]
+pub(crate) struct Open {
+    pub(crate) key: u64,
+    pub(crate) frame: u64,
+    pub(crate) group: edge::Group,
+}
+
+/// Whose a reader is.
+#[derive(Clone, Copy, Drop)]
+pub(crate) struct Owner {
+    pub(crate) peer: u32,
+    pub(crate) id: u64,
+    pub(crate) is_datagrams: bool,
+}
+
+#[derive(Drop)]
+pub struct Shard {
+    pub(crate) setup: Setup,
+    pub(crate) engine: Engine,
+    pub(crate) parts: edge::Engine,
+    pub(crate) peers: Vec<Option<Peer>>,
+    pub(crate) free: Vec<u32>,
+    pub(crate) serial: u64,
+    /// Where each peer is that has a key.
+    pub(crate) slots: BTreeMap<u64, u32>,
+    /// Which peer sends datagrams from where.
+    pub(crate) senders: BTreeMap<Address, u32>,
+    pub(crate) tracks: Vec<Track>,
+    pub(crate) owners: Vec<Option<Owner>>,
+    pub(crate) home: Option<Home>,
+    /// For each worker, and this one too.
+    pub(crate) notes: Vec<VecDeque<Note>>,
+    /// Another worker's messages on tracks that this one has yet to hear of.
+    pub(crate) early: Vec<(u32, Message)>,
+    /// Peers that may have something to write, and those that the loop has to close.
+    pub(crate) dirty: VecDeque<u32>,
+    pub(crate) closing: Vec<u64>,
+    /// Readers that have a datagram.
+    pub(crate) datagrams: VecDeque<u32>,
+}
+
+impl Shard {
+    pub fn new(setup: Setup) -> Shard {
+        let mut notes = Vec::new();
+        for _ in 0..setup.workers {
+            notes.push(VecDeque::new());
+        }
+        let config = Config::new(MAX_PARTS / 2).with_max(MAX_PARTS);
+        let node = kixel_net::NodeId::random(setup.node);
+        Shard {
+            setup,
+            engine: Engine::new(setup.worker, setup.workers, DEPTH, MAX_GROUP, SLABS),
+            parts: edge::Engine::new(config),
+            peers: Vec::new(),
+            free: Vec::new(),
+            serial: 0,
+            slots: BTreeMap::new(),
+            senders: BTreeMap::new(),
+            tracks: Vec::new(),
+            owners: Vec::new(),
+            home: if setup.worker == HOME { Some(Home::new(node)) } else { None },
+            notes,
+            early: Vec::new(),
+            dirty: VecDeque::new(),
+            closing: Vec::new(),
+            datagrams: VecDeque::new(),
+        }
+    }
+
+    /// A new peer, by a small number that is free again after `close`. `None` if there are too many.
+    pub fn open(&mut self, address: u32) -> Option<u32> {
+        let slot = match self.free.pop() {
+            Some(slot) => slot,
+            None => {
+                if self.peers.len() >= MAX_PEERS {
+                    return None;
+                }
+                let slot = u32::try_from(self.peers.len()).ok()?;
+                self.peers.push(None);
+                slot
+            }
+        };
+        self.serial = self.serial.checked_add(1)?;
+        // So each worker gives keys of its own, which name it.
+        let key = self.serial.checked_mul(self.setup.workers as u64)?.checked_add(self.setup.worker as u64)?;
+        *self.peers.get_mut(slot as usize)? = Some(Peer::new(key, address));
+        self.slots.insert(key, slot);
+        Some(slot)
+    }
+
+    /// The peer's connection is over.
+    pub fn close(&mut self, slot: u32) {
+        let Some(place) = self.peers.get_mut(slot as usize) else { return };
+        let Some(peer) = place.take() else { return };
+        self.free.push(slot);
+        self.slots.remove(&peer.key);
+        if let Some(port) = peer.port {
+            self.senders.remove(&(peer.address, port));
+        }
+        for sub in peer.reads.values() {
+            self.stop(*sub);
+        }
+        // Also of a subscription that ended in the middle of a group.
+        if let Some((reader, _)) = peer.output.body() {
+            self.engine.close(reader);
+        }
+        if !peer.claims.is_empty() {
+            self.tell(HOME, Note::Gone { peer: peer.key });
+        }
+    }
+
+    /// The next peer that the loop has to close, for what it did. It stays until `close`.
+    pub fn next_closing(&mut self) -> Option<u32> {
+        loop {
+            let key = self.closing.pop()?;
+            if let Some(slot) = self.slots.get(&key) {
+                return Some(*slot);
+            }
+        }
+    }
+
+    /// The time, since any start.
+    pub fn tick(&mut self, nanos: u64) {
+        self.parts.advance(nanos / TICK);
+        self.parts.sweep();
+        while self.parts.pop_woken().is_some() {}
+        while self.parts.pop_event().is_some() {}
+        if let Some(home) = &mut self.home {
+            home.tick(nanos);
+        }
+    }
+
+    pub(crate) fn peer(&mut self, slot: u32) -> Option<&mut Peer> {
+        self.peers.get_mut(slot as usize)?.as_mut()
+    }
+
+    /// Marks a peer as one that may have something to write.
+    pub(crate) fn touch(&mut self, slot: u32) {
+        let Some(peer) = self.peer(slot) else { return };
+        if !peer.is_dirty && !peer.is_blocked {
+            peer.is_dirty = true;
+            self.dirty.push_back(slot);
+        }
+    }
+
+    /// The loop has to close this peer.
+    pub(crate) fn refuse(&mut self, slot: u32) {
+        let Some(peer) = self.peer(slot) else { return };
+        let key = peer.key;
+        self.closing.push(key);
+    }
+
+    pub(crate) fn tell(&mut self, worker: u32, note: Note) {
+        if let Some(notes) = self.notes.get_mut(worker as usize) {
+            notes.push_back(note);
+        }
+    }
+
+    /// Whether a peer may have the home worker do something more.
+    pub(crate) fn may_ask(&self) -> bool {
+        match self.notes.get(HOME as usize) {
+            Some(notes) => notes.len() < MAX_NOTES,
+            None => false,
+        }
+    }
+
+    pub(crate) fn worker_of(&self, peer: u64) -> u32 {
+        (peer % (self.setup.workers.max(1) as u64)) as u32
+    }
+}

@@ -1,3 +1,4 @@
+pub mod Allows
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌,
     ◌⊎◌

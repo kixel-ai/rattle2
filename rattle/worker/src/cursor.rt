@@ -65,4 +65,13 @@ impl Cursor {
         self.next += 1;
         self.taken += 1;
     }
+
+    /// The last group that was taken comes again, unless none was.
+    #[total]
+    pub fn give_back(&mut self) {
+        if self.taken > 0 {
+            self.next -= 1;
+            self.taken -= 1;
+        }
+    }
 }

@@ -2677,7 +2677,6 @@ A few things differ from moq-hls:
 
 - Times on the grid are nanoseconds in 128 bits, so none is out of range.
 - A segment that starts more than 2^64 milliseconds after zero isn't in the DASH manifest. moq-hls cuts that number off. The same goes for a duration of more than 584 years.
-- `depth` is the whole window's if its segments go back in time, where a span would be negative.
 - A rendition fails after 2^64 segments, instead of counting on.
 
 ## Was it painful?

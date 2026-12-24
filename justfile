@@ -213,7 +213,7 @@ lockdown: toolchain
 
 # Compare the relay's instructions and time for each frame with the same cores through mir2rs and rustc.
 native-relay-bench *args: toolchain
-    parity/native/bench.sh {{ args }}
+    nix develop .#bench --command parity/native/bench.sh {{ args }}
 
 # Prove rattle/cancellation, compare its two receivers wherever they are stopped, and count what a frame costs each.
 cancellation-sim: toolchain

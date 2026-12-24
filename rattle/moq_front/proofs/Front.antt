@@ -1,0 +1,212 @@
+-- The front keeps what is always so of it.
+from RattleGenerated.Prelude use ThisTarget
+mod Front ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.front_track.specs.State use source_of
+from Rattle.front_track.specs.Track use Joins, Sane, Sound
+from Rattle.front_track.types use track-Detour as Detour
+use Rattle.moq_front.crate.needs as needs
+from Rattle.moq_front.crate.proofs.Tracks use
+    clearing, finished, fitting, fresh, lives, pushed, step-on, well-alike, well-put, well-same
+from Rattle.moq_front.specs.State use Clear, Each, Falling, Fits, On, Roads, Rough, Well, around, served
+from RattleGenerated.Prelude use None, Option, Some, false, inl, inr, refl, ℕ, ◌≡◌
+from std.Path use subst, subst⁻¹
+
+pub front-impl-Front-track_info-settle-requires {𝓁} : needs.front-impl-Front-track_info-settle-requires-goal {𝓁}
+front-impl-Front-track_info-settle-requires known =
+  well-put known.args.self.old known.around-around.result known.back-back.result known.in-Some.field-0 known.borrow-deref_mut.new known.element-value-2.value known.borrow-answered-2.new
+    known.requires (grind auto) (grind auto) (grind auto) (λ one is. (known.back-back.ensures.value one is).0) known.answered.ensures.carries known.answered.ensures.sound
+
+pub front-impl-Front-track_ended-settle-requires {𝓁} : needs.front-impl-Front-track_ended-settle-requires-goal {𝓁}
+front-impl-Front-track_ended-settle-requires known =
+  well-put known.args.self.old known.around-around.result known.back-back.result known.in-Some.field-0 known.borrow-deref_mut.new known.element-value-2.value known.borrow-ended-2.new
+    known.requires (grind auto) (grind auto) (grind auto) (λ one is. (known.back-back.ensures.value one is).0) known.ended.ensures.carries known.ended.ensures.sound
+
+pub front-impl-Front-wanted-settle-requires {𝓁} : needs.front-impl-Front-wanted-settle-requires-goal {𝓁}
+front-impl-Front-wanted-settle-requires known =
+  well-put known.args.self.old known.around-around.result None known.in-Some.field-0 known.borrow-deref_mut.new known.element-value-2.value known.borrow-wanted-2.new
+    known.requires (grind auto) (grind auto) (grind auto) (λ one is. absurd grind) known.wanted.ensures.carries (λ sound. known.wanted.ensures.sound sound.0)
+
+pub front-impl-Front-unwanted-settle-requires {𝓁} : needs.front-impl-Front-unwanted-settle-requires-goal {𝓁}
+front-impl-Front-unwanted-settle-requires known =
+  well-put known.args.self.old known.around-around.result None known.in-Some.field-0 known.borrow-deref_mut.new known.element-value-2.value known.borrow-unwanted-2.new
+    known.requires (grind auto) (grind auto) (grind auto) (λ one is. absurd grind) known.unwanted.ensures.carries (λ sound. known.unwanted.ensures.sound sound.0)
+
+pub front-impl-Front-reselect-tracks-preserved {𝓁} : needs.front-impl-Front-reselect-tracks-preserved-goal {𝓁}
+front-impl-Front-reselect-tracks-preserved known =
+  let seen = known.around-around.result in
+  let held = known.args.self.old.standbys.held in
+  let roads = subst⁻¹ (λ at. Roads at held) known.around-around.ensures.value known.requires.0.1 in
+  (grind auto , refl
+    , step-on (Fits seen held) (Rough seen held) known.tracks.slot _ known.tracks.self-tracks known.borrow-deref_mut.new known.element-value.value
+        known.borrow-reselected-2.new known.tracks.invariant.2 (grind auto) (grind auto) (grind auto) (λ rough.
+          fitting seen held None known.element-value.value known.borrow-reselected-2.new roads (λ one is. absurd grind) rough.1 rough.2 known.reselected.ensures.carries
+            (known.reselected.ensures.sound rough.0)))
+
+pub front-impl-Front-reselect-returns {𝓁} : needs.front-impl-Front-reselect-returns-goal {𝓁}
+front-impl-Front-reselect-returns known =
+  rw known.end-self
+    (subst (λ at. Each (Fits at known.args.self.old.standbys.held) known.tracks.self-tracks) known.around-around.ensures.value
+      (finished (Fits known.around-around.result known.args.self.old.standbys.held) (Rough known.around-around.result known.args.self.old.standbys.held) known.tracks.slot known.tracks.self-tracks known.tracks.invariant.2
+        (grind auto)))
+
+pub front-impl-Front-serve-tracks-preserved {𝓁} : needs.front-impl-Front-serve-tracks-preserved-goal {𝓁}
+front-impl-Front-serve-tracks-preserved known =
+  let seen = known.around-around.result in
+  let held = known.args.self.old.standbys.held in
+  let sees = known.tracks.invariant.1 in
+  let roads : Roads seen held = λ route source is. grind (auto, known.requires.unnamed-1.0.1 route source is) in
+  let serves : seen.serving ≡ Some (record { source = known.args.source; by = known.args.by; is_closing = false; }) = grind auto in
+  (grind auto , sees , refl , refl , refl
+    , step-on (Fits seen held)
+        (λ track. ((before : Option ℕ) × Sane known.args.source before track) × On held track × Clear held track) known.tracks.slot _
+        known.tracks.self-tracks known.borrow-deref_mut.new known.element-value.value known.borrow-attached-2.new
+        known.tracks.invariant.5 (grind auto) (grind auto) (grind auto) (λ todo.
+          fitting seen held None known.element-value.value known.borrow-attached-2.new roads (λ one is. absurd grind) todo.1 todo.2 known.attached.ensures.carries
+            (known.attached.ensures.sound todo.0.0 _ serves todo.0.1 (grind auto))))
+
+pub front-impl-Front-drain-tracks-preserved {𝓁} : needs.front-impl-Front-drain-tracks-preserved-goal {𝓁}
+front-impl-Front-drain-tracks-preserved known =
+  let old = known.args.self.old in
+  let held = known.args.self.old.standbys.held in
+  (grind auto , refl
+    , step-on (Fits (around old) held)
+        (λ track. ((before : Option ℕ) × Sane old.next_source before track) × On held track × Clear held track) known.tracks.slot _
+        known.tracks.self-tracks known.borrow-deref_mut.new known.element-value.value known.borrow-drain.new known.tracks.invariant.2
+        (grind auto) (grind auto) (grind auto) (λ todo.
+          let sane = (known.drain.ensures.sound old.next_source todo.0.0 todo.0.1).0 in
+          ((subst⁻¹ (λ at. Sane old.next_source (source_of (served at)) known.borrow-drain.new) known.requires.2 sane
+              , λ _. grind (auto, known.requires.2))
+            , grind (auto, todo.1) , grind (auto, todo.2))))
+
+pub front-impl-Front-retain-tracks-preserved {𝓁} : needs.front-impl-Front-retain-tracks-preserved-goal {𝓁}
+front-impl-Front-retain-tracks-preserved known =
+  (grind auto
+    , well-same (record known.args.self.old { tracks = known.tracks.self-tracks; }) known.tracks.slot known.borrow-deref_mut.new known.element-value.value
+        known.borrow-retain.new known.tracks.invariant.1 (grind auto) (grind auto) (λ fits.
+          rw known.retain.ensures.value.2 fits))
+
+pub front-impl-Front-forgotten-give_back-requires {𝓁} : needs.front-impl-Front-forgotten-give_back-requires-goal {𝓁}
+front-impl-Front-forgotten-give_back-requires known =
+  well-same known.args.self.old known.in-Some.field-0 known.borrow-deref_mut.new known.element-value-3.value known.borrow-replace.new known.requires
+    (grind auto) (grind auto) (λ _. rw known.replace-old.ensures.«unnamed-2» (fresh (around known.args.self.old) known.args.self.old.standbys.held known.vacant.result known.requires.0.0 known.vacant.ensures.value))
+
+pub front-impl-Front-vacant-returns {𝓁} : needs.front-impl-Front-vacant-returns-goal {𝓁}
+front-impl-Front-vacant-returns known =
+  let old = known.args.self.old in
+  rw (known.end-self, known.push.ensures.value)
+    ((known.requires.0.0 , known.requires.0.1 , grind auto , known.requires.0.3)
+      , pushed (Fits (around old) old.standbys.held) old.tracks known.vacant.result known.requires.1
+          (fresh (around old) old.standbys.held known.vacant.result known.requires.0.0 known.vacant.ensures.value)
+      , known.requires.2)
+
+pub front-impl-Front-lagged-settle-requires {𝓁} : needs.front-impl-Front-lagged-settle-requires-goal {𝓁}
+front-impl-Front-lagged-settle-requires known =
+  let old = known.args.self.old in
+  let held = known.args.self.old.standbys.held in
+  let seen = known.around-around.result in
+  well-same old known.in-Some.field-0 known.borrow-deref_mut.new known.element-value-2.value known.borrow-it.new known.requires (grind auto) (grind auto) (λ fits.
+    let same : Fits (around old) held known.borrow-unwatch-2.new = rw known.unwatch.ensures.value fits in
+    elim known.after-match-to.branch [
+        inl way ↦
+          let to = way.in-Some-to.field-0.0 in
+          let is_ahead = known.ahead-to.ensures.value to way.in-Some-to.field-0.1 way.in-Some-to.is in
+          let road = known.requires.0.1 to.route to.source is_ahead.0 in
+          let clear = same.2 to.route to.source is_ahead.0 in
+          let moved : Fits seen held known.borrow-it.new =
+                fitting seen held (Some to) known.borrow-unwatch-2.new known.borrow-it.new
+                  (subst⁻¹ (λ at. Roads at held) known.around-around.ensures.value known.requires.0.1)
+                  (λ one is. grind only (is, is_ahead.0)) same.1 same.2 way.divert.ensures.carries
+                  (way.divert.ensures.sound (subst⁻¹ (λ at. Sound at known.borrow-unwatch-2.new) known.around-around.ensures.value same.0)
+                    (subst⁻¹ (λ at. Joins at known.borrow-unwatch-2.new to) known.around-around.ensures.value
+                      (road.0 , road.1 , clear.0 , clear.1))) in
+          subst (λ at. Fits at held known.borrow-it.new) known.around-around.ensures.value moved
+      | inr way ↦ rw way.end-it same ])
+
+pub front-impl-Front-move_on-settle-requires {𝓁} : needs.front-impl-Front-move_on-settle-requires-goal {𝓁}
+front-impl-Front-move_on-settle-requires known =
+  let old = known.args.self.old in
+  well-same old known.in-Some.field-0 known.borrow-deref_mut.new known.element-value.value known.borrow-it.new known.requires (grind auto) (grind auto) (λ fits.
+    let same : Fits (around old) old.standbys.held known.borrow-unwatch-2.new = rw known.unwatch.ensures.value fits in
+    elim known.if-is_some.branch [
+        inl way ↦ elim way.if-is_quiet.branch [ inl quiet ↦ rw quiet.end-it same | inr other ↦ rw other.end-it same ]
+      | inr way ↦ rw way.end-it same ])
+
+pub front-impl-Front-desert-tracks-preserved {𝓁} : needs.front-impl-Front-desert-tracks-preserved-goal {𝓁}
+front-impl-Front-desert-tracks-preserved known =
+  let seen = known.around-around.result in
+  let held = known.args.self.old.standbys.held in
+  let gone = known.in-Some.field-0 in
+  let empty = known.requires.3 gone known.in-Some.is in
+  let old = known.element-value.value in
+  let new = known.borrow-deserted-2.new in
+  let roads = subst⁻¹ (λ at. Roads at held) known.around-around.ensures.value known.requires.0.1 in
+  let carries = known.deserted.ensures.carries in
+  (grind auto , refl
+    , step-on (Fits seen held) (Falling known.args.gone seen held) known.tracks.slot _ known.tracks.self-tracks known.borrow-deref_mut.new old new
+        known.tracks.invariant.2 (grind auto) (grind auto) (grind auto) (λ falling.
+          let is_gone : (it : Detour) → old.detour ≡ Some it → it.route ≡ gone.route → it ≡ gone =
+                λ it is same. elim (falling.1 it is) [ inl on ↦ grind only (on, empty, same) | inr one ↦ grind only (one, known.in-Some.is) ] in
+          let left = known.deserted.ensures.left (λ it is. λ same. grind only ((known.back-back.ensures.value it is).0, empty, same)) in
+          let stays : On held new = λ detour is. elim (carries.0 detour is) [
+                    inl was ↦ elim (falling.1 detour was) [ inl on ↦ on | inr one ↦ absurd (left detour is (grind only (one, known.in-Some.is))) ]
+                  | inr back ↦ (known.back-back.ensures.value detour back).0 ] in
+          (known.deserted.ensures.sound falling.0 is_gone , stays , clearing seen held known.back-back.result old new roads falling.2 carries)))
+
+pub front-impl-Front-desert-returns {𝓁} : needs.front-impl-Front-desert-returns-goal {𝓁}
+front-impl-Front-desert-returns known =
+  let old = known.args.self.old in
+  let held = known.args.self.old.standbys.held in
+  rw known.end-self
+    ((known.requires.0.0 , known.requires.0.1 , grind (auto, known.requires.0.2) , known.requires.0.3)
+      , subst (λ at. Each (Fits at held) known.tracks.self-tracks) known.around-around.ensures.value
+          (finished (Fits known.around-around.result held) (Falling known.args.gone known.around-around.result held) known.tracks.slot known.tracks.self-tracks
+            known.tracks.invariant.2 (grind auto))
+      , known.requires.2)
+
+pub front-impl-Front-serve-returns {𝓁} : needs.front-impl-Front-serve-returns-goal {𝓁}
+front-impl-Front-serve-returns known =
+  let old = known.args.self.old in
+  let held = known.args.self.old.standbys.held in
+  let seen = known.around-around.result in
+  let sees = known.tracks.invariant.1 in
+  let roads : Roads seen held = λ route source is. grind (auto, known.requires.unnamed-1.0.1 route source is) in
+  rw known.end-self
+    ((grind auto , subst (λ at. Roads at held) sees roads , grind (auto, known.requires.unnamed-1.0.2) , known.requires.unnamed-1.0.3)
+      , subst (λ at. Each (Fits at held) known.tracks.self-tracks) sees
+          (finished (Fits seen held)
+            (λ track. ((before : Option ℕ) × Sane known.args.source before track) × On held track × Clear held track) known.tracks.slot
+            known.tracks.self-tracks known.tracks.invariant.5 (grind auto))
+      , λ _. grind auto)
+
+pub front-impl-Front-open_track-give_back-requires {𝓁} : needs.front-impl-Front-open_track-give_back-requires-goal {𝓁}
+front-impl-Front-open_track-give_back-requires known =
+  let old = known.match-known.self in
+  let well : Well old = elim known.match-known.branch [
+            inl way ↦ rw way.self-is known.requires
+          | inr way ↦ rw way.self-is way.vacant-slot.ensures.value ] in
+  well-same old known.match-known.slot known.borrow-deref_mut.new known.element-value-2.value known.borrow-replace.new well (grind auto) (grind auto)
+    (λ _. rw known.replace-old.ensures.«unnamed-2» (fresh (around old) old.standbys.held
+          (record known.new-track.result { info = known.element-value.value.info; }) well.0.0 known.new-track.ensures.value))
+
+pub front-impl-Front-deadline-parked-preserved {𝓁} : needs.front-impl-Front-deadline-parked-preserved-goal {𝓁}
+front-impl-Front-deadline-parked-preserved known =
+  let old = record known.args.self.old { tracks = known.parked.self-tracks; } in
+  elim known.if-slot-len.branch [
+      inl way ↦
+        let life = way.expire.ensures.value in
+        rw way.self-tracks-is
+          (well-same old known.in-Some.field-0.1 way.borrow-deref_mut.new way.element-value.value way.borrow-expire-then-slot-len.new
+            known.parked.invariant (grind auto) (grind auto)
+            (λ fits. rw life.1 (lives (around old) old.standbys.held way.element-value.value life.0 life.2 life.3 fits)))
+    | inr way ↦ rw way.self-tracks-is known.parked.invariant ]
+
+pub front-impl-Front-sync_one-returns {𝓁} : needs.front-impl-Front-sync_one-returns-goal {𝓁}
+front-impl-Front-sync_one-returns known =
+  let old = known.args.self.old in
+  rw known.end-self
+    (well-alike (record old { tracks = known.borrow-deref_mut.new; }) known.needs.self-standbys
+      (well-same old known.args.slot known.borrow-deref_mut.new known.element-value.value known.borrow-track.new known.requires (grind auto) (grind auto)
+        (λ fits. rw known.end-track fits))
+      known.needs.invariant.0 known.needs.invariant.1)

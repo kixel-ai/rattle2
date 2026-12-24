@@ -420,17 +420,16 @@ impl Pilot {
         }
     }
 
-    /// The previous generation's clock, for a frame of a track that the restart hasn't reached. `first` is the earliest deadline
-    /// queued on the current generation.
-    pub fn lagging(&self, key: usize, stamp: &Stamp, first: Option<u64>) -> Option<Clock> {
+    /// The previous generation's clock and the deadline there, for a frame of a track that the restart hasn't reached. It is for the
+    /// caller to see that nothing of the current generation is due before that.
+    pub fn lagging(&self, key: usize, stamp: &Stamp) -> Option<(Clock, u64)> {
         let previous = self.previous?;
         let track = self.track(key)?;
         let deadline = self.deadline(&previous, stamp.decode)?;
         let lags = track.generation == previous.generation
             && track.restart == stamp.restart
-            && self.lands(key, Some(deadline), stamp.arrived)
-            && deadline <= first.unwrap_or(deadline);
-        if lags { Some(previous) } else { None }
+            && self.lands(key, Some(deadline), stamp.arrived);
+        if lags { Some((previous, deadline)) } else { None }
     }
 
     /// Whether a frame moves its track off the clock: by a restart, or by a step with no marker that the delay can't absorb.

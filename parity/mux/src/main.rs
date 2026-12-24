@@ -93,6 +93,13 @@ fn outcome(name: &str, answer: &[u8]) -> String {
             0..4 => format!("{written} written"),
             _ => "4 or more written".into(),
         },
+        _ if name == "jitter" => match answer.len() {
+            0..500 => "a short log".into(),
+            500..2000 => "a log".into(),
+            2000..8000 => "a long log".into(),
+            8000..30_000 => "minutes".into(),
+            _ => "many minutes".into(),
+        },
         _ => "answered".into(),
     }
 }
@@ -223,14 +230,26 @@ fn record(target: &Target) {
             continue;
         }
         let outcome = outcome(target.name, &(target.real)(&input));
-        let most = if outcome.contains("error") { 12 } else { 250 };
+        let most = match (target.name, outcome.contains("minutes")) {
+            ("jitter", true) => 40,
+            ("jitter", false) => 400,
+            _ if outcome.contains("error") => 12,
+            _ => 250,
+        };
         let count = outcomes.entry(outcome).or_default();
         if *count < most && inputs.insert(input) {
             *count += 1;
         }
     }
     for it in inputs {
-        println!("{} {} {}", target.name, hex(&it), mix(&(target.real)(&it)));
+        let answer = (target.real)(&it);
+        // The interpreter can't finish one that takes minutes.
+        let long = if outcome(target.name, &answer).contains("minutes") {
+            "-long"
+        } else {
+            ""
+        };
+        println!("{}{long} {} {}", target.name, hex(&it), mix(&answer));
     }
 }
 
@@ -243,7 +262,7 @@ fn main() {
     assert!(
         names
             .iter()
-            .all(|it| it.len() > 12 || TARGETS.iter().any(|target| target.name == it)),
+            .all(|it| TARGETS.iter().any(|target| target.name == it)),
         "{names:?}"
     );
     let targets = TARGETS
@@ -252,7 +271,6 @@ fn main() {
     if count.as_deref() == Some("record") {
         return targets.for_each(record);
     }
-    if count.as_deref() == Some("run") { let h=std::env::args().last().unwrap(); let i:Vec<u8>=(0..h.len()/2).map(|k|u8::from_str_radix(&h[2*k..2*k+2],16).unwrap()).collect(); (TARGETS[7].real)(&i); return; }
     let count = count.map_or(100_000, |it| it.parse().expect("a count, or `record`"));
     for target in targets {
         if target.name == "remux" {

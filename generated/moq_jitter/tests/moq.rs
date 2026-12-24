@@ -11,7 +11,7 @@ fn moq_mux_agrees() {
         let mut part = || parts.next().expect("three parts");
         let (target, hex, answer) = (part(), part(), part());
         let function = match target {
-            "jitter" => moq_jitter::jitter_cases,
+            "jitter" | "jitter-long" => moq_jitter::jitter_cases,
             other => panic!("{other} is new"),
         };
         // A block of its own, so that a sanitizer sees a read past the end.

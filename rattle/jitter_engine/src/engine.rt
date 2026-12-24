@@ -220,9 +220,12 @@ impl<T> Engine<T> {
     fn pick(&mut self, stamp: &Stamp, key: usize, generation: u64, replacing: bool) -> Result<(u64, Option<u64>), JitterError>
         ensures { self.new.shelf ≡ self.old.shelf }
     {
-        let first = self.shelf.earliest(generation);
-        if let Some(previous) = self.pilot.lagging(key, stamp, first) {
-            return Ok((previous.generation, self.pilot.due(&previous, stamp)));
+        if let Some((previous, deadline)) = self.pilot.lagging(key, stamp) {
+            // Only now, as it looks at every queued frame.
+            let first = self.shelf.earliest(generation);
+            if deadline <= first.unwrap_or(deadline) {
+                return Ok((previous.generation, self.pilot.due(&previous, stamp)));
+            }
         }
         let Some(clock) = self.pilot.clock else { return Ok((generation, None)) };
         let deadline = self.pilot.due(&clock, stamp);

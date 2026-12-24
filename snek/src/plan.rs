@@ -7,7 +7,7 @@ use crate::Digest;
 use crate::answers::{self, Wanted};
 use crate::manifest::{self, LIBRARY};
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -36,12 +36,21 @@ pub struct Crate {
     pub below: Vec<String>,
     /// Whether it may declare functions of C or Rust. Its proof takes their contracts as given.
     pub is_foreign: bool,
+    /// Those of its files that only its program has, if it is a library too.
+    pub of_program: BTreeSet<String>,
 }
 
 impl Crate {
     /// The name that Rattle has for it.
     pub fn name(&self) -> &str {
         manifest::name_of(&self.folder)
+    }
+
+    /// The same as only a library, which is all that a crate above it or its tests have of it.
+    fn library(&self) -> Self {
+        let mut it = self.clone();
+        it.files.retain(|path, _| !self.of_program.contains(path));
+        it
     }
 
     fn has(&self, file: &str) -> bool {
@@ -650,6 +659,16 @@ impl Plan {
         let folders: Vec<_> = crates.iter().map(|it| it.folder.clone()).collect();
         let name = folders.last().map_or("", |it| manifest::name_of(it));
         manifest::check_chain(name, &folders)?;
+        let last_at = crates.len().saturating_sub(1);
+        let crates = crates.iter().enumerate();
+        let crates: Vec<_> = crates
+            .map(
+                |(index, it)| match index == last_at && *mode != Mode::Tests {
+                    true => it.clone(),
+                    false => it.library(),
+                },
+            )
+            .collect();
         let Some((last, libraries)) = crates.split_last() else {
             return Ok(());
         };
@@ -688,18 +707,18 @@ impl Plan {
                 return Err(Error::NotAProgram(last.folder.clone()));
             }
             Mode::Unproved => {
-                self.build(crates, last);
+                self.build(&crates, last);
                 return Ok(());
             }
             Mode::Foreign => {
-                self.foreign(crates, last);
+                self.foreign(&crates, last);
                 return Ok(());
             }
             Mode::Joined {
                 image,
                 axioms: None,
             } => {
-                self.link(crates, last, *image);
+                self.link(&crates, last, *image);
                 return Ok(());
             }
             Mode::Joined { .. } | Mode::Linked(_) if !last.has("src/main.rt") => {
@@ -756,12 +775,12 @@ impl Plan {
             Mode::Linked(foreign) => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic);
-                self.linked(crates, last, &own, &planned, logic, foreign);
+                self.linked(&crates, last, &own, &planned, logic, foreign);
             }
             _ if last.has("src/main.rt") => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic);
-                self.verdicts(crates, last, own, &planned, logic, tools, mode, printing);
+                self.verdicts(&crates, last, own, &planned, logic, tools, mode, printing);
             }
             _ => {
                 let mut own = self.plan(last, Role::Library, &planned, logic, false);
@@ -1193,9 +1212,8 @@ impl Plan {
         let printed = own.file("printed");
         let wanted = &printing.wanted;
         let slices: Vec<_> = wanted
-            .interpreted
-            .iter()
-            .map(|it| (it, own.file(&format!("{}.slice", answers::short(it)))))
+            .ran()
+            .map(|(it, name)| (it, name, own.file(&format!("{}.slice", answers::short(it)))))
             .collect();
         // `print.sh` names each crate by its folder in rattle/.
         let folders: Vec<_> = crates
@@ -1211,6 +1229,7 @@ impl Plan {
         command.push(libraries);
         command
             .extend([&wanted.shown, &wanted.exports, &wanted.interpreted].map(|it| it.join(" ")));
+        command.push(wanted.calls.clone().unwrap_or_default());
         let mut draft = Draft {
             kind: Kind::Print,
             crate_name: own.stem.clone(),
@@ -1235,27 +1254,31 @@ impl Plan {
         for it in below {
             draft.reads(it.interface, it.file("rti"));
         }
-        let outputs = slices.iter().map(|it| it.1.clone());
+        let outputs = slices.iter().map(|it| it.2.clone());
         let print = self.push(draft.done([printed.clone()].into_iter().chain(outputs).collect()));
 
         // It sees nothing else of the program, so an edit that a function doesn't reach leaves its answers as they were.
         let interpret = self.tool("interpret", tools);
         let mut ran = Vec::new();
-        for (function, slice) in slices {
-            let name = answers::short(function);
-            let output = own.file(&format!("{name}.txt"));
-            let run = format!("bash /ours/interpret.sh \"$@\" /proofs/cases.txt >{output}");
+        for (function, name, slice) in slices {
+            let output = own.file(&name);
+            // One that makes its own calls has no cases.
+            let has_cases = wanted.calls.as_ref() != Some(function);
+            let cases = if has_cases { " /proofs/cases.txt" } else { "" };
+            let run = format!("bash /ours/interpret.sh \"$@\"{cases} >{output}");
             let mut draft = Draft {
                 kind: Kind::Answers,
-                crate_name: format!("{}.{name}", own.stem),
+                crate_name: format!("{}.{}", own.stem, answers::short(function)),
                 command: words(["bash", "-euo", "pipefail", "-c", &run, "interpret"]),
                 inputs: BTreeMap::new(),
             };
             draft.command.extend([slice.clone(), function.clone()]);
             draft.inputs.extend(script("/ours/interpret.sh"));
-            draft
-                .inputs
-                .insert("/proofs/cases.txt".to_owned(), From::File(printing.cases));
+            if has_cases {
+                draft
+                    .inputs
+                    .insert("/proofs/cases.txt".to_owned(), From::File(printing.cases));
+            }
             draft
                 .reads(Some(print), slice)
                 .reads(Some(interpret), "/proofs/interpret".to_owned());
@@ -1328,6 +1351,7 @@ impl Plan {
                 .map(|it| it.name.clone())
                 .collect(),
             is_foreign: false,
+            of_program: BTreeSet::new(),
         };
         let (stem, list) = (own.stem.clone(), own.file("test-list"));
         below.push(own);

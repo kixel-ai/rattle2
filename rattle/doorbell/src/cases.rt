@@ -1,0 +1,43 @@
+//! What Rattle's interpreter and the translation both run, to compare them.
+
+use crate::bell::{Doorbell, News};
+
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+/// Does what the bytes say to one doorbell, and never sleeps. `generated/doorbell/tests/interpreter.rs` does the same from
+/// safe Rust, and has to get the same.
+#[partial]
+pub fn doorbell_cases(bytes: &[u8]) -> u64 {
+    let mut bell = Doorbell::new();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in bytes {
+        let answer = match *byte % 8 {
+            0 | 1 | 2 => {
+                bell.raise();
+                3
+            }
+            3 | 4 | 5 => match bell.try_next() {
+                News::Nothing => 0,
+                News::Rung => 1,
+                News::Closed => 2,
+            },
+            // With a ring before it, this can't sleep.
+            6 => {
+                bell.raise();
+                bell.next() as u64
+            }
+            _ if *byte >= 128 => {
+                bell.close();
+                4
+            }
+            _ => {
+                bell = Doorbell::new();
+                5
+            }
+        };
+        hash = fold(hash, answer);
+    }
+    hash
+}

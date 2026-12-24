@@ -1,4 +1,5 @@
-//! Runs a function in Rattle's interpreter, from the MIR that `mirtext slice` writes: `interpret FILE FUNCTION SEED <CASES`.
+//! Runs a function in Rattle's interpreter, from the MIR that `mirtext slice` writes: `interpret FILE FUNCTION SEED <CASES`, or
+//! `interpret FILE FUNCTION` for one that takes nothing and prints.
 //!
 //! It is a program of its own so that an edit of `mirtext` doesn't run every function again.
 
@@ -30,15 +31,18 @@ fn main() -> ExitCode {
 
 #[unconfined]
 fn execute(words: &[String]) -> Result<String, String> {
-    if words.len() != 3 {
-        return Err(String::from("usage: interpret FILE FUNCTION SEED <CASES"));
+    if words.len() != 2 && words.len() != 3 {
+        return Err(String::from("usage: interpret FILE FUNCTION [SEED <CASES]"));
     }
     let path = &words[0];
-    let seed = words[2].parse::<u64>().map_err(|_| format!("{} is no seed", words[2]))?;
     let bytes = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
     let Ok((limits, unit)) = encoding::from_bytes::<(CompilationConfig, Unit)>(&bytes) else {
         return Err(format!("{path} isn't what `mirtext slice` writes"));
     };
+    if words.len() == 2 {
+        return run::printed(&unit, limits, &words[1]);
+    }
+    let seed = words[2].parse::<u64>().map_err(|_| format!("{} is no seed", words[2]))?;
     let mut cases = String::new();
     io::stdin()
         .read_to_string(&mut cases)

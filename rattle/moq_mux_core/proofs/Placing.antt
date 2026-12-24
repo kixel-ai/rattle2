@@ -1,0 +1,354 @@
+-- The samples of a written fragment are found where they were written.
+from RattleGenerated.Prelude use ThisTarget
+mod Placing ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Ok, Option, Some, [], cond, eqb, false, inl, inr, length, pos, refl, true, ℕ, ℤ,
+    ◌%◌, ◌+◌, ◌+ℤ◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.moq_mux_core.crate.needs as needs
+from Rattle.moq_mux_core.crate.proofs.Fragments use placed_next
+from Rattle.moq_mux_core.specs.Lemmas.Placed use
+    index_next, next_entry, no_duration, no_move, short_of, some_duration, timed_rest, unmoved_all, unticked_all, when
+from Rattle.moq_mux_core.specs.Lemmas.Written use clash, inside, ticks_fit
+from Rattle.moq_mux_core.specs.Written use
+    Ahead, Each, EntryFits, IsPlaced, PlacedAs, Timed, TimesFit, duration_of, entries, flags, moof_size, shape, ticks, total_size
+from Rattle.moq_mux_core.types use fmp4-Placed as Placed, written-Entry as Entry
+from std.List use append-nil, append_assoc
+from Prim.Native.Nat use suc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub fmp4-place-returns-in_err-entry-clause-inverse {𝓁} : needs.fmp4-place-returns-in_err-entry-clause-inverse-goal {𝓁}
+fmp4-place-returns-in_err-entry-clause-inverse known it is =
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    absurd (grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_err-entry.is))
+
+pub fmp4-place-returns-then-size-eq0-clause-inverse {𝓁} : needs.fmp4-place-returns-then-size-eq0-clause-inverse-goal {𝓁}
+fmp4-place-returns-then-size-eq0-clause-inverse known it is =
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    let entry : known.in_ok-entry.field-0 ≡ read.0 = grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_ok-entry.is) in
+    let size : known.unwrap_or-size.result ≡ next.sample.size =
+      grind_qf only (read.3.size, entry, known.or.ensures.value, known.unwrap_or-size.ensures.chooses) in
+    let some_size = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).0 in
+    let end : known.samples.offset + (next.sample.size + total_size next.others) ≡ known.args.mdat.end =
+      subst (λ l. known.samples.offset + total_size l ≡ known.args.mdat.end) next.ahead_is now.2.ends in
+    let duration : known.unwrap_or-duration.result ≡ ticks next.sample =
+      no_duration (shape it.samples).durations (ticks next.sample) _ _ _ _ _ (ap (λ e. e.duration) entry ∙ read.3.duration)
+        known.or-2.ensures.value known.unwrap_or-duration.ensures.chooses is.is_traf.bare.no_duration is.no_default
+        (λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).0) in
+    absurd (omega (size, known.if-size-eq0.is, some_size))
+
+pub fmp4-place-returns-else-try_from-clause-inverse {𝓁} : needs.fmp4-place-returns-else-try_from-clause-inverse-goal {𝓁}
+fmp4-place-returns-else-try_from-clause-inverse known it is =
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    let entry : known.in_ok-entry.field-0 ≡ read.0 = grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_ok-entry.is) in
+    let size : known.unwrap_or-size.result ≡ next.sample.size =
+      grind_qf only (read.3.size, entry, known.or.ensures.value, known.unwrap_or-size.ensures.chooses) in
+    let some_size = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).0 in
+    let end : known.samples.offset + (next.sample.size + total_size next.others) ≡ known.args.mdat.end =
+      subst (λ l. known.samples.offset + total_size l ≡ known.args.mdat.end) next.ahead_is now.2.ends in
+    let duration : known.unwrap_or-duration.result ≡ ticks next.sample =
+      no_duration (shape it.samples).durations (ticks next.sample) _ _ _ _ _ (ap (λ e. e.duration) entry ∙ read.3.duration)
+        known.or-2.ensures.value known.unwrap_or-duration.ensures.chooses is.is_traf.bare.no_duration is.no_default
+        (λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).0) in
+    absurd (grind (auto, size, end, known.try_from-size.ensures.value, known.in-Err.is))
+
+pub fmp4-place-returns-in_err-end-clause-inverse {𝓁} : needs.fmp4-place-returns-in_err-end-clause-inverse-goal {𝓁}
+fmp4-place-returns-in_err-end-clause-inverse known it is =
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    let entry : known.in_ok-entry.field-0 ≡ read.0 = grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_ok-entry.is) in
+    let size : known.unwrap_or-size.result ≡ next.sample.size =
+      grind_qf only (read.3.size, entry, known.or.ensures.value, known.unwrap_or-size.ensures.chooses) in
+    let some_size = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).0 in
+    let end : known.samples.offset + (next.sample.size + total_size next.others) ≡ known.args.mdat.end =
+      subst (λ l. known.samples.offset + total_size l ≡ known.args.mdat.end) next.ahead_is now.2.ends in
+    let duration : known.unwrap_or-duration.result ≡ ticks next.sample =
+      no_duration (shape it.samples).durations (ticks next.sample) _ _ _ _ _ (ap (λ e. e.duration) entry ∙ read.3.duration)
+        known.or-2.ensures.value known.unwrap_or-duration.ensures.chooses is.is_traf.bare.no_duration is.no_default
+        (λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).0) in
+    let bytes : known.in-Ok.field-0 ≡ next.sample.size = grind_qf only (size, known.try_from-size.ensures.value, known.in-Ok.is) in
+    absurd (grind (auto, bytes, end, known.checked_add-2.ensures.value, known.ok_or-end.ensures.value, known.in_err-end.is))
+
+pub fmp4-place-returns-then-end-end-clause-inverse {𝓁} : needs.fmp4-place-returns-then-end-end-clause-inverse-goal {𝓁}
+fmp4-place-returns-then-end-end-clause-inverse known it is =
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    let entry : known.in_ok-entry.field-0 ≡ read.0 = grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_ok-entry.is) in
+    let size : known.unwrap_or-size.result ≡ next.sample.size =
+      grind_qf only (read.3.size, entry, known.or.ensures.value, known.unwrap_or-size.ensures.chooses) in
+    let some_size = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).0 in
+    let end : known.samples.offset + (next.sample.size + total_size next.others) ≡ known.args.mdat.end =
+      subst (λ l. known.samples.offset + total_size l ≡ known.args.mdat.end) next.ahead_is now.2.ends in
+    let duration : known.unwrap_or-duration.result ≡ ticks next.sample =
+      no_duration (shape it.samples).durations (ticks next.sample) _ _ _ _ _ (ap (λ e. e.duration) entry ∙ read.3.duration)
+        known.or-2.ensures.value known.unwrap_or-duration.ensures.chooses is.is_traf.bare.no_duration is.no_default
+        (λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).0) in
+    let bytes : known.in-Ok.field-0 ≡ next.sample.size = grind_qf only (size, known.try_from-size.ensures.value, known.in-Ok.is) in
+    let to : known.in_ok-end.field-0 ≡ known.samples.offset + next.sample.size =
+      grind (auto, bytes, known.checked_add-2.ensures.value, known.ok_or-end.ensures.value, known.in_ok-end.is) in
+    absurd (omega (to, end, known.if-end-end.is, known.end.ensures.value))
+
+pub fmp4-place-returns-then-overlaps-clause-inverse {𝓁} : needs.fmp4-place-returns-then-overlaps-clause-inverse-goal {𝓁}
+fmp4-place-returns-then-overlaps-clause-inverse known it is =
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    let entry : known.in_ok-entry.field-0 ≡ read.0 = grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_ok-entry.is) in
+    let size : known.unwrap_or-size.result ≡ next.sample.size =
+      grind_qf only (read.3.size, entry, known.or.ensures.value, known.unwrap_or-size.ensures.chooses) in
+    let some_size = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).0 in
+    let end : known.samples.offset + (next.sample.size + total_size next.others) ≡ known.args.mdat.end =
+      subst (λ l. known.samples.offset + total_size l ≡ known.args.mdat.end) next.ahead_is now.2.ends in
+    let duration : known.unwrap_or-duration.result ≡ ticks next.sample =
+      no_duration (shape it.samples).durations (ticks next.sample) _ _ _ _ _ (ap (λ e. e.duration) entry ∙ read.3.duration)
+        known.or-2.ensures.value known.unwrap_or-duration.ensures.chooses is.is_traf.bare.no_duration is.no_default
+        (λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).0) in
+    let bytes : known.in-Ok.field-0 ≡ next.sample.size = grind_qf only (size, known.try_from-size.ensures.value, known.in-Ok.is) in
+    let to : known.in_ok-end.field-0 ≡ known.samples.offset + next.sample.size =
+      grind (auto, bytes, known.checked_add-2.ensures.value, known.ok_or-end.ensures.value, known.in_ok-end.is) in
+    let taken = when known.overlaps.ensures.value known.if-overlaps.is in
+    absurd (grind (auto, now.2.free taken.0 taken.2, taken.1))
+
+pub fmp4-place-returns-then-left-gt1-clause-inverse {𝓁} : needs.fmp4-place-returns-then-left-gt1-clause-inverse-goal {𝓁}
+fmp4-place-returns-then-left-gt1-clause-inverse known it is =
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    let entry : known.in_ok-entry.field-0 ≡ read.0 = grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_ok-entry.is) in
+    let size : known.unwrap_or-size.result ≡ next.sample.size =
+      grind_qf only (read.3.size, entry, known.or.ensures.value, known.unwrap_or-size.ensures.chooses) in
+    let some_size = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).0 in
+    let end : known.samples.offset + (next.sample.size + total_size next.others) ≡ known.args.mdat.end =
+      subst (λ l. known.samples.offset + total_size l ≡ known.args.mdat.end) next.ahead_is now.2.ends in
+    let duration : known.unwrap_or-duration.result ≡ ticks next.sample =
+      no_duration (shape it.samples).durations (ticks next.sample) _ _ _ _ _ (ap (λ e. e.duration) entry ∙ read.3.duration)
+        known.or-2.ensures.value known.unwrap_or-duration.ensures.chooses is.is_traf.bare.no_duration is.no_default
+        (λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).0) in
+    let bytes : known.in-Ok.field-0 ≡ next.sample.size = grind_qf only (size, known.try_from-size.ensures.value, known.in-Ok.is) in
+    let to : known.in_ok-end.field-0 ≡ known.samples.offset + next.sample.size =
+      grind (auto, bytes, known.checked_add-2.ensures.value, known.ok_or-end.ensures.value, known.in_ok-end.is) in
+    let timed = subst Timed next.ahead_is now.2.timed in
+    let left : known.samples.left ≡ suc (length next.others) = now.2.left_is ∙ ap length next.ahead_is in
+    absurd (short_of next.sample next.others timed (omega (duration, known.if-duration-eq0.is)) (omega (left, known.if-left-gt1.is)))
+
+pub fmp4-place-returns-in_err-ok_or-clause-inverse {𝓁} : needs.fmp4-place-returns-in_err-ok_or-clause-inverse-goal {𝓁}
+fmp4-place-returns-in_err-ok_or-clause-inverse known it is =
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    let entry : known.in_ok-entry.field-0 ≡ read.0 = grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_ok-entry.is) in
+    let size : known.unwrap_or-size.result ≡ next.sample.size =
+      grind_qf only (read.3.size, entry, known.or.ensures.value, known.unwrap_or-size.ensures.chooses) in
+    let some_size = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).0 in
+    let end : known.samples.offset + (next.sample.size + total_size next.others) ≡ known.args.mdat.end =
+      subst (λ l. known.samples.offset + total_size l ≡ known.args.mdat.end) next.ahead_is now.2.ends in
+    let duration : known.unwrap_or-duration.result ≡ ticks next.sample =
+      no_duration (shape it.samples).durations (ticks next.sample) _ _ _ _ _ (ap (λ e. e.duration) entry ∙ read.3.duration)
+        known.or-2.ensures.value known.unwrap_or-duration.ensures.chooses is.is_traf.bare.no_duration is.no_default
+        (λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).0) in
+    let bytes : known.in-Ok.field-0 ≡ next.sample.size = grind_qf only (size, known.try_from-size.ensures.value, known.in-Ok.is) in
+    let to : known.in_ok-end.field-0 ≡ known.samples.offset + next.sample.size =
+      grind (auto, bytes, known.checked_add-2.ensures.value, known.ok_or-end.ensures.value, known.in_ok-end.is) in
+    let timed = subst Timed next.ahead_is now.2.timed in
+    let times = subst (TimesFit (it.base + known.samples.elapsed)) next.ahead_is now.2.times_fit in
+    let move : known.in_ok-entry.field-0.composition ≡ next.sample.composition =
+      ap (λ e. e.composition) entry ∙ read.3.composition ∙ no_move (shape it.samples).compositions next.sample.composition
+        (λ none_. (subst (Each (λ (one : Entry). one.composition ≡ pos 0)) next.ahead_is (now.2.no_moves none_)).0) in
+    let tried : known.ok.result ≡ Some (pos known.samples.elapsed) =
+      grind (auto, fits.2, times.0, times.1, known.try_from-2.ensures.value, known.ok.ensures.value) in
+    let at : known.ok_or.result ≡ Ok (pos known.samples.elapsed +ℤ next.sample.composition) =
+      grind (auto, fits.2, times.0, times.1, move, tried, known.and_then-at.ensures.value, known.ok_or.ensures.value) in
+    absurd (grind_qf only (at, known.in_err-ok_or.is))
+
+pub fmp4-place-returns-in_err-elapsed-clause-inverse {𝓁} : needs.fmp4-place-returns-in_err-elapsed-clause-inverse-goal {𝓁}
+fmp4-place-returns-in_err-elapsed-clause-inverse known it is =
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    let entry : known.in_ok-entry.field-0 ≡ read.0 = grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_ok-entry.is) in
+    let size : known.unwrap_or-size.result ≡ next.sample.size =
+      grind_qf only (read.3.size, entry, known.or.ensures.value, known.unwrap_or-size.ensures.chooses) in
+    let some_size = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).0 in
+    let end : known.samples.offset + (next.sample.size + total_size next.others) ≡ known.args.mdat.end =
+      subst (λ l. known.samples.offset + total_size l ≡ known.args.mdat.end) next.ahead_is now.2.ends in
+    let duration : known.unwrap_or-duration.result ≡ ticks next.sample =
+      no_duration (shape it.samples).durations (ticks next.sample) _ _ _ _ _ (ap (λ e. e.duration) entry ∙ read.3.duration)
+        known.or-2.ensures.value known.unwrap_or-duration.ensures.chooses is.is_traf.bare.no_duration is.no_default
+        (λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).0) in
+    let bytes : known.in-Ok.field-0 ≡ next.sample.size = grind_qf only (size, known.try_from-size.ensures.value, known.in-Ok.is) in
+    let to : known.in_ok-end.field-0 ≡ known.samples.offset + next.sample.size =
+      grind (auto, bytes, known.checked_add-2.ensures.value, known.ok_or-end.ensures.value, known.in_ok-end.is) in
+    let timed = subst Timed next.ahead_is now.2.timed in
+    let times = subst (TimesFit (it.base + known.samples.elapsed)) next.ahead_is now.2.times_fit in
+    let move : known.in_ok-entry.field-0.composition ≡ next.sample.composition =
+      ap (λ e. e.composition) entry ∙ read.3.composition ∙ no_move (shape it.samples).compositions next.sample.composition
+        (λ none_. (subst (Each (λ (one : Entry). one.composition ≡ pos 0)) next.ahead_is (now.2.no_moves none_)).0) in
+    let tried : known.ok.result ≡ Some (pos known.samples.elapsed) =
+      grind (auto, fits.2, times.0, times.1, known.try_from-2.ensures.value, known.ok.ensures.value) in
+    let at : known.ok_or.result ≡ Ok (pos known.samples.elapsed +ℤ next.sample.composition) =
+      grind (auto, fits.2, times.0, times.1, move, tried, known.and_then-at.ensures.value, known.ok_or.ensures.value) in
+    let after : known.ok_or-elapsed.result ≡ Ok (known.samples.elapsed + ticks next.sample) =
+      grind (auto, fits.2, times.1, ticks_fit next.sample fits, duration, known.checked_add-3.ensures.value, known.ok_or-elapsed.ensures.value) in
+    absurd (grind_qf only (after, known.in_err-elapsed.is))
+
+-- ---- Going on
+
+pub fmp4-place-samples-preserved {𝓁} : needs.fmp4-place-samples-preserved-goal {𝓁}
+fmp4-place-samples-preserved known = let old = placed_next known in (old.0, old.1, old.2,
+  λ it is.
+    let now = known.samples.invariant.3 it is in
+    let run = is.is_traf.is_run in
+    let next = next_entry now.2 (ap (λ r. r.first_flags) now.0 ∙ run.first)
+          (omega (known.samples-test.is, ap (λ r. r.count) now.0, run.count)) in
+    let fits = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).0 in
+    let read = known.read_entry.ensures.inverse (shape it.samples) next.sample (entries (shape it.samples) next.others)
+          (ap (λ r. r.word) now.0 ∙ run.word_is) next.first fits next.rest_is in
+    let entry : known.in_ok-entry.field-0 ≡ read.0 = grind_qf only (read.1, known.ok_or-entry.ensures.value, known.in_ok-entry.is) in
+    let size : known.unwrap_or-size.result ≡ next.sample.size =
+      grind_qf only (read.3.size, entry, known.or.ensures.value, known.unwrap_or-size.ensures.chooses) in
+    let some_size = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).0 in
+    let end : known.samples.offset + (next.sample.size + total_size next.others) ≡ known.args.mdat.end =
+      subst (λ l. known.samples.offset + total_size l ≡ known.args.mdat.end) next.ahead_is now.2.ends in
+    let duration : known.unwrap_or-duration.result ≡ ticks next.sample =
+      no_duration (shape it.samples).durations (ticks next.sample) _ _ _ _ _ (ap (λ e. e.duration) entry ∙ read.3.duration)
+        known.or-2.ensures.value known.unwrap_or-duration.ensures.chooses is.is_traf.bare.no_duration is.no_default
+        (λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).0) in
+    let bytes : known.in-Ok.field-0 ≡ next.sample.size = grind_qf only (size, known.try_from-size.ensures.value, known.in-Ok.is) in
+    let to : known.in_ok-end.field-0 ≡ known.samples.offset + next.sample.size =
+      grind (auto, bytes, known.checked_add-2.ensures.value, known.ok_or-end.ensures.value, known.in_ok-end.is) in
+    let timed = subst Timed next.ahead_is now.2.timed in
+    let times = subst (TimesFit (it.base + known.samples.elapsed)) next.ahead_is now.2.times_fit in
+    let move : known.in_ok-entry.field-0.composition ≡ next.sample.composition =
+      ap (λ e. e.composition) entry ∙ read.3.composition ∙ no_move (shape it.samples).compositions next.sample.composition
+        (λ none_. (subst (Each (λ (one : Entry). one.composition ≡ pos 0)) next.ahead_is (now.2.no_moves none_)).0) in
+    let tried : known.ok.result ≡ Some (pos known.samples.elapsed) =
+      grind (auto, fits.2, times.0, times.1, known.try_from-2.ensures.value, known.ok.ensures.value) in
+    let at : known.ok_or.result ≡ Ok (pos known.samples.elapsed +ℤ next.sample.composition) =
+      grind (auto, fits.2, times.0, times.1, move, tried, known.and_then-at.ensures.value, known.ok_or.ensures.value) in
+    let after : known.ok_or-elapsed.result ≡ Ok (known.samples.elapsed + ticks next.sample) =
+      grind (auto, fits.2, times.1, ticks_fit next.sample fits, duration, known.checked_add-3.ensures.value, known.ok_or-elapsed.ensures.value) in
+    let one : Placed = record {
+          payload = known.new.result; at = known.in_ok-ok_or.field-0; duration = known.if-duration-eq0-2.value; flags = known.unwrap_or-flags.result; } in
+    let shown : IsPlaced known.samples.offset known.samples.elapsed next.sample one =
+      record {
+        starts = known.new.ensures.value.0;
+        ends = known.new.ensures.value.1 ∙ to;
+        at_is = grind_qf only (at, known.in_ok-ok_or.is);
+        duration_is = elim known.if-duration-eq0-2.branch [
+          inl way ↦ way.value-is ∙ sym (ap duration_of (sym duration ∙ way.if-duration-eq0-2.is))
+          | inr way ↦ way.value-is ∙ ap Some duration ∙ some_duration _ (λ zero_. way.if-duration-eq0-2.is (duration ∙ zero_))
+        ];
+        flags_are = grind_qf only (read.3.flags_are, entry, known.or-3.ensures.value, known.unwrap_or-flags.ensures.chooses);
+      } in
+    let after_is : known.in_ok-elapsed.field-0 ≡ known.samples.elapsed + ticks next.sample = grind_qf only (after, known.in_ok-elapsed.is) in
+    ( now.0, now.1, record {
+      ahead = next.others;
+      rest_is = read.2;
+      index_is = index_next known.samples.index _ _ (omega is.readable.count_fits) (ap (λ l. known.samples.index + length l) (sym next.ahead_is) ∙ now.2.index_is);
+      left_is = omega (known.saturating_sub-left.ensures.value, now.2.left_is, ap length next.ahead_is);
+      ends = omega (to, end);
+      entries_fit = (subst (Each EntryFits) next.ahead_is now.2.entries_fit).1;
+      no_empty = (subst (Each (λ (one : Entry). 0 < one.size)) next.ahead_is now.2.no_empty).1;
+      timed = timed_rest next.sample next.others timed;
+      times_fit = subst (λ t. TimesFit t next.others) (omega (after_is)) times.2;
+      is_all = λ zero_. absurd (grind (auto, zero_, known.samples-test.is));
+      no_ticks = λ none_. (subst (Each (λ (one : Entry). ticks one ≡ 0)) next.ahead_is (now.2.no_ticks none_)).1;
+      no_moves = λ none_. (subst (Each (λ (one : Entry). one.composition ≡ pos 0)) next.ahead_is (now.2.no_moves none_)).1;
+      free = λ key taken. grind (auto, known.insert.ensures.value key, now.2.free key, taken, to);
+      placed_is = λ more later.
+        let whole : PlacedAs known.samples.offset known.samples.elapsed (next.sample ∷ next.others) (one ∷ more) =
+          (shown, subst (λ s. PlacedAs s (known.samples.elapsed + ticks next.sample) next.others more) to
+            (subst (λ e. PlacedAs known.in_ok-end.field-0 e next.others more) after_is later)) in
+        subst (PlacedAs known.args.mdat.start 0 it.samples)
+          (sym (ap (λ l. l ++ more) known.push.ensures.value ∙ append_assoc known.samples.placed [ one ] more))
+          (now.2.placed_is (one ∷ more) (subst (λ l. PlacedAs known.samples.offset known.samples.elapsed l (one ∷ more)) (sym next.ahead_is) whole));
+    } ))
+
+
+pub fmp4-place-samples-init {𝓁} : needs.fmp4-place-samples-init-goal {𝓁}
+fmp4-place-samples-init known = (grind (auto, known.runs.invariant.0, known.after-match-offset), known.runs.invariant.1, known.runs.invariant.2,
+  λ it is. elim (known.runs.invariant.3 it is) [
+    inr over ↦ absurd (grind (auto, over.0, known.next-2.ensures.value, known.in-Some-next.is))
+    | inl now ↦
+      let gives : (known.in-Some-next.field-0.now ≡ is.is_traf.run) × (known.borrow-next-2.new ≡ []) =
+        grind (auto, now.0, known.next-2.ensures.value, known.in-Some-next.is) in
+      let own = ap (λ r. r.offset) gives.0 ∙ is.is_traf.is_run.offset_is in
+      let small : moof_size it.samples + 8 < 2 ^ 31 = omega is.readable.moof_fits in
+      let from : known.after-match-offset.offset ≡ known.args.mdat.start = elim known.after-match-offset.branch [
+        inl way ↦ 
+            let there : way.in-Some-offset.field-0 ≡ moof_size it.samples + 8 = grind_qf only (way.in-Some-offset.is, own) in
+            let signed : way.cast_signed.result ≡ pos (moof_size it.samples + 8) = grind (auto, there, small, way.cast_signed.ensures.value) in
+            let tried : way.try_from.result ≡ Ok (moof_size it.samples + 8) = grind (auto, signed, small, way.try_from.ensures.value) in
+            grind (auto, tried, way.offset-is, is.starts, way.map_err-it.ensures.value, way.in_ok-it.is, way.checked_add.ensures.value, way.ok_or-offset.ensures.value, way.in_ok-offset.is)
+        | inr way ↦ absurd (grind_qf only (own, way.in-None-offset.is))
+      ] in
+      (gives.0, gives.1, record {
+        ahead = it.samples;
+        rest_is = ap (λ r. r.entries.now) gives.0 ∙ is.is_traf.is_run.entries_are;
+        index_is = omega;
+        left_is = now.1;
+        ends = omega (from, is.ends, is.readable.payload_is);
+        entries_fit = is.readable.entries_fit;
+        no_empty = is.readable.no_empty;
+        timed = is.readable.timed;
+        times_fit = subst (λ t. TimesFit t it.samples) (omega (now.4)) is.readable.times_fit;
+        is_all = λ _. refl;
+        no_ticks = unticked_all it.samples;
+        no_moves = unmoved_all it.samples;
+        free = λ key taken. absurd (grind (auto, now.3, taken));
+        placed_is = λ more later. subst (λ l. PlacedAs known.args.mdat.start 0 it.samples (l ++ more)) (sym now.2)
+          (subst (λ s. PlacedAs s 0 it.samples more) from (subst (λ e. PlacedAs known.after-match-offset.offset e it.samples more) now.4 later));
+      } )
+  ])
+
+pub fmp4-place-runs-preserved {𝓁} : needs.fmp4-place-runs-preserved-goal {𝓁}
+fmp4-place-runs-preserved known = (known.samples.invariant.0, known.samples.invariant.1, known.samples.invariant.2,
+  λ it is. let now = known.samples.invariant.3 it is in
+    let none_left : now.2.ahead ≡ [] = grind (auto, now.2.index_is, known.samples-test.is, ap (λ r. r.count) now.0, is.is_traf.is_run.count) in
+    inr (now.1, subst (PlacedAs known.args.mdat.start 0 it.samples) (append-nil known.samples.placed)
+      (now.2.placed_is [] (subst (λ l. PlacedAs known.samples.offset known.samples.elapsed l []) (sym none_left) tt))))

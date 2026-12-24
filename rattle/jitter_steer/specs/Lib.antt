@@ -1,0 +1,7 @@
+-- What the clock promises is when an acquisition ends, so there is little to say.
+from Prim.Native.Nat use ℕ
+from std.Option use Option, none, some
+
+abbrev pub or_none : Option ℕ → ℕ
+or_none none = 0
+or_none (some it) = it

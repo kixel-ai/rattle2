@@ -10,6 +10,9 @@ members = [
   "native",
   "parity",
   "python",
+  "rattle-ir",
+  "record",
+  "record/marks",
   "slab",
   "snek",
   "stand-ins",
@@ -36,6 +39,8 @@ undocumented_unsafe_blocks = "deny"
 getrandom = "0.4"
 kio = "0.7.3"
 mir2rs = { path = "mir2rs" }
+rattle-ir = { path = "rattle-ir" }
+record = { path = "record" }
 serde = { version = "1", features = ["derive"] }
 sha2 = { version = "0.11", default-features = false }
 siphasher = "1"

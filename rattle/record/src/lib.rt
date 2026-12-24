@@ -1,0 +1,17 @@
+//! Records single calls, as `calls` says. The package `record` compiles that file as Rust.
+
+#![total]
+
+mod calls;
+
+pub use calls::{Log, Show};
+
+use std::io::{self, Write};
+
+/// Prints what a script recorded, for `mirtext calls`. A test sees what is missing if that fails.
+#[partial]
+#[never_panics]
+#[unconfined]
+pub fn print(text: &str) {
+    let _ = io::stdout().write_all(text.as_bytes());
+}

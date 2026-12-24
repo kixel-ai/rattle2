@@ -1,7 +1,7 @@
 //! Writes functions that safe Rust can call. It refuses one that asks a caller for more than its types say.
 
 use crate::emit::{Dispatch, Emitter, Purpose, number, short};
-use crate::interface::{Form, Impl, Interface, Shape, Signature, Variant, Written};
+use crate::interface::{Form, Impl, Interface, Shape, Signature, Variant, Written, refuse_alias};
 use crate::surface::{Callback, Kind, Part, Surface, Traits, Value};
 use crate::types::{Id, Type};
 use std::collections::BTreeSet;
@@ -120,6 +120,7 @@ impl Emitter<'_, '_> {
             .get(path)
             .ok_or("it isn't a public function of the crate")?;
         check_contract(signature)?;
+        refuse_alias(&signature.aliases)?;
         let owner = match &signature.owner {
             Some(it) => {
                 let surface = Surface::read(&it.ty, None)?;
@@ -201,6 +202,11 @@ impl Emitter<'_, '_> {
             ),
         };
         let docs = docs(&signature.docs, "");
+        let ends = if signature.is_total {
+            ", and that it ends"
+        } else {
+            ""
+        };
         let generics = lifetimes(&signature.lifetimes);
         let (start, end) = match (&signature.owner, &owner) {
             (Some(it), Some(surface)) => (
@@ -210,7 +216,7 @@ impl Emitter<'_, '_> {
             _ => (String::new(), ""),
         };
         Ok(format!(
-            "{start}{docs}/// `{path}`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{binding}    \
+            "{start}{docs}/// `{path}`. Rattle proved that its MIR has no undefined behavior{ends}, whatever the arguments.\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{binding}    \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
             short(path),
             parameters.join(", "),
@@ -422,6 +428,7 @@ impl Emitter<'_, '_> {
         if shape.has_owns {
             return Err("its own `Owns` can be an invariant, which safe Rust could break".into());
         }
+        refuse_alias(&shape.aliases)?;
         for variant in variants {
             if let Some(ghost) =
                 plant!(variant.ghosts.first(), "enum-invariant" => variant.ghosts.get(1))

@@ -36,6 +36,8 @@ function message(it: Message): Json {
 		}
 		case "AuthError":
 			return { kind: it.tag, code: text(it._0.code), reason: it._0.reason };
+		default:
+			throw new Error(`a new kind: ${it.tag}`);
 	}
 }
 

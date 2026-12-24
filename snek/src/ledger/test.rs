@@ -238,6 +238,38 @@ fn nothing_but_whole_proofs_makes_a_claim_proven() {
 }
 
 #[test]
+fn a_library_needs_each_step_of_its_own_and_no_foreign_one() {
+    let libraries = plan(&[library("a"), library("b")], &PROVE);
+    let mut world = World::default();
+    let session = world.run(&libraries, Policy::Reuse, 3, &mut Random(1));
+    let aim = libraries.aims().last().unwrap();
+    assert!(settle(&session, aim).is_good());
+    for name in ["b.bodies", "b.contracts", "b.theorem", "b.typing"] {
+        let mut lacking = aim.clone();
+        let is_other = |id: &StepId| libraries.step(*id).unwrap().name() != name;
+        lacking.needs.retain(is_other);
+        assert_eq!(lacking.needs.len() + 1, aim.needs.len());
+        assert!(!settle(&session, &lacking).is_good(), "{name}");
+    }
+
+    // The shims of a crate read no more than its proof does.
+    let calling = plan(&calling(), &declared(|_| {}));
+    let session = world.run(&calling, Policy::Reuse, 3, &mut Random(1));
+    let mut lying = calling.aims().last().unwrap().clone();
+    let is_own = |id: &StepId| calling.step(*id).unwrap().crate_name == "a";
+    lying.needs.retain(is_own);
+    let foreign = Vec::new();
+    let axioms = None;
+    lying.claim = Claim::Conditional { foreign, axioms };
+    assert!(settle(&session, &lying).is_good());
+    lying.claim = Claim::Proven { mir: None };
+    assert!(!settle(&session, &lying).is_good());
+    let is_shims = |id: &StepId| calling.step(*id).unwrap().kind == Kind::Shims;
+    lying.needs.retain(|id| !is_shims(id));
+    assert!(settle(&session, &lying).is_good());
+}
+
+#[test]
 fn what_a_step_runs_says_whether_it_is_a_proof() {
     let (libraries, program) = ([library("a"), library("b")], [library("a"), program("c")]);
     let joined = Mode::Joined {

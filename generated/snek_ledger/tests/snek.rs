@@ -241,6 +241,12 @@ fn claims(plan: &Plan, others: &[StepId], random: &mut Random) -> Vec<Aim> {
             let mut lying = aim.clone();
             lying.claim = claim;
             aims.push(lying.clone());
+            // One crate alone, which may have steps for its foreign code.
+            let name = |id: &StepId| plan.step(*id).map(|it| &it.crate_name);
+            let about = name(&lying.needs[random.below(lying.needs.len())]);
+            let mut alone = lying.clone();
+            alone.needs.retain(|it| name(it) == about);
+            aims.push(alone);
             let at = random.below(lying.needs.len());
             match random.below(4) {
                 0 => {

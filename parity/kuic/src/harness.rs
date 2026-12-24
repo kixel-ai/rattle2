@@ -81,7 +81,11 @@ fn fuzz(scripts: &[Script], count: u64) {
                         let (real, port) = ((script.kuic)(&bytes), (script.port)(&bytes));
                         if real != port {
                             let bytes = shrink(script, bytes);
-                            panic!("{}: kuic and the port differ for {}", script.name, hex(&bytes));
+                            panic!(
+                                "{}: kuic and the port differ for {}",
+                                script.name,
+                                hex(&bytes)
+                            );
                         }
                         if round < 1000 {
                             answers.insert(real);

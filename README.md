@@ -2973,7 +2973,7 @@ These are single runs. The MIR had the same bytes each time.
 | [The plan](snek/src/plan.rs) | Which steps a crate needs, and which files each reads |
 | Rattle | What its own verdict is worth |
 
-**What is only tested** is that it says `proven` when it should: one that always said `unknown` would pass the proof. [One test](generated/snek_ledger/tests/snek.rs) gives the same random histories to the Rust and to [what `snek rs` makes of the Rattle](generated/snek_ledger), with steps that fail, finish out of turn, or were spoiled, such as by `--trial`. Every answer has to be the same. This found that the Rust said `conditional` of a foreign step that starts from a folder in no key, which it now refuses.
+**What is only tested** is that it says `proven` when it should: one that always said `unknown` would pass the proof. [One test](parity/tests/ledger/main.rs) gives the same random histories to the Rust and to [what `snek rs` makes of the Rattle](generated/snek_ledger), with steps that fail, finish out of turn, or were spoiled, such as by `--trial`. Every answer has to be the same. This found that the Rust said `conditional` of a foreign step that starts from a folder in no key, which it now refuses.
 
 ### How fast a crate is
 

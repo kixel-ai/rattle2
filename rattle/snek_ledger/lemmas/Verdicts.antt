@@ -4,7 +4,7 @@ from Rattle.snek_key.specs.Requests use Collides, IsSame
 from Rattle.snek_key.types use request-Entry as Entry, request-Request as Request
 from Rattle.snek_ledger.specs.Commands use proves
 from Rattle.snek_ledger.specs.Lemmas.Proofs use TRIAL, no_trial
-from Rattle.snek_ledger.specs.Runs use IsProven, Ran, Run, Shown, by_run
+from Rattle.snek_ledger.specs.Runs use Backed, IsProven, Ran, Run, Shown, by_run
 from Rattle.snek_ledger.specs.Steps use Has, at, is_fine, request
 from Rattle.snek_ledger.types use ledger-Ledger as Ledger, ledger-Step as Step, settle-Aim as Aim
 from RattleGenerated.Prelude use Bool, Option, Some, false, not, true, ◌&&◌, ◌||◌
@@ -20,12 +20,15 @@ fine_proves step is = go step.is_kept (proves false step.command) is
     go false false is = absurd (grind_qf only is)
     go true _ is = absurd (grind_qf only is)
 
--- A process ended with status 0 that had what this step asks for, and it was no trial. Or it had something else, and we have two
--- texts that break SHA-256.
+-- A process ended with status 0 that had what this step asks for, which is a proof of Rattle's and no trial. Or it had something
+-- else, and we have two texts that break SHA-256. `read` ties its files to the plan: each is one that the plan names, by its hash, or
+-- was written by another run of which the same holds.
 pub record Verdict (h : List Run) (it : Ledger) (id : ℕ) : Type 0 where
   pub step : Step
   pub files : List Entry
   pub is_step : at it.steps id ≡ Some step
+  pub is_proof : proves false step.command ≡ true
+  pub read : Backed h it.toolchain it.steps (is_fine false) step.inputs files
   pub ran : Request
   pub wrote : List Entry
   pub ended : Ran h ran wrote
@@ -33,8 +36,8 @@ pub record Verdict (h : List Run) (it : Ledger) (id : ℕ) : Type 0 where
 
 of_run : (h : List Run) (it : Ledger) (id : ℕ) {wrote : List Entry}
     → Shown h it.toolchain it.steps (is_fine false) id wrote → Verdict h it id
-of_run h it id {wrote} (by_run step files ran is_step fine _ ended same) = record {
-  step = step; files = files; is_step = is_step; ran = ran; wrote = wrote; ended = ended;
+of_run h it id {wrote} (by_run step files ran is_step fine read ended same) = record {
+  step = step; files = files; is_step = is_step; is_proof = fine_proves step fine; read = read; ran = ran; wrote = wrote; ended = ended;
   same = elim same [
     | inl is ↦ inl (is, subst (λ it. Has it.command TRIAL → ⊥) (sym is) (no_trial false step.command (fine_proves step fine)).0)
     | inr collides ↦ inr collides

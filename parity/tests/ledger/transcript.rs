@@ -63,6 +63,8 @@ impl<'a> Transcript<'a> {
             }
         }
         self.texts(&step.outputs);
+        // What our plan calls a step isn't there, as only its command says what ran. The Rust also asks that the two agree, as
+        // they do in every plan here.
         let flags = [
             step.has_checkout,
             step.kept.is_some(),

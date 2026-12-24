@@ -684,11 +684,12 @@ def runtime(workspace):
 def interpret(target, folder, names):
     """Runs the tests of these crates in Miri, and gives how many of each passed, the crates where one failed, and the output.
     Miri has one core for a program, so nextest starts one for each test."""
-    report = folder / "miri/nextest/default-miri/junit.xml"
+    # In the folder of this run alone, for which nextest only asks the environment.
+    report = folder / "nextest/default-miri/junit.xml"
     command = [target.cargo, "nextest", "run", "--no-fail-fast", "--status-level=fail", "--final-status-level=fail"]
     command += [*target.select, "--target", target.triple, "--target-dir", folder, *map(spec, names)]
     # nextest has its tests in process groups of their own, and ends them when it is asked to end.
-    status, output = execute(command, target.environment, ends_with=signal.SIGTERM)
+    status, output = execute(command, target.environment | {"CARGO_TARGET_DIR": str(folder)}, ends_with=signal.SIGTERM)
     # 100 says that a test failed.
     if status not in (0, 100) or not report.is_file():
         raise Failure(f"nextest ended with {status}:\n{output[-20000:]}")

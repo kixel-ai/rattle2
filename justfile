@@ -9,7 +9,7 @@ default:
 ci *args:
     {{ if args =~ "--no-cache" { "RATTLE2_NO_CACHE=1" } else { "" } }} quest test --tier gate --all {{ args }}
 
-# Apply formatters without changing program behavior.
+# Format all that `just ci` wants formatted, as flake.nix lists it.
 fix:
     quest fmt
 

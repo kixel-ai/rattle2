@@ -14,10 +14,6 @@ Not in scope: tests with threads or random schedules, where the same code in ano
 - **Check** that no region is lost against today's choice, and that Miri still fails on a bad read that is planted in a region which only one case reaches.
 - Report CPU seconds and regions for each test, before and after. For two tests this took [325 s to 9 s and 251 s to 42 s](https://github.com/kixel-ai/rattle2/issues/159), and lost none.
 
-## Required
-
-- [snek test](/quest/m7/snek-test.md) - replaces the runner of these tests
-
 ## Closes
 
 - [Choose Miri's cases by the code they reach](https://github.com/kixel-ai/rattle2/issues/159)

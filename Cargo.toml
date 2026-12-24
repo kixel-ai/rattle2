@@ -23,9 +23,9 @@ edition = "2024"
 publish = false
 
 [workspace.lints.rust]
-# Translations use no vector registers with it, which the benchmarks compare.
+# Translations use no vector registers with `mir2rs_scalar`, which the benchmarks compare. `asan.sh` sets `mir2rs_asan`.
 unexpected_cfgs = { level = "warn", check-cfg = [
-  "cfg(asan)",
+  "cfg(mir2rs_asan)",
   "cfg(mir2rs_scalar)",
 ] }
 

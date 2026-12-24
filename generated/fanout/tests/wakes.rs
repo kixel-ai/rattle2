@@ -4,8 +4,14 @@
 //! This is a model: it has the steps of `rattle/fanout/src/{home,bell,reader}.rt`, and not their code. Contracts say nothing
 //! of wakes, so without it only the other tests would. Each `Bug` has to fail.
 //!
-//! `loom` switches stacks, which AddressSanitizer takes for a bug on aarch64, and there is no code of ours here to check.
-#![cfg(all(target_os = "linux", target_pointer_width = "64", not(any(miri, asan))))]
+//! AddressSanitizer doesn't know the stacks that `loom` switches between, and on ARM64 it takes the unwinder's writes there for
+//! overflows. There is no translated code here for it to check.
+#![cfg(all(
+    target_os = "linux",
+    target_pointer_width = "64",
+    not(miri),
+    not(mir2rs_asan)
+))]
 
 use loom::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use loom::sync::{Arc, Condvar, Mutex};

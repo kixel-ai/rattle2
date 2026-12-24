@@ -447,7 +447,7 @@ mod arch {
 #[expect(
     clippy::missing_transmute_annotations,
     clippy::useless_transmute,
-    reason = "`on!` casts to whatever its instruction takes, which may be the register's own type"
+    reason = "each instruction says which lanes it takes and gives"
 )]
 mod arch {
     use super::{Kind, Kind::*, Op, Op::*, Register};

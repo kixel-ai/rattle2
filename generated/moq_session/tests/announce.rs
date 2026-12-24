@@ -255,6 +255,45 @@ fn a_peer_may_announce_only_so_much() {
     }
 }
 
+/// What a peer asks for has to fit in one ANNOUNCE_REQUEST, both what one edit adds and all that is in effect.
+#[test]
+fn a_peer_may_ask_only_for_so_much() {
+    // 100 prefixes of 200 bytes each, whose IDs count up. A number of three bytes starts with two ones.
+    let ask = |more: bool, removes: std::ops::Range<u8>, first: u32| {
+        let mut body = vec![u8::from(more), removes.len() as u8];
+        body.extend(removes);
+        body.push(100);
+        for number in first..first + 100 {
+            body.extend([0x80, 200]);
+            body.extend(format!("{number:0200}").as_bytes());
+            body.push(0);
+        }
+        let len = (body.len() as u32 | 0xc0_0000).to_be_bytes();
+        [&[5], &len[1..], &body[..]].concat()
+    };
+    let mut peer = Peer::new(origin());
+    for first in [0, 100, 200] {
+        peer.say(&ask(false, 0..0, first));
+        assert_eq!(types(&peer.read())[0], OK[0]);
+        assert_eq!(peer.closed, None);
+    }
+    // As many go as come.
+    peer.say(&ask(false, 0..100, 300));
+    assert_eq!(types(&peer.read())[0], OK[0]);
+    assert_eq!(peer.closed, None);
+    peer.say(&ask(false, 0..0, 400));
+    assert_eq!(peer.closed, Some(VIOLATION));
+
+    // An edit in parts is cut off before it ends.
+    let mut peer = Peer::new(origin());
+    for first in [0, 100, 200] {
+        peer.say(&ask(true, 0..0, first));
+        assert_eq!(peer.closed, None);
+    }
+    peer.say(&ask(true, 0..0, 300));
+    assert_eq!(peer.closed, Some(VIOLATION));
+}
+
 /// What no peer sends that follows the protocol.
 #[test]
 fn a_peer_that_breaks_the_protocol_is_cut_off() {

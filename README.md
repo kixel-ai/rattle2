@@ -87,8 +87,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `flate` and `zlib-rs` read what the other writes, and refuse the same frames but for one kind | **Tested**, [as below](#deflate) |
 | [`moq_track`](#tracks), an engine for a worker's tracks and their cache, strands no reader that waits for a chunk or a group, and never costs more than its maximum | **Proven** by Rattle, about its MIR, [as below](#tracks) |
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
-| [`moq_session`](#sessions), one path of a moq-lite session as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
-| Two of these come to rest, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
+| [`moq_session`](#sessions), one path of a moq-lite session and its announcements as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
+| Two of these come to rest and show what the other announces, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
 | [`cancellation`](#cancellation), one subscriber as an `async fn` and as steps, leaves no piece of a slab behind and stops its stream, wherever its executor drops it | **Proven** by Rattle, about its MIR, [as below](#cancellation) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
@@ -1996,10 +1996,11 @@ What we tried and left out:
 
 ## Sessions
 
-One path of a `moq-lite` session, version 07, as steps for one owner: setup, SUBSCRIBE and its answers, groups with their frames, an update, an unsubscribe, and the end of a track, from both sides. Bytes, and what happened to a stream, go in. `next` gives what to open, write, finish, reset or stop. There is no IO, future, lock or clock. It is a spike, to see whether `moq-net`'s session drivers can be ported so. [They can](rattle/PORTING.md#6-session-drivers).
+A part of a `moq-lite` session, version 07, as steps for one owner, from both sides: setup, SUBSCRIBE and its answers, groups with their frames, an update, an unsubscribe, the end of a track, and announcements. Bytes, and what happened to a stream, go in. `next` gives what to open, write, finish, reset or stop. There is no IO, future, lock or clock. It began as a spike, to see whether `moq-net`'s session drivers can be ported so. [They can](rattle/PORTING.md#6-session-drivers).
 
 - [`session_parts`](rattle/session_parts) has the send halves, the buffers and the messages.
 - [`session_tracks`](rattle/session_tracks) publishes a track to a peer or takes one from it, on the [track engine](#tracks), and [codes its messages](#wire-codecs) with `moq_lite`.
+- [`session_answer`](rattle/session_answer) tells a peer what it asked to hear of, [`session_asks`](rattle/session_asks) asks a peer and files what it says, and [`session_routes`](rattle/session_routes) runs both as one neighbour of the [route layer's node](#routes).
 - [`moq_session`](rattle/moq_session) gives each stream its role.
 
 | Claim | How we know |
@@ -2009,17 +2010,24 @@ One path of a `moq-lite` session, version 07, as steps for one owner: setup, SUB
 | When a subscription's groups wait for a stream, its newest range has its answer. The subscriber reads no group before that, so the groups that have the streams would never end | **Proven** ([`pump`](rattle/session_tracks/src/publish.rt)) |
 | A message is only written where the protocol allows it: SUBSCRIBE before its updates, at most one START for each range, no DROP before the first one, at most one END, no frame within another or after GROUP_END, and nothing after the end of a stream | **Proven** ([`talk`](rattle/session_parts/src/talk.rt)) |
 | A send half is finished or reset once, or the connection closes, and the driver is told of that once. It isn't finished while bytes wait | **Proven**: [`Half` and `Ending`](rattle/session_parts/src/half.rt) are linear |
+| What a peer announces stays within what the application allows: claims and routes together, the places that the claims are filed at, and the bytes of their paths. By default that is 100,000 and 16 MiB | **Proven** ([`Claims`](rattle/session_asks/src/held.rt), [`Routed`](rattle/session_asks/src/routed.rt)). What else is kept for each of them, that a peer can ask for no more than one ANNOUNCE_REQUEST holds, and that what waits for a peer that doesn't read grows with what there is and not with each change, is **tested** |
+| On an Announce Stream, no route or claim goes before the first OK, each OK answers one edit, nothing comes between the parts of an edit or between claims and the floor that ends their batch, and only a relay that talks to another says routes and floors | **Proven** ([`Says`](rattle/session_parts/src/announce.rt)) |
+| When an open session knows its peer, and has room for a message but none to write on that stream, all that the node gave it is said. An edit of the peer's without its OK is then with the node, and what this side wants was asked for, or is once the peer has answered the edit before | **Proven** ([`write`](rattle/session_routes/src/routes.rt)). That the node then answers is **tested** |
 | The driver does what it is told | **Tested**. It is Rust, after the proof |
-| Answers are the right ones: that a range gets its START, which groups are sent, what is called lost or whole, when a subscription is over | **Tested** by the checks below |
-| Two endpoints come to rest, and the subscriber gets the whole track or a reason | **Tested** with `klaw` and random scripts, below. **Not proven:** the contract of `pump` rules out one kind of stall, and no contract speaks of the others |
+| Answers are the right ones: that a range gets its START, which groups are sent, what is called lost or whole, when a subscription is over, and which broadcasts a peer hears of | **Tested** by the checks below |
+| Two endpoints come to rest, the subscriber gets the whole track or a reason, and each shows what the other announces | **Tested** with `klaw` and random scripts, below. **Not proven:** the contracts of `pump` and `write` rule out some kinds of stall, and none speaks of the others |
 
-**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most three groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in ten scenes, which have 8,544 to 236,978 states: a whole track, one without groups, one that isn't there, full streams, a subscriber that leaves, one that asks for another end, and sessions with so few streams that groups wait for one, or for the subscriber to read. A peer takes the streams of a kind in order, and leaves those that it has no room for. The subscriber's reader looks after each step. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, and a planted reset of a group that should have ended. This says nothing of longer tracks, of two tracks at once, of time, or of a delivery that takes a part of what waits.
+**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most three groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in ten scenes, which have 8,544 to 236,978 states: a whole track, one without groups, one that isn't there, full streams, a subscriber that leaves, one that asks for another end, and sessions with so few streams that groups wait for one, or for the subscriber to read. A peer takes the streams of a kind in order, and leaves those that it has no room for. The subscriber's reader looks after each step. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, and a planted reset of a group that should have ended. 
+
+Ten more scenes, of 478 to 65,187 states, are about announcements: some that go one way, both ways, through streams that hold 9 bytes, before the SETUP, or beside a track, two relays that trade routes, wants and grants that change while the last change is under way, and an end that leaves. In each fair run both sides come to rest, and each shows just what the other announces. If any of the first four writes to an Announce Stream is lost, the model finds it.
+
+All this says nothing of longer tracks, of two tracks at once, of time, or of a delivery that takes a part of what waits.
 
 [Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too.
 
-**It talks with `moq-net`.** `just session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, update, unsubscribe and refuse.
+**It talks with `moq-net`.** `just session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, update, unsubscribe and refuse. Each hears what the other announces, changes and ends, also as relays that trade routes, and the grants of either side change under way.
 
-**The Rust is tested** on [209 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
+**The Rust is tested** on [343 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
 
 Tests found six mistakes that the proof allowed, while we wrote it. A GROUP in two pieces closed the session. After an update, a START left out groups that were still under way, groups were named twice, and a DROP of an old range closed the session. A stream that the peer had stopped was never reset. A STOP that came before its RESET hid the reason. A review found nine more, and [each has a test](generated/moq_session/tests/endpoints.rs) that fails without its fix:
 
@@ -2051,18 +2059,27 @@ Later reviews found twelve more, and fixing those another one. Each has a test t
 
 So the proof kept out panics, endless loops and buffers without a bound, and none of these 28, which are about what a session should say and when.
 
+Announcements had eight mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
+
+- Their stream started with the number of another one. Our own two ends agreed on that.
+- An end that left before the peer's SETUP failed.
+- Broadcasts were still shown after their peer had finished its stream, and a grant that changed after that closed the session.
+- A region that was granted and taken away again left a prefix waiting for good.
+
+The other three came up while we stated `write`'s contract, for which it had no proof. A side that left in the midst of the peer's edit closed the session over it. When the peer left in the midst of our batch, its floor was lost, and our side could never leave. When it left in the midst of our edit, the rest was lost. Each has [a test](generated/moq_session/tests/announce.rs) that fails without its fix.
+
 **It takes fewer instructions than `moq-net`.** `just session-sim` sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 138,996 | 31,059 | −78% | 19,599 |
-| 30 of 64 B | 471,236 | 83,342 | −82% | 70,440 |
-| 30 of 1200 B | 474,829 | 279,606 | −41% | 151,173 |
-| 30 of 1200 B, each as it comes | 1,260,701 | 412,146 | −67% | 195,612 |
+| 1 of 64 B | 138,996 | 31,233 | −78% | 19,845 |
+| 30 of 64 B | 471,236 | 83,208 | −82% | 70,688 |
+| 30 of 1200 B | 474,829 | 279,617 | −41% | 152,766 |
+| 30 of 1200 B, each as it comes | 1,260,701 | 414,801 | −67% | 198,583 |
 
-These don't do the same work. `moq-net` also has announcements, timestamps, statistics, bandwidth estimates and timers, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
+These don't do the same work. `moq-net` also has timestamps, statistics, bandwidth estimates and timers, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
-**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, announcements, fetches, probes and tokens. It refuses such a SUBSCRIBE with a reason, and resets such a stream. Without announcements our tracks have no identity, so it refuses a request for a certain one too. An update of the priority reaches the groups that start after it, but not those under way. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
+**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, fetches, probes and tokens. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, and leaves out the announcements of versions before 07, which `moq` 0.23 drops. Whoever owns the session says which regions a peer may be told of, be asked for and announce in: no token does yet, and no region is a single path or is mounted elsewhere. An update of the priority reaches the groups that start after it, but not those under way. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
 ## Cancellation
 

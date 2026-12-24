@@ -395,10 +395,10 @@ track-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench track
 
-# Have rattle/moq_session talk with moq-net's own sessions, in both directions. It gets moq from GitHub.
+# Have rattle/moq_session talk with moq-net's own sessions, in both directions, about tracks and announcements. It gets moq from GitHub.
 session:
     parity/wire/fetch.sh
-    quest gate cargo test --manifest-path parity/wire/Cargo.toml --test session
+    quest gate cargo test --manifest-path parity/wire/Cargo.toml --test session --test announce
 
 # Compare how many instructions a group takes from one session to another in rattle/moq_session and in moq-net, with swole.
 session-sim:

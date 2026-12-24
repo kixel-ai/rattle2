@@ -184,6 +184,11 @@ platforms *targets:
     cargo build -p mir2llvm --example check
     nix develop .#platforms --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" platforms {{ targets }}
 
+# Run Android's programs on a system whose pages have 16 KiB, in the SDK's emulator. The first time gets some GB of that SDK, whose licence you accept with this.
+android:
+    cargo build -p mir2llvm --example check
+    nix develop .#android --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" platforms android-{{ if arch() == "aarch64" { "arm64" } else { "x64" } }}@emulator
+
 # Compare `mir2llvm` with `mir2rs` through `rustc`, and with Rattle's own compiler where that runs: `run` for the code, `compile` for the time to make it.
 llvm-bench part *args:
     cargo build --release -p mir2llvm --example emit

@@ -7,7 +7,7 @@
 #[allow(dead_code, reason = "`emit.rs` uses the rest")]
 mod kit;
 
-use kit::platforms::Programs;
+use kit::platforms::{self, Programs};
 use kit::replay::{self, SUBJECTS, Subject};
 use kit::{Crate, Foreign, caller, cases, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
@@ -69,7 +69,7 @@ fn check() -> Result<()> {
     let root = root.ok_or("no folder above this has a snek.toml")?;
     let words: Vec<String> = std::env::args().skip(1).collect();
     if let Some(("platforms", wanted)) = words.split_first().map(|it| (it.0.as_str(), it.1)) {
-        return platforms(root, wanted);
+        return run_platforms(root, wanted);
     }
     let parts = ["gate", "c", "answers", "sanitizers", "targets"];
     let unknown = |it: &&String| {
@@ -115,7 +115,7 @@ fn check() -> Result<()> {
 
 /// Makes the programs for the systems with these names, such as `windows-x64@HOST:/d/src` for one that another host runs in a folder
 /// below that one. Without a name it takes all, and runs those that this host can.
-fn platforms(root: &Path, wanted: &[String]) -> Result<()> {
+fn run_platforms(root: &Path, wanted: &[String]) -> Result<()> {
     let mut all = Vec::new();
     for it in wanted {
         let (name, host) = match it.split_once('@') {
@@ -443,26 +443,32 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
     let mut jobs = vec![Job {
         name: "runtime".into(),
         run: Box::new(move |folder| {
-            let programs = Programs::of_runtime(root, folder, tools::host())?;
+            let programs = Programs::of_library(root, folder, tools::host())?;
             let place = programs.place(None)?.ok_or("this host runs nothing")?;
             Ok(format!(" ({} programs)", programs.run(&place)?))
         }),
     }];
     let package = move |folder: &Path, target, mistake| {
         // Without optimizations, it still calls the runtime.
-        let mut variant = tested();
-        variant.options.target = target;
-        variant.options.is_sanitized = false;
-        variant.options.mistake = mistake;
-        let own = root.join("rattle/c_abi_models");
-        let (built, _, foreign) = library(&own, "c_abi", folder, &variant, |_| ())?;
-        let exports = foreign.binding.exports.into_values().collect();
+        let mut options = tested().options;
+        (options.target, options.is_sanitized, options.mistake) = (target, false, mistake);
+        let (built, exports) = platforms::shipped(root, "ours", folder, 0, &options)?;
         packaged::check(target, &built, &exports).map(|_| String::new())
     };
     jobs.extend(Target::ALL.map(|target| Job {
         name: format!("package-{}", target.name()),
         run: Box::new(move |folder| package(folder, target, None)),
     }));
+    jobs.push(seen(
+        "package-sanitized",
+        "only a library for this host",
+        move |folder| {
+            let mut options = tested().options;
+            let is_other = |it: &Target| *it != options.target;
+            options.target = Target::ALL.into_iter().find(is_other).ok_or("one target")?;
+            platforms::shipped(root, "ours", folder, 0, &options).map(|_| String::new())
+        },
+    ));
     jobs.push(seen("package-SmallPage", "16 KiB", move |folder| {
         package(folder, Target::AndroidArm64, Some(Mistake::SmallPage))
     }));

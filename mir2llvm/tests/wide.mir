@@ -1,0 +1,41 @@
+fn wide::unsigned(_0: non_null, _1: non_null, _2: non_null) -> u32 {
+    let _3: u128
+    let _4: u128
+    let _5: u128
+    _3 = load *(_0: u128)
+    _4 = load *(_1: u128)
+    _5 = div.strict u128 _3, _4
+    store *(_2: u128) = _5
+    _5 = rem.strict u128 _3, _4
+    store *(_1: u128) = _5
+    return 0:u32
+}
+fn wide::signed(_0: non_null, _1: non_null, _2: non_null) -> u32 {
+    let _3: i128
+    let _4: i128
+    let _5: i128
+    _3 = load *(_0: i128)
+    _4 = load *(_1: i128)
+    _5 = div.strict i128 _3, _4
+    store *(_2: i128) = _5
+    _5 = rem.strict i128 _3, _4
+    store *(_1: i128) = _5
+    return 0:u32
+}
+fn wide::floats(_0: non_null, _1: non_null, _2: non_null, _3: non_null, _4: non_null) -> u32 {
+    let _5: u128
+    let _6: i128
+    let _7: f64
+    let _8: f32
+    _5 = load *(_0: u128)
+    _6 = load *(_0: i128)
+    _7 = rounding_cast.strict u128 -> f64 _5
+    store *(_1: f64) = _7
+    _7 = rounding_cast.strict i128 -> f64 _6
+    store *(_2: f64) = _7
+    _8 = rounding_cast.strict u128 -> f32 _5
+    store *(_3: f32) = _8
+    _8 = rounding_cast.strict i128 -> f32 _6
+    store *(_4: f32) = _8
+    return 0:u32
+}

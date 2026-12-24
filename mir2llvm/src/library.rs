@@ -5,7 +5,7 @@
 
 use crate::system::{Part, linker, stand_ins};
 use crate::tools::{self, run_within, save};
-use crate::{AXIOMS, Binding, Options, RUNTIME, Request, WIDE, WINDOWS};
+use crate::{AXIOMS, Binding, Options, RUNTIME, Request, Target, WIDE, WINDOWS};
 use crate::{planted, translate};
 use rattle_ir::interface::{self, Interface};
 use rattle_ir::proof;
@@ -87,6 +87,12 @@ impl Library<'_> {
     /// nothing of that target's, and only sanitized ones have to be for this host.
     pub fn build(&self, options: &Options, folder: &Path) -> Result<Built> {
         let target = options.target;
+        if options.is_sanitized && Target::host() != Some(target) {
+            return Err(format!(
+                "only a library for this host is sanitized, and not one for {}",
+                target.name()
+            ));
+        }
         let work = folder.join("work");
         std::fs::create_dir_all(&work).map_err(|it| format!("{}: {it}", work.display()))?;
         let run = |command: &mut Command| run_within(command, self.limit);
@@ -138,7 +144,14 @@ impl Library<'_> {
                 true => it.strip_prefix('_').unwrap_or(it).to_string(),
                 false => it.to_string(),
             };
-            Ok(printed.lines().map(|it| name(it.trim())).collect())
+            // On Windows, LLVM names a constant of floats after its bits, so that a linker keeps one of each. No DLL exports them, and C
+            // has no such name.
+            let is_constant = |it: &str| {
+                let kinds = ["__real@", "__xmm@", "__ymm@", "__zmm@"];
+                target.is_windows() && kinds.iter().any(|kind| it.starts_with(kind))
+            };
+            let all = printed.lines().map(str::trim);
+            Ok(all.filter(|it| !is_constant(it)).map(name).collect())
         };
         self.check_names(names("--defined-only")?)?;
         self.check_calls(options, &names("--undefined-only")?)?;
@@ -153,7 +166,8 @@ impl Library<'_> {
             std::fs::remove_file(&archive).map_err(|it| format!("{}: {it}", archive.display()))?;
         }
         run(Command::new("llvm-ar")
-            .arg("rcs")
+            // Without the time and the user, so that the same input gives the same file.
+            .arg("rcsD")
             .arg(&archive)
             .arg(&object))?;
         Ok(Built {

@@ -1,15 +1,16 @@
 //! Programs in C for each target that call what `mir2llvm` writes, and where they run.
 //!
 //! They take a system's names from the same lists as a library does, so any host makes them all. A folder with a target's programs goes
-//! to whichever system can run them: this one, an iOS simulator, Android's own C library on this host's Linux, or another host.
+//! to whichever system can run them: this one, an iOS simulator, Android's own C library on this host's Linux, an emulated Android, or another host.
 
 use super::replay::{SUBJECTS, Subject};
 use super::tools::{self, LIMIT, run};
 use super::{Crate, caller, cases, foreign};
-use mir2llvm::library::{self, Library};
+use mir2llvm::library::{self, Built, Library};
 use mir2llvm::system::{self, Part};
 use mir2llvm::{Facts, Mistake, Options, Request, Target, WIDE, WINDOWS};
 use rattle_ir::{interface, proof};
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -103,6 +104,9 @@ const MISTAKES: [(&str, &str, &str, &str); 3] = [
     ),
 ];
 
+/// What Android's loader says of a library with 4 KiB between its parts, if the system's pages have 16 KiB.
+const SMALL_PAGE: &str = "cannot be smaller than system page size";
+
 impl Programs {
     /// Makes all of them.
     pub fn build(root: &Path, folder: &Path, target: Target) -> Result<Programs> {
@@ -110,6 +114,19 @@ impl Programs {
         programs.runtime(root)?;
         programs.crossings()?;
         programs.library(root)?;
+        if target.is_android() {
+            let mut options = programs.options(0);
+            options.mistake = Some(Mistake::SmallPage);
+            let caller = programs.work.join("calls.o");
+            programs.called(
+                root,
+                "small",
+                0,
+                &options,
+                &[("SmallPage", caller)],
+                Some(SMALL_PAGE),
+            )?;
+        }
         for subject in &SUBJECTS {
             for level in [0, 3] {
                 programs.cases(root, subject, level, None)?;
@@ -121,10 +138,11 @@ impl Programs {
         programs.list()
     }
 
-    /// Makes only those that ask of the runtime what MIR does.
-    pub fn of_runtime(root: &Path, folder: &Path, target: Target) -> Result<Programs> {
+    /// Makes only those that no replay is like: of the runtime and of a library.
+    pub fn of_library(root: &Path, folder: &Path, target: Target) -> Result<Programs> {
         let mut programs = Programs::new(folder, target)?;
         programs.runtime(root)?;
+        programs.library(root)?;
         programs.list()
     }
 
@@ -289,33 +307,55 @@ impl Programs {
         Ok(())
     }
 
-    /// The libraries of `c_abi`, and the calls that the interpreter recorded.
+    /// The libraries of [`shipped`], the calls of `c_abi` that the interpreter recorded, and a few of `wide.mir`.
     fn library(&mut self, root: &Path) -> Result<()> {
         let own = root.join("rattle/c_abi_models");
         let foreign = foreign(&own)?;
         let interface = interface::parse("the interface", &proof::interface(&own)?)?;
         let calls = proof::read(&own.join("mir/calls.txt"))?;
         let (text, _) = caller::program(&interface, &foreign.binding, &calls)?;
-        let caller = self.text("calls", &text, &["-O1"])?;
+        let callers = [
+            ("c_abi", self.text("calls", &text, &["-O1"])?),
+            (
+                "wide",
+                self.c(&root.join("mir2llvm/tests/programs/wide.c"), &["-O1"])?,
+            ),
+        ];
         for level in [0, 3] {
             let options = self.options(level);
-            let name = format!("c_abi{level}");
-            let library = Library {
-                name: &name,
-                modules: vec![library::module(&own, &foreign.binding, &options)?],
-                sources: foreign.sources.clone(),
-                exports: foreign.binding.exports.values().cloned().collect(),
-                host: foreign.host.clone(),
+            self.called(
+                root,
+                &format!("ours{level}"),
                 level,
-                limit: LIMIT,
-            };
-            let built = library.build(&options, &self.work)?;
-            let file = built.shared.file_name().ok_or("a library without a name")?;
-            std::fs::copy(&built.shared, self.run.join(file)).map_err(|it| it.to_string())?;
-            let shared = built.import.unwrap_or(built.shared);
-            for (kind, library) in [("shared", shared), ("static", built.archive)] {
-                let inputs = [caller.clone(), library];
-                self.link(format!("c_abi-{kind}-O{level}"), &inputs, None)?;
+                &options,
+                &callers,
+                None,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Makes one of these libraries, and links each caller with it, shared and static. With a mistake it is only shared.
+    fn called(
+        &mut self,
+        root: &Path,
+        library: &str,
+        level: u32,
+        options: &Options,
+        callers: &[(&str, PathBuf)],
+        mistake: Option<&'static str>,
+    ) -> Result<()> {
+        let (built, _) = shipped(root, library, &self.work, level, options)?;
+        let file = built.shared.file_name().ok_or("a library without a name")?;
+        std::fs::copy(&built.shared, self.run.join(file)).map_err(|it| it.to_string())?;
+        let shared = built.import.unwrap_or(built.shared);
+        for (kind, library) in [("shared", shared), ("static", built.archive)] {
+            if mistake.is_some() && kind == "static" {
+                continue;
+            }
+            for (name, caller) in callers {
+                let inputs = [caller.clone(), library.clone()];
+                self.link(format!("{name}-{kind}-O{level}"), &inputs, mistake)?;
             }
         }
         Ok(())
@@ -385,6 +425,13 @@ impl Programs {
                 command.arg(self.run.join("run.sh")).args(prefix);
                 command
             }
+            Place::Emulator => {
+                let script = include_str!("../programs/emulator.sh");
+                let script = tools::save(self.work.join("emulator.sh"), script)?;
+                let mut command = Command::new("bash");
+                command.arg(script).arg(&self.run);
+                command
+            }
             Place::There {
                 host,
                 folder,
@@ -417,6 +464,8 @@ impl Programs {
             let (code, after) = after.split_once('\n').ok_or("a program without a code")?;
             rest = after;
             let is_right = match it.mistake {
+                // Only there does a page have 16 KiB.
+                Some(SMALL_PAGE) if !matches!(place, Place::Emulator) => code.trim() == "0",
                 None => code.trim() == "0",
                 Some(message) => code.trim() != "0" && own.contains(message),
             };
@@ -451,6 +500,12 @@ impl Programs {
     /// Where a target's programs run: on the host with this name, or on this one if it can. `None` if it can't.
     pub fn place(&self, host: Option<&str>) -> Result<Option<Place>> {
         let target = self.target;
+        if host == Some("emulator") {
+            return match target.is_android() && std::env::var_os("ANDROID_HOME").is_some() {
+                true => Ok(Some(Place::Emulator)),
+                false => Err("only `just android` has an emulator, and that is Android's".into()),
+            };
+        }
         if target.is_android() {
             self.add_android()?;
         }
@@ -476,15 +531,55 @@ impl Programs {
                 Some(Place::Here(vec!["./linker64".into()]))
             }
             Target::IosSimulatorArm64 if own == Target::MacArm64 => simulator()?,
+            Target::MacX64 if own == Target::MacArm64 => {
+                // Only a Mac with Rosetta runs that.
+                let mut probe = Command::new("/usr/bin/arch");
+                let is_there = run(probe.args(["-x86_64", "/usr/bin/true"])).is_ok();
+                is_there.then(|| Place::Here(Vec::new()))
+            }
             _ => None,
         })
     }
+}
+
+/// Makes a library of `c_abi`, and of `wide.mir` for what LLVM calls by itself. The names are all that it exports.
+pub fn shipped(
+    root: &Path,
+    name: &str,
+    folder: &Path,
+    level: u32,
+    options: &Options,
+) -> Result<(Built, BTreeSet<String>)> {
+    let own = root.join("rattle/c_abi_models");
+    let foreign = foreign(&own)?;
+    let wide = ["wide::unsigned", "wide::signed", "wide::floats"].map(String::from);
+    let request = Request {
+        exports: &wide,
+        ..Request::default()
+    };
+    let mut exports: BTreeSet<String> = foreign.binding.exports.values().cloned().collect();
+    exports.extend(wide.iter().map(|it| mir2llvm::symbol(it)));
+    let library = Library {
+        name,
+        modules: vec![
+            library::module(&own, &foreign.binding, options)?,
+            mir2llvm::translate(include_str!("../wide.mir"), &request, options)?,
+        ],
+        sources: foreign.sources,
+        exports: exports.clone(),
+        host: foreign.host,
+        level,
+        limit: LIMIT,
+    };
+    Ok((library.build(options, folder)?, exports))
 }
 
 /// Where programs run.
 pub enum Place {
     /// On this host, after these words.
     Here(Vec<String>),
+    /// On an Android of its own, which this host emulates.
+    Emulator,
     /// On another, in a folder below this one.
     There {
         host: String,

@@ -1,0 +1,4 @@
+# What `cargo miri nextest` runs, for mir2rs/tests/miri.sh.
+[profile.default-miri]
+# The other tests of `mir2rs` start programs, which Miri can't.
+default-filter = "not package(mir2rs) or kind(lib)"

@@ -80,15 +80,16 @@ mir2wasm: toolchain
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
 
-# Compile generated/varint to WebAssembly, and check a Lean proof about those bytes. Only azure-x64 may run Lean.
-wasm2lean:
+# Compile the leaves in wasm2lean to WebAssembly, or only these, and check the Lean proofs about those bytes. Only azure-x64
+# and azure-arm may run Lean.
+wasm2lean *leaves:
     wasm2lean/toolchain.sh
-    quest gate wasm2lean/varint.sh
+    quest gate wasm2lean/leaves.sh {{ leaves }}
 
-# Check that this proof fails when `mir2rs` writes `<=` for `<`, and that the claim is then proven wrong.
-wasm2lean-bugs:
+# Check that each proof fails when `mir2rs` gets one comparison wrong, and that the claim is then proven wrong.
+wasm2lean-bugs *leaves:
     wasm2lean/toolchain.sh
-    quest gate wasm2lean/varint.sh --planted
+    quest gate wasm2lean/leaves.sh --planted {{ leaves }}
 
 # Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
 mir2wasm-bench: toolchain
@@ -104,9 +105,30 @@ mir2rs-third-party *names: toolchain
     rattle/corpus/fetch.sh
     quest gate rattle/corpus.py --third-party {{ names }}
 
-# Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
+# Prove those programs, all that they use and rattle/corpus/bench with the pinned Rattle, allowing no axiom.
+third-party-prove: toolchain
+    rattle/corpus/fetch.sh
+    quest gate rattle/corpus/third_party.sh prove $(python3 -I rattle/corpus/patch.py labels)
+
+# Run their own tests, or those with these names, on what `just third-party-prove` made. Once all have passed, rattle/corpus/requests.py picks from what they sent.
+third-party-tests *names: toolchain
+    nix develop .#third-party --command quest gate rattle/corpus/third_party.sh tests {{ names }}
+
+# Compare their cryptography, as `just third-party-prove` made it, with Wycheproof, and with rind and aws-lc on random inputs, and shake hands with rustls.
+crypto-check count="500" seed="1": toolchain
+    parity/crypto/fetch.sh
+    quest gate cargo run --release --manifest-path parity/crypto/Cargo.toml -- check {{ count }} {{ seed }}
+
+# Time their cryptography, as `just third-party-prove` made it and through mir2rs, against rind and aws-lc.
+crypto-bench: toolchain
+    cargo build --release -p mir2rs
+    cargo build --release --manifest-path parity/crypto/Cargo.toml
+    quest gate rattle/corpus/third_party.sh bench "${CARGO_TARGET_DIR:-target}/release/mir2rs" "${CARGO_TARGET_DIR:-parity/crypto/target}/release/parity-crypto"
+
+# Look for undefined behavior and leaks in the generated crates with Miri, or only in tests with these names or of a crate, as with `-E 'package(slab)'`.
+[positional-arguments]
 miri *args:
-    nix develop .#nightly --command quest gate mir2rs/tests/miri.sh {{ args }}
+    nix develop .#nightly --command quest gate mir2rs/tests/miri.sh "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:

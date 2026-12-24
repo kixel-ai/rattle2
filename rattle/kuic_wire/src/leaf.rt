@@ -1,0 +1,78 @@
+//! What `wasm2lean/packet` proves of the bytes that become of `kuic_packet`'s `read_layout`, which this calls as it ships.
+
+use kuic_packet::{Kind, Layout, read_layout};
+
+/// What one header says, and where its parts are. A part that its kind doesn't have is 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Header {
+    /// 0 to 3 for Initial, 0-RTT, Handshake and Retry, as in the first byte, 4 for a short header, 5 for a Version
+    /// Negotiation, and 6 for a long header of another version.
+    pub kind: u64,
+    /// A short header's spin bit, or the 7 bits of a Version Negotiation that mean nothing.
+    pub bits: u64,
+    pub version: u64,
+    pub dst_at: u64,
+    pub dst_len: u64,
+    pub src_at: u64,
+    pub src_len: u64,
+    pub token_at: u64,
+    pub token_len: u64,
+    /// The Length of an Initial or a Handshake, which counts the packet number and all after it.
+    pub len: u64,
+    /// How many bytes were read. Of a short header that is just the first.
+    pub read: u64,
+}
+
+/// Reads one header. `None` if it is malformed.
+pub fn header(packet: &[u8], grease_quic_bit: bool) -> Option<Header> {
+    let Ok(layout) = read_layout(packet, grease_quic_bit) else { return None };
+    let it = match layout {
+        Layout::Short { spin } => {
+            let bits = spin as u64;
+            return Some(Header { kind: 4, bits, version: 0, dst_at: 0, dst_len: 0, src_at: 0, src_len: 0, token_at: 0, token_len: 0, len: 0, read: 1 });
+        }
+        Layout::Long(it) => it,
+    };
+    let (kind, bits, token_at, token_len, len) = match it.kind {
+        Kind::Initial { token, len } => (0, 0, token.at, token.len, len),
+        Kind::ZeroRtt => (1, 0, 0, 0, 0),
+        Kind::Handshake { len } => (2, 0, 0, 0, len),
+        Kind::Retry => (3, 0, 0, 0, 0),
+        Kind::VersionNegotiate { random } => (5, random as u64, 0, 0, 0),
+        Kind::Unsupported => (6, 0, 0, 0, 0),
+    };
+    Some(Header {
+        kind,
+        bits,
+        version: it.version as u64,
+        dst_at: it.dst_cid.at as u64,
+        dst_len: it.dst_cid.len as u64,
+        src_at: it.src_cid.at as u64,
+        src_len: it.src_cid.len as u64,
+        token_at: token_at as u64,
+        token_len: token_len as u64,
+        len,
+        read: it.read as u64,
+    })
+}
+
+fn mix(hash: u64, number: u64) -> u64 {
+    hash.wrapping_mul(31).wrapping_add(number)
+}
+
+/// A hash of the header that a case has. Its bytes are, in turn: whether the QUIC bit is greased; the first byte; the
+/// version, of which every third is 0 and every third 1; how long the two connection IDs are; and all that the lengths are
+/// among.
+pub fn leaf_cases(bytes: &[u8]) -> u64 {
+    let &[grease, first, version, dst, src, ref rest @ ..] = bytes else { return 0 };
+    let dst = (dst % 22) as usize;
+    let mut packet = vec![first, 0, 0, 0, version % 3, dst as u8];
+    let (dst_cid, rest) = rest.split_at(dst.min(rest.len()));
+    packet.extend_from_slice(dst_cid);
+    packet.push(src % 22);
+    packet.extend_from_slice(rest);
+    let Some(it) = header(&packet, grease % 2 == 1) else { return 1 };
+    let front = mix(mix(mix(1, it.kind), it.bits), it.version);
+    let ids = mix(mix(mix(mix(front, it.dst_at), it.dst_len), it.src_at), it.src_len);
+    mix(mix(mix(mix(ids, it.token_at), it.token_len), it.len), it.read)
+}

@@ -155,20 +155,11 @@ impl Clock {
         ensures early { result ≡ specs.expired → specs.Over self.old.expires now }
         ensures kept { self.new.expires ≡ self.old.expires }
     {
-        if let Deadline::At(at) = self.expires {
-            if at <= now {
-                return Some(Due::Expired);
-            }
-        }
-        let due = match self.next {
-            Some(at) => at <= now,
-            None => false,
-        };
-        if due || requested {
+        let due = due(self.next, self.expires, now, requested);
+        if matches!(due, Some(Due::Revalidate)) {
             self.next = None;
-            return Some(Due::Revalidate);
         }
-        None
+        due
     }
 
     /// The auth server didn't answer: asks again after a delay, which it gives. It doubles with each failure up to the
@@ -197,6 +188,23 @@ impl Clock {
     {
         self.next = None;
     }
+}
+
+/// What there is to do at `now` for a lease that asks again at `next`; see [`Clock::due`].
+pub fn due(next: Option<Instant>, expires: Deadline, now: Instant, requested: bool) -> Option<Due>
+    ensures expired { specs.Over expires now → result ≡ specs.expired }
+    ensures early { result ≡ specs.expired → specs.Over expires now }
+{
+    if let Deadline::At(at) = expires {
+        if at <= now {
+            return Some(Due::Expired);
+        }
+    }
+    let due = match next {
+        Some(at) => at <= now,
+        None => false,
+    };
+    if due || requested { Some(Due::Revalidate) } else { None }
 }
 
 /// The seconds to wait after this many failures, before the caps.

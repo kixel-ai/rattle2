@@ -1,0 +1,3 @@
+# The functions that `module.rs` exports, of the MIR that ships.
+mir = "../../rattle/varint/mir"
+exports = ["varint::value", "varint::rest"]

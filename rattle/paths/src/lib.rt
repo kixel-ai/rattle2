@@ -10,7 +10,7 @@ use std::borrow::Cow;
 
 mod strip;
 
-pub use strip::strip_prefix;
+pub use strip::{ends_segment, strip_prefix};
 
 /// The segments of `path`, split only at a `/` no escape covers and still escaped as written.
 ///

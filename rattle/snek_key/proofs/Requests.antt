@@ -8,7 +8,7 @@ from Rattle.core.specs.Numbers.Bits use little_endian
 use Rattle.snek_key.crate.needs as needs
 from Rattle.snek_key.specs.Requests use
     AllFit, command_parts, flat, frame, key, key_parts, part, toolchain_parts
-from Rattle.snek_key.specs.Sha256 use sha256
+from Rattle.sha256.specs use sha256
 from Rattle.snek_key.types use request-Entry as Entry, request-TAG as TAG
 from native.List use drop, get_elem?, length, take, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌

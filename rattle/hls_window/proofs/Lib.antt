@@ -11,7 +11,7 @@ from Rattle.hls_window.crate.needs use
     window-impl-Window-forget-recording-preserved-goal, window-impl-Window-kept_from-kept-preserved-goal,
     window-impl-Window-kept_from-returns-goal, window-impl-Window-push-returns-clause-moves-goal,
     window-impl-Window-retire-returns-clause-keeps-goal, window-impl-Window-trim-playlist-preserved-goal
-from Rattle.hls_window.specs use Before, Gaps, Holds, Keeps, Lacks, Pushes, Reads, drop, get_elem?, length, media_from, starts_at
+from Rattle.hls_window.specs use AllBefore, Gaps, Holds, Keeps, Lacks, Pushes, Reads, drop, get_elem?, length, media_from, starts_at
 from Rattle.hls_window.specs.Lemmas.Kept use
     before-append, first-taken, gaps-less, holds-forget, holds-retire, holds-same, keeps-over, keeps-then, lacks-append,
     media-found, media-gap, media-one, none-append, none-taken, oldest-left, pushes, reads-gaps, reads-kept, reads-listed
@@ -72,7 +72,7 @@ pub window-impl-Window-kept_from-returns {𝓁} : window-impl-Window-kept_from-r
 window-impl-Window-kept_from-returns known =
     let (before, is, early) = known.kept.invariant in
     let (none, _) = (rw known.in-None.is at known.next.ensures.value).lower in
-    subst (Before known.args.next) (sym (is ∙ ap (λ left. before ++ left) none ∙ append-nil before)) early
+    subst (AllBefore known.args.next) (sym (is ∙ ap (λ left. before ++ left) none ∙ append-nil before)) early
 
 -- ---- Rows that leave
 

@@ -8,6 +8,7 @@ from Rattle.hls_grid.types use
     grid-Newest as Newest, grid-Segment as Segment, grid-Slot as Slot, groups-Groups as Groups, time-Timestamp as Timestamp
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, max, min, not, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌-◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from RattleOwnership.References use RefValue
 pub from native.List use get_elem?, length
 
 -- ---- Times
@@ -67,6 +68,19 @@ pushed it start =
     cond (ltb (length it.starts) 65537)
         (record { starts = it.starts ++ [ start ]; unlisted = it.unlisted })
         (record { starts = it.starts; unlisted = min (it.unlisted + 1) 18446744073709551615 })
+
+-- The last of these groups, if there is one.
+abbrev pub Lasts : List ℕ → Option ℕ → Type 0
+Lasts groups None = groups ≡ []
+Lasts groups (Some last) = (front : List ℕ) × (groups ≡ front ++ [ last ])
+
+abbrev pub UpTo : (last : ℕ) → List ℕ → Type 0
+UpTo _ [] = ⊤
+UpTo last (group ∷ groups) = (group ≤ last) × UpTo last groups
+
+-- `few` are the groups before the first one past `last`.
+abbrev pub Splits : (last : ℕ) → (all few : List ℕ) → Type 0
+Splits last all few = (rest : List ℕ) × (all ≡ few ++ rest) × UpTo last few × (elim rest [ [] ↦ ⊤ | group ∷ _ ↦ last < group ])
 
 -- ---- Slots
 
@@ -440,6 +454,14 @@ waiting (Some group) = [ group.start ]
 
 abbrev pub held : State → List ℕ
 held it = collected it.newest ++ waiting it.pending
+
+-- The open segment: its number, its groups, and whether they are all of its slot.
+abbrev pub Opens : Newest → Option (ℕ × RefValue Groups × Bool) → Type 0
+Opens (Open it) result = elim result [
+  | None ↦ ⊥
+  | Some (segment, groups, is_whole) ↦ (segment ≡ it.segment) × (groups.now ≡ it.groups) × (is_whole ≡ it.is_whole)
+]
+Opens _ result = result ≡ None
 
 -- ---- Two edges
 

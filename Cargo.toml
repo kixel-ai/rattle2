@@ -11,6 +11,7 @@ members = [
   "mux",
   "native",
   "parity",
+  "priority",
   "rattle-ir",
   "record",
   "record/chosen",
@@ -77,6 +78,9 @@ opt-level = 3
 
 # The comparison in `parity` hashes tens of thousands of requests, which takes 20 times as long without. Overflows are still checked.
 [profile.dev.package.snek_ledger]
+opt-level = 1
+
+[profile.dev.package.snek_plan]
 opt-level = 1
 
 [profile.release.package.mir2rs]

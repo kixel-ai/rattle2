@@ -132,6 +132,7 @@ paths = [
   "rattle/interpret.sh",
   "rattle/slab/mir/**",
   "rattle/snek_ledger/mir/**",
+  "rattle/snek_plan/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
@@ -255,7 +256,7 @@ paths = [
 after = ["mir"]
 run = "cargo test -p snek-ffi -p snek-std"
 
-# Every exported function of three crates, called from C with AddressSanitizer.
+# Every exported function of three crates, called from C, and of two from Go, with AddressSanitizer.
 [tests.snek-ffi-c]
 tier = "gate"
 paths = [
@@ -399,6 +400,7 @@ paths = [
   "mir2rs/**",
   "model/**",
   "mux/**",
+  "priority/**",
   "rattle-ir/**",
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",
@@ -434,6 +436,7 @@ paths = [
   "mir2rs/**",
   "model/**",
   "mux/**",
+  "priority/**",
   "rattle-ir/**",
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",

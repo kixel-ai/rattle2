@@ -1,7 +1,0 @@
--- What a waker does is up to its executor, so nothing rules out that it panics. Each function that may run one, or drop one,
--- says so by this, and no other may panic. As this always holds, nothing else in such a function is checked not to panic, so
--- none of the queue's has an `expect`, an index or the like. The scripts of `cases.rt` do. `park` and `wake_all` are the only two that call one.
-from RattleGenerated.Prelude use ⊤
-
-abbrev pub AWakerPanics : Type 0
-AWakerPanics = ⊤

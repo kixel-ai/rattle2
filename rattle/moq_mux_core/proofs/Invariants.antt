@@ -6,25 +6,19 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from RattleGenerated.Prelude use None, Some, [], ⊤, ◌++◌, ◌≡◌, ◌∷◌, ◌⊎◌
 from Rattle.moq_mux_core.crate.given use
-    annexb-find_start_code-given, annexb-from_length_prefixed-given, annexb-payload-given, annexb-sei_value-given,
+    annexb-from_length_prefixed-given, annexb-payload-given, annexb-sei_value-given,
     annexb-to_length_prefixed-given, annexb-unescape-given,
     av1-find_sequence_header-given, av1-impl-Splitter-push-given, av1-impl-Splitter-push_units-given, av1-lead-given,
     av1-leb128-given, edit-impl-Edit-new-given, fmp4-count_samples-given, fmp4-find-given, fmp4-place-given,
     fmp4-read_moof-given, fmp4-read_traf-given, fmp4-stamp-given, whole-annexb_units-given, whole-fragment_frames-given,
     whole-prefixed_units-given, whole-sei_messages-given
-from Rattle.moq_mux_core.specs use AllApart, Found, IsCode, Row, SamePayloads, SameRanges
+from Rattle.moq_mux_core.specs use AllApart, Found, Row, SamePayloads, SameRanges
 from Rattle.moq_mux_core.specs.Written use
     Ahead, Claims, Counting, Each, FileLeft, Item, ItemFits, MoofLeft, Muxed, Placeable, Pairs, PlacedAs, Readable, Stamped, Sum, TimeFits, TrafLeft, boxes, fragment, moof, traf
 from Rattle.moq_mux_core.types use annexb-Span, fmp4-Placed as Placed, whole-Sei as Sei
 from RattleOwnership.References use RefValue
 from native.List use drop, get_elem?, length, take
 from std.List use List
-
-abbrev pub annexb-find_start_code {𝓁} : annexb-find_start_code-given {𝓁, _}
-annexb-find_start_code = record {
-  scan = λ now. (now.at ≤ length now.data.now) × ((i : ℕ) → i < now.at → ¬ (IsCode now.data.now i));
-  scan-measure = λ now. length now.data - now.at;
-}
 
 abbrev pub annexb-from_length_prefixed {𝓁} : annexb-from_length_prefixed-given {𝓁, _}
 annexb-from_length_prefixed = record { units = λ now. ⊤; units-measure = λ now. length now.rest; }

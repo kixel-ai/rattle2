@@ -1,0 +1,54 @@
+//! A step while it is put together. What each function here does is one function of the specs, and so is what those in
+//! [`steps`](crate::steps) do.
+
+use snek_ledger::ledger::{Input, Source, copy};
+
+/// A command with what it reads and writes.
+#[derive(Drop)]
+pub struct Draft {
+    pub command: Vec<Vec<u8>>,
+    pub inputs: Vec<Input>,
+    pub outputs: Vec<Vec<u8>>,
+}
+
+impl Draft {
+    /// One of nothing.
+    pub fn new() -> Self
+        ensures { result ≡ specs.nothing }
+    {
+        Draft { command: Vec::new(), inputs: Vec::new(), outputs: Vec::new() }
+    }
+
+    /// Adds a word to its command.
+    pub fn say(&mut self, word: &[u8])
+        ensures { self.new ≡ specs.say word.now self.old }
+    {
+        self.command.push(copy(word));
+    }
+
+    /// Reads this.
+    pub fn read(&mut self, path: &[u8], source: Source)
+        ensures { self.new ≡ specs.read path.now source self.old }
+    {
+        self.inputs.push(Input { path: copy(path), source });
+    }
+
+    /// Writes this.
+    pub fn write(&mut self, path: &[u8])
+        ensures { self.new ≡ specs.write path.now self.old }
+    {
+        self.outputs.push(copy(path));
+    }
+}
+
+/// These one after the other.
+pub fn joined(a: &[u8], b: &[u8], c: &[u8], d: &[u8]) -> Vec<u8>
+    ensures { result ≡ a.now ++ b.now ++ c.now ++ d.now }
+{
+    let mut it = Vec::new();
+    it.extend_from_copies(a);
+    it.extend_from_copies(b);
+    it.extend_from_copies(c);
+    it.extend_from_copies(d);
+    it
+}

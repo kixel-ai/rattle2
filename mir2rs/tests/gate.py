@@ -476,16 +476,25 @@ def is_out_of_room(output):
 # ---- Passes
 
 
+def of_miri():
+    """Miri's version, which has the commit of its rustc and `core` too, and what says how it runs the tests."""
+    script = f"{TESTS}/miri.sh"
+    # Once, or each target would build that `core`.
+    output_of(script, "setup", "--target", INTERPRETED)
+    asked = [output_of(script, *it) for it in [("--version",), ("nextest", "--version")]]
+    return [*asked, *((REPO / it).read_bytes() for it in [script, ".config/nextest.toml"])]
+
+
 class Passes:
     """What passed before, by the hash of all that it depends on."""
 
-    def __init__(self):
+    def __init__(self, miri=()):
         cache = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
         self.folder = Path(cache) / "rattle2-ci"
         self.is_off = bool(os.environ.get("RATTLE2_NO_CACHE"))
         self.host = self.of_host()
         # What `of_miri` gives, where a target needs it.
-        self.miri = []
+        self.miri = miri
 
     def of_host(self):
         """The tools, and each setting that Cargo and rustc read from the environment and outside the repository."""
@@ -509,13 +518,6 @@ class Passes:
         parts.append(json.dumps(manifest, sort_keys=True))
         parts += [(REPO / TESTS / it).read_bytes() for it in ["gate.py", "asan.sh", "tsan.sh"]]
         return sha(*parts)
-
-    @staticmethod
-    def of_miri():
-        """Its version, which has the commit of rustc and `core` too, and what says how it runs the tests."""
-        script = f"{TESTS}/miri.sh"
-        asked = [output_of(script, *it) for it in [("--version",), ("nextest", "--version")]]
-        return [*asked, *((REPO / it).read_bytes() for it in [script, ".config/nextest.toml"])]
 
     def key(self, workspace, name, digests, *parts):
         """`digests` has that of the Rust of each generated crate below this one."""
@@ -708,7 +710,7 @@ def gate(kind, workspace, translator, passes, folder):
     names = workspace.tested(target)
     digests = translator.digests[target.goal]
     # What the target is needs no place in them, as `Passes` has the text of this file.
-    tools = passes.miri if target.is_miri else []
+    tools = passes.miri if target.is_miri else ()
     keys = {it: passes.key(workspace, it, digests, kind, *tools) for it in names}
     if target.runtime is not None:
         files = [part for it in runtime(workspace) for part in (it, workspace.hash(it))]
@@ -812,14 +814,10 @@ def main(kinds):
         kinds = [it for it in gated if it not in FOREIGN]
         skipped = "".join(f"\n  {name}: {why}" for name, why in FOREIGN.items())
         print(f"{len(FOREIGN)} of {len(gated)} targets are skipped on this host{skipped}", flush=True)
-    has_miri = any(TARGETS[it].is_miri for it in kinds)
-    if has_miri:
-        # Builds its `core` once for all of them. Cargo would take that for a crate of ours in the folder below.
-        output_of(f"{TESTS}/miri.sh", "setup", "--target", INTERPRETED)
+    # Before there is a `scratch`, as Cargo would take the `core` that Miri builds in it for a crate of ours.
+    miri = of_miri() if any(TARGETS[it].is_miri for it in kinds) else ()
     folder = scratch()
-    workspace, passes = Workspace(), Passes()
-    if has_miri:
-        passes.miri = passes.of_miri()
+    workspace, passes = Workspace(), Passes(miri)
     translator = Translator(workspace, folder)
     translator.digests = digests_of(translator, sorted({TARGETS[it].goal for it in kinds} | {"speed"}))
     with ThreadPoolExecutor(len(kinds)) as pool:

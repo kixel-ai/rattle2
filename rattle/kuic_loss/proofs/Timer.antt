@@ -1,0 +1,53 @@
+-- The timer of loss detection.
+from RattleGenerated.Prelude use ThisTarget
+mod Timer ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_loss.crate.needs as needs
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_loss.specs.Flight use Dated
+from Rattle.kuic_loss.specs.Lemmas.Timer use asks_counts
+from Rattle.kuic_sent.specs use Value, asks_to, counts, loads, packets, sent, sum
+from Rattle.kuic_sent.types use sent-SentPackets
+from Rattle.kuic_spaces.specs use last_asked
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- With nothing in flight, or no time, nothing asks.
+none_asks {𝓁} : (last : Option clock-Instant) (generation : ℕ) (all : List (ℕ × Value {𝓁})) → Dated last (loads all)
+    → (last ≡ None) ⊎ (sum counts all ≡ 0) → sum (asks_to generation) all ≡ 0
+none_asks last generation all dated why = elim (asks_counts last generation all dated) [
+    inl quiet ↦ quiet
+    | inr (known, more) ↦ elim why [ inl none ↦ absurd (known none) | inr nothing ↦ absurd (omega (more, nothing)) ]
+  ]
+
+abbrev Tracked {𝓁} : (all : List (ℕ × Value {𝓁})) → Option (RefValue (sent-SentPackets {𝓁})) → Type 0
+Tracked all it = elim it [ Some it ↦ packets it.now ≡ all | None ↦ all ≡ [] ]
+
+pub timer-probe_in-returns-then-not-has_in_flight {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
+    → needs.timer-probe_in-returns-then-not-has_in_flight-goal {𝓁}
+timer-probe_in-returns-then-not-has_in_flight generics known = λ is.
+    let path = known.args.path.now in
+    let space = known.args.space in
+    let same : packets known.in_ok-packets.field-0.now ≡ sent path.tracked space = grind only (known.packets.ensures.value, known.in_ok-packets.is, known.tracked.ensures.value) in
+    let none : sum counts (packets known.in_ok-packets.field-0.now) ≡ 0 = grind only (known.has_in_flight.ensures.value, known.if-not-has_in_flight.is) in
+    none_asks (last_asked path.spaces space) path.tracked.current.generation (sent path.tracked space) known.requires (inr (ap (sum counts) (sym same) ∙ none))
+
+pub timer-probe_in-returns-in_err-since {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
+    → needs.timer-probe_in-returns-in_err-since-goal {𝓁}
+timer-probe_in-returns-in_err-since generics known = λ is.
+    let path = known.args.path.now in
+    let space = known.args.space in
+    let gone : last_asked path.spaces space ≡ None = grind only (known.get-since.ensures.shows, known.in_err-since.is) in
+    none_asks (last_asked path.spaces space) path.tracked.current.generation (sent path.tracked space) known.requires (inl gone)
+
+pub timer-probe_in-returns-in_err-since-2 {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
+    → needs.timer-probe_in-returns-in_err-since-2-goal {𝓁}
+timer-probe_in-returns-in_err-since-2 generics known = λ is.
+    let path = known.args.path.now in
+    let space = known.args.space in
+    let gone : last_asked path.spaces space ≡ None = grind only (known.get-since.ensures.shows, known.in_ok-since.is, known.in_err-since-2.is) in
+    none_asks (last_asked path.spaces space) path.tracked.current.generation (sent path.tracked space) known.requires (inl gone)

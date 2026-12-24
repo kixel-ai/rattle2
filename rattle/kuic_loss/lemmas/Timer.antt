@@ -1,0 +1,27 @@
+-- What asks for an ACK is in flight, and it's known when it was sent.
+mod Timer {𝓁} where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_loss.specs.Flight use Dated
+from Rattle.kuic_sent.specs {𝓁} use Value, asks_to, counts, loads, sum
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, refl, true, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌
+
+-- If any packet asks, something is in flight, and there is a time.
+pub asks_counts : (last : Option clock-Instant) (generation : ℕ) (all : List (ℕ × Value)) → Dated last (loads all)
+    → (sum (asks_to generation) all ≡ 0) ⊎ ((last ≢ None) × (0 < sum counts all))
+asks_counts last generation [] dated = inl refl
+asks_counts last generation (it ∷ rest) (first, others) =
+    let cases : (it.1.ack_eliciting ≡ true) ⊎ (it.1.ack_eliciting ≡ false) = grind in
+    elim cases [
+      inl asks ↦
+        let (sized, known) = first asks in
+        let one : counts it.1 ≡ 1 = grind only (sized) in
+        inr (known, omega (one))
+      | inr none ↦
+        let here : asks_to generation it.1 ≡ 0 = grind only (none) in
+        elim (asks_counts last generation rest others) [
+          inl quiet ↦ inl (omega (here, quiet))
+          | inr (known, more) ↦ inr (known, omega (more))
+        ]
+    ]

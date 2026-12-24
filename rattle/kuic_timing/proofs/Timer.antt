@@ -4,15 +4,24 @@ mod Timer ⦃this_target : ThisTarget⦄ where
 
 use Rattle.kuic_timing.crate.needs as needs
 from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
 from Rattle.kio.types use clock-Instant
 from Rattle.kuic_timing.specs.Lemmas.Timers use first_next, found, unset
 from Rattle.kuic_timing.specs.Timer use IsFirstOf
 from RattleGenerated.Prelude use None, Some, inl, inr, refl, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
-from native.List use get_or, get_or-replicate
+from native.List use get_elem?, get_or, get_or-replicate, set
 from std.Path use subst, sym, ◌∙◌
 
 pub timer-impl-Table-N-new-returns {𝓁} : needs.timer-impl-Table-N-new-returns-goal {𝓁}
 timer-impl-Table-N-new-returns generics known = unset generics.N
+
+pub timer-impl-Table-N-put-returns-clause-here {𝓁} : needs.timer-impl-Table-N-put-returns-clause-here-goal {𝓁}
+timer-impl-Table-N-put-returns-clause-here generics known =
+    let deadlines = known.args.self.old.deadlines in
+    let index = known.args.index in
+    let there : get_elem? (set deadlines index known.args.to) index ≡ Some known.args.to =
+      at_set_same deadlines index known.args.to (omega (known.requires, known.ranges.self-deadlines-length)) in
+    rw known.end-self (found (set deadlines index known.args.to) index there)
 
 pub timer-impl-Table-N-get-returns {𝓁} : needs.timer-impl-Table-N-get-returns-goal {𝓁}
 timer-impl-Table-N-get-returns generics known = sym (found known.args.self.now.deadlines known.args.index known.element-self-deadlines.is)

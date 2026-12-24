@@ -1,0 +1,36 @@
+-- When the timer of loss detection is set.
+mod Timer {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_loss.specs.Flight use Dated, MayProbe
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_sent.specs {𝓁} use asks_to, loads, sent, sum
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs use last_asked
+from Rattle.kuic_timing.specs use at, path_timer
+from Rattle.kuic_timing.types use timer-PathTimer
+from RattleGenerated.Prelude use None, false, min, true, ◌*◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+-- No packet of this space that went to the address of now asks for an ACK.
+abbrev pub Quiet : flight-Outstanding → SpaceId → Type 0
+Quiet tracked space = sum (asks_to tracked.current.generation) (sent tracked space) ≡ 0
+
+mod _ {C : Type 0} where
+  abbrev pub Timed : path-Path C → Type 0
+  Timed path = (space : SpaceId) → Dated (last_asked path.spaces space) (loads (sent path.tracked space))
+
+  -- Why there may be no timer:
+  -- 1. The connection is closed.
+  -- 2. The address isn't validated, and got three times what came from it, so no probe may go there (RFC 9002, section 6.2.2.1).
+  -- 3. No packet asks for an ACK that went to the address of now, in a space that may probe. What went to an address before is left out,
+  --    as `kuic` has it: its ACKs follow the peer to the new address, and the ACK that validates that finds the rest lost.
+  abbrev pub Excused : timer-Context → path-Path C → Type 0
+  Excused context path =
+      (context.closed ≡ true)
+      ⊎ ((path.«data».validated ≡ false) × (min (3 * path.«data».total_recvd) (2 ^ 64 - 1) ≤ path.«data».total_sent))
+      ⊎ ((space : SpaceId) → MayProbe context space → Quiet path.tracked space)
+
+  abbrev pub Armed : timer-Context → path-Path C → Type 0
+  Armed context path = at path.timers.table.deadlines (path_timer timer-PathTimer.LossDetection) ≡ None → Excused context path

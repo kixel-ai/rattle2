@@ -268,6 +268,20 @@ fn a_harness_has_the_sources_that_its_crates_name() {
 }
 
 #[test]
+fn crates_may_port_parts_of_one_file_as_it_is_in_one_commit() {
+    let some = HARNESS.to_owned() + "ported = [\"moq.wire\"]";
+    let (a, b) = (port("src/a.rs", ""), port("src/a.rs", &some));
+    let manifest = of(&[("a", &a), ("b", &b)]).unwrap();
+    let sources = manifest.sources("parity/wire").unwrap();
+    let files = [("src/a.rs", ("moq.wire", BLOB))];
+    assert_eq!(sources, Some(Sources::Ported(files.into())));
+
+    let other = a.replace(BLOB, &BLOB.replace('a', "b"));
+    let error = of(&[("a", &other), ("b", &b)]).unwrap_err();
+    assert!(error.to_string().contains("src/a.rs"), "{error}");
+}
+
+#[test]
 fn an_oracle_that_makes_no_sense_is_refused() {
     let refused = |text: &str| of(&[("a", text)]).unwrap_err().to_string();
     for text in [

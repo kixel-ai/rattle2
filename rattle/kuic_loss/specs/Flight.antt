@@ -1,0 +1,26 @@
+-- How packets leave flight, and what has to be known of those that stay.
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs.Entries use find, without
+from RattleGenerated.Prelude use Bool, List, None, Option, [], true, ◌≡◌, ◌≢◌, ◌∷◌
+
+mod _ {T : Type 0} where
+  -- These leave one after the other, and each is in flight until then.
+  abbrev pub Takes : (old : List (ℕ × T)) (out : List ℕ) (new : List (ℕ × T)) → Type 0
+  Takes old [] new = new ≡ old
+  Takes old (number ∷ rest) new = (find number old ≢ None) × Takes (without number old) rest new
+
+  -- Some left, and none came.
+  abbrev pub Leaves : (old new : List (ℕ × T)) → Type 0
+  Leaves old new = (out : List ℕ) × Takes old out new
+
+-- Each packet that asks for an ACK has bytes in flight, and it's known when the last one of its space was sent.
+abbrev pub Dated : (last : Option clock-Instant) → List (ℕ × (ℕ × ℕ × Bool)) → Type 0
+Dated last [] = Unit {0}
+Dated last (it ∷ rest) = (it.1.2 ≡ true → (it.1.1 ≢ 0) × (last ≢ None)) × Dated last rest
+
+-- RFC 9002, section 6.2.1, forbids a probe of 1-RTT until the handshake is confirmed.
+abbrev pub MayProbe : timer-Context → SpaceId → Type 0
+MayProbe context space = space ≡ SpaceId.Data → context.confirmed ≡ true

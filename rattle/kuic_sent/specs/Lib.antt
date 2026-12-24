@@ -10,7 +10,7 @@ pub mod Slots
 
 pub from Chunks {𝓁} use Value, held, flat, all, All, Ordered, IsPlace
 pub from Entries use *
-pub from Flight {𝓁} use OnlyData, size_to, asks_to, after, in_space, tracked, sent, Changes, Bounded, total, Holds, Counts, Uncounted, UncountedBefore
-pub from Sent {𝓁} use packets, sum, counts, Fit, Forgets, Inserts, Same
+pub from Flight {𝓁} use OnlyData, SameFlight, Tracks, size_to, asks_to, after, in_space, tracked, sent, Changes, Bounded, total, Holds, Counts, Uncounted, UncountedBefore
+pub from Sent {𝓁} use packets, sum, counts, Fit, Forgets, Inserts, Load, loads, Same
 pub from Slots use *
 pub from Rattle.core.specs.Unsafe.Slot use IsFullAt, vacant

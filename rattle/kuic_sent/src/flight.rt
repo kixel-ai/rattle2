@@ -171,10 +171,7 @@ impl Outstanding {
     pub fn sent(&mut self, space: SpaceId, number: u64, packet: SentPacket) -> Option<SentPacket>
         requires small { number < 2 ^ 62 }
         requires last { specs.EndsBefore (specs.sent self.old space) number }
-        ensures {
-            (it : specs.Value) × specs.Inserts (specs.sent self.old space) (specs.sent self.new space) number it result
-        }
-        ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures { specs.Tracks self.old self.new space number packet result }
     {
         self.tracked.bound();
         let mut packet = packet;
@@ -285,7 +282,7 @@ impl Outstanding {
 
     /// Takes the frames to send again from a packet, which stays in flight.
     pub fn take_retransmits(&mut self, space: SpaceId, number: u64) -> ThinRetransmits
-        ensures { (self.new.current ≡ self.old.current) × (self.new.previous ≡ self.old.previous) }
+        ensures { specs.SameFlight self.old self.new }
     {
         self.tracked.get_mut(space).take_retransmits(number)
     }

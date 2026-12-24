@@ -1,0 +1,8 @@
+-- The names that the crate's clauses use.
+mod specs {𝓁} where
+
+pub mod Flight
+pub mod Lemmas
+pub mod Timer
+pub from Flight use *
+pub from Timer {𝓁} use Armed, Excused, Quiet, Timed

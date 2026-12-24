@@ -20,6 +20,7 @@ use crate::address::{PathData, Report};
 use crate::responses::{PathResponses};
 
 ghost { use Rattle.kuic_sent.specs as sent_specs };
+ghost { use Rattle.kuic_spaces.specs as space_specs };
 ghost { use Rattle.kuic_timing.specs as timing_specs };
 
 /// The most that a late ACK raises the packet threshold to. Past it a gap is left to the time threshold, or one late packet could stop
@@ -144,7 +145,9 @@ impl<C: Controller> Path<C> {
     }
 
     /// The address that a packet of this generation counts at.
-    pub fn sent_data(&mut self, generation: u64) -> &mut PathData<C> {
+    pub fn sent_data(&mut self, generation: u64) -> &mut PathData<C>
+        ensures { self.new ≡ record self.old { «data» = self.new.«data»; prev = self.new.prev } }
+    {
         let is_prev = match self.tracked.previous() {
             Some(it) => it.generation() == generation,
             None => false,
@@ -164,7 +167,8 @@ impl<C: Controller> Path<C> {
 
     /// Counts a packet that was sent. A number that isn't above all others of its space changes nothing.
     pub fn sent(&mut self, space: SpaceId, number: u64, packet: SentPacket) -> bool
-        ensures { elim result [ true ↦ ⊤ | false ↦ self.new ≡ self.old ] }
+        ensures { elim result [ true ↦ (forgotten : _) × sent_specs.Tracks self.old.tracked self.new.tracked space number packet forgotten | false ↦ self.new ≡ self.old ] }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked } }
     {
         if number >= 1 << 62 {
             return false;
@@ -187,6 +191,9 @@ impl<C: Controller> Path<C> {
     pub fn on_acked(&mut self, space: SpaceId, number: u64, received: Option<Duration>) -> Option<(SentPacket, Option<Acked>)>
         ensures { sent_specs.sent self.new.tracked space ≡ sent_specs.without number (sent_specs.sent self.old.tracked space) }
         ensures none { result ≡ None → sent_specs.find number (sent_specs.sent self.old.tracked space) ≡ None }
+        ensures some { elim result [ Some it ↦ sent_specs.find number (sent_specs.sent self.old.tracked space) ≡ Some it.0 | None ↦ ⊤ ] }
+        ensures others { (other : _) → other ≢ space → sent_specs.sent self.new.tracked other ≡ sent_specs.sent self.old.tracked other }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked } }
     {
         let packet = self.tracked.remove(space, number)?;
         let mut acked = None;
@@ -204,6 +211,8 @@ impl<C: Controller> Path<C> {
     pub fn on_lost(&mut self, space: SpaceId, number: u64) -> Option<SentPacket>
         ensures { sent_specs.sent self.new.tracked space ≡ sent_specs.without number (sent_specs.sent self.old.tracked space) }
         ensures some { result ≡ sent_specs.find number (sent_specs.sent self.old.tracked space) }
+        ensures others { (other : _) → other ≢ space → sent_specs.sent self.new.tracked other ≡ sent_specs.sent self.old.tracked other }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked } }
     {
         self.tracked.remove(space, number)
     }
@@ -219,6 +228,9 @@ impl<C: Controller> Path<C> {
     /// The keys of a space are gone.
     pub fn discard(&mut self, space: SpaceId)
         ensures { sent_specs.sent self.new.tracked space ≡ [] }
+        ensures others { (other : _) → other ≢ space → sent_specs.sent self.new.tracked other ≡ sent_specs.sent self.old.tracked other }
+        ensures timely { (other : _) → other ≢ space → space_specs.last_asked self.new.spaces other ≡ space_specs.last_asked self.old.spaces other }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
     {
         self.tracked.discard(space);
         if let Some(numbers) = self.spaces.get_mut(space) {
@@ -227,20 +239,31 @@ impl<C: Controller> Path<C> {
     }
 
     /// The handshake is over.
-    pub fn end_handshake(&mut self) {
+    pub fn end_handshake(&mut self)
+        ensures { sent_specs.OnlyData self.old.tracked self.new.tracked }
+        ensures timely { self.new.spaces.«data» ≡ self.old.spaces.«data» }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
+    {
         self.tracked.end_handshake();
         self.spaces.end_handshake();
     }
 
     /// Owes what goes into a probe of a space.
-    pub fn maybe_queue_probe<S: Streams>(&mut self, space: SpaceId, pending: &mut Retransmits, probe: Probe, streams: &mut S) {
+    pub fn maybe_queue_probe<S: Streams>(&mut self, space: SpaceId, pending: &mut Retransmits, probe: Probe, streams: &mut S)
+        ensures { sent_specs.SameFlight self.old.tracked self.new.tracked }
+        ensures timely { (any : _) → space_specs.last_asked self.new.spaces any ≡ space_specs.last_asked self.old.spaces any }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
+    {
         if let Some(numbers) = self.spaces.get_mut(space) {
             numbers.maybe_queue_probe(&mut self.tracked, space, pending, probe, streams);
         }
     }
 
     /// Queues what is in flight from this number on to go out again.
-    pub fn resend_in_flight<S: Streams>(&mut self, space: SpaceId, from: u64, pending: &mut Retransmits, streams: &mut S) {
+    pub fn resend_in_flight<S: Streams>(&mut self, space: SpaceId, from: u64, pending: &mut Retransmits, streams: &mut S)
+        ensures { sent_specs.SameFlight self.old.tracked self.new.tracked }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked } }
+    {
         resend_in_flight(&mut self.tracked, space, from, pending, streams);
     }
 
@@ -327,7 +350,10 @@ impl<C: Controller> Path<C> {
 
     /// Takes out the losses that an ACK shows were none. Returns whether that undoes the answer of the congestion controller.
     /// `largest_before` is the highest number that was acknowledged before.
-    pub fn spurious_loss(&mut self, ack: &Ack<'_>, space: SpaceId, largest_before: Option<u64>) -> bool {
+    pub fn spurious_loss(&mut self, ack: &Ack<'_>, space: SpaceId, largest_before: Option<u64>) -> bool
+        ensures timely { (any : _) → space_specs.last_asked self.new.spaces any ≡ space_specs.last_asked self.old.spaces any }
+        ensures rest { self.new ≡ record self.old { «data» = record self.old.«data» { reordering = self.new.«data».reordering }; spaces = self.new.spaces } }
+    {
         let generation = self.tracked.current().generation();
         let Some(numbers) = self.spaces.get_mut(space) else { return false };
         if numbers.lost.is_empty() {
@@ -396,6 +422,7 @@ fn restart(numbers: &mut NumberSpace) {
 #[inline(never)]
 fn spurious_loss(reordering: &mut u32, numbers: &mut NumberSpace, generation: u64, ack: &Ack<'_>, largest_before: Option<u64>) -> bool
     ensures { reordering.old ≤ reordering.new }
+    ensures timely { numbers.new.time_of_last_ack_eliciting ≡ numbers.old.time_of_last_ack_eliciting }
 {
     let since = numbers.controller_since;
     let taken = numbers.lost.take_acked(ack);

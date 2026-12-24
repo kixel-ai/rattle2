@@ -36,6 +36,7 @@ impl Spaces {
     #[inline]
     pub fn get(&self, space: SpaceId) -> Option<&NumberSpace>
         ensures { elim result [ Some _ ↦ specs.has self.now space ≡ true | None ↦ specs.has self.now space ≡ false ] }
+        ensures shows { specs.Shows self.now space result }
     {
         match space {
             SpaceId::Data => Some(&self.data),
@@ -47,6 +48,7 @@ impl Spaces {
     #[inline]
     pub fn get_mut(&mut self, space: SpaceId) -> Option<&mut NumberSpace>
         ensures { elim result [ Some _ ↦ specs.has self.old space ≡ true | None ↦ specs.has self.old space ≡ false ] }
+        ensures lends { specs.Lends self.old self.new space result }
     {
         match space {
             SpaceId::Data => Some(&mut self.data),

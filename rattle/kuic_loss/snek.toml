@@ -1,0 +1,23 @@
+deps = [
+  "kio",
+  "kuic_ack",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_frame",
+  "kuic_packet",
+  "kongest",
+  "kuic_numbers",
+  "kuic_probe",
+  "kuic_resend",
+  "kuic_send",
+  "kuic_sent",
+  "kuic_settings",
+  "kuic_spaces",
+  "kuic_stream_state",
+  "kuic_timing",
+  "kuic_paths",
+]
+
+# What it is a port of.
+[oracle.files."moq.quic-recovery"]
+"rs/kuic/src/connection/mod.rs" = "16b1115993d604d773c552e9f31b2b932f8feefc"

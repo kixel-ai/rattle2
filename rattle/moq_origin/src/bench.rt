@@ -447,9 +447,7 @@ impl Judges {
                 Finding::Ask(route) => {
                     desk.leave_judge();
                     desk.ask_for_judge(table, &bench.path, route);
-                    if !bench.hear(table, desk) {
-                        break;
-                    }
+                    bench.hear(table, desk);
                 }
                 Finding::Until(_) | Finding::Nothing => break,
             }
@@ -508,8 +506,8 @@ impl Bench {
         }
     }
 
-    /// What came of asking the rival's route, and whether anything did.
-    fn hear(&mut self, table: &Table, desk: &mut Desk) -> bool {
+    /// What came of asking the rival's route, if anything did.
+    fn hear(&mut self, table: &Table, desk: &mut Desk) {
         let is_attached = match self.judge.rival() {
             Some((_, Asked::Attached)) => true,
             _ => false,
@@ -523,13 +521,12 @@ impl Bench {
         }
         if !self.is_waiting() {
             desk.leave_judge();
-            return false;
+            return;
         }
-        let Some(Reply { route, identity, broadcast }) = desk.reply() else { return false; };
+        let Some(Reply { route, identity, broadcast }) = desk.reply() else { return; };
         let is_late = self.judge.is_late(table, route, &identity);
         self.broadcast = broadcast;
         self.judge.answered(broadcast.is_some() && !is_late);
-        true
     }
 
     fn look(&mut self, table: &Table, now: u64) -> Finding {

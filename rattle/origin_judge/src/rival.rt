@@ -68,7 +68,8 @@ struct Turn {
 pub enum Finding {
     /// The stream is silent, and this one goes on. The caller tells the table and all who read it.
     Silent(Identity),
-    /// The rival's route is to be asked for the path, and the answer goes to [`Judge::answered`].
+    /// The rival's route is to be asked for the path, and the answer goes to [`Judge::answered`]. The caller looks again at once, since
+    /// this look didn't weigh the probes.
     Ask(u64),
     /// Nothing before this time, unless something changes.
     Until(u64),

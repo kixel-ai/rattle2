@@ -1,0 +1,167 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Idling
+pub mod Toiling
+
+from Rattle.moq_dialer.crate.needs use
+    policy-impl-Policy-drained-returns-goal, policy-impl-Policy-drained-returns-then-matches-goal, policy-impl-Policy-dropped-returns-goal,
+    policy-impl-Policy-go-returns-goal, policy-impl-Policy-leave-returns-clause-leaves-goal, policy-impl-Policy-next-returns-clause-goes-goal, policy-impl-Policy-next-returns-in-Some-clause-toils-goal,
+    policy-impl-Policy-next-returns-then-not-is_empty-clause-toils-goal,
+    policy-impl-Policy-serve-returns-goal, policy-impl-Policy-sign-returns-then-goal
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_dialer.specs.State use releases
+from RattleGenerated.Prelude use None, [], ◌++◌, ◌+◌, ◌≡◌, ◌∷◌
+from std.List use List, append-nil, append_assoc
+from Rattle.moq_dialer.types use action-News as News
+from Idling use idles
+from Toiling use turning
+
+pub releases-append : (one two : List News) → releases (one ++ two) ≡ releases one + releases two
+releases-append [] two = grind auto
+releases-append (it ∷ one) two = grind (auto, releases-append one two)
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, releases-append)
+
+pub policy-impl-Policy-next-returns-clause-goes {𝓁} : policy-impl-Policy-next-returns-clause-goes-goal {𝓁}
+policy-impl-Policy-next-returns-clause-goes known = grind (auto, idles known.args.now known.args.self known.if-is_empty.self)
+
+pub policy-impl-Policy-next-returns-in-Some-clause-toils {𝓁} : policy-impl-Policy-next-returns-in-Some-clause-toils-goal {𝓁}
+policy-impl-Policy-next-returns-in-Some-clause-toils known slowly =
+  grind (auto, turning known.args.now known.args.self known.borrow-turn.new known.turn.result)
+
+pub policy-impl-Policy-next-returns-then-not-is_empty-clause-toils {𝓁} :
+  policy-impl-Policy-next-returns-then-not-is_empty-clause-toils-goal {𝓁}
+policy-impl-Policy-next-returns-then-not-is_empty-clause-toils known slowly =
+  grind (auto, turning known.args.now known.args.self known.if-is_empty.self None)
+
+pub policy-impl-Policy-leave-returns-clause-leaves {𝓁} : policy-impl-Policy-leave-returns-clause-leaves-goal {𝓁}
+policy-impl-Policy-leave-returns-clause-leaves known it is =
+  (known.address-from.result , grind default_tactic , grind default_tactic)
+
+-- Each rule by itself, as all of them are too much for one search.
+pub policy-impl-Policy-go-returns {𝓁} : policy-impl-Policy-go-returns-goal {𝓁}
+policy-impl-Policy-go-returns known = record {
+  config = grind default_tactic;
+  given = grind default_tactic;
+  waits = grind default_tactic;
+  retries = grind default_tactic;
+  old_stays = grind default_tactic;
+  old_comes = grind default_tactic;
+  live_stays = grind default_tactic;
+  obeys = grind default_tactic;
+  moves = grind default_tactic;
+  trails = grind default_tactic;
+  loops = grind default_tactic;
+  walks = grind default_tactic;
+  ends = grind default_tactic;
+  flies = grind default_tactic;
+  blames = grind default_tactic;
+  rests = grind default_tactic;
+  toils = grind default_tactic;
+}
+
+pub policy-impl-Policy-sign-returns-then {𝓁} : policy-impl-Policy-sign-returns-then-goal {𝓁}
+policy-impl-Policy-sign-returns-then known = record {
+  config = grind default_tactic;
+  given = grind default_tactic;
+  waits = grind default_tactic;
+  retries = grind default_tactic;
+  old_stays = grind default_tactic;
+  old_comes = grind default_tactic;
+  live_stays = grind default_tactic;
+  obeys = grind default_tactic;
+  moves = grind default_tactic;
+  trails = grind default_tactic;
+  loops = grind default_tactic;
+  walks = grind default_tactic;
+  ends = grind default_tactic;
+  flies = grind default_tactic;
+  blames = grind default_tactic;
+  rests = grind default_tactic;
+  toils = grind default_tactic;
+}
+
+pub policy-impl-Policy-serve-returns {𝓁} : policy-impl-Policy-serve-returns-goal {𝓁}
+policy-impl-Policy-serve-returns known = record {
+  config = grind default_tactic;
+  given = grind default_tactic;
+  waits = grind default_tactic;
+  retries = grind default_tactic;
+  old_stays = grind default_tactic;
+  old_comes = grind default_tactic;
+  live_stays = grind default_tactic;
+  obeys = grind default_tactic;
+  moves = grind default_tactic;
+  trails = grind default_tactic;
+  loops = grind default_tactic;
+  walks = grind default_tactic;
+  ends = grind default_tactic;
+  flies = grind default_tactic;
+  blames = grind default_tactic;
+  rests = grind default_tactic;
+  toils = grind default_tactic;
+}
+
+pub policy-impl-Policy-drained-returns {𝓁} : policy-impl-Policy-drained-returns-goal {𝓁}
+policy-impl-Policy-drained-returns known = record {
+  config = grind default_tactic;
+  given = grind default_tactic;
+  waits = grind default_tactic;
+  retries = grind default_tactic;
+  old_stays = grind default_tactic;
+  old_comes = grind default_tactic;
+  live_stays = grind default_tactic;
+  obeys = grind default_tactic;
+  moves = grind default_tactic;
+  trails = grind default_tactic;
+  loops = grind default_tactic;
+  walks = grind default_tactic;
+  ends = grind default_tactic;
+  flies = grind default_tactic;
+  blames = grind default_tactic;
+  rests = grind default_tactic;
+  toils = grind default_tactic;
+}
+
+pub policy-impl-Policy-drained-returns-then-matches {𝓁} : policy-impl-Policy-drained-returns-then-matches-goal {𝓁}
+policy-impl-Policy-drained-returns-then-matches known = record {
+  config = grind default_tactic;
+  given = grind default_tactic;
+  waits = grind default_tactic;
+  retries = grind default_tactic;
+  old_stays = grind default_tactic;
+  old_comes = grind default_tactic;
+  live_stays = grind default_tactic;
+  obeys = grind default_tactic;
+  moves = grind default_tactic;
+  trails = grind default_tactic;
+  loops = grind default_tactic;
+  walks = grind default_tactic;
+  ends = grind default_tactic;
+  flies = grind default_tactic;
+  blames = grind default_tactic;
+  rests = grind default_tactic;
+  toils = grind default_tactic;
+}
+
+pub policy-impl-Policy-dropped-returns {𝓁} : policy-impl-Policy-dropped-returns-goal {𝓁}
+policy-impl-Policy-dropped-returns known = record {
+  config = grind default_tactic;
+  given = grind default_tactic;
+  waits = grind default_tactic;
+  retries = grind default_tactic;
+  old_stays = grind default_tactic;
+  old_comes = grind default_tactic;
+  live_stays = grind default_tactic;
+  obeys = grind default_tactic;
+  moves = grind default_tactic;
+  trails = grind default_tactic;
+  loops = grind default_tactic;
+  walks = grind default_tactic;
+  ends = grind default_tactic;
+  flies = grind default_tactic;
+  blames = grind default_tactic;
+  rests = grind default_tactic;
+  toils = grind default_tactic;
+}

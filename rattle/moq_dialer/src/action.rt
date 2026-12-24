@@ -1,0 +1,163 @@
+//! What the policy hears, and what it asks for.
+
+use kio::clock::Instant;
+use moq_redial::place::{Named, Refusal};
+
+/// What a failed dial says of the other addresses. Rust judges that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Only this address failed. Try the next one, and later all of them again.
+    Retry,
+    /// This address can never work.
+    Unusable,
+    /// The peer answered for all of its addresses, so don't try the others now.
+    Settled,
+}
+
+/// What a peer said as it told us to go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Goaway {
+    pub to: Named,
+    /// How long until the peer closes the session, in nanoseconds.
+    pub deadline: Option<u64>,
+}
+
+/// Why a dial failed or a session ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// Rust's number of the error that it reported.
+    Said(u64),
+    /// The dial, probe or question of this number took longer than an address gets that has others after it.
+    Slow(u64),
+    /// It took longer than `Config::connect`.
+    Late(u64),
+    /// The peer sent us elsewhere before the session was healthy.
+    Redirected,
+    /// Peers send us around in a loop.
+    Loop,
+}
+
+/// How the policy ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// The only session was told to go.
+    Clean,
+    Failed(Why),
+    /// The window for retries has passed. This was the last failure.
+    Exhausted(Option<Why>),
+    /// The peer named a place where we don't go.
+    Refused(Refusal),
+    /// The peer named a place, but the address has fixed socket addresses.
+    Fixed,
+    /// There is no number left for another dial, after 2^64 of them.
+    Spent,
+}
+
+/// What became of a session that the policy gives back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fate {
+    /// It had closed already.
+    Closed,
+    /// It is over its time, or its successor was told to go too. Close it.
+    Overdue,
+    /// Its peer never answered the credential. Close it.
+    Unanswered,
+    /// The policy is over. Close it.
+    Dropped,
+}
+
+/// Something that Rust runs for the policy, and that has yet to end: a dial, a probe, or a question for credentials.
+///
+/// It is linear, so code that forgets one doesn't compile. It ends by Rust's answer, or by [`News::Abandon`].
+pub struct Flight {
+    id: u64,
+}
+
+impl Flight {
+    pub(crate) fn new(id: u64) -> Flight
+        ensures { result.id ≡ id }
+    {
+        Flight { id }
+    }
+
+    pub fn id(&self) -> u64
+        ensures { result ≡ self.now.id }
+    {
+        self.id
+    }
+
+    /// It has ended.
+    pub fn land(self) -> u64
+        ensures { result ≡ self.id }
+    {
+        let Flight { id } = self;
+        id
+    }
+
+    /// It was a dial, and this is its session.
+    pub(crate) fn connect(self) -> Session
+        ensures { result.id ≡ self.id }
+    {
+        let Flight { id } = self;
+        Session { id }
+    }
+}
+
+/// A session that Rust holds for the policy, by the number of its dial.
+///
+/// It is linear too. It ends by [`News::Release`].
+pub struct Session {
+    id: u64,
+}
+
+impl Session {
+    pub fn id(&self) -> u64
+        ensures { result ≡ self.now.id }
+    {
+        self.id
+    }
+
+    /// Rust has closed it.
+    pub fn end(self) -> u64
+        ensures { result ≡ self.id }
+    {
+        let Session { id } = self;
+        id
+    }
+}
+
+/// What the policy tells, in this order.
+pub enum News {
+    /// Stop this dial, probe or question. An answer to it changes nothing any more.
+    Abandon(Flight),
+    /// We leave this session for another one. Tell its peer, so that new work goes elsewhere.
+    Leave(u64),
+    /// The policy is done with this session. Rust closes it if it is still open.
+    Release(Session, Fate),
+    /// The old session serves while another one is dialed.
+    Migrating,
+    /// The old session is gone.
+    Retired,
+    /// Nothing serves any more.
+    Offline(Option<Why>),
+    /// The policy tries again, because of this.
+    Retrying(Why),
+}
+
+/// What Rust does next. Numbers of addresses are Rust's own. A session has the number of the dial that it came from.
+pub enum Action {
+    /// Get the credentials for a dial of this address, or for a probe, and answer with `signed` or `unsigned`. This also has why the
+    /// last dial or session ended, if none was established since.
+    Sign { id: u64, address: u64, is_probe: bool, why: Option<Why> },
+    /// Dial this address, and answer with `connected` or `failed`.
+    Dial { id: u64, address: u64 },
+    /// See whether this address answers over the better transport, and answer with `probed`.
+    Probe { id: u64, address: u64 },
+    /// This session serves from now on.
+    Established(u64),
+    /// Close this old session gracefully. It carries nothing any more.
+    Finish(u64),
+    News(News),
+    /// Nothing, until something happens or at this time.
+    Wait(Option<Instant>),
+}

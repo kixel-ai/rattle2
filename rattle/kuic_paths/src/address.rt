@@ -6,6 +6,7 @@ use kuic_base::varint::VarInt;
 use kuic_packet::SpaceId;
 use kuic_probe::MtuDiscovery;
 use kuic_timing::RttEstimator;
+use kuic_timing::ack_frequency::Flow;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -140,7 +141,26 @@ impl<C: Controller> PathData<C> {
     }
 
     #[inline]
-    pub fn current_mtu(&self) -> u16 {
+    pub fn current_mtu(&self) -> u16
+        ensures { result ≡ self.now.mtud.current }
+    {
         self.mtud.current_mtu()
+    }
+
+    /// What an ACK_FREQUENCY goes by, or `None` if no datagram may have a byte.
+    pub fn flow(&self) -> Option<Flow>
+        ensures { elim result [ Some it ↦ 0 < it.mtu | None ↦ ⊤ ] }
+    {
+        let mtu = self.current_mtu();
+        if mtu == 0 {
+            return None;
+        }
+        Some(Flow {
+            rtt: self.rtt.get(),
+            reordering: self.reordering,
+            window: self.congestion.window(),
+            mtu,
+            needs_dense_acks: self.congestion.needs_dense_acks(),
+        })
     }
 }

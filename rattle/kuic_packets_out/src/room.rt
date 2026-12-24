@@ -1,0 +1,53 @@
+//! How much room packets need.
+
+use kongest::Controller;
+use kuic_fields::ConnectionId;
+use kuic_keys::{Keyring, OpenKey, Sizes};
+use kuic_packet::{HeaderKey, PacketKey, PacketNumber, SpaceId};
+use kuic_paths::Path;
+
+/// The largest header of a Handshake packet: its first byte, version, both IDs with their lengths, Length, and number.
+const HANDSHAKE_HEADER: usize = 1 + 4 + 1 + 20 + 1 + 20 + 4 + 4;
+
+/// A packet joins others in a datagram only if this much is left, besides its tag.
+pub const JOIN_SPACE: usize = HANDSHAKE_HEADER + 32;
+
+/// The same for a 1-RTT packet that starts a datagram, as the short header leaves the same room for frames.
+const SHORT_SPACE: usize = 1 + 20 + 4 + 32;
+
+/// A 1-RTT packet of this size has room for any ACK's newest range.
+pub const ACKS_SPACE: usize = 1 + 20 + 4 + 16 + 1 + 8 + 8 + 8 + 1 + 8 + 3 * 8;
+
+/// The least that a packet in this space needs, besides its tag.
+pub fn least(space: SpaceId) -> usize
+    ensures { result ≤ 87 }
+{
+    if space == SpaceId::Data { SHORT_SPACE } else { JOIN_SPACE }
+}
+
+/// The room for frames in a 1-RTT packet of this size.
+pub fn in_1rtt<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey>(path: &Path<C>, ring: &Keyring<H, S, O>, cid: &ConnectionId, size: usize) -> usize {
+    let numbers = &path.spaces.data;
+    let next = path.filter.peek(&numbers.sent);
+    let number_len = match PacketNumber::new(next, numbers.largest_acked.unwrap_or(0)) {
+        Some(number) => number.len(),
+        None => 4,
+    };
+    size.saturating_sub(ring.overhead_1rtt(cid.len() as u8, number_len as u8))
+}
+
+/// The least that a Handshake probe takes with these IDs, besides its tag: the header, and PING with what hides the header.
+pub fn handshake_probe<C>(path: &Path<C>, sizes: &Sizes, dst: &ConnectionId, src: &ConnectionId) -> usize
+    requires { (sizes.now.sample ≤ 255) × (sizes.now.tag ≤ 255) }
+    ensures { result ≤ 400 }
+{
+    let number_len = match path.spaces.get(SpaceId::Handshake) {
+        Some(numbers) => match PacketNumber::new(numbers.sent.next(), numbers.largest_acked.unwrap_or(0)) {
+            Some(number) => number.len(),
+            None => 4,
+        },
+        None => 4,
+    };
+    let header = 1 + 4 + 1 + dst.len() + 1 + src.len() + 2 + number_len;
+    header + (sizes.sample + 4).saturating_sub(number_len + sizes.tag).max(1)
+}

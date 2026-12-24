@@ -7,5 +7,6 @@ pub mod Spaces
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_sent.specs.Lemmas.Drains use same_flight_refl, same_flight_then
 from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_refl
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_refl
 
-pub ruleset default_tactic = (auto, same_dates_refl, same_flight_refl, same_flight_then)
+pub ruleset default_tactic = (auto, same_dates_refl, same_flight_refl, same_flight_then, same_numbers_refl)

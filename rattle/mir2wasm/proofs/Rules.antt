@@ -1,0 +1,217 @@
+-- Our compiler places fields by Rattle's rule.
+
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.mir2wasm.crate.proofs.Operators use the_some
+from Rattle.mir2wasm.crate.proofs.Slices use append-both
+from Rattle.mir2wasm.crate.proofs.Values use apart
+from Rattle.mir2wasm.specs.Layouts use Adds, extent, extent_at, extents_of, offsets_of
+from Rattle.mir2wasm.types use layout-Run as Run, types-Type as TypeAt
+from RattleGenerated.Prelude use None, Option as Known, Some
+from RattleLanguage.Layout.Rules use Extent, Slot, at_offsets, fields_end, largest, offset_in, place_fields, place_in_order, round_up
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use get_elem?, length, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub align_of : Extent → ℕ
+align_of it = it.align
+
+-- Where the last of the fields that have their places ends, and the widest alignment of those.
+abbrev pub ends : (start : ℕ) → List Extent → List (Known ℕ) → ℕ
+ends start (it ∷ extents) (Some offset ∷ found) = max (offset + it.size) (ends start extents found)
+ends start (_ ∷ extents) (None ∷ found) = ends start extents found
+ends start _ _ = start
+
+abbrev pub widest : List Extent → List (Known ℕ) → ℕ
+widest (it ∷ extents) (Some _ ∷ found) = max it.align (widest extents found)
+widest (_ ∷ extents) (None ∷ found) = widest extents found
+widest _ _ = 1
+
+-- Each field has the place that Rattle's rule gives it, or will get it from the rest of the order.
+abbrev pub Right : List Extent → (order : List ℕ) (start : ℕ) → (rest : List ℕ) (last : ℕ) → (i : ℕ) → Known ℕ → Type 0
+Right extents order start rest last i (Some offset) = offset ≡ offset_in extents i start order
+Right extents order start rest last i None = offset_in extents i start order ≡ offset_in extents i last rest
+
+abbrev pub Placed : List Extent → (order : List ℕ) (start : ℕ) → (rest : List ℕ) → Run → List (Known ℕ) → Type 0
+Placed extents order start rest run found =
+    (length found ≡ length extents) × ((i : ℕ) (it : Known ℕ) → get_elem? found i ≡ some it → Right extents order start rest run.end i it)
+    × (run.end ≡ ends start extents found) × (run.align ≡ widest extents found)
+
+abbrev pub nothing : List ℕ → List (Known ℕ)
+nothing fields = map (λ _. None) fields
+
+-- ---- No field has its place
+
+pub none-right : (table : List TypeAt) (fields order : List ℕ) (start : ℕ) (run : Run) → run.end ≡ start → run.align ≡ 1
+    → Placed (extents_of table fields) order start order run (nothing fields)
+none-right table fields order start run begins thin =
+    (same_length fields, λ i it is. at_none fields i it is, begins ∙ no_ends fields, thin ∙ no_widest fields)
+  where
+    same_length : (fields : List ℕ) → length (nothing fields) ≡ length (extents_of table fields)
+    same_length [] = refl
+    same_length (_ ∷ fields) = ap suc (same_length fields)
+
+    none_at : (fields : List ℕ) (i : ℕ) (it : Known ℕ) → get_elem? (nothing fields) i ≡ some it → None ≡ it
+    none_at [] i it is = absurd (apart is)
+    none_at (_ ∷ fields) zero it is = the_some is
+    none_at (_ ∷ fields) (suc i) it is = none_at fields i it is
+
+    at_none : (fields : List ℕ) (i : ℕ) (it : Known ℕ) → get_elem? (nothing fields) i ≡ some it → Right (extents_of table fields) order start order run.end i it
+    at_none fields i it is =
+        subst (Right (extents_of table fields) order start order run.end i) (none_at fields i it is)
+          (ap (λ start. offset_in (extents_of table fields) i start order) (sym begins))
+
+    no_ends : (fields : List ℕ) → start ≡ ends start (extents_of table fields) (nothing fields)
+    no_ends [] = refl
+    no_ends (_ ∷ fields) = no_ends fields
+
+    no_widest : (fields : List ℕ) → 1 ≡ widest (extents_of table fields) (nothing fields)
+    no_widest [] = refl
+    no_widest (_ ∷ fields) = no_widest fields
+
+-- ---- One more has
+
+ends-set : (start : ℕ) (extents : List Extent) (found : List (Known ℕ)) (i offset : ℕ) (it : Extent) → get_elem? extents i ≡ some it → get_elem? found i ≡ some None
+    → ends start extents (set found i (Some offset)) ≡ max (offset + it.size) (ends start extents found)
+ends-set start [] found i offset it at_extent is = absurd (apart at_extent)
+ends-set start (_ ∷ _) [] i offset it at_extent is = absurd (apart is)
+ends-set start (own ∷ extents) (known ∷ found) zero offset it at_extent is =
+    subst (λ (known : Known ℕ). max (offset + own.size) (ends start extents found) ≡ max (offset + it.size) (ends start (own ∷ extents) (known ∷ found)))
+      (sym (the_some is)) (ap (λ (it : Extent). max (offset + it.size) (ends start extents found)) (the_some at_extent))
+ends-set start (own ∷ extents) (None ∷ found) (suc i) offset it at_extent is = ends-set start extents found i offset it at_extent is
+ends-set start (own ∷ extents) (Some other ∷ found) (suc i) offset it at_extent is =
+    ap (max (other + own.size)) (ends-set start extents found i offset it at_extent is) ∙ omega
+
+widest-set : (extents : List Extent) (found : List (Known ℕ)) (i offset : ℕ) (it : Extent) → get_elem? extents i ≡ some it → get_elem? found i ≡ some None
+    → widest extents (set found i (Some offset)) ≡ max it.align (widest extents found)
+widest-set [] found i offset it at_extent is = absurd (apart at_extent)
+widest-set (_ ∷ _) [] i offset it at_extent is = absurd (apart is)
+widest-set (own ∷ extents) (known ∷ found) zero offset it at_extent is =
+    subst (λ (known : Known ℕ). max own.align (widest extents found) ≡ max it.align (widest (own ∷ extents) (known ∷ found)))
+      (sym (the_some is)) (ap (λ (it : Extent). max it.align (widest extents found)) (the_some at_extent))
+widest-set (own ∷ extents) (None ∷ found) (suc i) offset it at_extent is = widest-set extents found i offset it at_extent is
+widest-set (own ∷ extents) (Some _ ∷ found) (suc i) offset it at_extent is =
+    ap (max own.align) (widest-set extents found i offset it at_extent is) ∙ omega
+
+known-set : (found : List (Known ℕ)) (i other : ℕ) (it now : Known ℕ) → get_elem? (set found i it) other ≡ some now
+    → ((i ≡ other) × (it ≡ now)) ⊎ ((eqb i other ≡ false) × (get_elem? found other ≡ some now))
+known-set [] i other it now is = absurd (apart is)
+known-set (_ ∷ found) zero zero it now is = inl (refl, the_some is)
+known-set (_ ∷ found) zero (suc other) it now is = inr (grind_qf, is)
+known-set (_ ∷ found) (suc i) zero it now is = inr (grind_qf, is)
+known-set (_ ∷ found) (suc i) (suc other) it now is = elim (known-set found i other it now is) [
+  | inl (same , it_is) ↦ inl (ap suc same, it_is)
+  | inr (differs , is) ↦ inr (grind_qf only differs, is)
+]
+
+length-set : (found : List (Known ℕ)) (i : ℕ) (it : Known ℕ) → length (set found i it) ≡ length found
+length-set [] i it = refl
+length-set (_ ∷ found) zero it = refl
+length-set (_ ∷ found) (suc i) it = ap suc (length-set found i it)
+
+pub one-right : (extents : List Extent) (order : List ℕ) (start next : ℕ) (rest : List ℕ) (run after : Run) (found : List (Known ℕ)) (offset : ℕ) (it : Extent)
+    → get_elem? extents next ≡ some it → get_elem? found next ≡ some None
+    → offset ≡ round_up run.end it.align → after.end ≡ offset + it.size → after.align ≡ max run.align it.align
+    → Placed extents order start (next ∷ rest) run found → Placed extents order start rest after (set found next (Some offset))
+one-right extents order start next rest run after found offset it at_extent is offset_is end_is align_is (same_length , right , last , wide) =
+    (length-set found next (Some offset) ∙ same_length, by_index,
+      sym (ends-set start extents found next offset it at_extent is ∙ sym (end_is ∙ omega (offset_is, last))),
+      sym (widest-set extents found next offset it at_extent is ∙ omega (align_is, wide)))
+  where
+    -- The rule for the next one of the order.
+    goes_on : (i : ℕ) (same : Bool) → eqb next i ≡ same
+        → offset_in extents i run.end (next ∷ rest) ≡ cond same offset (offset_in extents i after.end rest)
+    goes_on i same is =
+        rw (at_extent, is) (ap (λ offset. cond same offset (offset_in extents i (offset + it.size) rest)) (sym offset_is)
+          ∙ ap (λ start. cond same offset (offset_in extents i start rest)) (sym end_is))
+
+    by_index : (i : ℕ) (known : Known ℕ) → get_elem? (set found next (Some offset)) i ≡ some known → Right extents order start rest after.end i known
+    by_index i known at_i = elim (known-set found next i (Some offset) known at_i) [
+      | inl (same , known_is) ↦
+          subst (Right extents order start rest after.end i) known_is
+            (sym (right i None (ap (get_elem? found) (sym same) ∙ is) ∙ goes_on i true ((eqb-eq-true_iff next i).1 same)))
+      | inr (differs , before) ↦ by_known known differs before
+    ]
+      where
+        by_known : (known : Known ℕ) → eqb next i ≡ false → get_elem? found i ≡ some known → Right extents order start rest after.end i known
+        by_known (Some at) differs before = right i (Some at) before
+        by_known None differs before = right i None before ∙ goes_on i false differs
+
+-- ---- All have
+
+pub all-right : (extents : List Extent) (order : List ℕ) (start : ℕ) (run : Run) (offsets : List ℕ) → 0 < length order
+    → Placed extents order start [] run (map Some offsets)
+    → (offsets ≡ offsets_of (place_in_order order start extents)) × (run.end ≡ max start (fields_end (place_in_order order start extents)))
+      × (run.align ≡ max 1 (largest align_of extents))
+all-right extents [] start run offsets some_order _ = absurd (omega some_order)
+all-right extents (first ∷ order) start run offsets _ (same_length , right , last , wide) =
+    let rule : ℕ → ℕ = λ i. offset_in extents i start (first ∷ order) in
+    let offsets_are = by_rule extents offsets rule same_length right_at in
+    (offsets_are, last ∙ ap (λ offsets. ends start extents (map Some offsets)) offsets_are ∙ all_ends extents rule,
+      wide ∙ all_widest extents offsets same_length)
+  where
+    right_at : (i offset : ℕ) → get_elem? offsets i ≡ some offset → offset ≡ offset_in extents i start (first ∷ order)
+    right_at i offset is = right i (Some offset) (mapped offsets i offset is)
+      where
+        mapped : (offsets : List ℕ) (i offset : ℕ) → get_elem? offsets i ≡ some offset → get_elem? (map Some offsets) i ≡ some (Some offset)
+        mapped [] i offset is = absurd (apart is)
+        mapped (_ ∷ offsets) zero offset is = ap (λ offset. some (Some offset)) (the_some is)
+        mapped (_ ∷ offsets) (suc i) offset is = mapped offsets i offset is
+
+    by_rule : (extents : List Extent) (offsets : List ℕ) (rule : ℕ → ℕ) → length (map Some offsets) ≡ length extents
+        → ((i offset : ℕ) → get_elem? offsets i ≡ some offset → offset ≡ rule i) → offsets ≡ offsets_of (at_offsets rule extents)
+    by_rule [] [] rule same each = refl
+    by_rule [] (_ ∷ _) rule same each = absurd (omega same)
+    by_rule (_ ∷ _) [] rule same each = absurd (omega same)
+    by_rule (it ∷ extents) (offset ∷ offsets) rule same each =
+        let first_is = each 0 offset refl in
+        let rest_is = by_rule extents offsets (λ i. rule (suc i)) (omega same) (λ i offset is. each (suc i) offset is) in
+        λ i. first_is i ∷ rest_is i
+
+    all_ends : (extents : List Extent) (rule : ℕ → ℕ)
+        → ends start extents (map Some (offsets_of (at_offsets rule extents))) ≡ max start (fields_end (at_offsets rule extents))
+    all_ends [] rule = omega
+    all_ends (it ∷ extents) rule = ap (max (rule 0 + it.size)) (all_ends extents (λ i. rule (suc i))) ∙ omega
+
+    all_widest : (extents : List Extent) (offsets : List ℕ) → length (map Some offsets) ≡ length extents → widest extents (map Some offsets) ≡ max 1 (largest align_of extents)
+    all_widest [] [] same = refl
+    all_widest [] (_ ∷ _) same = absurd (omega same)
+    all_widest (_ ∷ _) [] same = absurd (omega same)
+    all_widest (it ∷ extents) (_ ∷ offsets) same = ap (max it.align) (all_widest extents offsets (omega same)) ∙ omega
+
+-- ---- One more in order
+
+pub next-in-order : (table : List TypeAt) (run after : Run) (offsets : List ℕ) (ty : ℕ) (rest : List ℕ) (it : TypeAt) (offset : ℕ)
+    → get_elem? table ty ≡ some it → Adds run after it.layout offset
+    → ((offsets ++ [ offset ]) ++ offsets_of (place_fields after.end (extents_of table rest)) ≡ offsets ++ offsets_of (place_fields run.end (extents_of table (ty ∷ rest))))
+      × (max after.end (fields_end (place_fields after.end (extents_of table rest))) ≡ max run.end (fields_end (place_fields run.end (extents_of table (ty ∷ rest)))))
+      × (max after.align (largest align_of (extents_of table rest)) ≡ max run.align (largest align_of (extents_of table (ty ∷ rest))))
+next-in-order table run after offsets ty rest it offset at_type (offset_is , end_is , align_is) =
+    let others = extents_of table rest in
+    let start : ℕ = round_up run.end it.layout.align in
+    let next_is : after.end ≡ start + it.layout.size = end_is ∙ ap (◌+ it.layout.size) offset_is in
+    rw at_type
+      (append_assoc offsets [ offset ] (offsets_of (place_fields after.end others))
+          ∙ ap (offsets ++◌) (λ i. offset_is i ∷ offsets_of (place_fields (next_is i) others)),
+        ap (λ last. max last (fields_end (place_fields last others))) next_is ∙ omega,
+        omega align_is)
+
+at-map : {A B : Type 0} (f : A → B) (list : List A) (i : ℕ) (a : A) → get_elem? list i ≡ some a → get_elem? (map f list) i ≡ some (f a)
+at-map f [] i a is = absurd (apart is)
+at-map f (_ ∷ list) zero a is = ap (λ a. some (f a)) (the_some is)
+at-map f (_ ∷ list) (suc i) a is = at-map f list i a is
+
+pub at-extent : (table : List TypeAt) (fields : List ℕ) (i ty : ℕ) (it : TypeAt) → get_elem? fields i ≡ some ty → get_elem? table ty ≡ some it
+    → get_elem? (extents_of table fields) i ≡ some (extent it.layout.size it.layout.align)
+at-extent table fields i ty it at_field at_type = at-map (extent_at table) fields i ty at_field ∙ rw at_type refl
+
+pub map-append : {A B : Type 0} (f : A → B) (a b : List A) → map f (a ++ b) ≡ map f a ++ map f b
+map-append f [] b = refl
+map-append f (x ∷ a) b = ap (f x ∷◌) (map-append f a b)
+
+pub append-nil : {A : Type 0} (a : List A) → a ++ [] ≡ a
+append-nil [] = refl
+append-nil (x ∷ a) = ap (x ∷◌) (append-nil a)

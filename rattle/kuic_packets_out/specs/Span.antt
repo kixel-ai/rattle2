@@ -1,0 +1,21 @@
+-- Which numbers a space took over some calls.
+mod Span {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_loss.specs.Once {𝓁} use History
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs {𝓁} use Value
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from RattleGenerated.Prelude use List, None, Option, Some, [], ◌<◌, ◌≤◌, ◌∷◌
+
+-- Each packet that was sent has a number below this one.
+abbrev pub Below : List (flight-Outstanding × Option (ℕ × Value)) → ℕ → Type 0
+Below [] _ = Unit {0}
+Below ((_, None) ∷ rest) after = Below rest after
+Below ((_, Some it) ∷ rest) after = (it.0 < after) × Below rest after
+
+-- Between these two numbers the space sent some packets, each under a higher number than the one before, and packets left. It's a part of
+-- the `History` that `kuic_loss` counts by: the parts of one call after the other make a longer one.
+unfoldable pub Spans : SpaceId → (before : ℕ) (old new : flight-Outstanding) (after : ℕ) → Type 0
+Spans space before old new after =
+    (steps : List (flight-Outstanding × Option (ℕ × Value))) × History space before old steps new × Below steps after × (before ≤ after)

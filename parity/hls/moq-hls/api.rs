@@ -149,6 +149,7 @@ impl Grid {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Part {
     pub duration: u128,
     pub length: u64,

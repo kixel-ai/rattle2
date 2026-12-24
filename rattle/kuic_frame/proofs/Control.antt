@@ -1,0 +1,31 @@
+-- The most bytes that a frame takes, one field at a time.
+from RattleGenerated.Prelude use ThisTarget
+mod Control ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_frame.crate.needs use control-impl-NewConnectionId-write-returns-goal, control-impl-ResetStream-write-returns-goal
+from Rattle.kuic_frame.specs.Lemmas.Sizes use short
+from native.List use length, length-append
+from std.Logic use inl, inr
+from std.Path use ap
+
+pub control-impl-ResetStream-write-returns {𝓁} : control-impl-ResetStream-write-returns-goal {𝓁}
+control-impl-ResetStream-write-returns known =
+    let it = known.args.self.now in
+    let id = short it.id.field-0 in
+    let code = short it.error_code in
+    let last = short it.final_offset in
+    elim known.match-reliable_size.branch [
+      inl way ↦ grind (ap length way.put.ensures.value, length-append, id, code, last)
+      | inr way ↦ grind (ap length way.put-in-Some.ensures.value, ap length way.write.ensures.value, length-append, id, code, last, short way.in-Some.field-0)
+    ]
+
+pub control-impl-NewConnectionId-write-returns {𝓁} : control-impl-NewConnectionId-write-returns-goal {𝓁}
+control-impl-NewConnectionId-write-returns known =
+    let it = known.args.self.now in
+    let one = short it.sequence in
+    let two = short it.retire_prior_to in
+    let token = known.ranges.self-reset_token-field-0-length in
+    elim known.match-path.branch [
+      inl way ↦ grind (ap length way.put.ensures.value, way.put.ensures.fits, way.in-None.is, length-append, one, two, token)
+      | inr way ↦ grind (ap length way.put-in-Some.ensures.value, way.put-in-Some.ensures.fits, way.in-Some.is, length-append, one, two, token, short way.in-Some.field-0)
+    ]

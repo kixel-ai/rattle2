@@ -115,7 +115,7 @@ first-programs *names: toolchain
 mir2wasm: toolchain
     quest gate rattle/mir2wasm.sh
 
-# Check that the engines or the encoder see planted bugs in rattle/mir2wasm, which Rattle proves all the same.
+# Check that Rattle refuses the bugs planted in what rattle/mir2wasm writes, that it can't see two in its parser, and that the engines or the encoder see them all.
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
 
@@ -183,10 +183,20 @@ llvm *args:
     cargo build -p mir2llvm --example check
     nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" {{ args }}
 
-# Make a shared and a static library that C calls of these crates, which have a `[c]` in their snek.toml, from their MIR and with no Rust. It goes to .tmp/c, and `just fetch` gets the MIR.
+# Make a shared and a static library that C calls of these crates, which have a `[c]` in their snek.toml, from their MIR and with no Rust. It goes to .tmp/c, and `just fetch` gets the MIR. `--target windows-x64` makes it for another system than this host's, and `--target all` for each.
 c +arguments:
     cargo build -p snek
     nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/snek" c {{ arguments }}
+
+# Run C programs with what `mir2llvm` writes for each target that this host runs, and only make those for the others. Names pick targets, and `windows-x64@HOST:/d/src` runs that one's over SSH, in a folder of its own below that one which it deletes again.
+platforms *targets:
+    cargo build -p mir2llvm --example check
+    nix develop .#platforms --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" platforms {{ targets }}
+
+# Run Android's programs on a system whose pages have 16 KiB, in the SDK's emulator. The first time gets some GB of that SDK, whose licence you accept with this.
+android:
+    cargo build -p mir2llvm --example check
+    nix develop .#android --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" platforms android-{{ if arch() == "aarch64" { "arm64" } else { "x64" } }}@emulator
 
 # Compare `mir2llvm` with `mir2rs` through `rustc`, and with Rattle's own compiler where that runs: `run` for the code, `compile` for the time to make it.
 llvm-bench part *args:
@@ -329,6 +339,10 @@ paths: toolchain
 # Prove rattle/kongest and its stand-ins with the pinned Rattle, and compare them with moq's kongest and the real crates.
 kongest: toolchain
     quest gate rattle/kongest.sh
+
+# Run rattle/kuic_packets_out through what a connection asks of it, unproved and in Rattle's interpreter, and then that many random connections. `record` writes down what the first two print, and `bulk` times packets.
+kuic-packets *args: toolchain
+    quest gate rattle/kuic_packets.sh {{ args }}
 
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:

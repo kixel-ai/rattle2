@@ -1677,5 +1677,9 @@ pub fn allow_avx2(is_allowed: bool) -> bool {
         not(target_feature = "avx2"),
         not(mir2rs_scalar)
     )))]
-    return false;
+    {
+        // There is nothing to pick from.
+        let _ = is_allowed;
+        false
+    }
 }

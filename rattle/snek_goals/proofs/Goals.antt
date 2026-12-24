@@ -1,0 +1,162 @@
+-- The goals of `goals.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Goals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
+use Rattle.snek_goals.crate.needs as needs
+from Rattle.snek_goals.specs.Lemmas.Pieces use first_piece, parts_of, shorter, size
+from Rattle.snek_goals.specs.Pieces use Ref, is, pieces, split
+from Rattle.snek_goals.specs.Reading use
+    ends, found_in, is_one_of, line, reach, read, read_all, report, settle_first, settled, settled_kind, start, with
+from Rattle.snek_goals.types use goals-Kind as Kind, goals-Line as Line
+from RattleGenerated.Prelude use None, Option, Some, inl, inr
+from native.List use drop, drop_of_length-le, get_elem?, get_elem?-eq-none, length, set, take, take_of_length-le
+from std.Bool use false, true, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub goals-parse-lines-preserved {𝓁} : needs.goals-parse-lines-preserved-goal {𝓁}
+unfolding read_all
+goals-parse-lines-preserved known =
+    let text = known.in-Some.field-0.now in let now = known.lines.now in let parts = split 10 text in
+    let split_is : known.split-line.result ≡ parts = known.split-line.ensures.value in
+    let read_is : known.read-next.result ≡ read now known.split-line.result.0.now = known.read-next.ensures.value in
+    let pushed : known.borrow-push.new ≡ known.lines.lines ++ [ line known.split-line.result.0 known.read-next.result.1 ] =
+      known.push.ensures.value in
+    let rest : read_all now (parts_of 10 known.lines.rest) ≡ line parts.0 (read now parts.0.now).1 ∷ read_all (read now parts.0.now).0 (parts_of 10 parts.1) =
+      ap (λ it. read_all now (parts_of 10 it)) known.in-Some.is ∙ ap (read_all now) (first_piece 10 text) in
+    let same : line parts.0 (read now parts.0.now).1 ∷ read_all (read now parts.0.now).0 (parts_of 10 parts.1)
+        ≡ line known.split-line.result.0 known.read-next.result.1 ∷ read_all known.read-next.result.0 (parts_of 10 known.split-line.result.1) =
+      rw read_is (rw split_is refl) in
+    known.lines.invariant ∙ ap (λ it. known.lines.lines ++ it) (rest ∙ same)
+      ∙ sym (append_assoc known.lines.lines [ line known.split-line.result.0 known.read-next.result.1 ]
+          (read_all known.read-next.result.0 (parts_of 10 known.split-line.result.1)))
+      ∙ ap (λ it. it ++ read_all known.read-next.result.0 (parts_of 10 known.split-line.result.1)) (sym pushed)
+
+smaller : (byte : ℕ) (rest more : Option Ref) (text : Ref) → rest ≡ Some text → more ≡ (split byte text.now).1 → suc (size more) ≤ size rest
+smaller byte rest None text is _ = rw is omega
+smaller byte rest (Some more) text is more_is = let less = shorter byte text.now more (sym more_is) in rw is omega
+
+pub goals-parse-lines-smaller {𝓁} : needs.goals-parse-lines-smaller-goal {𝓁}
+goals-parse-lines-smaller known =
+    smaller 10 known.lines.rest known.split-line.result.1 known.in-Some.field-0 known.in-Some.is (ap (λ it. it.1) known.split-line.ensures.value)
+
+pub goals-parse-returns {𝓁} : needs.goals-parse-returns-goal {𝓁}
+unfolding report read_all
+goals-parse-returns known =
+    known.settle.ensures.value
+      ∙ ap settled (sym (append-nil known.lines.lines) ∙ ap (λ it. known.lines.lines ++ read_all known.lines.now (parts_of 10 it)) (sym known.in-None.is)
+        ∙ sym known.lines.invariant)
+
+first_word : (name : List ℕ) (rest : Option Ref) (names : Ref) → rest ≡ Some names
+    → is_one_of name (parts_of 32 rest) ≡ (is name (split 44 (split 32 names.now).0.now).0.now || is_one_of name (parts_of 32 (split 32 names.now).1))
+first_word name rest names is = ap (λ it. is_one_of name (parts_of 32 it)) is ∙ ap (is_one_of name) (first_piece 32 names.now)
+
+pub goals-is_among-returns-then-is {𝓁} : needs.goals-is_among-returns-then-is-goal {𝓁}
+goals-is_among-returns-then-is known = let first = first_word known.args.name.now known.names.rest known.in-Some.field-0 known.in-Some.is in grind (known, first)
+
+pub goals-is_among-names-preserved {𝓁} : needs.goals-is_among-names-preserved-goal {𝓁}
+goals-is_among-names-preserved known = let first = first_word known.args.name.now known.names.rest known.in-Some.field-0 known.in-Some.is in grind (known, first)
+
+pub goals-is_among-names-smaller {𝓁} : needs.goals-is_among-names-smaller-goal {𝓁}
+goals-is_among-names-smaller known =
+    smaller 32 known.names.rest known.split-word.result.1 known.in-Some.field-0 known.in-Some.is (ap (λ it. it.1) known.split-word.ensures.value)
+
+pub goals-uses-item-1-returns-then-fact-goal {𝓁} : needs.goals-uses-item-1-returns-then-fact-goal-goal {𝓁}
+goals-uses-item-1-returns-then-fact-goal known = elim known.after-if-goal-len-2.branch [
+  | inl out ↦ grind (auto, get_elem?-eq-none known.args.lines.now {n = known.args.goal} omega)
+  | inr below ↦ grind auto
+]
+
+reach_end : (name : List ℕ) → reach name [] ≡ 0
+unfolding reach
+reach_end _ = refl
+
+reach_here : (name : List ℕ) (first : Line) (rest : List Line) → ends name first.kind ≡ true → reach name (first ∷ rest) ≡ 0
+unfolding reach
+reach_here name first rest is = grind only is
+
+reach_later : (name : List ℕ) (first : Line) (rest : List Line) → ends name first.kind ≡ false
+    → reach name (first ∷ rest) ≡ suc (reach name rest)
+unfolding reach
+reach_later name first rest isnt = grind only isnt
+
+pub goals-reach-returns-then-ends {𝓁} : needs.goals-reach-returns-then-ends-goal {𝓁}
+goals-reach-returns-then-ends known =
+    let name = known.args.name.now in let lines = known.args.lines.now in let i = known.lines.i in
+    let here : reach name (drop i lines) ≡ 0 =
+      rw (drop_next lines i known.element-lines.is)
+        (reach_here name known.element-lines.value (drop (i + 1) lines) (sym known.ends.ensures.value ∙ known.if-ends.is)) in
+    omega (known.lines.invariant.0, here)
+
+pub goals-reach-lines-preserved {𝓁} : needs.goals-reach-lines-preserved-goal {𝓁}
+goals-reach-lines-preserved known =
+    let name = known.args.name.now in let lines = known.args.lines.now in let i = known.lines.i in
+    let later : reach name (drop i lines) ≡ suc (reach name (drop (i + 1) lines)) =
+      rw (drop_next lines i known.element-lines.is)
+        (reach_later name known.element-lines.value (drop (i + 1) lines) (sym known.ends.ensures.value ∙ known.if-ends.is)) in
+    rw known.i.is (omega (known.lines.invariant.0, later), omega)
+
+pub goals-reach-returns {𝓁} : needs.goals-reach-returns-goal {𝓁}
+goals-reach-returns known =
+    let name = known.args.name.now in let lines = known.args.lines.now in let i = known.lines.i in
+    let none : reach name (drop i lines) ≡ 0 = ap (reach name) (drop_of_length-le lines {i = i} omega) ∙ reach_end name in
+    omega (known.lines.invariant.0, none)
+
+-- ---- From the last line up
+
+at_i : (list rest : List Line) (i : ℕ) → suc i ≤ length list → (it : Line) → set (take (suc i) list ++ rest) i it ≡ take i list ++ it ∷ rest
+at_i [] rest i less it = absurd omega
+at_i (first ∷ list) rest zero less it = refl
+at_i (first ∷ list) rest (suc i) less it = ap (λ more. first ∷ more) (at_i list rest i omega it)
+
+below_i : (list rest : List Line) (i : ℕ) → suc i ≤ length list → drop (suc i) (take (suc i) list ++ rest) ≡ rest
+below_i [] rest i less = absurd omega
+below_i (first ∷ list) rest zero less = refl
+below_i (first ∷ list) rest (suc i) less = below_i list rest i omega
+
+is_at : (list rest : List Line) (i : ℕ) → suc i ≤ length list → get_elem? (take (suc i) list ++ rest) i ≡ get_elem? list i
+is_at [] rest i less = absurd omega
+is_at (first ∷ list) rest zero less = refl
+is_at (first ∷ list) rest (suc i) less = is_at list rest i omega
+
+pub goals-settle-lines-init {𝓁} : needs.goals-settle-lines-init-goal {𝓁}
+unfolding settled
+goals-settle-lines-init known =
+    let len : known.len-i.result ≡ length known.args.lines.old = grind known in
+    let none : drop known.len-i.result known.args.lines.old ≡ [] = drop_of_length-le known.args.lines.old omega in
+    (rw none (rw (take_of_length-le known.args.lines.old {i = known.len-i.result} omega) (sym (append-nil known.args.lines.old))), rw none refl, omega)
+
+settled_first : (first : Line) (rest : List Line) → settled (first ∷ rest) ≡ settle_first first (settled rest)
+unfolding settled
+settled_first _ _ = refl
+
+up : (old : List Line) (j : ℕ) (one : Line) → suc j ≤ length old → get_elem? (take (suc j) old ++ settled (drop (suc j) old)) j ≡ Some one
+    → (kind : Kind) → kind ≡ settled_kind one.kind (found_in (settled (drop (suc j) old))) (drop (suc j) (take (suc j) old ++ settled (drop (suc j) old)))
+    → (set (take (suc j) old ++ settled (drop (suc j) old)) j (line one.text kind) ≡ take j old ++ settled (drop j old))
+      × (with kind (found_in (settled (drop (suc j) old))) ≡ found_in (settled (drop j old)))
+up old j one less at kind kind_is =
+    let rest = settled (drop (suc j) old) in
+    let next : j + 1 ≡ suc j = omega in
+    let from : settled (drop j old) ≡ line one.text kind ∷ rest =
+      ap settled (drop_next old j (sym (is_at old rest j less) ∙ at)) ∙ ap (λ it. settled (one ∷ drop it old)) next ∙ settled_first one (drop (suc j) old)
+        ∙ ap (λ it. line one.text it ∷ rest) (sym (kind_is ∙ ap (settled_kind one.kind (found_in rest)) (below_i old rest j less))) in
+    (at_i old rest j less (line one.text kind) ∙ ap (λ it. take j old ++ it) (sym from), sym (ap found_in from))
+
+pub goals-settle-lines-preserved {𝓁} : needs.goals-settle-lines-preserved-goal {𝓁}
+goals-settle-lines-preserved known =
+    let old = known.args.lines.old in let j = known.i.result in
+    let is : known.lines.i ≡ suc j = omega in
+    let less : suc j ≤ length old = omega in
+    let lines_is : known.lines.lines ≡ take (suc j) old ++ settled (drop (suc j) old) =
+      known.lines.invariant.0 ∙ ap (λ it. take it old ++ settled (drop it old)) is in
+    let found_is : known.lines.found ≡ found_in (settled (drop (suc j) old)) =
+      known.lines.invariant.1 ∙ ap (λ it. found_in (settled (drop it old))) is in
+    let at : get_elem? (take (suc j) old ++ settled (drop (suc j) old)) j ≡ Some known.element-value.value = grind (known, lines_is) in
+    let kind_is : known.settled-kind.result ≡ settled_kind known.element-value.value.kind (found_in (settled (drop (suc j) old)))
+        (drop (suc j) (take (suc j) old ++ settled (drop (suc j) old))) = grind (known, lines_is, found_is) in
+    let step = up old j known.element-value.value less at known.settled-kind.result kind_is in
+    (grind (known, lines_is, step.0), grind (known, found_is, step.1), omega)

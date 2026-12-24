@@ -18,6 +18,7 @@ ghost { use Rattle.kuic_spaces.specs as space_specs };
 fn date(spaces: &mut Spaces, space: SpaceId, now: Instant)
     requires { space_specs.has spaces.old space ≡ true }
     ensures { specs.Dates spaces.old spaces.new space }
+    ensures numbers { space_specs.SameNumbers spaces.old spaces.new }
 {
     if let Some(numbers) = spaces.get_mut(space) {
         numbers.time_of_last_ack_eliciting = Some(now);
@@ -33,6 +34,10 @@ pub fn on_sent<C: Controller>(path: &mut Path<C>, context: Context, space: Space
     ensures { specs.Sends path.old path.new space number packet result }
     ensures timed { specs.Timed path.new }
     ensures armed { specs.Armed context path.new }
+    ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; tracked = path.new.tracked; timers = path.new.timers; counters = path.new.counters; heard_since_sent = path.new.heard_since_sent } }
+    ensures bytes { path.new.tracked.current.bytes ≤ path.old.tracked.current.bytes + packet.size }
+    ensures numbers { space_specs.SameNumbers path.old.spaces path.new.spaces }
+    ensures goes { number < space_specs.next_of path.old.spaces space → number < 2 ^ 62 → sent_specs.Under path.old.tracked space number → result ≡ true }
 {
     if !path.spaces.has(space) {
         return false;
@@ -109,6 +114,9 @@ pub fn discard<C: Controller>(path: &mut Path<C>, context: Context, space: Space
     ensures drains { sent_specs.Drains path.old.tracked path.new.tracked }
     ensures timed { specs.Timed path.new }
     ensures armed { specs.Armed context path.new }
+    ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; tracked = path.new.tracked; timers = path.new.timers; pto_count = 0 } }
+    ensures bytes { path.new.tracked.current.bytes ≤ path.old.tracked.current.bytes }
+    ensures numbers { space_specs.SameNumbers path.old.spaces path.new.spaces }
 {
     path.discard(space);
     path.pto_count = 0;

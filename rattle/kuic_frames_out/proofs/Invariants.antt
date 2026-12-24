@@ -1,0 +1,66 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_base.specs.Sets use All
+from Rattle.kuic_frame.specs.Rooms use Stays
+from Rattle.kuic_frames_out.crate.given use acks-write_newest-given, acks-write_some-given, crypto-unacked-given, crypto-write_again-given,
+  crypto-write_crypto-given, ids-write_given-given, ids-write_retired-given, ids-write_tokens-given, paths-write_responses-given
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use ℕ, length, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ⊤
+
+abbrev pub acks-write_newest {𝓁} : acks-write_newest-given {𝓁, _}
+acks-write_newest = record {
+  search = λ now. (now.fits < now.over) × (length now.out.old ≡ length now.args.out.old);
+  search-measure = λ now. now.over - now.fits;
+}
+
+abbrev pub acks-write_some {𝓁} : acks-write_some-given {𝓁, _}
+acks-write_some = record {
+  old = λ now. All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) now.newest;
+  old-measure = λ now. length now.newest;
+}
+
+abbrev pub crypto-write_crypto {𝓁} : crypto-write_crypto-given {𝓁, _}
+crypto-write_crypto = record {
+  frames = λ now. Stays now.end now.args.out.old now.out.old;
+  frames-measure = λ now. now.end - length now.out;
+}
+
+abbrev pub crypto-unacked {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ →
+    (generics : _) → crypto-unacked-given {𝓁, _} generics
+crypto-unacked generics = record {
+  packets-in-Some = λ now. ⊤;
+  packets-in-Some-measure = λ now. 2 ^ 64 - now.low;
+}
+
+abbrev pub crypto-write_again {𝓁} : crypto-write_again-given {𝓁, _}
+crypto-write_again = record {
+  frames = λ now. Stays now.end now.args.out.old now.out.old × (now.start ≡ length now.args.out.old);
+}
+
+abbrev pub ids-write_given {𝓁} : ids-write_given-given {𝓁, _}
+ids-write_given = record {
+  loop-given = λ now. Stays now.end now.args.out.old now.out.old;
+  loop-given-measure = λ now. length now.pending.new_cids;
+}
+
+abbrev pub ids-write_retired {𝓁} : ids-write_retired-given {𝓁, _}
+ids-write_retired = record {
+  retired = λ now. Stays now.end now.args.out.old now.out.old;
+  retired-measure = λ now. length now.pending.retire_cids;
+}
+
+abbrev pub ids-write_tokens {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ →
+    (generics : _) → ids-write_tokens-given {𝓁, _} generics
+ids-write_tokens generics = record {
+  tokens = λ now. Stays now.end now.args.out.old now.out.old;
+  tokens-measure = λ now. length now.pending.new_tokens;
+}
+
+abbrev pub paths-write_responses {𝓁} : paths-write_responses-given {𝓁, _}
+paths-write_responses = record {
+  responses = λ now. Stays now.end now.args.out.old now.out.old;
+  responses-measure = λ now. now.end - length now.out;
+}

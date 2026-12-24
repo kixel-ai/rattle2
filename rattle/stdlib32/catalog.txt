@@ -117,19 +117,20 @@ moq_origin: 1103 functions, 907 of the library, 0 only for 64 bits
 moq_priority: 789 functions, 707 of the library, 0 only for 64 bits
 moq_reconnect: 764 functions, 587 of the library, 0 only for 64 bits
 moq_relay: 1385 functions, 1110 of the library, 0 only for 64 bits
-moq_route: 2311 functions, 1493 of the library, 0 only for 64 bits
-moq_session: 3551 functions, 1497 of the library, 1 only for 64 bits
+moq_route: 2426 functions, 1528 of the library, 0 only for 64 bits
+moq_session: 3796 functions, 1514 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
-moq_track: 1575 functions, 930 of the library, 0 only for 64 bits
+moq_track: 1717 functions, 953 of the library, 0 only for 64 bits
 moq_webrtc: 1566 functions, 1182 of the library, 0 only for 64 bits
 moq_wire: 3190 functions, 1551 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
-shard: 2382 functions, 1313 of the library, 0 only for 64 bits
+shard: 2466 functions, 1333 of the library, 0 only for 64 bits
 opus_range: 68 functions, 39 of the library, 0 only for 64 bits
 qmux: 2010 functions, 1094 of the library, 0 only for 64 bits
 rangemap: 874 functions, 791 of the library, 0 only for 64 bits
 rbsp: 45 functions, 42 of the library, 0 only for 64 bits
 slab: 690 functions, 570 of the library, 0 only for 64 bits
+snek_goals: 389 functions, 353 of the library, 0 only for 64 bits
 snek_ledger: 490 functions, 400 of the library, 0 only for 64 bits
 snek_plan: 607 functions, 422 of the library, 0 only for 64 bits
 snek_schedule: 443 functions, 383 of the library, 0 only for 64 bits

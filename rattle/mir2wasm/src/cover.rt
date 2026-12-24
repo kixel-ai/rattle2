@@ -1,0 +1,644 @@
+//! Which functions the proof about meaning speaks of. `specs/Means.antt` defines that, and this decides it, so that the
+//! compiler can say for which functions its code is proven to do what the MIR says, and what stops the others.
+
+use crate::layout::Tag;
+use crate::lower::{Lower, MOST_DEPTH, scope, sum};
+use crate::mir::{Arms, Body, Function, Operand, Place, Program, Rvalue, Statement, Step};
+use crate::ops::{Binary, Mode};
+use crate::text::Refusal;
+use crate::types::{Field, Scalar, Types};
+
+ghost { from Rattle.mir2wasm.types use Local };
+ghost { from native.Bool use leb, ltb };
+ghost { from native.List use get_elem? };
+ghost { from RattleLanguage.Options use is_some };
+ghost { use Rattle.mir2wasm.specs.Means as means };
+
+/// Why a function isn't covered.
+#[derive(Clone, Copy, Drop)]
+pub struct Gap {
+    pub reason: &'static str,
+    /// The function that has it, if that is another, which this one calls.
+    pub function: Option<usize>,
+}
+
+impl From<Refusal> for Gap {
+    fn from(it: Refusal) -> Gap {
+        Gap { reason: it.reason, function: None }
+    }
+}
+
+fn check(is: bool, reason: &'static str) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. is ≡ true) result }
+{
+    if is { Ok(()) } else { Err(Gap { reason, function: None }) }
+}
+
+/// For each function why it isn't covered, or nothing if it is. Those that are call only each other.
+pub fn covered(program: &Program) -> Vec<Option<Gap>>
+    ensures { means.IsClosed program.now (means.covered_in result) }
+{
+    let types = &program.types;
+    let functions = &program.functions;
+    let mut found: Vec<Option<Gap>> = Vec::new();
+    'functions: for _ in functions {
+        found.push(None);
+    }
+    // Each round but the last finds one more that isn't, so there is one more round than functions.
+    'rounds: for _ in 0..=functions.len() {
+        let mut next = Vec::new();
+        let mut is_closed = true;
+        'functions: for index in 0..functions.len() {
+            let why = match found.get(index).copied().flatten() {
+                Some(it) => Some(it),
+                None => match covers_function(types, functions, &found, &functions[index]) {
+                    Ok(()) => None,
+                    Err(it) => {
+                        is_closed = false;
+                        Some(Gap { reason: it.reason, function: Some(it.function.unwrap_or(index)) })
+                    }
+                },
+            };
+            next.push(why);
+        }
+        if is_closed {
+            return found;
+        }
+        found = next;
+    }
+    // Never reached. This says of none that it is covered.
+    Vec::new()
+}
+
+fn is_covered(found: &[Option<Gap>], function: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.covered_in found.now function ≡ true) result }
+{
+    match found.get(function).copied() {
+        Some(None) => Ok(()),
+        Some(Some(it)) => Err(it),
+        None => Err(Gap { reason: "a function that isn't defined", function: None }),
+    }
+}
+
+fn covers_function(types: &Types, functions: &[Function], found: &[Option<Gap>], it: &Function) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.covers_function types functions.now (means.covered_in found.now) it.now ≡ true) result }
+{
+    let scope = scope(types, it)?;
+    covers_types(types, &it.locals)?;
+    covers_type(types, it.result)?;
+    check(it.params <= it.locals.len(), "more parameters than variables")?;
+    check(scope.frame < 0x1_0000_0000 - 16, "a frame that is too large")?;
+    Covers { scope: &scope, functions, found, result: it.result }.body(&it.body)
+}
+
+// ---- Types
+
+fn is_number(types: &Types, ty: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.is_number types.now.types ty ≡ true) result }
+{
+    check(!types.as_scalar(ty)?.is_float(), "a float")
+}
+
+/// Whether the variables of these fields lie behind each other from `first` on. Gives where the last one ends.
+fn fields_fit(types: &Types, first: usize, fields: &[Field]) -> Result<usize, Gap>
+    ensures {
+        specs.Gives (λ it. (past : ℕ) (rest : List _) → means.fields_fit types.now.types it past rest ≡ true
+          → means.fields_fit types.now.types first past (fields.now ++ rest) ≡ true) result
+    }
+{
+    let mut at = first;
+    'fields: for field in fields {
+        check(at <= field.leaf, "fields with variables in another order")?;
+        at = sum(field.leaf, types.get(field.ty)?.leaves.len())?;
+    }
+    Ok(at)
+}
+
+/// The first variable of an enum with more than one variant is the variant's index.
+fn first_leaf(variants: &[Vec<Field>]) -> usize
+    ensures { result ≡ cond (ltb 1 (length variants.now)) 1 0 }
+{
+    if variants.len() > 1 { 1 } else { 0 }
+}
+
+fn covers_parts(types: &Types, ty: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. (is_some (get_elem? types.now.types ty) ≡ true) × (means.covers_parts types.now.types ty ≡ true)) result }
+{
+    let it = types.get(ty)?;
+    if let Some((element, count)) = it.element {
+        let all = (types.get(element)?.leaves.len() as u64).checked_mul(count);
+        return check(all == Some(it.leaves.len() as u64), "an array with too many variables");
+    }
+    check(it.variants.len() < 0x1_0000_0000, "an enum with too many variants")?;
+    'variants: for fields in &it.variants {
+        let past = fields_fit(types, first_leaf(&it.variants), fields)?;
+        check(past <= it.leaves.len(), "fields with too many variables")?;
+    }
+    Ok(())
+}
+
+/// The type of a constant is nothing or a number.
+fn covers_constant(types: &Types, ty: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.covers_constant types.now.types ty ≡ true) result }
+{
+    let count = types.get(ty)?.leaves.len();
+    if ty == 0 {
+        return check(count == 0, "a unit with a variable");
+    }
+    is_number(types, ty)?;
+    check(count == 1, "a number with more than one variable")
+}
+
+fn covers_type(types: &Types, ty: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.covers_type types.now.types ty ≡ true) result }
+{
+    if ty == 0 || types.is_scalar(ty) { covers_constant(types, ty) } else { covers_parts(types, ty) }
+}
+
+fn covers_types(types: &Types, tys: &[usize]) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.covers_types types.now.types tys.now ≡ true) result }
+{
+    'types: for &ty in tys {
+        covers_type(types, ty)?;
+    }
+    Ok(())
+}
+
+/// A struct or an enum.
+fn covers_variants(types: &Types, ty: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.covers_variants types.now.types ty ≡ true) result }
+{
+    check(ty != 0 && !types.is_scalar(ty) && types.get(ty)?.element.is_none(), "a field of what has none")?;
+    covers_parts(types, ty)
+}
+
+// ---- Types in memory
+
+/// Whether no byte is in both.
+fn is_apart(first: u64, size: u64, other: u64, other_size: u64) -> bool
+    ensures { result ≡ true → means.is_apart first size other other_size ≡ true }
+{
+    ends_by(first, size, other) || ends_by(other, other_size, first)
+}
+
+fn ends_by(first: u64, size: u64, past: u64) -> bool
+    ensures { result ≡ true → leb (first + size) past ≡ true }
+{
+    match first.checked_add(size) {
+        Some(end) => end <= past,
+        None => false,
+    }
+}
+
+fn is_apart_from(types: &Types, first: u64, size: u64, fields: &[Field]) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.is_apart_from types.now.types first size fields.now ≡ true) result }
+{
+    'fields: for field in fields {
+        check(is_apart(first, size, field.offset, types.get(field.ty)?.layout.size), "fields that share a byte")?;
+    }
+    Ok(())
+}
+
+fn are_apart(types: &Types, fields: &[Field]) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.are_apart types.now.types fields.now ≡ true) result }
+{
+    let Some((field, rest)) = fields.split_first() else {
+        return Ok(());
+    };
+    is_apart_from(types, field.offset, types.get(field.ty)?.layout.size, rest)?;
+    are_apart(types, rest)
+}
+
+fn are_inside(types: &Types, size: u64, fields: &[Field]) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.are_inside types.now.types size fields.now ≡ true) result }
+{
+    'fields: for field in fields {
+        check(ends_by(field.offset, types.get(field.ty)?.layout.size, size), "a field beyond the end")?;
+    }
+    Ok(())
+}
+
+/// How many numbers a tag of this size has.
+fn numbers(size: u64) -> Result<u128, Gap>
+    ensures { specs.Gives (λ it. (means.is_tag_size size ≡ true) × (it ≡ 256 ^ size)) result }
+{
+    match size {
+        1 => Ok(0x100),
+        2 => Ok(0x1_0000),
+        4 => Ok(0x1_0000_0000),
+        8 => Ok(0x1_0000_0000_0000_0000),
+        _ => Err(Gap { reason: "a tag of another size", function: None }),
+    }
+}
+
+fn lays_tag(types: &Types, tag: Option<Tag>, variants: &[Vec<Field>], size: u64) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.lays_tag types.now.types tag variants.now size ≡ true) result }
+{
+    let Some(tag) = tag else {
+        return check(variants.len() == 1, "an enum without a tag");
+    };
+    let numbers = numbers(tag.size)?;
+    check(variants.len() > 1 && ends_by(tag.offset, tag.size, size), "a tag beyond the end")?;
+    let Some(it) = tag.guests else {
+        check((variants.len() as u128) <= numbers, "more variants than its tag has numbers")?;
+        'variants: for fields in variants {
+            is_apart_from(types, tag.offset, tag.size, fields)?;
+        }
+        return Ok(());
+    };
+    check(variants.len() == 2 && it.count == 1 && it.lowest <= 1, "a niche with more than one variant")?;
+    check(it.host == 1 - it.lowest && (it.first as u128) < numbers, "a niche with a number that doesn't fit")?;
+    is_apart_from(types, tag.offset, tag.size, &variants[it.lowest as usize])
+}
+
+fn lays_variants(types: &Types, ty: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.lays_variants types.now.types ty ≡ true) result }
+{
+    let it = types.get(ty)?;
+    check(ty != 0 && !it.variants.is_empty(), "a type without fields")?;
+    covers_parts(types, ty)?;
+    lays_tag(types, it.tag, &it.variants, it.layout.size)?;
+    let mut at = first_leaf(&it.variants);
+    'variants: for fields in &it.variants {
+        at = fields_fit(types, at, fields)?;
+        are_apart(types, fields)?;
+        are_inside(types, it.layout.size, fields)?;
+    }
+    check(at <= it.leaves.len(), "variants that share variables")
+}
+
+fn lays_array(types: &Types, ty: usize, element: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.lays_array types.now.types ty element ≡ true) result }
+{
+    covers_parts(types, ty)?;
+    check(!types.is_scalar(ty), "a number that is an array")?;
+    check(!types.get(element)?.leaves.is_empty(), "an array in memory of values without variables")
+}
+
+/// Whether each scalar in a value has its own variables and its own bytes, down to this depth.
+fn lays(types: &Types, depth: u32, ty: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.lays types.now.types depth ty ≡ true) result }
+{
+    check(depth > 0, "too many types that nest")?;
+    let it = types.get(ty)?;
+    if let Some((element, _)) = it.element {
+        lays_array(types, ty, element)?;
+        return lays(types, depth - 1, element);
+    }
+    if types.is_scalar(ty) {
+        is_number(types, ty)?;
+        return check(it.leaves.len() == 1 && it.variants.is_empty(), "a number with fields");
+    }
+    if ty == 0 {
+        return check(it.leaves.is_empty() && it.variants.is_empty(), "a unit with fields");
+    }
+    lays_variants(types, ty)?;
+    'variants: for fields in &it.variants {
+        lays_fields(types, depth - 1, fields)?;
+    }
+    Ok(())
+}
+
+fn lays_whole(types: &Types, ty: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.lays_whole types.now.types ty ≡ true) result }
+{
+    lays(types, MOST_DEPTH, ty)
+}
+
+fn lays_fields(types: &Types, depth: u32, fields: &[Field]) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.lays_fields types.now.types depth fields.now ≡ true) result }
+{
+    'fields: for field in fields {
+        lays(types, depth, field.ty)?;
+    }
+    Ok(())
+}
+
+// ---- Code
+
+fn covers_binary(op: Binary, scalar: Scalar) -> bool
+    ensures { result ≡ means.covers_binary op scalar }
+{
+    let is_narrow_signed = match scalar {
+        Scalar::I8 | Scalar::I16 => true,
+        _ => false,
+    };
+    match scalar {
+        Scalar::F32 | Scalar::F64 => return false,
+        Scalar::Address => return op.is_comparison(),
+        _ => {}
+    }
+    match op {
+        Binary::BitAnd | Binary::BitOr | Binary::BitXor => !is_narrow_signed,
+        Binary::Eq | Binary::Ne => true,
+        _ if scalar == Scalar::Bool => false,
+        Binary::Add(Mode::AnyNan) | Binary::Sub(Mode::AnyNan) | Binary::Mul(Mode::AnyNan) => false,
+        Binary::Div(mode) | Binary::Rem(mode) => mode == Mode::Strict,
+        _ => true,
+    }
+}
+
+/// What a function's statements are checked against.
+#[derive(Clone, Copy)]
+struct Covers<'a> {
+    scope: &'a Lower<'a>,
+    functions: &'a [Function],
+    found: &'a [Option<Gap>],
+    result: usize,
+}
+
+impl<'a> Covers<'a> {
+    fn is_constant(self, source: Operand) -> Result<(), Gap>
+        ensures { specs.Gives (λ _. means.is_constant (specs.table_of self.scope.now) source ≡ true) result }
+    {
+        match source {
+            Operand::Local(_) => Ok(()),
+            Operand::Bits(ty, _) => covers_constant(self.scope.types, ty),
+        }
+    }
+
+    /// An operand of this type.
+    fn operand(self, source: Operand, ty: usize) -> Result<(), Gap>
+        ensures { specs.Gives (λ _. means.covers_operand self.scope.now source ty ≡ true) result }
+    {
+        check(self.scope.type_of(source)? == ty, "a value of another type")?;
+        self.is_constant(source)
+    }
+
+    fn operands(self, sources: &[Operand], tys: &[usize]) -> Result<(), Gap>
+        ensures { specs.Gives (λ _. means.covers_all self.scope.now sources.now tys.now ≡ true) result }
+    {
+        check(sources.len() == tys.len(), "another number of values")?;
+        'sources: for index in 0..sources.len() {
+            self.operand(sources[index], tys[index])?;
+        }
+        Ok(())
+    }
+
+    /// The scalar of an operand that is one.
+    fn scalar(self, source: Operand) -> Result<Scalar, Gap>
+        ensures {
+            specs.Gives (λ it. (means.is_constant (specs.table_of self.scope.now) source ≡ true)
+              × (specs.scalar_of (specs.table_of self.scope.now) (specs.type_of self.scope.now source) ≡ Some it)) result
+        }
+    {
+        self.is_constant(source)?;
+        Ok(self.scope.types.as_scalar(self.scope.type_of(source)?)?)
+    }
+
+    /// Whether a type is this scalar.
+    fn is(self, ty: usize, scalar: Scalar) -> Result<(), Gap>
+        ensures { specs.Gives (λ _. specs.scalar_of (specs.table_of self.scope.now) ty ≡ Some scalar) result }
+    {
+        check(self.scope.types.as_scalar(ty)? == scalar, "a number of another type")
+    }
+
+    /// A type that has a size.
+    fn size(self, ty: usize) -> Result<(), Gap>
+        ensures { specs.Gives (λ _. means.is_sized (specs.table_of self.scope.now) ty ≡ true) result }
+    {
+        self.scope.types.get(ty)?;
+        Ok(())
+    }
+
+    /// Gives the type of what is there.
+    fn place(self, place: &Place) -> Result<usize, Gap>
+        ensures { specs.Gives (λ it. (means.covers_place self.scope.now place.now ≡ true) × (it ≡ specs.type_at self.scope.now place.now)) result }
+    {
+        check(self.scalar(place.pointer)? == Scalar::Address, "a place that isn't at an address")?;
+        let types = self.scope.types;
+        let mut ty = place.ty;
+        let mut is_inside = false;
+        'steps: for &step in &place.steps {
+            match step {
+                Step::Further(count) => {
+                    check(!is_inside, "a pointer that moves on from a field")?;
+                    self.size(ty)?;
+                    let is_word = match self.scalar(count)? {
+                        Scalar::U64 | Scalar::I64 => true,
+                        _ => false,
+                    };
+                    check(is_word, "a count that isn't a word")?;
+                }
+                Step::Field(variant, index) => {
+                    check(types.get(ty)?.element.is_none(), "a field of an array")?;
+                    ty = types.field(ty, variant, index)?.ty;
+                    is_inside = true;
+                }
+                Step::Element(index) => {
+                    let Some((element, _)) = types.get(ty)?.element else {
+                        return Err(Gap { reason: "an element of what isn't an array", function: None });
+                    };
+                    self.size(element)?;
+                    check(self.scalar(index)? == Scalar::U64, "an index that isn't a `usize`")?;
+                    ty = element;
+                    is_inside = true;
+                }
+            }
+        }
+        self.size(ty)?;
+        Ok(ty)
+    }
+
+    /// An array of these, or a variant with these fields.
+    fn construct(self, ty: usize, variant: u64, sources: &[Operand]) -> Result<(), Gap>
+        ensures {
+            specs.Gives (λ _. (means.covers_construct (specs.table_of self.scope.now) ty variant ≡ true)
+              × (means.covers_all self.scope.now sources.now (means.parts_in (specs.table_of self.scope.now) ty variant) ≡ true)) result
+        }
+    {
+        let types = self.scope.types;
+        let it = types.get(ty)?;
+        let mut tys = Vec::new();
+        if let Some((element, count)) = it.element {
+            check(variant == 0 && !types.is_scalar(ty), "a variant of an array")?;
+            covers_parts(types, ty)?;
+            check(count == sources.len() as u64, "another number of values")?;
+            'elements: for _ in 0..count {
+                tys.push(element);
+            }
+        } else {
+            covers_variants(types, ty)?;
+            let none = Gap { reason: "a variant that isn't defined", function: None };
+            let fields = it.variants.get(usize::try_from(variant).map_err(|_| none)?).ok_or(none)?;
+            'fields: for field in fields {
+                tys.push(field.ty);
+            }
+            covers_types(types, &tys)?;
+        }
+        self.operands(sources, &tys)
+    }
+
+    /// A value for a variable of this type.
+    fn value(self, target: usize, value: &Rvalue) -> Result<(), Gap>
+        ensures { specs.Gives (λ _. means.covers_value self.scope.now target value.now ≡ true) result }
+    {
+        let types = self.scope.types;
+        match value {
+            Rvalue::Use(source) => {
+                if self.operand(*source, target).is_ok() {
+                    return Ok(());
+                }
+                // MIR has more than one type of address, and copies between them.
+                check(self.scalar(*source)? == Scalar::Address, "a value of another type")?;
+                self.is(target, Scalar::Address)
+            }
+            Rvalue::Binary(op, ty, left, right) => {
+                check(covers_binary(*op, types.as_scalar(*ty)?), "an operator of another kind of number")?;
+                self.operand(*left, *ty)?;
+                self.operand(*right, *ty)?;
+                if op.is_comparison() { self.is(target, Scalar::Bool) } else { check(*ty == target, "a value of another type") }
+            }
+            Rvalue::Not(source) => {
+                self.is(target, Scalar::Bool)?;
+                self.operand(*source, target)
+            }
+            Rvalue::Cast(from, to, source) => {
+                is_number(types, *from)?;
+                is_number(types, *to)?;
+                self.operand(*source, *from)?;
+                check(*to == target, "a value of another type")
+            }
+            Rvalue::Extract(source, variant, index) => {
+                let from = self.variable(*source)?;
+                covers_variants(types, from)?;
+                check(types.field(from, *variant, *index)?.ty == target, "a value of another type")
+            }
+            Rvalue::VariantOf(source) => {
+                covers_variants(types, self.variable(*source)?)?;
+                self.is(target, Scalar::U32)
+            }
+            Rvalue::SizeOf(ty) => {
+                self.size(*ty)?;
+                self.is(target, Scalar::U64)
+            }
+            Rvalue::Addr(pointer) => {
+                check(self.scalar(*pointer)? == Scalar::Address, "an address of a number")?;
+                self.is(target, Scalar::U64)
+            }
+            Rvalue::WithAddr(_, address) => {
+                check(self.scalar(*address)? == Scalar::U64, "an address that isn't a `usize`")?;
+                self.is(target, Scalar::Address)
+            }
+            Rvalue::Construct(ty, variant, sources) => {
+                check(*ty == target, "a value of another type")?;
+                self.construct(*ty, *variant, sources)
+            }
+            Rvalue::Repeat(ty, source) => {
+                check(*ty == target && !types.is_scalar(*ty), "a value of another type")?;
+                let Some((element, _)) = types.get(*ty)?.element else {
+                    return Err(Gap { reason: "an element of what isn't an array", function: None });
+                };
+                covers_parts(types, *ty)?;
+                self.operand(*source, element)
+            }
+            Rvalue::Load(place) => {
+                let ty = self.place(place)?;
+                check(ty == target, "a value of another type")?;
+                lays_whole(types, ty)
+            }
+            Rvalue::AddressOf(place) => {
+                self.place(place)?;
+                self.is(target, Scalar::Address)
+            }
+            Rvalue::VariantAt(place) => {
+                let ty = self.place(place)?;
+                check(types.get(ty)?.element.is_none(), "a variant of an array")?;
+                lays_variants(types, ty)?;
+                self.is(target, Scalar::U32)
+            }
+        }
+    }
+
+    /// The type of an operand that isn't a constant.
+    fn variable(self, source: Operand) -> Result<usize, Gap>
+        ensures { specs.Gives (λ it. (local : ℕ) × (source ≡ Local local) × (it ≡ (specs.slot_of self.scope.now local).ty)) result }
+    {
+        match source {
+            Operand::Local(local) => Ok(self.scope.local(local)?.ty),
+            Operand::Bits(..) => Err(Gap { reason: "a field of a number", function: None }),
+        }
+    }
+
+    /// The type of a variable that a statement sets.
+    fn target(self, local: usize) -> Result<usize, Gap>
+        ensures { specs.Gives (λ it. (it ≡ (specs.slot_of self.scope.now local).ty) × (means.covers_type (specs.table_of self.scope.now) it ≡ true)) result }
+    {
+        let ty = self.scope.local(local)?.ty;
+        covers_type(self.scope.types, ty)?;
+        Ok(ty)
+    }
+
+    fn body(self, body: &Body) -> Result<(), Gap>
+        ensures { specs.Gives (λ _. means.covers_body self.functions.now (means.covered_in self.found.now) self.scope.now self.result body.now ≡ true) result }
+    {
+        match body {
+            Body::Skip => Ok(()),
+            Body::Seq(first, rest) => {
+                self.statement(first)?;
+                self.body(rest)
+            }
+        }
+    }
+
+    fn statement(self, statement: &Statement) -> Result<(), Gap>
+        ensures { specs.Gives (λ _. means.covers_statement self.functions.now (means.covered_in self.found.now) self.scope.now self.result statement.now ≡ true) result }
+    {
+        let types = self.scope.types;
+        match statement {
+            Statement::Assign(local, value) => self.value(self.target(*local)?, value),
+            Statement::Store(place, source) => {
+                let ty = self.place(place)?;
+                self.operand(*source, ty)?;
+                lays_whole(types, ty)
+            }
+            Statement::Call(local, function, sources) => {
+                let ty = self.target(*local)?;
+                is_covered(self.found, *function)?;
+                let none = Gap { reason: "a function that isn't defined", function: None };
+                let it = self.functions.get(*function).ok_or(none)?;
+                self.operands(sources, it.locals.get(..it.params).ok_or(none)?)?;
+                check(it.result == ty, "a value of another type")
+            }
+            Statement::WithStorage(local, ty, body) => {
+                self.is(self.target(*local)?, Scalar::Address)?;
+                let has_align = match types.get(*ty)?.layout.align {
+                    1 | 2 | 4 | 8 | 16 => true,
+                    _ => false,
+                };
+                check(has_align, "a variable in memory with another alignment")?;
+                self.body(body)
+            }
+            Statement::Cond(condition, on_true, on_false) => {
+                self.is_constant(*condition)?;
+                self.body(on_true)?;
+                self.body(on_false)
+            }
+            Statement::Switch(source, arms) => {
+                self.is_constant(*source)?;
+                self.arms(self.scope.type_of(*source)?, arms)
+            }
+            Statement::Block(body) => self.body(body),
+            Statement::Loop(body) => self.body(body),
+            Statement::Return(source) => self.operand(*source, self.result),
+            Statement::Exit(_) | Statement::Abort | Statement::Unreachable => Ok(()),
+        }
+    }
+
+    fn arms(self, ty: usize, arms: &Arms) -> Result<(), Gap>
+        ensures { specs.Gives (λ _. means.covers_arms self.functions.now (means.covered_in self.found.now) self.scope.now self.result ty arms.now ≡ true) result }
+    {
+        match arms {
+            Arms::Arm(keys, body, rest) => {
+                let scalar = self.scope.types.as_scalar(ty)?;
+                check(!keys.is_empty(), "an arm for no number")?;
+                'keys: for &key in keys {
+                    check(scalar.holds(key), "a number that its type doesn't have")?;
+                }
+                self.body(body)?;
+                self.arms(ty, rest)
+            }
+            Arms::Otherwise(body) => self.body(body),
+        }
+    }
+}

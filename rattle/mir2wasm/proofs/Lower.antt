@@ -1,0 +1,669 @@
+-- `src/lower.rt` writes the code that `specs/Lower.antt` says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lower ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌, ◌<◌, ◌-◌, ◌%◌, ◌^◌
+use Rattle.mir2wasm.crate.needs as needs
+from Rattle.mir2wasm.types use lower-Lower as Scope, mir-Operand as Operand, types-Scalar as Scalar, types-Field as FieldAt, types-Type as TypeAt, types-Types as Types
+from Rattle.mir2wasm.specs.Lower use count_of, field_sets, address_of, frame_address, gets, move_on, push, push_all, sets, vals_of
+from Rattle.mir2wasm.specs.Lower use all_vals, body_code, signature_of, function_code, function_of, slots, width, lowered, offset_at, assign, set_local, value_code, push_times, load_code, load_elements, load_tag, load_fields, load_variants, size_of, steps_code, tag_load, constant, constants, is_any, is_key, or_keys, scalar_of, table_of, type_of, val_of
+from Rattle.wasm.types use code-Instr as Instr, ConstI64, Plain, Then, I64, LocalGet, LocalSet, Numeric
+from RattleGenerated.Prelude use Err, Ok, Result, inl, inr
+from RattleLanguage.Target use address_space
+from RattleIntegers.Integer use pos
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, cond, false, true
+from native.Bool use eqb, ltb
+from native.List use drop, get_elem?, length, take, take-length, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev the : (A : Type 0) → A → A
+the _ it = it
+
+-- One round of a loop: it writes `a`, and `rest` is left of what was.
+onward : {A : Type 0} {out0 out1 left all : List A} (a rest : List A)
+    → out1 ≡ out0 ++ a → left ≡ a ++ rest → out0 ++ left ≡ all → out1 ++ rest ≡ all
+onward {out0 = out0} a rest wrote is before =
+    ap (◌++ rest) wrote ∙ append_assoc out0 a rest ∙ ap (out0 ++◌) (sym is) ∙ before
+
+-- After the last one, nothing is left.
+ended : {A : Type 0} {out0 out1 left all : List A} → out1 ≡ out0 → left ≡ [] → out0 ++ left ≡ all → out1 ≡ all
+ended {out0 = out0} same is before = same ∙ sym (append-nil out0) ∙ ap (out0 ++◌) (sym is) ∙ before
+
+take_next : {A : Type 0} (list : List A) (at : ℕ) (x : A) → get_elem? list at ≡ some x → take (suc at) list ≡ take at list ++ [ x ]
+take_next [] _ _ is = absurd cc
+take_next (_ ∷ _) zero _ is = grind only is
+take_next (first ∷ list) (suc at) x is = ap (first ∷◌) (take_next list at x is)
+
+-- The last field comes off the stack first.
+sets_last : (table : List TypeAt) (first : ℕ) (fields : List FieldAt) (last : FieldAt)
+    → field_sets table first (fields ++ [ last ])
+      ≡ sets (first + last.leaf) (count_of table last.ty) ++ field_sets table first fields
+sets_last table first [] last = sym (append-nil (sets (first + last.leaf) (count_of table last.ty)))
+sets_last table first (field ∷ rest) last =
+    let mine = sets (first + field.leaf) (count_of table field.ty) in
+    ap (◌++ mine) (sets_last table first rest last)
+    ∙ append_assoc (sets (first + last.leaf) (count_of table last.ty)) (field_sets table first rest) mine
+
+pub lower-write_fix-returns {𝓁} : needs.lower-write_fix-returns-goal {𝓁}
+lower-write_fix-returns it = elim it.match-fix.branch [
+  | inl it ↦ rw it.in-Nothing.is (it.end-out ∙ sym (append-nil _))
+  | inr (inl it) ↦ rw it.in-Mask.is (simp (it.push-in-Mask.ensures.value, it.push.ensures.value, append_assoc))
+  | inr (inr it) ↦
+      rw it.in-Extend.is (simp (it.push-in-Extend-4.ensures.value, it.push-in-Extend-3.ensures.value,
+        it.push-in-Extend-2.ensures.value, it.push-in-Extend.ensures.value, append_assoc))
+]
+
+pub lower-impl-Lower-a-push_frame_address-returns {𝓁} : needs.lower-impl-Lower-a-push_frame_address-returns-goal {𝓁}
+lower-impl-Lower-a-push_frame_address-returns it _ _ =
+    let distance : it.in_ok-add.field-0 ≡ it.args.distance = omega (it.add.ensures.value _ it.in_ok-add.is) in
+    simp (it.push-3.ensures.value, it.push-2.ensures.value, it.push.ensures.value, append_assoc,
+      it.index.ensures.value _ it.in_ok-index.is, distance)
+
+pub lower-impl-Lower-a-keep_address-returns {𝓁} : needs.lower-impl-Lower-a-keep_address-returns-goal {𝓁}
+lower-impl-Lower-a-keep_address-returns it _ _ =
+    simp (it.push-2.ensures.value, it.push.ensures.value, append_assoc,
+      it.index.ensures.value _ it.in_ok-index.is, it.sum.ensures.value _ it.in_ok-sum.is)
+
+pub lower-gets-leaves-preserved {𝓁} : needs.lower-gets-leaves-preserved-goal {𝓁}
+lower-gets-leaves-preserved it =
+    let first = it.leaves.next in
+    let less : it.args.count - it.leaves.leaves-counter
+          ≡ suc (it.args.count - (it.leaves.leaves-counter + 1) % address_space it.target) = grind in
+    let next : it.in_ok-next.field-0 ≡ suc first = omega (it.sum-next.ensures.value _ it.in_ok-next.is) in
+    let index = it.index.ensures.value _ it.in_ok-index.is in
+    rw next (onward [ LocalGet first ] _ (rw index at it.push.ensures.value) (ap (gets first) less) it.leaves.invariant)
+
+pub lower-gets-returns {𝓁} : needs.lower-gets-returns-goal {𝓁}
+lower-gets-returns it _ _ =
+    let none : it.args.count - it.leaves.leaves-counter ≡ 0 = omega (it.leaves-test.is) in
+    ended it.end-out (ap (gets it.leaves.next) none) it.leaves.invariant
+
+pub lower-sets-leaves-preserved {𝓁} : needs.lower-sets-leaves-preserved-goal {𝓁}
+lower-sets-leaves-preserved it = 
+    let left : it.leaves.left ≡ suc it.left.result = grind in
+    let at : it.in_ok-index.field-0 ≡ it.args.first + it.left.result =
+        it.index.ensures.value _ it.in_ok-index.is ∙ it.sum.ensures.value _ it.in_ok-sum.is in
+    onward [ LocalSet (it.args.first + it.left.result) ] _ (rw at at it.push.ensures.value) (ap (sets it.args.first) left)
+      it.leaves.invariant
+
+pub lower-sets-returns {𝓁} : needs.lower-sets-returns-goal {𝓁}
+lower-sets-returns it _ _ =
+    let none : it.leaves.left ≡ 0 = omega (it.leaves-test.is) in
+    ended it.end-out (ap (sets it.args.first) none) it.leaves.invariant
+
+pub lower-add_vals-leaves-preserved {𝓁} : needs.lower-add_vals-leaves-preserved-goal {𝓁}
+lower-add_vals-leaves-preserved it =
+    let next = rw it.in-Some.is at it.next.ensures.value in
+    
+    onward [ val_of it.in-Some.field-0.now ] _ (rw it.val.ensures.value at it.push.ensures.value)
+      (ap (map val_of) next.lower) it.leaves.invariant
+
+pub lower-add_vals-returns {𝓁} : needs.lower-add_vals-returns-goal {𝓁}
+lower-add_vals-returns it _ _ =
+    let next = rw it.in-None.is at it.next.ensures.value in
+    ended it.end-vals (ap (map val_of) next.lower.0) it.leaves.invariant
+
+push_bits : (scope : Scope) (ty bits : ℕ) (scalar : Scalar) → (ty ≡ 0 → ⊥)
+    → scalar_of (table_of scope) ty ≡ some scalar → push scope (Operand.Bits ty bits) ≡ [ constant scalar bits ]
+push_bits _ zero _ _ some_type _ = absurd (some_type refl)
+push_bits _ (suc _) bits _ _ is = ap (λ scalar. constants scalar bits) is
+
+pub lower-impl-Lower-a-push-returns {𝓁} : needs.lower-impl-Lower-a-push-returns-goal {𝓁}
+lower-impl-Lower-a-push-returns it _ ok = elim it.match-operand.branch [
+  | inl way ↦
+      let wrote = way.gets.ensures.value _ (sym way.value-is ∙ ok) in
+      let slot = way.local-it.ensures.value _ way.in_ok-it.is in
+      let ty = way.get.ensures.value _ way.in_ok-get.is in
+      wrote ∙ simp (way.in-Local.is, sym slot, ty, way.len.ensures.value)
+  | inr way ↦ elim way.match-operand-in-Bits.branch [
+    | inl is_unit ↦ simp (way.in-Bits.is, is_unit.in_0.is, is_unit.end-out, append-nil)
+    | inr other ↦
+        let wrote = other.constant.ensures.value _ (sym other.value-is ∙ sym way.value-is ∙ ok) in
+        let scalar = other.as_scalar.ensures.value _ other.in_ok-as_scalar.is in
+        rw way.in-Bits.is (wrote ∙ ap (it.args.out.old ++◌) (sym (push_bits it.args.self.now _ way.in-Bits.field-1 _ (λ is. other.in_default.is.0 is) scalar)))
+  ]
+]
+
+pub lower-impl-Lower-a-push_all-operands-preserved {𝓁} : needs.lower-impl-Lower-a-push_all-operands-preserved-goal {𝓁}
+lower-impl-Lower-a-push_all-operands-preserved it =
+    let next = rw it.in-Some.is at it.next.ensures.value in
+    onward (push it.args.self.now it.in-Some.field-0.now) _ (it.push.ensures.value _ it.in_ok-push.is)
+      (ap (push_all it.args.self.now) next.lower) it.operands.invariant
+
+pub lower-impl-Lower-a-push_all-returns {𝓁} : needs.lower-impl-Lower-a-push_all-returns-goal {𝓁}
+lower-impl-Lower-a-push_all-returns it _ _ =
+    let next = rw it.in-None.is at it.next.ensures.value in
+    ended it.end-out (ap (push_all it.args.self.now) next.lower.0) it.operands.invariant
+
+pub lower-impl-Lower-a-move_on-returns {𝓁} : needs.lower-impl-Lower-a-move_on-returns-goal {𝓁}
+lower-impl-Lower-a-move_on-returns it _ _ =
+    let size : it.in_ok-add.field-0 ≡ it.in_ok-get.field-0.now.layout.size = omega (it.add.ensures.value _ it.in_ok-add.is) in
+    simp (it.push-4.ensures.value, it.push-3.ensures.value, it.push-2.ensures.value,
+      it.push.ensures.value _ it.in_ok-push.is, append_assoc, size, it.get.ensures.value _ it.in_ok-get.is)
+
+pub lower-impl-Lower-a-is_any-keys-preserved {𝓁} : needs.lower-impl-Lower-a-is_any-keys-preserved-goal {𝓁}
+lower-impl-Lower-a-is_any-keys-preserved it =
+    let next = rw it.in-Some.is at it.next.ensures.value in
+    let scope = it.args.self.now in
+    let operand = it.args.operand in
+    let scalar = it.in_ok-scalar.field-0 in
+    let key = it.in-Some.field-0.now in
+    let is_scalar : scalar_of (table_of scope) (type_of scope operand) ≡ some scalar =
+        subst (λ ty. scalar_of (table_of scope) ty ≡ some scalar) (it.type_of-ty.ensures.value _ it.in_ok-ty.is)
+          (it.as_scalar-scalar.ensures.value _ it.in_ok-scalar.is) in
+    let opcode : it.if-eq.value ≡ elim (val_of scalar) [ I64 ↦ 0x51 | _ ↦ 0x46 ] = grind_qf in
+    let wrote : it.borrow-push-2.new ≡ it.keys.out ++ is_key scope operand key =
+        simp (it.push-2.ensures.value, it.constant.ensures.value _ it.in_ok-constant.is, it.push.ensures.value _ it.in_ok-push.is,
+          append_assoc, is_scalar, opcode) in
+    elim it.if-not-is_first.branch [
+      | inl later ↦
+          let before = rw later.if-not-is_first.is at it.keys.invariant in
+          onward (is_key scope operand key ++ [ Numeric 0x72 ]) _
+            (later.out-is ∙ later.push-then-not-is_first.ensures.value ∙ ap (◌++ [ Numeric 0x72 ]) wrote
+              ∙ append_assoc it.keys.out (is_key scope operand key) [ Numeric 0x72 ])
+            (ap (or_keys scope operand) next.lower ∙ sym (append_assoc (is_key scope operand key) [ Numeric 0x72 ] _))
+            before
+      | inr first ↦
+          onward (is_key scope operand key) _ (first.out-is ∙ wrote)
+            (ap (is_any scope operand) next.lower) (rw first.if-not-is_first.is at it.keys.invariant)
+    ]
+
+no_keys : (scope : Scope) (operand : Operand) (is_first : Bool)
+    → cond is_first (is_any scope operand []) (or_keys scope operand []) ≡ []
+no_keys _ _ true = refl
+no_keys _ _ false = refl
+
+pub lower-impl-Lower-a-is_any-returns {𝓁} : needs.lower-impl-Lower-a-is_any-returns-goal {𝓁}
+lower-impl-Lower-a-is_any-returns it _ _ =
+    let next = rw it.in-None.is at it.next.ensures.value in
+    let scope = it.args.self.now in
+    let operand = it.args.operand in
+    let none : cond it.keys.is_first (is_any scope operand it.keys.keys-iterator)
+          (or_keys scope operand it.keys.keys-iterator) ≡ [] =
+        rw next.lower.0 (no_keys scope operand it.keys.is_first) in
+    ended it.end-out none it.keys.invariant
+
+pub lower-impl-Lower-a-construct-fields-init {𝓁} : needs.lower-impl-Lower-a-construct-fields-init-goal {𝓁}
+lower-impl-Lower-a-construct-fields-init it =
+    let fields = it.in_ok-fields.field-0.now in
+    let all : it.len-left.result ≡ length fields = it.len-left.ensures.value in
+    rw all (omega, ap (λ these. it.args.out.old ++ field_sets it.args.self.now.types.now.types it.args.first these) (take-length fields))
+
+pub lower-impl-Lower-a-construct-fields-preserved {𝓁} : needs.lower-impl-Lower-a-construct-fields-preserved-goal {𝓁}
+lower-impl-Lower-a-construct-fields-preserved it =
+    let table = it.args.self.now.types.now.types in
+    let first = it.args.first in
+    let fields = it.in_ok-fields.field-0.now in
+    let field = it.element-value.value in
+    let (inside, before) = it.fields.invariant in
+    let left : it.fields.left ≡ suc it.left.result = grind in
+    let is : get_elem? fields it.left.result ≡ some field = rw it.deref-field.ensures.value at it.element-value.is in
+    let ty = it.get-2.ensures.value _ it.in_ok-get.is in
+    let wrote = it.sets-2.ensures.value _ it.in_ok-sets.is in
+    (omega (inside, left),
+      onward (sets (first + field.leaf) (count_of table field.ty)) _
+        (wrote ∙ simp (it.sum.ensures.value _ it.in_ok-sum.is, ty, it.len-2.ensures.value))
+        (ap (λ left. field_sets table first (take left fields)) left
+          ∙ ap (field_sets table first) (take_next fields it.left.result field is)
+          ∙ sets_last table first (take it.left.result fields) field)
+        before)
+
+pub lower-impl-Lower-a-construct-returns {𝓁} : needs.lower-impl-Lower-a-construct-returns-goal {𝓁}
+lower-impl-Lower-a-construct-returns it _ _ =
+    let table = it.args.self.now.types.now.types in
+    let ty = it.get-it.ensures.value _ it.in_ok-it.is in
+    let (_, before) = it.fields.invariant in
+    let over : it.fields.left ≡ 0 = omega (it.fields-test.is) in
+    let wrote : it.fields.out ≡ it.args.out.old ++ field_sets table it.args.first it.in_ok-fields.field-0.now =
+        ended refl (ap (λ left. field_sets table it.args.first (take left it.in_ok-fields.field-0.now)) over) before in
+    let plain : it.in_ok-it.field-0.now.element ≡ none = grind_qf in
+    let fields : get_elem? it.in_ok-it.field-0.now.variants it.args.variant ≡ some it.in_ok-fields.field-0.now = grind in
+    let variants = length it.in_ok-it.field-0.now.variants in
+    elim it.if-len-gt1.branch [
+      | inl more ↦
+          let index = more.index.ensures.value _ more.in_ok-index.is in
+          simp (more.push.ensures.value, more.constant.ensures.value _ more.in_ok-constant.is, wrote, append_assoc, ty, plain, fields, index,
+            the (ltb 1 variants ≡ true) (grind (more.if-len-gt1.is, it.len-3.ensures.value)))
+      | inr one ↦ simp (one.end-out, wrote, ty, plain, fields, the (ltb 1 variants ≡ false) (grind (one.if-len-gt1.is, it.len-3.ensures.value)), append-nil)
+    ]
+
+pub lower-impl-Lower-a-address-steps-init {𝓁} : needs.lower-impl-Lower-a-address-steps-init-goal {𝓁}
+lower-impl-Lower-a-address-steps-init it =
+    let place = it.args.place.now in
+    let all = steps_code it.args.self.now place.steps place.ty in
+    rw it.into_iter.ensures.value
+      (ap (◌++ all) (it.push.ensures.value _ it.in_ok-push.is) ∙ append_assoc it.args.out.old (push it.args.self.now place.pointer) all,
+        refl, omega)
+
+pub lower-impl-Lower-a-address-steps-preserved {𝓁} : needs.lower-impl-Lower-a-address-steps-preserved-goal {𝓁}
+lower-impl-Lower-a-address-steps-preserved it =
+    let next = rw it.in-Some.is at it.next.ensures.value in
+    let scope = it.args.self.now in
+    let before = rw next.lower at it.steps.invariant in
+    elim it.match-step.branch [
+      | inl way ↦
+          let field = way.field-field.ensures.value _ way.in_ok-field.is in
+          let offset = way.add-offset.ensures.value _ way.in_ok-offset.is in
+          let (code, ty, at) = rw field at (rw way.in-Field.is at before) in
+          rw (way.out-is, way.ty-is, way.offset-is) (code, ty, omega (at, offset))
+      | inr (inl way) ↦
+          let ty = way.get.ensures.value _ way.in_ok-get.is in
+          let (code, ty, at) = rw way.in-Some-element.is at (rw ty at (rw way.in-Element.is at before)) in
+          let wrote = way.move_on.ensures.value _ way.in_ok-move_on.is in
+          rw (way.out-is, way.ty-is, way.offset-is)
+            (onward (move_on scope way.in-Element.field-0 way.in-Some-element.field-0.0) _ wrote refl code, ty, at)
+      | inr (inr way) ↦
+          let (code, ty, at) = rw way.in-Further.is at before in
+          let wrote = way.move_on-in-Further.ensures.value _ way.in_ok-move_on-2.is in
+          rw (way.out-is, way.ty-is, way.offset-is)
+            (onward (move_on scope way.in-Further.field-0 it.steps.ty) _ wrote refl code, ty, at)
+    ]
+
+same_ok : {A E : Type 0} {a b : A} → the (Result A E) (Ok a) ≡ Ok b → a ≡ b
+same_ok is = cc
+
+apart : {A E : Type 0} {a : A} {e : E} → the (Result A E) (Err e) ≡ Ok a → ⊥
+apart is = cc
+
+pub lower-impl-Lower-a-address-returns {𝓁} : needs.lower-impl-Lower-a-address-returns-goal {𝓁}
+lower-impl-Lower-a-address-returns it _ is =
+    let next = rw it.in-None-next.is at it.next.ensures.value in
+    let (code, ty, at) = rw next.lower.0 at it.steps.invariant in
+    rw (sym (same_ok is)) (it.end-out ∙ sym (append-nil it.steps.out) ∙ code, ty, omega at)
+
+-- ---- Tags
+
+pub lower-impl-Lower-a-load_tag-returns-else-guests {𝓁} : needs.lower-impl-Lower-a-load_tag-returns-else-guests-goal {𝓁}
+lower-impl-Lower-a-load_tag-returns-else-guests it _ _ =
+    let offset : it.offset.result ≡ it.args.start + it.args.tag.offset =
+        it.offset.is ∙ (it.add.ensures.value _ it.in_ok-add.is).0 in
+    let opcode : it.match-size.value ≡ tag_load it.args.tag.size = grind_qf in
+    let wrote : it.borrow-push.new ≡ it.args.out.old ++ [ LocalGet (address_of it.args.self.now), Instr.Load (tag_load it.args.tag.size) (it.args.start + it.args.tag.offset) ] =
+        simp (it.push.ensures.value, it.push_address.ensures.value _ it.in_ok-push_address.is, append_assoc, opcode, offset) in
+    elim it.if-is_wide.branch [
+      | inl wide ↦ simp (wide.push-then-is_wide.ensures.value, wrote, append_assoc, it.in-None.is, sym it.is_wide.is ∙ wide.if-is_wide.is)
+      | inr narrow ↦ simp (narrow.end-out, wrote, append_assoc, it.in-None.is, sym it.is_wide.is ∙ narrow.if-is_wide.is, append-nil)
+    ]
+
+pub lower-impl-Lower-a-load_tag-returns {𝓁} : needs.lower-impl-Lower-a-load_tag-returns-goal {𝓁}
+lower-impl-Lower-a-load_tag-returns it _ _ =
+    let guests = it.in-Some.field-0 in
+    let offset : it.offset.result ≡ it.args.start + it.args.tag.offset =
+        it.offset.is ∙ (it.add.ensures.value _ it.in_ok-add.is).0 in
+    let opcode : it.match-size.value ≡ tag_load it.args.tag.size = grind_qf in
+    let wrote : it.borrow-push.new ≡ it.args.out.old ++ [ LocalGet (address_of it.args.self.now), Instr.Load (tag_load it.args.tag.size) (it.args.start + it.args.tag.offset) ] =
+        simp (it.push.ensures.value, it.push_address.ensures.value _ it.in_ok-push_address.is, append_assoc, opcode, offset) in
+    elim it.if-is_wide-2.branch [
+      | inl wide ↦
+          let equal : wide.if-is_equal.value ≡ cond (eqb guests.lowest 1) 0x51 0x52 = grind_qf in
+          let bits : ConstI64 wide.cast_signed.result ≡ constant Scalar.U64 guests.first = grind in
+          simp (wide.push-then-is_wide-3.ensures.value, wide.push-then-is_wide-2.ensures.value, wrote, append_assoc, it.in-Some.is, sym it.is_wide.is ∙ wide.if-is_wide-2.is, bits, equal)
+      | inr narrow ↦
+          let equal : narrow.if-is_equal-else-is_wide.value ≡ cond (eqb guests.lowest 1) 0x46 0x47 = grind_qf in
+          simp (narrow.push-else-is_wide.ensures.value, narrow.constant.ensures.value _ narrow.in_ok-constant.is, wrote, append_assoc, it.in-Some.is, sym it.is_wide.is ∙ narrow.if-is_wide-2.is, equal)
+    ]
+
+-- ---- Loads
+
+is_empty : {A : Type 0} (list : List A) → eqb (length list) 0 ≡ true → list ≡ []
+is_empty [] _ = refl
+is_empty (_ ∷ _) is = absurd grind
+
+begins : {A : Type 0} (list : List A) (first : A) → get_elem? list 0 ≡ some first → (rest : List A) × (list ≡ first ∷ rest)
+begins [] _ is = absurd cc
+begins (_ ∷ rest) first is = (rest, grind only is)
+
+array_load : (table : List TypeAt) (address depth inner ty first offset : ℕ) (it : TypeAt) (element count : ℕ)
+    → depth ≡ suc inner → get_elem? table ty ≡ some it → it.element ≡ some (element, count) → eqb (count_of table element) 0 ≡ false
+    → load_code table address depth ty first offset
+      ≡ load_elements (load_code table address inner element) (count_of table element) (size_of table element) count first offset
+array_load table address depth inner ty first offset it element count deep is array is_some =
+    rw (deep, is, array, is_some) refl
+
+variants_load : (table : List TypeAt) (address depth inner ty first offset : ℕ) (it : TypeAt) (variants : List (List FieldAt))
+    → depth ≡ suc inner → get_elem? table ty ≡ some it → it.element ≡ none → it.variants ≡ variants
+    → eqb (length variants) 0 ≡ false
+    → load_code table address depth ty first offset
+      ≡ elim it.tag [ some tag ↦ load_tag address tag offset ++ [ LocalSet first ] | none ↦ [] ]
+        ++ load_variants (load_code table address inner) variants first offset
+variants_load _ _ _ _ _ _ _ _ [] _ _ _ _ is_some = absurd cc
+variants_load table address depth inner ty first offset it (fields ∷ rest) deep is plain are _ = rw (deep, is, plain, are) refl
+
+pub lower-impl-Lower-a-load-returns-then-is_empty {𝓁} : needs.lower-impl-Lower-a-load-returns-then-is_empty-goal {𝓁}
+lower-impl-Lower-a-load-returns-then-is_empty it _ _ =
+    let deep : it.args.depth ≡ suc (it.args.depth - 1) = grind in
+    let ty = it.get-it.ensures.value _ it.in_ok-it.is in
+    let each = it.get-each.ensures.value _ it.in_ok-each.is in
+    rw deep (simp (it.end-out, ty, it.in-Some.is, each, sym it.is_empty.ensures.value ∙ it.if-is_empty.is, append-nil))
+
+pub lower-impl-Lower-a-load-elements-preserved {𝓁} : needs.lower-impl-Lower-a-load-elements-preserved-goal {𝓁}
+lower-impl-Lower-a-load-elements-preserved it =
+    let table = it.args.self.now.types.now.types in
+    let element = it.in-Some.field-0.0 in
+    let count = it.in-Some.field-0.1 in
+    let load = load_code table (address_of it.args.self.now) (it.args.depth - 1) element in
+    let less : count - it.elements.elements-counter
+          ≡ suc (count - (it.elements.elements-counter + 1) % 2 ^ 64) = grind in
+    let each = it.get-each.ensures.value _ it.in_ok-each.is in
+    let leaf : it.in_ok-leaf.field-0 ≡ it.elements.leaf + count_of table element =
+        it.sum-leaf.ensures.value _ it.in_ok-leaf.is ∙ ap (it.elements.leaf +◌) (it.len.ensures.value ∙ simp each) in
+    let at : it.in_ok-at.field-0 ≡ it.elements.at + size_of table element =
+        (it.add-at.ensures.value _ it.in_ok-at.is).0 ∙ ap (it.elements.at +◌) (simp each) in
+    rw (leaf, at)
+      (onward (load it.elements.leaf it.elements.at) _ (it.load.ensures.value _ it.in_ok-load.is)
+        (ap (λ left. load_elements load (count_of table element) (size_of table element) left it.elements.leaf it.elements.at) less)
+        it.elements.invariant)
+
+pub lower-impl-Lower-a-load-returns-in-Some {𝓁} : needs.lower-impl-Lower-a-load-returns-in-Some-goal {𝓁}
+lower-impl-Lower-a-load-returns-in-Some it _ _ =
+    let table = it.args.self.now.types.now.types in
+    let element = it.in-Some.field-0.0 in
+    let load = load_code table (address_of it.args.self.now) (it.args.depth - 1) element in
+    let deep : it.args.depth ≡ suc (it.args.depth - 1) = grind in
+    let ty = it.get-it.ensures.value _ it.in_ok-it.is in
+    let each = it.get-each.ensures.value _ it.in_ok-each.is in
+    let none_left : it.in-Some.field-0.1 - it.elements.elements-counter ≡ 0 = omega (it.elements-test.is) in
+    let wrote = ended it.end-out
+          (ap (λ left. load_elements load (count_of table element) (size_of table element) left it.elements.leaf it.elements.at) none_left)
+          it.elements.invariant in
+    let is_some : eqb (count_of table element) 0 ≡ false = simp each (sym it.is_empty.ensures.value ∙ it.if-is_empty.is) in
+    wrote ∙ ap (it.args.out.old ++◌) (sym (array_load table _ _ _ _ _ _ _ _ _ deep ty it.in-Some.is is_some))
+
+pub lower-impl-Lower-a-load-returns-then-is_empty-2 {𝓁} : needs.lower-impl-Lower-a-load-returns-then-is_empty-2-goal {𝓁}
+lower-impl-Lower-a-load-returns-then-is_empty-2 it _ _ =
+    let deep : it.args.depth ≡ suc (it.args.depth - 1) = grind in
+    let ty = it.get-it.ensures.value _ it.in_ok-it.is in
+    let no_variants : it.in_ok-it.field-0.now.variants ≡ [] = is_empty _ (sym it.is_empty-2.ensures.value ∙ it.if-is_empty-2.is) in
+    elim it.after-match-first.branch [
+      | inl way ↦
+          let offset : way.in_ok-add.field-0 ≡ it.args.offset = omega (way.add.ensures.value _ way.in_ok-add.is) in
+          let leaves : (rest : List Scalar) × (it.in_ok-it.field-0.now.leaves ≡ way.in-Some-first.field-0.now ∷ rest) =
+              begins _ _ grind in
+          rw deep (simp (way.push-in-Some.ensures.value, way.push.ensures.value,
+            way.push_address.ensures.value _ way.in_ok-push_address.is, append_assoc, ty, it.in-None.is, no_variants, leaves.1,
+            way.load_opcode.ensures.value, offset, way.index.ensures.value _ way.in_ok-index.is))
+      | inr way ↦
+          let leaves : it.in_ok-it.field-0.now.leaves ≡ [] = is_empty _ grind in
+          rw deep (simp (way.end-out, ty, it.in-None.is, no_variants, leaves, append-nil))
+    ]
+
+pub lower-impl-Lower-a-load-fields-preserved {𝓁} : needs.lower-impl-Lower-a-load-fields-preserved-goal {𝓁}
+lower-impl-Lower-a-load-fields-preserved it =
+    let next = rw it.in-Some-next-2.is at it.next-2.ensures.value in
+    let field = it.in-Some-next-2.field-0.now in
+    let load = load_code it.args.self.now.types.now.types (address_of it.args.self.now) (it.args.depth - 1) in
+    let leaf = it.sum.ensures.value _ it.in_ok-sum.is in
+    let at = (it.add-2.ensures.value _ it.in_ok-add-2.is).0 in
+    let wrote = rw (leaf, at) at (it.load-2.ensures.value _ it.in_ok-load-2.is) in
+    onward (load field.ty (it.args.first + field.leaf) (it.args.offset + field.offset)) _ wrote
+      (ap (λ fields. load_fields load fields it.args.first it.args.offset) next.lower) it.fields.invariant
+
+pub lower-impl-Lower-a-load-variants-preserved {𝓁} : needs.lower-impl-Lower-a-load-variants-preserved-goal {𝓁}
+lower-impl-Lower-a-load-variants-preserved it =
+    let over = rw it.in-None-next.is at it.next-2.ensures.value in
+    let next = rw it.in-Some-next.is at it.next.ensures.value in
+    let load = load_code it.args.self.now.types.now.types (address_of it.args.self.now) (it.args.depth - 1) in
+    let wrote = ended refl (ap (λ fields. load_fields load fields it.args.first it.args.offset) over.lower.0) it.fields.invariant in
+    onward (load_fields load it.in-Some-next.field-0.now it.args.first it.args.offset) _ wrote
+      (ap (λ variants. load_variants load variants it.args.first it.args.offset) next.lower) it.variants.invariant
+
+pub lower-impl-Lower-a-load-returns {𝓁} : needs.lower-impl-Lower-a-load-returns-goal {𝓁}
+lower-impl-Lower-a-load-returns it _ _ =
+    let over = rw it.in-None-next-2.is at it.next.ensures.value in
+    let load = load_code it.args.self.now.types.now.types (address_of it.args.self.now) (it.args.depth - 1) in
+    let wrote = ended it.end-out (ap (λ variants. load_variants load variants it.args.first it.args.offset) over.lower.0) it.variants.invariant in
+    let deep : it.args.depth ≡ suc (it.args.depth - 1) = grind in
+    let ty = it.get-it.ensures.value _ it.in_ok-it.is in
+    let variants = it.in_ok-it.field-0.now.variants in
+    let some_variants : eqb (length variants) 0 ≡ false = sym it.is_empty-2.ensures.value ∙ it.if-is_empty-2.is in
+    let is = variants_load it.args.self.now.types.now.types (address_of it.args.self.now) _ _ _ it.args.first it.args.offset _ _
+          deep ty it.in-None.is refl some_variants in
+    let all = load_variants load variants it.args.first it.args.offset in
+    elim it.after-match-tag.branch [
+      | inl way ↦
+          let code = load_tag (address_of it.args.self.now) way.in-Some-tag.field-0 it.args.offset ++ [ LocalSet it.args.first ] in
+          let mine : it.after-match-tag.out ≡ it.args.out.old ++ code =
+              simp (way.out-is, way.push-in-Some-2.ensures.value, way.load_tag.ensures.value _ way.in_ok-load_tag.is, append_assoc,
+                way.index-in-Some.ensures.value _ way.in_ok-index-2.is) in
+          wrote ∙ ap (◌++ all) mine ∙ append_assoc it.args.out.old code all
+            ∙ ap (it.args.out.old ++◌) (sym (rw way.in-Some-tag.is at is))
+      | inr way ↦
+          wrote ∙ ap (◌++ all) way.out-is ∙ ap (it.args.out.old ++◌) (sym (rw way.in-None-tag.is at is))
+    ]
+
+-- ---- Values and assignments
+
+pub lower-impl-Lower-a-repeat-returns-then-is_empty {𝓁} : needs.lower-impl-Lower-a-repeat-returns-then-is_empty-goal {𝓁}
+lower-impl-Lower-a-repeat-returns-then-is_empty it _ _ =
+    let ty = it.get-it.ensures.value _ it.in_ok-it.is in
+    simp (it.end-out, ty, it.in-Some.is, sym it.is_empty.ensures.value ∙ it.if-is_empty.is, append-nil)
+
+pub lower-impl-Lower-a-repeat-elements-preserved {𝓁} : needs.lower-impl-Lower-a-repeat-elements-preserved-goal {𝓁}
+lower-impl-Lower-a-repeat-elements-preserved it =
+    let scope = it.args.self.now in
+    let less : it.in-Some.field-0.1 - it.elements.elements-counter
+          ≡ suc (it.in-Some.field-0.1 - (it.elements.elements-counter + 1) % 2 ^ 64) = grind in
+    onward (push scope it.args.operand) _ (it.push.ensures.value _ it.in_ok-push.is)
+      (ap (push_times scope it.args.operand) less) it.elements.invariant
+
+pub lower-impl-Lower-a-repeat-returns {𝓁} : needs.lower-impl-Lower-a-repeat-returns-goal {𝓁}
+lower-impl-Lower-a-repeat-returns it _ _ =
+    let ty = it.get-it.ensures.value _ it.in_ok-it.is in
+    let none_left : it.in-Some.field-0.1 - it.elements.elements-counter ≡ 0 = omega (it.elements-test.is) in
+    let wrote = ended it.end-out (ap (push_times it.args.self.now it.args.operand) none_left) it.elements.invariant in
+    wrote ∙ simp (ty, it.in-Some.is, sym it.is_empty.ensures.value ∙ it.if-is_empty.is)
+
+found : {A E : Type 0} {x : A} (it : Option A) (error : E) (result : Result A E)
+    → result ≡ elim it [ some x ↦ Ok x | none ↦ Err error ] → result ≡ Ok x → it ≡ some x
+found (some _) _ _ is ok = cc
+found none _ _ is ok = absurd cc
+
+pub lower-impl-Lower-a-value-returns-in-Some {𝓁} : needs.lower-impl-Lower-a-value-returns-in-Some-goal {𝓁}
+lower-impl-Lower-a-value-returns-in-Some it _ ok =
+    let (code, ty, at) = it.address-ty.ensures.value _ it.in_ok-ty.is in
+    let type = rw ty at (it.get-in-VariantAt.ensures.value _ it.in_ok-get-4.is) in
+    simp (it.in-VariantAt.is, it.load_tag.ensures.value _ ok, it.keep_address.ensures.value _ it.in_ok-keep_address.is, code, at, type, it.in-Some.is,
+      append_assoc)
+
+pub lower-impl-Lower-a-value-returns {𝓁} : needs.lower-impl-Lower-a-value-returns-goal {𝓁}
+lower-impl-Lower-a-value-returns it _ ok = elim it.match-value.branch [
+  | inl way ↦ rw way.in-Use.is (way.push.ensures.value _ (sym way.value-is ∙ ok))
+  | inr (inl way) ↦
+      let scalar = way.as_scalar.ensures.value _ way.in_ok-as_scalar.is in
+      let lowered : way.in_ok-opcode.field-0 ≡ lowered way.in-Binary.field-0 way.in_ok-as_scalar.field-0 =
+          way.lower.ensures.value _ (found _ _ _ way.ok_or-opcode.ensures.value way.in_ok-opcode.is) in
+      simp (way.in-Binary.is, scalar, way.write_fix.ensures.value, way.push-in-Binary-3.ensures.value,
+        way.push-in-Binary-2.ensures.value _ way.in_ok-push-2.is, way.push-in-Binary.ensures.value _ way.in_ok-push.is, append_assoc, lowered)
+  | inr (inr (inl way)) ↦
+      simp (way.in-Not.is, way.push-in-Not-2.ensures.value, way.push-in-Not.ensures.value _ way.in_ok-push-3.is, append_assoc)
+  | inr (inr (inr (inl way))) ↦
+      let old = way.as_scalar-in-Cast.ensures.value _ way.in_ok-as_scalar-2.is in
+      let new = way.as_scalar-in-Cast-2.ensures.value _ way.in_ok-as_scalar-3.is in
+      let cast = way.cast.ensures.value _ (found _ _ _ way.ok_or-cast.ensures.value way.in_ok-cast.is) in
+      let pushed = way.push-in-Cast.ensures.value _ way.in_ok-push-4.is in
+      elim way.after-match-cast.branch [
+        | inl same ↦ simp (way.in-Cast.is, old, new, sym cast, same.in-Opcode.is, same.push-in-Opcode.ensures.value, pushed, append_assoc)
+        | inr same ↦ simp (way.in-Cast.is, old, new, sym cast, same.in-Same.is, same.end-out, pushed, append-nil)
+      ]
+  | inr (inr (inr (inr (inl way)))) ↦ rw way.in-Repeat.is (way.repeat.ensures.value _ (sym way.value-is ∙ ok))
+  | inr (inr (inr (inr (inr (inl way))))) ↦
+      let slot = way.local-it.ensures.value _ way.in_ok-it.is in
+      let field = rw slot at (way.field-field.ensures.value _ way.in_ok-field.is) in
+      let type = way.get.ensures.value _ way.in_ok-get.is in
+      let wrote = way.gets.ensures.value _ (sym way.value-is ∙ ok) in
+      wrote ∙ simp (way.in-Extract.is, way.in-Local.is, field, type, way.sum.ensures.value _ way.in_ok-sum.is, slot, way.len.ensures.value)
+  | inr (inr (inr (inr (inr (inr (inl way)))))) ↦
+      let slot = way.local-it-in-VariantOf.ensures.value _ way.in_ok-it-2.is in
+      let type = rw slot at (way.get-in-VariantOf.ensures.value _ way.in_ok-get-2.is) in
+      let one : ltb 1 (length way.in_ok-get-2.field-0.now.variants) ≡ false = grind (way.if-len-gt1.is, way.len-in-VariantOf.ensures.value) in
+      simp (way.in-VariantOf.is, way.in-Local-operand.is, type, one, way.push-in-VariantOf.ensures.value)
+  | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦
+      let type = way.get-in-SizeOf.ensures.value _ way.in_ok-get-3.is in
+      let size : way.in_ok-add.field-0 ≡ way.in_ok-get-3.field-0.now.layout.size = omega (way.add.ensures.value _ way.in_ok-add.is) in
+      simp (way.in-SizeOf.is, type, way.push-in-SizeOf.ensures.value, size)
+  | inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))) ↦
+      let (code, ty, at) = way.address-ty.ensures.value _ way.in_ok-ty.is in
+      let type = rw ty at (way.get-in-VariantAt.ensures.value _ way.in_ok-get-4.is) in
+      simp (way.in-VariantAt.is, way.push-in-VariantAt.ensures.value, way.keep_address.ensures.value _ way.in_ok-keep_address.is, code, at, type,
+        way.in-None.is, append_assoc)
+  | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))) ↦
+      let (code, _, at) = way.address-offset.ensures.value _ way.in_ok-offset.is in
+      elim way.if-offset-gt0.branch [
+        | inl some_way ↦
+            let offset : some_way.in_ok-add-2.field-0 ≡ way.in_ok-offset.field-0.1 =
+                omega (some_way.add-then-offset-gt0.ensures.value _ some_way.in_ok-add-2.is) in
+            let is_some : eqb (offset_at it.args.self.now way.in-AddressOf.field-0) 0 ≡ false = rw at at (the (eqb way.in_ok-offset.field-0.1 0 ≡ false) (grind some_way.if-offset-gt0.is)) in
+            simp (way.in-AddressOf.is, some_way.push-then-offset-gt0-2.ensures.value, some_way.push-then-offset-gt0.ensures.value, code, append_assoc, is_some, offset, at)
+        | inr no_way ↦
+            let is_none : eqb (offset_at it.args.self.now way.in-AddressOf.field-0) 0 ≡ true = rw at at (the (eqb way.in_ok-offset.field-0.1 0 ≡ true) (grind no_way.if-offset-gt0.is)) in
+            simp (way.in-AddressOf.is, no_way.end-out, code, is_none, append-nil)
+      ]
+  | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))) ↦ rw way.in-Addr.is (way.push-in-Addr.ensures.value _ (sym way.value-is ∙ ok))
+  | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))) ↦
+      rw way.in-WithAddr.is (way.push-in-WithAddr.ensures.value _ (sym way.value-is ∙ ok))
+  | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr way))))))))))) ↦ absurd (apart (sym way.value-is ∙ ok))
+]
+
+pub lower-impl-Lower-a-assign-returns {𝓁} : needs.lower-impl-Lower-a-assign-returns-goal {𝓁}
+lower-impl-Lower-a-assign-returns it _ ok = elim it.match-value.branch [
+  | inl way ↦
+      let wrote = way.construct.ensures.value _ (sym way.value-is ∙ ok) in
+      let slot = way.local.ensures.value _ way.in_ok-local.is in
+      let pushed = way.push_all.ensures.value _ way.in_ok-push_all.is in
+      simp (way.in-Construct.is, wrote, pushed, slot, way.deref.ensures.value, append_assoc)
+  | inr (inl way) ↦
+      let (code, ty, at) = way.address-ty.ensures.value _ way.in_ok-ty.is in
+      let kept = way.keep_address.ensures.value _ way.in_ok-keep_address.is in
+      let slot = way.local-in-Load.ensures.value _ way.in_ok-local-2.is in
+      let wrote = way.load.ensures.value _ (sym way.value-is ∙ ok) in
+      simp (way.in-Load.is, wrote, kept, code, ty, at, slot, append_assoc)
+  | inr (inr way) ↦
+      let same : assign it.args.self.now it.args.local it.args.value.now ≡ value_code it.args.self.now it.args.value.now ++ set_local it.args.self.now it.args.local = grind_qf in
+      simp (same, way.set.ensures.value _ (sym way.value-is ∙ ok), way.value.ensures.value _ way.in_ok-value.is, append_assoc)
+]
+
+pub lower-impl-Lower-a-statement-returns {𝓁} : needs.lower-impl-Lower-a-statement-returns-goal {𝓁}
+lower-impl-Lower-a-statement-returns it _ ok = rw (sym (same_ok ok)) (elim it.match-statement.branch [
+  | inl way ↦
+      let wrote = way.assign.ensures.value _ way.in_ok-assign.is in
+      rw way.in-Assign.is (ap Plain (way.out-is ∙ simp (wrote, it.new-out.ensures.value)))
+  | inr (inl way) ↦
+      rw way.in-Call.is (ap Plain (way.out-is ∙ simp (way.set.ensures.value _ way.in_ok-set.is, way.push.ensures.value,
+        way.push_all.ensures.value _ way.in_ok-push_all.is, way.deref.ensures.value, it.new-out.ensures.value, way.index.ensures.value _ way.in_ok-index.is, append_assoc)))
+  | inr (inr (inl way)) ↦
+      rw way.in-Exit.is (ap Plain (way.out-is ∙ simp (way.push-in-Exit.ensures.value, it.new-out.ensures.value, way.depth_of.ensures.value _ way.in_ok-depth_of.is)))
+  | inr (inr (inr (inl way))) ↦
+      let frame = it.args.self.now.frame in
+      let wrote = way.push-in-Return.ensures.value _ way.in_ok-push-2.is in
+      rw way.in-Return.is (ap Plain (way.out-is ∙ elim way.if-frame-gt0.branch [
+        | inl some_way ↦
+            simp (way.push-in-Return-2.ensures.value, wrote, some_way.out-is, some_way.push-then-frame-gt0-2.ensures.value,
+              some_way.push-then-frame-gt0.ensures.value, it.new-out.ensures.value, some_way.index-then-frame-gt0.ensures.value _ some_way.in_ok-index-2.is,
+              the (ltb 0 frame ≡ true) (grind some_way.if-frame-gt0.is), append_assoc)
+        | inr no_way ↦
+            simp (way.push-in-Return-2.ensures.value, wrote, no_way.out-is, it.new-out.ensures.value,
+              the (ltb 0 frame ≡ false) (grind no_way.if-frame-gt0.is), append_assoc)
+      ]))
+  | inr (inr (inr (inr way))) ↦
+      let wrote = way.out-is ∙ simp (way.push-in-Abort.ensures.value, it.new-out.ensures.value) in
+      elim way.in-Abort.is [
+        | inl abort ↦ rw abort.is (ap Plain wrote)
+        | inr unreachable ↦ rw unreachable.is (ap Plain wrote)
+      ]
+])
+
+-- ---- Functions
+
+pub lower-copied-exports-preserved {𝓁} : needs.lower-copied-exports-preserved-goal {𝓁}
+lower-copied-exports-preserved it =
+    let next = rw it.in-Some.is at it.next.ensures.value in
+    let export = it.in-Some.field-0.now in
+    let name : it.borrow-extend_from_copies.new ≡ export.name =
+        simp (it.extend_from_copies.ensures.value, it.new-name.ensures.value, it.deref.ensures.value) in
+    onward [ export ] _
+      (it.push.ensures.value ∙ ap (λ name. it.exports.all ++ [ record { name = name; function = export.function } ]) name)
+      next.lower it.exports.invariant
+
+pub lower-copied-returns {𝓁} : needs.lower-copied-returns-goal {𝓁}
+lower-copied-returns it =
+    let next = rw it.in-None.is at it.next.ensures.value in
+    ended refl next.lower.0 it.exports.invariant
+
+pub lower-add_all-tys-preserved {𝓁} : needs.lower-add_all-tys-preserved-goal {𝓁}
+lower-add_all-tys-preserved it =
+    let next = rw it.in-Some.is at it.next.ensures.value in
+    let table = it.args.types.now.types in
+    onward (vals_of table it.in-Some.field-0.now) _ (it.add_vals.ensures.value _ it.in_ok-add_vals.is)
+      (ap (all_vals table) next.lower) it.tys.invariant
+
+pub lower-add_all-returns {𝓁} : needs.lower-add_all-returns-goal {𝓁}
+lower-add_all-returns it _ _ =
+    let next = rw it.in-None.is at it.next.ensures.value in
+    ended it.end-vals (ap (all_vals it.args.types.now.types) next.lower.0) it.tys.invariant
+
+pub lower-scope-locals-preserved {𝓁} : needs.lower-scope-locals-preserved-goal {𝓁}
+lower-scope-locals-preserved it =
+    let next = rw it.in-Some.is at it.next.ensures.value in
+    let table = it.args.types.now.types in
+    let ty = it.in-Some.field-0.now in
+    let (first, count) = rw next.lower at it.locals.invariant in
+    let type = it.get.ensures.value _ it.in_ok-get.is in
+    let top : it.in_ok-top.field-0 ≡ it.locals.top + count_of table ty =
+        it.sum-top.ensures.value _ it.in_ok-top.is ∙ ap (it.locals.top +◌) (it.len.ensures.value ∙ simp type) in
+    rw top
+      (onward [ record { ty = ty; first = it.locals.top } ] _ it.push.ensures.value refl first,
+        omega count)
+
+pub lower-scope-returns {𝓁} : needs.lower-scope-returns-goal {𝓁}
+lower-scope-returns it _ ok =
+    let next = rw it.in-None.is at it.next.ensures.value in
+    let table = it.args.types.now.types in
+    let (first, count) = rw next.lower.0 at it.locals.invariant in
+    let frame = it.align_up.ensures.value _ it.in_ok-align_up.is in
+    let used = it.frame_of.ensures.value _ it.in_ok-frame_of.is in
+    let all : it.locals.locals ≡ slots table it.args.it.now.locals 0 = ended refl refl first in
+    let top : it.locals.top ≡ width table it.args.it.now.locals = omega count in
+    rw (sym (same_ok ok)) (rw (all, top, frame, used) refl)
+
+pub lower-function-returns {𝓁} : needs.lower-function-returns-goal {𝓁}
+lower-function-returns it _ ok =
+    let scope = it.scope-scope.ensures.value _ it.in_ok-scope.is in
+    let body = it.body-body.ensures.value _ it.in_ok-body.is in
+    let all : it.then-body.result ≡ Then (body_code it.in_ok-scope.field-0 it.args.it.now.body [] 0) (Plain [ Instr.Unreachable ]) =
+        simp (it.then-body.ensures.value, body, it.push-3.ensures.value, it.new-end.ensures.value) in
+    let frame = it.in_ok-scope.field-0.frame in
+    let code : it.if-frame-gt0.code ≡ function_code it.in_ok-scope.field-0 it.args.it.now.body = elim it.if-frame-gt0.branch [
+      | inl some_way ↦
+          simp (some_way.code-is, some_way.then-code.ensures.value, some_way.enter.ensures.value _ some_way.in_ok-enter.is, all, the (ltb 0 frame ≡ true) (grind some_way.if-frame-gt0.is))
+      | inr no_way ↦ simp (no_way.code-is, all, the (ltb 0 frame ≡ false) (grind no_way.if-frame-gt0.is))
+    ] in
+    let rest : it.in_ok-ok_or.field-0.now ≡ drop it.args.it.now.params it.args.it.now.locals = grind in
+    let locals : it.borrow-push-2.new ≡ (function_of it.args.types it.args.it.now).locals =
+        simp (it.push-2.ensures.value, it.push.ensures.value, it.add_all.ensures.value _ it.in_ok-add_all.is, it.new-locals.ensures.value, rest, append_assoc) in
+    rw (sym (same_ok ok)) (rw (locals, code, scope) refl)
+
+pub lower-lower-functions-preserved {𝓁} : needs.lower-lower-functions-preserved-goal {𝓁}
+lower-lower-functions-preserved it =
+    let types = the (RefValue Types) (record { now = it.args.program.now.types }) in
+    let all = it.args.program.now.functions in
+    let first = take it.functions.index all in
+    let function = it.element-value.value in
+    let (signatures, functions) = it.functions.invariant in
+    let next : (it.functions.index + 1) % address_space it.target ≡ suc it.functions.index = grind in
+    let is : get_elem? all it.functions.index ≡ some function = rw it.deref-it.ensures.value at it.element-value.is in
+    rw (next, take_next all it.functions.index function is, map-append (signature_of it.args.program.now.types.types) first [ function ],
+        map-append (function_of types) first [ function ])
+      (it.push.ensures.value ∙ rw signatures (ap (λ it. map (signature_of types.now.types) first ++ [ it ]) (it.signature.ensures.value _ it.in-Ok.is)),
+        it.push-in-Ok.ensures.value ∙ rw functions (ap (λ it. map (function_of types) first ++ [ it ]) (it.function.ensures.value _ it.in-Ok-function.is)))
+
+pub lower-lower-returns {𝓁} : needs.lower-lower-returns-goal {𝓁}
+lower-lower-returns it _ ok =
+    let all = it.args.program.now.functions in
+    let (signatures, functions) = it.functions.invariant in
+    let every : take it.functions.index all ≡ all = take_of_length-le all (omega (it.functions-test.is, it.len.ensures.value)) in
+    let exports : it.copied.result ≡ it.args.program.now.exports = it.copied.ensures.value ∙ it.deref.ensures.value in
+    rw (sym (same_ok ok)) (rw (rw every at signatures, rw every at functions, exports) refl)

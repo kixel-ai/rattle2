@@ -1,0 +1,64 @@
+-- What each loop keeps true, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hls_parts.crate.given as given
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.hls_parts.specs use Among, Each, IsEdge, IsIn, Kept, Waits, all_shown, drop, shown_as
+from Rattle.hls_rendition.specs use is_gap
+from RattleGenerated.Prelude use Some, true, ⊤, ◌++◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.List use length, take
+
+abbrev pub index-recent {𝓁} : given.index-recent-given {𝓁, _}
+index-recent = record {
+  recent = λ now. now.count ≤ length now.rows.now;
+  recent-measure = λ now. length now.rows - now.count;
+}
+
+abbrev pub index-impl-Index-follow {𝓁} : given.index-impl-Index-follow-given {𝓁, _}
+index-impl-Index-follow = record {
+  rows = λ now. (now.at ≤ length now.rows) × Kept now.args.self.old (all_shown now.rows) now.at now.self.old now.had;
+  rows-measure = λ now. length now.rows - now.at;
+}
+
+abbrev pub index-impl-Index-want {𝓁} : given.index-impl-Index-want-given {𝓁, _}
+index-impl-Index-want = record {
+  older = λ now. (count : ℕ) × (now.had.old ≡ drop count now.args.had.old);
+  older-measure = λ now. length now.had;
+}
+
+abbrev pub index-impl-Index-position {𝓁} : given.index-impl-Index-position-given {𝓁, _}
+index-impl-Index-position = record {
+  cuts = λ now. (now.at ≤ length now.self.now.cuts) × Each (λ it. it.id ≢ now.id) (take now.at now.self.now.cuts);
+  cuts-measure = λ now. length now.self.cuts - now.at;
+}
+
+abbrev pub index-impl-Index-show {𝓁} : given.index-impl-Index-show-given {𝓁, _}
+index-impl-Index-show = record {
+  held = λ now. (now.count ≤ length now.rows.now)
+      × Each (λ row. (is_gap row.row ≡ true) ⊎ Waits now.self.now.cuts row) (drop now.count (all_shown now.rows.now))
+      × ((it : _) → now.held ≡ Some it → Among (λ row. row ≡ shown_as it.now) (drop now.count (all_shown now.rows.now)));
+  held-measure = λ now. now.count;
+}
+
+abbrev pub index-impl-Index-is_after_held {𝓁} : given.index-impl-Index-is_after_held-given {𝓁, _}
+index-impl-Index-is_after_held = record {
+  gaps = λ now. ⊤;
+  gaps-measure = λ now. now.at;
+}
+
+abbrev pub index-impl-Index-find {𝓁} : given.index-impl-Index-find-given {𝓁, _}
+index-impl-Index-find = record {
+  cuts = λ now. Each (IsIn now.self.now.cuts) now.cuts-iterator;
+}
+
+abbrev pub reload-impl-Index-edge {𝓁} : given.reload-impl-Index-edge-given {𝓁, _}
+reload-impl-Index-edge = record {
+  newer = λ now. (done : _) × (now.self.now.cuts ≡ done ++ now.newer-iterator) × IsEdge done now.edge;
+}
+
+abbrev pub reload-impl-Index-is_cutting {𝓁} : given.reload-impl-Index-is_cutting-given {𝓁, _}
+reload-impl-Index-is_cutting = record {
+  listed = λ now. Each (IsIn now.self.now.cuts) now.listed-iterator;
+}

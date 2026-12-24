@@ -1,0 +1,316 @@
+-- What each line of a report has to be, for any text.
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌
+from Rattle.snek_goals.specs.Pieces use Ref, Text, after, has, is, is_empty, number, pieces, ref, split, trimmed
+from Rattle.snek_goals.types use
+    Advice, Contract, Count, Detail, Empty, Error, Fact, Facts, Goal, Gone, Hint, InFact, InGoal, More, Nothing, Odd, Outside, Place,
+    Shown, Source, Told, Top, Unknown, goals-Below as Below, goals-Goal as GoalOf, goals-Kind as Kind, goals-Last as Last,
+    goals-Line as Line, goals-Part as Part, goals-Reader as Reader
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from text.TextBytes use bytes
+
+-- ---- The forms of lines
+
+abbrev pub when : Bool → Option ℕ → Option ℕ
+when it number = cond it number None
+
+abbrev pub count_in : Ref × Option Ref → Option ℕ
+count_in (_, None) = None
+count_in (digits, Some rest) = elim (after (bytes "error") rest.now) [
+  | None ↦ None
+  | Some end ↦ when (is_empty end.now || is (bytes "s") end.now) (number digits.now)
+]
+
+-- `found N errors`
+abbrev pub count : Text → Option ℕ
+count text = elim (after (bytes "found ") text) [ None ↦ None | Some rest ↦ count_in (split 32 rest.now) ]
+
+abbrev pub function_in : Ref × Option Ref → Option Ref
+function_in (_, None) = None
+function_in (name, Some rest) = cond (has (after (bytes " has goals that ") rest.now)) (Some name) None
+
+-- The function whose goals are open, by an error's message.
+abbrev pub function : Text → Option Ref
+function message = elim (after (bytes "`") message) [ None ↦ None | Some rest ↦ function_in (split 96 rest.now) ]
+
+-- Whether an error is about goals.
+abbrev pub has_goals : Text → Bool
+has_goals message = has (function message) || is (bytes "these invariants of its values aren't proved") message
+
+abbrev pub At : Type 0
+At = Ref × ℕ × ℕ
+
+abbrev pub at : Ref → Option ℕ → Option ℕ → Option At
+at file (Some line) (Some column) = Some (file, line, column)
+at _ _ _ = None
+
+abbrev pub line_in : Ref → Ref × Option Ref → Option At
+line_in _ (_, None) = None
+line_in file (line, Some column) = at file (number line.now) (number column.now)
+
+abbrev pub file_in : Ref × Option Ref → Option At
+file_in (_, None) = None
+file_in (file, Some rest) = line_in file (split 58 rest.now)
+
+abbrev pub place : Text → Option At
+place text = file_in (split 58 text)
+
+-- ` --> FILE:LINE:COLUMN`
+abbrev pub arrow : Text → Option (Option At)
+arrow text = elim (after (bytes "--> ") (trimmed text)) [ None ↦ None | Some rest ↦ Some (place rest.now) ]
+
+abbrev pub is_margin : Text → Bool
+is_margin [] = true
+is_margin (first ∷ rest) = (eqb first 32 || (eqb first 124 || eqb first 94)) && is_margin rest
+
+abbrev pub source_in : Ref × Option Ref → Bool
+source_in (_, None) = false
+source_in (digits, Some rest) = has (number digits.now) && has (after (bytes "| ") rest.now)
+
+-- The three lines that show a place, by how many are left.
+abbrev pub shows : ℕ → Text → Bool
+shows left text = cond (eqb left 2) (source_in (split 32 text)) (is_margin text)
+
+abbrev pub Name : Type 0
+Name = Ref × Bool × Ref
+
+abbrev pub name_in : Ref → Ref × Option Ref → Option Name
+name_in rest (name, None) = cond (is_empty name.now) None (Some (name, false, rest))
+name_in rest (name, Some more) = cond (is_empty name.now) None (cond (is_empty more.now) (Some (name, true, rest)) None)
+
+abbrev pub word_in : Ref × Option Ref → Option Name
+word_in (_, None) = None
+word_in (word, Some rest) = name_in rest (split 44 word.now)
+
+-- A name with no space and no comma in it, whether a comma follows, and what is after the space below that.
+abbrev pub name : Text → Option Name
+name text = word_in (split 32 text)
+
+abbrev pub fact_in : Option Name → Option (Ref × Ref)
+fact_in None = None
+fact_in (Some (_, true, _)) = None
+fact_in (Some (name, false, rest)) = elim (after (bytes ":") rest.now) [
+  | None ↦ None
+  | Some claim ↦ cond (is_empty claim.now) (Some (name, claim))
+      (elim (after (bytes " ") claim.now) [ None ↦ None | Some claim ↦ Some (name, claim) ])
+]
+
+-- `NAME : TYPE`, or `NAME :` if all of its type is below.
+abbrev pub fact : Text → Option (Ref × Ref)
+fact text = fact_in (name text)
+
+abbrev pub made : Bool → Ref → Option ℕ → Ref → GoalOf
+made by_hand name line claim = record { name = name; line = line; claim = claim; is_by_hand = by_hand }
+
+abbrev pub claim_in : Bool → Ref → Ref × Option Ref → Option GoalOf
+claim_in _ _ (_, None) = None
+claim_in by_hand name (digits, Some rest) = elim (after (bytes ": ") rest.now) [
+  | None ↦ None
+  | Some claim ↦ elim (number digits.now) [ None ↦ None | Some line ↦ Some (made by_hand name (Some line) claim) ]
+]
+
+abbrev pub goal_in : Bool → Option Name → Option GoalOf
+goal_in _ None = None
+goal_in by_hand (Some (name, false, rest)) =
+    elim (after (bytes ": ") rest.now) [ None ↦ None | Some claim ↦ Some (made by_hand name None claim) ]
+goal_in by_hand (Some (name, true, rest)) =
+    elim (after (bytes "line ") rest.now) [ None ↦ None | Some rest ↦ claim_in by_hand name (split 32 rest.now) ]
+
+-- `NAME : CLAIM` or `NAME, line LINE : CLAIM`
+abbrev pub goal : Bool → Text → Option GoalOf
+goal by_hand text = goal_in by_hand (name text)
+
+abbrev pub goal_start : Text → Option (Bool × Ref)
+goal_start line = elim (after (bytes "goal ") line) [
+  | Some rest ↦ Some (false, rest)
+  | None ↦ elim (after (bytes "by hand ") line) [ None ↦ None | Some rest ↦ Some (true, rest) ]
+]
+
+-- ---- What a line is, given those above it
+
+abbrev pub Read : Type 0
+Read = Reader × Kind
+
+abbrev pub is_goal : Last → Bool
+is_goal InGoal = true
+is_goal _ = false
+
+abbrev pub is_fact : Last → Bool
+is_fact InFact = true
+is_fact _ = false
+
+-- Whatever belongs to a line that can't be read has to be seen too.
+abbrev pub unread : Reader → Read
+unread now = (record now { last = Nothing }, Unknown)
+
+abbrev pub in_part : Reader → Part → Reader
+in_part now part = record now { part = part }
+
+abbrev pub is_way : Text → Bool
+is_way line = has (after (bytes " ") line) || (has (after (bytes "|") line) || has (after (bytes "}") line))
+
+abbrev pub is_known : Reader → Option (Ref × Ref) → Read
+is_known now None = unread now
+is_known now (Some (name, claim)) = (record now { last = InFact }, Fact name claim 0)
+
+-- A line two spaces further in than the goals.
+abbrev pub further : Reader → Text → Read
+further now line = elim (after (bytes "-- no longer known: ") line) [
+  | Some names ↦ (record now { last = Nothing }, Gone names)
+  | None ↦ elim (after (bytes "-- ") line) [
+    | Some note ↦ (now, cond (is_goal now.last) (Hint note) Detail)
+    | None ↦ cond (is_way line) (cond (is_fact now.last) (now, More) (unread now)) (is_known now (fact line))
+  ]
+]
+
+-- A line among the goals that isn't one.
+abbrev pub known : Reader → Text → Read
+known now line = cond (has (after (bytes "-- the contract of ") line)) (record now { part = Contract; last = Nothing }, Detail)
+  (elim (after (bytes "given ") line) [
+    | Some rest ↦ (record now { last = Nothing }, cond (has (fact rest.now)) Detail Unknown)
+    | None ↦ elim (after (bytes "  ") line) [
+      | Some line ↦ further now line.now
+      | None ↦ cond now.has_goal (in_part now Advice, Detail) (unread now)
+    ]
+  ])
+
+abbrev pub is_goal_line : Reader → Option GoalOf → Read
+is_goal_line now None = unread now
+is_goal_line now (Some goal) = (record now { last = InGoal; has_goal = true }, Goal goal)
+
+abbrev pub inside_part : Part → Reader → Text → Read
+inside_part Facts now line =
+    elim (goal_start line) [ None ↦ known now line | Some (by_hand, rest) ↦ is_goal_line now (goal by_hand rest.now) ]
+inside_part Contract now line = elim (goal_start line) [
+  | None ↦ (in_part now (cond (has (after (bytes "-- the goals of ") line)) Facts Contract), Detail)
+  | Some _ ↦ unread now
+]
+inside_part _ now line = elim (goal_start line) [ None ↦ (now, Detail) | Some _ ↦ unread now ]
+
+-- A line of an error that has goals.
+abbrev pub inside : Reader → Text → Read
+inside now text = elim (after (bytes "    ") text) [ None ↦ unread now | Some line ↦ inside_part now.part now line.now ]
+
+-- Whether a line has the form of a goal.
+abbrev pub starts_goal : Option (Bool × Ref) → Bool
+starts_goal None = false
+starts_goal (Some (by_hand, rest)) = has (goal by_hand rest.now)
+
+abbrev pub says_goal : Text → Bool
+says_goal text = elim (after (bytes "    ") text) [ None ↦ false | Some line ↦ starts_goal (goal_start line.now) ]
+
+-- A line of an error that has none.
+abbrev pub told : Reader → Text → Read
+told now text = (now, cond (says_goal text) Unknown Detail)
+
+abbrev pub below : Reader → Bool → Text → Read
+below now goals text = cond goals (inside (in_part now Facts) text) (told (in_part now Told) text)
+
+abbrev pub top : Reader → Bool → Text → Option (Option At) → Read
+top now goals text None = below now goals text
+top now _ _ (Some None) = (in_part now Odd, Unknown)
+top now goals _ (Some (Some (file, line, column))) = (in_part now (Shown goals 3), Place file line column)
+
+abbrev pub in_error : Part → Reader → Text → Read
+in_error Outside now _ = (now, Unknown)
+in_error Odd now _ = (now, Unknown)
+in_error (Top goals) now text = top now goals text (arrow text)
+in_error (Shown goals left) now text =
+    cond (ltb 0 left && shows left text) (in_part now (Shown goals (left - 1)), Source) (below now goals text)
+in_error Told now text = told now text
+in_error _ now text = inside now text
+
+abbrev pub most : ℕ
+most = 100
+
+-- It is right about how many errors come before it, or one was misread.
+abbrev pub counted : Reader → ℕ → Kind
+counted now count =
+    cond (leb count most && eqb count now.errors) (Count 0) (cond (ltb most count && eqb now.errors most) (Count (count - most)) Unknown)
+
+abbrev pub opened : Reader → Bool → Reader
+opened now goals =
+    record { part = Top goals; last = Nothing; has_goal = false; errors = cond (leb now.errors most) (now.errors + 1) now.errors }
+
+abbrev pub read_some : Reader → Text → Read
+read_some now text = elim (count text) [
+  | Some count ↦ (in_part now Outside, counted now count)
+  | None ↦ elim (after (bytes "error: ") text) [
+    | Some message ↦ (opened now (has_goals message.now), Error message (function message.now) (has_goals message.now))
+    | None ↦ in_error now.part now text
+  ]
+]
+
+abbrev pub read : Reader → Text → Read
+read now [] = (in_part now Outside, Empty)
+read now (first ∷ rest) = read_some now (first ∷ rest)
+
+abbrev pub line : Ref → Kind → Line
+line text kind = record { text = text; kind = kind }
+
+unfoldable pub read_all : Reader → List Ref → List Line
+read_all _ [] = []
+read_all now (first ∷ rest) = line first (read now first.now).1 ∷ read_all (read now first.now).0 rest
+
+-- ---- And given those below it
+
+abbrev pub is_one_of : Text → List Ref → Bool
+is_one_of _ [] = false
+is_one_of name (word ∷ rest) = is name (split 44 word.now).0.now || is_one_of name rest
+
+-- Whether a name is one of these, which have a comma and a space between them.
+abbrev pub is_among : Text → Text → Bool
+is_among name names = is_one_of name (pieces 32 names)
+
+abbrev pub ends : Text → Kind → Bool
+ends _ (Error _ _ _) = true
+ends name (Gone names) = is_among name names.now
+ends _ _ = false
+
+unfoldable pub reach : Text → List Line → ℕ
+reach _ [] = 0
+reach name (first ∷ rest) = cond (ends name first.kind) 0 (suc (reach name rest))
+
+abbrev pub with : Kind → Below → Below
+with (Error _ _ _) _ = record { has_goal = false; uses = false }
+with (Goal goal) found = record { has_goal = true; uses = not goal.is_by_hand || found.uses }
+with _ found = found
+
+-- What is below a line in the same error.
+abbrev pub found_in : List Line → Below
+found_in [] = record { has_goal = false; uses = false }
+found_in (first ∷ rest) = with first.kind (found_in rest)
+
+abbrev pub settled_kind : Kind → Below → List Line → Kind
+settled_kind (Error message function goals) found _ = Error message function (goals && not found.has_goal)
+settled_kind (Fact name claim _) found below = cond found.uses (Fact name claim (reach name.now below)) Unknown
+settled_kind More found _ = cond found.uses More Unknown
+settled_kind kind _ _ = kind
+
+abbrev pub settle_first : Line → List Line → List Line
+settle_first first rest = line first.text (settled_kind first.kind (found_in rest) rest) ∷ rest
+
+unfoldable pub settled : List Line → List Line
+settled [] = []
+settled (first ∷ rest) = settle_first first (settled rest)
+
+abbrev pub start : Reader
+start = record { part = Outside; last = Nothing; has_goal = false; errors = 0 }
+
+-- What `parse` gives for a text.
+unfoldable pub report : Text → List Line
+report text = settled (read_all start (pieces 10 text))
+
+abbrev pub may_use : Option Line → Option Line → ℕ → Bool
+may_use (Some goal) (Some fact) apart = elim goal.kind [
+  | Goal it ↦ elim fact.kind [ Fact _ _ reach ↦ not it.is_by_hand && leb apart reach | _ ↦ false ]
+  | _ ↦ false
+]
+may_use _ _ _ = false
+
+-- Whether the goal on one line may use the fact on another.
+abbrev pub uses : List Line → ℕ → ℕ → Bool
+uses lines goal fact = ltb fact goal && may_use (get_elem? lines goal) (get_elem? lines fact) (goal - fact)

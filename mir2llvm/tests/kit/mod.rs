@@ -2,29 +2,15 @@
 
 pub mod caller;
 pub mod cases;
+pub mod packaged;
+pub mod platforms;
 pub mod replay;
 pub mod tools;
 
-use mir2llvm::{Binding, Options, Request, Target};
+use mir2llvm::{Binding, Options, Request};
 use rattle_ir::interface::{self, Interface};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-
-/// What the command line calls a target.
-pub fn name(target: Target) -> &'static str {
-    match target {
-        Target::LinuxX64 => "linux-x64",
-        Target::LinuxArm64 => "linux-arm64",
-        Target::MacX64 => "mac-x64",
-        Target::MacArm64 => "mac-arm64",
-        Target::IosArm64 => "ios-arm64",
-        Target::AndroidX64 => "android-x64",
-        Target::AndroidArm64 => "android-arm64",
-        Target::WindowsX64 => "windows-x64",
-        Target::WindowsArm64 => "windows-arm64",
-        _ => unreachable!("a target without a name"),
-    }
-}
 
 /// What the `[c]` of a crate says.
 pub struct Foreign {
@@ -63,6 +49,11 @@ pub fn foreign(folder: &Path) -> Result<Foreign, String> {
     })
 }
 
+/// The last name of a path.
+pub fn end(path: &str) -> &str {
+    path.rsplit("::").next().unwrap_or(path)
+}
+
 /// A Rattle crate that has a translation.
 pub struct Crate {
     pub folder: PathBuf,
@@ -70,6 +61,8 @@ pub struct Crate {
     pub interface: Interface,
     /// The functions that `snek.toml` exports to Rust.
     pub exports: Vec<String>,
+    /// The functions that `snek.toml` has the interpreter run.
+    interpreted: Vec<String>,
     /// The crates that a module of Rust stands in for.
     pub stand_ins: Vec<String>,
 }
@@ -80,12 +73,12 @@ impl Crate {
         let text = std::fs::read_to_string(&path).map_err(|it| format!("{path:?}: {it}"))?;
         let manifest: toml::Table = text.parse().map_err(|it| format!("{path:?}: {it}"))?;
         let rs = manifest.get("rs").ok_or("the crate has no [rs]")?;
-        let exports = rs.get("exports").and_then(|it| it.as_array());
-        let exports: Vec<String> = exports
-            .ok_or("the crate has no exports")?
-            .iter()
-            .filter_map(|it| it.as_str().map(String::from))
-            .collect();
+        let list = |key: &str| -> Vec<String> {
+            let all = rs.get(key).and_then(|it| it.as_array());
+            let all = all.into_iter().flatten();
+            all.filter_map(|it| it.as_str().map(String::from)).collect()
+        };
+        let exports = list("exports");
         let stand_ins = rs.get("stand-ins").and_then(|it| it.as_table());
         let stand_ins = stand_ins.map(|it| it.keys().cloned().collect());
         let first = exports.first().ok_or("the crate has no exports")?;
@@ -96,8 +89,24 @@ impl Crate {
             mir: rattle_ir::proof::mir(folder)?,
             interface: interface::parse(name, &text)?,
             exports,
+            interpreted: list("interpreted"),
             stand_ins: stand_ins.unwrap_or_default(),
         })
+    }
+
+    /// The functions that Rattle's interpreter ran on each line of `mir/cases.txt`, but those that only a program of the tests has.
+    pub fn recorded(&self) -> Result<Vec<String>, String> {
+        let is_recorded = |it: &&String| {
+            let is_there = |line: &str| line.starts_with(&format!("fn {it}("));
+            let file = self.folder.join(format!("mir/{}.txt", end(it)));
+            file.exists() && self.mir.lines().any(is_there)
+        };
+        Ok(self
+            .interpreted
+            .iter()
+            .filter(is_recorded)
+            .cloned()
+            .collect())
     }
 
     pub fn translate(&self, exports: &[String], options: &Options) -> Result<String, String> {

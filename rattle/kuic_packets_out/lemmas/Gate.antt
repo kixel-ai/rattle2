@@ -1,0 +1,38 @@
+-- What goes in flight, call by call.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packets_out.specs.Gate use Covered, Spends
+from Rattle.kuic_packets_out.types use gate-Allowance
+from RattleGenerated.Prelude use refl, ◌≡◌, ◌≤◌
+from std.Path use ◌∙◌
+
+pub spends_then : (one two three : ℕ) (a b c : gate-Allowance) → Spends one two a b → Spends two three b c → Spends one three a c
+unfolding Spends
+spends_then one two three a b c (first, same) (second, same_) = (λ start is. second start (first start is), same_ ∙ same)
+
+-- Nothing went.
+pub spends_none : (before after : ℕ) (it : gate-Allowance) → after ≤ before → Spends before after it it
+unfolding Spends
+spends_none before after it less = (λ start is. omega (is, less), refl)
+
+pub spends : (before after : ℕ) (old new : gate-Allowance) → ((start : ℕ) → Covered start before old → Covered start after new)
+    → new.beyond.keep_alive ≡ old.beyond.keep_alive → Spends before after old new
+unfolding Spends
+spends before after old new covers same = (covers, same)
+
+pub spends_covered : (start before after : ℕ) (old new : gate-Allowance) → Spends before after old new → Covered start before old → Covered start after new
+unfolding Spends
+spends_covered start before after old new is covered = is.0 start covered
+
+pub spends_keep_alive : (before after : ℕ) (old new : gate-Allowance) → Spends before after old new → new.beyond.keep_alive ≡ old.beyond.keep_alive
+unfolding Spends
+spends_keep_alive before after old new is = is.1
+
+-- Packets left before, or after.
+pub spends_first : (before mid after : ℕ) (old new : gate-Allowance) → Spends mid after old new → mid ≤ before → Spends before after old new
+spends_first before mid after old new is less = spends_then before mid after old old new (spends_none before mid old less) is
+
+pub spends_last : (before mid after : ℕ) (old new : gate-Allowance) → Spends before mid old new → after ≤ mid → Spends before after old new
+spends_last before mid after old new is less = spends_then before mid after old new new is (spends_none mid after new less)
+
+pub spends_between : (one two three four : ℕ) (a b c : gate-Allowance) → Spends one two a b → Spends three four b c → three ≤ two → Spends one four a c
+spends_between one two three four a b c first second less = spends_then one three four a b c (spends_last one two three a b first less) second

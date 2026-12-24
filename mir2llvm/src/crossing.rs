@@ -560,14 +560,10 @@ impl<'t> Emitter<'t, '_> {
                 value::returns(&mut code, &typed);
             }
         }
-        let storage = match self.options.target.triple().contains("windows") {
-            true => "dllexport ",
-            false => "",
-        };
         let symbol =
             planted!(self.options, WrongSymbol => format!("{symbol}_"), symbol.to_string());
         Ok(format!(
-            "\n; {path}\ndefine {storage}{} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
+            "\n; {path}\ndefine {} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
             result_text(way),
             own.join(", "),
             code.text

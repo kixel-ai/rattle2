@@ -1,0 +1,71 @@
+-- Parts of a text, as `src/pieces.rt` takes them.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub Text : Type 0
+Text = List ℕ
+
+abbrev pub Ref : Type 0
+Ref = RefValue Text
+
+abbrev pub ref : Text → Ref
+ref text = record { now = text }
+
+-- The text after a word that it starts with.
+unfoldable pub after : Text → Text → Option Ref
+after [] text = Some (ref text)
+after (_ ∷ _) [] = None
+after (one ∷ word) (other ∷ text) = cond (eqb other one) (after word text) None
+
+abbrev pub is_empty : Text → Bool
+is_empty [] = true
+is_empty (_ ∷ _) = false
+
+abbrev pub has : {A : Type 0} → Option A → Bool
+has None = false
+has (Some _) = true
+
+abbrev pub if_empty : Option Ref → Bool
+if_empty None = false
+if_empty (Some rest) = is_empty rest.now
+
+abbrev pub is : Text → Text → Bool
+is word text = if_empty (after word text)
+
+abbrev pub with_first : ℕ → Ref × Option Ref → Ref × Option Ref
+with_first first parts = (ref (first ∷ parts.0.now), parts.1)
+
+-- What is before the first of this byte, and what is after it if there is one.
+unfoldable pub split : ℕ → Text → Ref × Option Ref
+split _ [] = (ref [], None)
+split byte (first ∷ rest) = cond (eqb first byte) (ref [], Some (ref rest)) (with_first first (split byte rest))
+
+unfoldable pub trimmed : Text → Text
+trimmed [] = []
+trimmed (first ∷ rest) = cond (eqb first 32) (trimmed rest) (first ∷ rest)
+
+-- The number that this digit makes after those that made `value`, if it is under 2 ^ 64.
+unfoldable pub with_digit : ℕ → ℕ → Option ℕ
+with_digit value digit =
+    cond (leb 48 digit && (leb digit 57 && ltb (value * 10 + (digit - 48)) (2 ^ 64))) (Some (value * 10 + (digit - 48))) None
+
+unfoldable pub number_from : ℕ → Text → Option ℕ
+number_from value [] = Some value
+number_from value (digit ∷ rest) = elim (with_digit value digit) [ None ↦ None | Some more ↦ number_from more rest ]
+
+unfoldable pub number : Text → Option ℕ
+number [] = None
+number (first ∷ rest) = number_from 0 (first ∷ rest)
+
+-- The parts of a text between these bytes. There is always one.
+abbrev pub onto_first : ℕ → List Ref → List Ref
+onto_first _ [] = []
+onto_first byte (first ∷ rest) = ref (byte ∷ first.now) ∷ rest
+
+unfoldable pub pieces : ℕ → Text → List Ref
+pieces _ [] = ref [] ∷ []
+pieces byte (first ∷ rest) = cond (eqb first byte) (ref [] ∷ pieces byte rest) (onto_first first (pieces byte rest))

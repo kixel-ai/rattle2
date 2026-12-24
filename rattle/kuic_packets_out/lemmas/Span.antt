@@ -1,0 +1,85 @@
+-- The numbers of some calls, one after the other.
+mod Span {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_loss.specs.Lemmas.Once {𝓁} use by_another, joined_under
+from Rattle.kuic_loss.specs.Once {𝓁} use History
+from Rattle.kuic_loss.specs.Timer {𝓁} use Joined
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_out.specs.Span {𝓁} use Below, Spans
+from Rattle.kuic_sent.specs {𝓁} use Under, Value, loads, sent
+from Rattle.kuic_sent.specs.Leaving use Leaves
+from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use under_leaves, under_less
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from RattleGenerated.Prelude use List, None, Option, Some, [], refl, ◌++◌, ◌+◌, ◌<◌, ◌≢◌, ◌≤◌, ◌∷◌
+from std.Path use subst, sym
+
+abbrev Calls : Type 0
+Calls = List (flight-Outstanding × Option (ℕ × Value))
+
+earlier : (space : SpaceId) (low high : ℕ) (old : flight-Outstanding) (steps : Calls) (new : flight-Outstanding) → low ≤ high
+    → History space high old steps new → History space low old steps new
+earlier space low high old [] new less is = is
+earlier space low high old ((mid, None) ∷ rest) new less (leaves, more) = (leaves, earlier space low high mid rest new less more)
+earlier space low high old ((mid, Some it) ∷ rest) new less (joined, above, more) = (joined, omega (less, above), more)
+
+later : (steps : Calls) (low high : ℕ) → low ≤ high → Below steps low → Below steps high
+later [] low high less is = tt
+later ((mid, None) ∷ rest) low high less is = later rest low high less is
+later ((mid, Some it) ∷ rest) low high less (first, others) = (omega (less, first), later rest low high less others)
+
+joins : (space : SpaceId) (before mid : ℕ) (one : flight-Outstanding) (first : Calls) (two : flight-Outstanding) (second : Calls) (three : flight-Outstanding)
+    → before ≤ mid → History space before one first two → Below first mid → History space mid two second three → History space before one (first ++ second) three
+joins space before mid one [] two second three less is below more =
+    subst (λ start. History space before start second three) is (earlier space before mid two second three less more)
+joins space before mid one ((after, None) ∷ rest) two second three less (leaves, is) below more =
+    (leaves, joins space before mid after rest two second three less is below more)
+joins space before mid one ((after, Some it) ∷ rest) two second three less (joined, above, is) (here, below) more =
+    (joined, above, joins space (it.0 + 1) mid after rest two second three (omega (here)) is below more)
+
+both : (first second : Calls) (mid after : ℕ) → mid ≤ after → Below first mid → Below second after → Below (first ++ second) after
+both [] second mid after less one two = two
+both ((_, None) ∷ rest) second mid after less one two = both rest second mid after less one two
+both ((_, Some it) ∷ rest) second mid after less (here, one) two = (omega (less, here), both rest second mid after less one two)
+
+pub spans_then : (space : SpaceId) (before mid after : ℕ) (one two three : flight-Outstanding)
+    → Spans space before one two mid → Spans space mid two three after → Spans space before one three after
+unfolding Spans
+spans_then space before mid after one two three (first, is, below, less) (second, more, under, up) =
+    (first ++ second, joins space before mid one first two second three less is below more, both first second mid after up below under, omega (less, up))
+
+pub spans_leaves : (space : SpaceId) (before after : ℕ) (old new : flight-Outstanding) → before ≤ after
+    → Leaves (loads (sent old space)) (loads (sent new space)) → Spans space before old new after
+unfolding Spans
+spans_leaves space before after old new less leaves = ((new, None) ∷ [], (leaves, refl), tt, less)
+
+pub spans_joined : (space : SpaceId) (before after number : ℕ) (old new : flight-Outstanding) (packet : Value) → before ≤ number → number < after
+    → Joined old new space number packet → Spans space before old new after
+unfolding Spans
+spans_joined space before after number old new packet above under joined =
+    ((new, Some (number, packet)) ∷ [], (joined, above, refl), (under, tt), omega (above, under))
+
+-- The other spaces.
+pub spans_another : (space at : SpaceId) (before after number : ℕ) (old new : flight-Outstanding) (packet : Value) → before ≤ after
+    → Joined old new at number packet → space ≢ at → Spans space before old new after
+spans_another space at before after number old new packet less joined other =
+    spans_leaves space before after old new less (by_another old new space at number packet joined other)
+
+history_under : (space : SpaceId) (before after : ℕ) (old : flight-Outstanding) (steps : Calls) (new : flight-Outstanding) → before ≤ after → Below steps after
+    → History space before old steps new → Under old space before → Under new space after
+history_under space before after old [] new less below is under = under_less new space before after less (subst (λ it. Under it space before) (sym is) under)
+history_under space before after old ((mid, None) ∷ rest) new less below (leaves, more) under =
+    history_under space before after mid rest new less below more (under_leaves old mid space before leaves under)
+history_under space before after old ((mid, Some it) ∷ rest) new less (here, below) (joined, above, more) under =
+    history_under space (it.0 + 1) after mid rest new (omega here) below more (joined_under old mid space before it.0 (it.0 + 1) it.1 joined above omega under)
+
+-- All that is in flight has a lower number than what comes next, before and after.
+pub spans_under : (space : SpaceId) (before after : ℕ) (old new : flight-Outstanding) → Spans space before old new after → Under old space before → Under new space after
+unfolding Spans
+spans_under space before after old new (steps, is, below, less) under = history_under space before after old steps new less below is under
+
+-- What `kuic_loss` counts by.
+pub spans_history : (space : SpaceId) (before after : ℕ) (old new : flight-Outstanding) → Spans space before old new after
+    → (steps : Calls) × History space before old steps new
+unfolding Spans
+spans_history space before after old new (steps, is, _, _) = (steps, is)

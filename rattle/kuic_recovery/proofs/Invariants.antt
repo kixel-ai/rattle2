@@ -2,7 +2,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.kuic_recovery.crate.given use keys-sum-given, kuic_paths-map-PathMap-is_parametric-goal
+from Rattle.kuic_recovery.crate.given use keys-sum-given, kuic_paths-map-PathMap-is_parametric-goal,
+  streams-impl-kuic_probe-bandwidth-Streams-for-Toy-write_duplicates-given
+from Rattle.kuic_frame.specs.Rooms use Stays
 from Rattle.kuic_recovery.specs.Keys use sum
 from RattleGenerated.Prelude use ◌≡◌
 from native.List use length-map
@@ -12,3 +14,8 @@ kuic_paths-map-PathMap-is_parametric = grind length-map
 
 abbrev pub keys-sum {𝓁} : keys-sum-given {𝓁, _}
 keys-sum = record { bytes = λ now. sum now.sum now.bytes-iterator ≡ sum now.args.key now.args.bytes.now }
+
+abbrev pub streams-impl-kuic_probe-bandwidth-Streams-for-Toy-write_duplicates {𝓁} : streams-impl-kuic_probe-bandwidth-Streams-for-Toy-write_duplicates-given {𝓁, _}
+streams-impl-kuic_probe-bandwidth-Streams-for-Toy-write_duplicates = record {
+  frames = λ now. Stays now.max_size now.args.packet.old now.packet.old;
+}

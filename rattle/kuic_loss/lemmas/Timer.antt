@@ -118,6 +118,16 @@ arms_drains context deadline validated received total old new arms drains = λ n
       subst (λ generation. sum (asks_to generation) (sent new space) ≡ 0) (sym drains.0) none))
   ]
 
+-- More went to the address, which is no reason for a timer.
+pub arms_sent : (context : timer-Context) (deadline : Option clock-Instant) (validated : Bool) (received before after : ℕ) (tracked : flight-Outstanding)
+    → Arms context deadline validated received before tracked → before ≤ after → Arms context deadline validated received after tracked
+unfolding Arms
+arms_sent context deadline validated received before after tracked arms more = λ none. elim (arms none) [
+    inl closed ↦ inl closed
+    | inr (inl (unknown, spent)) ↦ inr (inl (unknown, omega (spent, more)))
+    | inr (inr quiet) ↦ inr (inr quiet)
+  ]
+
 -- The handshake's packets are gone, or those of one space.
 pub dated_discard : (old new : flight-Outstanding) (before after : spaces-Spaces) (space : SpaceId) → AllDated old before → sent new space ≡ []
     → ((other : SpaceId) → other ≢ space → sent new other ≡ sent old other)

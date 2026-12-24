@@ -13,10 +13,6 @@ A group of `moq_session` says and reads what `moq-net`'s does: timed frames, com
 - **Prove** besides: times never go down within a group nor pass its end, and a reader is never given more than the size that was declared and allowed.
 - **Plant** a delta from the wrong frame, a group that ends before its last frame, a size that isn't checked, and an encoder that isn't reset between groups.
 
-## Related
-
-- [Share the stream table of both sessions](/quest/m11/moq-lite-session/stream-table.md) - it moves files that this changes a little
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

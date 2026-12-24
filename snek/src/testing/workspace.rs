@@ -272,10 +272,16 @@ impl Workspace {
                     "rattle-ir/src/proof.rs",
                 ];
                 found.extend(between.map(ToOwned::to_owned));
-                if found.contains(&format!("{folder}/tests/said/mod.rs")) {
-                    // What the tests of several crates share.
-                    found.insert("generated/sorted.rs".to_owned());
+                // What the tests of several crates share.
+                let has = |file: &str| found.contains(&format!("{folder}/tests/{file}.rs"));
+                let mut shared = Vec::new();
+                if has("said/mod") {
+                    shared.push("generated/sorted.rs".to_owned());
                 }
+                let of_sessions = ["endpoints", "model"].into_iter();
+                let of_sessions = of_sessions.filter(|file| it.ends_with("_session") && has(file));
+                shared.extend(of_sessions.map(|file| format!("generated/session_{file}.rs")));
+                found.extend(shared);
             }
         }
         found.remove(MISTAKES);

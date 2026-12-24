@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use moq_coding::SessionError;
 use moq_lite::Version;
-use session_parts::listing::Lists;
+use lite_parts::listing::Lists;
 use session_parts::pipe::Pipe;
 
 use crate::shelf::{Gone, Shelf};

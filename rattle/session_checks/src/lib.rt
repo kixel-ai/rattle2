@@ -1,0 +1,8 @@
+//! Checks of a session, whatever its protocol: two endpoints over a transport that a script moves, or one with a peer that says
+//! anything.
+//!
+//! Rattle's interpreter and the translation both run them, in the crate of each session, to compare them.
+#![total]
+
+pub mod pair;
+pub mod script;

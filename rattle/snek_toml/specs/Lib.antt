@@ -1,0 +1,8 @@
+-- The names that the crate's clauses use.
+
+pub mod Grammar
+pub mod Lemmas
+pub mod Lines
+pub mod Tokens
+unfoldable pub from Lines use *
+unfoldable pub from Tokens use *

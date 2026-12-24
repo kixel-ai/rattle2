@@ -1,0 +1,199 @@
+public_type snek_manifest::crates::Crate {
+    doc A crate, by its folder in rattle/.
+    lifetime "'a"
+    derive "Drop"
+    field "folder" "&'a [u8]" public
+    field "file" "Checked<'a>" public
+    send
+    sync
+    drop "snek_manifest::crates::Crate::impl-Drop::drop"
+}
+public_type snek_manifest::crates::Refused {
+    doc Why the files don't go together. A crate is named by its place in the list.
+    lifetime "'a"
+    derive "Drop"
+    enum
+    variant "BadName" tuple
+    doc This one can't have the name of its folder.
+    field "0" "usize" private
+    variant "NameTwice" tuple
+    doc One before it has the same name.
+    field "0" "u64" private
+    variant "PackageTwice" tuple
+    doc One before it has a package of the same name.
+    field "0" "u64" private
+    variant "NoPin" tuple
+    doc It names a pin that the root's file doesn't have.
+    field "0" "usize" private
+    field "1" "&'a [u8]" private
+    variant "NoDep" tuple
+    doc It uses a crate that isn't there.
+    field "0" "usize" private
+    field "1" "&'a [u8]" private
+    variant "Cycle" tuple
+    doc Each of these uses the next, and the last is there before.
+    field "0" "Vec<usize>" private
+    variant "NoStandIn" tuple
+    doc It has a stand-in for a crate that it doesn't use.
+    field "0" "usize" private
+    field "1" "&'a [u8]" private
+    send
+    sync
+    drop "snek_manifest::crates::Refused::impl-Drop::drop"
+}
+public_type snek_manifest::crates::Manifest {
+    doc All that the files say.
+    lifetime "'a"
+    derive "Drop"
+    field "root" "Root<'a>" public
+    field "crates" "Vec<Crate<'a>>" public
+    field "chains" "Vec<Vec<usize>>" public
+    doc For each crate those that it is proved with, each after those that it uses, so it is the last.
+    send
+    sync
+    drop "snek_manifest::crates::Manifest::impl-Drop::drop"
+}
+public_fn snek_manifest::crates::manifest {
+    doc Puts the files together. For a crate with `n` in its chain, which use `m` others in all, it takes `n * m` steps to find that, and as
+    doc many as there are crates to find each that it names.
+    total
+    lifetime "'a"
+    parameter root "Root<'a>" "snek_file::root::Root"
+    parameter crates "Vec<Crate<'a>>" "alloc::vec::Vec" "snek_manifest::crates::Crate"
+    result "Result<Manifest<'a>, Refused<'a>>" "snek_manifest::crates::Manifest" "snek_manifest::crates::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn snek_manifest::crates::name_of {
+    doc The name that Rattle has for the crate in this folder: its last part.
+    total
+    lifetime "'a"
+    parameter folder "&'a [u8]"
+    result "&'a [u8]"
+    clause "ensures"
+}
+public_fn snek_manifest::crates::place {
+    total
+    parameter crates "&[Crate<'_>]" "snek_manifest::crates::Crate"
+    parameter folder "&[u8]"
+    result "Option<usize>"
+    clause "ensures"
+}
+public_fn snek_manifest::replay::replay {
+    doc Reads the file at the root, and then for each crate its folder and its file. Each of these texts has its length before it, in four
+    doc bytes from the lowest. Writes 0 with the number of a file and what is wrong in it, or 1 with why they don't go together, or 2 with
+    doc all that they say.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_manifest::replay::replayed {
+    doc A hash of what `replay` writes, for the interpreter, which only prints numbers.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+crate snek_toml
+crate snek_tables
+crate snek_file
+public_type snek_file::checks::Checked {
+    doc What the file of a crate says, all of which fits together.
+    lifetime "'a"
+    derive "Drop"
+    field "entry" "Entry<'a>" public
+    field "stand_ins" "Vec<&'a [u8]>" public
+    doc The crates that it has a stand-in for, which it has to use.
+    field "pins" "Vec<&'a [u8]>" public
+    doc The pins that it names, which the root's file has to have.
+    send
+    sync
+    drop "snek_file::checks::Checked::impl-Drop::drop"
+}
+public_type snek_file::entry::Wanted {
+    doc What is printed of a program, and run in the interpreter.
+    lifetime "'a"
+    derive "Drop"
+    field "exports" "Vec<&'a [u8]>" public
+    doc What other languages can call. For C they are in the order of the text, where Rust's reader sorts them.
+    field "interpreted" "Vec<&'a [u8]>" public
+    field "shown" "Vec<&'a [u8]>" public
+    field "calls" "Option<&'a [u8]>" public
+    doc The function that calls each export and prints a line for each call.
+    send
+    sync
+    drop "snek_file::entry::Wanted::impl-Drop::drop"
+}
+public_type snek_file::entry::Rs {
+    doc What Rust is made of its MIR.
+    lifetime "'a"
+    derive "Drop"
+    field "package" "Option<&'a [u8]>" public
+    doc The name of its package, if that isn't its folder's.
+    field "wanted" "Wanted<'a>" public
+    send
+    sync
+    drop "snek_file::entry::Rs::impl-Drop::drop"
+}
+public_type snek_file::entry::Foreign {
+    doc The foreign code that a program is joined to, and what its proof takes as given of that.
+    lifetime "'a"
+    derive "Drop"
+    field "image" "&'a [u8]" public
+    doc The script that links the image, by its path in the checkout.
+    field "sources" "Vec<&'a [u8]>" public
+    doc The files and folders that the image comes from, by theirs.
+    field "axioms" "&'a [u8]" public
+    doc The list of axioms that the verdict may take, by its path in the crate's folder.
+    field "stack" "u64" public
+    doc How many bytes of stack that code can count on, under 4 GiB.
+    send
+    sync
+    drop "snek_file::entry::Foreign::impl-Drop::drop"
+}
+public_type snek_file::entry::Entry {
+    doc What the file of a crate says, as far as others need it.
+    lifetime "'a"
+    derive "Drop"
+    field "deps" "Vec<&'a [u8]>" public
+    doc The crates that it uses, by their folders in rattle/.
+    field "rs" "Option<Rs<'a>>" public
+    field "c" "Option<Wanted<'a>>" public
+    doc The same for C, if LLVM makes a library of it.
+    field "foreign" "Option<Foreign<'a>>" public
+    field "answers" "Option<&'a [u8]>" public
+    doc The file in its folder with what the original answers.
+    send
+    sync
+    drop "snek_file::entry::Entry::impl-Drop::drop"
+}
+public_type snek_file::root::Root {
+    doc The pinned Rattle, and where its releases and the crates' are.
+    lifetime "'a"
+    derive "Drop"
+    field "repository" "&'a [u8]" public
+    doc The repository on GitHub whose releases have the standard library and the MIR.
+    field "commit" "&'a [u8]" public
+    doc The commit of Rattle's source.
+    field "compiler" "&'a [u8]" public
+    doc The hash of the compiler that this commit builds, in 64 digits.
+    field "release" "&'a [u8]" public
+    doc The release with the proven standard library.
+    field "sha256" "&'a [u8]" public
+    doc The hash of that.
+    field "pins" "Vec<Pin<'a>>" public
+    doc What crates are ported from.
+    send
+    sync
+    drop "snek_file::root::Root::impl-Drop::drop"
+}
+public_type snek_file::root::Pin {
+    doc A commit of an upstream.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "upstream" "&'a [u8]" public
+    field "name" "&'a [u8]" public
+    send
+    sync
+    implements "Clone"
+}

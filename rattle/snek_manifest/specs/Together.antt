@@ -1,0 +1,83 @@
+-- What it takes for all files to go together, and what is wrong if they don't, with nothing of how it is found.
+-- `lemmas/Together.antt` has it that this is what is given.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.snek_file.specs.Meaning use Has
+from Rattle.snek_file.specs.Root use has_dot
+from Rattle.snek_file.types use root-Pin as Pin, root-Root as Root
+from Rattle.snek_manifest.specs.Chains use IsChain, IsCycle
+from Rattle.snek_manifest.specs.Crates use Uses, name_of, names_from, packages_from
+from Rattle.snek_manifest.types use
+    BadName, Cycle, NameTwice, NoDep, NoPin, NoStandIn, PackageTwice, crates-Crate as Crate, crates-Manifest as Manifest,
+    crates-Refused as Refused
+from Rattle.snek_tables.specs.Keys use Bytes, Ref
+from Rattle.snek_tables.specs.Sections use Apart, IsAgain
+from Rattle.snek_tables.specs.Words use is_name
+from RattleGenerated.Prelude use Some, ⊤
+from native.List use get_elem?, length
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- `UPSTREAM.PIN`, where the first dot ends the first.
+abbrev pub Names : Pin → Bytes → Type 0
+Names it name = (name ≡ it.upstream.now ++ (46 ∷ it.name.now)) × (has_dot it.upstream.now ≡ false)
+
+abbrev pub PinsThere : Root → List Crate → Type 0
+PinsThere _ [] = ⊤
+PinsThere root (it ∷ rest) =
+    ((name : Ref) → Has name it.file.pins → (pin : Pin) × Has pin root.pins × Names pin name.now) × PinsThere root rest
+
+-- The crate at this place is the one in that folder.
+abbrev pub IsAt : List Crate → Ref → ℕ → Type 0
+IsAt crates folder at = (it : Crate) × (get_elem? crates at ≡ Some it) × (it.folder.now ≡ folder.now)
+
+abbrev pub AreAt : List Crate → List Ref → List ℕ → Type 0
+AreAt _ [] [] = ⊤
+AreAt crates (folder ∷ folders) (at ∷ places) = IsAt crates folder at × AreAt crates folders places
+AreAt _ _ _ = ⊥
+
+-- What each crate uses are those that its file names, in their order.
+abbrev pub AreUses : List Crate → List Crate → Uses → Type 0
+AreUses _ [] [] = ⊤
+AreUses crates (it ∷ rest) (own ∷ uses) = AreAt crates it.file.entry.deps own × AreUses crates rest uses
+AreUses _ _ _ = ⊥
+
+-- Another crate in its chain has this name.
+abbrev pub IsBelow : List Crate → ℕ → List ℕ → Bytes → Type 0
+IsBelow crates own chain name =
+    (at : ℕ) × (it : Crate) × Has at chain × (at ≢ own) × (get_elem? crates at ≡ Some it) × (name_of it.folder.now ≡ name)
+
+-- From this place on, each crate has the chain of its place, and stand-ins only for what is in it.
+abbrev pub ChainsAre : List Crate → Uses → ℕ → List Crate → List (List ℕ) → Type 0
+ChainsAre _ _ _ [] [] = ⊤
+ChainsAre crates uses at (it ∷ rest) (chain ∷ chains) =
+    (IsChain uses at chain × ((name : Ref) → Has name it.file.stand_ins → IsBelow crates at chain name.now))
+      × ChainsAre crates uses (at + 1) rest chains
+ChainsAre _ _ _ _ _ = ⊥
+
+abbrev pub NamesFine : List Crate → Type 0
+NamesFine [] = ⊤
+NamesFine (it ∷ rest) = (is_name (name_of it.folder.now) ≡ true) × NamesFine rest
+
+abbrev pub GoTogether : Root → List Crate → Manifest → Type 0
+GoTogether root crates it =
+    (it.root ≡ root) × (it.crates ≡ crates) × NamesFine crates × Apart (names_from 0 crates) × Apart (packages_from 0 crates)
+      × PinsThere root crates × ((uses : Uses) × AreUses crates crates uses × ChainsAre crates uses 0 crates it.chains)
+
+abbrev pub One : List Crate → ℕ → (Crate → Type 0) → Type 0
+One crates at P = (it : Crate) × (get_elem? crates at ≡ Some it) × P it
+
+-- What is wrong is there.
+abbrev pub IsReason : Root → List Crate → Refused → Type 0
+IsReason _ crates (BadName at) = One crates at (λ it. is_name (name_of it.folder.now) ≡ false)
+IsReason _ crates (NameTwice at) = IsAgain (names_from 0 crates) at
+IsReason _ crates (PackageTwice at) = IsAgain (packages_from 0 crates) at
+IsReason root crates (NoPin at name) =
+    One crates at (λ it. Has name it.file.pins × ((pin : Pin) → Has pin root.pins → ¬ Names pin name.now))
+IsReason _ crates (NoDep at dep) =
+    One crates at (λ it. Has dep it.file.entry.deps × ((other : ℕ) → ¬ IsAt crates dep other))
+IsReason _ crates (Cycle way) = (uses : Uses) × AreUses crates crates uses × IsCycle uses way
+IsReason _ crates (NoStandIn at name) =
+    One crates at (λ it. Has name it.file.stand_ins
+      × ((uses : Uses) × (chain : List ℕ) × AreUses crates crates uses × IsChain uses at chain × (¬ IsBelow crates at chain name.now)))

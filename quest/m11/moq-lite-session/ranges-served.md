@@ -17,10 +17,6 @@ A peer may ask `moq_session` for any number of ranges of a track, and add, remov
 - **Prove** besides, for any ranges and edits: no group gets two streams, none is named twice, and each that was passed got a stream, a cover or a name.
 - **Plant** a group that two ranges get twice, a loss without a name, a history group that gets too old, and an update that resolves a range again.
 
-## Required
-
-- [Share the stream table of both sessions](/quest/m11/moq-lite-session/stream-table.md) - its streams are in there
-
 ## Related
 
 - [Ask for what readers want](/quest/m11/moq-lite-session/ranges-asked.md) - the other side. Whichever lands second runs both against each other

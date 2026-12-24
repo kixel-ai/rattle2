@@ -101,9 +101,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `flate` and `zlib-rs` read what the other writes, and refuse the same frames but for one kind | **Tested**, [as below](#deflate) |
 | [`moq_track`](#tracks), an engine for a worker's tracks and their cache, strands no reader that waits for a chunk or a group, and never costs more than its maximum | **Proven** by Rattle, about its MIR, [as below](#tracks) |
 | `moq_track` evicts the same groups as `moq-net`'s cache, and gives its readers the same ones | **Tested**, [as below](#beside-moq-net) |
-| [`moq_session`](#sessions), one path of a moq-lite session and its announcements as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
+| [`moq_session`](#sessions), one path of a moq-lite session, with its announcements and lists of tracks, as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
 | A session of `moq_session` ends by its deadline, never asks to be woken in the past, and sends nothing of a track without a permit of the rights that its peer has now | **Proven** by Rattle, about its MIR, if the driver comes back at each deadline, [as below](#sessions) |
-| Two of these come to rest and show what the other announces, also as time passes and rights end, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
+| Two of these come to rest and show what the other announces and which tracks it has, also as time passes and rights end, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
 | [`moq_ietf_session`](#one-path-of-moq-transport), one path of a moq-transport session as steps without IO, never panics whatever a peer sends, has a bound on what it buffers and on the groups that wait for their track's name, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#one-path-of-moq-transport) |
 | Two of these come to rest, and one talks with `moq-net` | **Tested**, [as below](#one-path-of-moq-transport) |
 | [`cancellation`](#cancellation), one subscriber as an `async fn` and as steps, leaves no piece of a slab behind and stops its stream, wherever its executor drops it | **Proven** by Rattle, about its MIR, [as below](#cancellation) |
@@ -119,6 +119,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
+| [`snek ffi`](#other-languages-without-rust2) gives C and C++ the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
+| [`mir2js`](#straight-to-typescript) translates MIR to TypeScript without WebAssembly | **Tested**, [as below](#straight-to-typescript), against Rattle's interpreter and `mir2rs`, and with planted mistakes |
+
 | [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
@@ -2580,12 +2583,13 @@ What we tried and left out:
 
 ## Sessions
 
-One path of a `moq-lite` session, version 07, as steps for one owner, from both sides: SUBSCRIBE and its answers, groups with their frames, an update, an unsubscribe, the end of a track, and announcements. So are the session's own streams: SETUP, tokens and their grants, probes, and GOAWAY. Bytes, what happened to a stream, and the time go in. `next` gives what to open, write, finish, reset or stop, and `due` when to come back. There is no IO, future, lock or clock. [The plan](rattle/PORTING.md#6-session-drivers) has what is left of `moq-net`'s session drivers.
+One path of a `moq-lite` session, version 07, as steps for one owner, from both sides: SUBSCRIBE and its answers, groups with their frames, an update, an unsubscribe, the end of a track, announcements, and which tracks a broadcast has. So are the session's own streams: SETUP, tokens and their grants, probes, and GOAWAY. Bytes, what happened to a stream, and the time go in. `next` gives what to open, write, finish, reset or stop, and `due` when to come back. There is no IO, future, lock or clock. [The plan](rattle/PORTING.md#6-session-drivers) has what is left of `moq-net`'s session drivers.
 
 - [`session_parts`](rattle/session_parts) has the send halves, the buffers and the messages.
 - [`session_tracks`](rattle/session_tracks) publishes a track to a peer or takes one from it, on the [track engine](#tracks), and [codes its messages](#wire-codecs) with `moq_lite`.
 - [`session_control`](rattle/session_control) decides who may do what until when, how long a session goes on, and when a probe is due.
 - [`session_answer`](rattle/session_answer) tells a peer what it asked to hear of, [`session_asks`](rattle/session_asks) asks a peer and files what it says, and [`session_routes`](rattle/session_routes) runs both as one neighbour of the [route layer's node](#routes).
+- [`session_lists`](rattle/session_lists) keeps the tracks that this side offers, tells a peer of them, and hears of the peer's.
 - [`moq_session`](rattle/moq_session) gives each stream its role.
 
 | Claim | How we know |
@@ -2602,22 +2606,27 @@ One path of a `moq-lite` session, version 07, as steps for one owner, from both 
 | What a peer announces stays within what the application allows: claims and routes together, the places that the claims are filed at, and the bytes of their paths. By default that is 100,000 and 16 MiB | **Proven** ([`Claims`](rattle/session_asks/src/held.rt), [`Routed`](rattle/session_asks/src/routed.rt)). What else is kept for each of them, that a peer can ask for no more than one ANNOUNCE_REQUEST holds, and that what waits for a peer that doesn't read grows with what there is and not with each change, is **tested** |
 | On an Announce Stream, no route or claim goes before the first OK, each OK answers one edit, nothing comes between the parts of an edit or between claims and the floor that ends their batch, and only a relay that talks to another says routes and floors | **Proven** ([`Says`](rattle/session_parts/src/announce.rt)) |
 | When an open session knows its peer, and has room for a message but none to write on that stream, all that the node gave it is said. An edit of the peer's without its OK is then with the node, and what this side wants was asked for, or is once the peer has answered the edit before | **Proven** ([`write`](rattle/session_routes/src/routes.rt)). That the node then answers is **tested** |
+| **A list of tracks is within its limits**, in number and in the bytes of their names, by default 1,000 and 256 KiB for each list. A broadcast of this side has at most 256, and its peer is owed at most 256 tracks that went, however often they come and go | **Proven** ([`Known`](rattle/session_lists/src/hearing.rt), [`Shelf`](rattle/session_lists/src/shelf.rt), [`Listing`](rattle/session_lists/src/listing.rt)). That a list past its limits ends, and the session goes on, is **tested** |
+| **SYNCED comes once**, and again only after a TRACKS_INCOMPLETE, both in what this side says and in what it takes from a peer. Nothing follows the end of a list | **Proven** ([`Lists`](rattle/session_parts/src/listing.rt), [`Follows`](rattle/session_lists/specs/Lib.antt)). That a TRACKS_INCOMPLETE goes only to a peer whose SETUP allows it, and that a track that is there already or was never there closes the session, is **tested** |
+| When a list has room for a message and none to write, no track that went is left to tell of, and as many tracks were told as the broadcast has. The peer has its SYNCED if those are all. If it knows TRACKS_INCOMPLETE, it has that if they aren't. A broadcast that ended leaves nothing but the end | **Proven** ([`Rests`](rattle/session_lists/specs/Lib.antt)), of the broadcast that `write` is given. That these are the right names, and that the session wakes each list after a change, is **tested** |
 | When `route` says that nothing is left to do about announcements, it has last looked at the peer's rights since they changed. What it then takes for the peer to subscribe to is just what they cover | **Proven** ([`Goes`](rattle/moq_session/specs/Lib.antt), [`subscribe`](rattle/session_control/src/access.rt)). That nothing outside them is announced, and no claim taken outside of what the peer may publish, is **tested** |
 | The driver does what it is told | **Tested**. It is Rust, after the proof |
-| Answers are the right ones: that a range gets its START, which groups are sent, what is called lost or whole, when a subscription is over, which broadcasts a peer hears of, which code it hears, and what an estimate is | **Tested** by the checks below |
-| Two endpoints come to rest, the subscriber gets the whole track or a reason, and each shows what the other announces and the rights let through | **Tested** with `klaw` and random scripts, below. **Not proven:** the contracts of `pump`, `write` and `route` rule out some kinds of stall, and none speaks of the others |
+| Answers are the right ones: that a range gets its START, which groups are sent, what is called lost or whole, when a subscription is over, which broadcasts and tracks a peer hears of, which code it hears, and what an estimate is | **Tested** by the checks below |
+| Two endpoints come to rest, the subscriber gets the whole track or a reason, and each shows what the other announces, and which tracks it has, as far as the rights go | **Tested** with `klaw` and random scripts, below. **Not proven:** the contracts of `pump`, `write` and `route` rule out some kinds of stall, and none speaks of the others |
 
 **Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most three groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in 16 scenes, which have 322 to 236,978 states: a whole track, one without groups, one that isn't there, full streams, a subscriber that leaves, one that asks for another end, and sessions with so few streams that groups wait for one, or for the subscriber to read. In six of them time passes too, and each timer may fire as soon as it is set: rights end, a token is presented again or withdrawn, and either side drains or closes. No group leaves after the rights to it ended, and a session closes in time and with the right code. A peer takes the streams of a kind in order, and leaves those that it has no room for. The subscriber's reader looks after each step. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, and a planted reset of a group that should have ended.
 
 Sixteen more scenes, of 158 to 136,089 states, are about announcements: some that go one way, both ways, through streams that hold 9 bytes, before the SETUP, or beside a track, two relays that trade routes, wants that change while the last change is under way, and an end that leaves. In others the rights change, whether or not the other side asks what they are, or end with the token that gave them or with the session. In each fair run both sides come to rest, and each shows just what the other announces and the rights let through. If any of the first four writes to an Announce Stream is lost, the model finds it.
 
+Eleven more, of 28 to 1,312 states, list the tracks of a broadcast while they come and go, through streams that hold 9 bytes too: before the SETUP, once and once more, until the broadcast or the rights to it end, and with a publisher that may not know of all. In the end the subscriber has just the tracks that there are, or the reason why not. If any of the first three writes of an answer is lost, the model finds it.
+
 All this says nothing of longer tracks, of two tracks at once, or of a delivery that takes a part of what waits.
 
-[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through.
+[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has.
 
-**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire.
+**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
 
-**The Rust is tested** on [343 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
+**The Rust is tested** on [433 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
 
 Tests found six mistakes that the proof allowed, while we wrote it. A GROUP in two pieces closed the session. After an update, a START left out groups that were still under way, groups were named twice, and a DROP of an old range closed the session. A stream that the peer had stopped was never reset. A STOP that came before its RESET hid the reason. A review found nine more, and [each has a test](generated/moq_session/tests/endpoints.rs) that fails without its fix:
 
@@ -2667,20 +2676,33 @@ A review found four more:
 
 Each has [a test](generated/moq_session/tests/announce.rs) that fails without its fix.
 
+Lists of tracks had six. The random scripts found one: a second request for the same list replaces the first, but the first may arrive later, and then it replaced the newer one. Now the order counts in which the peer opened them. A review found three more, of which the last cost time only:
+
+- A track that had finished before it was offered was told of as removed.
+- `publish` told peers a maximum age that this side doesn't keep to. It refuses one now.
+- To hear of one track copied all that waited behind it.
+
+A later round found two more:
+
+- **A broadcast whose identity a session had minted couldn't be listed by it**, since an application got only the text. Now it gets an `Identity`, which only `announced` can give as a minted one, and each call takes that.
+- A new broadcast hid the one that was announced at its path as soon as it had a track, before it was announced itself.
+
+**Which broadcast a request gets that names no identity:** the newest of those that are announced at its path, as with `moq-net`, even if that has no track yet. So publish the tracks of a new one before announcing it. `moq-net` has nothing for the peer if none is announced, and ours then gives the newest that has a track. A [talk](parity/wire/tests/session/tracks.rs) takes both through the same nine steps.
+
 **It takes fewer instructions than `moq-net`.** `just rs-bench moq_session` compares the first two, and `swole` counts all three. It sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 139,187 | 33,743 | −76% | 20,430 |
-| 30 of 64 B | 472,224 | 84,131 | −82% | 69,981 |
-| 30 of 1200 B | 475,461 | 269,171 | −43% | 142,211 |
-| 30 of 1200 B, each as it comes | 1,275,993 | 441,476 | −65% | 185,845 |
+| 1 of 64 B | 139,635 | 34,078 | −76% | 20,430 |
+| 30 of 64 B | 471,078 | 83,797 | −82% | 69,981 |
+| 30 of 1200 B | 474,170 | 267,755 | −44% | 142,211 |
+| 30 of 1200 B, each as it comes | 1,273,255 | 441,088 | −65% | 185,845 |
 
 These don't do the same work. `moq-net` also has timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
 **A subscriber without room** leaves a group's bytes to its stream, whose flow control then holds the publisher back. Only a group that gets nowhere for a second is lost, as `EVICTED`.
 
-**What it can't do:** timestamps of frames, compression, datagrams, and more than one range. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and speaks no version before 07, though `moq-net` does for clients that are deployed. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
+**What it can't do:** timestamps of frames, compression, datagrams, and more than one range. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It lists a broadcast by its identity, but its own SUBSCRIBE can't name one, so the peer chooses one of that path. It lists tracks of datagrams, and can't send any. It mounts nothing elsewhere, and speaks no version before 07, though `moq-net` does for clients that are deployed. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
 
 The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
@@ -3213,6 +3235,70 @@ These three recipes need Node on the `PATH`, which the dev shell doesn't have. `
 - **Trust.** The proof removes `rustc` and LLVM from what has to be trusted to give a *valid* module. A *right* one needs a theorem that ties each instruction to Rattle's semantics of MIR. Until then this swaps a compiler that everyone uses for one that only our tests cover.
 
 So we'd go on only for a small core where the trust in LLVM matters more than speed, and with that theorem first, for straight-line arithmetic.
+
+## Straight to TypeScript
+
+`just js varint` has [`mir2js`](mir2js/src/lib.rs) translate a crate's MIR to strict TypeScript, with no WebAssembly. It is a spike, on `spike`, `varint`, `comb` and most of `boundary` and `kuic_base`. **Nothing ships it.**
+
+| | How we know |
+|---|---|
+| The MIR does what its contracts say | **Proven** by Rattle |
+| The TypeScript does what the MIR says | **Tested**, in Node and in Bun, in a plain and in a debug build. For each export that isn't refused, it gives what Rattle's interpreter gave on [each call that it recorded](rattle/boundary/mir/calls.txt) and each input, and what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on [every operator with every type](mir2js/tests/programs.rs), and on [programs about memory](mir2js/tests/run/memory.mir) |
+| Integers past 2^53 | **Tested** against `BigInt`, on [every pair of numbers where a limb or a type ends](mir2js/tests/wide.mjs) |
+| Those tests would see a mistake in it | **Tested**, on [16 that we planted](mir2js/tests/planted.py), such as `<=` for `<`, a lost carry and an array that is shared where MIR copies it |
+| It refuses what it can't translate | **Tested**, [each construct by its name](mir2js/tests/refuse.rs) |
+| `tsc --strict` accepts it, and only its [runtime](mir2js/runtime/rs.ts) has a cast | **Tested** |
+| `mirtext`, TypeScript, the bundler and the engine | Trusted |
+
+- **Memory:** a block is a JavaScript array with a number, a boolean or another block in each slot, and a pointer is a block and an index. MIR's pointers have no type, so `mir2js` finds what each leads to, and refuses one that leads to two types or steps by another type than its memory has. It trusts that a pointer to a field never goes on to the next field.
+- **Rattle's `Vec`, `String`, `Box` and `Rc` are translated too,** as `mir2rs` does it, so their proofs count here as well. Only the heap below them is ours, and so is one function that skips ahead in ASCII text, which answers that it skipped nothing. Each generated folder still has its own copy of `Vec` and `String`, until [the next quest](quest/m14/mir2js-collections-and-moq.md) has them shared.
+- **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's.
+- **An export trusts its caller.** It takes a slice as its array, start and length, and gives the parts of a struct as a list. Nothing checks a number's range, or that a value isn't used after it moved. There is no `.d.ts` in a caller's terms yet, and [the quest for Node](quest/m13/ffi-node-and-react-native.md) writes it.
+- **An export converts nothing, and its types don't say where that matters:**
+  - Text is its UTF-8 bytes and not a JavaScript string. `TextEncoder` makes U+FFFD of a lone surrogate, so a wrapper has to look for one first.
+  - An integer of 2^53 or more has to be the object of limbs. A plain number that large is accepted too, and then compares as less than every such object.
+  - An array that Rattle takes or gives by value is shared and not copied, so whoever changes it later changes the other's too.
+  - Any typed array is accepted as memory, and one of a narrower type cuts what is stored there.
+- **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
+- **It refuses** vectors, `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons of memory, fills with anything but bytes, floats made of their bits, and addresses as numbers. So `kuic_base` has no `BTreeMap`. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why.
+
+`just js-bench` compares it with the WebAssembly of `mir2rs` at `opt-level = 3`, and with the varints that people wrote for [`moq/js`](https://github.com/moq-dev/moq/blob/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net/src/varint.ts). **The host wasn't quiet**, with a load of 25 to 37 on 32 threads, so these are the ranges of five short runs, each of which gives its fastest sample.
+
+| In V8 (Node) | `mir2js` | WebAssembly | `moq/js` |
+|---|---|---|---|
+| `varint` reads a number | 60 to 63 ns | 11 to 12 ns | 38 to 39 ns |
+| `varint` reads one and gives what is left | 61 to 69 ns | 13 to 19 ns | 37 to 51 ns |
+| `varint` says how long a number is | 45 to 50 ns | 10 to 11 ns | 7 to 8 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 368 to 406 ns | 13 to 14 ns | |
+| `comb` filters 960 samples | 16.2 to 18.2 µs | 0.79 to 0.86 µs | |
+
+| In Bun | `mir2js` | WebAssembly | `moq/js` |
+|---|---|---|---|
+| `varint` reads a number | 39 to 54 ns | 13 ns | 55 to 72 ns |
+| `varint` reads one and gives what is left | 42 to 50 ns | 14 ns | 55 to 60 ns |
+| `varint` says how long a number is | 41 to 43 ns | 12 to 13 ns | 6 to 7 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 409 to 428 ns | 14 ns | |
+| `comb` filters 960 samples | 7.9 to 8.1 µs | 0.88 to 0.91 µs | |
+
+| Bytes, minified and gzipped | `mir2js` | WebAssembly, `opt-level = "z"` | `moq/js` |
+|---|---|---|---|
+| `varint` | 5,209 | 14,255 | |
+| `varint` without the function that hashes | 3,483 | | 1,065 |
+| `comb` | 2,583 | 14,562 | |
+| `spike` | 1,493 | refused | |
+| what `boundary` exports | 27,747 | | |
+| what `kuic_base` exports | 15,016 | | |
+
+- Most of the WebAssembly is the part of Rust's `std` that reports a panic, and it still needs JavaScript to call it, which isn't counted. Nor is what a friendlier API would add to `mir2js`.
+- `moq/js` returns a `bigint` for a number that it reads, and only reads QUIC's form here, where ours looks at a byte for the form first.
+- **What costs is `usize`.** Each sum of an index is a call that looks whether both numbers are plain. V8 stops inlining those at a budget for each function, and with a larger one `comb` takes 8.6 µs instead of 20.
+
+**Is it worth going on?** Yes for protocol code, and no for loops over samples:
+
+- **Size** is why. `varint` takes 37% of what it does as WebAssembly and `comb` 18%, and both load like any other module.
+- **Speed** is enough for messages and headers. Reading a varint takes 1.6 times what handwritten JavaScript does in V8, and no longer than it in Bun. WebAssembly is five times faster still.
+- `comb` is 20 times slower than WebAssembly in V8, so a codec stays there.
+- First, `mir2js` should find out which `usize`s are plain numbers, such as lengths and indexes, and leave their checks out.
 
 ## Straight to LLVM
 
@@ -4132,6 +4218,8 @@ just hls-export-tests           # run moq-hls's own tests and random broadcasts 
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
+just js spike                   # write the TypeScript of a crate to .tmp/typescript/spike (--debug adds checks)
+just js-bench                   # compare that with the WebAssembly of mir2rs and with moq's own JavaScript
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bugs              # check that its tests see planted bugs, which Rattle proves all the same
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM

@@ -11,6 +11,11 @@ mod port {
         Endpoint::new(4 << 20, 4096, 2048, is_client)
     }
 
+    /// Offers the track that is timed.
+    pub fn publish(endpoint: &mut Endpoint, track: Track) -> bool {
+        endpoint.publish("a/b", "video", track)
+    }
+
     /// It asks nothing of who moves the bytes.
     pub fn says_nothing(_event: &Event) -> bool {
         false

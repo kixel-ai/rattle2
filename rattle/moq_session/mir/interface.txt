@@ -82,6 +82,12 @@ public_type moq_session::edge::Token {
     implements "PartialEq"
     implements "Eq"
 }
+public_fn "moq_session::edge::impl-Token::serial" {
+    doc What tells it from any other that this endpoint has or had.
+    on "Token" "moq_session::edge::Token"
+    receiver "self" "moq_session::edge::Token"
+    result "u64"
+}
 public_type moq_session::edge::Rights {
     doc What a peer may do with the paths of this side. It starts with nothing.
     derive "Clone"

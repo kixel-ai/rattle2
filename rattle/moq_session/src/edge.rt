@@ -46,6 +46,13 @@ pub struct Reader(Id);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Token(u64);
 
+impl Token {
+    /// What tells it from any other that this endpoint has or had.
+    pub fn serial(self) -> u64 {
+        self.0
+    }
+}
+
 /// What a peer may do with the paths of this side. It starts with nothing.
 #[derive(Clone, Drop)]
 pub struct Rights(Held);

@@ -131,7 +131,12 @@ impl Session {
             role => role,
         };
         let is_setup = matches!(role, Role::SetupIn(_));
+        let is_report = matches!(role, Role::Report(_));
         stream.put(role);
+        if is_report {
+            // It wants an estimate even if it names no bitrate.
+            self.touch(id);
+        }
         if !is_known {
             // The peer can live without it. Its reset says so.
             self.cut(id, StreamError::NotSupported);

@@ -110,6 +110,14 @@ fn is_due(pair: &mut Pair, now: u64) -> bool {
     first || second
 }
 
+/// Whether an end heard an estimate that is as good as this one: within a quarter, or none if there is none.
+fn is_near(heard: Option<u64>, bitrate: u64) -> bool {
+    match heard {
+        Some(it) => it > 0 && it.abs_diff(bitrate) as u128 * 4 < it as u128,
+        None => bitrate == 0,
+    }
+}
+
 /// The first end serves a track, and the second wants it with whatever tokens the script says. In the end one of them leaves,
 /// and the connection is closed for that reason and in time. Less than [`WRONG`] says which of these isn't so.
 pub fn life_cases(bytes: &[u8]) -> u64 {
@@ -138,6 +146,9 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
     }
     // Two bytes for each step.
     let mut left = bytes.len() / 2;
+    // The bitrates that the ends estimate, and which end wants to know that.
+    let mut probes: (u64, u64) = (0, 0);
+    let mut wants = (false, false);
     'steps: while left > 0 {
         left -= 1;
         let op = script.byte();
@@ -222,14 +233,27 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
                 advance(&mut pair, now);
             }
             10 => {
-                if let Some(it) = pair.end(op / 16 % 2) {
-                    it.set_estimate(Estimate { bitrate: Some(more as u64 * 1000), rtt: Some(op as u64) });
+                let who = op / 16 % 2;
+                if let Some(it) = pair.end(who) {
+                    let bitrate = more as u64 * 1000 + 1000;
+                    it.set_estimate(Estimate { bitrate: Some(bitrate), rtt: Some(op as u64 + 1) });
                     it.set_target(if more % 3 == 0 { None } else { Some(more as u64) });
+                    if who == 0 {
+                        probes.0 = bitrate;
+                    } else {
+                        probes.1 = bitrate;
+                    }
                 }
             }
             11 => {
-                if let Some(it) = pair.end(op / 16 % 2) {
+                let who = op / 16 % 2;
+                if let Some(it) = pair.end(who) {
                     it.want_estimate(more % 4 != 0);
+                    if who == 0 {
+                        wants.0 = more % 4 != 0;
+                    } else {
+                        wants.1 = more % 4 != 0;
+                    }
                 }
             }
             12 => {
@@ -257,6 +281,20 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
     pair.settle(16);
     if pair.is_wrong || is_due(&mut pair, now) {
         return 5;
+    }
+    // It has room for the streams of all of these.
+    if streams == 256 && tokens.len() < 16 && subscriptions.len() < 8 {
+        let is_known = match pair.end(0) {
+            Some(it) => !wants.0 || is_near(it.estimate().bitrate, probes.1),
+            None => false,
+        };
+        let is_known_there = match pair.end(1) {
+            Some(it) => !wants.1 || is_near(it.estimate().bitrate, probes.0),
+            None => false,
+        };
+        if !is_known || !is_known_there {
+            return 16;
+        }
     }
     // Who may not have the track heard that, and has no subscription left.
     let how = script.byte();

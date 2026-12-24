@@ -75,6 +75,10 @@ buffer-leak|kuic_buffer|cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let 
 quic-less|kuic_wire|cases|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|unsafe precondition
 quic-bounds|kuic_wire|cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|-buffer-overflow
 quic-leak|kuic_wire|cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+ids-remainder|kuic_ids|cases generator_cases|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|unsafe precondition
+ids-less|kuic_ids|cases queue_cases|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|left == right
+ids-bounds|kuic_ids|cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|-buffer-overflow
+ids-leak|kuic_ids|cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 rtmp-remainder|kodecs_rtmp_wire|interpreter|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|left == right
 rtmp-bounds|kodecs_rtmp_wire|interpreter|debug|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|left == right
 rtmp-leak|kodecs_rtmp_wire|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer

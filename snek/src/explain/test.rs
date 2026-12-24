@@ -11,7 +11,7 @@ fn whys(world: &mut World, plan: &Plan, last: Option<&Record>, policy: Policy) -
         &session,
         &plan.aims()[0],
         Was::Proven,
-        None,
+        Vec::new(),
         last,
         policy == Policy::Afresh,
     )
@@ -76,7 +76,14 @@ fn a_damaged_entry_is_named() {
         panic!()
     };
     session.found(id, Found::Damaged("cut off".to_owned()));
-    let record = record(&session, &plan.aims()[0], Was::Failed, None, None, false);
+    let record = record(
+        &session,
+        &plan.aims()[0],
+        Was::Failed,
+        Vec::new(),
+        None,
+        false,
+    );
     let reason = "cut off".to_owned();
     assert_eq!(record.steps[0].why, Why::Damaged { reason });
 }

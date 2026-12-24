@@ -89,12 +89,16 @@ fn describe(standing: &Standing, folders: &BTreeMap<String, String>) -> String {
             "proven only if what it assumes of foreign code holds (Rattle's MIR)".to_owned()
         }
         Standing::Tested(_) => "tested (Rattle's own binary)".to_owned(),
-        Standing::Trial(it) => match it.only() {
-            Some(prefix) => format!(
-                "trial of `{prefix}*` passed, which proves nothing, and didn't look at what those call"
-            ),
-            None => "trial passed, which proves nothing".to_owned(),
-        },
+        Standing::Trial(it) if it.only().is_empty() => {
+            "trial passed, which proves nothing".to_owned()
+        }
+        Standing::Trial(it) => {
+            let only: Vec<_> = it.only().iter().map(|it| format!("`{it}*`")).collect();
+            format!(
+                "trial of {} passed, which proves nothing, and didn't look at what those call",
+                only.join(" and ")
+            )
+        }
         Standing::Stale(it) => {
             let changed: Vec<_> = it.changed().iter().map(|it| outside(it, folders)).collect();
             let was = format!("{:?}", it.was()).to_lowercase();
@@ -255,7 +259,10 @@ pub fn explain(
             Why::Damaged { reason } => {
                 format!("its inputs are the same, but its entry in the cache was damaged: {reason}")
             }
-            Why::Absent => "its inputs are the same, but no run with them had passed".to_owned(),
+            Why::Absent => {
+                "its inputs are the same, but no run with them had passed, or the cache no longer has it"
+                    .to_owned()
+            },
             Why::Asked => "its inputs are the same, but `--no-cache` asked for it".to_owned(),
             _ => "a trial always runs".to_owned(),
         };

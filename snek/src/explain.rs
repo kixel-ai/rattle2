@@ -6,7 +6,7 @@ use crate::session::{Outputs, Resolved, Session, State};
 use alloc::borrow::ToOwned;
 use alloc::string::String;
 use alloc::vec::Vec;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 #[cfg(test)]
 mod test;
@@ -34,10 +34,29 @@ pub enum Was {
 pub struct Record {
     /// What came of it.
     pub was: Was,
-    /// The functions that a trial was about.
-    pub only: Option<String>,
+    /// The prefixes of the functions that a trial was about, or none for all.
+    #[serde(
+        default,
+        deserialize_with = "prefixes",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub only: Vec<String>,
     /// Its steps, in order.
     pub steps: Vec<StepRecord>,
+}
+
+/// Reads one prefix or `null` too, which checkouts still have in older records.
+fn prefixes<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Only {
+        Many(Vec<String>),
+        One(Option<String>),
+    }
+    Ok(match Only::deserialize(from)? {
+        Only::Many(it) => it,
+        Only::One(it) => it.into_iter().collect(),
+    })
 }
 
 /// One step of that run.
@@ -116,7 +135,7 @@ pub fn record(
     session: &Session<'_>,
     aim: &Aim,
     was: Was,
-    only: Option<String>,
+    only: Vec<String>,
     last: Option<&Record>,
     is_afresh: bool,
 ) -> Record {

@@ -1,0 +1,118 @@
+-- Which of our connection IDs are active, and when they expire.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_cids.types use state-Batch, state-CidState, state-Rotation
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, true, ⊤, ◌&&◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌||◌
+
+-- Numbers that rise, from `low` on and before `high`.
+abbrev pub Rising : (low : ℕ) → List ℕ → (high : ℕ) → Type 0
+Rising low [] high = low ≤ high
+Rising low (first ∷ rest) high = (low ≤ first) × Rising (first + 1) rest high
+
+abbrev pub has : (number : ℕ) → List ℕ → Bool
+has number [] = false
+has number (first ∷ rest) = eqb first number || has number rest
+
+abbrev pub without : (number : ℕ) → List ℕ → List ℕ
+without number [] = []
+without number (first ∷ rest) = cond (eqb first number) rest (first ∷ without number rest)
+
+-- `count` numbers in a row.
+abbrev pub upto : (first count : ℕ) → List ℕ
+upto first zero = []
+upto first (suc count) = first ∷ upto (first + 1) count
+
+-- Whether one of them is from `low` to `last`.
+abbrev pub any_within : (low last : ℕ) → List ℕ → Bool
+any_within low last [] = false
+any_within low last (first ∷ rest) = (leb low first && leb first last) || any_within low last rest
+
+-- How many are from `low` on.
+abbrev pub count_from : (low : ℕ) → List ℕ → ℕ
+count_from low [] = 0
+count_from low (first ∷ rest) = cond (leb low first) 1 0 + count_from low rest
+
+-- Each batch has an ID that is active. It goes from the end of the one before to its own `sequence`.
+abbrev pub Live : (low : ℕ) → List state-Batch → List ℕ → Type 0
+Live low [] active = ⊤
+Live low (first ∷ rest) active = (any_within low first.sequence active ≡ true) × Live (first.sequence + 1) rest active
+
+-- Where the last batch ends.
+abbrev pub reach : (low : ℕ) → List state-Batch → ℕ
+reach low [] = low
+reach low (first ∷ rest) = reach (first.sequence + 1) rest
+
+-- Each batch ends after the one before, and the last ends before `high`.
+abbrev pub Within : (low : ℕ) → List state-Batch → (high : ℕ) → Type 0
+Within low [] high = low ≤ high
+Within low (first ∷ rest) high = (low ≤ first.sequence) × Within (first.sequence + 1) rest high
+
+-- Where the first one ends.
+abbrev pub first_end : (low : ℕ) → List state-Batch → ℕ
+first_end low [] = low
+first_end _ (first ∷ _) = first.sequence + 1
+
+-- The batches once `sequence` is no longer active: the one that it was in goes, if nothing in it is active any more.
+abbrev pub pruned : (sequence low : ℕ) → List state-Batch → List ℕ → List state-Batch
+pruned sequence low [] active = []
+pruned sequence low (first ∷ rest) active =
+    cond (leb sequence first.sequence)
+      (cond (any_within low first.sequence active) (first ∷ rest) rest)
+      (first ∷ pruned sequence (first.sequence + 1) rest active)
+
+-- Whether that was the first.
+abbrev pub ends_first : (sequence low : ℕ) → List state-Batch → List ℕ → Bool
+ends_first sequence low [] active = false
+ends_first sequence low (first ∷ _) active = cond (leb sequence first.sequence) (cond (any_within low first.sequence active) false true) false
+
+-- The batches with one more ID, which joins the last one if they expire together.
+abbrev pub tracked : (sequence : ℕ) (expires : clock-Instant) → List state-Batch → List state-Batch
+tracked sequence expires [] = [ record { sequence = sequence; expires = expires } ]
+tracked sequence expires (first ∷ []) =
+    cond (eqb first.expires.nanos expires.nanos) [ record { sequence = sequence; expires = expires } ]
+      (first ∷ record { sequence = sequence; expires = expires } ∷ [])
+tracked sequence expires (first ∷ next ∷ rest) = first ∷ tracked sequence expires (next ∷ rest)
+
+abbrev pub is_rotating : state-Rotation → Bool
+is_rotating state-Rotation.Idle = false
+is_rotating _ = true
+
+abbrev pub is_asked : state-Rotation → Bool
+is_asked state-Rotation.Asked = true
+is_asked _ = false
+
+-- The IDs that the peer may still use, which are those from `retire_prior_to` on.
+abbrev pub usable : state-CidState → ℕ
+usable it = count_from it.retire_seq it.active
+
+-- The IDs that we asked for and those that the peer may use are within its limit. One more takes the place of those that it retires.
+abbrev pub Fits : (retire : ℕ) (active : List ℕ) (requested limit : ℕ) → state-Rotation → Type 0
+Fits retire active requested limit rotation =
+    (count_from retire active + requested ≤ limit + cond (is_asked rotation) 1 0) × (is_asked rotation ≡ true → 0 < requested)
+
+-- A rotation only waits for a batch that is there, and once the peer has retired all that we asked for.
+abbrev pub Waits : (retire : ℕ) (active : List ℕ) (issued : ℕ) (batches : List state-Batch) → state-Rotation → Type 0
+Waits retire active issued batches rotation = is_rotating rotation ≡ true → (batches ≢ []) × Rising retire active issued
+
+-- Each active ID expires at some time.
+abbrev pub Expires : state-CidState → Type 0
+Expires it = Rising 0 it.active (reach it.retire_seq it.batches)
+
+abbrev pub first_expiry : List state-Batch → Option clock-Instant
+first_expiry [] = None
+first_expiry (first ∷ _) = Some first.expires
+
+-- Whether the peer has yet to retire some of those that we asked for.
+abbrev pub unretired : (retire : ℕ) → List ℕ → Bool
+unretired retire [] = false
+unretired retire (first ∷ _) = ltb first retire
+
+-- An ID that the peer has retired is never active again.
+abbrev pub StaysRetired : (old new : state-CidState) → Type 0
+StaysRetired old new =
+    (number : ℕ) → number < old.issued → has number old.active ≡ false → (number < new.issued) × (has number new.active ≡ false)
+
+-- When the next batch expires, unless the peer hasn't retired all that we asked for or a rotation waits.
+abbrev pub timeout : state-CidState → Option clock-Instant
+timeout it = cond (unretired it.retire_seq it.active || is_rotating it.rotation) None (first_expiry it.batches)

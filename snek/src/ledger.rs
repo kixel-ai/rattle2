@@ -121,15 +121,15 @@ impl Tested {
 /// A trial that found nothing. It proves nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Trial {
-    /// It was only about the functions whose names start with this, and not about what those call.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    only: Option<String>,
+    /// It was only about the functions whose names start with one of these, and not about what those call.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    only: Vec<String>,
 }
 
 impl Trial {
-    /// The prefix of the functions that it was about.
-    pub fn only(&self) -> Option<&str> {
-        self.only.as_deref()
+    /// The prefixes of the functions that it was about, or none if it was about all.
+    pub fn only(&self) -> &[String] {
+        &self.only
     }
 }
 

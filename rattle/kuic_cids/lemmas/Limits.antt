@@ -1,0 +1,17 @@
+-- What the invariant of `CidState` says about the peer's limit.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.kuic_cids.specs.State use Fits, count_from, is_asked
+from Rattle.kuic_cids.types use state-Rotation
+from std.List use List
+from std.Path use ◌≡◌
+from RattleGenerated.Prelude use cond, false, inl, inr, true, ◌⊎◌
+
+-- The peer may use no more IDs than it allows, not counting those that the last frame asked it to retire.
+pub allowed : (retire : ℕ) (active : List ℕ) (requested limit : ℕ) (rotation : state-Rotation) → Fits retire active requested limit rotation
+    → count_from retire active ≤ limit
+allowed retire active requested limit rotation fits =
+    let cases : (is_asked rotation ≡ true) ⊎ (is_asked rotation ≡ false) = grind in
+    elim cases [
+      inl asked ↦ let one : cond {A = ℕ} (is_asked rotation) 1 0 ≡ 1 = grind only (asked) in omega (fits.0, fits.1 asked, one)
+      | inr still ↦ let none : cond {A = ℕ} (is_asked rotation) 1 0 ≡ 0 = grind only (still) in omega (fits.0, none)
+    ]

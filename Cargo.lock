@@ -572,6 +572,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuic_ids"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "siphasher",
+]
+
+[[package]]
 name = "kuic_wire"
 version = "0.0.0"
 dependencies = [

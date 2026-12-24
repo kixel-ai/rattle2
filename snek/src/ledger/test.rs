@@ -7,9 +7,9 @@ use alloc::string::ToString;
 
 const PROVE: Mode = Mode::Prove { executable: false };
 
-fn trial(only: Option<&str>) -> Mode {
+fn trial(only: &[&str]) -> Mode {
     Mode::Trial {
-        only: only.map(ToOwned::to_owned),
+        only: only.iter().map(|it| (*it).to_owned()).collect(),
     }
 }
 
@@ -34,9 +34,9 @@ fn only_a_proof_says_proven() {
     ));
     // Even right after a proof of the same crates.
     assert!(matches!(last(&crates, &Mode::Tests), Standing::Tested(_)));
-    assert!(matches!(last(&crates, &trial(None)), Standing::Trial(it) if it.only().is_none()));
+    assert!(matches!(last(&crates, &trial(&[])), Standing::Trial(it) if it.only().is_empty()));
     assert!(
-        matches!(last(&crates, &trial(Some("b::f"))), Standing::Trial(it) if it.only() == Some("b::f"))
+        matches!(last(&crates, &trial(&["b::f", "b::g"])), Standing::Trial(it) if it.only() == ["b::f", "b::g"])
     );
     assert_eq!(last(&program, &Mode::Unproved), Standing::Unproved);
     assert_eq!(last(&program, &Mode::Foreign), Standing::Unproved);
@@ -86,7 +86,7 @@ fn nothing_but_whole_proofs_makes_a_claim_proven() {
     assert!(!settle(&session, &empty).is_good());
 
     // A plan that claims a proof from steps of another kind.
-    for mode in [trial(None), trial(Some("f")), Mode::Tests, Mode::Unproved] {
+    for mode in [trial(&[]), trial(&["f", "g"]), Mode::Tests, Mode::Unproved] {
         let last = if mode == Mode::Unproved {
             program("c")
         } else {
@@ -143,7 +143,7 @@ fn after(world: &mut World, mode: &Mode, before: &[Crate], now: &[Crate]) -> Sta
     let was = settle(&session, aim).was().unwrap();
     let only = match mode {
         Mode::Trial { only } => only.clone(),
-        _ => None,
+        _ => Vec::new(),
     };
     let record = record(&session, aim, was, only, None, false);
     let plan = plan(now, mode);
@@ -157,7 +157,7 @@ fn an_edit_makes_it_stale_and_says_what_changed() {
     for (mode, expected) in [
         (PROVE, Was::Proven),
         (Mode::Tests, Was::Tested),
-        (trial(None), Was::Trial),
+        (trial(&[]), Was::Trial),
     ] {
         let mut world = World::default();
         assert!(after(&mut world, &mode, &crates, &crates).is_good());
@@ -198,7 +198,7 @@ fn a_status_without_a_run_here_is_what_the_cache_shows() {
     world.cache.clear();
     let record = Record {
         was: Was::Proven,
-        only: None,
+        only: Vec::new(),
         steps: Vec::new(),
     };
     let session = world.run(&plan, Policy::OnlyLook, 1, &mut Random(1));
@@ -255,9 +255,12 @@ fn it_is_written_as_what_it_is() {
         written(&Standing::Proven(Proven { mir })),
         std::format!("{{\"status\":\"proven\",\"mir\":\"{}\"}}", file("mir"))
     );
-    assert_eq!(
-        written(&Standing::Trial(Trial { only: None })),
-        "{\"status\":\"trial\"}"
-    );
+    for (only, expected) in [
+        (&[][..], "{\"status\":\"trial\"}"),
+        (&["f", "g"], "{\"status\":\"trial\",\"only\":[\"f\",\"g\"]}"),
+    ] {
+        let only = only.iter().map(|it| (*it).to_owned()).collect();
+        assert_eq!(written(&Standing::Trial(Trial { only })), expected);
+    }
     assert_eq!(written(&Standing::Unproved), "{\"status\":\"unproved\"}");
 }

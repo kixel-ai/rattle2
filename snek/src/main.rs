@@ -16,6 +16,8 @@ mod repo;
 mod report;
 mod sandbox;
 mod store;
+#[cfg(test)]
+mod test;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
@@ -34,7 +36,8 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use store::{Hashing, Store};
+use std::time::{Duration, SystemTime};
+use store::{Hashing, Limits, Store};
 
 /// Checks and proves crates of Rattle.
 ///
@@ -46,8 +49,42 @@ use store::{Hashing, Store};
 #[derive(Parser)]
 #[command(version, max_term_width = 120)]
 struct Cli {
+    #[command(flatten)]
+    keep: Keep,
     #[command(subcommand)]
     command: Task,
+}
+
+/// What the cache keeps, which every run that adds to it tidies at its end.
+#[derive(Args)]
+struct Keep {
+    /// Delete what no run used for this many days from the cache
+    #[arg(
+        long,
+        global = true,
+        value_name = "DAYS",
+        env = "SNEK_CACHE_DAYS",
+        default_value_t = 30
+    )]
+    cache_days: u32,
+    /// Keep the cache below this many gigabytes, and delete what was used longest ago first
+    #[arg(
+        long,
+        global = true,
+        value_name = "GB",
+        env = "SNEK_CACHE_GB",
+        default_value_t = 20
+    )]
+    cache_gb: u32,
+}
+
+impl Keep {
+    fn limits(&self) -> Limits {
+        Limits {
+            age: Duration::from_secs(u64::from(self.cache_days).saturating_mul(24 * 60 * 60)),
+            size: u64::from(self.cache_gb).saturating_mul(1_000_000_000),
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -58,9 +95,10 @@ enum Task {
     Check {
         #[command(flatten)]
         chosen: Chosen,
-        /// Only try the functions whose names start with this, such as `coding-decode`, and not what they call
+        /// Only try the functions whose names start with this, such as `coding-decode`, and not what they call. Give it
+        /// again for more
         #[arg(long, value_name = "PREFIX")]
-        only: Option<String>,
+        only: Vec<String>,
         /// Print just what Rattle prints
         #[arg(long, conflicts_with = "json")]
         raw: bool,
@@ -123,6 +161,24 @@ enum Task {
         #[arg(long)]
         target: Option<Target>,
     },
+    /// Tidy the cache that all checkouts of this host share
+    #[command(subcommand)]
+    Cache(Cache),
+}
+
+#[derive(Subcommand)]
+enum Cache {
+    /// Delete what is older than --cache-days or over --cache-gb, but nothing that a run uses right now
+    ///
+    /// A deleted step runs again when something needs it. Runs that add to the cache do the same at their end.
+    Prune {
+        /// Only say what it would delete
+        #[arg(long)]
+        dry_run: bool,
+        /// Print everything as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Args)]
@@ -166,7 +222,7 @@ impl Host {
             pins.stdlib.exists() && pins.checkout.exists(),
             "the pinned Rattle isn't here; run `just toolchain`"
         );
-        let store = Store::open(&cache()?)?;
+        let store = Store::open(&cache()?, SystemTime::now())?;
         let sandbox = Sandbox::new(&repo.root, &pins, &store)?;
         let compiler = hash(&pins.stdlib.join("rattle"))?;
         ensure!(
@@ -283,11 +339,14 @@ impl Host {
             );
             for target in &targets {
                 let record = self.repo.record(&last.folder, *target)?;
-                let only = record.as_ref().and_then(|it| it.only.clone());
+                let only = record.as_ref().map(|it| it.only.clone());
                 let mode = match target {
                     Target::Mir => Mode::Prove { executable: false },
                     Target::Linux if last.files.contains_key("src/lib.rt") => Mode::Tests,
-                    Target::Trial if record.is_some() => Mode::Trial { only },
+                    Target::Trial => match only {
+                        Some(only) => Mode::Trial { only },
+                        None => continue,
+                    },
                     _ => continue,
                 };
                 plan.add(&crates, &mode, &self.logic, &self.tools, None)?;
@@ -516,7 +575,7 @@ impl Host {
         let last = self.repo.record(&aim.folder, target)?;
         let only = match &aim.claim {
             Claim::Trial { only } => only.clone(),
-            _ => None,
+            _ => Vec::new(),
         };
         let record = explain::record(session, aim, was, only, last.as_ref(), is_afresh);
         self.repo.set_record(&aim.folder, target, &record)
@@ -594,6 +653,18 @@ fn cache() -> Result<PathBuf> {
         .join("snek"))
 }
 
+/// Keeps the cache in its limits after a run that added to it.
+fn tidy(store: &Store, limits: Limits) {
+    if !store.has_grown() {
+        return;
+    }
+    let done = cache().and_then(|it| store::collect(&it, limits, SystemTime::now(), false));
+    // It says nothing about what was proven, and the next run tries again.
+    if let Err(error) = done {
+        eprintln!("snek didn't tidy its cache: {error:#}");
+    }
+}
+
 fn hash(path: &Path) -> Result<snek::Digest> {
     let mut file =
         fs::File::open(path).with_context(|| format!("can't read {}", path.display()))?;
@@ -648,6 +719,7 @@ fn finish(
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
+    let limits = cli.keep.limits();
     match cli.command {
         Task::Check { chosen, only, raw } => {
             let host = Host::open()?;
@@ -668,11 +740,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 chains.iter_mut().for_each(|it| it.program = None);
                 chains
             };
-            finish(
-                host.run(&chains, &Mode::Trial { only }, Policy::Reuse)?,
-                chosen.json,
-                raw,
-            )
+            let ran = host.run(&chains, &Mode::Trial { only }, Policy::Reuse);
+            tidy(&host.store, limits);
+            finish(ran?, chosen.json, raw)
         }
         Task::Prove {
             chosen,
@@ -723,7 +793,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 Policy::Reuse
             };
-            finish(host.run(&chains, &mode, policy)?, chosen.json, raw)
+            let ran = host.run(&chains, &mode, policy);
+            tidy(&host.store, limits);
+            finish(ran?, chosen.json, raw)
         }
         Task::Status { chosen, target } => {
             let host = Host::open()?;
@@ -734,6 +806,26 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 report::ledger(&lines, &folders)
             };
             println!("{}", text.trim_end());
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::Cache(Cache::Prune {
+            dry_run,
+            json: is_json,
+        }) => {
+            let done = store::collect(&cache()?, limits, SystemTime::now(), dry_run)?;
+            if is_json {
+                println!("{}", json(&done)?);
+            } else {
+                let megabytes = |it: u64| it.div_ceil(1_000_000);
+                println!(
+                    "{} {} steps and {} files with {} MB, and {} MB are left",
+                    if dry_run { "would delete" } else { "deleted" },
+                    done.entries,
+                    done.objects,
+                    megabytes(done.freed),
+                    megabytes(done.left)
+                );
+            }
             Ok(ExitCode::SUCCESS)
         }
         Task::Explain { chosen, target } => {

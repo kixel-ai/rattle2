@@ -1,0 +1,24 @@
+-- The limits that no peer refuses.
+mod Limits {𝓁} where
+
+from Prim.Native.Nat use ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.kuic_settings.types {𝓁} use limits-Limits, limits-LimitsError
+from Rattle.kuic_settings.specs.Times use All
+
+abbrev pub LimitsFit : limits-Limits → Type 0
+LimitsFit it =
+    All (λ streams. streams ≤ 2 ^ 60) it.max_streams × All (λ window. window < 2 ^ 62) it.receive_window
+    × All (λ window. window < 2 ^ 62) it.stream_receive_window × All (λ interval. 0 < nanos interval) it.ping_interval
+
+-- What is wrong with them. The first that is wrong is named.
+abbrev pub LimitsFail : limits-Limits → limits-LimitsError → Type 0
+LimitsFail it limits-LimitsError.MaxStreams = All (λ streams. streams ≤ 2 ^ 60) it.max_streams → ⊥
+LimitsFail it limits-LimitsError.ReceiveWindow =
+    All (λ streams. streams ≤ 2 ^ 60) it.max_streams × (All (λ window. window < 2 ^ 62) it.receive_window → ⊥)
+LimitsFail it limits-LimitsError.StreamReceiveWindow =
+    All (λ streams. streams ≤ 2 ^ 60) it.max_streams × All (λ window. window < 2 ^ 62) it.receive_window
+    × (All (λ window. window < 2 ^ 62) it.stream_receive_window → ⊥)
+LimitsFail it limits-LimitsError.PingInterval =
+    All (λ streams. streams ≤ 2 ^ 60) it.max_streams × All (λ window. window < 2 ^ 62) it.receive_window
+    × All (λ window. window < 2 ^ 62) it.stream_receive_window × (All (λ interval. 0 < nanos interval) it.ping_interval → ⊥)

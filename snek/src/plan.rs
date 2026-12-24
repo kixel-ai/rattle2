@@ -85,8 +85,8 @@ pub enum Mode {
     },
     /// Try the proofs of the last one.
     Trial {
-        /// Only of the functions whose names start with this, and not of what those call.
-        only: Option<String>,
+        /// Only of the functions whose names start with one of these, if there are any, and not of what those call.
+        only: Vec<String>,
     },
 }
 
@@ -230,8 +230,8 @@ pub enum Claim {
     },
     /// A trial of these functions, or of all, found nothing.
     Trial {
-        /// The prefix of their names.
-        only: Option<String>,
+        /// The prefixes of their names, or none for all.
+        only: Vec<String>,
     },
     /// It compiles.
     Unproved,
@@ -629,7 +629,7 @@ impl Plan {
             planned.push(own);
         }
         match mode {
-            Mode::Trial { only } => self.trial(last, &planned, logic, only.as_ref()),
+            Mode::Trial { only } => self.trial(last, &planned, logic, only),
             Mode::Tests => {
                 let mut own = self.plan(last, Role::Tested, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic, &mut proof);
@@ -1152,7 +1152,7 @@ impl Plan {
     }
 
     /// Reports what is unproved, starting from AnTT's cache of the last trial.
-    fn trial(&mut self, last: &Crate, below: &[Planned], logic: &Logic, only: Option<&String>) {
+    fn trial(&mut self, last: &Crate, below: &[Planned], logic: &Logic, only: &[String]) {
         let role = if last.has("src/main.rt") {
             Role::Program
         } else {
@@ -1171,8 +1171,10 @@ impl Plan {
         let output = own.file("trial");
         let mut draft = Draft::proof(Kind::Trial, "theorem", &own, &output);
         draft.add(words(["--trial"]));
-        if let Some(prefix) = only {
-            draft.add(words(["--only", prefix, "--no-callees"]));
+        if !only.is_empty() {
+            draft
+                .add(each("--only", only.iter().cloned()))
+                .add(words(["--no-callees"]));
         }
         draft.named(&own, &[]);
         common_words(&mut draft, below, logic);
@@ -1208,7 +1210,7 @@ impl Plan {
         self.aim(
             &last.folder,
             Claim::Trial {
-                only: only.cloned(),
+                only: only.to_vec(),
             },
             needs,
         );

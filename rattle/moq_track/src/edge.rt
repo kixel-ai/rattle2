@@ -127,7 +127,7 @@ impl Engine {
     pub fn pop_event(&mut self) -> Option<Event> {
         Some(match self.it_mut()?.pop_event()? {
             Asked::Fetch { track, key } => Event::Fetch { track: Track(track), key },
-            Asked::Evicted { track, key } => Event::Evicted { track: Track(track), key },
+            Asked::Evicted { track, key, passed: _ } => Event::Evicted { track: Track(track), key },
             Asked::Fold { track, bytes } => Event::Fold { track: Track(track), bytes },
         })
     }
@@ -266,7 +266,7 @@ impl Engine {
         }
     }
 
-    /// Ends a group that may have had more than what came.
+    /// Ends a group that may have had more than what came. Its last frame has to be whole, or the group is dropped.
     #[inline]
     #[total]
     pub fn cut(&mut self, group: Group) -> bool {

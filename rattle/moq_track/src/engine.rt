@@ -34,8 +34,8 @@ pub(crate) const ORDER_SLACK: usize = 16;
 pub enum Event {
     /// Ask the source for this group, and answer with `begin` or `refuse`.
     Fetch { track: Id, key: u64 },
-    /// This group is gone.
-    Evicted { track: Id, key: u64 },
+    /// This group is gone. `passed` is when a later one came, or `u64::MAX`.
+    Evicted { track: Id, key: u64, passed: u64 },
     /// The track's readers have to fold so many bytes of what they have on record.
     Fold { track: Id, bytes: u64 },
 }
@@ -342,6 +342,17 @@ impl Engine {
         }
     }
 
+    /// The groups from `from` to before `end` aren't late: they came, or never will. Nobody waits for them any more.
+    #[total]
+    pub fn skip(&mut self, track: Id, from: u64, end: u64) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        if from >= end || it.line.gaps() == 0 {
+            return;
+        }
+        it.line.close_gaps(from, end - 1, &mut self.woken);
+        self.bill_gaps(track);
+    }
+
     /// When a later group came, or `u64::MAX` if none did or the group is gone.
     #[total]
     pub fn passed(&self, track: Id, key: u64) -> u64 {
@@ -608,7 +619,8 @@ impl Engine {
         true
     }
 
-    /// Ends a group that may have had more than what came. Its readers get all that did, and then `Step::Cut`.
+    /// Ends a group that may have had more than what came. Its readers get all that did, and then `Step::Cut`. As with
+    /// `finish`, its last frame has to be whole, or the group is dropped.
     #[total]
     pub fn cut(&mut self, id: Id) -> bool {
         if let Some(cached) = self.groups.get_mut(id) {
@@ -646,10 +658,12 @@ impl Engine {
     /// Ends a group that its track's map doesn't have any more.
     #[total]
     pub(crate) fn let_go(&mut self, track: Id, key: u64, id: Id) {
-        self.events.push_back(Event::Evicted { track, key });
+        let mut passed = u64::MAX;
         if let Some(cached) = self.groups.take(id) {
+            passed = cached.passed;
             self.end_group(cached);
         }
+        self.events.push_back(Event::Evicted { track, key, passed });
     }
 
     /// Someone used the group, so it is evicted later.

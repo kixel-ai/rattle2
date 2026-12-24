@@ -64,8 +64,11 @@ pub struct Stream {
     pub is_busy: bool,
     /// Nothing more is read.
     pub is_deaf: bool,
+    /// The peer ended its half, and that has to wait until the group before it can be read.
+    pub is_ending: bool,
     /// The peer opened it.
     pub is_theirs: bool,
+    pub is_bidi: bool,
 }
 
 impl Stream {
@@ -84,7 +87,9 @@ impl Stream {
             is_offered: false,
             is_busy: false,
             is_deaf: false,
+            is_ending: false,
             is_theirs: true,
+            is_bidi,
         }
     }
 
@@ -102,7 +107,9 @@ impl Stream {
             is_offered: false,
             is_busy: true,
             is_deaf: !opened.is_bidi,
+            is_ending: false,
             is_theirs: false,
+            is_bidi: opened.is_bidi,
         }
     }
 
@@ -182,6 +189,7 @@ impl Stream {
             self.stop = Some(code);
         }
         self.rereads = false;
+        self.is_ending = false;
         self.inbox = Inbox::new();
     }
 
@@ -191,7 +199,7 @@ impl Stream {
             Some(it) => it.is_told(),
             None => true,
         };
-        is_told && self.is_deaf && self.open.is_none() && self.stop.is_none() && self.done.is_none() && !self.is_busy
+        is_told && self.is_deaf && !self.is_ending && self.open.is_none() && self.stop.is_none() && self.done.is_none() && !self.is_busy
     }
 
     /// The engine's part of it goes. Gives our half, if it has one, and how it ended if the driver doesn't know.
@@ -209,7 +217,9 @@ impl Stream {
             is_offered: _,
             is_busy: _,
             is_deaf: _,
+            is_ending: _,
             is_theirs: _,
+            is_bidi: _,
         } = self;
         let pipe = match role {
             Role::Fresh(pipe) => pipe,

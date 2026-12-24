@@ -4,9 +4,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.track_parts.crate.given use
     group-impl-Group-close-given, group-impl-Group-drop_head-given, group-impl-Group-shed-given, owed-due-given,
     owed-settle_all-given, table-Table-is_parametric-goal, table-impl-Table-T-pop-given, tail-cancel-given, timeline-impl-Timeline-cancel_late-given,
-    timeline-impl-Timeline-close_gap-given, timeline-impl-Timeline-expire-given, timeline-impl-Timeline-find-given,
+    timeline-impl-Timeline-close_gaps-given, timeline-impl-Timeline-expire-given, timeline-impl-Timeline-find-given,
     timeline-impl-Timeline-finish-given, timeline-impl-Timeline-park_late-given
-from Rattle.track_parts.specs use AllAfter, GapsBelow, KeysBelow, KeysOutside, Outside, SameWait, Weighed, wakers
+from Rattle.track_parts.specs use AllAfter, GapsBelow, KeysBelow, KeysOutside, Past, SameWait, Weighed, wakers
 from native.List use length-map
 from RattleGenerated.Prelude use [], length, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
@@ -67,8 +67,8 @@ abbrev pub table-impl-Table-T-pop {𝓁} : (generics : _) → table-impl-Table-T
 table-impl-Table-T-pop generics = record { places = λ now. (length now.self.old.places ≤ length now.args.self.old.places) × (now.self.old.max ≡ now.args.self.old.max); places-measure = λ now. length now.self.places; }
 
 -- Each gap that is left, and each that is kept, is behind the newest group and has none that is here.
-abbrev pub timeline-impl-Timeline-close_gap {𝓁} : timeline-impl-Timeline-close_gap-given {𝓁, _}
-timeline-impl-Timeline-close_gap = record {
+abbrev pub timeline-impl-Timeline-close_gaps {𝓁} : timeline-impl-Timeline-close_gaps-given {𝓁, _}
+timeline-impl-Timeline-close_gaps = record {
   gaps = λ now. record {
     groups : now.self.old.groups ≡ now.args.self.old.groups;
     tail : now.self.old.tail ≡ now.args.self.old.tail;
@@ -76,7 +76,7 @@ timeline-impl-Timeline-close_gap = record {
     apart : KeysOutside now.self.old.gaps now.self.old.groups;
     kept_behind : GapsBelow now.self.old.tail.next now.kept;
     kept_apart : KeysOutside now.kept now.self.old.groups;
-    out : Outside now.key now.kept;
+    out : Past now.from now.to now.kept;
   };
   gaps-measure = λ now. length now.self.gaps;
 }

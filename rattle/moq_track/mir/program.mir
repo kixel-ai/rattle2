@@ -8685,50 +8685,55 @@ fn "core::option::Option::impl-PartialEq::eq"<t0, t1>(_0: non_null, _1: non_null
 
 fn "moq_track::engine::impl-Engine::let_go"(_0: non_null, _1: t0, _2: u64, _3: t0) -> unit {
     term t0 = track_parts::table::Id
-    term t1 = moq_track::engine::Event
-    term t2 = moq_track::engine::Engine
-    term t3 = std::collections::vec_deque::VecDeque<t1>
-    term t4 = moq_track::parts::Cached
-    term t5 = core::option::Option<t4>
-    term t6 = track_parts::table::Table<t4>
-    let _4: non_null
-    let _5: non_null
-    let _6: t1
-    let _7: unit
-    let _8: t5
+    term t1 = moq_track::parts::Cached
+    term t2 = core::option::Option<t1>
+    term t3 = moq_track::engine::Engine
+    term t4 = track_parts::table::Table<t1>
+    term t5 = moq_track::engine::Event
+    term t6 = std::collections::vec_deque::VecDeque<t5>
+    let _4: u64
+    let _5: t2
+    let _6: non_null
+    let _7: t1
+    let _8: u64
     let _9: non_null
-    let _10: t4
+    let _10: unit
     let _11: non_null
-    let _12: unit
-    let _13: non_null
-    let _14: non_null
-    let _15: usize
-    let _16: u32
-    let _17: unit
-    let _18: raw_pointer
-    let _19: non_null
-    let _20: non_null
-    _6 = construct t1.1(_1, _2)
-    _5 = address_of *(_0: t2).0.11
-    _7 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t1>(_5, _6)
+    let _12: non_null
+    let _13: t5
+    let _14: unit
+    let _15: non_null
+    let _16: non_null
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    _4 = 18446744073709551615:u64
     block {
         block {
-            _9 = address_of *(_0: t2).0.3
-            _8 = call "track_parts::table::impl-Table-T::take"<t4>(_9, _3)
-            _16 = variant_of _8
-            switch _16 {
+            _6 = address_of *(_0: t3).0.3
+            _5 = call "track_parts::table::impl-Table-T::take"<t1>(_6, _3)
+            _18 = variant_of _5
+            switch _18 {
                 1 => {
                 }
                 otherwise => {
                     exit 0
                 }
             }
-            _10 = extract _8.1.0
-            _11 = address_of *(_0: t2)
-            _12 = call "moq_track::engine::impl-Engine::end_group"(_11, _10)
+            _7 = extract _5.1.0
+            _8 = extract _7.0.5
+            _4 = _8
+            _9 = address_of *(_0: t3)
+            _10 = call "moq_track::engine::impl-Engine::end_group"(_9, _7)
             exit 1
         }
     }
+    _13 = construct t5.1(_1, _2, _4)
+    _12 = address_of *(_0: t3).0.11
+    _14 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t5>(_12, _13)
     return 0:unit
 }
 
@@ -18693,37 +18698,38 @@ fn "track_parts::timeline::impl-Timeline::land"(_0: non_null, _1: u64, _2: t1, _
     let _21: non_null
     let _22: unit
     let _23: u64
-    let _24: t10
-    let _25: non_null
-    let _26: u64
-    let _27: t0
-    let _28: non_null
-    let _29: u64
-    let _30: non_null
+    let _24: u64
+    let _25: t10
+    let _26: non_null
+    let _27: u64
+    let _28: t0
+    let _29: non_null
+    let _30: u64
     let _31: non_null
-    let _32: u64
-    let _33: non_null
-    let _34: unit
-    let _35: u64
-    let _36: bool
-    let _37: u64
-    let _38: t12
-    let _39: u64
-    let _40: t11
-    let _41: u64
-    let _42: non_null
-    let _43: unit
-    let _44: t10
-    let _45: non_null
-    let _46: u64
-    let _47: non_null
+    let _32: non_null
+    let _33: u64
+    let _34: non_null
+    let _35: unit
+    let _36: u64
+    let _37: bool
+    let _38: u64
+    let _39: t12
+    let _40: u64
+    let _41: t11
+    let _42: u64
+    let _43: non_null
+    let _44: unit
+    let _45: t10
+    let _46: non_null
+    let _47: u64
     let _48: non_null
-    let _49: usize
-    let _50: u32
-    let _51: unit
-    let _52: raw_pointer
-    let _53: non_null
+    let _49: non_null
+    let _50: usize
+    let _51: u32
+    let _52: unit
+    let _53: raw_pointer
     let _54: non_null
+    let _55: non_null
     with_storage _5: u64 {
         store *(_5: u64) = _1
         block {
@@ -18758,49 +18764,50 @@ fn "track_parts::timeline::impl-Timeline::land"(_0: non_null, _1: u64, _2: t1, _
             _21 = address_of *(_4: t9)
             _20 = address_of *(_0: t2)
             _23 = load *(_5: u64)
-            _22 = call "track_parts::timeline::impl-Timeline::close_gap"(_20, _23, _21)
-            _25 = address_of *(_0: t2).0.0
-            _26 = load *(_5: u64)
-            _24 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t3, t1, t4, t17, t18>(_25, _26, _2)
-            _27 = construct t0.1()
-            return _27
+            _24 = load *(_5: u64)
+            _22 = call "track_parts::timeline::impl-Timeline::close_gaps"(_20, _23, _24, _21)
+            _26 = address_of *(_0: t2).0.0
+            _27 = load *(_5: u64)
+            _25 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t3, t1, t4, t17, t18>(_26, _27, _2)
+            _28 = construct t0.1()
+            return _28
         }
-        _28 = address_of *(_0: t2)
-        _29 = load *(_5: u64)
-        _8 = call "track_parts::timeline::impl-Timeline::start"(_28, _29)
-        _35 = load *(_5: u64)
-        _32 = add.strict u64 _35, 1:u64
-        _33 = address_of *(_4: t9)
-        _31 = address_of *(_0: t2).0.1
-        _34 = call "track_parts::tail::impl-Tail::land"(_31, _32, _33)
+        _29 = address_of *(_0: t2)
+        _30 = load *(_5: u64)
+        _8 = call "track_parts::timeline::impl-Timeline::start"(_29, _30)
+        _36 = load *(_5: u64)
+        _33 = add.strict u64 _36, 1:u64
+        _34 = address_of *(_4: t9)
+        _32 = address_of *(_0: t2).0.1
+        _35 = call "track_parts::tail::impl-Tail::land"(_32, _33, _34)
         _9 = 0:bool
-        _37 = load *(_5: u64)
-        _36 = gt u64 _37, _8
-        cond _36 {
+        _38 = load *(_5: u64)
+        _37 = gt u64 _38, _8
+        cond _37 {
             block {
                 block {
-                    _41 = load *(_5: u64)
-                    _39 = sub.strict u64 _41, 1:u64
-                    _38 = call "track_parts::tail::impl-Gap::new"(_8, _39, _3, 0:u64)
-                    _50 = variant_of _38
-                    switch _50 {
+                    _42 = load *(_5: u64)
+                    _40 = sub.strict u64 _42, 1:u64
+                    _39 = call "track_parts::tail::impl-Gap::new"(_8, _40, _3, 0:u64)
+                    _51 = variant_of _39
+                    switch _51 {
                         1 => {
                         }
                         otherwise => {
                             exit 0
                         }
                     }
-                    _40 = extract _38.1.0
-                    _42 = address_of *(_0: t2).0.2
-                    _43 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t11>(_42, _40)
+                    _41 = extract _39.1.0
+                    _43 = address_of *(_0: t2).0.2
+                    _44 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t11>(_43, _41)
                     _9 = 1:bool
                     exit 1
                 }
             }
         }
-        _45 = address_of *(_0: t2).0.0
-        _46 = load *(_5: u64)
-        _44 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t3, t1, t4, t17, t18>(_45, _46, _2)
+        _46 = address_of *(_0: t2).0.0
+        _47 = load *(_5: u64)
+        _45 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t3, t1, t4, t17, t18>(_46, _47, _2)
         _6 = construct t0.0(_9)
         return _6
     }
@@ -20500,58 +20507,65 @@ fn "moq_track::parts::Pinned::impl-Drop::drop"(_0: non_null) -> unit {
 
 fn "track_parts::table::impl-Table-T::pop"<t0>(_0: non_null) -> t1 {
     term t1 = core::option::Option<t0>
-    term t2 = track_parts::table::Place<t0>
-    term t3 = core::option::Option<t2>
-    term t4 = core::option::Option<t3>
-    term t5 = track_parts::table::Table<t0>
-    term t6 = alloc::alloc::Global
-    term t7 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t8 = alloc::vec::Vec<t3, t6, t7>
+    term t2 = track_parts::table::Table<t0>
+    term t3 = u32
+    term t4 = alloc::alloc::Global
+    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t6 = alloc::vec::Vec<t3, t4, t5>
+    term t7 = track_parts::table::Place<t0>
+    term t8 = core::option::Option<t7>
+    term t9 = core::option::Option<t8>
+    term t10 = alloc::vec::Vec<t8, t4, t5>
+    term t11 = impl "core::ops::impl-Drop-for-T"<t3>
     let _1: t1
-    let _2: t4
-    let _3: non_null
-    let _4: non_null
-    let _5: t3
-    let _6: t0
-    let _7: t1
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
+    let _2: non_null
+    let _3: unit
+    let _4: t9
+    let _5: non_null
+    let _6: non_null
+    let _7: t8
+    let _8: t0
+    let _9: t1
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    _2 = address_of *(_0: t2).0.1
+    _3 = call "alloc::vec::editing::impl-Vec-T-A::clear"<t3, t4, t5, t11>(_2)
     block {
         loop {
             block {
                 block {
-                    with_storage _4: t3 {
-                        _3 = address_of *(_0: t5).0.0
-                        _2 = call "alloc::vec::editing::impl-Vec-T-A::pop"<t3, t6, t7>(_3)
-                        _11 = variant_of _2
-                        switch _11 {
+                    with_storage _6: t8 {
+                        _5 = address_of *(_0: t2).0.0
+                        _4 = call "alloc::vec::editing::impl-Vec-T-A::pop"<t8, t4, t5>(_5)
+                        _13 = variant_of _4
+                        switch _13 {
                             1 => {
                             }
                             otherwise => {
                                 exit 0
                             }
                         }
-                        _5 = extract _2.1.0
-                        store *(_4: t3) = _5
+                        _7 = extract _4.1.0
+                        store *(_6: t8) = _7
                         block {
                             block {
-                                _11 = variant_at *(_4: t3)
-                                switch _11 {
+                                _13 = variant_at *(_6: t8)
+                                switch _13 {
                                     1 => {
                                     }
                                     otherwise => {
                                         exit 0
                                     }
                                 }
-                                _6 = load *(_4: t3).1.0.0.1
-                                _7 = construct t1.1(_6)
-                                return _7
+                                _8 = load *(_6: t8).1.0.0.1
+                                _9 = construct t1.1(_8)
+                                return _9
                             }
                         }
                     }
@@ -26716,7 +26730,7 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V::contains_key"<t0, t1, t2, t3
     return _2
 }
 
-fn "track_parts::timeline::impl-Timeline::close_gap"(_0: non_null, _1: u64, _2: non_null) -> unit {
+fn "track_parts::timeline::impl-Timeline::close_gaps"(_0: non_null, _1: u64, _2: u64, _3: non_null) -> unit {
     term t0 = track_parts::tail::Gap
     term t1 = std::collections::vec_deque::VecDeque<t0>
     term t2 = core::option::Option<t0>
@@ -26726,129 +26740,129 @@ fn "track_parts::timeline::impl-Timeline::close_gap"(_0: non_null, _1: u64, _2: 
     term t6 = alloc::alloc::Global
     term t7 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t8 = alloc::vec::Vec<t4, t6, t7>
-    let _3: non_null
-    let _4: t1
-    let _5: t2
-    let _6: non_null
+    let _4: non_null
+    let _5: t1
+    let _6: t2
     let _7: non_null
-    let _8: t0
-    let _9: u64
+    let _8: non_null
+    let _9: t0
     let _10: u64
     let _11: u64
     let _12: u64
-    let _13: bool
+    let _13: u64
     let _14: bool
-    let _15: non_null
+    let _15: bool
     let _16: non_null
-    let _17: unit
-    let _18: t0
-    let _19: non_null
-    let _20: u64
-    let _21: non_null
-    let _22: t5
-    let _23: t0
-    let _24: non_null
-    let _25: bool
-    let _26: t2
-    let _27: u64
-    let _28: t0
-    let _29: non_null
-    let _30: unit
-    let _31: bool
-    let _32: t2
-    let _33: u64
-    let _34: t0
-    let _35: non_null
-    let _36: unit
-    let _37: t1
-    let _38: non_null
-    let _39: unit
-    let _40: t1
-    let _41: non_null
+    let _17: non_null
+    let _18: unit
+    let _19: t0
+    let _20: non_null
+    let _21: u64
+    let _22: non_null
+    let _23: t5
+    let _24: t0
+    let _25: non_null
+    let _26: bool
+    let _27: t2
+    let _28: u64
+    let _29: t0
+    let _30: non_null
+    let _31: unit
+    let _32: bool
+    let _33: t2
+    let _34: u64
+    let _35: t0
+    let _36: non_null
+    let _37: unit
+    let _38: t1
+    let _39: non_null
+    let _40: unit
+    let _41: t1
     let _42: non_null
-    let _43: usize
-    let _44: u32
-    let _45: unit
-    let _46: raw_pointer
-    let _47: non_null
+    let _43: non_null
+    let _44: usize
+    let _45: u32
+    let _46: unit
+    let _47: raw_pointer
     let _48: non_null
-    with_storage _3: t1 {
-        _4 = call "std::collections::vec_deque::impl-VecDeque-T::new"<t0>()
-        store *(_3: t1) = _4
+    let _49: non_null
+    with_storage _4: t1 {
+        _5 = call "std::collections::vec_deque::impl-VecDeque-T::new"<t0>()
+        store *(_4: t1) = _5
         block {
             loop {
                 block {
                     block {
-                        with_storage _7: t0 {
-                            _6 = address_of *(_0: t3).0.2
-                            _5 = call "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t0>(_6)
-                            _44 = variant_of _5
-                            switch _44 {
+                        with_storage _8: t0 {
+                            _7 = address_of *(_0: t3).0.2
+                            _6 = call "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t0>(_7)
+                            _45 = variant_of _6
+                            switch _45 {
                                 1 => {
                                 }
                                 otherwise => {
                                     exit 0
                                 }
                             }
-                            _8 = extract _5.1.0
-                            store *(_7: t0) = _8
-                            _15 = address_of *(_7: t0)
-                            _14 = call "track_parts::tail::impl-Gap::contains"(_15, _1)
-                            _13 = not bool _14
-                            cond _13 {
-                                _16 = address_of *(_3: t1)
-                                _18 = load *(_7: t0)
-                                _17 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t0>(_16, _18)
+                            _9 = extract _6.1.0
+                            store *(_8: t0) = _9
+                            _16 = address_of *(_8: t0)
+                            _15 = call "track_parts::tail::impl-Gap::overlaps"(_16, _1, _2)
+                            _14 = not bool _15
+                            cond _14 {
+                                _17 = address_of *(_4: t1)
+                                _19 = load *(_8: t0)
+                                _18 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t0>(_17, _19)
                                 exit 2
                             }
-                            _19 = address_of *(_7: t0)
-                            _9 = call "track_parts::tail::impl-Gap::opened"(_19)
-                            _21 = address_of *(_7: t0)
-                            _20 = call "track_parts::tail::impl-Gap::epoch"(_21)
-                            _10 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_20, 1:u64)
-                            _23 = load *(_7: t0)
-                            _24 = address_of *(_2: t8)
-                            _22 = call "track_parts::tail::impl-Gap::close"(_23, _24)
-                            _11 = extract _22.0.0
-                            _12 = extract _22.0.1
-                            _25 = gt u64 _1, _11
-                            cond _25 {
+                            _20 = address_of *(_8: t0)
+                            _10 = call "track_parts::tail::impl-Gap::opened"(_20)
+                            _22 = address_of *(_8: t0)
+                            _21 = call "track_parts::tail::impl-Gap::epoch"(_22)
+                            _11 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_21, 1:u64)
+                            _24 = load *(_8: t0)
+                            _25 = address_of *(_3: t8)
+                            _23 = call "track_parts::tail::impl-Gap::close"(_24, _25)
+                            _12 = extract _23.0.0
+                            _13 = extract _23.0.1
+                            _26 = gt u64 _1, _12
+                            cond _26 {
                                 block {
                                     block {
-                                        _27 = sub.strict u64 _1, 1:u64
-                                        _26 = call "track_parts::tail::impl-Gap::new"(_11, _27, _9, _10)
-                                        _44 = variant_of _26
-                                        switch _44 {
+                                        _28 = sub.strict u64 _1, 1:u64
+                                        _27 = call "track_parts::tail::impl-Gap::new"(_12, _28, _10, _11)
+                                        _45 = variant_of _27
+                                        switch _45 {
                                             1 => {
                                             }
                                             otherwise => {
                                                 exit 0
                                             }
                                         }
-                                        _28 = extract _26.1.0
-                                        _29 = address_of *(_3: t1)
-                                        _30 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t0>(_29, _28)
+                                        _29 = extract _27.1.0
+                                        _30 = address_of *(_4: t1)
+                                        _31 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t0>(_30, _29)
                                         exit 1
                                     }
                                 }
                             }
-                            _31 = lt u64 _1, _12
-                            cond _31 {
+                            _32 = lt u64 _2, _13
+                            cond _32 {
                                 block {
                                     block {
-                                        _33 = add.strict u64 _1, 1:u64
-                                        _32 = call "track_parts::tail::impl-Gap::new"(_33, _12, _9, _10)
-                                        _44 = variant_of _32
-                                        switch _44 {
+                                        _34 = add.strict u64 _2, 1:u64
+                                        _33 = call "track_parts::tail::impl-Gap::new"(_34, _13, _10, _11)
+                                        _45 = variant_of _33
+                                        switch _45 {
                                             1 => {
                                             }
                                             otherwise => {
                                                 exit 0
                                             }
                                         }
-                                        _34 = extract _32.1.0
-                                        _35 = address_of *(_3: t1)
-                                        _36 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t0>(_35, _34)
+                                        _35 = extract _33.1.0
+                                        _36 = address_of *(_4: t1)
+                                        _37 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t0>(_36, _35)
                                         exit 1
                                     }
                                 }
@@ -26860,10 +26874,10 @@ fn "track_parts::timeline::impl-Timeline::close_gap"(_0: non_null, _1: u64, _2: 
                 }
             }
         }
-        _38 = address_of *(_0: t3).0.2
-        _40 = load *(_3: t1)
-        _37 = call core::mem::replace<t1>(_38, _40)
-        _39 = call "std::collections::vec_deque::impl-VecDeque-T::destroy_empty"<t0>(_37)
+        _39 = address_of *(_0: t3).0.2
+        _41 = load *(_4: t1)
+        _38 = call core::mem::replace<t1>(_39, _41)
+        _40 = call "std::collections::vec_deque::impl-VecDeque-T::destroy_empty"<t0>(_38)
     }
     return 0:unit
 }
@@ -28089,6 +28103,24 @@ fn "global::extern-reallocate"(_0: raw_pointer, _1: usize, _2: usize, _3: usize)
     _5 = address_of *(_6: t3)
     _4 = call "heap::alloc::impl-Allocator-for-Heap::reallocate"(_5, _0, _1, _2, _3)
     return _4
+}
+
+fn "alloc::vec::editing::impl-Vec-T-A::clear"<t0, t1, t2, t3>(_0: non_null) -> unit {
+    hint inline
+    term t4 = alloc::vec::Vec<t0, t1, t2>
+    let _1: non_null
+    let _2: unit
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _1 = address_of *(_0: t4)
+    _2 = call "alloc::vec::impl-Vec-T-A-2::truncate"<t0, t1, t2, t3>(_1, 0:usize)
+    return 0:unit
 }
 
 fn "slab::store::Slab::impl-Drop::drop"(_0: non_null) -> unit {
@@ -32032,6 +32064,43 @@ fn "rangemap::map::impl-Map-R-V-3::remove"<t0, t1, t2, t3, t4, t5, t6>(_0: non_n
         }
     }
     return 0:unit
+}
+
+fn "track_parts::tail::impl-Gap::overlaps"(_0: non_null, _1: u64, _2: u64) -> bool {
+    term t0 = track_parts::tail::Gap
+    let _3: bool
+    let _4: bool
+    let _5: bool
+    let _6: u64
+    let _7: u64
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    block {
+        block {
+            _6 = load *(_0: t0).0.0
+            _4 = le u64 _6, _2
+            cond _4 {
+            } else {
+                exit 0
+            }
+            _7 = load *(_0: t0).0.1
+            _5 = le u64 _1, _7
+            cond _5 {
+            } else {
+                exit 0
+            }
+            _3 = 1:bool
+            exit 1
+        }
+        _3 = 0:bool
+    }
+    return _3
 }
 
 fn "alloc::vec::block::impl-Slots-T::as_slice"<t0>(_0: non_null) -> t2 {
@@ -61725,7 +61794,7 @@ type moq_track::edge::Event {
 type moq_track::engine::Event {
     term t0 = track_parts::table::Id
     variant(t0, u64)
-    variant(t0, u64)
+    variant(t0, u64, u64)
     variant(t0, u64)
 }
 

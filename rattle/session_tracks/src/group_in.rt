@@ -76,6 +76,11 @@ impl GroupIn {
         GroupIn { subscription, group: None, key, span: 1, at: At::Frame, has_frames: false, is_finished: false }
     }
 
+    /// Whether the engine has it, or had.
+    pub fn is_begun(&self) -> bool {
+        self.group.is_some()
+    }
+
     /// Starts it in the engine, once. False if that has it, or has no room for it.
     pub fn begin(&mut self, engine: &mut Engine, track: Id) -> bool {
         if self.group.is_none() {

@@ -31,3 +31,25 @@ macro_rules! agree {
 agree! {
     pair_cases peer_cases
 }
+
+/// Random scripts, which end with 0 if an endpoint is stuck, breaks a rule or gives a wrong byte. Most have so few streams that
+/// groups wait for each other.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn any_script_comes_to_rest() {
+    let mut state = 11u64;
+    let mut next = || {
+        // SplitMix64
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut it = state;
+        it = (it ^ (it >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        it = (it ^ (it >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        it ^ (it >> 31)
+    };
+    let count = std::env::var("SCRIPTS").map_or(5000, |it| it.parse().expect("a number"));
+    for _ in 0..count {
+        let len = next() % 300;
+        let script: Vec<u8> = (0..len).map(|_| next() as u8).collect();
+        assert_ne!(moq_session::pair_cases(&script), 0, "{script:?}");
+    }
+}

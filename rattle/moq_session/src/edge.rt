@@ -1,12 +1,13 @@
 //! What safe Rust drives: one session with an engine of its own. It can't have a linear value, so this holds both and only
 //! ends them when it is dropped.
 
-use crate::session::{Action, Next, Session};
+use crate::session::{Action, Next, STREAMS_MAX, Session};
+use session_tracks::publish::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
 use moq_coding::Order;
 use moq_lite::{Anchor, Position, Range};
 use moq_track::config::Config;
-use moq_track::engine::{Engine, Taken};
+use moq_track::engine::{Engine, Event as Told, Taken};
 use moq_track::read::Step as Found;
 use std::slot::{self, Slot};
 use std::time::Duration;
@@ -92,6 +93,15 @@ pub enum Step {
     End,
 }
 
+/// How many streams an endpoint has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// All of them, at least 8 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
+    pub streams: u32,
+    /// The groups of one of the peer's subscriptions, at least 1 and at most 32.
+    pub groups: u32,
+}
+
 struct Both {
     session: Session,
     engine: Engine,
@@ -122,8 +132,13 @@ impl Drop for Endpoint {
 impl Endpoint {
     /// Its engine keeps about `capacity` bytes, in `slabs` slabs of `slab` bytes at most.
     pub fn new(capacity: u64, slab: u32, slabs: u32) -> Endpoint {
+        Endpoint::with_limits(capacity, slab, slabs, Limits { streams: STREAMS_MAX, groups: GROUPS_MAX as u32 })
+    }
+
+    /// The same with lower limits. Each works with fewer streams at once, and gets all the same groups.
+    pub fn with_limits(capacity: u64, slab: u32, slabs: u32, limits: Limits) -> Endpoint {
         let mut engine = Engine::new(Config::new(capacity).with_slabs(slab, slabs));
-        let session = Session::new(&mut engine, 1);
+        let session = Session::new(&mut engine, 1, limits.streams, limits.groups as usize);
         let [slot] = slot::from_array([Both { session, engine }]);
         Endpoint { slot, is_open: true, woken: Vec::new() }
     }
@@ -138,8 +153,11 @@ impl Endpoint {
 
     // ---- The transport
 
-    /// The peer opened a stream. `None` if there are too many. The driver leaves it with the transport, and asks again
-    /// once another one ended. If it refused it, nobody could say which group was on it.
+    /// The peer opened a stream. `None` if there are too many of its kind. The driver leaves it with the transport, and asks
+    /// again once another one ended. If it refused it, nobody could say which group was on it.
+    ///
+    /// Those with both directions have to come in the order in which the peer opened them, as QUIC gives them, and so do the
+    /// others.
     pub fn accept(&mut self, is_bidi: bool) -> Option<Stream> {
         let it = self.it_mut()?;
         Some(Stream(it.session.accept(&mut it.engine, is_bidi)?))
@@ -208,7 +226,10 @@ impl Endpoint {
             return Event::Busy;
         }
         // The engine asks for nothing, and only tells what it evicts.
-        if it.engine.pop_event().is_some() {
+        if let Some(event) = it.engine.pop_event() {
+            if let Told::Evicted { track, key, passed } = event {
+                it.session.evicted(track, key, passed);
+            }
             return Event::Busy;
         }
         match it.session.next(&mut it.engine) {

@@ -5,7 +5,7 @@ use moq_coding::StreamError;
 use moq_coding::coding::DecodeError;
 use moq_lite::{Anchor, Edge, Groups, LiveRanges, Position, Range, SubscribeResponse, SubscribeUpdate};
 use moq_track::engine::Engine;
-use session_parts::cover::Cover;
+use session_parts::cover::{Cover, RUNS_MAX};
 use session_parts::pipe::Pipe;
 use session_parts::talk::Asks;
 use std::collections::BTreeMap;
@@ -134,10 +134,21 @@ impl Subscription {
         self.has_info && self.from.is_some()
     }
 
-    /// Accounts for groups, so that they aren't waited for.
-    pub fn account(&mut self, start: u64, end: u64) {
+    /// Accounts for groups, so that neither this nor the track's readers wait for them.
+    pub fn account(&mut self, engine: &mut Engine, start: u64, end: u64) {
         // If there are too many gaps, the lowest is given up.
         let _ = self.cover.insert(start, end);
+        engine.skip(self.track, start, end);
+    }
+
+    /// The track went on to a group from this one, so what is between them is late, unless it is known not to come.
+    pub fn skip(&self, engine: &mut Engine, from: u64, key: u64) {
+        let mut from = from;
+        'runs: for _ in 0..RUNS_MAX {
+            let Some(start) = self.cover.first(from, key) else { return };
+            from = self.cover.first_missing(start);
+            engine.skip(self.track, start, from);
+        }
     }
 
     /// Whether the track has such a group. One that is accounted for may still come, as an earlier range got it.
@@ -149,7 +160,7 @@ impl Subscription {
     }
 
     /// Hears an answer. An error closes the session.
-    pub fn hear(&mut self, answer: SubscribeResponse) -> Result<(), DecodeError> {
+    pub fn hear(&mut self, engine: &mut Engine, answer: SubscribeResponse) -> Result<(), DecodeError> {
         match answer {
             SubscribeResponse::Start(it) => {
                 if !self.ranges.assigned(it.id) || (it.id == self.range && self.is_resolved) {
@@ -172,7 +183,7 @@ impl Subscription {
                     None => self.from = Some(start),
                     Some(from) => {
                         if let Some(asked) = self.asked {
-                            self.account(asked.max(from), start);
+                            self.account(engine, asked.max(from), start);
                         }
                     }
                 }
@@ -183,19 +194,19 @@ impl Subscription {
                 }
                 self.end = Some(it.group);
             }
-            SubscribeResponse::Drop(it) => self.lose(it.groups)?,
-            SubscribeResponse::Skip(it) => self.lose(it.groups)?,
-            SubscribeResponse::Old(it) => self.lose(it.groups)?,
+            SubscribeResponse::Drop(it) => self.lose(engine, it.groups)?,
+            SubscribeResponse::Skip(it) => self.lose(engine, it.groups)?,
+            SubscribeResponse::Old(it) => self.lose(engine, it.groups)?,
             SubscribeResponse::Ok(_) => return Err(DecodeError::Version),
         }
         Ok(())
     }
 
-    fn lose(&mut self, groups: Groups) -> Result<(), DecodeError> {
+    fn lose(&mut self, engine: &mut Engine, groups: Groups) -> Result<(), DecodeError> {
         if !self.is_started {
             return Err(DecodeError::InvalidValue);
         }
-        self.account(groups.start, groups.end);
+        self.account(engine, groups.start, groups.end);
         Ok(())
     }
 

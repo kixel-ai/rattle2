@@ -11,8 +11,12 @@ use session_parts::talk::{ANSWER_MAX, Answers};
 use std::time::Duration;
 use track_parts::table::Id;
 
-/// How many groups of a subscription are open or not yet named as lost, at once.
+/// How many groups of a subscription are open at once.
 pub const GROUPS_MAX: usize = 32;
+
+/// How many of its groups are open or not yet named as lost, at once. All that are open may get lost while it names those
+/// between the ones that it accounted for.
+pub const LOST_MAX: usize = GROUPS_MAX + RUNS_MAX + 1;
 
 /// Groups that the subscriber won't get, and how old they could be if that is why.
 #[derive(Clone, Copy)]
@@ -29,6 +33,10 @@ pub enum Pumped {
     Again,
     /// This group needs a stream, on which the reader has its frames.
     Open { reader: Id, key: u64 },
+    /// It has all the streams that it gets, so it goes on once one of them ends.
+    Full,
+    /// The session has none left, so it goes on once any ends.
+    Crowded,
     /// The subscription can't go on.
     Failed(StreamError),
 }
@@ -56,9 +64,10 @@ pub struct Publication {
     /// The groups that got a stream, or were given up.
     sent: Cover,
     lost: Vec<Lost>,
-    /// Its groups' streams.
+    /// Its groups' streams, and how many there may be.
     live: usize,
-    ghost few: { length lost ≤ types.publish-GROUPS_MAX },
+    most: usize,
+    ghost few: { length lost + live ≤ types.publish-LOST_MAX },
 }
 
 /// Wakes nobody.
@@ -76,10 +85,11 @@ fn largest(engine: &mut Engine, track: Id) -> Edge {
             match engine.poll(reader, NOBODY) {
                 Step::Chunk { len: _, last } => frames = frames.saturating_add(last as u64),
                 Step::Group(_) | Step::Shed(_) => {}
-                Step::Finished(_) | Step::Cut(_) => {
+                Step::Finished(_) => {
                     ended = true;
                     break;
                 }
+                // One that was cut may have more frames elsewhere.
                 _ => break,
             }
         }
@@ -96,8 +106,8 @@ fn only(ranges: &LiveRanges) -> Option<(u64, Range, Placed)> {
 }
 
 impl Publication {
-    /// Serves the ranges of a SUBSCRIBE. Gives the stream back if it can't.
-    pub fn new(engine: &Engine, answers: Answers, id: u64, track: Id, ranges: &[Range]) -> Result<Publication, Answers> {
+    /// Serves the ranges of a SUBSCRIBE, with `most` groups at once. Gives the stream back if it can't.
+    pub fn new(engine: &Engine, answers: Answers, id: u64, track: Id, ranges: &[Range], most: usize) -> Result<Publication, Answers> {
         let ranges = LiveRanges::new(VERSION, ranges);
         let Some((range, asked, placed)) = only(&ranges) else { return Err(answers) };
         let mut it = Publication {
@@ -116,6 +126,7 @@ impl Publication {
             sent: Cover::new(),
             lost: Vec::new(),
             live: 0,
+            most: most.min(GROUPS_MAX),
         };
         it.restart(engine);
         Ok(it)
@@ -148,7 +159,9 @@ impl Publication {
     }
 
     /// Finds no more groups.
-    pub fn stop(&mut self, engine: &mut Engine) {
+    pub fn stop(&mut self, engine: &mut Engine)
+        ensures { self.new ≡ record self.old { finder = self.new.finder } }
+    {
         if let Some(finder) = self.finder.take() {
             engine.close_reader(finder);
         }
@@ -156,12 +169,13 @@ impl Publication {
 
     /// One of its groups' streams ended, and maybe not with all of the group.
     pub fn end_group(&mut self, lost: Option<Lost>) {
-        self.live = self.live.saturating_sub(1);
+        if self.live == 0 {
+            return;
+        }
+        // Each that is open has room there, so none is lost without a word.
+        self.live -= 1;
         if let Some(lost) = lost {
-            // `pump` leaves room for each that is open.
-            if self.lost.len() < GROUPS_MAX {
-                self.lost.push(lost);
-            }
+            self.lost.push(lost);
         }
     }
 
@@ -181,7 +195,9 @@ impl Publication {
 
     /// Says where the range starts: at `found`, or before that at a group which an earlier range got, as its stream may still
     /// be on its way. The groups before that are accounted for with it.
-    fn resolve(&mut self, found: Option<u64>, end: u64, largest: Edge) -> Result<(), StreamError> {
+    fn resolve(&mut self, found: Option<u64>, end: u64, largest: Edge) -> Result<(), StreamError>
+        ensures { result ≡ Ok tt → self.new.is_resolved ≡ true }
+    {
         if self.is_resolved {
             return Ok(());
         }
@@ -198,7 +214,9 @@ impl Publication {
     }
 
     /// The groups up to `end` won't get a stream. Names those that didn't get one, and weren't named before.
-    fn pass(&mut self, end: u64) -> Result<(), StreamError> {
+    fn pass(&mut self, end: u64) -> Result<(), StreamError>
+        ensures { self.new.is_resolved ≡ self.old.is_resolved }
+    {
         let start = self.next;
         self.next = start.max(end);
         if !self.is_resolved {
@@ -207,7 +225,7 @@ impl Publication {
         }
         'runs: for _ in 0..=RUNS_MAX {
             let Some((start, end)) = self.sent.missing(start, end) else { return Ok(()) };
-            if self.lost.len() >= GROUPS_MAX {
+            if self.lost.len() >= LOST_MAX - self.live {
                 break;
             }
             self.lost.push(Lost { groups: Groups { start, end }, max_age: None });
@@ -217,20 +235,32 @@ impl Publication {
     }
 
     /// Accounts for groups that got a stream or a name.
-    fn account(&mut self, start: u64, end: u64) -> Result<(), StreamError> {
+    fn account(&mut self, start: u64, end: u64) -> Result<(), StreamError>
+        ensures { self.new ≡ record self.old { sent = self.new.sent } }
+    {
         // Too many updates left too many pieces.
         if self.sent.insert(start, end).is_some() { Err(StreamError::TooFarBehind) } else { Ok(()) }
     }
 
-    /// Takes one step: names what is lost, answers a range, finds a group, or ends the stream.
-    pub fn pump(&mut self, engine: &mut Engine, waker: u64) -> Pumped {
-        match self.pump_or_fail(engine, waker) {
+    /// Takes one step: names what is lost, answers a range, finds a group, or ends the stream. `has_room` says that a group
+    /// can get a stream.
+    ///
+    /// No range waits for that. The subscriber reads no group before the range has its answer, so the groups that have all
+    /// the streams could wait for this one.
+    pub fn pump(&mut self, engine: &mut Engine, waker: u64, has_room: bool) -> Pumped
+        ensures { specs.WaitsAnswered self.new.is_resolved result }
+    {
+        match self.pump_or_fail(engine, waker, has_room) {
             Ok(it) => it,
             Err(error) => Pumped::Failed(error),
         }
     }
 
-    fn pump_or_fail(&mut self, engine: &mut Engine, waker: u64) -> Result<Pumped, StreamError> {
+    fn pump_or_fail(&mut self, engine: &mut Engine, waker: u64, has_room: bool) -> Result<Pumped, StreamError>
+        ensures {
+            elim result [ Ok it ↦ specs.WaitsAnswered self.new.is_resolved it | Err _ ↦ ⊤ ]
+        }
+    {
         if !self.answers.pipe().is_open() || !self.name_lost()? {
             return Ok(Pumped::Idle);
         }
@@ -241,8 +271,12 @@ impl Publication {
             return Ok(Pumped::Idle);
         }
         // For a START and an END.
-        if self.live >= GROUPS_MAX || self.answers.pipe().room() < 2 * ANSWER_MAX {
+        if self.answers.pipe().room() < 2 * ANSWER_MAX {
             return Ok(Pumped::Idle);
+        }
+        let is_full = self.live >= self.most;
+        if self.is_resolved && (is_full || !has_room) {
+            return Ok(if is_full { Pumped::Full } else { Pumped::Crowded });
         }
         let finder = match self.finder {
             Some(it) => it,
@@ -257,8 +291,11 @@ impl Publication {
         };
         match engine.poll(finder, waker) {
             Step::Wait(_) => {
-                if self.placed.is_oldest && engine.next_key(self.track) == Some(0) {
-                    self.resolve(Some(0), 0, Edge::Empty)?;
+                // The subscriber reads none of an earlier range's groups before this one has its answer.
+                let is_waited_for = (self.placed.is_oldest && self.next == 0) || self.sent.runs() > 0;
+                if !self.is_resolved && is_waited_for {
+                    let largest = largest(engine, self.track);
+                    self.resolve(Some(self.next), self.next, largest)?;
                 }
                 Ok(Pumped::Idle)
             }
@@ -268,14 +305,26 @@ impl Publication {
                     self.resolve(Some(key), key, largest)?;
                 }
                 self.pass(key)?;
-                self.next = key.saturating_add(1);
                 if self.sent.contains(key) {
+                    self.next = key.saturating_add(1);
                     self.stop(engine);
                     return Ok(Pumped::Again);
                 }
+                if is_full || !has_room {
+                    // The next finder starts with this group.
+                    self.next = key;
+                    self.stop(engine);
+                    return Ok(if is_full { Pumped::Full } else { Pumped::Crowded });
+                }
+                if self.lost.len() + self.live >= LOST_MAX {
+                    self.next = key;
+                    self.stop(engine);
+                    return Ok(Pumped::Again);
+                }
+                self.next = key.saturating_add(1);
                 self.account(key, key.saturating_add(1))?;
                 self.finder = None;
-                self.live = self.live.saturating_add(1);
+                self.live += 1;
                 Ok(Pumped::Open { reader: finder, key })
             }
             Step::Skipped(last) | Step::Dropped(last) => {
@@ -338,6 +387,7 @@ impl Publication {
             sent: _,
             lost: _,
             live: _,
+            most: _,
         } = self;
         answers
     }

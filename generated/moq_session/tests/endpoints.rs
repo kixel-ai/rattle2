@@ -1,7 +1,7 @@
 //! Two endpoints over lanes that a test can block, or one with a peer that says what the test wants. What each contract
 //! leaves open, and once was wrong.
 
-use moq_session::{Endpoint, Event, Reader, Start, Step, Stream, Track};
+use moq_session::{Endpoint, Event, Limits, Reader, Start, Step, Stream, Track};
 
 /// The code of a group that took too long.
 const OLD: u32 = 0x34;
@@ -10,13 +10,34 @@ const OLD: u32 = 0x34;
 struct Lane {
     from: usize,
     sender: Stream,
-    receiver: Stream,
+    /// `None` while the receiver has no room for the stream.
+    receiver: Option<Stream>,
+    is_bidi: bool,
     /// What the sender opened, and not the way back.
     is_group: bool,
     bytes: Vec<u8>,
+    /// The sender has more than there is room for.
+    is_full: bool,
     fin: bool,
     reset: Option<u32>,
     is_over: bool,
+}
+
+impl Lane {
+    fn new(from: usize, sender: Stream, is_bidi: bool) -> Lane {
+        Lane {
+            from,
+            sender,
+            receiver: None,
+            is_bidi,
+            is_group: !is_bidi && sender.serial() > 0,
+            bytes: Vec::new(),
+            is_full: false,
+            fin: false,
+            reset: None,
+            is_over: false,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -26,6 +47,8 @@ struct Pair {
     events: Vec<(usize, Event)>,
     /// Nothing is written to the lanes of groups.
     is_stuck: bool,
+    /// How many bytes each of those holds, if that is bounded.
+    room: Option<usize>,
     /// Nothing arrives from this lane.
     held: Option<usize>,
 }
@@ -43,11 +66,16 @@ impl Pair {
         if self.is_stuck && lane.is_group {
             return;
         }
+        let room = self.room.filter(|_| lane.is_group).unwrap_or(usize::MAX);
         let end = &mut self.ends[lane.from];
         loop {
             let bytes = end.bytes(lane.sender);
-            let count = bytes.len();
-            lane.bytes.extend(bytes);
+            let count = bytes.len().min(room - lane.bytes.len());
+            lane.is_full = count < bytes.len();
+            if lane.is_full && count == 0 {
+                return;
+            }
+            lane.bytes.extend(&bytes[..count]);
             end.wrote(lane.sender, count);
             if count == 0 {
                 return;
@@ -61,21 +89,27 @@ impl Pair {
     }
 
     fn open(&mut self, from: usize, sender: Stream, is_bidi: bool) {
-        let receiver = self.ends[1 - from].accept(is_bidi).expect("there are few");
-        let lane = |from, sender, receiver| Lane {
-            from,
-            sender,
-            receiver,
-            is_group: from == 0 && !is_bidi && sender.serial() > 0,
-            bytes: Vec::new(),
-            fin: false,
-            reset: None,
-            is_over: false,
-        };
-        self.lanes.push(lane(from, sender, receiver));
-        if is_bidi {
-            self.lanes.push(lane(1 - from, receiver, sender));
+        self.lanes.push(Lane::new(from, sender, is_bidi));
+        self.accept(self.lanes.len() - 1);
+    }
+
+    /// What the receiver calls a lane, if it has room for it and for those of its kind before it.
+    fn accept(&mut self, at: usize) -> Option<Stream> {
+        let (from, is_bidi) = (self.lanes[at].from, self.lanes[at].is_bidi);
+        for before in 0..=at {
+            let lane = &mut self.lanes[before];
+            if (lane.from, lane.is_bidi) != (from, is_bidi) || lane.receiver.is_some() {
+                continue;
+            }
+            let receiver = self.ends[1 - from].accept(is_bidi)?;
+            lane.receiver = Some(receiver);
+            if is_bidi {
+                let mut back = Lane::new(1 - from, receiver, true);
+                back.receiver = Some(lane.sender);
+                self.lanes.push(back);
+            }
         }
+        self.lanes[at].receiver
     }
 
     /// Does what an endpoint asks for. Whether it asked for anything.
@@ -100,8 +134,10 @@ impl Pair {
                     self.lanes[at].reset = Some(code);
                 }
                 Event::Stop(stream, code) => {
-                    let is_it =
-                        |it: &Lane| it.from != from && it.receiver.serial() == stream.serial();
+                    let is_it = |it: &Lane| {
+                        it.from != from
+                            && it.receiver.map(Stream::serial) == Some(stream.serial())
+                    };
                     let at = self.lanes.iter().position(is_it).expect("it was opened");
                     self.lanes[at].is_over = true;
                     self.ends[1 - from].stopped(self.lanes[at].sender, code);
@@ -117,16 +153,22 @@ impl Pair {
         if self.held == Some(at) || self.lanes[at].is_over {
             return false;
         }
+        let Some(receiver) = self.accept(at) else {
+            return false;
+        };
         let lane = &mut self.lanes[at];
         let end = &mut self.ends[1 - lane.from];
         if !lane.bytes.is_empty() {
-            let taken = end.recv(lane.receiver, &lane.bytes);
+            let taken = end.recv(receiver, &lane.bytes);
             lane.bytes.drain(..taken);
+            if lane.is_full && taken > 0 {
+                self.write(at);
+            }
             return taken > 0;
         }
         match lane.reset {
-            Some(code) => end.reset(lane.receiver, code),
-            None if lane.fin => end.fin(lane.receiver),
+            Some(code) => end.reset(receiver, code),
+            None if lane.fin => end.fin(receiver),
             None => return false,
         }
         lane.is_over = true;
@@ -149,6 +191,20 @@ impl Pair {
     fn group(&self, at: usize) -> usize {
         let groups = self.lanes.iter().enumerate().filter(|(_, it)| it.is_group);
         groups.map(|(at, _)| at).nth(at).expect("it was sent")
+    }
+
+    fn groups(&self) -> usize {
+        self.lanes.iter().filter(|it| it.is_group).count()
+    }
+
+    /// The way back of a stream that the subscriber opened.
+    fn answers(&self, stream: Stream) -> usize {
+        let is_it = |it: &Lane| {
+            it.from == 0
+                && it.is_bidi
+                && it.receiver.map(Stream::serial) == Some(stream.serial())
+        };
+        self.lanes.iter().position(is_it).expect("it was accepted")
     }
 
     fn is_complete(&self, stream: Stream) -> bool {
@@ -346,14 +402,14 @@ fn a_track_survives_a_subscription_that_never_was() {
     {
         streams += 2;
     }
-    // Its SETUP has one, and one is left.
-    assert_eq!(streams, 254);
+    // A quarter of all.
+    assert_eq!(streams, 64);
     let long = "v".repeat(10_000);
     let mut other = endpoint();
     let track = other.open_track().unwrap();
     let none = other.subscribe("a", &long, Start::Oldest, None, 0, track);
     assert!(none.is_none());
-    for (mut end, track, opens) in [(end, sink, 255), (other, track, 1)] {
+    for (mut end, track, opens) in [(end, sink, 65), (other, track, 1)] {
         let mut opened = 0;
         loop {
             match end.next() {
@@ -538,4 +594,238 @@ fn a_track_comes_to_its_end() {
     pair.ends[0].finish_track(source);
     pair.settle();
     assert!(pair.is_complete(stream));
+}
+
+/// The keys that a reader gets whole.
+fn whole(end: &mut Endpoint, sink: Track) -> Vec<u64> {
+    let reader = end.open_reader(sink, Some(0)).unwrap();
+    let mut key = None;
+    let mut all = Vec::new();
+    for it in read(end, reader) {
+        match it {
+            Read::Group(it) => key = Some(it),
+            Read::Finished => all.extend(key.take()),
+            _ => {}
+        }
+    }
+    all
+}
+
+/// The publisher has all the streams open that one subscription gets, and none of them can go on before its answer.
+#[test]
+fn an_update_before_the_answer_stops_nobody() {
+    for end in [None, Some(39), Some(20)] {
+        let (mut pair, source, sink, stream) = subscribed(40, Start::Oldest);
+        pair.room = Some(50);
+        pair.ends[0].finish_track(source);
+        pair.drive(1);
+        // START and TRACK_INFO are late.
+        pair.held = Some(pair.answers(stream));
+        pair.settle();
+        assert_eq!(pair.groups(), 32);
+        if end.is_some() {
+            assert!(pair.ends[1].update(stream, 0, end));
+            pair.settle();
+        }
+        pair.held = None;
+        pair.settle();
+        assert!(pair.is_complete(stream), "{end:?}");
+        let all: Vec<u64> = (0..end.unwrap_or(40)).collect();
+        assert_eq!(whole(&mut pair.ends[1], sink), all, "{end:?}");
+    }
+}
+
+/// The groups went out for the range before the update, and the publisher has none for the new one.
+#[test]
+fn an_update_is_answered_without_a_group() {
+    let (mut pair, source, sink, stream) = subscribed(0, Start::Oldest);
+    pair.drive(1);
+    pair.held = Some(pair.answers(stream));
+    pair.settle();
+    let groups: Vec<_> = (0..5)
+        .map(|key| {
+            let group = pair.ends[0].begin(source, key).unwrap();
+            pair.ends[0].write(group, b"frame", true);
+            assert!(pair.ends[0].finish(group));
+            pair.settle();
+            group
+        })
+        .collect();
+    for group in groups {
+        pair.ends[0].abort(group);
+    }
+    assert!(pair.ends[1].update(stream, 0, Some(39)));
+    pair.settle();
+    pair.held = None;
+    pair.settle();
+    assert_eq!(whole(&mut pair.ends[1], sink), [0, 1, 2, 3, 4]);
+}
+
+/// So many tracks of 40 groups each, which `pair.ends[from]` publishes and the other one gets.
+fn tracks(pair: &mut Pair, from: usize, count: usize) -> Vec<(Stream, Track)> {
+    (0..count)
+        .map(|at| {
+            let name = format!("{from}{at}");
+            let publisher = &mut pair.ends[from];
+            let source = publisher.open_track().unwrap();
+            assert!(publisher.publish("a", &name, source));
+            for key in 0..40 {
+                put(publisher, source, key, &[key as u8; 100]);
+            }
+            publisher.finish_track(source);
+            let subscriber = &mut pair.ends[1 - from];
+            let sink = subscriber.open_track().unwrap();
+            let stream = subscriber.subscribe("a", &name, Start::Oldest, None, 0, sink);
+            (stream.expect("there is room"), sink)
+        })
+        .collect()
+}
+
+fn all_came(pair: &mut Pair, from: usize, tracks: &[(Stream, Track)]) {
+    for (stream, sink) in tracks {
+        let is_its = |(at, it): &(usize, Event)| *at != from && is_complete(it, *stream);
+        assert!(pair.events.iter().any(is_its));
+        let all: Vec<u64> = (0..40).collect();
+        assert_eq!(whole(&mut pair.ends[1 - from], *sink), all);
+    }
+}
+
+fn large(streams: u32) -> Endpoint {
+    let limits = Limits {
+        streams,
+        groups: 32,
+    };
+    Endpoint::with_limits(1 << 21, 64, 1 << 12, limits)
+}
+
+/// Nine tracks of 40 groups want more streams than a session has.
+#[test]
+fn a_full_table_loses_no_group() {
+    let mut pair = Pair::new(large(256), large(256));
+    let all = tracks(&mut pair, 0, 9);
+    pair.is_stuck = true;
+    pair.settle();
+    // As many as there are streams for groups.
+    assert_eq!(pair.groups(), 64);
+    pair.is_stuck = false;
+    for at in 0..pair.lanes.len() {
+        pair.write(at);
+    }
+    pair.settle();
+    all_came(&mut pair, 0, &all);
+}
+
+/// Groups that wait for the peer to take them don't keep out the peer's.
+#[test]
+fn both_sides_can_be_full() {
+    for streams in [8, 256] {
+        let mut pair = Pair::new(large(streams), large(256));
+        let count = if streams == 8 { 1 } else { 9 };
+        let all = [0, 1].map(|from| tracks(&mut pair, from, count));
+        pair.settle();
+        for from in [0, 1] {
+            all_came(&mut pair, from, &all[from]);
+        }
+    }
+}
+
+/// The publisher takes two streams at once, and sends two groups. Those of a subscription whose Track Stream it doesn't take
+/// can't be read.
+#[test]
+fn a_track_stream_comes_first() {
+    let mut pair = Pair::new(large(8), large(256));
+    let all = tracks(&mut pair, 0, 5);
+    pair.settle();
+    all_came(&mut pair, 0, &all);
+}
+
+/// Its stream takes nothing, and the engine needs the room before the group's time is up.
+#[test]
+fn a_stuck_group_ends_also_once_it_was_evicted() {
+    // All of the first waits in the session, and some of the second is only in the engine.
+    for len in [100, 5000] {
+        let publisher = Endpoint::new(1 << 16, 64, 256);
+        let (mut pair, source, _, _) = pair(publisher, 1, Start::Newest(Some(500)));
+        pair.settle();
+        pair.is_stuck = true;
+        put(&mut pair.ends[0], source, 1, &vec![1; len]);
+        pair.settle();
+        let at = pair.group(1);
+        for key in 2..60 {
+            put(&mut pair.ends[0], source, key, &[2; 5000]);
+            pair.settle();
+        }
+        let is_there = {
+            let reader = pair.ends[0].open_reader(source, Some(1)).unwrap();
+            read(&mut pair.ends[0], reader).contains(&Read::Group(1))
+        };
+        assert!(!is_there, "it wasn't evicted");
+        assert!(pair.ends[0].due() <= 500 || pair.lanes[at].reset.is_some());
+        pair.ends[0].advance(500);
+        pair.settle();
+        assert!(pair.lanes[at].reset.is_some(), "{len}");
+    }
+}
+
+/// GROUP `key` with one frame, and a GROUP_END that covers so many keys.
+fn group(key: u8, span: u8) -> [u8; 9] {
+    [0, 3, 0, key, 0, 2, key, 0, span]
+}
+
+#[test]
+fn nobody_waits_for_a_group_that_is_known_to_be_lost() {
+    // A DROP, a SKIP and an OLD of group 1, which may come before group 2 or after it.
+    let named: [&[u8]; 3] = [&[2, 2, 1, 2], &[3, 2, 1, 2], &[5, 3, 1, 2, 0]];
+    for says in named.map(Some).into_iter().chain([None]) {
+        for is_first in [true, false] {
+            let mut peer = Peer::new();
+            peer.send(peer.info, &[6, 128, 0, 0, 0, 0, 0]);
+            peer.send(peer.asked, &[4, 3, 0, 1, 1]);
+            let span = if says.is_none() { 2 } else { 1 };
+            let send = |peer: &mut Peer, key, span| {
+                let stream = peer.end.accept(false).unwrap();
+                peer.send(stream, &group(key, span));
+                peer.end.fin(stream);
+                peer.drive();
+            };
+            if is_first {
+                send(&mut peer, 0, span);
+            }
+            if let Some(says) = says.filter(|_| is_first) {
+                peer.send(peer.asked, says);
+            }
+            send(&mut peer, 2, 1);
+            if let Some(says) = says.filter(|_| !is_first) {
+                peer.send(peer.asked, says);
+            }
+            if !is_first {
+                send(&mut peer, 0, span);
+            }
+            let found = read(&mut peer.end, peer.reader);
+            let one = |key: u64| [Read::Group(key), Read::Frame(vec![key as u8]), Read::Finished];
+            let all: Vec<Read> = one(0).into_iter().chain([Read::Lost]).chain(one(2)).collect();
+            assert_eq!(found, all, "{says:?} {is_first}");
+        }
+    }
+}
+
+/// It may end before the subscriber knows whether it can be read.
+#[test]
+fn a_group_without_frames_can_come_early() {
+    for is_early in [false, true] {
+        let mut peer = Peer::new();
+        let group = peer.end.accept(false).unwrap();
+        if !is_early {
+            peer.answer(1);
+        }
+        peer.send(group, &[0, 3, 0, 0, 0]);
+        peer.end.fin(group);
+        peer.drive();
+        if is_early {
+            peer.answer(1);
+        }
+        assert!(peer.events.iter().any(|it| is_complete(it, peer.asked)));
+        let all = read(&mut peer.end, peer.reader);
+        assert_eq!(all, [Read::Group(0), Read::Cut], "{is_early}");
+    }
 }

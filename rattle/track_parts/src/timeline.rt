@@ -106,7 +106,7 @@ impl Timeline {
         }
         let next = self.tail.next();
         if key < next {
-            self.close_gap(key, woken);
+            self.close_gaps(key, key, woken);
             self.groups.insert(key, id);
             return Landed::Late;
         }
@@ -124,28 +124,28 @@ impl Timeline {
         Landed::Newest { leaves_gap }
     }
 
-    /// A late group comes: its gap is two, or none.
+    /// The groups from `from` to `to` aren't late any more: they come now, or never. A gap with some of them is two, one or none.
     #[total]
-    fn close_gap(&mut self, key: u64, woken: &mut Vec<u64>)
-        ensures out { specs.Outside key self.new.gaps }
+    pub fn close_gaps(&mut self, from: u64, to: u64, woken: &mut Vec<u64>)
+        ensures out { specs.Past from to self.new.gaps }
         ensures same { (self.new.groups ≡ self.old.groups) × (self.new.tail ≡ self.old.tail) }
     {
         let mut kept = VecDeque::new();
         'gaps: while let Some(gap) = self.gaps.pop_front() {
-            if !gap.contains(key) {
+            if !gap.overlaps(from, to) {
                 kept.push_back(gap);
                 continue;
             }
             let opened = gap.opened();
             let epoch = gap.epoch().wrapping_add(1);
             let (first, last) = gap.close(woken);
-            if key > first {
-                if let Some(below) = Gap::new(first, key - 1, opened, epoch) {
+            if from > first {
+                if let Some(below) = Gap::new(first, from - 1, opened, epoch) {
                     kept.push_back(below);
                 }
             }
-            if key < last {
-                if let Some(above) = Gap::new(key + 1, last, opened, epoch) {
+            if to < last {
+                if let Some(above) = Gap::new(to + 1, last, opened, epoch) {
                     kept.push_back(above);
                 }
             }

@@ -14,7 +14,7 @@ use std::time::Duration;
 /// The room that any answer to a SUBSCRIBE fits in: a type, a length, and 5 numbers of 9 bytes.
 pub const ANSWER_MAX: usize = 64;
 
-/// The room that starts any group's stream, or any frame: a type, a length, and 3 numbers of 9 bytes.
+/// The room that starts any group's stream, or any frame, or ends a group: a type, a length, and 3 numbers of 9 bytes.
 pub const HEAD_MAX: usize = 40;
 
 /// A stream that says one thing, and then ends: SETUP, TRACK or TRACK_INFO.
@@ -351,7 +351,8 @@ impl Frames {
         ensures { (self.new.named ≡ true) × (self.new.left ≡ 0) }
         ensures said { result ≡ true → self.new.ended ≡ true }
     {
-        self.ended = self.pipe.varint(0, version) && self.pipe.varint(1, version);
+        // Both or neither, for a 0 alone says that a length follows.
+        self.ended = self.pipe.room() >= HEAD_MAX && self.pipe.varint(0, version) && self.pipe.varint(1, version);
         self.ended
     }
 

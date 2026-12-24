@@ -384,7 +384,7 @@ public_fn "moq_track::edge::impl-Engine::finish" {
     result "bool"
 }
 public_fn "moq_track::edge::impl-Engine::cut" {
-    doc Ends a group that may have had more than what came.
+    doc Ends a group that may have had more than what came. Its last frame has to be whole, or the group is dropped.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
     parameter group "Group" "moq_track::edge::Group"
@@ -498,9 +498,10 @@ public_type moq_track::engine::Event {
     field "track" "Id" private
     field "key" "u64" private
     variant "Evicted" named
-    doc This group is gone.
+    doc This group is gone. `passed` is when a later one came, or `u64::MAX`.
     field "track" "Id" private
     field "key" "u64" private
+    field "passed" "u64" private
     variant "Fold" named
     doc The track's readers have to fold so many bytes of what they have on record.
     field "track" "Id" private
@@ -649,6 +650,14 @@ public_fn "moq_track::engine::impl-Engine::expect" {
     parameter track "Id" "track_parts::table::Id"
     parameter first "u64"
 }
+public_fn "moq_track::engine::impl-Engine::skip" {
+    doc The groups from `from` to before `end` aren't late: they came, or never will. Nobody waits for them any more.
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter track "Id" "track_parts::table::Id"
+    parameter from "u64"
+    parameter end "u64"
+}
 public_fn "moq_track::engine::impl-Engine::passed" {
     doc When a later group came, or `u64::MAX` if none did or the group is gone.
     on "Engine" "moq_track::engine::Engine"
@@ -686,7 +695,8 @@ public_fn "moq_track::engine::impl-Engine::finish" {
     result "bool"
 }
 public_fn "moq_track::engine::impl-Engine::cut" {
-    doc Ends a group that may have had more than what came. Its readers get all that did, and then `Step::Cut`.
+    doc Ends a group that may have had more than what came. Its readers get all that did, and then `Step::Cut`. As with
+    doc `finish`, its last frame has to be whole, or the group is dropped.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
     parameter id "Id" "track_parts::table::Id"

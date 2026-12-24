@@ -141,12 +141,14 @@ impl<T> Table<T> {
         }
     }
 
-    /// Takes any value out, to be rid of the table.
+    /// Takes any value out, to be rid of the table: one that still gets others won't fill the places that were free.
     #[total]
     pub fn pop(&mut self) -> Option<T>
         ensures none { result ≡ None → self.new.places ≡ [] }
         ensures some { result ≢ None → length self.new.places < length self.old.places }
     {
+        // They may be gone too.
+        self.free.clear();
         'places: while let Some(place) = self.places.pop() {
             if let Some(Place { serial: _, value }) = place {
                 return Some(value);

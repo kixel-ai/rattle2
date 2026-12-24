@@ -3,7 +3,7 @@
 use session_tracks::group_in::{Broken, GroupIn, head, number};
 use session_tracks::group_out::GroupOut;
 use session_tracks::publish::{Lost, Publication, Pumped};
-use crate::session::{ACCEPTS_MAX, Session};
+use crate::session::Session;
 use crate::stream::{Opened, Role, Stream};
 use session_tracks::subscribe::Outcome;
 use session_tracks::wire::VERSION;
@@ -42,12 +42,10 @@ fn info() -> TrackInfo {
 impl Session {
     /// The peer opened a stream. `None` if there are too many now, and then the driver asks again later.
     pub fn accept(&mut self, engine: &mut Engine, is_bidi: bool) -> Option<Id> {
-        if self.is_closed || self.accepted >= ACCEPTS_MAX {
+        if self.is_closed {
             return None;
         }
-        let id = self.add(engine, Stream::theirs(is_bidi))?;
-        self.accepted = self.accepted.saturating_add(1);
-        Some(id)
+        self.add(engine, Stream::theirs(is_bidi))
     }
 
     /// Bytes came on a stream. Gives how many it took. `next` says when to offer the others again.
@@ -170,7 +168,7 @@ impl Session {
     /// Waits no more for a group.
     fn lose_group(&mut self, engine: &mut Engine, subscription: Id, key: u64) {
         if let Some(it) = self.subscription(subscription) {
-            it.account(key, key.saturating_add(1));
+            it.account(engine, key, key.saturating_add(1));
         }
         self.settle(engine, subscription);
     }
@@ -203,12 +201,11 @@ impl Session {
             stream.is_waiting = !bytes.is_empty();
             return bytes.len();
         };
-        let Role::GroupIn(group) = &mut stream.role else { return 0 };
-        if !group.begin(engine, track) {
-            self.cut(id, StreamError::Evicted);
-            self.lose_group(engine, at, key);
+        if !self.begin(engine, id, track) {
             return 0;
         }
+        let Some(stream) = self.streams.get_mut(id) else { return 0 };
+        let Role::GroupIn(group) = &mut stream.role else { return 0 };
         match group.hear(engine, &mut stream.inbox, bytes) {
             Ok(()) => {}
             Err(Broken::Group(error)) => {
@@ -220,6 +217,26 @@ impl Session {
             }
         }
         0
+    }
+
+    /// Starts a group in the engine, once. False if there is no use in the rest of it.
+    fn begin(&mut self, engine: &mut Engine, id: Id, track: Id) -> bool {
+        let Some(stream) = self.streams.get_mut(id) else { return false };
+        let Role::GroupIn(group) = &mut stream.role else { return false };
+        if group.is_begun() {
+            return true;
+        }
+        let (at, key) = (group.subscription, group.key);
+        let from = engine.next_key(track).unwrap_or(0);
+        if !group.begin(engine, track) {
+            self.cut(id, StreamError::Evicted);
+            self.lose_group(engine, at, key);
+            return false;
+        }
+        if let Some(it) = self.subscription(at) {
+            it.skip(engine, from, key);
+        }
+        true
     }
 
     /// Reads the messages of any other stream. Gives how many bytes are left.
@@ -297,7 +314,7 @@ impl Session {
             None => if is_meta { StreamError::NotSupported } else { StreamError::NotFound },
             Some(track) => {
                 match stream.take() {
-                    Role::Asked(answers) => match Publication::new(engine, answers, subscribe, track, ranges.as_slice()) {
+                    Role::Asked(answers) => match Publication::new(engine, answers, subscribe, track, ranges.as_slice(), self.groups) {
                         Ok(it) => {
                             stream.put(Role::Publication(it));
                             self.touch(id);
@@ -412,6 +429,8 @@ impl Session {
                     stream.is_waiting = false;
                     stream.rereads = true;
                     self.mark(id);
+                } else if is_its && stream.is_ending {
+                    self.touch(id);
                 }
             }
         }
@@ -429,7 +448,7 @@ impl Session {
         stream.inbox.skip(count);
         if let Some(it) = self.subscription(id) {
             let is_new = it.start().is_none();
-            if it.hear(msg).is_err() {
+            if it.hear(engine, msg).is_err() {
                 return Err(SessionError::ProtocolViolation);
             }
             if is_new {
@@ -453,18 +472,7 @@ impl Session {
         stream.rereads = false;
         let is_whole = stream.inbox.is_empty();
         match &mut stream.role {
-            Role::GroupIn(group) => {
-                let (at, key, span) = (group.subscription, group.key, group.span);
-                if group.is_whole(&stream.inbox) {
-                    group.finish(engine);
-                    if let Some(it) = self.subscription(at) {
-                        it.account(key, key.saturating_add(span));
-                    }
-                    self.settle(engine, at);
-                } else {
-                    self.conclude(engine, at, Outcome::Refused(StreamError::MalformedTrack.to_code()));
-                }
-            }
+            Role::GroupIn(_) => stream.is_ending = true,
             Role::Publication(it) => {
                 it.answers.hear_end();
                 if !is_whole {
@@ -491,6 +499,34 @@ impl Session {
             _ => self.cut(id, StreamError::Cancel),
         }
         self.touch(id);
+    }
+
+    /// Ends a group whose stream ended, once it can be read. It may have no frames, and then nothing of it was read yet.
+    fn end_group(&mut self, engine: &mut Engine, id: Id) {
+        let Some(stream) = self.streams.get(id) else { return };
+        let Role::GroupIn(group) = &stream.role else { return };
+        let at = group.subscription;
+        let Some(it) = self.subscription(at) else { return };
+        if !it.is_ready() {
+            return;
+        }
+        let track = it.track;
+        if !self.begin(engine, id, track) {
+            return;
+        }
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        stream.is_ending = false;
+        let Role::GroupIn(group) = &mut stream.role else { return };
+        let (key, span) = (group.key, group.span);
+        if !group.is_whole(&stream.inbox) {
+            self.conclude(engine, at, Outcome::Refused(StreamError::MalformedTrack.to_code()));
+            return;
+        }
+        group.finish(engine);
+        if let Some(it) = self.subscription(at) {
+            it.account(engine, key, key.saturating_add(span));
+        }
+        self.settle(engine, at);
     }
 
     /// Our half of a Track Stream ends with the peer's, also if no answer came.
@@ -599,11 +635,18 @@ impl Session {
     /// Goes on with a stream that may have something to do.
     pub(crate) fn work(&mut self, engine: &mut Engine, id: Id) {
         let waker = self.waker(id);
+        let has_turn = self.has_turn(id);
         let Some(stream) = self.streams.get_mut(id) else { return };
         match &mut stream.role {
             Role::GroupOut(it) => stream.is_busy = it.pump(engine, waker),
-            Role::Publication(it) => match it.pump(engine, waker) {
-                Pumped::Idle => {}
+            Role::GroupIn(_) => {
+                if stream.is_ending {
+                    self.end_group(engine, id);
+                }
+            }
+            Role::Publication(it) => match it.pump(engine, waker, has_turn) {
+                Pumped::Idle | Pumped::Full => self.leave_turn(id),
+                Pumped::Crowded => self.wait_turn(id),
                 Pumped::Again => stream.is_busy = true,
                 Pumped::Open { reader, key } => {
                     stream.is_busy = true;
@@ -617,8 +660,12 @@ impl Session {
                             it.end_group(Some(Lost { groups, max_age: None }));
                         }
                     }
+                    self.leave_turn(id);
                 }
-                Pumped::Failed(error) => self.withdraw(engine, id, error),
+                Pumped::Failed(error) => {
+                    self.leave_turn(id);
+                    self.withdraw(engine, id, error);
+                }
             },
             _ => {}
         }
@@ -627,9 +674,7 @@ impl Session {
     /// Forgets a stream that is over.
     pub(crate) fn forget(&mut self, engine: &mut Engine, id: Id) {
         let Some(stream) = self.streams.take(id) else { return };
-        if stream.is_theirs {
-            self.accepted = self.accepted.saturating_sub(1);
-        }
+        self.free(stream.is_theirs, stream.is_bidi);
         if let Role::GroupOut(group) = &stream.role {
             let (at, lost) = (group.publication, group.lost);
             if let Some(it) = self.publication(at) {

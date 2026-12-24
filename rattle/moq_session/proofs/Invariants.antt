@@ -2,11 +2,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_session.crate.given use
-    cases-impl-Pair-drive-given, cases-impl-Pair-lane-given, cases-impl-Pair-lane_to-given, cases-impl-Pair-settle-given,
+    cases-impl-Pair-accept-given, cases-impl-Pair-drive-given, cases-impl-Pair-lane-given, cases-impl-Pair-lane_to-given, cases-impl-Pair-settle-given,
     cases-impl-Pair-write-given, cases-pair_cases-given, cases-peer_cases-given, cases-read-given,
     hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-withdraw-given,
-    session-impl-Session-close-given, session-impl-Session-conclude-given, session-impl-Session-held-given,
-    session-impl-Session-is_quiet-given, session-impl-Session-offer-given, session-impl-Session-unpublish-given,
+    session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude-given, session-impl-Session-held-given,
+    session-impl-Session-evicted-given, session-impl-Session-has_turn-given, session-impl-Session-is_quiet-given,
+    session-impl-Session-leave_turn-given, session-impl-Session-wait_turn-given, session-impl-Session-offer-given, session-impl-Session-unpublish-given,
     track_parts-table-Table-is_parametric-goal
 from Rattle.moq_session.specs use Whole
 from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
@@ -42,6 +43,27 @@ session-impl-Session-conclude = record { streams = λ now. Whole now.self.old; }
 abbrev pub session-impl-Session-held {𝓁} : session-impl-Session-held-given {𝓁, _}
 session-impl-Session-held = record { streams = λ now. now.held ≤ now.slot * (inbox-IN_MAX + pipe-OUT_MAX); }
 
+abbrev pub session-impl-Session-evicted {𝓁} : session-impl-Session-evicted-given {𝓁, _}
+session-impl-Session-evicted = record { streams = λ now. Whole now.self.old; }
+
+abbrev pub session-impl-Session-has_turn {𝓁} : session-impl-Session-has_turn-given {𝓁, _}
+session-impl-Session-has_turn = record { waits = λ _. 0 ≤ 0; }
+
+abbrev pub session-impl-Session-wait_turn {𝓁} : session-impl-Session-wait_turn-given {𝓁, _}
+session-impl-Session-wait_turn = record { waits = λ _. 0 ≤ 0; }
+
+abbrev pub session-impl-Session-leave_turn {𝓁} : session-impl-Session-leave_turn-given {𝓁, _}
+session-impl-Session-leave_turn = record {
+  waits = λ now. Whole now.self.old;
+  waits-measure = λ now. length now.self.starved;
+}
+
+abbrev pub session-impl-Session-admit {𝓁} : session-impl-Session-admit-given {𝓁, _}
+session-impl-Session-admit = record {
+  waits = λ _. 0 ≤ 0;
+  turns = λ now. Whole now.self.old;
+}
+
 abbrev pub session-impl-Session-is_quiet {𝓁} : session-impl-Session-is_quiet-given {𝓁, _}
 session-impl-Session-is_quiet = record { streams = λ _. 0 ≤ 0; }
 
@@ -53,6 +75,9 @@ session-impl-Session-unpublish = record {
   offers = λ now. Whole now.self.old;
   offers-measure = λ now. length now.self.offers - now.at;
 }
+
+abbrev pub cases-impl-Pair-accept {𝓁} : cases-impl-Pair-accept-given {𝓁, _}
+cases-impl-Pair-accept = record { lanes = λ _. 0 ≤ 0; }
 
 abbrev pub cases-impl-Pair-lane {𝓁} : cases-impl-Pair-lane-given {𝓁, _}
 cases-impl-Pair-lane = record {

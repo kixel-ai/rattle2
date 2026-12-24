@@ -51,8 +51,6 @@ pub fn place(range: &Range) -> Option<Placed> {
     let end = match range.end {
         None => u64::MAX,
         Some(Anchor::Absolute(at)) => whole(at)?,
-        // The group of that time is included.
-        Some(Anchor::Time(at)) => at.saturating_add(1),
         Some(_) => return None,
     };
     Some(Placed { start, is_oldest, end, max_age })

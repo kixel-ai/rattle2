@@ -265,7 +265,8 @@ impl Commands<'_> {
         self.tracks.engine.finish(group)
     }
 
-    /// Ends a group that may have had more than what came. Its readers get all that did, and then [`Step::Cut`].
+    /// Ends a group that may have had more than what came. Its readers get all that did, and then [`Step::Cut`]. As with
+    /// [`Commands::finish`], its last frame has to be whole, or the group is dropped.
     pub fn cut(&mut self, group: Group) -> bool {
         self.tracks.engine.cut(group)
     }

@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
-use moq_session::{Endpoint, Event, Reader, Start, Step, Stream, Track};
+use moq_session::{Endpoint, Event, Limits, Reader, Start, Step, Stream, Track};
 
 const PUBLISHER: usize = 0;
 const SUBSCRIBER: usize = 1;
@@ -53,11 +53,16 @@ struct Scene {
     /// How many groups are there from the start, and how many come later.
     before: u64,
     later: u64,
+    /// The track ended before anybody asked for it.
+    is_over: bool,
     /// The subscriber may leave, or ask for an end before this group.
     leaves: bool,
     ends: Option<u64>,
     /// How many bytes a direction of a stream holds.
     room: usize,
+    /// How many streams an endpoint has, and groups at once for the subscription.
+    streams: u32,
+    at_once: u32,
     /// SETUP may come after anything else, and not only first.
     is_setup_late: bool,
 }
@@ -67,10 +72,20 @@ const SCENE: Scene = Scene {
     is_offered: true,
     before: 1,
     later: 1,
+    is_over: false,
     leaves: false,
     ends: None,
     room: 64,
+    streams: 256,
+    at_once: 32,
     is_setup_late: false,
+};
+
+/// As few streams as an endpoint works with: two of each kind, and one group at once.
+const FEW: Scene = Scene {
+    streams: 8,
+    at_once: 1,
+    ..SCENE
 };
 
 /// What an endpoint was told.
@@ -102,6 +117,8 @@ type Name = (usize, u64);
 struct Lane {
     /// What the receiver calls it, once it knows of it.
     receiver: Option<u64>,
+    /// Its place among those that the sender opened.
+    order: usize,
     is_bidi: bool,
     bytes: Vec<u8>,
     /// The sender has more.
@@ -164,7 +181,11 @@ struct End {
 
 impl End {
     fn new(scene: Scene, side: usize) -> End {
-        let mut end = Endpoint::new(1 << 16, 256, 16);
+        let limits = Limits {
+            streams: scene.streams,
+            groups: scene.at_once,
+        };
+        let mut end = Endpoint::with_limits(1 << 16, 256, 16, limits);
         let track = end.open_track().expect("room");
         let (mut reader, mut subscription) = (None, None);
         if side == PUBLISHER {
@@ -173,6 +194,9 @@ impl End {
             }
             for key in 0..scene.before {
                 group(&mut end, track, key);
+            }
+            if scene.is_over {
+                end.finish_track(track);
             }
         } else {
             reader = Some(end.open_reader(track, Some(0)).expect("room"));
@@ -191,14 +215,19 @@ impl End {
         }
     }
 
-    /// Gives how many bytes it took, or the name of a stream that it accepted.
+    /// Accepts a stream, if it has room for one.
+    fn accept(&mut self, is_bidi: bool) -> Option<u64> {
+        let stream = self.end.accept(is_bidi)?;
+        self.streams.insert(stream.serial(), stream);
+        Some(stream.serial())
+    }
+
+    /// Gives how many bytes it took.
     fn tell(&mut self, groups: &mut u64, input: &Input) -> u64 {
         let stream = |name: &u64| self.streams[name];
         match input {
             Input::Accept(is_bidi) => {
-                let stream = self.end.accept(*is_bidi).expect("there are few");
-                self.streams.insert(stream.serial(), stream);
-                return stream.serial();
+                self.accept(*is_bidi).expect("it had room");
             }
             Input::Recv(name, bytes) => return self.end.recv(stream(name), bytes) as u64,
             Input::Fin(name) => self.end.fin(stream(name)),
@@ -276,7 +305,7 @@ impl World {
             told: [Vec::new(), Vec::new()],
             lanes: BTreeMap::new(),
             groups: scene.before,
-            is_ended: false,
+            is_ended: scene.is_over,
             has_left: false,
             has_updated: false,
             has_lost: false,
@@ -322,8 +351,10 @@ impl World {
                 Event::Open {
                     stream, is_bidi, ..
                 } => {
+                    let is_its = |(name, it): &(&Name, &Lane)| name.0 == side && it.is_bidi == is_bidi;
+                    let order = self.lanes.iter().filter(is_its).count();
                     self.lanes
-                        .insert((side, stream.serial()), Lane::new(None, is_bidi));
+                        .insert((side, stream.serial()), Lane::new(None, is_bidi, order));
                 }
                 Event::Write(stream) => self.write(side, end, stream),
                 Event::Finish(stream) => self.end_lane((side, stream.serial()), None),
@@ -417,23 +448,38 @@ impl World {
         }
     }
 
-    /// What the receiver calls a lane, which it accepts if it has to.
-    fn accept(&mut self, name: Name, end: &mut End) -> u64 {
-        let lane = &self.lanes[&name];
-        if let Some(receiver) = lane.receiver {
-            return receiver;
+    /// What the receiver calls a lane, which it accepts if it has to and can. Before that it accepts those of the same kind
+    /// that were opened earlier, as QUIC gives them in order. `None` if it had room for some of them only.
+    fn accept(&mut self, name: Name, end: &mut End) -> Result<Option<u64>, Disabled> {
+        if let Some(receiver) = self.lanes[&name].receiver {
+            return Ok(Some(receiver));
         }
-        let (to, is_bidi) = (1 - name.0, lane.is_bidi);
-        let receiver = self.tell(to, end, Input::Accept(is_bidi));
-        self.lane(name).receiver = Some(receiver);
-        if is_bidi {
-            let stop = self.lane(name).answer.take();
-            let mut lane = Lane::new(Some(name.1), true);
-            lane.stop = stop;
-            lane.is_over = stop.is_some();
-            self.lanes.insert((to, receiver), lane);
+        let (to, is_bidi) = (1 - name.0, self.lanes[&name].is_bidi);
+        let mut before: Vec<(usize, Name)> = (self.lanes.iter())
+            .filter(|(it, lane)| it.0 == name.0 && lane.is_bidi == is_bidi)
+            .filter(|(_, lane)| lane.receiver.is_none())
+            .map(|(it, lane)| (lane.order, *it))
+            .collect();
+        before.sort_unstable();
+        for (index, (_, it)) in before.into_iter().enumerate() {
+            let Some(receiver) = end.accept(is_bidi) else {
+                return if index > 0 { Ok(None) } else { Err(Disabled) };
+            };
+            self.told[to].push(Input::Accept(is_bidi));
+            self.lane(it).receiver = Some(receiver);
+            if is_bidi {
+                let stop = self.lane(it).answer.take();
+                let mut lane = Lane::new(Some(it.1), true, 0);
+                lane.stop = stop;
+                lane.is_over = stop.is_some();
+                self.lanes.insert((to, receiver), lane);
+            }
+            self.drive(to, end);
+            if it == name {
+                return Ok(Some(receiver));
+            }
         }
-        receiver
+        unreachable!("it isn't accepted yet")
     }
 
     fn deliver(&mut self, name: Name) -> Result<(), Disabled> {
@@ -444,7 +490,9 @@ impl World {
         }
         let to = 1 - name.0;
         let mut end = self.end(to);
-        let receiver = self.accept(name, &mut end);
+        let Some(receiver) = self.accept(name, &mut end)? else {
+            return Ok(());
+        };
         if !is_end {
             self.receive(name, receiver, &mut end);
         }
@@ -478,9 +526,10 @@ impl World {
 }
 
 impl Lane {
-    fn new(receiver: Option<u64>, is_bidi: bool) -> Lane {
+    fn new(receiver: Option<u64>, is_bidi: bool, order: usize) -> Lane {
         Lane {
             receiver,
+            order,
             is_bidi,
             bytes: Vec::new(),
             is_full: false,
@@ -511,7 +560,9 @@ impl Machine for World {
                 };
                 let to = 1 - name.0;
                 let mut end = self.end(to);
-                let receiver = self.accept(name, &mut end);
+                let Some(receiver) = self.accept(name, &mut end)? else {
+                    return Ok(());
+                };
                 let lane = self.lane(name);
                 lane.is_over = true;
                 lane.bytes.clear();
@@ -705,6 +756,42 @@ fn a_full_lane_stops_nobody() {
         later: 0,
         room: 9,
         ..SCENE
+    };
+    holds(scene, &[Ended::Complete]);
+}
+
+/// Every group waits for the stream of the one before it.
+#[test]
+fn few_streams_stop_nobody() {
+    holds(FEW, &[Ended::Complete]);
+}
+
+/// Nor do they once the subscriber asks for another end, in whatever order both hear of it. The groups that have all the
+/// streams wait for an answer.
+#[test]
+fn few_streams_stop_no_update() {
+    for (before, end) in [(2, 1), (2, 2)] {
+        let scene = Scene {
+            before,
+            later: 0,
+            is_over: true,
+            ends: Some(end),
+            ..FEW
+        };
+        holds(scene, &[Ended::Complete]);
+    }
+}
+
+/// Here the session has no stream left before the subscription has all that it may.
+#[test]
+fn a_full_table_stops_no_update() {
+    let scene = Scene {
+        before: 3,
+        later: 0,
+        is_over: true,
+        ends: Some(3),
+        at_once: 32,
+        ..FEW
     };
     holds(scene, &[Ended::Complete]);
 }

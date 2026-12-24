@@ -629,7 +629,7 @@ impl Replaced {
         out.push(self.parts.finished().into());
         let mut all = vec![self.newest.clone()];
         all.extend(self.newest.lineage());
-        for (_, tag, segment, _) in self.parts.cutting() {
+        for (_, tag, segment, first) in self.parts.cutting() {
             put(segment.into(), out);
             let row = all.iter().find_map(|one| one.live.row(&tag, segment));
             let open = self.newest.live.open(&tag, segment);
@@ -638,6 +638,10 @@ impl Replaced {
                 continue;
             };
             let groups = groups.prefix(usize::MAX);
+            // Another one may have its URL now, or it became a gap.
+            if groups.first().copied() != first {
+                continue;
+            }
             groups.iter().for_each(|&it| put(it.into(), out));
             out.push(is_whole.into());
         }

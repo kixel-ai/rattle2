@@ -115,6 +115,11 @@ in-bounds [] at is = absurd (cc (is))
 in-bounds (_ ∷ rest) zero _ = omega
 in-bounds (_ ∷ rest) (suc at) is = omega (in-bounds rest at is)
 
+pub at-in : (cuts : List Cut) (at : ℕ) {it : Cut} → get_elem? cuts at ≡ Some it → IsIn cuts it
+at-in [] at is = absurd (cc (is))
+at-in (one ∷ rest) zero {it} is = inl (ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is)
+at-in (_ ∷ rest) (suc at) is = inr (at-in rest at is)
+
 pub each-next : {P : Cut → Type 0} (cuts : List Cut) (at : ℕ) {it : Cut} → get_elem? cuts at ≡ Some it → P it → Each P (take at cuts)
     → Each P (take (suc at) cuts)
 each-next [] at is _ _ = absurd (cc (is))

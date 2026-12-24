@@ -7,25 +7,25 @@ from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named,
 from Rattle.hls_mpd.specs use Text, read
 from Rattle.hls_mpd.types use mpd-Span as Span
 pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
-from Rattle.hls_parts.specs use HasAll
+from Rattle.hls_parts.specs use HasAll, IsIn, IsOf, name_of
 pub from Rattle.hls_parts.specs use Answers, AreOf, Changes, Finishes, Goes, Loses, Pushes, Shows
 from Rattle.hls_parts.types use cut-Cut as Cut
 from Rattle.hls_playlist.specs use Query, SaysFirst, segment_url
 pub from Rattle.hls_playlist.types use media-Part as Part
 from Rattle.hls_playlist.types use media-Segment as Segment, media-Snapshot as Snapshot
 pub from Rattle.hls_rendition.specs use KeepRows, OnlyLeave, Finds, entries, map, uninit
-from Rattle.hls_rendition.specs use Each, Entry, IsPlaylist, Unserved, newest_track, tag_of
+from Rattle.hls_rendition.specs use Each, Entry, HasOpen, IsPlaylist, Unserved, newest_track, tag_of
 pub from Rattle.hls_rendition.specs use OnlyGaps, all_shown
 pub from Rattle.hls_window.specs use raised
 pub from Rattle.hls_rendition.specs use counted, epoch_of
 from Rattle.std.specs.Collections.BTree use BTreeMap, entries as entries_of, lookup
-from Rattle.hls_rendition.types use listed-Playlist as Playlist, track-Track as Track, tracks-Tracks as Tracks
+from Rattle.hls_rendition.types use listed-Playlist as Playlist, track-Open as Unlisted, track-Track as Track, tracks-Tracks as Tracks
 from Rattle.hls_window.specs use NoneAt, get_elem?, starts_at
 from Rattle.hls_window.types use listing-Row as Row
 from RattleOwnership.References use RefValue
 pub from native.List use drop, length
 from native.List use take
-from RattleGenerated.Prelude use List, None, Option, Some, [], false, min, true, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, min, true, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 
 -- ---- The playlist
 
@@ -70,6 +70,18 @@ abbrev pub Fetches : (tag : List ℕ) (segment : ℕ) → List Entry → Option 
 Fetches tag segment rows None = Each (Unserved tag segment) rows
 Fetches tag segment rows (Some (id, groups)) = (index : ℕ) × (it : Entry) × (get_elem? rows index ≡ Some it)
     × (it.row.segment ≡ segment) × ((tag_of it).text ≡ tag) × (id ≡ it.track.source.id) × (groups.now ≡ it.row.groups.starts)
+
+-- The source and the groups of the segment that the cut of this name is of: a row, or the one that isn't complete, with its first
+-- groups.
+abbrev pub FetchesCut : Rendition → (id : ℕ) → Option (ℕ × RefValue (List ℕ) × Bool) → Type 0
+FetchesCut _ _ None = ⊤
+FetchesCut it id (Some (source, groups, is_whole)) = (cut : Cut) × IsIn it.parts.cuts cut × (cut.id ≡ id) × elim is_whole [
+  | true ↦ (index : ℕ) × (row : Entry) × (get_elem? (entries it.tracks) index ≡ Some row) × IsOf row cut
+      × (source ≡ row.track.source.id) × (groups.now ≡ row.row.groups.starts)
+  | false ↦ (track : Track) × (one : Unlisted) × (first : ℕ) × (newest_track it.tracks ≡ Some track) × HasOpen track (Some one)
+      × (get_elem? one.groups.now 0 ≡ Some first) × (name_of cut ≡ (track.source.tag.text, one.segment, first))
+      × (source ≡ track.source.id) × (groups.now ≡ one.groups.now)
+]
 
 -- ---- The discontinuities by name
 

@@ -556,6 +556,7 @@ public_fn "hls_export::rendition::impl-Rendition::cut_groups" {
     receiver "&self" "hls_export::rendition::Rendition"
     parameter id "u64"
     result "Option<(u64, &[u64], bool)>"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::part" {
     doc The next part of a segment that waits for it: how long it is, in nanoseconds and bytes, and whether a player can start there.

@@ -7,7 +7,7 @@ pub mod Reload
 
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.core.specs.Sequences.Slice use Gets, HasAt
 from Rattle.core.specs.Traits.Clone use all_equal, same as same_clone
 from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
 from Rattle.hls_parts.crate.needs use
@@ -20,9 +20,9 @@ from Rattle.hls_parts.crate.needs use
     index-impl-Index-follow-rows-init-goal, index-impl-Index-follow-rows-preserved-goal, index-impl-Index-follow-invariant_of-self-goal, index-impl-Index-follow-want-requires-goal, index-impl-Index-follow-invariant_of-self-in-Some-goal, index-impl-Index-follow-want-in-Some-requires-goal, index-impl-Index-follow-invariant_of-self-2-goal, index-impl-Index-follow-returns-goal,
     index-impl-Index-show-held-init-goal, index-impl-Index-show-held-preserved-goal, index-impl-Index-show-returns-goal,
     index-impl-Index-show-returns-in-Some-goal, index-impl-Index-want-invariant_of-self-2-goal, index-impl-Index-want-invariant_of-self-goal, index-impl-Index-want-older-preserved-goal,
-    index-impl-Index-want-returns-goal, index-impl-Index-want-returns-in-Some-goal, reload-impl-Index-edge-newer-init-goal, reload-impl-Index-edge-newer-preserved-goal, reload-impl-Index-edge-returns-goal, reload-impl-Index-is_cutting-listed-init-goal, reload-impl-Index-is_cutting-returns-then-eq-2-goal, reload-impl-Index-reload-returns-else-edge-goal, reload-impl-Index-reload-returns-then-last-part-goal, reload-impl-Index-reload-returns-goal
+    index-impl-Index-named-returns-goal, index-impl-Index-want-returns-goal, index-impl-Index-want-returns-in-Some-goal, reload-impl-Index-edge-newer-init-goal, reload-impl-Index-edge-newer-preserved-goal, reload-impl-Index-edge-returns-goal, reload-impl-Index-is_cutting-listed-init-goal, reload-impl-Index-is_cutting-returns-then-eq-2-goal, reload-impl-Index-reload-returns-else-edge-goal, reload-impl-Index-reload-returns-then-last-part-goal, reload-impl-Index-reload-returns-goal
 from Rattle.hls_parts.crate.proofs.Follow use kept-fits, kept-fits-open, kept-next, kept-rows, kept-skip, kept-start, adds-last, last-listed, none-listed, drop-all, drop-at, newest-is, wants-keep, shown-at, shown-length, some-is
-from Rattle.hls_parts.crate.proofs.Cuts use added-new, added-old, all-changed, at-drop, each-next, each-taken, finishes, in-bounds, loses, pushes, same-goes, to-goes
+from Rattle.hls_parts.crate.proofs.Cuts use added-new, added-old, all-changed, at-drop, at-in, each-next, each-taken, finishes, in-bounds, loses, pushes, same-goes, to-goes
 from Rattle.hls_parts.crate.proofs.Reload use edge-ahead, edge-has, edge-lacks, edge-next, edge-same, Named, none-has, same-request
 from Rattle.hls_parts.specs use Among, AreCuts, AreOf, Before, Entry, Changes, Each, Finishes, Goes, HasAsked, HasPart, IsAt, IsCut, IsEdge, IsIn, IsHeldRow, IsOf, IsOfOpen, Kept, Later, Loses, Name, Pushes, Waits, Wants, all_shown, last_of, shown_last, drop, get_elem?, length, name_of, set, shown_as, tag_of, take
 from Rattle.hls_parts.specs.Lemmas.Names use among-map, each-self
@@ -53,6 +53,18 @@ index-impl-Index-declare_rate-returns known =
 
 there : {cuts : List Cut} {id at : _} {found : Option _} → IsAt id cuts found → found ≡ Some at → at < length cuts
 there {cuts} {at = at} is same = let (_, here, _) = subst (IsAt _ cuts) same is in in-bounds cuts at here
+
+pub index-impl-Index-named-returns {𝓁} : index-impl-Index-named-returns-goal {𝓁}
+index-impl-Index-named-returns known it is = elim known.if-is_valid.branch [
+  | inl way ↦
+      let at = way.in_ok-position.field-0 in
+      let cuts = known.args.self.now.cuts in
+      let (_, here) = subst (Gets (at < length way.deref.result.now) (λ it. HasAt way.deref.result.now at it.now)) (sym way.value-is ∙ is) way.get.ensures.value in
+      let now : get_elem? cuts at ≡ Some it.now = subst (λ cuts. get_elem? cuts at ≡ Some it.now) way.deref.ensures.value here in
+      let (one, there, id) = subst (IsAt known.args.id cuts) way.in_ok-position.is way.position.ensures.value in
+      (at-in cuts at now, ap (λ it. it.id) (some-is (sym now ∙ there)) ∙ id)
+  | inr way ↦ absurd (cc (way.value-is, is))
+]
 
 pub index-impl-Index-finish-in_bounds-value {𝓁} : index-impl-Index-finish-in_bounds-value-goal {𝓁}
 index-impl-Index-finish-in_bounds-value known = rw known.deref_mut.ensures.before (there known.position.ensures.value known.in-Some.is)

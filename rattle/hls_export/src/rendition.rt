@@ -373,18 +373,19 @@ impl Rendition {
     }
 
     /// The source and the groups of a segment that waits for its parts, and whether these are all.
-    pub fn cut_groups(&self, id: u64) -> Option<(u64, &[u64], bool)> {
-        let cut = self.parts.named(id)?;
+    pub fn cut_groups(&self, id: u64) -> Option<(u64, &[u64], bool)>
+        ensures { specs.FetchesCut self.now id result }
+    {
+        let cut = self.parts.named(&self.tracks, id)?;
         if let Some(it) = self.tracks.find(cut.tag().bytes(), cut.segment()) {
-            return Some((it.source().id, it.row.groups.starts(), true));
+            // Another one may have its URL now, or it became a gap.
+            let first = it.row.groups.first()?;
+            return if cut.is_of(it.tag(), it.row.segment, first) { Some((it.source().id, it.row.groups.starts(), true)) } else { None };
         }
         let open = self.tracks.open()?;
         let source = self.tracks.newest()?.source();
-        if cut.segment() == open.segment && cut.tag().bytes() == source.tag.bytes() {
-            Some((source.id, open.groups, false))
-        } else {
-            None
-        }
+        let &first = open.groups.first()?;
+        if cut.is_of(&source.tag, open.segment, first) { Some((source.id, open.groups, false)) } else { None }
     }
 
     /// The next part of a segment that waits for it: how long it is, in nanoseconds and bytes, and whether a player can start there.

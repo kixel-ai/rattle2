@@ -243,9 +243,11 @@ impl Index {
         }
     }
 
-    /// The cut of this name.
-    pub fn named(&self, id: u64) -> Option<&Cut> {
-        self.cuts.get(self.position(id)?)
+    /// The cut of this name. `None` if it was let go, and once the timeline started anew.
+    pub fn named(&self, tracks: &Tracks, id: u64) -> Option<&Cut>
+        ensures { (it : _) → result ≡ Some it → specs.IsIn self.now.cuts it.now × (it.now.id ≡ id) }
+    {
+        if self.is_valid(tracks) { self.cuts.get(self.position(id)?) } else { None }
     }
 
     /// The cuts that wait for parts, each with its segment, oldest first.

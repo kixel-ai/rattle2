@@ -45,7 +45,10 @@ fn the_last_ring_is_heard() {
             });
         }
         // It never polls: after the last ring, nothing else could wake it.
-        while written.iter().any(|it| it.load(Ordering::Relaxed) < rounds()) {
+        while written
+            .iter()
+            .any(|it| it.load(Ordering::Relaxed) < rounds())
+        {
             assert!(bell.next());
         }
     });

@@ -46,7 +46,12 @@ impl Bell for Signal {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
             match *state {
-                State::Idle => state = self.wake.wait(state).unwrap_or_else(PoisonError::into_inner),
+                State::Idle => {
+                    state = self
+                        .wake
+                        .wait(state)
+                        .unwrap_or_else(PoisonError::into_inner)
+                }
                 State::Pending => {
                     *state = State::Idle;
                     return true;
@@ -91,7 +96,10 @@ impl Bell for Channel {
     }
 
     fn next(&self) -> bool {
-        matches!(self.1.lock().unwrap_or_else(PoisonError::into_inner).recv(), Ok(Some(())))
+        matches!(
+            self.1.lock().unwrap_or_else(PoisonError::into_inner).recv(),
+            Ok(Some(()))
+        )
     }
 }
 

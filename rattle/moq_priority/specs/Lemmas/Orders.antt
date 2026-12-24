@@ -1,0 +1,20 @@
+-- Both orders are total, by one part and then another.
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+from Rattle.core.specs.Traits.Cmp use IsTotalOrder
+from Rattle.moq_priority.specs.Orders use is_ascending, item_cmp, newest, oldest, priority_cmp
+from Rattle.moq_priority.types use priority-Priority, priority-PriorityItem
+
+pub priority_total : IsTotalOrder priority_cmp
+priority_total =
+    laws.then_total (laws.total_on (λ (it : priority-Priority). it.track) (laws.backward laws.int_total))
+      (laws.then_total (laws.total_on (λ (it : priority-Priority). it.publisher) (laws.backward laws.int_total))
+        (laws.then_total (laws.total_on (λ (it : priority-Priority). it.subscribe) laws.nat_total)
+          (laws.then_total (laws.total_on (λ (it : priority-Priority). is_ascending it.order) laws.bool_total)
+            (laws.then_total (laws.total_on oldest laws.nat_total)
+              (laws.then_total (laws.total_on newest (laws.backward laws.nat_total))
+                (laws.total_on (λ (it : priority-Priority). it.start) laws.nat_total))))))
+
+pub item_total : IsTotalOrder item_cmp
+item_total =
+    laws.then_total (laws.total_on (λ (it : priority-PriorityItem). it.priority) priority_total)
+      (laws.total_on (λ (it : priority-PriorityItem). it.id) laws.nat_total)

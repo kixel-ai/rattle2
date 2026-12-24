@@ -386,6 +386,12 @@ large_units! { Unit32 32  Unit64 64  Unit128 128  Unit256 256  Unit512 512  Unit
 pub type Blob<const ALIGN: usize, const COUNT: usize, const HAS_POINTER: bool> =
     [MaybeUninit<<Align<ALIGN, HAS_POINTER> as Unit>::Unit>; COUNT];
 
+/// A [`Blob`] of two bytes, such as an `Option<u8>`. Rust passes these as two numbers, and an array of two bytes as one,
+/// which LLVM then takes apart by shifts wherever it inlined a function.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct TwoBytes(MaybeUninit<u8>, MaybeUninit<u8>);
+
 // These read and write through `*`, since a debug build checks its alignment, and not that of `ptr::read`.
 
 pub trait Enum: Copy {

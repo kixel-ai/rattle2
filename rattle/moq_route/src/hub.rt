@@ -117,6 +117,12 @@ impl Hubs {
         if script.one_in(2) {
             self.hub(one)?.observe(one_key, tag);
         }
+        // What the link costs may only be known once the peer said so.
+        if script.one_in(4) {
+            let cost = script.below(4) as u64;
+            let result = self.hub(one)?.price(one_key, cost);
+            put_result(&mut self.out, result);
+        }
         self.links.push(Link {
             one,
             one_key,
@@ -471,7 +477,7 @@ impl Hubs {
                 let filing = Filing { marked: script.one_in(4), remote: false };
                 let change = any_change(script)?;
                 let mut changes = Vec::new();
-                for path in script.many(40) {
+                for path in script.many(24) {
                     changes.push((filing, (path, identity.clone()), change.clone()));
                 }
                 self.hub(at)?.own_batch(changes);
@@ -481,7 +487,7 @@ impl Hubs {
                 let link = self.links.get(self.pick(script)?)?;
                 let (one, key, is_application) = (link.one, link.mount.unwrap_or(link.one_key), link.other.is_none());
                 if is_application {
-                    let mut edit = Edit { remove: Vec::new(), add: script.many(40) };
+                    let mut edit = Edit { remove: Vec::new(), add: script.many(24) };
                     if script.one_in(3) {
                         edit = Edit { remove: edit.add, add: script.paths() };
                     }

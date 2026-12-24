@@ -169,6 +169,10 @@ impl Hub {
         self.node.reshape(key, edit)
     }
 
+    pub fn price(&mut self, key: u64, cost: u64) -> Result<(), Error> {
+        self.node.price(key, cost)
+    }
+
     pub fn flush(&mut self) {
         self.node.flush();
     }

@@ -308,6 +308,10 @@ impl Hub {
         self.with(key, |it| it.reshape(edit))
     }
 
+    pub fn price(&mut self, key: u64, cost: u64) -> Result<(), Error> {
+        self.with(key, |it| it.price(cost))
+    }
+
     /// Every stream flushes its node.
     pub fn flush(&mut self) {
         self.node.lock().flush(&self.node);

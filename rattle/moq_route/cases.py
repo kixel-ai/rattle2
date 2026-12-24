@@ -1,4 +1,4 @@
-"""Prints a third of the inputs in `moq.txt`, which `just route-record` wrote, each as hexadecimal. The interpreter runs each
+"""Prints a third of the inputs in `moq.txt`, which `just record moq_route` wrote, each as hexadecimal. The interpreter runs each
 function on each, and takes minutes for all of them. `generated/moq_route/tests/moq.rs` compares all."""
 
 import pathlib

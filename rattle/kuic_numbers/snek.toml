@@ -1,1 +1,5 @@
 deps = ["kio", "kuic_base", "kuic_ack", "kuic_frame"]
+
+# What it is a port of.
+[oracle.files."moq.quic-recovery"]
+"rs/kuic/src/connection/receive_timestamps.rs" = "05d1dd123b5af3f883dc88abe9e798ed5be37cce"

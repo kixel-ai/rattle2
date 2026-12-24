@@ -1,0 +1,214 @@
+-- The objects of a track, by the order of their keys.
+from Rattle.moq_archive.types use key-Start
+from Rattle.moq_archive_objects.types use shelf-Deadline, shelf-Held, shelf-Listed
+from Rattle.moq_archive_objects.types.shelf-Deadline use At, Gone, Never
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+pub from Rattle.moq_archive.specs.Indexes use Over, Rising, Under, ends, has, newer
+pub from Rattle.moq_archive.specs.Keys use place
+
+abbrev pub starts_of : List shelf-Held → List key-Start
+starts_of [] = []
+starts_of (it ∷ rest) = it.start ∷ starts_of rest
+
+-- A group and frame as one number, as `place` has a start.
+abbrev pub at : (group frame : ℕ) → ℕ
+at group frame = group * 0x10000000000000000 + frame
+
+-- The last frame that a group may have.
+abbrev pub group_end : ℕ → ℕ
+group_end group = at group 0xffffffffffffffff
+
+-- ---- Finding
+
+abbrev pub HeldAt : List shelf-Held → (position key : ℕ) → Type 0
+HeldAt objects position key = (it : shelf-Held) × (get_elem? objects position ≡ Some it) × (place it.start ≡ key)
+
+-- The last that is at or before this key.
+abbrev pub last_by : ℕ → List key-Start → Option key-Start
+last_by _ [] = None
+last_by key (start ∷ rest) = elim (last_by key rest) [ Some later ↦ Some later | None ↦ cond (leb (place start) key) (Some start) None ]
+
+-- The first that is after it.
+abbrev pub first_after : ℕ → List key-Start → Option key-Start
+first_after _ [] = None
+first_after key (start ∷ rest) = cond (ltb key (place start)) (Some start) (first_after key rest)
+
+abbrev pub first_of : List key-Start → Option key-Start
+first_of [] = None
+first_of (start ∷ _) = Some start
+
+abbrev pub last_of : List key-Start → Option key-Start
+last_of [] = None
+last_of (start ∷ rest) = elim (last_of rest) [ Some later ↦ Some later | None ↦ Some start ]
+
+-- Those from one key to another.
+abbrev pub between : (low high : ℕ) → List key-Start → List key-Start
+between _ _ [] = []
+between low high (start ∷ rest) =
+    cond (leb low (place start) && leb (place start) high) (start ∷ between low high rest) (between low high rest)
+
+abbrev pub held_between : (low high : ℕ) → List shelf-Held → List shelf-Held
+held_between _ _ [] = []
+held_between low high (it ∷ rest) =
+    cond (leb low (place it.start) && leb (place it.start) high) (it ∷ held_between low high rest) (held_between low high rest)
+
+-- Where the object starts that has this frame, if one does.
+abbrev pub from_frame : (sequence frame : ℕ) → List key-Start → ℕ
+from_frame sequence frame starts = elim (last_by (at sequence frame) starts) [ Some first ↦ place first | None ↦ at sequence frame ]
+
+-- The objects with some of a group from this frame on: from the last one that starts by then, to the group's end.
+abbrev pub holding : (sequence frame : ℕ) → List key-Start → List key-Start
+holding sequence frame starts = between (from_frame sequence frame starts) (group_end sequence) starts
+
+abbrev pub goes_on : Option key-Start → key-Start → Bool
+goes_on None _ = false
+goes_on (Some next) start = eqb next.group start.group
+
+-- Newest first, to the first that starts a group. One that goes on with a group, as the next does too, is left out.
+abbrev pub around_from : (next : Option key-Start) → List key-Start → List key-Start
+around_from _ [] = []
+around_from next (start ∷ older) =
+    cond (eqb start.frame 0) [ start ]
+      (cond (goes_on next start) (around_from (Some start) older) (start ∷ around_from (Some start) older))
+
+abbrev pub newest_first : List key-Start → List key-Start
+newest_first [] = []
+newest_first (start ∷ rest) = newest_first rest ++ [ start ]
+
+abbrev pub around : ℕ → List key-Start → List key-Start
+around limit starts = around_from None (newest_first (between 0 limit starts))
+
+-- ---- Listings
+
+abbrev pub fresh : List shelf-Listed → List shelf-Held
+fresh [] = []
+fresh (it ∷ rest) = record { start = it.start; modified = it.modified; torn = None } ∷ fresh rest
+
+abbrev pub written : List shelf-Held → ℕ → Option ℕ
+written [] _ = None
+written (it ∷ rest) key = cond (eqb (place it.start) key) (Some it.modified) (written rest key)
+
+abbrev pub torn_at : List shelf-Held → ℕ → Option ℕ
+torn_at [] _ = None
+torn_at (it ∷ rest) key = cond (eqb (place it.start) key) it.torn (torn_at rest key)
+
+-- Those from this key on.
+abbrev pub later : ℕ → List shelf-Held → List shelf-Held
+later _ [] = []
+later from (it ∷ rest) = cond (leb from (place it.start)) (it ∷ later from rest) (later from rest)
+
+-- With the time that a listing says, if that is later.
+abbrev pub touch : shelf-Held → Option ℕ → shelf-Held
+touch it None = it
+touch it (Some modified) =
+    cond (ltb it.modified modified) (record { start = it.start; modified = modified; torn = it.torn }) it
+
+abbrev pub refreshed_from : (from : ℕ) → (found objects : List shelf-Held) → List shelf-Held
+refreshed_from _ _ [] = []
+refreshed_from from found (it ∷ rest) =
+    cond (leb from (place it.start)) (touch it (written found (place it.start))) it ∷ refreshed_from from found rest
+
+abbrev pub refreshed : (age : Option ℕ) → (from : Option key-Start) → (found objects : List shelf-Held) → List shelf-Held
+refreshed None _ _ objects = objects
+refreshed (Some _) None _ objects = objects
+refreshed (Some _) (Some from) found objects = refreshed_from (place from) found objects
+
+-- ---- What stays
+
+-- An object that newer deletions cut short, unless it was before.
+abbrev pub mark : shelf-Held → Option ℕ → shelf-Held
+mark it None = it
+mark it (Some group) =
+    record { start = it.start; modified = it.modified; torn = elim it.torn [ Some old ↦ Some old | None ↦ Some group ] }
+
+abbrev pub mark_last : List shelf-Held → Option ℕ → List shelf-Held
+mark_last [] _ = []
+mark_last (it ∷ []) group = [ mark it group ]
+mark_last (it ∷ (next ∷ rest)) group = it ∷ mark_last (next ∷ rest) group
+
+-- The group that goes on in the first object that is deleted here, before one that stays.
+abbrev pub lost_after : List shelf-Held → List Bool → Option ℕ
+lost_after [] _ = None
+lost_after (_ ∷ _) [] = None
+lost_after (_ ∷ _) (true ∷ _) = None
+lost_after (it ∷ rest) (false ∷ stays) = cond (eqb it.start.frame 0) (lost_after rest stays) (Some it.start.group)
+
+-- Those that stay. One before a deleted object that goes on with a group says that its last group is torn.
+abbrev pub swept : List shelf-Held → List Bool → List shelf-Held
+swept [] _ = []
+swept (_ ∷ _) [] = []
+swept (it ∷ rest) (true ∷ stays) = mark it (lost_after rest stays) ∷ swept rest stays
+swept (_ ∷ rest) (false ∷ stays) = swept rest stays
+
+abbrev pub are_listed : (through : Option key-Start) → (found objects : List shelf-Held) → List Bool
+are_listed _ _ [] = []
+are_listed through found (it ∷ rest) =
+    (leb (newer through) (place it.start) || has (starts_of found) (place it.start)) ∷ are_listed through found rest
+
+abbrev pub are_not : ℕ → List shelf-Held → List Bool
+are_not _ [] = []
+are_not key (it ∷ rest) = not (eqb (place it.start) key) ∷ are_not key rest
+
+-- ---- Age
+
+-- The first object that the newest group still needs: the last one that starts at or before its first frame.
+abbrev pub newest_head : List key-Start → Option key-Start
+newest_head starts =
+    elim (last_of starts) [
+      Some last ↦ elim (last_by (at last.group 0) starts) [ Some head ↦ Some head | None ↦ Some last ]
+      | None ↦ None
+    ]
+
+abbrev pub protected : List shelf-Held → Option key-Start
+protected objects = newest_head (starts_of objects)
+
+-- Whether it is of use still. Those from the protected one on always are.
+abbrev pub is_young : (age : Option ℕ) → (now : ℕ) → (from : Option key-Start) → shelf-Held → Bool
+is_young None _ _ _ = true
+is_young (Some _) _ None _ = true
+is_young (Some age) now (Some from) it = leb (place from) (place it.start) || ltb now (it.modified + age)
+
+abbrev pub are_young : (age : Option ℕ) → (now : ℕ) → (from : Option key-Start) → List shelf-Held → List Bool
+are_young _ _ _ [] = []
+are_young age now from (it ∷ rest) = is_young age now from it ∷ are_young age now from rest
+
+abbrev pub expired : (age : Option ℕ) → (now : ℕ) → (from : Option key-Start) → List shelf-Held → List key-Start
+expired _ _ _ [] = []
+expired age now from (it ∷ rest) = cond (is_young age now from it) (expired age now from rest) (it.start ∷ expired age now from rest)
+
+-- Those that are of use now are so at any time before `quiet` too.
+abbrev pub StayYoung : (quiet age now : ℕ) → (from : key-Start) → List shelf-Held → Type 0
+StayYoung _ _ _ _ [] = ⊤
+StayYoung quiet age now from (it ∷ rest) =
+    (is_young (Some age) now (Some from) it ≡ true → (at : ℕ) → at < quiet → is_young (Some age) at (Some from) it ≡ true)
+      × StayYoung quiet age now from rest
+
+-- When an object is too old, if a `u64` can say.
+abbrev pub until : (age : ℕ) → shelf-Held → shelf-Deadline
+until age it = cond (ltb (it.modified + age) (2 ^ 64)) (At (it.modified + age)) Never
+
+abbrev pub sooner : shelf-Deadline → shelf-Deadline → shelf-Deadline
+sooner Never other = other
+sooner Gone other = other
+sooner (At one) Never = At one
+sooner (At one) Gone = At one
+sooner (At one) (At other) = At (cond (leb one other) one other)
+
+abbrev pub soonest : (age : ℕ) → List shelf-Held → shelf-Deadline
+soonest _ [] = Never
+soonest age (it ∷ rest) = sooner (until age it) (soonest age rest)
+
+-- When the first of the objects with a part of the group is too old. The newest group never is.
+abbrev pub deadline : (age : Option ℕ) → (sequence : ℕ) → List shelf-Held → shelf-Deadline
+deadline None _ _ = Never
+deadline (Some age) sequence objects =
+    elim (last_of (starts_of objects)) [
+      None ↦ Gone
+      | Some last ↦ cond (leb last.group sequence) Never
+        (elim (last_by (at sequence 0) (starts_of objects)) [
+          None ↦ Gone
+          | Some first ↦ soonest age (held_between (place first) (group_end sequence) objects)
+        ])
+    ]

@@ -1,4 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just msf-record` wrote with the real crates' answers, each as hexadecimal."""
+"""Prints the inputs in `moq.txt`, which `just record moq_msf` wrote with the real crates' answers, each as hexadecimal."""
 
 import pathlib
 

@@ -1,0 +1,348 @@
+-- One step in what is left to read of an object's bytes.
+from Prim.Native.Nat use suc, zero, ◌*◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.moq_archive.specs.Keys use id_max
+from Rattle.moq_archive.specs.Tables use Apart, Laid, Ordered, after, entries_end
+from Rattle.moq_archive.specs.Written use
+    Behind, Clear, EndStands, FramesStand, Gives, Group, GroupStands, GroupsStand, IsWritten, Left, LeftFrames, LeftRuns, Passed, StampStands,
+    all_skips_bytes, end_bytes, first_sequence, frames_bytes, frames_of, groups_bytes, least, quic, quic_end, rows, runs_bytes, skips_bytes,
+    stamp_bytes, table_bytes, version
+from Rattle.moq_archive.types use table-Entry, table-Frame, table-Run, table-Table
+from Rattle.moq_coding.specs.Varint use varint
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], false, inl, inr, length, refl, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length-append
+from std.List use append-nil, append_assoc
+from std.Option use some-injective
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What a read gave is what was written.
+pub gave : {A E : Type 0} → (read : Result (A × RefValue (List ℕ)) E) (found : A × RefValue (List ℕ)) (value : A) (rest : List ℕ)
+    → Gives read value rest → read ≡ Ok found → (found.0 ≡ value) × (found.1.now ≡ rest)
+gave read found value rest gives is = subst (λ read. Gives read value rest) is gives
+
+pub never : {A E : Type 0} → (read : Result (A × RefValue (List ℕ)) E) (why : E) (value : A) (rest : List ℕ)
+    → Gives read value rest → read ≡ Err why → ⊥
+never read why value rest gives is = subst (λ read. Gives read value rest) is gives
+
+pub quic_long : (n : ℕ) → 1 ≤ length (quic n)
+unfolding varint
+quic_long n = grind_qf
+
+-- ---- Frames
+
+pub frames_next : (frame : table-Frame) (rest : List table-Frame) (more : List ℕ)
+    → frames_bytes (frame ∷ rest) ++ more ≡ stamp_bytes frame.timestamp ++ (quic frame.len ++ (frames_bytes rest ++ more))
+frames_next frame rest more =
+    append_assoc (stamp_bytes frame.timestamp) (quic frame.len ++ frames_bytes rest) more
+      ∙ ap (λ r. stamp_bytes frame.timestamp ++ r) (append_assoc (quic frame.len) (frames_bytes rest) more)
+
+stamp_long : (timed : Bool) (end : Option ℕ) (stamp : Option ℕ) → StampStands timed end stamp → least timed ≤ length (stamp_bytes stamp) + 1
+stamp_long false end None _ = omega
+stamp_long false end (Some _) stands = absurd stands
+stamp_long true end None stands = absurd stands
+stamp_long true end (Some time) _ = omega only (quic_long time)
+
+pub frames_long : (timed : Bool) (end : Option ℕ) (frames : List table-Frame) → FramesStand timed end frames
+    → length frames * least timed ≤ length (frames_bytes frames)
+frames_long timed end [] _ = omega
+frames_long timed end (frame ∷ rest) stands =
+    let one = stamp_long timed end frame.timestamp stands.0 in
+    let more = frames_long timed end rest stands.2 in
+    let long = quic_long frame.len in
+    let whole : length (frames_bytes (frame ∷ rest)) ≡ length (stamp_bytes frame.timestamp) + (length (quic frame.len) + length (frames_bytes rest)) =
+      length-append (stamp_bytes frame.timestamp) (quic frame.len ++ frames_bytes rest)
+        ∙ ap (λ n. length (stamp_bytes frame.timestamp) + n) (length-append (quic frame.len) (frames_bytes rest)) in
+    let cases : (least timed ≡ 1) ⊎ (least timed ≡ 2) = small timed in
+    elim cases [
+      inl is ↦ grind_qf only (one, more, long, whole, is)
+      | inr is ↦ grind_qf only (one, more, long, whole, is)
+    ]
+  where
+    small : (timed : Bool) → (least timed ≡ 1) ⊎ (least timed ≡ 2)
+    small true = inr refl
+    small false = inl refl
+
+pub laid_least : (at : ℕ) (frames : List table-Frame) (end : ℕ) → Laid at frames end → at ≤ end
+laid_least at [] end laid = omega only laid
+laid_least at (frame ∷ rest) end laid = omega only (laid_least (at + frame.len) rest end laid.1)
+
+-- Where the first of two parts stops.
+pub laid_split : (at : ℕ) (a b : List table-Frame) (end : ℕ) → Laid at (a ++ b) end
+    → (middle : ℕ) × Laid at a middle × Laid middle b end
+laid_split at [] b end laid = (at, refl, laid)
+laid_split at (frame ∷ a) b end laid =
+    let more = laid_split (at + frame.len) a b end laid.1 in
+    (more.0, (laid.0, more.1), more.2)
+
+-- ---- Runs
+
+pub runs_next : (last : Option ℕ) (run : table-Run) (rest : List table-Run) (more : List ℕ)
+    → runs_bytes last (run ∷ rest) ++ more
+      ≡ quic (run.start - after last) ++ (quic (run.end - run.start - 1) ++ (runs_bytes (Some run.end) rest ++ more))
+runs_next last run rest more =
+    append_assoc (quic (run.start - after last)) (quic (run.end - run.start - 1) ++ runs_bytes (Some run.end) rest) more
+      ∙ ap (λ r. quic (run.start - after last) ++ r) (append_assoc (quic (run.end - run.start - 1)) (runs_bytes (Some run.end) rest) more)
+
+pub runs_long : (last : Option ℕ) (runs : List table-Run) → length runs * 2 ≤ length (runs_bytes last runs)
+runs_long last [] = omega
+runs_long last (run ∷ rest) =
+    let more = runs_long (Some run.end) rest in
+    let whole : length (runs_bytes last (run ∷ rest))
+        ≡ length (quic (run.start - after last)) + (length (quic (run.end - run.start - 1)) + length (runs_bytes (Some run.end) rest)) =
+      length-append (quic (run.start - after last)) (quic (run.end - run.start - 1) ++ runs_bytes (Some run.end) rest)
+        ∙ ap (λ n. length (quic (run.start - after last)) + n) (length-append (quic (run.end - run.start - 1)) (runs_bytes (Some run.end) rest)) in
+    omega only (more, whole, quic_long (run.start - after last), quic_long (run.end - run.start - 1))
+
+-- ---- Groups
+
+pub groups_next : (last : Option ℕ) (group : Group) (rest : List Group) (more : List ℕ)
+    → groups_bytes last (group ∷ rest) ++ more
+      ≡ quic (group.0.sequence - after last)
+        ++ (end_bytes group.0.end ++ (quic (length group.1) ++ (frames_bytes group.1 ++ (groups_bytes (Some group.0.sequence) rest ++ more))))
+groups_next last group rest more =
+    let a = quic (group.0.sequence - after last) in
+    let b = end_bytes group.0.end in
+    let c = quic (length group.1) in
+    let d = frames_bytes group.1 in
+    let e = groups_bytes (Some group.0.sequence) rest in
+    append_assoc a (b ++ (c ++ (d ++ e))) more
+      ∙ ap (λ r. a ++ r) (append_assoc b (c ++ (d ++ e)) more ∙ ap (λ r. b ++ r) (append_assoc c (d ++ e) more ∙ ap (λ r. c ++ r) (append_assoc d e more)))
+
+end_long : (end : Option ℕ) → 1 ≤ length (end_bytes end)
+end_long None = quic_long 0
+end_long (Some end) = omega only (length-append (quic 1) (big_endian 8 end), quic_long 1)
+
+pub groups_long : (last : Option ℕ) (groups : List Group) → length groups * 3 ≤ length (groups_bytes last groups)
+groups_long last [] = omega
+groups_long last (group ∷ rest) =
+    let a = quic (group.0.sequence - after last) in
+    let b = end_bytes group.0.end in
+    let c = quic (length group.1) in
+    let d = frames_bytes group.1 in
+    let e = groups_bytes (Some group.0.sequence) rest in
+    omega only (groups_long (Some group.0.sequence) rest, length-append a (b ++ (c ++ (d ++ e))), length-append b (c ++ (d ++ e)),
+      length-append c (d ++ e), length-append d e, quic_long (group.0.sequence - after last), end_long group.0.end, quic_long (length group.1))
+
+-- ---- Skips between groups
+
+pub passed_more : (at : ℕ) (entries : List table-Entry) (a b : ℕ) → Passed at entries a → a ≤ b → Passed at entries b
+passed_more zero entries a b _ _ = tt
+passed_more (suc at) [] a b _ _ = tt
+passed_more (suc at) (entry ∷ rest) a b passed more = (omega only (passed.0, more), passed_more at rest a b passed.1 more)
+
+pub passed_next : (at : ℕ) (entries : List table-Entry) (entry : table-Entry) (start : ℕ) → Passed at entries start
+    → get_elem? entries at ≡ Some entry → entry.sequence < start → Passed (suc at) entries start
+passed_next at [] entry start _ is _ = tt
+passed_next zero (first ∷ rest) entry start _ is less = (subst (λ e. e.sequence < start) (sym (some-injective _ _ is)) less, tt)
+passed_next (suc at) (first ∷ rest) entry start passed is less = (passed.0, passed_next at rest entry start passed.1 is less)
+
+-- What is before the next of these runs is before the one after it too.
+pub behind_next : (at : ℕ) (entries : List table-Entry) (run : table-Run) (rest : List table-Run) → Passed at entries run.start
+    → Apart 0 (run ∷ rest) → Behind at entries rest
+behind_next at entries run [] _ _ = tt
+behind_next at entries run (next ∷ rest) passed apart =
+    (passed_more at entries run.start next.start passed (omega only (apart.1, apart.3.0)), (omega, apart.3.1, apart.3.2, apart.3.3))
+
+pub clear_past : (run : table-Run) (entries : List table-Entry) (from : ℕ) → Ordered from entries → run.end ≤ from → Clear run entries
+clear_past run [] from _ _ = tt
+clear_past run (entry ∷ rest) from ordered past =
+    (inr (omega only (ordered.0, past)), clear_past run rest (entry.sequence + 1) ordered.2 (omega only (ordered.0, past)))
+
+pub clear_of : (run : table-Run) (at : ℕ) (entries : List table-Entry) (from : ℕ) → Ordered from entries → Passed at entries run.start
+    → ((entry : table-Entry) → get_elem? entries at ≡ Some entry → run.end ≤ entry.sequence) → Clear run entries
+clear_of run at [] from _ _ _ = tt
+clear_of run zero (entry ∷ rest) from ordered _ past =
+    let first = past entry refl in
+    (inr first, clear_past run rest (entry.sequence + 1) ordered.2 (omega only first))
+clear_of run (suc at) (entry ∷ rest) from ordered passed past =
+    (inl passed.0, clear_of run at rest (entry.sequence + 1) ordered.2 passed.1 past)
+
+pub clear_at : (run : table-Run) (entries : List table-Entry) (at : ℕ) (entry : table-Entry) → Clear run entries
+    → get_elem? entries at ≡ Some entry → (entry.sequence < run.start) ⊎ (run.end ≤ entry.sequence)
+clear_at run [] at entry _ is = grind_qf only is
+clear_at run (first ∷ rest) zero entry clear is = subst (λ e. (e.sequence < run.start) ⊎ (run.end ≤ e.sequence)) (some-injective _ _ is) clear.0
+clear_at run (first ∷ rest) (suc at) entry clear is = clear_at run rest at entry clear.1 is
+
+pub last_ends : (from : ℕ) (entries : List table-Entry) (last : table-Entry) → get_elem? entries (length entries - 1) ≡ Some last
+    → 0 < length entries → entries_end from entries ≡ last.sequence + 1
+last_ends from [] last _ some = absurd (omega some)
+last_ends from (entry ∷ []) last is _ = ap (λ e. e.sequence + 1) (some-injective _ _ is)
+last_ends from (entry ∷ (next ∷ rest)) last is _ =
+    let at : length (entry ∷ (next ∷ rest)) - 1 ≡ suc (length (next ∷ rest) - 1) = omega in
+    last_ends (entry.sequence + 1) (next ∷ rest) last (subst (λ n. get_elem? (entry ∷ (next ∷ rest)) n ≡ Some last) at is) omega
+
+pub first_is : (entries : List table-Entry) (first : table-Entry) → get_elem? entries 0 ≡ Some first → first_sequence entries ≡ first.sequence
+first_is [] first is = grind_qf only is
+first_is (entry ∷ rest) first is = ap table-Entry.sequence (some-injective _ _ is)
+
+-- ---- Steps
+
+abbrev NextFrame :
+    (timed : Bool) (end : Option ℕ) (these old : List table-Frame) (more rest : List ℕ) (sum : ℕ) (read : List table-Frame) (total left : ℕ)
+    → Type 0
+NextFrame timed end these old more rest sum read total left =
+    (frame : table-Frame) × (after : List ℕ) × (rest ≡ stamp_bytes frame.timestamp ++ (quic frame.len ++ after))
+      × StampStands timed end frame.timestamp × (frame.len < quic_end) × (frame.start ≡ total) × (total + frame.len ≤ sum)
+      × LeftFrames timed end these old more after sum (read ++ [ frame ]) (total + frame.len) (left - 1)
+
+pub next_frame :
+    (timed : Bool) (end : Option ℕ) (these old : List table-Frame) (more rest : List ℕ) (sum : ℕ) (read : List table-Frame) (total left : ℕ)
+    → LeftFrames timed end these old more rest sum read total left → 0 < left → NextFrame timed end these old more rest sum read total left
+next_frame timed end these old more rest sum read total left ([], few, _, _, _, _) some = absurd (omega only (few, some))
+next_frame timed end these old more rest sum read total left (frame ∷ frames, few, is, stands, laid, all) some =
+    ( frame, frames_bytes frames ++ more, is ∙ frames_next frame frames more, stands.0, stands.1, laid.0,
+      laid_least (total + frame.len) frames sum laid.1,
+      (frames, omega only few, refl, stands.2, laid.1, append_assoc read [ frame ] frames ∙ all) )
+
+abbrev NextRun : (these : List table-Run) (more rest : List ℕ) (last : Option ℕ) (read : List table-Run) (left : ℕ) → Type 0
+NextRun these more rest last read left =
+    (run : table-Run) × (after' : List ℕ) × (rest ≡ quic (run.start - after last) ++ (quic (run.end - run.start - 1) ++ after'))
+      × (after last ≤ run.start) × (run.start < run.end) × (run.end ≤ id_max + 1)
+      × LeftRuns these more after' (Some run.end) (read ++ [ run ]) (left - 1)
+
+pub next_run : (these : List table-Run) (more rest : List ℕ) (last : Option ℕ) (read : List table-Run) (left : ℕ)
+    → LeftRuns these more rest last read left → 0 < left → NextRun these more rest last read left
+next_run these more rest last read left ([], few, _, _, _) some = absurd (omega only (few, some))
+next_run these more rest last read left (run ∷ runs, few, is, apart, all) some =
+    ( run, runs_bytes (Some run.end) runs ++ more, is ∙ runs_next last run runs more, apart.0, apart.1, apart.2,
+      (runs, omega only few, refl, apart.3, append_assoc read [ run ] runs ∙ all) )
+
+abbrev NextGroup :
+    (timed : Bool) (frame_start all : ℕ) (table : table-Table) (payloads rest : List ℕ) (last : Option ℕ) (entries : List table-Entry)
+    (frames : List table-Frame) (total left : ℕ)
+    → Type 0
+NextGroup timed frame_start all table payloads rest last entries frames total left =
+    (group : Group) × (next : List ℕ) × (middle : ℕ)
+      × (rest ≡ quic (group.0.sequence - after last) ++ (end_bytes group.0.end ++ (quic group.0.frames ++ (frames_bytes group.1 ++ next))))
+      × GroupStands timed frame_start all last group × (group.0.frames * least timed ≤ length (frames_bytes group.1 ++ next))
+      × Laid total group.1 middle × (middle ≤ length payloads)
+      × Left timed frame_start all table payloads next (Some group.0.sequence) (entries ++ [ group.0 ]) (frames ++ group.1) middle (left - 1)
+
+pub next_group :
+    (timed : Bool) (frame_start all : ℕ) (table : table-Table) (payloads rest : List ℕ) (last : Option ℕ) (entries : List table-Entry)
+    (frames : List table-Frame) (total left : ℕ)
+    → Left timed frame_start all table payloads rest last entries frames total left → 0 < left
+    → NextGroup timed frame_start all table payloads rest last entries frames total left
+next_group timed frame_start all table payloads rest last entries frames total left ([], few, _, _, _, _, _) some = absurd (omega only (few, some))
+next_group timed frame_start all table payloads rest last entries frames total left (group ∷ groups, few, is, stands, rows_are, frames_are, laid) some =
+    let these = stands.0 in
+    let split = laid_split total group.1 (frames_of groups) (length payloads) laid in
+    let next = groups_bytes (Some group.0.sequence) groups ++ (all_skips_bytes table.skips ++ payloads) in
+    let long = frames_long timed group.0.end group.1 these.5 in
+    ( group, next, split.0,
+      is ∙ groups_next last group groups (all_skips_bytes table.skips ++ payloads)
+        ∙ ap (λ n. quic (group.0.sequence - after last) ++ (end_bytes group.0.end ++ (quic n ++ (frames_bytes group.1 ++ next)))) (sym these.3),
+      these,
+      subst (λ n. n * least timed ≤ length (frames_bytes group.1 ++ next)) (sym these.3)
+        (omega only (long, length-append (frames_bytes group.1) next)),
+      split.1, laid_least split.0 (frames_of groups) (length payloads) split.2,
+      ( groups, omega only few, refl, stands.1, append_assoc entries [ group.0 ] (rows groups) ∙ rows_are,
+        append_assoc frames group.1 (frames_of groups) ∙ frames_are, split.2 ) )
+
+-- ---- The start of a table
+
+-- What is after the version and the first frame.
+abbrev pub counted : (table : table-Table) → List Group → (payloads : List ℕ) → List ℕ
+counted table groups payloads = groups_bytes None groups ++ (all_skips_bytes table.skips ++ payloads)
+
+pub opened : (table : table-Table) (groups : List Group) (payloads : List ℕ)
+    → (quic (version table.skips)
+          ++ (quic table.frame_start ++ (quic (length groups) ++ (groups_bytes None groups ++ all_skips_bytes table.skips)))) ++ payloads
+      ≡ quic (version table.skips) ++ (quic table.frame_start ++ (quic (length groups) ++ counted table groups payloads))
+opened table groups payloads =
+    let a = quic (version table.skips) in
+    let b = quic table.frame_start in
+    let c = quic (length groups) in
+    let d = groups_bytes None groups in
+    let e = all_skips_bytes table.skips in
+    append_assoc a (b ++ (c ++ (d ++ e))) payloads
+      ∙ ap (λ r. a ++ r) (append_assoc b (c ++ (d ++ e)) payloads
+        ∙ ap (λ r. b ++ r) (append_assoc c (d ++ e) payloads ∙ ap (λ r. c ++ r) (append_assoc d e payloads)))
+
+pub versions : (skips : Option (List table-Run)) → version skips < quic_end
+versions None = omega
+versions (Some _) = omega
+
+pub room : (table : table-Table) (groups : List Group) (payloads : List ℕ) → length groups * 3 ≤ length (counted table groups payloads)
+room table groups payloads =
+    omega only (groups_long None groups, length-append (groups_bytes None groups) (all_skips_bytes table.skips ++ payloads))
+
+-- ---- The same with equal parts
+
+pub frames_moved :
+    (timed : Bool) (end : Option ℕ) (these old : List table-Frame) (more : List ℕ) (sum : ℕ) (rest rest' : List ℕ)
+    (read read' : List table-Frame) (total total' left left' : ℕ)
+    → rest ≡ rest' → read ≡ read' → total ≡ total' → left ≡ left' → LeftFrames timed end these old more rest sum read total left
+    → LeftFrames timed end these old more rest' sum read' total' left'
+frames_moved timed end these old more sum rest rest' read read' total total' left left' a b c d it =
+    subst (λ n. LeftFrames timed end these old more rest' sum read' total' n) d
+      (subst (λ n. LeftFrames timed end these old more rest' sum read' n left) c
+        (subst (λ xs. LeftFrames timed end these old more rest' sum xs total left) b
+          (subst (λ xs. LeftFrames timed end these old more xs sum read total left) a it)))
+
+pub runs_moved :
+    (these : List table-Run) (more rest rest' : List ℕ) (last last' : Option ℕ) (read read' : List table-Run) (left left' : ℕ)
+    → rest ≡ rest' → last ≡ last' → read ≡ read' → left ≡ left' → LeftRuns these more rest last read left
+    → LeftRuns these more rest' last' read' left'
+runs_moved these more rest rest' last last' read read' left left' a b c d it =
+    subst (λ n. LeftRuns these more rest' last' read' n) d
+      (subst (λ xs. LeftRuns these more rest' last' xs left) c
+        (subst (λ x. LeftRuns these more rest' x read left) b (subst (λ xs. LeftRuns these more xs last read left) a it)))
+
+pub groups_moved :
+    (timed : Bool) (frame_start all : ℕ) (table : table-Table) (payloads rest rest' : List ℕ) (last last' : Option ℕ)
+    (entries entries' : List table-Entry) (frames frames' : List table-Frame) (total total' left left' : ℕ)
+    → rest ≡ rest' → last ≡ last' → entries ≡ entries' → frames ≡ frames' → total ≡ total' → left ≡ left'
+    → Left timed frame_start all table payloads rest last entries frames total left
+    → Left timed frame_start all table payloads rest' last' entries' frames' total' left'
+groups_moved timed frame_start all table payloads rest rest' last last' entries entries' frames frames' total total' left left' a b c d e f it =
+    subst (λ n. Left timed frame_start all table payloads rest' last' entries' frames' total' n) f
+      (subst (λ n. Left timed frame_start all table payloads rest' last' entries' frames' n left) e
+        (subst (λ xs. Left timed frame_start all table payloads rest' last' entries' xs total left) d
+          (subst (λ xs. Left timed frame_start all table payloads rest' last' xs frames total left) c
+            (subst (λ x. Left timed frame_start all table payloads rest' x entries frames total left) b
+              (subst (λ xs. Left timed frame_start all table payloads xs last entries frames total left) a it)))))
+
+-- ---- What the reads of a table give
+
+-- What a group's row is read as.
+abbrev pub Headed : {E : Type 0} → Result (table-Entry × RefValue (List ℕ)) E → (timed : Bool) → Option ℕ → List ℕ → Type 0
+Headed read timed last bytes =
+    (entry : table-Entry) (rest : List ℕ)
+    → bytes ≡ quic (entry.sequence - after last) ++ (end_bytes entry.end ++ (quic entry.frames ++ rest))
+    → after last ≤ entry.sequence → entry.sequence ≤ id_max → EndStands entry.sequence entry.end → entry.frames < quic_end
+    → entry.frames * least timed ≤ length rest → Gives read entry rest
+
+pub group_read :
+    {E : Type 0} (timed : Bool) (frame_start all : ℕ) (table : table-Table) (payloads rest : List ℕ) (last : Option ℕ)
+    (entries : List table-Entry) (frames : List table-Frame) (total left : ℕ)
+    → Left timed frame_start all table payloads rest last entries frames total left → 0 < left
+    → (read : Result (table-Entry × RefValue (List ℕ)) E) → Headed read timed last rest
+    → (next : NextGroup timed frame_start all table payloads rest last entries frames total left)
+      × Gives read next.0.0 (frames_bytes next.0.1 ++ next.1)
+group_read timed frame_start all table payloads rest last entries frames total left it some read headed =
+    let next = next_group timed frame_start all table payloads rest last entries frames total left it some in
+    let stands = next.4 in
+    let few : next.0.0.frames < quic_end = subst (λ n. n < quic_end) (sym stands.3) stands.4 in
+    (next, headed next.0.0 (frames_bytes next.0.1 ++ next.1) next.3 stands.0 stands.1 stands.2 few next.5)
+
+pub written_long : (timed : Bool) (table : table-Table) (bytes : List ℕ) (is : IsWritten timed table bytes) → length is.1 ≤ length bytes
+written_long timed table bytes is =
+    omega only (ap length is.2, length-append (table_bytes table.frame_start is.0 table.skips) is.1)
+
+pub started :
+    {E : Type 0} (timed : Bool) (table : table-Table) (bytes : List ℕ) (is : IsWritten timed table bytes)
+    (one : Result (ℕ × RefValue (List ℕ)) E) (first : ℕ × RefValue (List ℕ))
+    → ((value : ℕ) (rest : List ℕ) → bytes ≡ quic value ++ rest → value < quic_end → Gives one value rest) → one ≡ Ok first
+    → (two : Result (ℕ × RefValue (List ℕ)) E) (second : ℕ × RefValue (List ℕ))
+    → ((value : ℕ) (rest : List ℕ) → first.1.now ≡ quic value ++ rest → value ≤ id_max → Gives two value rest) → two ≡ Ok second
+    → (first.0 ≡ version table.skips) × (second.0 ≡ table.frame_start)
+      × (second.1.now ≡ quic (length is.0) ++ counted table is.0 is.1)
+started timed table bytes is one first reads_one one_is two second reads_two two_is =
+    let rest = quic (length is.0) ++ counted table is.0 is.1 in
+    let a = gave one first (version table.skips) (quic table.frame_start ++ rest)
+      (reads_one (version table.skips) (quic table.frame_start ++ rest) (is.2 ∙ opened table is.0 is.1) (versions table.skips)) one_is in
+    let b = gave two second table.frame_start rest (reads_two table.frame_start rest a.1 is.3.0) two_is in
+    (a.0, b.0, b.1)

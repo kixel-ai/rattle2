@@ -1,4 +1,4 @@
-//! What a packet costs in the translation, beside `kuic`'s own code, for `just kuic-recovery-bench`.
+//! What a packet costs in the translation, beside `kuic`'s own code, for `just rs-bench kuic_recovery`.
 //!
 //! Each flow runs with some packets and with twice as many. The difference is what each packet costs once the flow is steady, with
 //! what the script around it does, which is the same on both sides.

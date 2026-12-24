@@ -52,6 +52,16 @@ pub fn parse(text: &str) -> Result<Program> {
     Ok(program)
 }
 
+/// The name that this text starts with.
+pub fn name(text: &str) -> Result<String> {
+    let mut parser = Parser {
+        tokens: lex(text)?,
+        at: 0,
+        refused: None,
+    };
+    parser.name()
+}
+
 struct Token {
     text: String,
     line: usize,

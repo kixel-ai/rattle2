@@ -8,3 +8,8 @@ deps = [
   "qmux_streams",
   "qmux_wire",
 ]
+
+# What it is a port of.
+[oracle.files."moq.qmux"]
+"rs/kuic/src/connection/datagram.rs" = "e07f433a388163e21f25eb19ec37afbd442b71dc"
+"rs/kuic/src/connection/mux/mod.rs" = "2ca27e976fbb22e4594b3893c64b110e939cf7c6"

@@ -1,1 +1,18 @@
 # It uses no other crate of ours.
+
+# What it is a port of.
+[oracle.files."moq.wire"]
+"rs/moq-net/src/model/bytes.rs" = "d14c62b0c03cc754fcb33b3c07062dadcc028d02"
+"rs/moq-net/src/model/clock.rs" = "daad19bfc9c9a3648fccc8e3bcc0f4ba7a40e987"
+"rs/moq-net/src/model/flate.rs" = "14a2ca6e0d17d8a5c03ea9ab72c899e91b18b5e7"
+"rs/moq-net/src/model/ordered.rs" = "8fedd1de84b67e31556aa4ecc5b0cf78341041cc"
+"rs/moq-net/src/model/slots.rs" = "1cb8744e1f486fb10a97fe868a92f17acb16d068"
+"rs/moq-net/src/model/weak_cache.rs" = "403157fac85b3bdd295d31e3c2a217561b568e19"
+"rs/moq-net/src/util.rs" = "62577815dcdc61b53a47ae21e6d8d2eeeea6a3ea"
+"rs/moq-net/src/util/by_id.rs" = "89bbda267a371efbcfe4f716b052217639001416"
+"rs/moq-net/src/util/cell.rs" = "a4b16d8a2b11c9f6085df7ba4dd7375038cebc47"
+"rs/moq-net/src/util/idle.rs" = "d29e1da70471fc9b523c025b36163cc3574615d2"
+"rs/moq-net/src/util/later.rs" = "6980c60598327c09efebfcfaf2cd74d540742a83"
+"rs/moq-net/src/util/shrink.rs" = "28a4ba5d839069466e7622f2e09c581436f4ba6d"
+"rs/moq-net/src/util/wake.rs" = "1aa0fc33f5b8723a0ba5f3f77f7e18e0a46f54d5"
+"rs/moq-net/src/util/window.rs" = "b0b61a4797c56d76116510e8acf4420307dd8dee"

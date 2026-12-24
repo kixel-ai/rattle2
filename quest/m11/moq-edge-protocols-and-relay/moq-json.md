@@ -6,6 +6,7 @@ A reader of a JSON stream or window that applies what the writer sent ends with 
 
 ## Plan
 
+- Advisor: `split`. Values, merge patches and snapshots came first, in [this PR](https://github.com/kixel-ai/rattle2/pull/145), as streams and windows share only the check of a document with them.
 - Port `stream` and `window` of `moq-json` to a crate `moq_json_window` beside `moq_json`, on the documents of `moq_json_doc`. A header is `{"offset":N,"start":N,"records":[..]}`, and an operation pushes or pops. Text and `serde` types stay in `rattle-json`.
 - **Prove:**
   - A window's reader has the writer's entries, in order, and never more than the window, whichever group it starts at or loses.

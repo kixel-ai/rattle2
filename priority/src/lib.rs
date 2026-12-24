@@ -1,4 +1,5 @@
-//! moq-net's priority queue for a session's group streams, with the same API, on a queue that Rattle proved.
+//! moq-net's priority queue for a session's group streams, with the same API, on a queue that Rattle proved. Only
+//! [`Priority`] has less: no `Ord`, `PartialEq` or `Debug`.
 //!
 //! ```
 //! use rattle_priority::{Priority, PriorityQueue};
@@ -80,12 +81,14 @@ impl PriorityQueue {
         if id >= shared.wakers.len() {
             shared.wakers.resize_with(id.saturating_add(1), || None);
         }
-        self.wake(shared);
-        PriorityHandle {
+        // Before the wakes: if one panics, this drops, and the stream leaves.
+        let handle = PriorityHandle {
             id,
             seen: u8::MAX,
             queue: self.clone(),
-        }
+        };
+        self.wake(shared);
+        handle
     }
 
     /// Wakes those whose rank changed, with the lock open: a waker may poll its task inline, which takes the lock again.

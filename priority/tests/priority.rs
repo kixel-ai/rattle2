@@ -174,6 +174,25 @@ fn a_waker_that_goes_may_have_a_handle() {
     assert_eq!(queue.insert(group(0)).current(), 0);
 }
 
+struct Panics;
+
+impl Wake for Panics {
+    fn wake(self: Arc<Self>) {
+        panic!("the executor's");
+    }
+}
+
+#[test]
+#[cfg_attr(target_family = "wasm", ignore = "it can't unwind")]
+fn a_waker_that_panics_leaves_no_stream_behind() {
+    let queue = PriorityQueue::default();
+    let mut first = queue.insert(group(1));
+    first.watch(&kio::Waiter::new(Waker::from(Arc::new(Panics))));
+    let insert = std::panic::AssertUnwindSafe(|| drop(queue.insert(group(2))));
+    assert!(std::panic::catch_unwind(insert).is_err());
+    assert_eq!(first.current(), 0);
+}
+
 #[test]
 #[cfg_attr(target_family = "wasm", ignore = "it has no threads")]
 fn threads_share_a_queue() {

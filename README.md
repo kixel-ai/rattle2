@@ -2475,23 +2475,23 @@ The driver measures the bandwidth, and sends the padding that a peer asks for to
 | The list and the set are in order, nothing in the set ranks above the list, and each entry says where its item is | **Proven**, as [one invariant](rattle/moq_priority/specs/Queue.antt) |
 | [A handle in Rattle](rattle/moq_priority/src/queue.rt) has its entry until its `end` | **Proven**, by [claims](rattle/moq_priority/src/claims.rt) that exist only in the proof. For the handles of `rattle-priority`, which threads share, it is only **tested** |
 | The set is empty unless the list is full | **Tested** only |
-| `rattle-priority` wakes the right task once, with the lock open, and a change allocates nothing once its buffers have grown | **Tested** by [its tests](priority/tests), on x86-64 also with AddressSanitizer, and on wasm32 and armv7. They saw all three mistakes that we planted in it |
+| `rattle-priority` wakes the right task once, with the lock open, and a change allocates nothing once its buffers have grown | **Tested** by [its tests](priority/tests), on x86-64 also with AddressSanitizer, and on wasm32 and armv7. A waker that panics leaves no stream behind. They saw all three mistakes that we planted in it |
 | It ranks and wakes as moq's own file | **Tested** by [`just parity moq_priority`](parity/priority/src/lib.rs), wrapper included, on 2,000 random scripts of 293,095 steps |
 | The Rust does the same as Rattle's interpreter | **Tested** on [recorded scripts](rattle/moq_priority/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7 |
 
-**A change takes 13 to 43% fewer instructions than in moq's file, and one that wakes many takes 3 to 10% more,** wrapper included. `just rs-bench moq_priority` opens some streams, and then 1,000 more, each of which closes the oldest. In `churn` they wait once, and in `parked` each that is woken waits again:
+**A change takes 13 to 43% fewer instructions than in moq's file, and one that wakes many takes 10 to 14% more,** wrapper included. `just rs-bench moq_priority` opens some streams, and then 1,000 more, each of which closes the oldest. In `churn` they wait once, and in `parked` each that is woken waits again:
 
 | Instructions | 16 streams | 200 | 1,000 |
 |---|---|---|---|
-| `churn`, moq's file | 2,187,587 | 12,988,214 | 15,862,836 |
-| ours | 1,912,301 | 7,357,105 | 10,924,942 |
+| `churn`, moq's file | 2,220,457 | 13,027,950 | 15,932,380 |
+| ours | 1,922,623 | 7,369,293 | 10,945,234 |
 | the port before, with moq's wakers in it | 1,948,989 | 9,222,113 | 12,262,819 |
-| `parked`, moq's file | 3,236,613 | 26,906,923 | 44,530,976 |
-| ours | 3,519,223 | 29,663,222 | 45,768,959 |
+| `parked`, moq's file | 3,269,225 | 26,947,697 | 44,600,376 |
+| ours | 3,593,175 | 30,578,892 | 49,276,877 |
 
 - moq's file has `#[inline(always)]` on `update_location` here, as the port has. Without it, it takes more.
 - The loop that renumbers what is behind a change got cheaper, since it moves no waker. Each wake costs about 40 instructions more, since its `Waker` has to be found by its number.
-- This is Cargo's default release profile. With one codegen unit, moq's file gains more: `churn` then takes 8 to 37% fewer than it, and `parked` 15 to 20% more.
+- This is Cargo's default release profile, where rustc splits the code in ways that a small edit moves: `parked` was also 3 to 10% more once. With one codegen unit, moq's file gains more: `churn` then takes 7 to 37% fewer than it, and `parked` 15 to 20% more.
 
 **What differs from moq's file:**
 

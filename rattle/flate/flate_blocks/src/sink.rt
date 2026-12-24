@@ -1,0 +1,204 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Modified by Kixel, 2026-12-23
+
+//! Bits into bytes, the lowest first.
+
+use bytes::store64;
+use core::marker::Model;
+use crate::spelling::{MOST_BITS, Spelling};
+
+/// A place in the bytes. The bits of a byte that is not full wait in `word`.
+#[derive(Clone, Copy)]
+pub(crate) struct Cursor {
+    at: usize,
+    word: u64,
+    count: u64,
+    ghost few: { count < 8 },
+    ghost fits: { word < 2 ^ count },
+}
+
+impl Cursor {
+    #[inline(always)]
+    fn put(&mut self, value: u64, n: u64, bytes: &mut [u8])
+        requires fits { value < 2 ^ n }
+        requires few { n ≤ types.spelling-MOST_BITS }
+        requires room { self.old.at + 8 ≤ length bytes.old }
+        ensures bits {
+            specs.written bytes.new self.new.at self.new.word self.new.count
+            ≡ specs.written bytes.old self.old.at self.old.word self.old.count ++ specs.lsb n value
+        }
+        ensures near { self.new.at ≤ self.old.at + 7 }
+    {
+        let word = self.word | value << self.count;
+        let count = self.count + n;
+        store64(bytes, self.at, word);
+        *self = Cursor {
+            at: self.at + (count / 8) as usize,
+            word: word >> (count & 56),
+            count: count % 8,
+        };
+    }
+
+    /// Writes pairs of tokens from `from` on, while both fit a word and there is room. Returns where it stopped.
+    #[inline(never)]
+    fn put_pairs(&mut self, tokens: &[u32], from: usize, s: &Spelling, bytes: &mut [u8]) -> usize
+        requires inside { from ≤ length tokens.now }
+        requires shaped { specs.All specs.IsToken tokens.now }
+        requires room { self.old.at ≤ length bytes.old }
+        ensures inside { (from ≤ result) × (result ≤ length tokens.now) }
+        ensures bits {
+            specs.written bytes.new self.new.at self.new.word self.new.count
+            ≡ specs.written bytes.old self.old.at self.old.word self.old.count
+              ++ specs.tokens_bits s.now.near.now s.now.far.now (drop from (take result tokens.now))
+        }
+        ensures coded {
+            specs.All (specs.IsCoded s.now.near.now s.now.far.now) (drop from (take result tokens.now))
+        }
+        ensures room { self.new.at ≤ length bytes.old }
+    {
+        let (s, mut cursor, mut i) = (*s, *self, from);
+        let end = from + ((tokens.len() - from) / 2).min((bytes.len() - cursor.at) / 8) * 2;
+        'pairs: while i < end {
+            let (low, n) = s.spell(tokens[i]);
+            let (high, k) = s.spell(tokens[i + 1]);
+            if n + k > MOST_BITS {
+                break;
+            }
+            cursor.put(low | high << n, n + k, bytes);
+            i += 2;
+        }
+        *self = cursor;
+        i
+    }
+}
+
+/// What was written so far. Its value is the bits.
+#[derive(Drop)]
+pub struct Sink {
+    /// What comes after the cursor has no meaning.
+    out: Vec<u8>,
+    cursor: Cursor,
+    ghost inside: { cursor.at ≤ length out },
+}
+
+impl Model for Sink {
+    ghost Value = { List ℕ };
+    ghost Sink = { λ out cursor. specs.written out cursor.at cursor.word cursor.count };
+    ghost any = { [] };
+}
+
+impl Sink {
+    /// With room for about this many bytes.
+    pub fn new(expected: usize) -> Sink
+        requires { 2 * expected < 2 ^ usize_bits }
+        ensures { result ≡ [] }
+    {
+        Sink {
+            out: vec![0; expected],
+            cursor: Cursor { at: 0, word: 0, count: 0 },
+        }
+    }
+
+    /// How many bytes the bits take.
+    pub(crate) fn len(&self) -> usize
+        ensures is { result ≡ (length self.now + 7) / 8 }
+        ensures fits { 2 * result < 2 ^ usize_bits + 2 }
+    {
+        self.cursor.at + (self.cursor.count > 0) as usize
+    }
+
+    /// The place in the bits to which `rewind` goes back.
+    pub(crate) fn place(&self) -> Cursor
+        ensures { specs.IsPlace self.now result.at result.word result.count }
+    {
+        self.cursor
+    }
+
+    pub(crate) fn rewind(&mut self, place: Cursor)
+        requires { place.at * 8 ≤ length self.old }
+        ensures { self.new ≡ take (place.at * 8) self.old ++ specs.lsb place.count place.word }
+    {
+        self.cursor = place;
+    }
+
+    /// Writes the `n` bits of `value`.
+    #[inline(always)]
+    pub(crate) fn put(&mut self, value: u64, n: u64)
+        requires fits { value < 2 ^ n }
+        requires few { n ≤ types.spelling-MOST_BITS }
+        ensures { self.new ≡ self.old ++ specs.lsb n value }
+    {
+        make_room(&mut self.out, self.cursor.at, 8);
+        self.cursor.put(value, n, &mut self.out);
+    }
+
+    /// Fills the last byte with zeros.
+    pub(crate) fn align(&mut self)
+        ensures { self.new ≡ self.old ++ specs.padding self.old }
+    {
+        self.put(0, (8 - self.cursor.count) % 8);
+    }
+
+    pub(crate) fn put_bytes(&mut self, bytes: &[u8])
+        requires { length self.old % 8 ≡ 0 }
+        ensures { self.new ≡ self.old ++ specs.bits bytes.now }
+    {
+        make_room(&mut self.out, self.cursor.at, bytes.len());
+        bytes::put(&mut self.out, self.cursor.at, bytes);
+        self.cursor.at += bytes.len();
+    }
+
+    /// Writes the tokens up to the first that has no code. Returns how many.
+    pub(crate) fn put_tokens(&mut self, tokens: &[u32], s: &Spelling) -> usize
+        requires { specs.All specs.IsToken tokens.now }
+        ensures bits {
+            self.new ≡ self.old ++ specs.tokens_bits s.now.near.now s.now.far.now (take result tokens.now)
+        }
+        ensures coded { specs.All (specs.IsCoded s.now.near.now s.now.far.now) (take result tokens.now) }
+    {
+        let mut i = 0;
+        'tokens: while i < tokens.len() {
+            let (bits, n) = s.spell(tokens[i]);
+            if n > MOST_BITS {
+                break;
+            }
+            self.put(bits, n);
+            i = self.cursor.put_pairs(tokens, i + 1, s, &mut self.out);
+        }
+        i
+    }
+
+    pub(crate) fn finish(self) -> Vec<u8>
+        requires { length self % 8 ≡ 0 }
+        ensures { specs.bits result ≡ self }
+    {
+        let Sink { mut out, cursor } = self;
+        out.truncate(cursor.at);
+        out
+    }
+}
+
+/// Makes room for `more` bytes after the first `at`.
+#[inline(always)]
+fn make_room(out: &mut Vec<u8>, at: usize, more: usize)
+    requires inside { at ≤ length out.old }
+    requires few { 2 * more < 2 ^ usize_bits }
+    ensures same { take at out.new ≡ take at out.old }
+    ensures room { at + more ≤ length out.new }
+{
+    if out.len() - at < more {
+        grow(out, more);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn grow(out: &mut Vec<u8>, more: usize)
+    requires { 2 * more < 2 ^ usize_bits }
+    ensures same { take (length out.old) out.new ≡ out.old }
+    ensures room { length out.old + more ≤ length out.new }
+{
+    let len = out.len();
+    out.resize(len + len.max(more), 0);
+}

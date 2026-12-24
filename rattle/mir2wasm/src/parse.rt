@@ -582,6 +582,7 @@ impl<'a, 'b> Reading<'a, 'b> {
         self.reader.expect(b")")?;
         let mut ty = first;
         let mut steps = Vec::new();
+        let mut in_field = false;
         'steps: for _ in 0..self.reader.left() {
             if self.reader.takes(b"[") {
                 let index = self.operand()?;
@@ -593,7 +594,13 @@ impl<'a, 'b> Reading<'a, 'b> {
                 ty = element;
                 steps.push(Step::Element(index));
             } else if self.reader.takes(b".") {
+                let word = self.reader.peek();
                 if self.reader.takes(b"further") {
+                    // A field's offset is added last, and in 32 bits. So before it, a negative count could leave an address
+                    // that is below 0, which traps.
+                    if in_field {
+                        return Err(word.refuse("no translation for what moves on from a field, "));
+                    }
                     self.reader.expect(b"(")?;
                     let index = self.operand()?;
                     self.reader.expect(b")")?;
@@ -605,6 +612,7 @@ impl<'a, 'b> Reading<'a, 'b> {
                     let field = self.reader.number()?;
                     ty = self.parser.types.field(ty, variant, field)?.ty;
                     steps.push(Step::Field(variant, field));
+                    in_field = true;
                 }
             } else {
                 break;

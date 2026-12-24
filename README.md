@@ -1832,6 +1832,8 @@ These don't do the same work. `moq-net` also has announcements, timestamps, stat
 | 4096 B in 8 | 1,184 | 1,204 | 1,182 |
 | 4096 B in 64 | 5,423 | 5,612 | 5,590 |
 
+The linear one takes 22 fewer than the `async fn` for every frame, as its driver counts no waits and has no guard to drop. With 64 reads it still takes more than the steps.
+
 The `async fn` needs more proof for its guard, for each `await`, and to carry its clauses through an executor that takes any future. Its body reads better, as one loop with no `Step`.
 
 **What `mir2rs` would need.** In the MIR, `receive` is a struct with a tag and what lives across an `await`, and plain functions that make, poll, finish and drop it. Only `poll` is new: it starts with `entry resume`, which jumps to one of its `label`s by the tag, and here one of them is in a `switch` in a loop. Rust has no such jump.

@@ -167,3 +167,7 @@ long-name | long-name | mir2rs | runs | debug | the names are too long
 fold-names | fold-names | mir2rs | runs | debug | only_what_does_the_same_is_there_once
 fold-callees | fold-callees | boundary | interpreter | debug | SIGABRT
 owned-linear | owned-linear | mir2rs | refuse | debug | pub struct T
+doorbell-variant | variant-swap | doorbell | interpreter | debug | left == right
+doorbell-precondition | subtraction | doorbell | interpreter | debug | unsafe precondition
+doorbell-bounds | bounds | doorbell | interpreter | asan | -buffer-overflow
+doorbell-race | race | doorbell | threads | tsan | data race

@@ -108,7 +108,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
-| [`kernels`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
+| [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
 | [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
@@ -740,16 +740,16 @@ A script that `just rs-bench` has replaced compared them with loops over the lan
 
 ### A start code, and the low-level helpers
 
-Two loops gained from Rattle's less known helpers. [`rattle/kernels`](rattle/kernels/src/start_code.rt) searches for `0 0 1`, which starts each unit of H.264 and H.265. [`rattle/loudness`](rattle/loudness/src/levels.rt) has the decibels and gains that [moq-audio's compressor](https://github.com/moq-dev/moq/blob/da3c0153f2554a0b0aa4e2e6bf4fc0e09675f284/rs/moq-audio/src/filter/dynamics.rs#L174) works out for each sample. Nothing calls either yet: [an issue](https://github.com/kixel-ai/rattle2/issues/176) is to move the search to `rbsp` and `moq_mux_core`, and `loudness` isn't worth it until a build has FMA.
+Two loops gained from Rattle's less known helpers. [`rattle/rbsp`](rattle/rbsp/src/start_code.rt) searches for `0 0 1`, which starts each unit of H.264 and H.265. `kodecs_h264`, `kodecs_h265` and `moq_mux_core` [all find their units by it](#whole-streams). [`rattle/loudness`](rattle/loudness/src/levels.rt) has the decibels and gains that [moq-audio's compressor](https://github.com/moq-dev/moq/blob/da3c0153f2554a0b0aa4e2e6bf4fc0e09675f284/rs/moq-audio/src/filter/dynamics.rs#L174) works out for each sample. Nothing calls that one yet, as it isn't worth it until a build has FMA.
 
 | Claim | How we know |
 |---|---|
 | Neither panics, overflows or reads out of bounds, and both end | **Proven** |
-| **`find` gives the first place where `0 0 1` begins,** or `None` if there is none | **Proven** ([`IsFirstCode`](rattle/kernels/specs/Lib.antt)) |
+| **`find` gives the first place where `0 0 1` begins,** or `None` if there is none | **Proven** ([`IsFirstCode`](rattle/rbsp/specs/Lib.antt)) |
 | Each logarithm and power is one of the two floats around the true value | **Proven** in Rattle's `core`. We prove nothing of the product around it |
-| The Rust does what Rattle's interpreter does | **Tested** on 88 and 39 inputs, against `memchr` on 100,000 random buffers, and against `f64` maths on 2,000 lengths. Three planted mistakes are seen. `kernels` runs on wasm32, armv7 and each set of vector registers too, and `loudness` only on 64-bit hosts |
+| The Rust does what Rattle's interpreter does | **Tested** on 88 and 39 inputs, against `memchr` on 100,000 random buffers, and against `f64` maths on 2,000 lengths. Three planted mistakes are seen. The search runs on wasm32, armv7 and each set of vector registers too, and `loudness` only on 64-bit hosts |
 
-Instructions, and the median time of five runs, on a shared Xeon 6973P-C. "Loop" is what `moq_mux_core` and `rbsp` do now, and moq calls [`memchr`](https://github.com/BurntSushi/memchr), which picks AVX2 as it runs:
+Instructions, and the median time of five runs, on a shared Xeon 6973P-C. "Loop" is what `moq_mux_core` had, and moq calls [`memchr`](https://github.com/BurntSushi/memchr), which picks AVX2 as it runs:
 
 | | SSE2, our default | AVX2 | AVX2 and FMA | By hand, at the default |
 |---|---:|---:|---:|---:|
@@ -766,7 +766,40 @@ Instructions, and the median time of five runs, on a shared Xeon 6973P-C. "Loop"
 - **An `asm fn` gained nothing.** [The same search in AVX2 by hand](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/start_code_asm/src/main.rt) is **proven** to meet the contract of the `Simd` one. It runs 12 instructions for 32 places and not 16, but takes 1,275 ns for 30,000 bytes, and `Simd` 1,150 ns in the same executable. Native Rattle assumes AVX2 and FMA, so its `Simd` has both already. Rattle also can't write a program with an `asm fn` to a file of MIR, so `just prove` fails on it.
 - **`find_byte` alone is a trap.** A search for each 1 takes 21,920 instructions for the 30,000 random bytes, but 779,994 if all are 1, which is 6 times the loop's.
 
-[The guide](rattle/GUIDE.md#cores-low-level-helpers) says which of the other helpers are worth it. `just rs-bench kernels loudness --wall` repeats its first and last columns, with `RUSTFLAGS=-Ctarget-feature=+avx2,+fma` for another, and [an older commit](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/generated/kernels/benches/helpers.rs) has the experiments that we didn't keep.
+[The guide](rattle/GUIDE.md#cores-low-level-helpers) says which of the other helpers are worth it. `just rs-bench rbsp loudness --wall` repeats its first and last columns, with `RUSTFLAGS=-Ctarget-feature=+avx2,+fma` for another, and [an older commit](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/generated/kernels/benches/helpers.rs) has the experiments that we didn't keep.
+
+#### Whole streams
+
+Both readers had a loop over bytes that skips three at a time: `split` in `rbsp`, and `next_unit` in `moq_mux_core`. Cycles of the search for each 100 of that loop, to read all units of a stream:
+
+| | SSE2 | AVX2 | ARM64 | `simd128` | wasm32 without it |
+|---|---:|---:|---:|---:|---:|
+| **`split`**, a keyframe of 60,000 bytes | 25 | 22 | 73 | 29 | 218 |
+| A frame of 1,200 bytes | 35 | 36 | 80 | 38 | 222 |
+| Frames of 20 to 275 bytes, each after a delimiter | 65 | 64 | 94 | 59 | 174 |
+| Units of 1 to 4 bytes | 67 | 68 | 120 | 76 | 144 |
+| Units of 1 byte | 221 | 225 | 313 | 166 | 313 |
+| 30,000 bytes of `0 0 1` | 64 | 73 | 91 | 99 | 109 |
+| 30,000 bytes of `0 0 2` | 33 | 26 | 76 | 27 | 244 |
+| 30,000 bytes of 1 | 13 | 12 | 42 | 30 | 196 |
+| **`next_unit`**, a keyframe of 60,000 bytes | 19 | 12 | 10 | 18 | 144 |
+| A frame of 1,200 bytes | 25 | 25 | 12 | 31 | 155 |
+| Frames of 20 to 275 bytes, each after a delimiter | 66 | 64 | 28 | 45 | 139 |
+| Units of 1 to 4 bytes | 88 | 90 | 141 | 65 | 121 |
+| Units of 1 byte | 319 | 337 | 197 | 188 | 368 |
+| 30,000 bytes of `0 0 1` | 91 | 80 | 126 | 213 | 422 |
+| 30,000 bytes of `0 0 2` | 19 | 12 | 10 | 19 | 160 |
+| 30,000 bytes of 1 | 20 | 15 | 42 | 18 | 148 |
+
+Medians of three runs in turn, by `perf`, on a shared Core Ultra 7 270K, with wasm32 in wasmtime, and on a shared Neoverse V3. Cycles varied by up to half from run to run, and instructions by almost none.
+
+- **False starts are the search's best case.** It tests 32 places for the same price whatever is in them, so no bytes without a code cost more than others. A peer's worst is many units: in 30,000 bytes, 10,000 empty ones take `next_unit` 80,000 to 470,000 cycles with vectors, from 0.8 to 2.1 times the loop's.
+- **Many tiny units in a row are where the loop wins,** most when all are alike: the CPU then guesses each branch of the loop right, but has to wait for the place that the vectors give. That is about 26 cycles more for a unit at most. A real stream has one or two of those for each frame, so it stays without a loop of its own.
+- **`split` looks at the front first,** since each unit but the first is right behind its code. Without that it took twice the cycles on small units.
+- **Without vector registers it loses:** 1.4 to 2.2 times the loop's cycles on frames on wasm32, and we didn't time armv7. So [the .wasm for browsers](#other-languages) has `simd128` on. Another build for wasm32 needs `-Ctarget-feature=+simd128`, until [`mir2rs` can call a loop there](https://github.com/kixel-ai/rattle2/issues/239).
+- **To compare only the third byte first** takes up to half off the cycles on frames with registers. But it takes 10 to 34% more on frames of 20 to 275 bytes, about a third more for `split` on small units on ARM64, and nearly twice as many without registers. So each block compares all three.
+
+`just rs-bench rbsp` counts the instructions of both readers beside that loop on five such streams. Both gave the same answers as before on 4 million random ones, once. kodecs' own streams of H.264 take 2 to 14% fewer instructions to parse.
 
 ## Ranges
 
@@ -1929,12 +1962,14 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 | Bytes of .wasm | `opt-level = 3` | Gzipped | `"z"` | Gzipped |
 |---|---|---|---|---|
-| All | 649,726 | 208,818 | 450,858 | 162,704 |
-| Messages alone | 398,888 | 126,912 | 271,548 | 98,152 |
-| Cache alone | 100,192 | 37,323 | 90,378 | 35,922 |
-| `auth` alone | 213,830 | 78,363 | 177,422 | 69,210 |
-| `mux` alone | 135,815 | 51,484 | 118,271 | 47,652 |
-| None: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
+| All | 643,185 | 208,065 | 454,671 | 164,089 |
+| Messages alone | 392,773 | 126,043 | 272,953 | 98,775 |
+| Cache alone | 101,167 | 37,828 | 91,895 | 36,460 |
+| `auth` alone | 211,853 | 77,914 | 177,353 | 69,139 |
+| `mux` alone | 136,506 | 51,906 | 119,017 | 48,119 |
+| None: rust2's own code and `std` | 53,707 | 21,040 | 50,868 | 20,386 |
+
+It is built with `simd128`, so it needs Chrome 91, Firefox 89 or Safari 16.4. Each browser that has WebCodecs' `VideoDecoder` has it. To find a unit then takes 164 ns from Node. It took 301 ns with a loop over bytes, and 593 ns by [the search for start codes](#whole-streams) without the registers.
 
 `read` and `write` take any message, so a page that reads one kind has the code of all. Before, `moq_wire` had only the four kinds that the tests send, and took 98,785 bytes at `opt-level = 3`, 36,588 gzipped.
 
@@ -1947,7 +1982,7 @@ That test found a difference that no test of Rust alone had: a declared length a
 | Put a frame in the cache | 1 | 1,216 | 4 | 1 | 27 ns | 0.1 µs | 0.2 µs |
 | Get one | 2 | 16 | 20 | 1 | 3 ns | 0.4 µs | 0.2 µs |
 | Find the sample of a fragment | 2 | 1,325 | 38 | 0 | 93 ns | 0.5 µs | 0.5 µs |
-| Find an Annex B unit | 2 | 1,216 | 17 | 0 | 128 ns | 0.3 µs | 0.4 µs |
+| Find an Annex B unit | 2 | 1,216 | 17 | 0 | 28 ns | 0.2 µs | 0.3 µs |
 | Rescale a timestamp | 2 | 32 | 42 | | 9 ns | 0.2 µs | 0.2 µs |
 | Authorize a path | 5 | 80 | 28 | | 198 ns | 1.2 µs | 0.8 µs |
 
@@ -2167,7 +2202,7 @@ with cache.chunk(group, 0) as chunk:  # a memoryview of Rust's own bytes, not a 
 | Put a frame in the cache | 1 | 1 | 158 ns | 180 ns | 197 ns |
 | Get one | 0 | 1 | 100 ns | 152 ns | 124 ns |
 | Find the sample of a fragment | 0 | 0 | 266 ns | 501 ns | 278 ns |
-| Find an Annex B unit | 0 | 0 | 293 ns | 482 ns | 301 ns |
+| Find an Annex B unit | 0 | 0 | 184 ns | 384 ns | 200 ns |
 | Rescale a timestamp | | | 61 ns | 315 ns | 85 ns |
 | Authorize a path | | | 336 ns | 493 ns | 358 ns |
 
@@ -3297,10 +3332,10 @@ By `swole`, in instructions:
 
 | | kodecs | Port |
 |---|---|---|
-| H.264, all units of a [progressive stream](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7/kodecs-h264/tests/data), 40 frames | 542,875 | 216,594 |
-| An interlaced one with 4:2:2, 6 frames | 128,043 | 44,814 |
-| A 1080i broadcast's headers | 947,023 | 631,262 |
-| Small slices, 5 frames | 41,259 | 18,448 |
+| H.264, all units of a [progressive stream](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7/kodecs-h264/tests/data), 40 frames | 542,875 | 189,849 |
+| An interlaced one with 4:2:2, 6 frames | 128,043 | 38,324 |
+| A 1080i broadcast's headers | 947,023 | 610,828 |
+| Small slices, 5 frames | 41,259 | 17,944 |
 | All of kodecs-opus, SILK in wide band | 37,978,397 | 37,284,795 (-1.8%) |
 | Hybrid in full band | 66,070,410 | 65,357,715 (-1.1%) |
 | CELT in full band, stereo | 74,187,286 | 74,353,683 (+0.2%) |

@@ -576,16 +576,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kernels"
-version = "0.0.0"
-dependencies = [
- "memchr",
- "mir2rs",
- "moq_mux_core",
- "swole",
-]
-
-[[package]]
 name = "kio"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1331,6 +1321,17 @@ name = "rattle2_spike"
 version = "0.0.0"
 dependencies = [
  "spike",
+]
+
+[[package]]
+name = "rbsp"
+version = "0.0.0"
+dependencies = [
+ "kodecs_h264",
+ "memchr",
+ "mir2rs",
+ "moq_mux_core",
+ "swole",
 ]
 
 [[package]]

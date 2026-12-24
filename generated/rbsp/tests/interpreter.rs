@@ -2,15 +2,15 @@
 //! source, and here it calls only the safe functions.
 
 mod start_code {
-    pub use kernels::find;
+    pub use rbsp::find;
 }
 
-#[path = "../../../rattle/kernels/src/cases.rt"]
+#[path = "../../../rattle/rbsp/src/cases.rt"]
 #[rustfmt::skip]
 mod cases;
 
 fn compare(run: fn(&[u8]) -> u64, answers: &str) {
-    let cases = include_str!("../../../rattle/kernels/mir/cases.txt");
+    let cases = include_str!("../../../rattle/rbsp/mir/cases.txt");
     assert_eq!(cases.lines().count(), answers.lines().count());
     for (case, expected) in cases.lines().zip(answers.lines()) {
         // In a block of its own, so that a sanitizer sees a read past the end.
@@ -25,6 +25,6 @@ fn compare(run: fn(&[u8]) -> u64, answers: &str) {
 fn start_codes() {
     compare(
         cases::start_code_cases,
-        include_str!("../../../rattle/kernels/mir/start_code_cases.txt"),
+        include_str!("../../../rattle/rbsp/mir/start_code_cases.txt"),
     );
 }

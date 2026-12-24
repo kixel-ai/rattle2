@@ -319,7 +319,7 @@ pub(super) struct Twin {
     /// `None` in a copy until it is used, or after the end.
     port: Option<Machine>,
     is_over: bool,
-    /// moq's caller has refused to go on before the first call.
+    /// The port stays out of it: `IS_ON` was off at the first call, or moq's policy was over by then.
     is_off: bool,
     names: Names,
     /// The dial, the probe and the question that are in flight.

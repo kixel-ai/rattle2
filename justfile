@@ -98,6 +98,11 @@ fetch *programs:
 js program *options:
     rattle/snek.sh js {{ program }} {{ options }}
 
+# Compare that TypeScript with the WebAssembly of mir2rs and with moq's own JavaScript: how fast each is, and how large.
+js-bench:
+    rattle/snek.sh upstream parity/wire
+    quest gate mir2js/bench/run.py
+
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 rs program:
     rattle/snek.sh rs emit {{ program }}

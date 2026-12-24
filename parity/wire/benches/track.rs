@@ -268,6 +268,106 @@ fn live((case, side): &mut (Case, Side)) -> usize {
     group(side, case.frames)
 }
 
+/// Who gets the groups of `given`.
+#[derive(Clone, Copy)]
+enum By {
+    /// What the track costs alone, which is to be taken from the others.
+    Nobody,
+    /// `track_subscriber`, and `poll_recv_group`.
+    Subscription,
+    /// As `session_tracks` finds them.
+    Finder,
+}
+
+#[derive(Clone, Copy)]
+struct Given {
+    by: By,
+    /// All groups are there before the first one is read.
+    is_backlog: bool,
+    is_moq: bool,
+}
+
+impl fmt::Display for Given {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let when = if self.is_backlog { "backlog" } else { "live" };
+        let by = match self.by {
+            By::Nobody => "nobody",
+            By::Subscription => "subscription",
+            By::Finder => "finder",
+        };
+        let side = if self.is_moq { "moq" } else { "port" };
+        write!(f, "{when}/{by}/{side}")
+    }
+}
+
+const GROUPS: usize = 1024;
+
+fn givens() -> Vec<Given> {
+    let mut all = Vec::new();
+    for is_backlog in [false, true] {
+        for by in [By::Nobody, By::Subscription, By::Finder] {
+            for is_moq in [true, false] {
+                if !is_moq || !matches!(by, By::Finder) {
+                    all.push(Given {
+                        by,
+                        is_backlog,
+                        is_moq,
+                    });
+                }
+            }
+        }
+    }
+    all
+}
+
+fn given_by_moq(case: &Given) -> usize {
+    let mut info = broadcast::Info::default();
+    info.pool = cache::Pool::new(cache::Config::default().with_capacity(1 << 30));
+    let broadcast = broadcast::Producer::new(info);
+    let timed = track::Info::default()
+        .with_max_age(None)
+        .with_timescale(moq_net::Timescale::MILLI);
+    let track = broadcast.create_track("bench", timed).unwrap();
+    let any = track::Start::Live {
+        min: None,
+        max: None,
+    };
+    let mut reader = matches!(case.by, By::Subscription).then(|| track.subscribe(any));
+    let waiter = kio::Waiter::noop();
+    let mut take = || {
+        let mut count = 0;
+        if let Some(reader) = &mut reader {
+            while let Poll::Ready(Ok(Some(group))) = reader.poll_recv_group(&waiter) {
+                black_box(&group);
+                count += 1;
+            }
+        }
+        count
+    };
+    let mut count = take();
+    for key in 0..GROUPS as u64 {
+        let time = Timestamp::from_millis(key).unwrap();
+        let frame = Frame::new(time, Bytes::from_static(b"x"));
+        track.append_group(frame).unwrap().finish().unwrap();
+        if !case.is_backlog {
+            count += take();
+        }
+    }
+    count + take()
+}
+
+/// Makes groups of a frame each, and gives a reader each of them.
+#[bench(args = givens(), items = |_| GROUPS)]
+fn given(case: Given) -> usize {
+    let count = match (case.is_moq, case.by) {
+        (true, _) => given_by_moq(&case),
+        (false, by) => moq_track::given_groups(GROUPS as u64, by as u64, case.is_backlog) as usize,
+    };
+    let is_read = !matches!(case.by, By::Nobody);
+    assert_eq!(count, if is_read { GROUPS } else { 0 });
+    count
+}
+
 fn main() {
     swole::main();
 }

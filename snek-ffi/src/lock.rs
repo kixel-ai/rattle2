@@ -85,16 +85,11 @@ impl Lock {
                 breaks.push(format!("`{name}` had the types\n{was}\nand has\n{is}"));
             }
         }
-        // And from which threads a handle can be used.
-        for old in &self.api.objects {
-            let Some(new) = now.api.objects.iter().find(|it| it.path == old.path) else {
-                continue;
-            };
-            let name = old.path.join("::");
-            for (was, is, what) in [(old.send, new.send, "Send"), (old.sync, new.sync, "Sync")] {
-                if was && !is {
-                    breaks.push(format!("`{name}` isn't `{what}` anymore"));
-                }
+        // And whether two calls can use a handle at once.
+        for old in self.api.objects.iter().filter(|it| it.sync) {
+            let new = now.api.objects.iter().find(|it| it.path == old.path);
+            if new.is_some_and(|it| !it.sync) {
+                breaks.push(format!("`{}` isn't `Sync` anymore", old.path.join("::")));
             }
         }
         Ok(breaks)

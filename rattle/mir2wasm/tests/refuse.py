@@ -11,9 +11,22 @@ from compiler import compile_all
 from engines import invalid
 from programs import PROGRAMS
 
-# The body of a function from two `u64` to one, and what the message has to say.
+PROGRAM = """fn f(_0: u64, _1: u64) -> u64 {
+    term t0 = pair
+    let _2: u64
+    let _3: non_null
+%s
+    return _2
+}
+
+type pair {
+    variant(u64, u64)
+}
+"""
+
+# The body of a function from two `u64` to one, and what the message has to say. `_3` may point to a `t0`.
 REFUSED = {
-    "a loop that is a statement we don't know": ("    while _0 {\n    }", "line 3: no translation for `while`"),
+    "a loop that is a statement we don't know": ("    while _0 {\n    }", "line 5: no translation for `while`"),
     "an operator": ("    _2 = pow.strict u64 _0, _1", "no translation for the operator `pow.strict`"),
     "a mode": ("    _2 = add.saturating u64 _0, _1", "no translation for the operator `add.saturating`"),
     "an operator that a type doesn't have": ("    _2 = rem.strict f64 0:f64, 0:f64", "no translation for the operator `rem.strict`"),
@@ -25,14 +38,14 @@ REFUSED = {
     "a value of another type": ("    _2 = lt u64 _0, _1", "the MIR has a value of the wrong type"),
     "what never runs": ("    return _0\n    _2 = _1", "no translation for what never runs, `_2`"),
     "an exit of nothing": ("    exit 0", "the MIR leaves more blocks than it is in"),
+    "a pointer that moves on from a field": ("    _2 = load *(_3: t0).0.1.further(_1)", "no translation for what moves on from a field, `further`"),
     "a number that is too large": ("    _2 = 18446744073709551616:u64", "in place of `18446744073709551616`"),
 }
 
 
 def refused():
     """What it should have refused in other words."""
-    mir = lambda body: f"fn f(_0: u64, _1: u64) -> u64 {{\n{body}\n    return _2\n}}\n".replace("{\n", "{\n    let _2: u64\n", 1)
-    jobs = [(["f"], mir(body).encode()) for body, _ in REFUSED.values()]
+    jobs = [(["f"], (PROGRAM % body).encode()) for body, _ in REFUSED.values()]
     for (name, (_, message)), it in zip(REFUSED.items(), compile_all(jobs)):
         if message not in it.message:
             yield f"{name}: {it.message or 'compiled'}, and not {message}"

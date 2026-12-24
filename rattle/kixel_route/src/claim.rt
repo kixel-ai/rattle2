@@ -45,14 +45,15 @@ pub struct Claim {
     pub cost: Metric,
     /// The lowest link priority between the two.
     pub priority: i8,
-    /// The way to the publisher crosses a node that sent GOAWAY.
+    /// The way to the publisher crosses a draining session.
     pub draining: bool,
     /// No way to the publisher reaches it from the node that told it, which keeps it, as its reader shows it, while the
     /// claim may return. Set only on a claim told to an endpoint or scoped neighbour, and on one a scoped neighbour's
     /// adopter announces.
     pub unavailable: bool,
     /// Each relay it entered or left a routing domain by, the first first: the one that announced it, then each grant's
-    /// exporter and adopter, a relay that is both named once.
+    /// exporter and adopter, a relay that is both named once. The relay that took it from a client counts as its announcer,
+    /// ahead of what the client named.
     pub chain: Vec<Id>,
     /// It crossed a marked link on its way to the node that told it, so it is never told over another, as a marked
     /// route is never sent: set where a node takes a claim over a marked link, and kept wherever the claim travels from
@@ -108,6 +109,21 @@ impl Claim {
             chain: self.chain.clone(),
             marked,
         }
+    }
+
+    /// Whether its chain names `relay`.
+    pub fn names(&self, relay: Id) -> bool
+        ensures { result ≡ specs.on_chain relay.id self.now.chain }
+    {
+        has(&self.chain, relay)
+    }
+
+    /// This claim, just adopted from a client: the relay that took it counts as its announcer, ahead of what the client
+    /// named.
+    pub fn entered(mut self) -> Claim {
+        let by = if self.chain.is_empty() { 0 } else { 1 };
+        self.chain.rotate_right(by);
+        self
     }
 
     /// This claim, as it stands at relay `me`, told across a grant over a link `me` marked when `upstream`: the chain

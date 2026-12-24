@@ -1,7 +1,7 @@
 deps = ["kio", "kixel_net", "kixel_route", "kixel_relay"]
 
 # What it is a port of.
-[oracle.files."moq.wire"]
-"rs/kixel-net/src/goaway.rs" = "5be062d1c2fa135ad9c88c4864edfd5f57e47c7b"
-"rs/kixel-net/src/route/node.rs" = "57f8ecddbef8a86c32ea731476bbe183fc68c336"
-"rs/kixel-net/src/route/node/outbox.rs" = "01ec489fcf8c0a0c17b32a8252ecec07121c9a40"
+[oracle.files."moq.net"]
+"rs/kixel-net/src/goaway.rs" = "a131da17115a9de767c898189a4ba7f8e4f891f1"
+"rs/kixel-net/src/route/node.rs" = "05127aa875d89385accb29e1f9f42c973d3081d4"
+"rs/kixel-net/src/route/node/outbox.rs" = "6f282ad2750a6f41ec7be097d880665b593de2e5"

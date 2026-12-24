@@ -22,7 +22,7 @@ Not in scope: other languages, and exporting a Rust crate.
 **Decisions**
 
 - Decided 2026-12-23, by `quest advise`: ✅ this quest lands as three PRs, [as ruled on the first](https://github.com/kixel-ai/rattle2/pull/183#issuecomment-8029267918): the C ABI, then C++, then this library of several crates (rejected: one PR, which would hold three languages behind C++).
-- Decided 2026-12-23: ✅ one library, `rattle-ir`, under `mir2rs`, `snek ffi`, [`mir2js`](/quest/m14/mir2js-core-spike.md) and [`mir2llvm`](/README.md#straight-to-llvm) (rejected: a parser in each).
+- Decided 2026-12-23: ✅ one library, `rattle-ir`, under `mir2rs`, `snek ffi`, [`mir2js`](/quest/m14/README.md) and [`mir2llvm`](/README.md#straight-to-llvm) (rejected: a parser in each).
 - Decided 2026-12-23: ✅ read Rattle's `interface.txt` and MIR (rejected: porting `rust2-extract` and its nightly `rustc`).
 
 ## Hosts

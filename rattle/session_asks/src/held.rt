@@ -10,10 +10,11 @@ use kixel_route::{Broadcast, Change, Claim, NodeName};
 use moq_coding::SessionError;
 use moq_net::route::Moved;
 
-/// How much of what the peer announces is kept. A peer that announces more is cut off.
+/// How much is kept of what the peer announces and asks for. A peer that goes past it is cut off.
 #[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Routes and claims together, and also the places that the claims are filed at.
+    /// Routes and claims together, and also the places that the claims are filed at. Each claim told to the peer that is above
+    /// prefixes it asks for counts once for each, apart from these.
     pub claims: usize,
     /// The bytes of the paths of all claims.
     pub bytes: usize,

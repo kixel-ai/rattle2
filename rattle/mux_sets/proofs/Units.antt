@@ -1,0 +1,79 @@
+-- A frame is cut into all of its units.
+from RattleGenerated.Prelude use ThisTarget
+mod Units ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use None, Ok, Some, true
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.moq_mux_core.specs use IsCode, StartCode
+from Rattle.moq_mux_core.specs.Lemmas.Codes use behind
+from Rattle.moq_mux_core.types use annexb-Span as Span
+from Rattle.mux_sets.crate.needs use units-split-returns-clause-whole-goal, units-split-units-preserved-goal
+from Rattle.mux_sets.specs use Splits, Within
+from native.List use drop, drop-take, get_elem?, length, length-drop, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub within-push : (frame : List ℕ) (all : List Span) (it : Span) → Within frame all → it.end ≤ length frame → Within frame (all ++ (it ∷ []))
+within-push frame [] it _ fits = (fits, tt)
+within-push frame (one ∷ rest) it known fits = (known.0, within-push frame rest it known.1 fits)
+
+-- A unit that `next_unit` found in the rest of a frame, from `at` on.
+pub record One (frame left : List ℕ) (at : ℕ) (found it : Span) : Type 0 where
+  pub left_is : left ≡ drop at frame
+  pub starts : it.start ≡ at + found.start
+  pub ends : it.end ≡ at + found.end
+  pub inside : (3 ≤ found.start) × (found.end ≤ length left)
+  pub code : StartCode (take found.start left)
+  pub clear : (i : ℕ) → found.start ≤ i → i + 3 ≤ found.end → ¬ (IsCode left i)
+
+ahead : (frame left : List ℕ) (at : ℕ) (found it : Span) (rest : List Span) → at ≤ length frame → One frame left at found it
+    → Splits frame it.end rest → Splits frame at (it ∷ rest)
+ahead frame left at found it rest fits one others =
+    let size : length left ≡ length frame - at = ap length one.left_is ∙ length-drop at frame in
+    let same : take found.start left ≡ drop at (take it.start frame) =
+        ap (take found.start) one.left_is ∙ sym (drop-take at it.start frame ∙ ap (λ n. take n (drop at frame)) (omega (one.starts))) in
+    (omega (one.starts), omega (one.ends, one.inside.1, size, fits), subst StartCode same one.code,
+        (λ i after before code. one.clear (i - at) (omega (one.starts, after)) (omega (one.ends, one.starts, one.inside.0, after, before))
+            (subst (λ all. IsCode all (i - at)) (sym one.left_is) (behind frame at i (omega (one.starts, after)) code))),
+        others)
+
+pub units-split-units-preserved {𝓁} : units-split-units-preserved-goal {𝓁}
+units-split-units-preserved known =
+    let frame = known.args.data.now in
+    let found = known.in-Some.field-0 in
+    let it = known.new-unit.result in
+    let is : known.next_unit.result ≡ Ok (Some found) = grind (known.in_ok-next_unit.is, known.in-Some.is) in
+    let one : One frame known.split_at.result.1.now known.units.at found it = record {
+      left_is = known.split_at.ensures.rest;
+      starts = grind (known.new-unit.ensures.value, known.start.ensures.value);
+      ends = grind (known.new-unit.ensures.value, known.end.ensures.value);
+      inside = known.next_unit.ensures.inside found is;
+      code = known.next_unit.ensures.code found is;
+      clear = known.next_unit.ensures.clear found is;
+    } in
+    let size : length known.split_at.result.1.now ≡ length frame - known.units.at =
+        ap length one.left_is ∙ length-drop known.units.at frame in
+    let fits : it.end ≤ length frame = omega (size, one.ends, one.inside.1, known.units.invariant.0) in
+    let pushed = sym known.push.ensures.value in
+    (grind (fits, known.end-at.ensures.value),
+        subst (Within frame) pushed (within-push frame known.units.all it known.units.invariant.1 fits),
+        λ rest others. subst (Splits frame 0) (sym (append_assoc known.units.all (it ∷ []) rest) ∙ ap (λ all. all ++ rest) pushed)
+            (known.units.invariant.2 (it ∷ rest) (ahead frame known.split_at.result.1.now known.units.at found it rest known.units.invariant.0 one
+                (subst (λ end. Splits frame end rest) known.end-at.ensures.value others))))
+
+pub units-split-returns-clause-whole {𝓁} : units-split-returns-clause-whole-goal {𝓁}
+units-split-returns-clause-whole known all is =
+    let frame = known.args.data.now in
+    let none : known.next_unit.result ≡ Ok None = grind (known.in_ok-next_unit.is, known.in-None.is) in
+    let short : length (drop known.units.at frame) ≤ 3 =
+        subst (λ left. length left ≤ 3) known.split_at.ensures.rest (known.next_unit.ensures.short refl none) in
+    let last : length frame ≤ known.units.at + 3 = omega (short, length-drop known.units.at frame) in
+    let same : known.units.all ≡ all = grind only (is) in
+    subst (Splits frame 0) (append-nil known.units.all ∙ same) (known.units.invariant.2 [] (known.units.invariant.0, last))
+
+pub within-at : (frame : List ℕ) (all : List Span) (i : ℕ) {it : Span} → Within frame all → get_elem? all i ≡ Some it → it.end ≤ length frame
+within-at frame [] i known at = absurd (grind only (at))
+within-at frame (one ∷ rest) zero {it} known at =
+    let same : one ≡ it = grind only (at) in
+    subst (λ it. it.end ≤ length frame) same known.0
+within-at frame (one ∷ rest) (suc i) known at = within-at frame rest i known.1 at

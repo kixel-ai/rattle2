@@ -33,11 +33,7 @@ fn main() -> Result<(), String> {
                 }
             }
             "--target" => {
-                let name = value()?;
-                let mut all = Target::ALL.into_iter();
-                options.target = all
-                    .find(|it| kit::name(*it) == name)
-                    .ok_or(format!("there is no target `{name}`"))?;
+                options.target = Target::named(&value()?)?;
             }
             "--cpu" => options.cpu = value()?,
             "--checked" => options.is_checked = true,

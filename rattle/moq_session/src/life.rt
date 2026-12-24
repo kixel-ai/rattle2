@@ -2,7 +2,7 @@
 //! and the translation. What the peer may have is kept here a second time, to check each byte that is sent.
 
 use crate::cases::{Pair, Script, fold, write};
-use crate::edge::{Announced, Config, Endpoint, Estimate, Event, Limits, Origin, Probing, Rights, Start, Stream, Token};
+use crate::edge::{Announced, Config, Endpoint, Estimate, Event, Identity, Info, Limits, Origin, Probing, Rights, Start, Stream, Token};
 
 /// What is less than this isn't a hash, but says what went wrong.
 pub const WRONG: u64 = 100;
@@ -138,8 +138,9 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
     let mut tokens: Vec<Token> = Vec::new();
     let Some(publisher) = pair.end(0) else { return 1 };
     let Some(source) = publisher.open_track() else { return 2 };
-    publisher.publish("a/b", "v", source);
-    publisher.announce("a/b", "i", 1);
+    let Some(identity) = Identity::named("i") else { return 2 };
+    publisher.publish("a/b", &identity, "v", Info::new(), source);
+    publisher.announce("a/b", &identity, 1);
     let mut key: u64 = 0;
     let mut now: u64 = 0;
     let mut subscriptions: Vec<Stream> = Vec::new();
@@ -171,7 +172,7 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
             1 => {
                 if let Some(it) = pair.end(1) {
                     if let Some(sink) = it.open_track() {
-                        match it.subscribe("a/b", "v", Start::Oldest, None, 0, sink) {
+                        match it.subscribe("a/b", Some(&identity), "v", Start::Oldest, None, 0, sink) {
                             Some(stream) => subscriptions.push(stream),
                             None => it.close_track(sink),
                         }

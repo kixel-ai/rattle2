@@ -1,0 +1,41 @@
+error: no rule proves this statement: this enters a type that defines its own ownership
+  --> /crates/lock_free/src/exchange.rt:69:22
+   |
+69 |         let Exchange(place, _) = self;
+   |                      ^^^^^
+    prove it by hand: give `exchange-impl-Exchange-Block-into_inner-take-self {𝓁} : exchange-impl-Exchange-Block-into_inner-take-self-given {𝓁, _}` in proofs/Invariants.antt
+
+error: `exchange-impl-Exchange-Block-into_inner` has goals that proofs/ doesn't answer
+  --> /crates/lock_free/src/exchange.rt:68:5
+   |
+68 |     pub fn into_inner(self) -> Vec<Block> {
+   |     ^
+    given from_raw_parts-ghosts : exchange-impl-Exchange-Block-into_inner-plain_parameters → vec-raw_parts-impl-Vec-T-from_raw_parts-Ghosts-as-written block-Block-Value
+    given from_raw_parts*-ensures : exchange-impl-Exchange-Block-into_inner-from_raw_parts*-ensures → Type κ
+      -- exchange-impl-Exchange-Block-into_inner-from_raw_parts*-ensures is { rest : Model; result : vec-Vec-Value block-Block-Value alloc-Global-Value; argument-0 : PointerValue; argument-1 : ℕ; argument-2 : ℕ; }
+      -- a call forgets its `ensures*` unless Invariants.antt gives `exchange-impl-Exchange-Block-into_inner-into_inner*-rest`
+      this-call : ThisCall
+      args : { self : exchange-Exchange-Value block-Block-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+    goal take-self-requires, line 69 : exchange-impl-Exchange-Block-into_inner-take-self.requires { args = { self = args.self; }; self = args.self; }
+      take-self : { place : sync-atomic-plain-Atomic-Value PointerValue; ensures : exchange-impl-Exchange-Block-into_inner-take-self.ensures { args = { self = args.self; }; self = args.self; } { place = take-self.place; }; }
+      into_inner : { result : PointerValue; }
+    goal from_raw_parts-requires, line 70 : ⟦length models ≡ len⟧ where len = 1
+    by hand exchange-impl-Exchange-Block-into_inner-take-self : (e : Entry exchange-impl-Exchange-Block-into_inner-subject) → exchange-impl-Exchange-Block-into_inner-take-self-goal e
+    by hand exchange-impl-Exchange-Block-into_inner-from_raw_parts* : (e : Entry exchange-impl-Exchange-Block-into_inner-subject) → exchange-impl-Exchange-Block-into_inner-from_raw_parts*-goal e
+    give those in proofs/Invariants.antt, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod invariants ⦃this_target : ThisTarget⦄ where
+      from Rattle.lock_free.crate.given use exchange-impl-Exchange-Block-into_inner-given
+      abbrev pub exchange-impl-Exchange-Block-into_inner {𝓁} : exchange-impl-Exchange-Block-into_inner-given {𝓁, _}
+      exchange-impl-Exchange-Block-into_inner = record { from_raw_parts-ghosts = ..; from_raw_parts*-ensures = ..; }
+    answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.lock_free.crate.needs use exchange-impl-Exchange-Block-into_inner-take-self-requires-goal
+      pub exchange-impl-Exchange-Block-into_inner-take-self-requires {𝓁} : exchange-impl-Exchange-Block-into_inner-take-self-requires-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      exchange-impl-Exchange-Block-into_inner-take-self-requires known = grind_qf
+
+found 2 errors

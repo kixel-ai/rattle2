@@ -41,6 +41,8 @@ pub struct Timeline {
     first: Option<u64>,
     /// When the first group landed.
     began: u64,
+    /// Its key.
+    origin: u64,
     /// The newest key that it had, plus one. The next one may have to be later still, as `reach` says.
     newest: u64,
     /// No gap was opened before this.
@@ -56,12 +58,14 @@ pub struct Timeline {
 impl Timeline {
     #[total]
     pub fn new() -> Timeline {
-        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None, began: 0, newest: 0, oldest: u64::MAX, ahead: None }
+        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None, began: 0, origin: 0, newest: 0, oldest: u64::MAX, ahead: None }
     }
 
     #[inline]
     #[total]
-    pub fn groups(&self) -> &BTreeMap<u64, Id> {
+    pub fn groups(&self) -> &BTreeMap<u64, Id>
+        ensures { result.now ≡ self.now.groups }
+    {
         &self.groups
     }
 
@@ -76,6 +80,13 @@ impl Timeline {
     #[total]
     pub fn next(&self) -> u64 {
         self.newest
+    }
+
+    /// The key of the group that landed first. 0 if none did.
+    #[inline]
+    #[total]
+    pub fn origin(&self) -> u64 {
+        self.origin
     }
 
     #[inline]
@@ -128,6 +139,7 @@ impl Timeline {
         if next == 0 {
             self.first = Some(start.min(key));
             self.began = now;
+            self.origin = key;
         }
         self.tail.land(key + 1, woken);
         self.newest = key + 1;
@@ -431,7 +443,7 @@ impl Timeline {
     #[total]
     pub fn end_of(mut self, woken: &mut Vec<u64>) {
         self.finish(woken);
-        let Timeline { groups: _, tail, gaps, first: _, began: _, newest: _, oldest: _, ahead: _ } = self;
+        let Timeline { groups: _, tail, gaps, first: _, began: _, origin: _, newest: _, oldest: _, ahead: _ } = self;
         tail.end_of(woken);
         gaps.destroy_empty();
     }

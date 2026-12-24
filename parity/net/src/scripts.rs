@@ -74,6 +74,25 @@ pub const MODEL: [Script; 8] = [
     }),
 ];
 
+/// The same for the route layer.
+pub const ROUTES: [Script; 5] = [
+    ("mesh", kixel_net::open::mesh::run, |it| {
+        moq_route::mesh(it).bytes().to_vec()
+    }),
+    ("hub", kixel_net::open::hub::run, |it| {
+        moq_route::hub(it).bytes().to_vec()
+    }),
+    ("drain", kixel_net::open::drain::run, |it| {
+        moq_route::drain(it).bytes().to_vec()
+    }),
+    ("tree", kixel_net::open::tree::run, |it| {
+        moq_route::tree(it).bytes().to_vec()
+    }),
+    ("moved", open::moved::run, |it| {
+        moq_route::moved(it).bytes().to_vec()
+    }),
+];
+
 fn put(out: &mut Vec<u8>, number: u64) {
     out.extend_from_slice(&number.to_le_bytes());
 }

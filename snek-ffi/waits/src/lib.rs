@@ -1,7 +1,8 @@
-//! A small library written by hand, for what no proven crate does yet: calls and drops that wait for another thread, and a value that
-//! needs more alignment than an allocator may give. A binding that keeps a lock of its language's across a wait waits forever, if
+//! A small library written by hand, for what no proven crate does yet: calls and drops that wait for another thread, a value that
+//! isn't `Sync`, and one that needs more alignment than an allocator may give. A binding that keeps a lock of its language's across a wait waits forever, if
 //! the other thread needs that lock. `api.json` is its `Api`, as the collector would have it.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
@@ -96,6 +97,22 @@ impl Drop for Guest {
     fn drop(&mut self) {
         self.gate.pass();
         LIVE.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// A count that one call at a time may use, as it isn't `Sync`.
+#[derive(Default)]
+pub struct Count(Cell<u64>);
+
+impl Count {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Counts one more once the gate is open, and returns how many there were.
+    pub fn after(&self, gate: &Gate) -> u64 {
+        gate.pass();
+        self.0.replace(self.0.get() + 1)
     }
 }
 

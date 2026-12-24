@@ -304,14 +304,6 @@ impl Says {
         self.say(&AnnounceBroadcast::Dead { hop, far })
     }
 
-    /// A node sent GOAWAY.
-    pub fn drain(&mut self, node: NodeName) -> bool
-        requires { specs.Routes self.old × (self.old.pipe.ends ≡ false) }
-        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
-    {
-        self.say(&AnnounceBroadcast::Drain { node })
-    }
-
     /// Ends the stream, once all is written. That ends all that the peer was told.
     pub fn finish(&mut self) {
         self.pipe.finish();

@@ -1,0 +1,192 @@
+-- How a function's variables in WebAssembly hold the values of its variables in Rattle's semantics.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.mir2wasm.crate.proofs.Numbers use at, steps-append
+from Rattle.mir2wasm.crate.proofs.Operators use the_some
+from Rattle.mir2wasm.specs.Lower use count_of, gets, sets, slots, width
+from Rattle.mir2wasm.specs.Means use HoldAll, Holds
+from Rattle.mir2wasm.types use lower-Local as Slot, types-Type as TypeAt
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, and_then, goes, i32, steps
+from Rattle.wasm.types use LocalGet, LocalSet, code-Instr as Instr, types-Signature as Signature
+from RattleDenotation.Expressions use update
+from RattleLanguage.Value use Value
+from native.List use
+    drop, drop_left, get_elem?, length, length-append, length-reverse, set, take, take_left
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, reverse, reverse-cons, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Code on variables
+
+get-at : (before after : List wasm.Value) (x : wasm.Value) → get_elem? (before ++ x ∷ after) (length before) ≡ some x
+get-at [] after x = refl
+get-at (_ ∷ before) after x = get-at before after x
+
+set-at : (before after : List wasm.Value) (x y : wasm.Value) → set (before ++ x ∷ after) (length before) y ≡ before ++ y ∷ after
+set-at [] after x y = refl
+set-at (first ∷ before) after x y = ap (first ∷◌) (set-at before after x y)
+
+flip : (x : wasm.Value) (list stack : List wasm.Value) → reverse list ++ x ∷ stack ≡ reverse (x ∷ list) ++ stack
+flip x list stack = sym (append_assoc (reverse list) [ x ] stack) ∙ ap (◌++ stack) (sym (reverse-cons x list))
+
+-- All but the last, and the last.
+split_last : (list : List wasm.Value) (size : ℕ) → length list ≡ suc size
+    → (init : List wasm.Value) × (last : wasm.Value) × (list ≡ init ++ [ last ]) × (length init ≡ size)
+split_last [] size is = absurd (grind only is)
+split_last (x ∷ []) size is = ([], x, refl, omega is)
+split_last (x ∷ y ∷ list) zero is = absurd (omega is)
+split_last (x ∷ y ∷ list) (suc size) is =
+    let (init, last, all, same) = split_last (y ∷ list) size (omega is) in
+    (x ∷ init, last, ap (x ∷◌) all, ap suc same)
+
+mod _ (calls : Calls) (signatures : List Signature) (world : World) where
+  -- What reads a variable goes on with its value.
+  at_first : (locals stack : List wasm.Value) (local : ℕ) (x : wasm.Value) (rest : List Instr) (result : wasm.Outcome)
+      → get_elem? locals local ≡ some x → steps calls signatures rest (at locals (x ∷ stack) world) ≡ result
+      → steps calls signatures (LocalGet local ∷ rest) (at locals stack world) ≡ result
+  at_first locals stack local x rest result is next = rw is next
+
+  pub gets_right : (before own after stack : List wasm.Value)
+      → steps calls signatures (gets (length before) (length own)) (at (before ++ (own ++ after)) stack world)
+        ≡ goes (at (before ++ (own ++ after)) (reverse own ++ stack) world)
+  gets_right before [] after stack = refl
+  gets_right before (x ∷ own) after stack =
+      let next = gets_right (before ++ [ x ]) own after (x ∷ stack) in
+      let more : length (before ++ [ x ]) ≡ suc (length before) = omega (length-append before [ x ]) in
+      at_first _ _ (length before) x (gets (suc (length before)) (length own)) _ (get-at before (own ++ after) x)
+        (rw (append_assoc before [ x ] (own ++ after), more, flip x own stack) at next)
+
+  pub sets_right : (top own before after stack : List wasm.Value) → length own ≡ length top
+      → steps calls signatures (sets (length before) (length top)) (at (before ++ (own ++ after)) (top ++ stack) world)
+        ≡ goes (at (before ++ (reverse top ++ after)) stack world)
+  sets_right [] [] before after stack same = refl
+  sets_right [] (_ ∷ _) before after stack same = absurd (omega same)
+  sets_right (x ∷ top) own before after stack same =
+      let (init, last, all, size) = split_last own (length top) same in
+      let next = sets_right top init before (x ∷ after) stack size in
+      let whole : before ++ (own ++ after) ≡ (before ++ init) ++ last ∷ after =
+          simp (all, append_assoc) in
+      let at_end : length before + length top ≡ length (before ++ init) = omega (length-append before init, size) in
+      let changed : set (before ++ (own ++ after)) (length before + length top) x ≡ before ++ (init ++ x ∷ after) =
+          rw (whole, at_end) (set-at (before ++ init) after last x ∙ append_assoc before init (x ∷ after)) in
+      rw changed (rw (flip x top after) at next)
+
+-- ---- The variables
+
+-- In order, each variable has as many values as its type takes, and they hold its own if it has one. The last two are the
+-- frame's top and the address that is in use.
+abbrev pub Stored : List TypeAt → (base : wasm.Value) → (types : List ℕ) → (values : ℕ → Option Value) → List wasm.Value → Type 0
+Stored table base [] values held = ((local : ℕ) → values local ≡ none) × (address : ℕ) × (held ≡ [ base, i32 address ])
+Stored table base (ty ∷ types) values held =
+    (own : List wasm.Value) × (rest : List wasm.Value) × (held ≡ own ++ rest) × (length own ≡ count_of table ty)
+    × ((value : Value) → values 0 ≡ some value → Holds table ty value own)
+    × Stored table base types (λ local. values (suc local)) rest
+
+-- Nothing has more variables than its function.
+pub outside : (table : List TypeAt) (base : wasm.Value) (types : List ℕ) (values : ℕ → Option Value) (held : List wasm.Value) (local : ℕ)
+    → get_elem? types local ≡ none → Stored table base types values held → values local ≡ none
+outside table base [] values held local is stored = stored.0 local
+outside table base (ty ∷ types) values held zero is stored = absurd cc
+outside table base (ty ∷ types) values held (suc local) is (_ , rest , _ , _ , _ , others) =
+    outside table base types (λ local. values (suc local)) rest local is others
+
+-- One of them, and what may take its place.
+pub record Focus (table : List TypeAt) (base : wasm.Value) (types : List ℕ) (values : ℕ → Option Value) (held : List wasm.Value) (local ty first : ℕ) : Type 0 where
+  pub before : List wasm.Value
+  pub own : List wasm.Value
+  pub after : List wasm.Value
+  pub is : held ≡ before ++ (own ++ after)
+  pub size : length own ≡ count_of table ty
+  pub slot : get_elem? (slots table types first) local ≡ some (record { ty = ty; first = first + length before })
+  pub holds : (value : Value) → values local ≡ some value → Holds table ty value own
+  pub change : (value : Value) (new : List wasm.Value) → length new ≡ count_of table ty → Holds table ty value new
+      → Stored table base types (update values local value) (before ++ (new ++ after))
+
+pub focus : (table : List TypeAt) (base : wasm.Value) (types : List ℕ) (values : ℕ → Option Value) (held : List wasm.Value) (local ty first : ℕ)
+    → get_elem? types local ≡ some ty → Stored table base types values held → Focus table base types values held local ty first
+focus table base [] values held local ty first is stored = absurd cc
+focus table base (it ∷ types) values held zero ty first is (own , rest , all , size , holds , others) =
+    let same : it ≡ ty = the_some is in
+    subst (λ ty. Focus table base (it ∷ types) values held 0 ty first) same (record {
+      before = [];
+      own = own;
+      after = rest;
+      is = all;
+      size = size;
+      slot = ap (λ first. some (record { ty = it; first = first })) omega;
+      holds = holds;
+      change = λ value new count held.
+        (new, rest, refl, count, λ other is. subst (λ value. Holds table it value new) (the_some is) held,
+          subst (λ values. Stored table base types values rest) (λ i local. sym (unchanged value local) i) others)
+    })
+  where
+    unchanged : (value : Value) (local : ℕ) → update values 0 value (suc local) ≡ values (suc local)
+    unchanged value local = grind_qf
+focus table base (it ∷ types) values held (suc local) ty first is (own , rest , all , size , holds , others) =
+    let next = focus table base types (λ local. values (suc local)) rest local ty (first + count_of table it) is others in
+    record {
+      before = own ++ next.before;
+      own = next.own;
+      after = next.after;
+      is = simp (all, next.is, append_assoc);
+      size = next.size;
+      slot = subst (λ at. get_elem? (slots table types (first + count_of table it)) local ≡ some (record { ty = ty; first = at }))
+          (omega (length-append own next.before, size)) next.slot;
+      holds = next.holds;
+      change = λ value new count held.
+        (own, next.before ++ (new ++ next.after), append_assoc own next.before (new ++ next.after), size,
+          λ other is. holds other (sym (first_kept value) ∙ is),
+          subst (λ values. Stored table base types values (next.before ++ (new ++ next.after)))
+            (λ i other. sym (others_kept value other) i) (next.change value new count held))
+    }
+  where
+    first_kept : (value : Value) → update values (suc local) value 0 ≡ values 0
+    first_kept value = grind_qf
+
+    others_kept : (value : Value) (other : ℕ)
+        → update values (suc local) value (suc other) ≡ update (λ local. values (suc local)) local value other
+    others_kept value other = grind_qf
+
+-- ---- Behind the variables
+
+is_next : (i n : ℕ) → i + suc n ≡ suc (i + n)
+is_next i n = omega
+
+pub after-append : (own rest : List wasm.Value) (i : ℕ) → get_elem? (own ++ rest) (i + length own) ≡ get_elem? rest i
+after-append [] rest i = ap (get_elem? rest) omega
+after-append (first ∷ own) rest i =
+    ap (get_elem? (first ∷ (own ++ rest))) (is_next i (length own)) ∙ after-append own rest i
+
+pub set-append : (own rest : List wasm.Value) (i : ℕ) (x : wasm.Value) → set (own ++ rest) (i + length own) x ≡ own ++ set rest i x
+set-append [] rest i x = ap (λ i. set rest i x) omega
+set-append (first ∷ own) rest i x =
+    ap (λ at. set (first ∷ (own ++ rest)) at x) (is_next i (length own)) ∙ ap (first ∷◌) (set-append own rest i x)
+
+mod _ (table : List TypeAt) (base : wasm.Value) where
+  pub at_top : (types : List ℕ) (values : ℕ → Option Value) (held : List wasm.Value) → Stored table base types values held
+      → get_elem? held (width table types) ≡ some base
+  at_top [] values held (_ , _ , is) = rw is refl
+  at_top (ty ∷ types) values held (own , rest , all , size , _ , others) =
+      rw (all, sym size) (ap (get_elem? (own ++ rest)) omega ∙ after-append own rest (width table types) ∙ at_top types (λ local. values (suc local)) rest others)
+
+  -- The address that is in use may be another.
+  pub set_address : (types : List ℕ) (values : ℕ → Option Value) (held : List wasm.Value) (address : ℕ)
+      → Stored table base types values held → Stored table base types values (set held (width table types + 1) (i32 address))
+  set_address [] values held address (none_is , _ , is) = (none_is, address, rw is refl)
+  set_address (ty ∷ types) values held address (own , rest , all , size , holds , others) =
+      (own, set rest (width table types + 1) (i32 address),
+        rw (all, sym size) (ap (λ at. set (own ++ rest) at (i32 address)) omega ∙ set-append own rest (width table types + 1) (i32 address)),
+        size, holds, set_address types (λ local. values (suc local)) rest address others)
+
+  pub at_address : (types : List ℕ) (values : ℕ → Option Value) (held : List wasm.Value) (address : ℕ)
+      → Stored table base types values held
+      → get_elem? (set held (width table types + 1) (i32 address)) (width table types + 1) ≡ some (i32 address)
+  at_address [] values held address (_ , _ , is) = rw is refl
+  at_address (ty ∷ types) values held address (own , rest , all , size , _ , others) =
+      rw (all, sym size)
+        (ap (λ at. get_elem? (set (own ++ rest) at (i32 address)) at) omega
+          ∙ ap (λ list. get_elem? list ((width table types + 1) + length own)) (set-append own rest (width table types + 1) (i32 address))
+          ∙ after-append own (set rest (width table types + 1) (i32 address)) (width table types + 1)
+          ∙ at_address types (λ local. values (suc local)) rest address others)

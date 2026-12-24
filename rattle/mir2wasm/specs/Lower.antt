@@ -1,0 +1,687 @@
+-- Which instructions each part of a program gets. `src/lower.rt` writes these.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌
+from Rattle.mir2wasm.types use
+    Abort, Addr, AddressOf, AnyNan, Arm, Assign, Call, Cond, Construct, Element, Exit, Extract, Extend, Field, Further, Load,
+    Local, Loop, Mask, Not, Nothing, Opcode, Otherwise, Repeat, Return, Same, Seq, SizeOf, Skip, Store, Strict, Switch,
+    Unreachable, Use, VariantAt, VariantOf, WithAddr, WithStorage, Wrapping,
+    layout-Guests as Guests, layout-Tag as Tag, lower-Local as Slot, lower-Lower as Scope, mir-Arms as Arms,
+    mir-Body as Body, mir-Function as Function, mir-Operand as Operand, mir-Place as Place, mir-Program as Program, mir-Rvalue as Rvalue,
+    mir-Statement as Statement, mir-Step as Step, ops-Binary as BinaryOp, ops-Cast as Casting, ops-Fix as Fix,
+    ops-Lowered as Lowered, types-Field as FieldAt, types-Key as Key, types-Scalar as Scalar, types-Type as TypeAt, types-Types as Types
+from Rattle.wasm.specs.Module use IsModule
+from Rattle.wasm.types use
+    Branch, ConstF32, ConstF64, ConstI32, ConstI64, F32, F64, GlobalGet, GlobalSet, I32, I64, InBlock, InIf, InLoop,
+    LocalGet, LocalSet, Numeric, Plain, Then, code-Code as Code, code-Instr as Instr, module-Function as WasmFunction, module-Module as Module,
+    types-Signature as Signature, types-Val as Val
+from RattleIntegers.Integer use difference, pos, ℤ
+from native.Bool use eqb, leb, ltb
+from RattleOwnership.References use RefValue
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, get_or, none, some
+
+-- ---- Scalars
+
+abbrev pub val_of : Scalar → Val
+val_of Scalar.U64 = I64
+val_of Scalar.I64 = I64
+val_of Scalar.Address = I64
+val_of Scalar.F32 = F32
+val_of Scalar.F64 = F64
+val_of _ = I32
+
+abbrev pub is_signed : Scalar → Bool
+is_signed Scalar.I8 = true
+is_signed Scalar.I16 = true
+is_signed Scalar.I32 = true
+is_signed Scalar.I64 = true
+is_signed _ = false
+
+abbrev pub is_float : Scalar → Bool
+is_float Scalar.F32 = true
+is_float Scalar.F64 = true
+is_float _ = false
+
+abbrev pub is_wide : Scalar → Bool
+is_wide Scalar.U64 = true
+is_wide Scalar.I64 = true
+is_wide Scalar.Address = true
+is_wide Scalar.F64 = true
+is_wide _ = false
+
+-- Whether it has a value with these bits.
+abbrev pub holds : Scalar → (bits : ℕ) → Bool
+holds Scalar.Bool bits = ltb bits 2
+holds Scalar.U8 bits = ltb bits 0x100
+holds Scalar.I8 bits = ltb bits 0x100
+holds Scalar.U16 bits = ltb bits 0x10000
+holds Scalar.I16 bits = ltb bits 0x10000
+holds Scalar.U32 bits = ltb bits 0x100000000
+holds Scalar.I32 bits = ltb bits 0x100000000
+holds Scalar.F32 bits = ltb bits 0x100000000
+holds _ _ = true
+
+-- From these bits on, an `i32` is below zero.
+abbrev pub half : Scalar → ℕ
+half Scalar.I8 = 0x80
+half Scalar.I16 = 0x8000
+half _ = 0x80000000
+
+abbrev pub narrowed : Scalar → (bits : ℕ) → ℤ
+narrowed scalar bits = cond (ltb bits (half scalar)) (pos bits) (difference bits (2 * half scalar))
+
+abbrev pub constant : Scalar → (bits : ℕ) → Instr
+constant scalar bits = elim (val_of scalar) [
+  | I32 ↦ ConstI32 (narrowed scalar bits)
+  | I64 ↦ ConstI64 (cond (ltb bits 0x8000000000000000) (pos bits) (difference bits 0x10000000000000000))
+  | F32 ↦ ConstF32 bits
+  | F64 ↦ ConstF64 bits
+]
+
+-- ---- Operators
+
+-- For 32 bits, and for 64.
+abbrev pub integer_codes : BinaryOp → (is_signed : Bool) → ℕ × ℕ
+integer_codes BinaryOp.Eq _ = (0x46, 0x51)
+integer_codes BinaryOp.Ne _ = (0x47, 0x52)
+integer_codes BinaryOp.Lt signed = cond signed (0x48, 0x53) (0x49, 0x54)
+integer_codes BinaryOp.Gt signed = cond signed (0x4a, 0x55) (0x4b, 0x56)
+integer_codes BinaryOp.Le signed = cond signed (0x4c, 0x57) (0x4d, 0x58)
+integer_codes BinaryOp.Ge signed = cond signed (0x4e, 0x59) (0x4f, 0x5a)
+integer_codes (BinaryOp.Add _) _ = (0x6a, 0x7c)
+integer_codes (BinaryOp.Sub _) _ = (0x6b, 0x7d)
+integer_codes (BinaryOp.Mul _) _ = (0x6c, 0x7e)
+integer_codes (BinaryOp.Div _) signed = cond signed (0x6d, 0x7f) (0x6e, 0x80)
+integer_codes (BinaryOp.Rem _) signed = cond signed (0x6f, 0x81) (0x70, 0x82)
+integer_codes BinaryOp.BitAnd _ = (0x71, 0x83)
+integer_codes BinaryOp.BitOr _ = (0x72, 0x84)
+integer_codes BinaryOp.BitXor _ = (0x73, 0x85)
+
+-- No float has the last ones.
+abbrev pub float_codes : BinaryOp → ℕ × ℕ
+float_codes BinaryOp.Eq = (0x5b, 0x61)
+float_codes BinaryOp.Ne = (0x5c, 0x62)
+float_codes BinaryOp.Lt = (0x5d, 0x63)
+float_codes BinaryOp.Gt = (0x5e, 0x64)
+float_codes BinaryOp.Le = (0x5f, 0x65)
+float_codes BinaryOp.Ge = (0x60, 0x66)
+float_codes (BinaryOp.Add _) = (0x92, 0xa0)
+float_codes (BinaryOp.Sub _) = (0x93, 0xa1)
+float_codes (BinaryOp.Mul _) = (0x94, 0xa2)
+float_codes (BinaryOp.Div _) = (0x95, 0xa3)
+float_codes _ = (0, 0)
+
+-- What brings a wrapped result back into a type of fewer than 32 bits.
+abbrev pub fix_of : Scalar → Fix
+fix_of Scalar.U8 = Mask (pos 0xff)
+fix_of Scalar.U16 = Mask (pos 0xffff)
+fix_of Scalar.I8 = Extend (pos 24)
+fix_of Scalar.I16 = Extend (pos 16)
+fix_of _ = Nothing
+
+abbrev pub fix_after : BinaryOp → Scalar → Fix
+fix_after (BinaryOp.Add Wrapping) scalar = fix_of scalar
+fix_after (BinaryOp.Sub Wrapping) scalar = fix_of scalar
+fix_after (BinaryOp.Mul Wrapping) scalar = fix_of scalar
+fix_after _ _ = Nothing
+
+abbrev pub lowered : BinaryOp → Scalar → Lowered
+lowered op scalar =
+    let codes = cond (is_float scalar) (float_codes op) (integer_codes op (is_signed scalar)) in
+    record { opcode = cond (is_wide scalar) codes.1 codes.0; fix = fix_after op scalar }
+
+abbrev pub fix_code : Fix → List Instr
+fix_code Nothing = []
+fix_code (Mask mask) = [ ConstI32 mask, Numeric 0x71 ]
+fix_code (Extend shift) = [ ConstI32 shift, Numeric 0x74, ConstI32 shift, Numeric 0x75 ]
+
+abbrev pub casting : (from to : Scalar) → Casting
+casting from to =
+    cond (is_wide from) (cond (is_wide to) Same (Opcode 0xa7)) (cond (is_wide to) (Opcode (cond (is_signed from) 0xac 0xad)) Same)
+
+abbrev pub cast_code : Casting → List Instr
+cast_code Same = []
+cast_code (Opcode opcode) = [ Numeric opcode ]
+
+-- ---- Types
+
+abbrev pub leaves_of : List TypeAt → (ty : ℕ) → List Scalar
+leaves_of table ty = elim (get_elem? table ty) [ some it ↦ it.leaves | none ↦ [] ]
+
+-- How many variables a value has.
+abbrev pub count_of : List TypeAt → (ty : ℕ) → ℕ
+count_of table ty = length (leaves_of table ty)
+
+abbrev pub size_of : List TypeAt → (ty : ℕ) → ℕ
+size_of table ty = elim (get_elem? table ty) [ some it ↦ it.layout.size | none ↦ 0 ]
+
+abbrev pub variants_of : List TypeAt → (ty : ℕ) → List (List FieldAt)
+variants_of table ty = elim (get_elem? table ty) [ some it ↦ it.variants | none ↦ [] ]
+
+abbrev pub tag_of : List TypeAt → (ty : ℕ) → Option Tag
+tag_of table ty = elim (get_elem? table ty) [ some it ↦ it.tag | none ↦ none ]
+
+-- An array's elements, and how many there are.
+abbrev pub element_of : List TypeAt → (ty : ℕ) → Option (ℕ × ℕ)
+element_of table ty = elim (get_elem? table ty) [ some it ↦ it.element | none ↦ none ]
+
+abbrev pub element_type : List TypeAt → (ty : ℕ) → ℕ
+element_type table ty = elim (element_of table ty) [ some (element , _) ↦ element | none ↦ 0 ]
+
+abbrev pub first_scalar : Key → List Scalar → Option Scalar
+first_scalar Key.Scalar (scalar ∷ _) = some scalar
+first_scalar _ _ = none
+
+-- The scalar that a type is.
+abbrev pub scalar_of : List TypeAt → (ty : ℕ) → Option Scalar
+scalar_of table ty = elim (get_elem? table ty) [ some it ↦ first_scalar it.key it.leaves | none ↦ none ]
+
+abbrev pub fields_of : List TypeAt → (ty variant : ℕ) → List FieldAt
+fields_of table ty variant = get_or (get_elem? (variants_of table ty) variant) []
+
+abbrev pub field_of : List TypeAt → (ty variant index : ℕ) → Option FieldAt
+field_of table ty variant index = get_elem? (fields_of table ty variant) index
+
+-- ---- Values
+
+-- Puts this many locals on the stack.
+abbrev pub gets : (first count : ℕ) → List Instr
+gets _ zero = []
+gets first (suc count) = LocalGet first ∷ gets (suc first) count
+
+-- Takes this many off, the last one first.
+abbrev pub sets : (first count : ℕ) → List Instr
+sets _ zero = []
+sets first (suc count) = LocalSet (first + count) ∷ sets first count
+
+abbrev pub table_of : Scope → List TypeAt
+table_of scope = scope.types.now.types
+
+abbrev pub slot_of : Scope → (local : ℕ) → Slot
+slot_of scope local = get_or (get_elem? scope.locals local) (record { ty = 0; first = 0 })
+
+abbrev pub type_of : Scope → Operand → ℕ
+type_of scope (Local local) = (slot_of scope local).ty
+type_of _ (Operand.Bits ty _) = ty
+
+abbrev pub constants : Option Scalar → (bits : ℕ) → List Instr
+constants none _ = []
+constants (some scalar) bits = [ constant scalar bits ]
+
+abbrev pub push : Scope → Operand → List Instr
+push scope (Local local) = let slot = slot_of scope local in gets slot.first (count_of (table_of scope) slot.ty)
+push _ (Operand.Bits zero _) = []
+push scope (Operand.Bits (suc ty) bits) = constants (scalar_of (table_of scope) (suc ty)) bits
+
+abbrev pub push_all : Scope → List Operand → List Instr
+push_all _ [] = []
+push_all scope (operand ∷ rest) = push scope operand ++ push_all scope rest
+
+abbrev pub push_times : Scope → Operand → (count : ℕ) → List Instr
+push_times _ _ zero = []
+push_times scope operand (suc count) = push scope operand ++ push_times scope operand count
+
+-- Takes a variable's whole value off the stack.
+abbrev pub set_local : Scope → (local : ℕ) → List Instr
+set_local scope local = let slot = slot_of scope local in sets slot.first (count_of (table_of scope) slot.ty)
+
+-- The one scalar of an operand that is this far behind its first.
+abbrev pub push_leaf : Scope → Operand → (leaf : ℕ) → List Instr
+push_leaf scope (Local local) leaf = [ LocalGet ((slot_of scope local).first + leaf) ]
+push_leaf scope (Operand.Bits ty bits) _ = constants (scalar_of (table_of scope) ty) bits
+
+abbrev pub field_sets : List TypeAt → (first : ℕ) → List FieldAt → List Instr
+field_sets _ _ [] = []
+field_sets table first (field ∷ rest) =
+    field_sets table first rest ++ sets (first + field.leaf) (count_of table field.ty)
+
+-- Takes a variant's fields off the stack, or an array's elements.
+abbrev pub construct : List TypeAt → (first ty variant : ℕ) → List Instr
+construct table first ty variant = elim (element_of table ty) [
+  | some _ ↦ sets first (count_of table ty)
+  | none ↦
+      field_sets table first (fields_of table ty variant)
+      ++ cond (ltb 1 (length (variants_of table ty))) [ constant Scalar.U32 variant, LocalSet first ] []
+]
+
+-- ---- Memory
+
+-- The local with the address that is in use.
+abbrev pub address_of : Scope → ℕ
+address_of scope = scope.top + 1
+
+abbrev pub move_on : Scope → (count : Operand) → (ty : ℕ) → List Instr
+move_on scope count ty =
+    push scope count ++ [ ConstI64 (pos (size_of (table_of scope) ty)), Numeric 0x7e, Numeric 0x7c ]
+
+-- The type of what is at a place, by the steps to it.
+abbrev pub place_type : List TypeAt → List Step → (ty : ℕ) → ℕ
+place_type _ [] ty = ty
+place_type table (Field variant index ∷ rest) ty =
+    elim (field_of table ty variant index) [ some field ↦ place_type table rest field.ty | none ↦ ty ]
+place_type table (Element _ ∷ rest) ty = place_type table rest (element_type table ty)
+place_type table (Further _ ∷ rest) ty = place_type table rest ty
+
+-- How much the fields on the way add to its address.
+abbrev pub place_offset : List TypeAt → List Step → (ty : ℕ) → ℕ
+place_offset _ [] _ = 0
+place_offset table (Field variant index ∷ rest) ty =
+    elim (field_of table ty variant index) [ some field ↦ field.offset + place_offset table rest field.ty | none ↦ 0 ]
+place_offset table (Element _ ∷ rest) ty = place_offset table rest (element_type table ty)
+place_offset table (Further _ ∷ rest) ty = place_offset table rest ty
+
+-- The rest of its address.
+abbrev pub steps_code : Scope → List Step → (ty : ℕ) → List Instr
+steps_code _ [] _ = []
+steps_code scope (Field variant index ∷ rest) ty =
+    elim (field_of (table_of scope) ty variant index) [ some field ↦ steps_code scope rest field.ty | none ↦ [] ]
+steps_code scope (Element index ∷ rest) ty =
+    let element = element_type (table_of scope) ty in move_on scope index element ++ steps_code scope rest element
+steps_code scope (Further count ∷ rest) ty = move_on scope count ty ++ steps_code scope rest ty
+
+abbrev pub place_code : Scope → Place → List Instr
+place_code scope place = push scope place.pointer ++ steps_code scope place.steps place.ty
+
+abbrev pub type_at : Scope → Place → ℕ
+type_at scope place = place_type (table_of scope) place.steps place.ty
+
+abbrev pub offset_at : Scope → Place → ℕ
+offset_at scope place = place_offset (table_of scope) place.steps place.ty
+
+-- Keeps its address for the accesses that follow.
+abbrev pub keep_address : Scope → Place → List Instr
+keep_address scope place = place_code scope place ++ [ Numeric 0xa7, LocalSet (address_of scope) ]
+
+abbrev pub load_opcode : Scalar → ℕ
+load_opcode Scalar.Bool = 0x2d
+load_opcode Scalar.U8 = 0x2d
+load_opcode Scalar.I8 = 0x2c
+load_opcode Scalar.U16 = 0x2f
+load_opcode Scalar.I16 = 0x2e
+load_opcode Scalar.U32 = 0x28
+load_opcode Scalar.I32 = 0x28
+load_opcode Scalar.F32 = 0x2a
+load_opcode Scalar.F64 = 0x2b
+load_opcode _ = 0x29
+
+abbrev pub store_opcode : Scalar → ℕ
+store_opcode Scalar.Bool = 0x3a
+store_opcode Scalar.U8 = 0x3a
+store_opcode Scalar.I8 = 0x3a
+store_opcode Scalar.U16 = 0x3b
+store_opcode Scalar.I16 = 0x3b
+store_opcode Scalar.U32 = 0x36
+store_opcode Scalar.I32 = 0x36
+store_opcode Scalar.F32 = 0x38
+store_opcode Scalar.F64 = 0x39
+store_opcode _ = 0x37
+
+-- For a tag of this many bytes.
+abbrev pub tag_load : (size : ℕ) → ℕ
+tag_load size = cond (eqb size 1) 0x2d (cond (eqb size 2) 0x2f (cond (eqb size 4) 0x28 0x29))
+
+abbrev pub tag_store : (size : ℕ) → ℕ
+tag_store size = cond (eqb size 1) 0x3a (cond (eqb size 2) 0x3b (cond (eqb size 4) 0x36 0x37))
+
+-- Puts the variant's index on the stack.
+abbrev pub load_tag : (address : ℕ) → Tag → (offset : ℕ) → List Instr
+load_tag address tag offset =
+    let is_wide = ltb 4 tag.size in
+    [ LocalGet address, Instr.Load (tag_load tag.size) (offset + tag.offset) ]
+    ++ elim tag.guests [
+      | none ↦ cond is_wide [ Numeric 0xa7 ] []
+      -- The other variant is the one whose number is there.
+      | some guests ↦
+          let is_equal = eqb guests.lowest 1 in
+          cond is_wide [ constant Scalar.U64 guests.first, Numeric (cond is_equal 0x51 0x52) ]
+            [ constant Scalar.U32 guests.first, Numeric (cond is_equal 0x46 0x47) ]
+    ]
+
+-- Loads this many elements, by how it loads one.
+abbrev pub load_elements :
+    (load : (first offset : ℕ) → List Instr) → (width size count first offset : ℕ) → List Instr
+load_elements _ _ _ zero _ _ = []
+load_elements load width size (suc count) first offset =
+    load first offset ++ load_elements load width size count (first + width) (offset + size)
+
+abbrev pub load_fields : (load : (ty first offset : ℕ) → List Instr) → List FieldAt → (first offset : ℕ) → List Instr
+load_fields _ [] _ _ = []
+load_fields load (field ∷ rest) first offset =
+    load field.ty (first + field.leaf) (offset + field.offset) ++ load_fields load rest first offset
+
+abbrev pub load_variants :
+    (load : (ty first offset : ℕ) → List Instr) → List (List FieldAt) → (first offset : ℕ) → List Instr
+load_variants _ [] _ _ = []
+load_variants load (fields ∷ rest) first offset =
+    load_fields load fields first offset ++ load_variants load rest first offset
+
+-- Loads a value into the locals from `first` on.
+abbrev pub load_code : List TypeAt → (address depth ty first offset : ℕ) → List Instr
+load_code _ _ zero _ _ _ = []
+load_code table address (suc depth) ty first offset = elim (element_of table ty) [
+  | some (element , count) ↦
+      cond (eqb (count_of table element) 0) []
+        (load_elements (load_code table address depth element) (count_of table element) (size_of table element) count first
+          offset)
+  | none ↦ elim (variants_of table ty) [
+    | [] ↦ elim (leaves_of table ty) [
+      | [] ↦ []
+      | scalar ∷ _ ↦ [ LocalGet address, Instr.Load (load_opcode scalar) offset, LocalSet first ]
+    ]
+    | fields ∷ rest ↦
+        elim (tag_of table ty) [ some tag ↦ load_tag address tag offset ++ [ LocalSet first ] | none ↦ [] ]
+        ++ load_variants (load_code table address depth) (fields ∷ rest) first offset
+  ]
+]
+
+-- Runs this only for one variant of an operand.
+abbrev pub if_variant : Scope → Operand → (leaf variant : ℕ) → Code → Code
+if_variant scope operand leaf variant code =
+    Then (Plain (push_leaf scope operand leaf ++ [ constant Scalar.U32 variant, Numeric 0x46 ])) (InIf code (Plain []))
+
+abbrev pub store_tag : Scope → Operand → (leaf : ℕ) → Tag → (offset : ℕ) → Code
+store_tag scope operand leaf tag start =
+    let is_wide = ltb 4 tag.size in
+    let store = Instr.Store (tag_store tag.size) (start + tag.offset) in
+    elim tag.guests [
+      | none ↦
+          Plain (LocalGet (address_of scope) ∷ push_leaf scope operand leaf ++ cond is_wide [ Numeric 0xad, store ] [ store ])
+      -- A value of the host has no such number there, and brings its own.
+      | some guests ↦
+          if_variant scope operand leaf guests.lowest
+            (Plain [ LocalGet (address_of scope), constant (cond is_wide Scalar.U64 Scalar.U32) guests.first, store ])
+    ]
+
+-- These add to what comes before.
+abbrev pub store_elements :
+    (store : (leaf offset : ℕ) → Code) → (width size count leaf offset : ℕ) → (before : Code) → Code
+store_elements _ _ _ zero _ _ before = before
+store_elements store width size (suc count) leaf offset before =
+    store_elements store width size count (leaf + width) (offset + size) (Then before (store leaf offset))
+
+abbrev pub store_fields :
+    (store : (ty leaf offset : ℕ) → Code) → List FieldAt → (leaf offset : ℕ) → (before : Code) → Code
+store_fields _ [] _ _ before = before
+store_fields store (field ∷ rest) leaf offset before =
+    store_fields store rest leaf offset (Then before (store field.ty (leaf + field.leaf) (offset + field.offset)))
+
+abbrev pub store_variants :
+    Scope → Operand → (store : (ty leaf offset : ℕ) → Code) → (is_enum : Bool) → List (List FieldAt)
+    → (leaf offset variant : ℕ) → (before : Code) → Code
+store_variants _ _ _ _ [] _ _ _ before = before
+store_variants scope operand store is_enum (fields ∷ rest) leaf offset variant before =
+    let all = store_fields store fields leaf offset (Plain []) in
+    store_variants scope operand store is_enum rest leaf offset (variant + 1)
+      (cond is_enum
+        (elim fields [ [] ↦ before | _ ∷ _ ↦ Then before (if_variant scope operand leaf variant all) ])
+        (Then before all))
+
+-- Stores what an operand has from `leaf` on.
+abbrev pub store_code : Scope → Operand → (depth ty leaf offset : ℕ) → Code
+store_code _ _ zero _ _ _ = Plain []
+store_code scope operand (suc depth) ty leaf offset =
+    let table = table_of scope in
+    elim (element_of table ty) [
+      | some (element , count) ↦
+          cond (eqb (count_of table element) 0) (Plain [])
+            (store_elements (store_code scope operand depth element) (count_of table element) (size_of table element) count
+              leaf offset (Plain []))
+      | none ↦ elim (variants_of table ty) [
+        | [] ↦ elim (leaves_of table ty) [
+          | [] ↦ Plain []
+          | scalar ∷ _ ↦
+              Plain (LocalGet (address_of scope) ∷ push_leaf scope operand leaf ++ [ Instr.Store (store_opcode scalar) offset ])
+        ]
+        | fields ∷ rest ↦ elim (tag_of table ty) [
+          | some tag ↦
+              store_variants scope operand (store_code scope operand depth) true (fields ∷ rest) leaf offset 0
+                (Then (Plain []) (store_tag scope operand leaf tag offset))
+          | none ↦
+              store_variants scope operand (store_code scope operand depth) false (fields ∷ rest) leaf offset 0 (Plain [])
+        ]
+      ]
+    ]
+
+-- How deep the types in a value may nest.
+abbrev pub most_depth : ℕ
+most_depth = 64
+
+-- ---- Statements
+
+-- An array whose elements are all the same.
+abbrev pub repeat : Scope → (ty : ℕ) → Operand → List Instr
+repeat scope ty operand =
+    elim (element_of (table_of scope) ty) [
+      | none ↦ []
+      | some (_ , count) ↦ cond (eqb (count_of (table_of scope) ty) 0) [] (push_times scope operand count)
+    ]
+
+-- Puts a value on the stack, which is neither a variant nor in memory.
+abbrev pub value_code : Scope → Rvalue → List Instr
+value_code scope (Use operand) = push scope operand
+value_code scope (Rvalue.Binary op ty left right) =
+    elim (scalar_of (table_of scope) ty) [
+      | none ↦ []
+      | some scalar ↦
+          push scope left
+          ++ (push scope right ++ (Numeric (lowered op scalar).opcode ∷ fix_code (lowered op scalar).fix))
+    ]
+value_code scope (Not operand) = push scope operand ++ [ Numeric 0x45 ]
+value_code scope (Rvalue.Cast from to operand) =
+    elim (scalar_of (table_of scope) from) [
+      | none ↦ []
+      | some old ↦ elim (scalar_of (table_of scope) to) [
+        | none ↦ []
+        | some new ↦ push scope operand ++ cast_code (casting old new)
+      ]
+    ]
+value_code scope (Repeat ty operand) = repeat scope ty operand
+value_code scope (Extract (Local from) variant index) =
+    elim (field_of (table_of scope) (slot_of scope from).ty variant index) [
+      | none ↦ []
+      | some field ↦ gets ((slot_of scope from).first + field.leaf) (count_of (table_of scope) field.ty)
+    ]
+value_code _ (Extract (Operand.Bits _ _) _ _) = []
+value_code scope (VariantOf (Local from)) =
+    cond (ltb 1 (length (variants_of (table_of scope) (slot_of scope from).ty))) [ LocalGet (slot_of scope from).first ]
+      [ ConstI32 (pos 0) ]
+value_code _ (VariantOf (Operand.Bits _ _)) = []
+value_code scope (SizeOf ty) = [ ConstI64 (pos (size_of (table_of scope) ty)) ]
+value_code scope (VariantAt place) =
+    keep_address scope place
+    ++ elim (tag_of (table_of scope) (type_at scope place)) [
+      | some tag ↦ load_tag (address_of scope) tag (offset_at scope place)
+      | none ↦ [ ConstI32 (pos 0) ]
+    ]
+value_code scope (AddressOf place) =
+    let offset = offset_at scope place in
+    place_code scope place ++ cond (eqb offset 0) [] [ ConstI64 (pos offset), Numeric 0x7c ]
+value_code scope (Addr pointer) = push scope pointer
+value_code scope (WithAddr _ address) = push scope address
+value_code _ (Construct _ _ _) = []
+value_code _ (Load _) = []
+
+-- Puts it in a variable.
+abbrev pub assign : Scope → (local : ℕ) → Rvalue → List Instr
+assign scope local (Construct ty variant operands) =
+    push_all scope operands ++ construct (table_of scope) (slot_of scope local).first ty variant
+assign scope local (Load place) =
+    keep_address scope place
+    ++ load_code (table_of scope) (address_of scope) most_depth (type_at scope place) (slot_of scope local).first
+      (offset_at scope place)
+assign scope local value = value_code scope value ++ set_local scope local
+
+-- How many constructs a jump goes out of. `exit` counts only blocks and loops, which are `true` here.
+abbrev pub depth_of : (labels : List Bool) → (blocks : ℕ) → ℕ
+depth_of [] _ = 0
+depth_of (false ∷ labels) blocks = suc (depth_of labels blocks)
+depth_of (true ∷ _) zero = 0
+depth_of (true ∷ labels) (suc blocks) = suc (depth_of labels blocks)
+
+-- Whether a number is one of these, by the instruction that compares two.
+abbrev pub is_key : Scope → Operand → (key : ℕ) → List Instr
+is_key scope operand key =
+    elim (scalar_of (table_of scope) (type_of scope operand)) [
+      | none ↦ []
+      | some scalar ↦
+          push scope operand
+          ++ [ constant scalar key, Numeric (elim (val_of scalar) [ I64 ↦ 0x51 | _ ↦ 0x46 ]) ]
+    ]
+
+abbrev pub or_keys : Scope → Operand → (keys : List ℕ) → List Instr
+or_keys _ _ [] = []
+or_keys scope operand (key ∷ rest) = is_key scope operand key ++ Numeric 0x72 ∷ or_keys scope operand rest
+
+abbrev pub is_any : Scope → Operand → (keys : List ℕ) → List Instr
+is_any _ _ [] = []
+is_any scope operand (key ∷ rest) = is_key scope operand key ++ or_keys scope operand rest
+
+abbrev pub align_up : (value align : ℕ) → ℕ
+align_up value align = cond (eqb (value % align) 0) value (value + (align - value % align))
+
+-- Where a new variable in memory begins, by how far it is from the frame's top.
+abbrev pub reserve : List TypeAt → (ty used : ℕ) → ℕ
+reserve table ty used = elim (get_elem? table ty) [ some it ↦ align_up (used + it.layout.size) it.layout.align | none ↦ 0 ]
+
+abbrev pub frame_address : Scope → (distance : ℕ) → List Instr
+frame_address scope distance = [ LocalGet scope.top, ConstI32 (pos distance), Numeric 0x6b ]
+
+abbrev mutual
+  -- With this much of the frame in use.
+  pub statement_code : Scope → Statement → (labels : List Bool) → (used : ℕ) → Code
+  statement_code scope (Assign local value) _ _ = Plain (assign scope local value)
+  statement_code scope (Store place operand) _ _ =
+      Then (Plain (keep_address scope place))
+        (store_code scope operand most_depth (type_at scope place) 0 (offset_at scope place))
+  statement_code scope (Call local function operands) _ _ =
+      Plain (push_all scope operands ++ Instr.Call function ∷ set_local scope local)
+  statement_code scope (WithStorage local ty body) labels used =
+      let distance = reserve (table_of scope) ty used in
+      Then (Plain (frame_address scope distance ++ Numeric 0xad ∷ set_local scope local))
+        (body_code scope body labels distance)
+  statement_code scope (Cond operand on_true on_false) labels used =
+      Then (Plain (push scope operand))
+        (InIf (body_code scope on_true (false ∷ labels) used) (body_code scope on_false (false ∷ labels) used))
+  statement_code scope (Switch operand arms) labels used = arms_code scope operand arms labels used
+  statement_code scope (Statement.Block body) labels used = InBlock (body_code scope body (true ∷ labels) used)
+  statement_code scope (Statement.Loop body) labels used =
+      InLoop (Then (body_code scope body (true ∷ labels) used) (Plain [ Branch 0 ]))
+  statement_code _ (Exit blocks) labels _ = Plain [ Branch (depth_of labels blocks) ]
+  statement_code scope (Return operand) _ _ =
+      Plain (cond (ltb 0 scope.frame) [ LocalGet scope.top, GlobalSet ] [] ++ (push scope operand ++ [ Instr.Return ]))
+  statement_code _ Abort _ _ = Plain [ Instr.Unreachable ]
+  statement_code _ Unreachable _ _ = Plain [ Instr.Unreachable ]
+
+  pub body_code : Scope → Body → (labels : List Bool) → (used : ℕ) → Code
+  body_code _ Skip _ _ = Plain []
+  body_code scope (Seq first rest) labels used =
+      Then (statement_code scope first labels used) (body_code scope rest labels used)
+
+  -- Each arm is in the `else` of the one before.
+  pub arms_code : Scope → Operand → Arms → (labels : List Bool) → (used : ℕ) → Code
+  arms_code scope operand (Arm keys body rest) labels used =
+      Then (Plain (is_any scope operand keys))
+        (InIf (body_code scope body (false ∷ labels) used) (arms_code scope operand rest (false ∷ labels) used))
+  arms_code scope _ (Otherwise body) labels used = body_code scope body labels used
+
+-- ---- Functions
+
+abbrev pub larger : (a b : ℕ) → ℕ
+larger a b = cond (ltb a b) b a
+
+abbrev mutual
+  -- How much of the frame it needs, where this much is in use before.
+  pub frame_of : List TypeAt → Body → (used : ℕ) → ℕ
+  frame_of _ Skip _ = 0
+  frame_of table (Seq first rest) used = larger (frame_of_statement table first used) (frame_of table rest used)
+
+  pub frame_of_statement : List TypeAt → Statement → (used : ℕ) → ℕ
+  frame_of_statement table (WithStorage _ ty body) used =
+      let distance = reserve table ty used in larger (larger distance 1) (frame_of table body distance)
+  frame_of_statement table (Cond _ on_true on_false) used =
+      larger (frame_of table on_true used) (frame_of table on_false used)
+  frame_of_statement table (Switch _ arms) used = frame_of_arms table arms used
+  frame_of_statement table (Statement.Block body) used = frame_of table body used
+  frame_of_statement table (Statement.Loop body) used = frame_of table body used
+  frame_of_statement _ _ _ = 0
+
+  pub frame_of_arms : List TypeAt → Arms → (used : ℕ) → ℕ
+  frame_of_arms table (Arm _ body rest) used = larger (frame_of table body used) (frame_of_arms table rest used)
+  frame_of_arms table (Otherwise body) used = frame_of table body used
+
+-- The room that is left below the last frame, so that no address in a frame is null.
+abbrev pub redzone : ℕ
+redzone = 16
+
+-- Takes the function's frame, or traps if the stack has no room for it.
+abbrev pub enter : Scope → Code
+enter scope =
+    Then
+      (Then
+        (Plain [
+          GlobalGet, LocalSet scope.top, LocalGet scope.top, ConstI32 (pos (scope.frame + redzone)), Numeric 0x49
+        ])
+        (InIf (Plain [ Instr.Unreachable ]) (Plain [])))
+      (Plain (frame_address scope scope.frame ++ [ GlobalSet ]))
+
+abbrev pub vals_of : List TypeAt → (ty : ℕ) → List Val
+vals_of table ty = map val_of (leaves_of table ty)
+
+-- The variables of values of these types, one behind the other.
+abbrev pub all_vals : List TypeAt → (types : List ℕ) → List Val
+all_vals _ [] = []
+all_vals table (ty ∷ rest) = vals_of table ty ++ all_vals table rest
+
+-- Where each value begins, if the first one begins here.
+abbrev pub slots : List TypeAt → (types : List ℕ) → (first : ℕ) → List Slot
+slots _ [] _ = []
+slots table (ty ∷ rest) first = record { ty = ty; first = first } ∷ slots table rest (first + count_of table ty)
+
+-- How many variables such values have.
+abbrev pub width : List TypeAt → (types : List ℕ) → ℕ
+width _ [] = 0
+width table (ty ∷ rest) = count_of table ty + width table rest
+
+abbrev pub signature_of : List TypeAt → Function → Signature
+signature_of table it =
+    record { params = all_vals table (take it.params it.locals); results = vals_of table it.result }
+
+abbrev pub scope_of : RefValue Types → Function → Scope
+scope_of types it =
+    let table = types.now.types in
+    record {
+      types = types;
+      locals = slots table it.locals 0;
+      top = width table it.locals;
+      frame = align_up (frame_of table it.body 0) 16
+    }
+
+abbrev pub function_code : Scope → Body → Code
+function_code scope body =
+    let all = Then (body_code scope body [] 0) (Plain [ Instr.Unreachable ]) in
+    cond (ltb 0 scope.frame) (Then (enter scope) all) all
+
+-- After its variables come the frame's top, and the address that is in use.
+abbrev pub function_of : RefValue Types → Function → WasmFunction
+function_of types it =
+    record {
+      locals = all_vals types.now.types (drop it.params it.locals) ++ [ I32, I32 ];
+      code = function_code (scope_of types it) it.body
+    }
+
+abbrev pub module_of : Program → Module
+module_of it =
+    let types : RefValue Types = record { now = it.types } in
+    record {
+      signatures = map (signature_of it.types.types) it.functions;
+      functions = map (function_of types) it.functions;
+      exports = it.exports;
+      pages = 16;
+      global = pos 0x100000
+    }
+
+-- The bytes are those of a program's module, which is valid.
+abbrev pub IsCompiled : List ℕ → Type 0
+IsCompiled bytes = (program : Program) × IsModule (module_of program) bytes

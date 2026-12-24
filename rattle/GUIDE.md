@@ -19,7 +19,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 | `#[inline]`, `#[inline(always)]`, `#[inline(never)]` and `#[cold]` | |
 | `core::hint::select_unpredictable`, which Rattle's own compiler makes an ordinary `if` for now | |
 
-`mir2rs` also refuses to spawn a thread (so `thread::join` too), files, the network and other system calls. Keep those in Rust.
+`mir2rs` also refuses to spawn a thread (so `thread::join` and `Promise::spawn` too), a `std::thread_local!` whose value has a drop (in a crate that Rust calls), files, the network and other system calls. Keep those in Rust.
 
 ## Primitives to reach for
 
@@ -132,7 +132,10 @@ bump = record { with_level-count-ghosts = record { level = some 0 } }
 - Take what you need, unlock, and only then wake or call back.
 - **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused. Put each lock's level in a `ghost` field, and `auto` does the rest.
 - `Weak::upgrade` isn't total, so call it under no lock with a level. Under one, keep an `Arc` to a part that has no way back, and prune by `strong_count`.
-- `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`.
+- **`Condvar::listen` lets a stuck program pass.** It is what a lock with a level allows: `listen()` under it, `unlock()`, and `wait()`. But no contract says that anyone notifies. So copy [`sleepers.rt`](doorbell/src/sleepers.rt), where only a mark gives a `Listener` and clearing the mark gives a linear `Duty` to wake, and state as an invariant that nobody is marked while there is news. It doesn't prove that the notice goes to the right `Condvar`, so keep one for each lock. A linear value doesn't fit in a type with `Drop`, so it lies in a `Slot` beside its flag.
+- **To see that a wait is proven, delete the wake.** If it still proves, the contract says nothing.
+- `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`, or [`reply`](reply/src/main.rt) for `Promise::spawn`. That starts a thread and leaks a `Condvar` each time, so use `thread::join` where the caller can wait. [What each costs](../README.md#what-is-worth-using).
+- A helper may take a guard and unlock it, with `#[partial]` and `spec { λ run. releasing (..) (λ _ guard. guard.debt) run }`, but not in a crate with `#![never_panics]`. One that returns a guard needs a proof by hand.
 
 ### Collections and lawful traits
 

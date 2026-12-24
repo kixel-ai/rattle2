@@ -225,6 +225,10 @@ ffi-js:
 ffi-bench:
     nix develop .#bench --command quest gate swole bench -- -p rattle2-moq --bench calls
 
+# Count what it costs to wake a thread, to have it reply, to share with it and to keep something for each.
+thread-costs: toolchain
+    nix develop .#bench --command quest gate rattle/thread_costs/run.sh
+
 # Compare an engine per worker with moq-net's shared track and the least of a shared ring (sim, bench, latency or heap).
 worker-bench mode *args:
     parity/wire/fetch.sh

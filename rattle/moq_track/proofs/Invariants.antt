@@ -2,9 +2,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_track.crate.given use
-    cases-answer_all-given, cases-ends-given, cases-read_all-given, cases-read_one-given, cases-run-given,
-    script-cache_cases-given, script-read-given, script-trace-given
-from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
+    ahead-look-given, ahead-read-given, ahead-trace-given, cases-answer_all-given, cases-ends-given,
+    cases-read_all-given, cases-read_one-given, cases-run-given, drift-choose-given, drift-create-given,
+    drift-drain-given, drift-trace-given, drift-wake-given, moves-look-given, moves-read-given, moves-trace-given,
+    moves-write-given, quiet-is_whole-given, quiet-run-given, script-cache_cases-given, script-read-given,
+    script-trace-given
+from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 abbrev pub cases-answer_all {𝓁} : cases-answer_all-given {𝓁, _}
 cases-answer_all = record {
@@ -55,7 +58,7 @@ script-cache_cases = record {
 abbrev pub script-read {𝓁} : script-read-given {𝓁, _}
 script-read = record {
   frames = λ _. 0 ≤ 0;
-  frames-measure = λ now. 200 - now.count;
+  frames-measure = λ now. now.frames - now.count;
 }
 
 abbrev pub script-trace {𝓁} : script-trace-given {𝓁, _}
@@ -65,4 +68,110 @@ script-trace = record {
   steps-measure = λ now. length now.bytes - now.step;
   tracks = λ _. 0 ≤ 0;
   keys = λ _. 0 ≤ 0;
+}
+
+abbrev pub ahead-look {𝓁} : ahead-look-given {𝓁, _}
+ahead-look = record {
+  woken = λ _. 0 ≤ 0;
+  woken-measure = λ now. now.left;
+  writers = λ _. 0 ≤ 0;
+  writers-2 = λ _. 0 ≤ 0;
+}
+
+abbrev pub ahead-read {𝓁} : ahead-read-given {𝓁, _}
+ahead-read = record {
+  finds = λ _. 0 ≤ 0;
+  finds-measure = λ now. now.left;
+}
+
+abbrev pub ahead-trace {𝓁} : ahead-trace-given {𝓁, _}
+ahead-trace = record {
+  opens = λ _. 0 ≤ 0;
+  starts = λ now. length now.frame ≡ 4194304;
+  steps = λ now. length now.frame ≡ 4194304;
+  steps-measure = λ now. length now.bytes - now.step;
+}
+
+abbrev pub drift-choose {𝓁} : drift-choose-given {𝓁, _}
+drift-choose = record {
+  count = λ _. 0 ≤ 0;
+  find = λ _. 0 ≤ 0;
+}
+
+abbrev pub drift-create {𝓁} : drift-create-given {𝓁, _}
+drift-create = record {
+  last = λ _. 0 ≤ 0;
+  sorted = λ _. 0 ≤ 0;
+  above = λ _. 0 ≤ 0;
+}
+
+abbrev pub drift-drain {𝓁} : drift-drain-given {𝓁, _}
+drift-drain = record {
+  finds = λ _. 0 ≤ 0;
+  finds-measure = λ now. now.left + now.frames;
+  skips = λ _. 0 ≤ 0;
+  skips-measure = λ now. now.skips;
+}
+
+abbrev pub drift-trace {𝓁} : drift-trace-given {𝓁, _}
+drift-trace = record {
+  opens = λ _. 0 ≤ 0;
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. length now.bytes - now.step;
+  looks = λ _. 0 ≤ 0;
+  last = λ _. 0 ≤ 0;
+  above = λ _. 0 ≤ 0;
+  newest = λ _. 0 ≤ 0;
+  made = λ _. 0 ≤ 0;
+  readers = λ _. 0 ≤ 0;
+}
+
+abbrev pub drift-wake {𝓁} : drift-wake-given {𝓁, _}
+drift-wake = record {
+  woken = λ _. 0 ≤ 0;
+  woken-measure = λ now. now.left;
+  readers = λ _. 0 ≤ 0;
+}
+
+abbrev pub moves-look {𝓁} : moves-look-given {𝓁, _}
+moves-look = record {
+  slots = λ _. 0 ≤ 0;
+  woken = λ _. 0 ≤ 0;
+  woken-measure = λ now. now.left;
+  slots-2 = λ _. 0 ≤ 0;
+  events = λ _. 0 ≤ 0;
+  events-measure = λ now. now.left;
+  asks = λ _. 0 ≤ 0;
+}
+
+abbrev pub moves-read {𝓁} : moves-read-given {𝓁, _}
+moves-read = record {
+  polls = λ _. 0 ≤ 0;
+  polls-measure = λ now. now.left;
+  bytes-in-Some = λ _. 0 ≤ 0;
+}
+
+abbrev pub moves-trace {𝓁} : moves-trace-given {𝓁, _}
+moves-trace = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. length now.bytes - now.step;
+}
+
+abbrev pub moves-write {𝓁} : moves-write-given {𝓁, _}
+moves-write = record {
+  bytes = λ _. 0 ≤ 0;
+  bytes-measure = λ now. now.bytes + now.count - now.offset;
+}
+
+abbrev pub quiet-is_whole {𝓁} : quiet-is_whole-given {𝓁, _}
+quiet-is_whole = record {
+  polls = λ _. 0 ≤ 0;
+  polls-measure = λ now. now.left;
+  bytes = λ _. 0 ≤ 0;
+}
+
+abbrev pub quiet-run {𝓁} : quiet-run-given {𝓁, _}
+quiet-run = record {
+  steps = λ _. 0 ≤ 0;
+  quiet = λ _. 0 ≤ 0;
 }

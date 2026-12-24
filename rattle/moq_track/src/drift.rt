@@ -104,7 +104,9 @@ fn tell(words: &mut Vec<u8>, word: u64, more: u64) {
 }
 
 #[total]
-fn at(bytes: &[u8], index: usize) -> u64 {
+fn at(bytes: &[u8], index: usize) -> u64
+    ensures { result < 256 }
+{
     match bytes.get(index) {
         Some(it) => *it as u64,
         None => 0,
@@ -273,7 +275,8 @@ fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: Settled
     if !is_new && again(engine, track, made, key, words) {
         return;
     }
-    let (mut index, mut is_free) = (0, is_new);
+    let mut index: usize = 0;
+    let mut is_free = is_new;
     let mut below = 0;
     'sorted: for it in made.iter() {
         if it.key >= key {
@@ -281,7 +284,7 @@ fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: Settled
             break;
         }
         below = it.high.saturating_add(1);
-        index += 1;
+        index = index.saturating_add(1);
     }
     let (mut above, mut came) = (0, u64::MAX);
     'above: for (at, it) in made.iter().enumerate() {
@@ -357,7 +360,7 @@ fn choose(made: &Vec<Made>, back: u64) -> Option<usize> {
     if open == 0 {
         return None;
     }
-    let mut left = open - 1 - back as usize % open;
+    let mut left = open - 1 - (back % 16) as usize % open;
     'find: for (index, it) in made.iter().enumerate() {
         if it.group.is_some() {
             if left == 0 {

@@ -85,7 +85,7 @@ fn run(engine: &mut Engine, bytes: &[u8], slab: u64, room: u64) -> u64 {
             answer
         } else {
             // Most share a slab with others.
-            publish(engine, busy, (if of % 4 == 3 { of } else { 1 + of % (slab / 16) }) as usize, room / 2)
+            publish(engine, busy, (if of % 4 == 3 { of } else { 1 + of % (slab / 16).max(1) }) as usize, room / 2)
         };
         if answer == 0 {
             return 0;

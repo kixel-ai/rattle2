@@ -8,17 +8,19 @@ use std::fmt;
 use swole::bench;
 
 /// `kuic`'s own endpoints.
+#[path = "."]
 mod original {
     use kuic::edge;
-    #[path = "../flow.rs"]
+    #[path = "flow.rs"]
     pub(crate) mod flow;
 }
 
 /// Those of the port.
+#[path = "."]
 mod ported {
     use port as edge;
     #[allow(clippy::duplicate_mod, reason = "each has its own endpoints")]
-    #[path = "../flow.rs"]
+    #[path = "flow.rs"]
     pub(crate) mod flow;
 }
 

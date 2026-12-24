@@ -18,7 +18,7 @@ Two PRs are left, each of which leaves this quest with what remains. [The stream
   - `transmit_on` has 52 goals and `populate_packet` 25. Split both by what they write.
   - `replace_inner`'s raw pointers become `Option::take` or a `Slot`.
 - **Prove** `#![never_panics]` on any datagram, that every call ends, that nothing is sent beyond the limits for congestion and unvalidated addresses, that we follow a peer's new key phase only after a packet of it was opened, and start one of our own only as [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001#section-6.1) allows, and that a closed connection stays closed. The streams' crates already prove the limits for flow.
-- **Check two endpoints** in a `klaw` model over a transport that loses, repeats and reorders: the handshake ends, lost data arrives in the end, and a key update on both sides at once settles. This is tested within the model's bounds, and not proven.
+- **Check two endpoints** in a `klaw` model over a transport that loses, repeats and reorders: the handshake ends, lost data arrives in the end, and a key update on both sides at once settles. See it catch a planted lost probe and a planted early key update. This is tested within the model's bounds, and not proven.
 - Compare with `kuic` in its own simulator, in the lockstep way of [`kongest`](/README.md#inside-moq): both get the same events and have to give the same datagrams, timers and errors. Test the translation in debug, release, ASan and Miri.
 - Prove the crates bottom-up, so that each rests only on contracts that hold.
 

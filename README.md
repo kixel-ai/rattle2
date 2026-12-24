@@ -910,9 +910,45 @@ No proof about one endpoint says that two go on, so `klaw` also has to find two 
 - Groups are numbers, and one that is closed is refused, where `kuic` has handles that closing takes.
 - When it evicts, streams that tie go in order of their IDs, where `kuic` has the order of a hash map.
 - To take back credit that a writer didn't use, ours builds the map of all such grants again, where `kuic` edits it in place. Both walk all of it. What a stream received is one `Vec`, so its growth now and then moves all that is queued in that stream.
-- What only QUIC needs isn't there: retransmission, limits on the rate, and to quiesce.
+- What only QUIC needs isn't there, as retransmission, limits on the rate, and to quiesce. [QUIC's streams](#quic-streams) have it.
 
 We haven't compared speeds, and [nothing gives it to TypeScript yet](quest/m14/mir2js-collections-and-moq.md).
+
+## QUIC streams
+
+[`rattle/kuic_streams`](rattle/kuic_streams) is the streams and datagrams of a QUIC connection, over a network that loses, repeats and reorders packets. It is a port of `kuic`'s [`streams`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/streams) and [`datagram`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/datagram.rs). It does no IO, has one owner and takes the time as an argument. [The connection around it](quest/m10/kuic-connection.md) isn't ported yet.
+
+| Crate | Holds |
+|---|---|
+| [`kuic_receive`](rattle/kuic_receive) | What the peer sends: each stream's bytes on [`kuic_buffer`](#quic-buffers)'s `Assembler`, the window, and a limit on the peer's rate |
+| [`kuic_send`](rattle/kuic_send) | What we send: each stream's bytes until the peer has them, resets, and what ACKs tell |
+| [`kuic_stream_state`](rattle/kuic_stream_state) | All streams with their control frames and datagrams, and the end of a session |
+| [`kuic_streams`](rattle/kuic_streams) | What Rust calls, and the scripts |
+
+It shares the order, the line of writers and the credit with [QMux](#qmux), in `qmux_order`, `qmux_half` and `qmux_streams`. Those are generic over what a transport keeps of a stream, so QMux has no `Assembler` and does nothing more than before.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds,** whatever a peer or a caller does (`#![never_panics]`), and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`. The two scripts end too | **Proven** |
+| **A stream's reader gets each byte once and in order,** whatever the order of the frames, and however often one comes. It gets what came for that offset first, and stops only at a gap ([`Arriving`](rattle/kuic_receive/src/arriving.rt)) | **Proven**, for the bytes of one stream |
+| **We never take more than we granted, nor send more than the peer did,** on a stream or on all of them | **Proven**, by [QMux's contracts](#qmux) |
+| **A limit on the rate holds:** each time that all streams get credit, it ends at most as far ahead of what came as the peer earned by then ([`Flow`](rattle/kuic_receive/src/flow.rt)) | **Proven** |
+| **No byte is forgotten:** one that was written, or lost, stays due until a frame has it, the peer acknowledges it or a reset cuts it off. Nothing new is skipped ([`Outgoing`](rattle/qmux_half/src/outgoing.rt)) | **Proven**, for the bytes of one stream |
+| **A STREAM frame fits** in the space that it gets, if that is 16 bytes and its type and ID ([`Outbox`](rattle/qmux_half/src/outbox.rt)) | **Proven** |
+| That a frame reaches its stream, and that a stream with bytes due gets its turn. Who goes first, whom a call wakes, how many streams may be open, which one is evicted, which error a peer's mistake gives, when a lost control frame is sent again, what a session's end keeps, and all about datagrams, packets that fit included | Only **tested**, as in the rows below |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/kuic_streams/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just kuic-streams` on 1 million random scripts of each kind: two endpoints over a bad network, and one whose peer sends any frames and acknowledges any packets |
+| **Two endpoints go on together.** Every byte arrives, once and in order, each writer learns of it, and nobody sleeps for good | **Tested** on [random pairs](generated/kuic_streams/tests/endpoints.rs) that lose or repeat up to half of all packets, with windows from 40 bytes and limits on the rate. `kuic` passes the same test |
+
+**It differs from `kuic`:**
+
+- **In what it takes and answers**, as [QMux](#qmux) does: groups are numbers, a second lease hands the first one back, streams that tie are evicted by their IDs, and the send window counts bytes and not the memory that they keep alive. The comparison has `kuic` do the last two our way.
+- **Bytes.** `kuic` keeps each datagram's `Bytes`. Ours copies what is in order into one `Vec` for each stream. Only what comes after a gap waits in an `Assembler`, so a stream without loss has none.
+- **What a peer sent twice.** The first byte that came for an offset stays, which matters only for a peer that breaks QUIC. The scripts send what `kuic` treats alike.
+- **ACKs that an application watches** give an event with the last count for each stream, in place of a callback.
+- **`discard_unread`** also gives back the credit of what it forgets, of which nobody hears, as the connection ended.
+- What a packet carried is counted by whoever reads its frames, and not by the streams.
+
+COSTS
 
 ## Foreign calls
 

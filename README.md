@@ -2430,7 +2430,7 @@ These are `swole`'s, which counts what clears memory byte by byte, so they are h
 
 ## Tracks
 
-What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock and no reference count, and no `unsafe` but for [the slabs' one](#slabs). [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped. Only Rattle can call its datagrams and its pace so far.
+What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock and no reference count, and no `unsafe` but for [the slabs' one](#slabs). [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped. Only Rattle can call its datagrams, its pace and `track_subscriber` so far.
 
 | Crate | What it has |
 |---|---|
@@ -2440,6 +2440,7 @@ What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker
 | [`track_demand`](rattle/track_demand) | What readers ask for, and what that adds up to for the publisher |
 | [`track_datagrams`](rattle/track_datagrams) | Tracks of datagrams |
 | [`track_engine`](rattle/track_engine) | The engine: eviction, readers, pace, and sources that another one replaces |
+| [`track_subscriber`](rattle/track_subscriber) | One subscription to any number of ranges by time: which group is next. It opens a reader of the engine for each |
 | [`moq_track`](rattle/moq_track) | What Rust calls, and the scripts that both sides run |
 
 What must not be forgotten is a linear value, which Rattle lets nobody drop. A reader that parks leaves an [`Owed`](rattle/track_parts/src/owed.rt), and only waking it takes that away. A group's or track's space in the budget is a `Bill`, and a cost that changed is an [`Unbilled`](rattle/track_ledger/src/ledger.rt) until it is billed.
@@ -2456,6 +2457,10 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 | A writer only waits for readers while its group is open and has the chunk that the fastest one takes next | **Proven** ([`Group`](rattle/track_parts/src/group.rt)). That this one's next step wakes it, or its leaving, is **tested** |
 | A writer that waits for room is woken before its group ends or is evicted. There is one for each group, and another that takes its place wakes it | **Proven**, by the type of its [place in line](rattle/track_engine/src/stall.rt), which can only be settled. That it is woken once there is room, and the first in line once a tick to evict what can go by then, is **tested** by [scripts](generated/moq_track/tests/stalled.rs) |
 | The newest group up to a key isn't after it | **Proven** ([`newest`](rattle/track_engine/src/engine.rt)). That there is none between them, how many frames it has and whether it is over is **tested** |
+| A subscription is given no group twice, also after its ranges changed | **Proven** ([`poll`](rattle/track_subscriber/src/subscriber.rt)): what it is given it didn't have, and has from then on, and no call takes a group from what it had |
+| The group that it is given is there and in one of its ranges, and goes before every other one that is there, in a range, not had, and not found too late: the newest first, or the oldest. So a missing group holds nothing up, and if it is given none, then none is left | **Proven** ([`poll`](rattle/track_subscriber/src/subscriber.rt)), but for the answer that there is no room for a reader. Which groups are too late, and where a range by time starts, is **tested** |
+| It passes over no group as had that is there and that it wasn't given, unless that is from before its `floor` | **Proven** ([`Takes`](rattle/track_subscriber/specs/Unread.antt)), for those that are there at the time. That a group that failed is still given if it comes again is **tested** by `wanted`. That the floor only rises once it would tell apart more than 4,096 runs of groups, as in `moq-net`, or is asked to free some, is **tested** by [our own script](generated/moq_track/tests/folded.rs), as is that late groups count too |
+| In a range that asks for order, keys only go up | **Not so**, and not in `moq-net` either: a group that comes late is given after a later one. [`track_engine`](rattle/track_engine)'s own reader keeps the order. What is **proven** is that the oldest one there goes first |
 | The frame that a reader goes on with after some are gone is the first one there | **Proven** that a group counts each whole frame that it dropped ([`Group`](rattle/track_parts/src/group.rt)). That the reader is told of that count is **tested** |
 | Everyone who waits for a datagram is woken once the next one or the end comes | **Proven** ([`Held`](rattle/track_datagrams/src/held.rt)) |
 | What is billed is never more than the maximum. It is the sum of all bills, and each account has the sum of its own | **Proven** ([`Ledger`](rattle/track_ledger/src/ledger.rt)) |
@@ -2467,7 +2472,7 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 
 ### Beside `moq-net`
 
-`just parity moq_track` runs seven scripts on `moq-net`'s own code and on ours, each on 500,000 random inputs, but `ahead` on 15,625, since it fills frames of 4 MiB. One of those of `late` [still differs](https://github.com/kixel-ai/rattle2/issues/221). After each step, both have to say the same:
+`just parity moq_track` runs eight scripts on `moq-net`'s own code and on ours, each on 500,000 random inputs, but `ahead` on 15,625, since it fills frames of 4 MiB. After each step, both have to say the same:
 
 | Script | What it does |
 |---|---|
@@ -2477,15 +2482,24 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 | [`moves`](parity/wire/moq-net/moves.rs) | Readers ask for groups, from a route that breaks off or that another one replaces |
 | [`heads`](parity/wire/moq-net/heads.rs) | A session is over its budget, so that live groups lose their middle, and keep their first frames for new readers. Compares the newest group, its newest frame, and whether it is over |
 | [`asked`](parity/wire/moq-net/asked.rs) | Readers change their ranges, priorities and orders, and the publisher sees what they add up to |
+| [`wanted`](parity/wire/moq-net/wanted.rs) | One subscriber has up to four ranges, which overlap, change and end, in both orders, over groups that come late, end, fail, come again and expire. Compares which groups it is given, in which order, when it has to wait, whether it was woken before each, and when its ranges are over |
 | [`datagrams`](parity/wire/moq-net/datagrams.rs) | Datagrams of up to 64 KiB, and readers with priorities, some of whom come too late |
 
 What differs from `moq-net`, which the scripts leave out:
 
 - **Room.** Ours has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. `hold` then has the writer wait until there is room, also if there was no memory for a slab, and drops its group once it got nowhere for the config's `grace`. `moq-net` never waits for memory. Small groups that moved to the heap can take up to half of the slabs' room beside them, which `allocated` leaves out. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
 - **Two tracks can't show one group.** It is in one track.
-- **What one reader reads.** `moq-net`'s has any number of ranges by time, finds their groups itself, and can take the newest first, or each as it comes. Ours reads one run of groups by their keys, in order. So its caller finds the first and last one of a range, and opens a reader for each range. What all of them ask the publisher for adds up to the same in both. A group's key is the time where it starts, so `newest` finds the one that a time is in. If that one ended by then, `moq-net` starts at the next one, and ours starts there. Ours can't yet take [the newest first](https://github.com/kixel-ai/rattle2/issues/206).
+- **What one reader reads.** The engine's own reader takes one run of groups by their keys, in order. `track_subscriber` has any number of ranges by time, and takes them in one order, as `moq-net`'s `track::Subscriber` does: that of the range with the highest priority. `moq-net` can also give each group as it comes, says which ones it left out, and asks the source for those that were evicted. Ours does none of these, so a range ends without the groups that are gone.
+- **Which groups a subscription waits for.** These cases differ, so `wanted` leaves them out or compares no more after them:
+  - `moq-net` may give a group once more that left the ranges and came back, or wait for it for good. Ours never does.
+  - Once a later group was given, `moq-net` forgets missing ones that would be too late. Ours keeps them until the engine gives them up, so it still gives one that comes to a range that waits longer now, and says later that its ranges are over.
+  - A group between two ranges makes the ones before it late in ours, and not in `moq-net`.
+  - If a group fails that a range had yet to get, and that range starts before all that is there, `moq-net` waits for good, and ours is over.
+  - If the ranges leave a group that was too late for its publisher's own limit, and come back, `moq-net` may give it after all, once a later group failed or another one came between. Ours doesn't.
+  - If a group that was too late fails and comes again, and what made it late failed too, `moq-net` gives it. Ours remembers that it was late.
 - **Batches.** `moq-net` takes frames in batches, counts them as read before it gives them, and still gives them once their group is aborted. The scripts' readers take whole batches, or all that is there, where both count the same.
 - **Gaps.** `moq-net`'s reader decides that a missing group is too late when it takes the group before it, and ours when it comes to the gap. So ours still gives one that lands in between, in order. That shows only if the reader's range ends before the next group. A group whose reader has more time again is waited for again in ours, if nobody passed it yet.
+- **A group that comes again.** `moq-net`'s reader in order still knows that it was dropped, if that was after the reader took the group before it. If the new one is too late when the reader comes to it, it isn't given any more. [Ours gives it](https://github.com/kixel-ai/rattle2/issues/221) if the group that made it late is dropped.
 - **Who is told when.** The most patient reader says how long all of them wait for a missing group. If that one's budget shrinks, `moq-net` wakes the others when the old time is up, and ours at once.
 - **Skips.** `moq-net` drops the unfinished groups in a range that a publisher skips, and refuses those that come later. Ours leaves them alone, and the publisher aborts them.
 - **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller.
@@ -2500,9 +2514,9 @@ What differs from `moq-net`, which the scripts leave out:
 
 `cache`, `ahead`, `moves` and `heads` ask about costs, windows and routes, for which `js/net` has its own rules, so we didn't compare those.
 
-**What the scripts see.** We planted 18 mistakes in the engine by hand, such as three asks where two are allowed, a deadline one tick late, or a shorter budget that wakes nobody. The scripts saw 16, and the proof refused another. `<` for `<=` at the edge of the pacing window stays unseen.
+**What the scripts see.** We planted 18 mistakes in the engine by hand, such as three asks where two are allowed, a deadline one tick late, or a shorter budget that wakes nobody. The scripts saw 16, and the proof refused another. `<` for `<=` at the edge of the pacing window stays unseen. In `track_subscriber` we planted four: a group that two ranges get twice, a wait for a missing group, a range that starts one group late, and a group that isn't given if it failed and comes again. Of 20,000 inputs, `wanted` saw the first three in 7% to 44%, and the last in 6. The proof refused the first two.
 
-**The Rust is tested** on [1,122 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`, and on 405 inputs to each of nine functions that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes about one in 24.
+**The Rust is tested** on [1,284 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`, and on 447 inputs to each of ten functions that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes about one in 24.
 
 **It takes fewer instructions than `moq-net`**, also for one reader. `just rs-bench moq_track` writes groups to a full cache of 64 KiB, and each reader reads every frame as it comes. Instructions for one group:
 
@@ -2523,6 +2537,17 @@ Timestamps, budgets that change and the pace cost the engine 16% to 40% more for
 These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 2.2 times as much for the recorded `ahead`, 1.8 times for `datagrams` and 1.1 times for `heads`. `memcpy` and `memset` are 98% of `ahead`. `memset` clears slabs whose memory was used before, and [counts for more than it costs](#what-a-count-of-instructions-misses). For threads there would be [one engine each](#workers).
 
 [moq#13065](https://github.com/moq-dev/moq/pull/13065) made a group dearer for one reader, from 242,000 instructions to 375,000, through a relay's whole front. The engine has no such layer, so that number isn't compared here.
+
+**A subscription costs a third of `moq-net`'s,** for each group that it is given: one reader takes 1,024 groups of one frame with `poll_recv_group` or `track_subscriber`, without reading the frame. Instructions beyond those of the same track with no reader:
+
+| The groups are read | `moq-net` | `track_subscriber` | The engine's reader, as `session_tracks` uses it |
+|---|---:|---:|---:|
+| as they come | 17,291 | 5,480 | 1,550 |
+| in the end | 14,389 | 5,316 | 2,166 |
+
+This is for groups with nothing missing between them. Where one may still come between any two, each is a run of its own until the engine gives those up. Each group that is given then takes about 1,200 instructions more for every such run whose groups are still in the cache.
+
+So [`session_tracks`](#sessions) keeps its own search, which costs less, until it serves more than one range. It wouldn't get shorter by itself: it tells the peer each run of groups that it left out, which `track_subscriber` doesn't say.
 
 ### What each lever is worth
 

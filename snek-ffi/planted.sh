@@ -51,7 +51,10 @@ one() {
 	local mistake=$1 test=$2 message=$3 status=0
 	local features=planted
 	[ "$test" != "c moq_wire" ] || features+=,moq_wire
-	if [ "$test" = go ]; then
+	if [ "$test $(uname)" = "go Darwin" ]; then
+		echo "not on a Mac: $mistake"
+		return
+	elif [ "$test" = go ]; then
 		GO_MISTAKE=$mistake PROGRAMS=go snek-ffi/test.sh --features planted >"$out/$mistake" 2>&1 || status=$?
 	elif [[ "$test" = "c "* ]]; then
 		MIR2RS_PLANTED=$mistake PROGRAMS=${test#c } snek-ffi/test.sh --no-default-features --features "$features" >"$out/$mistake" 2>&1 || status=$?
@@ -64,8 +67,8 @@ one() {
 	return 1
 }
 
-# The same tests see nothing wrong without a mistake.
-cargo test -q -p snek-ffi --features planted >"$out/right" 2>&1 || { cat "$out/right" >&2 && exit 1; }
+# The same tests see nothing wrong without a mistake. A doctest would have none, and another Cargo can replace what it links.
+cargo test -q -p snek-ffi --lib --tests --features planted >"$out/right" 2>&1 || { cat "$out/right" >&2 && exit 1; }
 failed=0
 while IFS='|' read -r mistake test message; do
 	read -r mistake <<<"$mistake"

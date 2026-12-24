@@ -86,6 +86,10 @@ messages() {
 # memory where C could keep them. Nothing may wait for longer than a minute.
 go() {
 	local it folder
+	if [ "$(uname)" = Darwin ]; then
+		echo "Go has no AddressSanitizer on a Mac, so nothing tests its package here"
+		return
+	fi
 	folder=$(dirname "$library")
 	mkdir "$out/go"
 	cp -r snek-ffi/go/. "$out/go"
@@ -123,4 +127,4 @@ if ! comm -13 "$out/called" "$out/exported" >"$out/uncalled" || [ -s "$out/uncal
 	cat "$out/uncalled" >&2
 	exit 1
 fi
-echo "C and Go agree, in $(wc -l <"$out/exported") functions of C"
+echo "all agree, in $(wc -l <"$out/exported") functions of C"

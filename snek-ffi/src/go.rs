@@ -12,7 +12,7 @@ use crate::ir::{Access, Arg, Collection, Field, Function, Int, Mutability, Recei
 use crate::name::{escape, snake};
 use crate::package::STD_HEADER;
 use rattle_ir::plant;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
 mod test;
@@ -193,6 +193,16 @@ impl Writer<'_> {
             self.function(owner.as_ref(), function)
                 .map_err(within(&function.path))?;
         }
+        // Each free that something calls. One that got a pointer to a result would else move that to the heap.
+        let calls = self.out.split("C.").skip(1);
+        let calls = calls.filter_map(|it| Some(it.split_once('(')?.0));
+        let frees: BTreeSet<String> = calls
+            .filter(|it| {
+                it.ends_with("_free") && !it.contains(|it: char| it != '_' && !it.is_alphanumeric())
+            })
+            .map(String::from)
+            .collect();
+        frees.iter().for_each(|it| self.fast(it));
         Ok(())
     }
 
@@ -489,7 +499,6 @@ impl Writer<'_> {
              func lift_{c}(c *C.{c}) *{name} {{\n\tif c == nil {{\n\t\treturn nil\n\t}}\n\tit := new({name})\n\t{start}\n}}\n",
             docs(&it.docs, "")
         ));
-        self.fast(&format!("{c}_free"));
         Ok(())
     }
 

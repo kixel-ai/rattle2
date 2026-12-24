@@ -22,7 +22,8 @@ Paths are those of rust2's [`4c9ccf9e`](https://github.com/kixel-ai/rust2/tree/4
 | `ffi/ir`, `ffi/cli`, `ffi/c`, `ffi/std` | Ported to [`snek-ffi`](/snek-ffi) and [`snek-std`](/snek-std) |
 | `ffi/cpp` | Ported by [C++ and one library of several crates](/quest/m13/rattle-ir-and-ffi-core.md) |
 | `ffi/py`, `ffi/kt` | Ported by [Python and Kotlin](/quest/m13/ffi-python-and-kotlin.md) |
-| `ffi/swift`, `ffi/go`, `ffi/runtime/go` | Ported by [Swift and Go](/quest/m13/ffi-swift-and-go.md). Dart and C# (deleted from rust2 on 2026-12-11) are dropped unless requested |
+| `ffi/go`, `ffi/runtime/go` | Ported to [`go.rs`](/snek-ffi/src/go.rs), for what `moq_wire` and `slab` have |
+| `ffi/swift` | Ported by [Swift](/quest/m13/ffi-swift-and-go.md). Dart and C# (deleted from rust2 on 2026-12-11) are dropped unless requested |
 | `ffi/node`, and React Native, deleted that day too | Ported by [Node and React Native](/quest/m13/ffi-node-and-react-native.md) |
 | `ffi/release`, `ffi/pack` | Ported by [the packager](/quest/m13/ffi-release.md) |
 | `bench/ffi`, `ffi/tests`, `ffi/fixtures` | Each language's quest takes the tests and measurements that apply to a Rattle crate |

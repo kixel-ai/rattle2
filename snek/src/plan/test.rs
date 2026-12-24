@@ -1,5 +1,6 @@
 use super::*;
 use crate::simulate::{file, foreign, library, logic, plan, printing, program, stacked, tools};
+use alloc::collections::BTreeSet;
 
 const PROVE: Mode = Mode::Prove { executable: None };
 
@@ -91,6 +92,18 @@ fn each_file_that_a_command_names_is_there() {
         ),
         (program("b"), Mode::Trial { only: Vec::new() }),
         (program("b"), Mode::Unproved),
+        (
+            program("b"),
+            Mode::Entry {
+                path: "b::f".to_owned(),
+            },
+        ),
+        (
+            program("b"),
+            Mode::Marks {
+                functions: file("functions"),
+            },
+        ),
         (program("b"), Mode::Foreign),
         (library("b"), Mode::Foreign),
         (library("b"), joined(None)),
@@ -410,5 +423,34 @@ fn a_crate_sees_only_what_it_uses() {
     ] {
         let refused = Plan::new().add(crates, &PROVE, &logic(), &tools(), None);
         assert!(matches!(refused, Err(Error::NotBelow(_, dep)) if dep == name));
+    }
+}
+
+#[test]
+fn only_a_count_outlives_its_run() {
+    let programs = Programs {
+        crate_name: "b".to_owned(),
+        programs: ["now", "base"].map(crate::simulate::file).into(),
+        cases: crate::simulate::file("cases"),
+        entries: 2,
+        lacks: vec![1],
+    };
+    let mut plan = Plan::new();
+    let (count, time) = (plan.count(&programs, "/nix/store/v"), plan.time(&programs));
+    // What the base lacks isn't timed there.
+    assert!(
+        plan.step(time)
+            .unwrap()
+            .command
+            .ends_with(&words(["2", "2", "1"]))
+    );
+    // Another Valgrind may count another number.
+    assert_ne!(count, plan.count(&programs, "/nix/store/w"));
+    for (id, is_reusable) in [(count, true), (time, false)] {
+        let step = plan.step(id).unwrap();
+        assert_eq!(step.kind.is_reusable(), is_reusable);
+        assert!(!step.kind.proves() && step.outputs == [MEASURED]);
+        let inputs: Vec<_> = step.inputs.keys().map(String::as_str).collect();
+        assert_eq!(inputs, ["/cases.txt", "/programs/0", "/programs/1"]);
     }
 }

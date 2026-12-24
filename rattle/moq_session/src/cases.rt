@@ -1,10 +1,10 @@
 //! What Rattle's interpreter and the translation both run, to compare them. Each says 0 as soon as something is wrong.
 
-use crate::edge::{Endpoint, Event, Group, Limits, Reader, Start, Step, Stream, Track};
+use crate::edge::{Config, Endpoint, Estimate, Event, Group, Limits, Probing, Reader, Rights, Start, Step, Stream, Track};
 
 /// Bytes that say what to do, and 0 after the last.
-struct Script<'a> {
-    rest: &'a [u8],
+pub(crate) struct Script<'a> {
+    pub(crate) rest: &'a [u8],
 }
 
 impl<'a> Drop for Script<'a> {
@@ -12,7 +12,7 @@ impl<'a> Drop for Script<'a> {
 }
 
 impl<'a> Script<'a> {
-    fn byte(&mut self) -> usize
+    pub(crate) fn byte(&mut self) -> usize
         ensures { result < 256 }
     {
         match self.rest.split_first() {
@@ -25,15 +25,15 @@ impl<'a> Script<'a> {
     }
 }
 
-fn fold(hash: u64, word: u64) -> u64 {
+pub(crate) fn fold(hash: u64, word: u64) -> u64 {
     (hash ^ word).wrapping_mul(0x100000001b3)
 }
 
-const START: u64 = 0xcbf29ce484222325;
+pub(crate) const START: u64 = 0xcbf29ce484222325;
 
 /// One direction of a stream. It holds few bytes, so that writers have to wait.
 #[derive(Drop)]
-struct Lane {
+pub(crate) struct Lane {
     /// Which end sends.
     from: usize,
     sender: Stream,
@@ -74,13 +74,23 @@ impl Lane {
 
 /// Two endpoints, and what is between them.
 #[derive(Drop)]
-struct Pair {
-    ends: Vec<Endpoint>,
-    lanes: Vec<Lane>,
-    hash: u64,
+pub(crate) struct Pair {
+    pub(crate) ends: Vec<Endpoint>,
+    pub(crate) lanes: Vec<Lane>,
+    /// For each kind of lane, how many of the first ones all have a receiver.
+    accepted: Vec<usize>,
+    pub(crate) hash: u64,
     /// How the subscription ended: 0 if it didn't, or a code after 10.
-    outcome: u64,
-    is_wrong: bool,
+    pub(crate) outcome: u64,
+    /// How many did.
+    pub(crate) ended: usize,
+    pub(crate) is_wrong: bool,
+    /// What the ends heard that isn't about a subscription, and which end.
+    pub(crate) heard: Vec<(usize, Event)>,
+    /// The first end may send none of its track now.
+    pub(crate) is_barred: bool,
+    /// Which end closed the connection, and with what code. Nothing arrives any more.
+    pub(crate) closed: Option<(usize, u32)>,
 }
 
 /// The byte at a place of a group.
@@ -89,7 +99,12 @@ fn wanted(key: u64, at: u64) -> u8 {
 }
 
 impl Pair {
-    fn end(&mut self, at: usize) -> Option<&mut Endpoint> {
+    pub(crate) fn new(ends: Vec<Endpoint>) -> Pair {
+        let accepted = [0, 0, 0, 0].to_vec();
+        Pair { ends, lanes: Vec::new(), accepted, hash: START, outcome: 0, ended: 0, is_wrong: false, heard: Vec::new(), is_barred: false, closed: None }
+    }
+
+    pub(crate) fn end(&mut self, at: usize) -> Option<&mut Endpoint> {
         self.ends.get_mut(at)
     }
 
@@ -129,6 +144,10 @@ impl Pair {
             let bytes = end.bytes(stream);
             let count = bytes.len().min(LANE_MAX.saturating_sub(lane.bytes.len()));
             let is_empty = bytes.is_empty();
+            // Its first stream has its SETUP, and the others with one direction have groups.
+            if self.is_barred && from == 0 && !lane.is_bidi && lane.sender.serial() > 0 && !is_empty {
+                self.is_wrong = true;
+            }
             if count == 0 && !is_empty {
                 lane.is_full = true;
                 return;
@@ -145,9 +164,17 @@ impl Pair {
     /// What the receiver calls a lane. It takes those of a kind in order, and none while it has too many.
     fn accept(&mut self, at: usize) -> Option<Stream> {
         let lane = self.lanes.get(at)?;
+        if lane.receiver.is_some() {
+            return lane.receiver;
+        }
         let (from, is_bidi) = (lane.from, lane.is_bidi);
         let to = 1 - from.min(1);
-        'lanes: for before in 0..at.saturating_add(1) {
+        let kind = from.min(1) * 2 + if is_bidi { 1 } else { 0 };
+        let first = self.accepted.get(kind).copied().unwrap_or(0);
+        'lanes: for before in first..at.saturating_add(1) {
+            if let Some(it) = self.accepted.get_mut(kind) {
+                *it = before;
+            }
             let Some(lane) = self.lanes.get_mut(before) else { break };
             if lane.from != from || lane.is_bidi != is_bidi || lane.receiver.is_some() {
                 continue;
@@ -168,7 +195,7 @@ impl Pair {
     }
 
     /// Does what one end asks for, until it is idle. False if it was.
-    fn drive(&mut self, from: usize) -> bool {
+    pub(crate) fn drive(&mut self, from: usize) -> bool {
         let mut moved = false;
         let mut left: u32 = 100000;
         'events: while left > 0 {
@@ -235,21 +262,31 @@ impl Pair {
                     4
                 }
                 Event::Complete(_) => {
+                    self.ended = self.ended.saturating_add(1);
                     self.outcome = 1;
                     5
                 }
                 Event::Unsubscribed(_) => {
+                    self.ended = self.ended.saturating_add(1);
                     self.outcome = 2;
                     6
                 }
                 Event::Refused(_, code) => {
+                    self.ended = self.ended.saturating_add(1);
                     self.outcome = 10 + code as u64;
                     7
                 }
                 Event::Close(code) => {
-                    self.outcome = 1000 + code as u64;
-                    self.is_wrong = true;
+                    if self.closed.is_some() {
+                        self.is_wrong = true;
+                    }
+                    self.closed = Some((from, code));
                     8
+                }
+                Event::Setup(_) => 20,
+                Event::Token(_) | Event::Granted(_) | Event::Denied(_, _) | Event::Goaway(_) | Event::Estimate(_) | Event::Target(_) => {
+                    self.heard.push((from, event));
+                    21
                 }
             };
             self.hash = fold(self.hash, word * 2 + from as u64 % 2);
@@ -260,7 +297,10 @@ impl Pair {
     }
 
     /// Lets some bytes of a lane arrive, or its end. False if there is nothing on it.
-    fn deliver(&mut self, at: usize, most: usize) -> bool {
+    pub(crate) fn deliver(&mut self, at: usize, most: usize) -> bool {
+        if self.closed.is_some() {
+            return false;
+        }
         match self.lanes.get(at) {
             Some(lane) => if lane.is_over || lane.is_held || (lane.bytes.is_empty() && !lane.fin && lane.reset.is_none()) { return false },
             None => return false,
@@ -292,7 +332,7 @@ impl Pair {
     }
 
     /// Lets all arrive.
-    fn settle(&mut self, most: usize) {
+    pub(crate) fn settle(&mut self, most: usize) {
         let mut left: u32 = 2000;
         'rounds: while left > 0 {
             left -= 1;
@@ -361,7 +401,7 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
     // The slabs are small, so that frames come in chunks.
     ends.push(Endpoint::with_limits(1 << 20, 32, 400, limits));
     ends.push(Endpoint::with_limits(1 << 20, 48, 400, limits));
-    let mut pair = Pair { ends, lanes: Vec::new(), hash: START, outcome: 0, is_wrong: false };
+    let mut pair = Pair::new(ends);
     let setup = script.byte();
     let Some(publisher) = pair.end(0) else { return 0 };
     let Some(source) = publisher.open_track() else { return 0 };
@@ -487,14 +527,14 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
         Some(publisher) => is_quiet && publisher.is_quiet(),
         None => false,
     };
-    if pair.is_wrong || hash == 0 || outcome == 0 || !is_quiet {
+    if pair.is_wrong || hash == 0 || outcome == 0 || !is_quiet || pair.closed.is_some() {
         return 0;
     }
     fold(hash, outcome).max(1)
 }
 
 /// Writes some of a frame. False if there is no room for it.
-fn write(end: &mut Endpoint, group: Group, key: u64, at: u64, len: u64, last: bool) -> bool {
+pub(crate) fn write(end: &mut Endpoint, group: Group, key: u64, at: u64, len: u64, last: bool) -> bool {
     let mut bytes = Vec::new();
     'fill: for index in 0..len.min(300) {
         bytes.push(wanted(key, at.saturating_add(index)));
@@ -503,7 +543,7 @@ fn write(end: &mut Endpoint, group: Group, key: u64, at: u64, len: u64, last: bo
 }
 
 /// Reads whatever a peer sent.
-fn hear(end: &mut Endpoint, reader: Reader, hash: u64) -> u64 {
+pub(crate) fn hear(end: &mut Endpoint, reader: Reader, hash: u64) -> u64 {
     let mut hash = hash;
     'steps: for _ in 0..5000 {
         let word = match end.poll(reader, 7) {
@@ -528,7 +568,16 @@ fn hear(end: &mut Endpoint, reader: Reader, hash: u64) -> u64 {
 /// Gives an endpoint with a track and a subscription whatever bytes a peer may send, on any of its streams.
 pub fn peer_cases(bytes: &[u8]) -> u64 {
     let mut script = Script { rest: bytes };
-    let mut end = Endpoint::new(1 << 16, 64, 64);
+    let config = Config {
+        limits: Limits { streams: 256, groups: 32 },
+        is_client: false,
+        takes_tokens: true,
+        probing: Probing::Report,
+    };
+    let mut end = Endpoint::with_config(1 << 16, 64, 64, config, Rights::all(), None, None);
+    let mut now: u64 = 0;
+    end.set_estimate(Estimate { bitrate: Some(1000), rtt: Some(10) });
+    end.want_estimate(true);
     let Some(source) = end.open_track() else { return 0 };
     end.publish("a", "v", source);
     if let Some(group) = end.begin(source, 0) {
@@ -573,7 +622,11 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
                 }
             }
             _ => {
-                if let Some(it) = stream {
+                if op / 128 == 1 {
+                    now = now.saturating_add((op / 8 % 16) as u64 * 300);
+                    end.advance(now);
+                    end.set_estimate(Estimate { bitrate: Some(now.saturating_add(1000)), rtt: Some(10) });
+                } else if let Some(it) = stream {
                     end.stopped(it, 8);
                 }
             }
@@ -609,9 +662,28 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
                 Event::Unsubscribed(_) => hash = fold(hash, 5),
                 Event::Refused(_, code) => hash = fold(hash, 500 + code as u64),
                 Event::Close(code) => hash = fold(hash, 600 + code as u64),
+                Event::Setup(_) => hash = fold(hash, 6),
+                Event::Goaway(_) => hash = fold(hash, 7),
+                Event::Estimate(_) => hash = fold(hash, end.estimate().bitrate.unwrap_or(8)),
+                Event::Target(_) => hash = fold(hash, end.target().unwrap_or(9)),
+                Event::Granted(_) => hash = fold(hash, 10),
+                Event::Denied(_, code) => hash = fold(hash, 700 + code as u64),
+                // A second for the first token, and nothing for the next.
+                Event::Token(it) => {
+                    let len = match end.token(it) {
+                        Some(token) => token.len(),
+                        None => 0,
+                    };
+                    hash = fold(hash, 800 + len as u64);
+                    if len % 2 == 1 {
+                        end.grant(it, Rights::all(), Some(now.saturating_add(1000)));
+                    } else {
+                        end.refuse(it, 2, "no");
+                    }
+                }
             }
         }
-        if turns == 0 {
+        if turns == 0 || end.due() <= now {
             return 0;
         }
         hash = fold(hash, end.held() as u64);

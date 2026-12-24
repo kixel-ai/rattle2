@@ -1,2 +1,27 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.session_parts.crate.given use
+    timers-impl-Timers-advance-given, timers-impl-Timers-clear-given, timers-impl-Timers-due-given
+from Rattle.session_parts.specs use Earliest, Later
+from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌
+
+-- The rest is as late as those that stay.
+abbrev pub timers-impl-Timers-clear {𝓁} : timers-impl-Timers-clear-given {𝓁, _}
+timers-impl-Timers-clear = record {
+  timers = λ now. (now.self.old.now ≡ now.args.self.old.now)
+      × Later now.self.old.now.nanos now.self.old.set × Later now.self.old.now.nanos now.timers-iterator;
+}
+
+abbrev pub timers-impl-Timers-due {𝓁} : timers-impl-Timers-due-given {𝓁, _}
+timers-impl-Timers-due = record {
+  timers = λ now. Later now.self.now.now.nanos now.timers-iterator
+      × Earliest now.self.now.now.nanos now.due now.timers-iterator now.self.now.set;
+}
+
+-- Each stays or was reached.
+abbrev pub timers-impl-Timers-advance {𝓁} : timers-impl-Timers-advance-given {𝓁, _}
+timers-impl-Timers-advance = record {
+  timers = λ now. Later now.self.old.now.nanos now.self.old.set
+      × (length now.reached + length now.self.old.set + length now.timers-iterator ≡ length now.args.self.old.set);
+}

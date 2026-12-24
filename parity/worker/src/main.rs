@@ -1,4 +1,4 @@
-//! What `just worker-bench` can't show: how long each reader waits for a message, and what all of it takes on the heap.
+//! What `just rs-bench worker` can't show: how long each reader waits for a message, and what all of it takes on the heap.
 //!
 //! parity-worker latency MESSAGES_PER_SECOND SECONDS READERS
 //! parity-worker heap READERS

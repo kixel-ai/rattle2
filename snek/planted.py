@@ -56,7 +56,7 @@ UNIT = [
     ("plan.rs", '            draft.add(each("--spec", specs(it)));\n            sees_specs(&mut draft, it);', '            draft.add(each("--spec", specs(it)));'),
     ("plan.rs", '            draft.reads(it.interface, it.file("rti"));\n', ""),
     ("plan.rs", "each(\"--only\", only.iter().cloned())", "each(\"--only\", only.iter().take(1).cloned())"),
-    ("plan.rs", "self != Kind::Trial", "true || self != Kind::Trial"),
+    ("plan.rs", "!matches!(self, Kind::Trial | Kind::Time)", "self != Kind::Time"),
     ("plan.rs", "            .chain(ran.iter().map(|it| it.0))\n", ""),
     ("plan.rs", "            draft\n                .reads(Some(print), slice)\n", "            draft\n                .reads(Some(print), slice)\n                .reads(Some(mir), own.file(\"mir\"))\n"),
     # What a crate has of its library only for its program.

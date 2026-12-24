@@ -20,7 +20,7 @@ Not in scope: the subscriptions, and where a new one starts in its track (`Expor
   - What a declared track has read is written before it is put aside, and `mux_order` still loses no frame and writes none twice.
   - A track is replaced only by one of its kind, only after it failed or left, and by one at a time.
   - The time limit is set once, and never moves.
-- **Compare** with `moq-mux` in `just mux`: random catalogs that change, tracks that fail, return and move, and init segments with these boxes added, left out and in 64 bits. Add real ones that other packagers wrote. Test the translation as for the fragments.
+- **Compare** with `moq-mux` in `just parity moq_mux_fmp4`: random catalogs that change, tracks that fail, return and move, and init segments with these boxes added, left out and in 64 bits. Add real ones that other packagers wrote. Test the translation as for the fragments.
 - **Plant** a returning track with a changed sample entry, a number that is given twice, and a replacement of the other kind.
 
 ## Related

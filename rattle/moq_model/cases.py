@@ -1,4 +1,4 @@
-"""Prints inputs, each as hexadecimal: every other one in `moq.txt`, which `just model-record` wrote with moq-net's answers,
+"""Prints inputs, each as hexadecimal: every other one in `moq.txt`, which `just record moq_model` wrote with moq-net's answers,
 and frames for `flate_cases`. The interpreter runs every function on all of them, a second for
 each. The last in `moq.txt` takes it too many steps."""
 

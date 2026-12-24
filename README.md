@@ -314,13 +314,13 @@ What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes
 
 | | Before, and gzipped | Now, and gzipped | What it ports, and gzipped |
 |---|---|---|---|
-| [`moq_wire`](#wire-codecs) | 449,104 and 157,326 | 404,239 and 144,226 | 1,079,257 and 273,605 |
-| [`moq_route`](#routes) | 1,192,263 and 369,617 | 761,143 and 224,479 | 873,863 and 322,689 |
-| [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,839 | 68,955 and 19,337 |
-| [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,616 | 7,876 and 3,623 | 15,989 and 6,038 |
-| [`slab`](#slabs), its store | 6,647 and 3,016 | 6,508 and 2,965 | 2,909 and 1,280 |
+| [`moq_wire`](#wire-codecs) | 449,104 and 157,326 | 411,603 and 145,351 | 1,099,175 and 278,737 |
+| [`moq_route`](#routes) | 1,192,263 and 369,617 | 763,378 and 231,356 | 873,879 and 322,658 |
+| [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,836 | 68,955 and 19,337 |
+| [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,616 | 7,876 and 3,597 | 15,989 and 6,042 |
+| [`slab`](#slabs), its store | 6,647 and 3,016 | 6,639 and 3,023 | 2,909 and 1,286 |
 
-At `"s"`, `moq_wire` went from 501,300 to 461,430, `moq_route` from 1,310,905 to 919,044, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes.
+At `"s"`, `moq_wire` went from 501,300 to 466,063, `moq_route` from 1,310,905 to 919,926, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes.
 
 - **Types and functions that differ only in names are written once**, at any level. LLVM merges such functions too, but not if their types have other names.
 - **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, also for one crate by `[profile.release.package.NAME]`, and there `swole` counts the same instructions as before, within 0.3%.
@@ -1774,16 +1774,16 @@ No contract speaks of defaults, or of what a log may show, such as a credential.
 
 | | moq's own | port | |
 |---|---:|---:|---:|
-| Reading and writing five moq-lite messages | 6,640 | 6,567 | −1% |
-| Three moq-transport messages | 6,684 | 6,477 | −3% |
-| Scripts of paths and prefixes | 4,371,469 | 3,945,270 | −10% |
-| Live ranges | 10,303,754 | 8,490,087 | −18% |
-| The ledger | 5,746,257 | 5,111,744 | −11% |
-| Its steps for 2,000 groups in order | 1,226,093 | 946,180 | −23% |
-| The same, with 10 in 256 late | 1,466,850 | 1,154,774 | −21% |
-| With 100 in 256 late | 3,176,041 | 2,228,933 | −30% |
-| Object properties | 5,492,464 | 4,032,679 | −27% |
-| Namespace requests | 6,628,572 | 6,359,130 | −4% |
+| Reading and writing five moq-lite messages | 6,672 | 6,647 | 0% |
+| Three moq-transport messages | 6,683 | 6,593 | −1% |
+| Scripts of paths and prefixes | 4,395,837 | 3,948,629 | −10% |
+| Live ranges | 10,394,940 | 8,554,875 | −18% |
+| The ledger | 5,866,855 | 5,102,149 | −13% |
+| Its steps for 2,000 groups in order | 1,148,093 | 898,183 | −22% |
+| The same, with 10 in 256 late | 1,376,773 | 1,103,444 | −20% |
+| With 100 in 256 late | 3,072,850 | 2,159,756 | −30% |
+| Object properties | 5,615,457 | 4,064,052 | −28% |
+| Namespace requests | 6,390,492 | 6,329,080 | −1% |
 
 The last two took 30% and 45% more than moq's until [the port stopped allocating for them](#what-each-lever-is-worth). It still allocates each path, where moq keeps short ones inline.
 
@@ -1861,23 +1861,24 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 ### Beside moq's own TypeScript
 
-`just ffi-js` gives the same calls to [`moq/js`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/js), at the commit that we ported: about 10,900 to the 19 of our `auth` functions that it has too, and about 1,200 to two of `mux`. It needs the network, so `just ci` doesn't run it. This is **tested** only. The errors there are texts without codes, so we compare whether it refuses, not why. It has no parser for Annex B or AV1 units to compare with.
+`just ffi-js` gives the same calls to [`moq/js`](https://github.com/moq-dev/moq/tree/e54eebe875009541acfb8c8ca45a0dfe40c4c987/js), at the commit that `moq_auth` ports: about 11,400 to the 19 of our `auth` functions that it has too, and about 1,200 to two of `mux`. It needs the network, so `just ci` doesn't run it. This is **tested** only. The errors there are texts without codes, so we compare whether it refuses, not why. It has no parser for Annex B or AV1 units to compare with.
 
 [A rule](parity/js/compare.ts) explains each difference, and anything else fails. We copy none of them:
 
 | | `moq/js` | Calls |
 |---|---|---|
-| `GrantSchema` | Doesn't look at the clock, so it takes an expired grant | 59 |
+| `GrantSchema` | Doesn't look at the clock, so it takes an expired grant | 92 |
+| `GrantSchema`, `ScopeSchema`, `Claims` | Count a list of over 1,024 prefixes as it is written. Ours counts a token's and a scope's in `Fields.read`, and a grant's without what it says twice | 3 |
 | `Scope.allows`, `ScopeSchema`, `GrantSchema`, `writtenAccess` | Read the pattern `foo/**` as `foo`, as a parsed key's scope has it. Ours take prefixes alone, as Rust does, and `Fields.read` or `read_pattern` gives those of a document. Unread, a pattern is refused, and `allows` nothing | 15 |
-| `Timestamp.as` | Refuses a time or a timescale past 2^53 | 227 |
+| `Timestamp.as` | Refuses a time or a timescale past 2^53 | 242 |
 | | Gives fractions of a tick, where ours is the nearest tick | the rest |
-| `decodeDataSegment` | Refuses a time past 2^53 | 44 |
-| | Refuses a `trun` that has the first sample's flags only ahead of its table | 41 |
-| | Refuses up to 7 bytes behind the last box | 17 |
-| | Refuses samples that don't follow each other from the start of the `mdat` | 15 |
-| | Gives an empty list for a fragment without samples, where ours is an error | 12 |
-| | Says 0 where a sample ahead of another has no duration, where ours is an error | 7 |
-| | Takes a fragment without a `tfdt` as one at 0, or one without a `tfhd` | 6 and 2 |
+| `decodeDataSegment` | Refuses a time past 2^53 | 38 |
+| | Refuses a `trun` that has the first sample's flags only ahead of its table | 44 |
+| | Refuses up to 7 bytes behind the last box | 13 |
+| | Refuses samples that don't follow each other from the start of the `mdat` | 13 |
+| | Gives an empty list for a fragment without samples, where ours is an error | 17 |
+| | Says 0 where a sample ahead of another has no duration, where ours is an error | 12 |
+| | Takes a fragment without a `tfdt` as one at 0, or one without a `tfhd` | 6 and 1 |
 | | Gives a negative time | 2 |
 | | Rounds to microseconds, where ours keeps the track's timescale | the rest |
 

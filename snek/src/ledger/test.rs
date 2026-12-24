@@ -44,6 +44,31 @@ fn only_a_proof_says_proven() {
         matches!(last(&crates, &trial(&["b::f", "b::g"])), Standing::Trial(it) if it.only() == ["b::f", "b::g"])
     );
     assert_eq!(last(&program, &Mode::Unproved), Standing::Unproved);
+    assert_eq!(last(&program, &Mode::Foreign), Standing::Unproved);
+}
+
+#[test]
+fn what_rests_on_foreign_code_never_says_proven() {
+    let mut world = World::default();
+    let mut foreign = library("a");
+    foreign.is_foreign = true;
+    let mut standings =
+        |crates: &[Crate], mode: &Mode| world.standings(&plan(crates, mode), Policy::Reuse);
+    // Neither do the crates above it.
+    let all = standings(&[library("z"), foreign.clone(), library("b")], &PROVE);
+    assert!(matches!(all["rattle/z"], Standing::Proven(_)));
+    for name in ["rattle/a", "rattle/b"] {
+        assert!(matches!(&all[name], Standing::Conditional(it) if it.axioms().is_none()));
+        assert_eq!(all[name].was(), Some(Was::Conditional));
+    }
+    let mut joined = |axioms| {
+        let image = file("image");
+        let crates = [foreign.clone(), program("c")];
+        standings(&crates, &Mode::Joined { image, axioms }).remove("rattle/c")
+    };
+    let proven = joined(Some(["a".to_owned()].into()));
+    assert!(matches!(proven, Some(Standing::Conditional(it)) if it.axioms().is_some()));
+    assert_eq!(joined(None), Some(Standing::Unproved));
 }
 
 #[test]

@@ -1,0 +1,28 @@
+//! moq-json's values and frames: which JSON is taken, which frames bring a reader to a new value, and what a reader makes of
+//! them. Text and `serde` stay in Rust, which passes each value as a block of bytes that `moq_json_doc` describes.
+//!
+//! It is a program because only a program has the MIR that `mir2rs` translates.
+
+#![total]
+#![never_panics]
+
+pub mod decoder;
+pub mod encoder;
+
+/// Why a frame or a value is refused.
+#[derive(Clone, Copy, Drop)]
+pub enum Error {
+    /// It isn't a value that `moq_json_doc` takes.
+    Refused(moq_json_doc::Error),
+    /// It is larger than the limit.
+    TooLarge,
+    /// A delta came before any snapshot.
+    MissingSnapshot,
+}
+
+/// The largest block of a value. Two of them, and the patch between them, have lengths of 32 bits.
+pub const MAX_BLOCK: usize = 0x4000_0000;
+
+fn main() -> u8 {
+    0
+}

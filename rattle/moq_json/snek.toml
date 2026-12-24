@@ -1,0 +1,1 @@
+deps = ["moq_json_doc", "moq_json_patch"]

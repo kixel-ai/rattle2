@@ -41,6 +41,14 @@ pub fn read(block: &[u8]) -> Result<Value<'_>, Error>
     Ok(value(open(block)?))
 }
 
+/// The value of a block that was checked before.
+pub fn view(block: &[u8]) -> Value<'_>
+    requires { specs.IsDocument block.now }
+    ensures { block.now ≡ specs.spelled [] result }
+{
+    value(first(block))
+}
+
 /// The value of a member.
 #[inline(always)]
 fn value(it: Member<'_>) -> Value<'_>

@@ -1,0 +1,232 @@
+//! Which frames bring a reader to each value.
+
+use core::mem::swap;
+use moq_json_doc::{open, view, Value};
+use moq_json_patch::change;
+
+use crate::{Error, MAX_BLOCK};
+
+/// The most frames in a group, its snapshot among them, so that a reader who joins late can still get the snapshot.
+pub const MAX_FRAMES: u32 = 256;
+
+/// The most bytes of text in a group, as moq-net's cache holds no more.
+pub const MAX_GROUP_BYTES: u64 = 32 << 20;
+
+#[derive(Clone, Copy, Drop)]
+pub enum Kind {
+    /// The whole value, which starts a group.
+    Snapshot,
+    /// A merge patch, which goes after the last frame of the group.
+    Delta,
+}
+
+/// What becomes of a frame whose text has this length.
+#[derive(Clone, Copy, Drop)]
+pub enum Offer {
+    /// Send it, and then commit.
+    Send,
+    /// The group has no room for the delta, so a snapshot is staged in its place. Write and offer that.
+    Instead,
+    /// No group has room for this snapshot. Nothing is staged, and readers keep the last value.
+    TooLarge,
+    /// Nothing was staged.
+    Nothing,
+}
+
+/// The value that readers have, and the frame that brings them to the next.
+#[derive(Drop)]
+pub struct Encoder {
+    /// The last value that was committed, or nothing before the first.
+    last: Vec<u8>,
+    next: Vec<u8>,
+    patch: Vec<u8>,
+    staged: Option<Kind>,
+    /// How long the text of the staged frame is, once it was offered.
+    text: Option<u64>,
+    group_bytes: u64,
+    /// None if the next frame has to start a group.
+    group_frames: u32,
+    max_group_bytes: u64,
+    deltas: bool,
+    ghost valid: { specs.Encoding last next patch staged text group_bytes group_frames max_group_bytes },
+}
+
+impl Encoder {
+    /// Without `deltas`, each value is a snapshot. A group has at most `max_group_bytes` of text, or [`MAX_GROUP_BYTES`] if
+    /// that is less.
+    pub fn new(max_group_bytes: u64, deltas: bool) -> Encoder
+        ensures { result.last ≡ [] }
+    {
+        let most = if max_group_bytes < MAX_GROUP_BYTES { max_group_bytes } else { MAX_GROUP_BYTES };
+        Encoder {
+            last: Vec::new(),
+            next: Vec::new(),
+            patch: Vec::new(),
+            staged: None,
+            text: None,
+            group_bytes: 0,
+            group_frames: 0,
+            max_group_bytes: most,
+            deltas,
+        }
+    }
+
+    /// Stages the frame that brings readers to this value, or gives `None` if they have it. A frame that is still staged
+    /// counts as lost.
+    pub fn update(&mut self, value: &[u8]) -> Result<Option<Kind>, Error>
+        ensures last { self.new.last ≡ self.old.last }
+        ensures same { result ≡ Ok None → value.now ≡ self.old.last }
+        ensures staged {
+            (kind : _) → result ≡ Ok (Some kind)
+              → (self.new.staged ≡ Some kind) × (self.new.text ≡ None) × (self.new.next ≡ value.now)
+        }
+        ensures takes {
+            specs.IsDocument value.now → length value.now ≤ 0x40000000 → (staged : _) × (result ≡ Ok staged)
+        }
+    {
+        if self.staged.is_some() {
+            self.reset();
+        }
+        if value.len() > MAX_BLOCK {
+            return Err(Error::TooLarge);
+        }
+        if let Err(error) = open(value) {
+            return Err(Error::Refused(error));
+        }
+        if self.group_frames > 0 && self.last.as_slice() == value {
+            return Ok(None);
+        }
+        self.next.clear();
+        self.next.extend_from_copies(value);
+        self.patch.clear();
+        let mut kind = Kind::Snapshot;
+        if self.deltas && self.group_frames > 0 && self.group_frames < MAX_FRAMES {
+            if change(&self.last, &self.next, &mut self.patch) {
+                kind = Kind::Delta;
+            }
+        }
+        self.staged = Some(kind);
+        self.text = None;
+        Ok(Some(kind))
+    }
+
+    /// Stages a snapshot of the last value, for a reader who wants a new group. There is none before the first value.
+    pub fn restate(&mut self) -> bool
+        ensures last { self.new.last ≡ self.old.last }
+        ensures staged {
+            result ≡ true
+              → (self.new.staged ≡ Some specs.Snapshot) × (self.new.text ≡ None) × (self.new.next ≡ self.old.last)
+        }
+        ensures before { result ≡ false → self.old.last ≡ [] }
+    {
+        if self.staged.is_some() {
+            self.reset();
+        }
+        if self.last.is_empty() {
+            return false;
+        }
+        self.next.clear();
+        self.next.extend_from_copies(&self.last);
+        self.staged = Some(Kind::Snapshot);
+        self.text = None;
+        true
+    }
+
+    /// The staged frame, a block to write as text, or nothing.
+    pub fn frame(&self) -> &[u8]
+        ensures {
+            (frame : _) → specs.staged_frame self.now.staged self.now.next self.now.patch ≡ Some frame → result.now ≡ specs.block_of frame
+        }
+    {
+        match self.staged {
+            Some(Kind::Snapshot) => &self.next,
+            Some(Kind::Delta) => &self.patch,
+            None => &[],
+        }
+    }
+
+    /// Says how long the text of the staged frame is. A frame has to be offered before it is committed.
+    pub fn offer(&mut self, text: u64) -> Offer
+        ensures last { self.new.last ≡ self.old.last }
+        ensures next { self.new.next ≡ self.old.next }
+        ensures send {
+            result ≡ specs.Send
+              → (self.new.staged ≡ self.old.staged) × (self.new.text ≡ Some text) × (self.new.patch ≡ self.old.patch)
+        }
+        ensures instead { result ≡ specs.Instead → self.new.staged ≡ Some specs.Snapshot }
+    {
+        match self.staged {
+            None => Offer::Nothing,
+            Some(Kind::Snapshot) => {
+                if text > self.max_group_bytes {
+                    self.staged = None;
+                    self.text = None;
+                    return Offer::TooLarge;
+                }
+                self.text = Some(text);
+                Offer::Send
+            }
+            Some(Kind::Delta) => {
+                if text > self.max_group_bytes - self.group_bytes {
+                    self.staged = Some(Kind::Snapshot);
+                    self.text = None;
+                    return Offer::Instead;
+                }
+                self.text = Some(text);
+                Offer::Send
+            }
+        }
+    }
+
+    /// The frame that was offered is sent, so its value is the last. It says whether there was one.
+    pub fn commit(&mut self) -> bool
+        ensures sent {
+            result ≡ true
+              → (frame : specs.Frame) × (specs.staged_frame self.old.staged self.old.next self.old.patch ≡ Some frame)
+                × specs.Sent self.old.last frame self.new.last × (self.new.last ≡ self.old.next)
+        }
+        ensures nothing { result ≡ false → self.new ≡ self.old }
+    {
+        let Some(kind) = self.staged else {
+            return false;
+        };
+        let Some(text) = self.text else {
+            return false;
+        };
+        swap(&mut self.last, &mut self.next);
+        match kind {
+            Kind::Snapshot => {
+                self.group_bytes = text;
+                self.group_frames = 1;
+            }
+            Kind::Delta => {
+                self.group_bytes += text;
+                self.group_frames += 1;
+            }
+        }
+        self.staged = None;
+        self.text = None;
+        true
+    }
+
+    /// Has the next frame be a snapshot, since the staged one was lost or its group ended.
+    pub fn reset(&mut self)
+        ensures last { self.new.last ≡ self.old.last }
+        ensures none { (self.new.staged ≡ None) × (self.new.text ≡ None) × (self.new.group_frames ≡ 0) }
+    {
+        self.staged = None;
+        self.text = None;
+        self.group_bytes = 0;
+        self.group_frames = 0;
+    }
+
+    /// The last value that was committed.
+    pub fn value(&self) -> Option<Value<'_>>
+        ensures { (value : _) → result ≡ Some value → self.now.last ≡ specs.spelled [] value }
+    {
+        if self.last.is_empty() {
+            return None;
+        }
+        Some(view(&self.last))
+    }
+}

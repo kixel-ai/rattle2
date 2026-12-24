@@ -1,0 +1,59 @@
+-- What the encoder stages brings the next value.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Encoder ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json.crate.needs use
+    encoder-impl-Encoder-update-invariant_of-self-goal, encoder-impl-Encoder-update-returns-then-eq-clause-same-goal
+from Rattle.moq_json.specs.Lemmas.Converges use no_document
+from Rattle.moq_json_patch.specs.Lemmas.Restores use same_text
+from Rattle.moq_json_patch.specs.Lemmas.Writes use same_equality
+from native.List use length
+from std.List use [], ◌++◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub encoder-impl-Encoder-update-returns-then-eq-clause-same {𝓁} :
+    encoder-impl-Encoder-update-returns-then-eq-clause-same-goal {𝓁}
+encoder-impl-Encoder-update-returns-then-eq-clause-same known _ =
+    let equal : known.as_slice.result.now ≡ known.args.value.now =
+      same_text known.as_slice.result.now known.args.value.now
+        (sym (same_equality known.as_slice.result.now known.args.value.now) ∙ sym known.eq.ensures.value ∙ known.if-eq.is) in
+    let last : known.if-is_some.self.last ≡ known.args.self.old.last = elim known.if-is_some.branch [
+      | inl way ↦ ap (λ self. self.last) way.self-is ∙ way.reset.ensures.last
+      | inr way ↦ ap (λ self. self.last) way.self-is
+      ] in
+    sym equal ∙ known.as_slice.ensures.value ∙ last
+
+pub encoder-impl-Encoder-update-invariant_of-self {𝓁} : encoder-impl-Encoder-update-invariant_of-self-goal {𝓁}
+encoder-impl-Encoder-update-invariant_of-self known =
+    let valid = known.ranges-if-is_some.self-invariant.valid in
+    let (document, _) = known.«open».ensures.sound _ known.in-Ok.is in
+    let next : known.borrow-extend_from_copies.new ≡ known.args.value.now =
+      known.extend_from_copies.ensures.value
+      ∙ ap (λ out. out ++ known.args.value.now) known.clear.ensures.empties in
+    record { valid = record {
+      last_held = valid.last_held;
+      started = valid.started;
+      next_held = λ _. (λ none. no_document _ document (ap length (sym next ∙ none)),
+        (λ _. rw next document, rw next (omega (known.if-len-gt1073741824.is, known.len.ensures.value)), omega));
+      brings = λ delta. elim known.after-if-deltas.branch [
+        | inl way ↦ elim way.if-change.branch [
+            | inl brought ↦
+                let last : way.deref.result.now ≡ known.if-is_some.self.last = grind only (way.deref.ensures.value) in
+                let to : way.deref-then-group_frames-lt256.result.now ≡ known.borrow-extend_from_copies.new =
+                  grind only (way.deref-then-group_frames-lt256.ensures.value) in
+                (valid.started way.if-group_frames-gt0-then-deltas.is,
+                  rw (sym last, sym to, way.self-patch-is) (way.change.ensures.value brought.if-change.is),
+                  way.if-group_frames-lt256.is)
+            | inr not ↦ absurd (grind only (delta, way.kind-is, not.kind-is))
+            ]
+        | inr way ↦ absurd (grind only (delta, way.kind-is))
+        ];
+      few = valid.few;
+      room = valid.room;
+      most_small = valid.most_small;
+      offered = λ _ none. absurd (grind only none);
+    }; }

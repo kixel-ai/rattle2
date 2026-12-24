@@ -13,7 +13,7 @@ from Rattle.moq_json_doc.crate.needs use
     value-impl-Members-a-next-from_utf8_unchecked-requires-goal,
     value-impl-Members-a-next-invariant_of-self-goal, value-impl-Members-a-next-value-requires-goal,
     value-read-returns-clause-sound-goal, value-read-value-requires-goal,
-    value-value-from_utf8_unchecked-requires-goal
+    value-value-from_utf8_unchecked-requires-goal, value-view-returns-goal, value-view-value-requires-goal
 from Rattle.moq_json_doc.specs.Document use end, flat, one
 from Rattle.moq_json_doc.specs.Lemmas.Contents use
     Next, contents_first, document_of, document_value, next_of
@@ -46,6 +46,15 @@ open-returns-clause-sound known it is =
     let alone = is_nil _ _ known.is_empty.ensures.value (grind only known.if-not-is_empty.is) in
     let (m, are) = known.check.ensures.sound known.in_ok-check.is in
     (document_of _ _ found alone m are, rw (sym same) found)
+
+pub value-view-value-requires {𝓁} : value-view-value-requires-goal {𝓁}
+value-view-value-requires known = (document_value _ _ known.requires known.first.ensures.value).2
+
+pub value-view-returns {𝓁} : value-view-returns-goal {𝓁}
+value-view-returns known =
+    let (bare, alone, _) = document_value _ _ known.requires known.first.ensures.value in
+    let (tags, payloads) = known.value.ensures.value in
+    rw (known.first.ensures.value.is, bare, alone, tags, payloads) (append-nil _)
 
 pub value-read-value-requires {𝓁} : value-read-value-requires-goal {𝓁}
 value-read-value-requires known =

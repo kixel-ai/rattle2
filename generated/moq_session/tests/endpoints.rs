@@ -745,6 +745,45 @@ fn a_range_starts_and_ends_within_groups() {
     }
 }
 
+/// A start at a time is the group that contains it, which is the newest that doesn't start after it.
+#[test]
+fn a_start_at_a_time_finds_its_group() {
+    let keys = [10, 20, 30];
+    for (time, first) in [(9, 0), (10, 0), (19, 0), (20, 1), (29, 1), (30, 2), (99, 2)] {
+        for is_early in [false, true] {
+            let mut end = endpoint();
+            let source = end.open_track().unwrap();
+            assert!(end.publish("a", "v", source));
+            let fill = |end: &mut Endpoint| {
+                for key in keys {
+                    put(end, source, key, &[key as u8]);
+                }
+            };
+            let wire = asking_for(&[1, time], &[0]);
+            let mut found = if is_early {
+                // As long as there is none, nobody knows which one it is.
+                let (_, found) = serve(&mut end, &wire);
+                assert_eq!(found, []);
+                fill(&mut end);
+                sent(&mut end)
+            } else {
+                fill(&mut end);
+                serve(&mut end, &wire).1
+            };
+            // It waits for what may still come between them.
+            for now in [5000, 10_000] {
+                end.advance(now);
+                found.extend(sent(&mut end));
+            }
+            let wanted: Vec<Sent> = keys[first..]
+                .iter()
+                .map(|key| slice(*key as u8, 0, &[*key as u8], true))
+                .collect();
+            assert_eq!(found, wanted, "{time} {is_early}");
+        }
+    }
+}
+
 /// Frames that come later are counted on from those that came.
 #[test]
 fn a_range_within_a_group_that_grows() {

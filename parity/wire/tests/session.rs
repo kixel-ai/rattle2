@@ -441,6 +441,40 @@ fn they_join_our_live_edge_and_ask_for_less() {
     });
 }
 
+/// A time is in the newest group that doesn't start after it, or before the oldest.
+#[test]
+fn they_start_at_a_time() {
+    for (time, groups) in [
+        (5, vec![10, 20, 30]),
+        (20, vec![20, 30]),
+        (29, vec![20, 30]),
+    ] {
+        run(async {
+            let (session, mut driver) = connect(None, false, 1 << 20).await;
+            let track = driver.endpoint.open_track().unwrap();
+            assert!(driver.endpoint.publish("a/b", "video", track));
+            for key in [10, 20, 30] {
+                write_ours(&mut driver.endpoint, track, key);
+            }
+            // So that nobody waits for what could come between them.
+            driver.endpoint.finish_track(track);
+            let remote = session.consume_broadcast("a/b").unwrap();
+            let asked = Subscription::default().with_ranges([track::Start::Time(time).into()]);
+            let subscribing = remote.track("video").unwrap();
+            let mut theirs = during(&mut driver, subscribing.subscribe(asked))
+                .await
+                .unwrap();
+            let mut found = Vec::new();
+            while let Some(key) = during(&mut driver, read_theirs(&mut theirs)).await {
+                found.push(key);
+            }
+            found.sort();
+            assert_eq!(found, groups, "{time}");
+            assert_eq!(driver.closed, None);
+        });
+    }
+}
+
 #[test]
 fn we_refuse_what_we_have_not() {
     run(async {

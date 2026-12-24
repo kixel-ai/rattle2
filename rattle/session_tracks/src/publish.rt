@@ -1,6 +1,6 @@
 //! The publisher's half: one subscription of the peer's, which finds a track's groups and opens a stream for each.
 
-use crate::wire::{Placed, Slice, VERSION, place, ticks};
+use crate::wire::{From, Placed, Slice, VERSION, place, ticks};
 use moq_coding::StreamError;
 use moq_coding::coding::DecodeError;
 use moq_lite::{Edge, Groups, Largest, LiveRanges, Policy, Position, Range, RangeEdit};
@@ -57,6 +57,8 @@ pub struct Publication {
     finder: Option<Id>,
     /// Where the range starts.
     from: u64,
+    /// It starts at a time, and the track had no group yet to tell which one that is.
+    is_early: bool,
     /// What is before this group was found or is lost.
     next: u64,
     /// The range has its answer.
@@ -105,6 +107,7 @@ impl Publication {
             policy: asked.policy(),
             finder: None,
             from: 0,
+            is_early: false,
             next: 0,
             is_resolved: false,
             is_done: false,
@@ -119,9 +122,20 @@ impl Publication {
 
     /// Looks for groups from where the range starts.
     fn restart(&mut self, engine: &Engine) {
+        let newest = engine.next_key(self.track).unwrap_or(0);
+        self.is_early = false;
         self.from = match self.placed.start {
-            Some(start) => start,
-            None => engine.next_key(self.track).unwrap_or(0).saturating_sub(1),
+            From::Group(key) => key,
+            From::Newest => newest.saturating_sub(1),
+            From::Time(_) if newest == 0 => {
+                self.is_early = true;
+                0
+            }
+            // If all that are here are later, it starts with the first of them.
+            From::Time(at) => match engine.newest(self.track, at) {
+                Some(it) => it.key,
+                None => at,
+            },
         };
         self.next = self.from;
         self.is_resolved = false;
@@ -267,6 +281,10 @@ impl Publication {
         if self.is_resolved && (is_full || !has_room) {
             return Ok(if is_full { Pumped::Full } else { Pumped::Crowded });
         }
+        if self.is_early && engine.next_key(self.track).unwrap_or(0) > 0 {
+            self.stop(engine);
+            self.restart(engine);
+        }
         let finder = match self.finder {
             Some(it) => it,
             None => {
@@ -373,6 +391,7 @@ impl Publication {
             policy: _,
             finder: _,
             from: _,
+            is_early: _,
             next: _,
             is_resolved: _,
             is_done: _,

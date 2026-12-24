@@ -9,11 +9,20 @@ pub const VERSION: Version = Version::Lite07;
 /// A tick of the engine, in milliseconds.
 const TICK: u64 = 100;
 
+/// The group that a range starts with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum From {
+    Group(u64),
+    /// The newest one.
+    Newest,
+    /// The one that contains this time: the newest whose key isn't after it. A group's key is the time that it starts at.
+    Time(u64),
+}
+
 /// Where a range starts and ends in a track's groups.
 #[derive(Clone, Copy)]
 pub struct Placed {
-    /// The first group, or the newest one.
-    pub start: Option<u64>,
+    pub start: From,
     /// The first frame that it takes of that one.
     skips: u64,
     /// It takes whatever is there, so an empty track answers it at once.
@@ -49,7 +58,7 @@ impl Placed {
     pub fn slice(&self, key: u64) -> Slice {
         let is_last = key.checked_add(1) == Some(self.end);
         Slice {
-            first: if self.start == Some(key) { self.skips } else { 0 },
+            first: if self.start == From::Group(key) { self.skips } else { 0 },
             end: if is_last { self.last } else { None },
         }
     }
@@ -67,27 +76,27 @@ pub fn ticks(max_age: Option<Duration>) -> u64 {
     }
 }
 
-/// `None` for what the engine can't find: the group to start with at a time.
+/// `None` for what the engine can't find.
 pub fn place(range: &Range) -> Option<Placed> {
     let mut skips = 0;
     let (start, is_oldest, max_age) = match range.start {
-        None => (Some(0), true, None),
+        None => (From::Group(0), true, None),
         Some(Anchor::Absolute(at)) => {
             skips = at.frame;
-            (Some(at.group), false, None)
+            (From::Group(at.group), false, None)
         }
         Some(Anchor::Joined { at, max }) => {
             skips = at.frame;
-            (Some(at.group), false, max)
+            (From::Group(at.group), false, max)
         }
-        Some(Anchor::Live { min: None, max }) => (Some(0), true, max),
+        Some(Anchor::Live { min: None, max }) => (From::Group(0), true, max),
         Some(Anchor::Live { min: Some(min), max }) => {
             if ticks(Some(min)) != 0 {
                 return None;
             }
-            (None, false, max)
+            (From::Newest, false, max)
         }
-        Some(Anchor::Time(_)) => return None,
+        Some(Anchor::Time(at)) => (From::Time(at), false, None),
     };
     let mut last = None;
     let mut end = match range.end {
@@ -97,11 +106,11 @@ pub fn place(range: &Range) -> Option<Placed> {
             last = Some(at.frame);
             at.group.checked_add(1)?
         }
-        // A group's key is the time that it starts at, and the one that contains this time is included.
+        // The one that contains this time is included.
         Some(Anchor::Time(at)) => at.saturating_add(1),
         Some(_) => return None,
     };
-    if let (Some(start), Some(frames)) = (start, last) {
+    if let (From::Group(start), Some(frames)) = (start, last) {
         // Nothing is between two frames of one group.
         if skips >= frames && start.checked_add(1) == Some(end) {
             end = start;

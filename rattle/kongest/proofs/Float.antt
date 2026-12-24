@@ -7,7 +7,7 @@ from Rattle.core.specs.Numbers.Int.Duration use nanos
 from Rattle.kongest.crate.needs use
     float-impl-Bandwidth-during-returns-goal, float-impl-Bandwidth-new-invariant_of-result-goal, float-impl-Bandwidth-part-invariant_of-result-goal,
     float-impl-Bandwidth-round-invariant_of-result-goal, float-impl-Bandwidth-share_under-returns-goal,
-    float-impl-Cap-part-invariant_of-result-goal, float-seconds-returns-clause-above-goal,
+    float-impl-Cap-part-invariant_of-result-goal, float-impl-Cap-round-invariant_of-result-goal, float-seconds-returns-clause-above-goal,
     float-seconds-returns-goal, float-to_f64-returns-clause-above-goal, float-to_f64-returns-goal
 from Rattle.kongest.crate.proofs.Bounds use
     above-of_int, either, is_finite-of_within, is_result, least-le, nearest-upto, not_zero-of_above, plus-div, plus-mul,
@@ -109,6 +109,19 @@ float-impl-Bandwidth-round-invariant_of-result known =
     let is = is_result known.round.result (to_whole ties_away binary64 x) known.round.ensures.value
       (within_number 1 (pos 94) (to_whole ties_away binary64 x) whole) in
     record { bounded = subst IsBandwidth (sym is) (whole, plus-round x it.1) }
+
+pub float-impl-Cap-round-invariant_of-result {𝓁} : float-impl-Cap-round-invariant_of-result-goal {𝓁}
+float-impl-Cap-round-invariant_of-result known =
+    let x = known.args.self.value in
+    let rounded : IsNumber (to_whole ties_away binary64 x) → known.round.result ≡ to_whole ties_away binary64 x =
+        is_result known.round.result (to_whole ties_away binary64 x) known.round.ensures.value in
+    record { bounded = elim known.ranges.self-invariant.bounded [
+      | inl it ↦
+          let whole = within-round 1 94 x it.0 in
+          inl (subst IsBandwidth (sym (rounded (within_number 1 (pos 94) (to_whole ties_away binary64 x) whole)))
+            (whole, plus-round x it.1))
+      | inr is ↦ inr (rounded (subst (λ (z : Float). IsNumber (to_whole ties_away binary64 z)) (sym is) tt) ∙ ap (to_whole ties_away binary64) is)
+    ] }
 
 pub float-impl-Bandwidth-part-invariant_of-result {𝓁} : float-impl-Bandwidth-part-invariant_of-result-goal {𝓁}
 float-impl-Bandwidth-part-invariant_of-result known =

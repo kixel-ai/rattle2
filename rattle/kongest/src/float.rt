@@ -149,6 +149,10 @@ impl Cap {
         self.value.is_finite()
     }
 
+    pub(crate) fn round(self) -> Self {
+        Self { value: self.value.round() }
+    }
+
     pub(crate) fn max(self, other: Self) -> Self {
         Self { value: self.value.max(other.value) }
     }

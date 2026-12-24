@@ -2,7 +2,9 @@
 //! this calls as they ship.
 
 use moq_coding::coding::Decoder;
-use moq_lite::{Datagram, Group, Message, Version};
+use moq_lite::{Datagram, Group, Message};
+
+use crate::lite::version;
 
 /// The body of a GROUP message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,14 +27,6 @@ pub struct DatagramHeader {
     pub timestamp: u64,
     /// How many bytes were read. The payload is the rest.
     pub read: usize,
-}
-
-/// The version with this number, from 1 to 8.
-fn version(number: u8) -> Option<Version> {
-    match number {
-        8 => Some(Version::Lite08),
-        _ => crate::lite::version(number),
-    }
 }
 
 /// Reads a group's header. `None` if it ends early, or there is no such version.

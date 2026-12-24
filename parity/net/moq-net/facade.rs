@@ -14,19 +14,17 @@ use kio::{Waiter, WaiterList};
 use rangemap::RangeSet;
 
 use super::bytes::IntoBytes;
-pub use super::datagram::datagrams;
 use super::delivered::Delivered;
 use super::expiry::Wakes;
 use super::frame::Payload;
 use super::ordered::Ordered;
 use super::pace::{Pace, Reading};
-use super::record::{Beside, Pending, Record, Report, SkipEnd, SkipLookup, Standing};
+use super::record::{Beside, Gap, Pending, Record, Report, SkipEnd, SkipLookup, Standing};
 use super::skipped::Skipped;
 use super::skips::Skips;
 use super::slots::Slots;
 use super::subscription::{Budget, Cover};
 use super::track::Hole;
-pub use super::track::{ahead, asked, cached, heads, late, moves};
 use super::weak_cache::{WeakCache, WeakEntry};
 use super::{Timestamp, cache, clock, flate, frame, group, pace, record, skips};
 use crate::clock::Instant;
@@ -310,8 +308,8 @@ impl Handed {
         self.0.fold_below(floor, judged.map(cover_of).as_ref());
     }
 
-    pub fn reopen(&mut self, judged: &[Range<u64>]) {
-        self.0.reopen(&cover_of(judged));
+    pub fn reopen(&mut self, judged: &[Range<u64>]) -> Vec<Range<u64>> {
+        self.0.reopen(&cover_of(judged))
     }
 
     pub fn settle_below(&mut self, floor: u64) {
@@ -635,6 +633,8 @@ pub struct Reader {
     misses: Misses,
     skips: Holes,
     ranges: Cover,
+    /// What the record last settled with.
+    retired: Option<Cover>,
 }
 
 impl Reader {
@@ -647,15 +647,12 @@ impl Reader {
             misses: Misses::default(),
             skips: Holes::default(),
             ranges: Cover::default(),
+            retired: None,
         }
     }
 
-    /// moq-net compares the ranges by where they are, and the port by the keys in them.
     pub fn moves(&mut self, runs: &[Range<u64>]) {
-        let ranges = cover_of(runs);
-        if !ranges.runs(0).eq(self.ranges.runs(0)) {
-            self.ranges = ranges;
-        }
+        self.ranges = cover_of(runs);
     }
 
     pub fn hands_out(&mut self, key: u64) -> bool {
@@ -726,6 +723,14 @@ impl Reader {
     }
 
     pub fn settle(&mut self, stands: Stands, silent: bool) {
+        if stands.placed {
+            // moq-net compares ranges by where they are, and retires once more for new ones of the same keys. The port
+            // compares the keys, so moq-net gets the ones that it had.
+            match &self.retired {
+                Some(last) if last.runs(0).eq(self.ranges.runs(0)) => self.ranges = last.clone(),
+                _ => self.retired = Some(self.ranges.clone()),
+            }
+        }
         let standing = Standing {
             from: stands.from,
             handed: stands.handed,
@@ -736,6 +741,43 @@ impl Reader {
         let skips = silent.then_some(&self.skips as &dyn SkipLookup);
         self.record
             .settle_with(|| self.track.clone(), &mut self.misses, standing, skips);
+    }
+
+    pub fn crowded(&self) -> bool {
+        self.record.crowded()
+    }
+
+    pub fn gaps(&self) -> Vec<Range<u64>> {
+        self.record.gaps().into_iter().map(|it| it.0).collect()
+    }
+
+    /// Each gap is what the pattern says of its place, over and over: open, given up or held.
+    pub fn judge_gaps(&mut self, pattern: u8, reports: bool) {
+        let mut gaps = self.record.gaps();
+        for (index, (_, is)) in gaps.iter_mut().enumerate() {
+            *is = match pattern >> (index % 4 * 2) & 3 {
+                0 | 1 => Gap::Open,
+                2 => Gap::Given,
+                _ => Gap::Held,
+            };
+        }
+        self.record.judge_gaps(gaps, reports);
+    }
+
+    pub fn exceed(&mut self) {
+        self.record.exceed();
+    }
+
+    pub fn exceeded(&self) -> bool {
+        match self.record.exceeded() {
+            None => false,
+            Some(crate::Error::Stream(crate::StreamError::Cancel)) => true,
+            Some(error) => panic!("{error} is new"),
+        }
+    }
+
+    pub fn take_back(&mut self, run: Range<u64>) {
+        self.record.take_back(run);
     }
 
     pub fn billed(&self) -> u64 {

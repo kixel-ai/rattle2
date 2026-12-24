@@ -4,12 +4,10 @@ use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 use std::collections::BTreeMap;
 
+use crate::run::hex;
+
 /// How many bytes a message had, and what it was written as again.
 type Answer = Option<(usize, Option<String>)>;
-
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|it| format!("{it:02x}")).collect()
-}
 
 /// What moq-net answers.
 pub fn real(target: &str, data: &[u8]) -> Answer {

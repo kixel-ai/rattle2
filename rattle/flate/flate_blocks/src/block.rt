@@ -97,7 +97,7 @@ fn write_tokens(tokens: &[u32], s: &Spelling, sink: &mut Sink) -> bool
     ensures grows { specs.Grows sink.old sink.new }
     ensures all {
         result ≡ true
-        → (sink.new ≡ specs.and sink.old (specs.data_bits s.now.near.now s.now.far.now tokens.now))
+        → (sink.new ≡ sink.old ++ specs.data_bits s.now.near.now s.now.far.now tokens.now)
           × specs.All (specs.IsCoded s.now.near.now s.now.far.now) tokens.now
     }
 {

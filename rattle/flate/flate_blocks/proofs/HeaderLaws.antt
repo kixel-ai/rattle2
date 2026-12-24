@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 -- A reader finds the lengths that a header was written for.
 
 from Rattle.flate_blocks.crate.proofs.SinkLaws use says_both, says_itself
 from Rattle.flate_blocks.specs use
-    All, AreTriples, Assigns, HasWord, IsHeader, IsRun, IsSplit, IsWhole, Says, Stream, Unrolls,
-    WillDo, all_bits, and, at
+    All, AreTriples, Assigns, HasWord, IsHeader, IsRun, IsSplit, IsWhole, Says, Unrolls,
+    WillDo, all_bits, at
 from Rattle.flate_blocks.specs.Header use UnrollsFrom, run_bits
 from Rattle.format.specs.Bits use lsb
 from Rattle.format.specs.Deflate use length_code
@@ -148,19 +149,18 @@ all_bits-snoc f [] x = append-nil (f x)
 all_bits-snoc f (y ∷ xs) x =
     ap (λ (l : List ℕ). f y ++ l) (all_bits-snoc f xs x) ∙ sym (append_assoc (f y) _ (f x))
 
-pub and_and : (s t u : Stream) (p q : List ℕ) → t ≡ and s p → u ≡ and t q → u ≡ and s (p ++ q)
-and_and s t u p q e f =
-    f ∙ ap (λ x. and x q) e ∙ λ i. record { last = s.last; bits = append_assoc s.bits p q i }
+pub both_added : (s t u p q : List ℕ) → t ≡ s ++ p → u ≡ t ++ q → u ≡ s ++ (p ++ q)
+both_added s t u p q e f = f ∙ ap (λ (l : List ℕ). l ++ q) e ∙ append_assoc s p q
 
-pub one_item_more : (f : ℕ → List ℕ) (s t u : Stream) (xs : List ℕ) (i n x : ℕ)
-    → t ≡ and s (all_bits f (take i xs))
-    → u ≡ and t (f x)
+pub one_item_more : (f : ℕ → List ℕ) (s t u : List ℕ) (xs : List ℕ) (i n x : ℕ)
+    → t ≡ s ++ all_bits f (take i xs)
+    → u ≡ t ++ f x
     → get_elem? xs i ≡ some x
     → n ≡ i + 1
-    → u ≡ and s (all_bits f (take n xs))
+    → u ≡ s ++ all_bits f (take n xs)
 one_item_more f s t u xs i n x before now read next =
-    and_and s t u _ _ before now
-    ∙ ap (and s)
+    both_added s t u _ _ before now
+    ∙ ap (λ (l : List ℕ). s ++ l)
         (sym (ap (all_bits f) (take_read xs i n x read next) ∙ all_bits-snoc f (take i xs) x))
 
 pub says_run : (code codes runs all : List ℕ) (i run low len extra : ℕ)

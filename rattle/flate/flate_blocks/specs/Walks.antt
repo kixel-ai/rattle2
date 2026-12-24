@@ -1,0 +1,58 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
+
+-- Walks over the input: what a writer of tokens has to know.
+
+from Rattle.flate_blocks.specs.Tokens use
+    IsAt, IsToken, Item, Stands, Tells, Walks, copy, item, one, span, width
+from Rattle.common.specs.Lists use All
+from Rattle.lemmas.specs.Base use
+    List, [], length, lengths, refl, subst, suc, zero, ℕ, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Ops use read
+
+stays_inside :
+    (input : List ℕ) (from : ℕ) (i : Item) → IsAt input from i → from + width i ≤ length input
+stays_inside input from (one a) h = omega (read input from a h)
+stays_inside input from (copy len k d) h = h.inside
+
+mod _ where
+  unfolding span
+
+  span-nil : span [] ≡ 0
+  span-nil = refl
+
+  span-cons : (t : ℕ) (ts : List ℕ) → span (t ∷ ts) ≡ width (item t) + span ts
+  span-cons t ts = refl
+
+mod _ (input : List ℕ) where
+  unfolding Walks
+
+  moved : {a b : ℕ} (ts : List ℕ) → a ≡ b → Walks input a ts → Walks input b ts
+  moved ts = subst λ n. Walks input n ts
+
+  pub walk_inside : (from : ℕ) (ts : List ℕ) → Walks input from ts → from + span ts ≤ length input
+  walk_inside from [] w = omega (w, span-nil)
+  walk_inside from (t ∷ ts) w = omega (walk_inside (from + width (item t)) ts w.2, span-cons t ts)
+
+  pub walk_tokens : (from : ℕ) (ts : List ℕ) → Walks input from ts → All IsToken ts
+  walk_tokens from [] w i h = absurd omega
+  walk_tokens from (t ∷ ts) w zero h = w.0
+  walk_tokens from (t ∷ ts) w (suc i) h = walk_tokens (from + width (item t)) ts w.2 i omega
+
+  pub tells_nothing : (at : ℕ) → at ≤ length input → Tells input at at []
+  tells_nothing at h = (h, omega span-nil)
+
+  pub tells_more : (from at next t n : ℕ) (ts : List ℕ)
+      → Tells input from at ts
+      → Stands input at t n
+      → next ≡ at + n
+      → Tells input from next (ts ++ [ t ])
+  tells_more from at next t n [] w s is =
+      let here : at ≡ from = omega (w.1, span-nil) in
+      let there = subst (λ a. IsAt input a (item t)) here s.1 in
+      ((s.0, there, stays_inside input from (item t) there), omega (w.1, s.2, is, span-nil, span-cons t []))
+  tells_more from at next t n (x ∷ xs) w s is =
+      let on =
+        tells_more (from + width (item x)) at next t n xs (w.0.2, omega (w.1, span-cons x xs)) s is in
+      ((w.0.0, w.0.1, on.0), omega (on.1, span-cons x (xs ++ [ t ])))

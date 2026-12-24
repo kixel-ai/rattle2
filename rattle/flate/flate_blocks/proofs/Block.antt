@@ -1,63 +1,30 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 from RattleGenerated.Prelude use ThisTarget
 mod Block {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.flate_blocks.crate.needs {𝓁} use
-    block-write_stored-at-put_bytes-requires, block-impl-Lengths-new-overflow_add-near-goal,
-    block-impl-Lengths-new-index-5-requires-goal, block-impl-Lengths-new-overflow_add-far-goal,
-    block-impl-Lengths-new-index-6-requires-goal, block-impl-Lengths-new-used-far-requires-goal,
-    block-impl-Lengths-new-invariant_of-result-goal, block-write_tokens-in_bounds-s-near-goal,
-    block-write_tokens-returns-clause-grows-goal, block-write_tokens-returns-clause-all-goal,
-    block-write_fixed-new-s-requires-goal, block-write_fixed-returns-clause-grows-goal,
+    block-write_tokens-in_bounds-s-near-goal, block-write_tokens-returns-clause-grows-goal,
+    block-write_tokens-returns-clause-all-goal, block-write_fixed-returns-clause-grows-goal,
     block-write_fixed-returns-clause-block-goal, block-write_dynamic-returns-clause-grows-goal,
-    block-write_dynamic-returns-clause-block-goal, block-write_stored-put_bytes-requires-goal,
-    block-write_stored-returns-then-is_all-clause-blocks-goal,
-    block-write_stored-returns-then-is_all-clause-size-goal,
-    block-write_stored-blocks-preserved-goal,
-    block-write_block-write_dynamic-is_written-requires-goal,
-    block-write_block-write_fixed-is_written-requires-goal,
-    block-write_block-write_stored-requires-clause-inside-goal,
-    block-write_block-write_stored-requires-clause-open-goal
+    block-write_dynamic-returns-clause-block-goal, block-write_stored-returns-clause-adds-goal,
+    block-write_stored-returns-clause-size-goal, block-write_block-write-requires-goal,
+    block-write_block-index-requires-goal, block-write_block-returns-clause-adds-goal,
+    block-finish-returns-goal
 from Rattle.flate_blocks.crate.proofs.BlockLaws use
-    dynamic_added, fixed_added, grows_on, length-stored, padded, rewound, stored_added
-from Rattle.flate_blocks.crate.proofs.HeaderLaws use and_and
-from Rattle.flate_blocks.crate.proofs.TokenLaws use walk_inside, walk_tokens
-from Rattle.flate_blocks.specs use Decodes, Grows, Stream, and, bits, lsb, word
-from Rattle.format.specs.Deflate use fixed_distances, fixed_lengths
+    closed, dynamic_added, fixed_added, grows_on, length-stored, rewound, stored_added
+from Rattle.flate_blocks.crate.proofs.HeaderLaws use both_added
+from Rattle.flate_blocks.specs use Adds, bits, lsb, padding, word
+from Rattle.flate_blocks.specs.Walks use walk_inside, walk_tokens
 from Rattle.lemmas.specs.Base use
-    Bool, ap, get_or_past, inl, inr, length, lengths, sym, take, take_all, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌/◌,
-    ◌∙◌, ◌≡◌, ◌≤◌
+    List, ap, drop, get_or_past, length, lengths, sym, take, take-append-drop, take-take, take_all, ℕ, ◌++◌, ◌+◌, ◌∙◌, ◌≡◌, ◌≤◌
 from Rattle.lemmas.specs.BitLaws use Bytes_of
-from Rattle.lemmas.specs.Ops use read, word_range
-
-pub block-impl-Lengths-new-overflow_add-near : block-impl-Lengths-new-overflow_add-near-goal
-block-impl-Lengths-new-overflow_add-near known =
-    omega (lengths, ap length known.index-3.ensures.value, word_range known.target)
-
-pub block-impl-Lengths-new-index-5-requires : block-impl-Lengths-new-index-5-requires-goal
-block-impl-Lengths-new-index-5-requires known =
-    omega (lengths, ap length known.index-3.ensures.value)
-
-pub block-impl-Lengths-new-overflow_add-far : block-impl-Lengths-new-overflow_add-far-goal
-block-impl-Lengths-new-overflow_add-far known =
-    omega (lengths, ap length known.index-3.ensures.value, word_range known.target)
-
-pub block-impl-Lengths-new-index-6-requires : block-impl-Lengths-new-index-6-requires-goal
-block-impl-Lengths-new-index-6-requires known =
-    omega (lengths, ap length known.index-3.ensures.value)
-
-pub block-impl-Lengths-new-used-far-requires : block-impl-Lengths-new-used-far-requires-goal
-block-impl-Lengths-new-used-far-requires known =
-    omega (lengths, ap length known.index-3.ensures.value, ap length known.index-6.ensures.value)
-
-pub block-impl-Lengths-new-invariant_of-result : block-impl-Lengths-new-invariant_of-result-goal
-block-impl-Lengths-new-invariant_of-result known =
-    omega (lengths, ap length known.index-3.ensures.value, ap length known.index-6.ensures.value)
+from Rattle.lemmas.specs.Ops use read
 
 pub block-write_tokens-in_bounds-s-near : block-write_tokens-in_bounds-s-near-goal
 block-write_tokens-in_bounds-s-near known =
-    grind_qf (get_or_past known.args.s.now.near.now 256 0, known.ranges.s-invariant.codes.2)
+    grind_qf (get_or_past known.args.s.now.near.now 256 0, known.ranges.s-invariant.tabled.codes.2)
 
 pub block-write_tokens-returns-clause-grows : block-write_tokens-returns-clause-grows-goal
 block-write_tokens-returns-clause-grows known =
@@ -70,14 +37,9 @@ block-write_tokens-returns-clause-all known all =
     let whole = take_all written.result known.args.tokens.now grind_qf in
     let end : lsb known.element-s-near.value s.end ≡ word s.near.now 256 =
       ap (λ n. lsb n s.end) (sym (read s.near.now 256 _ known.element-s-near.is).1)
-      ∙ known.ranges.s-invariant.ends.is in
-    (and_and _ _ _ _ _ (rw whole at written.ensures.bits) (rw end at known.put.ensures.value),
+      ∙ known.ranges.s-invariant.tabled.ends.is in
+    (both_added _ _ _ _ _ (rw whole at written.ensures.bits) (rw end at known.put.ensures.value),
       rw whole at written.ensures.coded)
-
-pub block-write_fixed-new-s-requires : block-write_fixed-new-s-requires-goal
-unfolding fixed_lengths fixed_distances
-block-write_fixed-new-s-requires known = omega (lengths,
-    ap length known.fixed_lengths.ensures.value, ap length known.fixed_distances.ensures.value)
 
 pub block-write_fixed-returns-clause-grows : block-write_fixed-returns-clause-grows-goal
 block-write_fixed-returns-clause-grows known =
@@ -86,10 +48,9 @@ block-write_fixed-returns-clause-grows known =
 pub block-write_fixed-returns-clause-block : block-write_fixed-returns-clause-block-goal
 block-write_fixed-returns-clause-block known done =
     let all = known.write_tokens.ensures.all done in
-    let same = rw known.in-Some.is at known.new-s.ensures.value in
     rw (all.0, known.put.ensures.value)
-      (fixed_added _ _ _ known.ranges-value-field-0.s-invariant.codes all.1 _ _ _ grind_qf
-        (same.0 ∙ known.fixed_lengths.ensures.value, same.1 ∙ known.fixed_distances.ensures.value))
+      (fixed_added _ _ _ known.spelling.range-invariant.tabled.codes all.1 _
+        known.spelling.ensures.value)
 
 pub block-write_dynamic-returns-clause-grows : block-write_dynamic-returns-clause-grows-goal
 block-write_dynamic-returns-clause-grows known =
@@ -102,80 +63,48 @@ block-write_dynamic-returns-clause-block known done =
     let same = rw known.in-Some.is at known.new-s.ensures.value in
     let parts = known.split_at-near.ensures in
     rw (all.0, known.write.ensures.value.1, known.put.ensures.value)
-      (dynamic_added _ _ _ known.ranges-value-field-0.s-invariant.codes all.1 _ _ _ _ grind_qf
+      (dynamic_added _ _ _ known.ranges-value-field-0.s-invariant.tabled.codes all.1 _ _
         (rw (same.0 ∙ parts.front, same.1 ∙ parts.rest) known.write.ensures.value.2))
 
-pub block-write_stored-put_bytes-requires : block-write_stored-put_bytes-requires-goal
-block-write_stored-put_bytes-requires known =
-    rw (known.put-3.ensures.value, known.put-2.ensures.value, known.align.ensures.value)
-      (omega (lengths, padded known.borrow-put.new.bits))
+pub block-write_stored-returns-clause-adds : block-write_stored-returns-clause-adds-goal
+block-write_stored-returns-clause-adds known before =
+    let same : known.len-2.result ≡ known.len.result = omega in
+    rw (known.put_bytes.ensures.value, known.put-3.ensures.value, known.put-2.ensures.value,
+        known.align.ensures.value, known.put.ensures.value, same)
+      (stored_added known.args.sink.old known.args.bytes.now before known.len.result omega
+        (Bytes_of _ known.ranges.bytes-items))
 
-one_stored :
-    (known : block-write_stored-at-put_bytes-requires) (last : Bool) (to : ℕ) (new : Stream)
-    → new ≡ and known.borrow-put-3.new (bits known.index.result.now)
-    → (known.args.last && known.is_all.result) ≡ last
-    → to ≡ known.blocks.at + known.if-to-lt65535.len
-    → Decodes last new.bits (take to known.args.input.now)
-one_stored known last to new is final end =
-    rw (is, known.put-3.ensures.value, known.put-2.ensures.value, known.align.ensures.value,
-        known.put.ensures.value, known.index.ensures.value)
-      (stored_added last _ _ _ _ _ to grind_qf grind_qf (Bytes_of _ known.ranges.input-items)
-        known.blocks.invariant.2)
+pub block-write_stored-returns-clause-size : block-write_stored-returns-clause-size-goal
+block-write_stored-returns-clause-size known =
+    rw (known.put_bytes.ensures.value, known.put-3.ensures.value, known.put-2.ensures.value,
+        known.align.ensures.value, known.put.ensures.value)
+      (length-stored _ _ known.args.sink.old known.args.bytes.now)
 
-one_size : (known : block-write_stored-at-put_bytes-requires) (new : Stream)
-    → new ≡ and known.borrow-put-3.new (bits known.index.result.now)
-    → length new.bits ≤ ((length known.blocks.sink.bits + 7) / 8 + 5 + known.if-to-lt65535.len) * 8
-one_size known new is =
-    let len : known.if-to-lt65535.len ≡ length known.index.result.now =
-      grind (lengths, ap length known.index.ensures.value) in
-    rw (is, known.put-3.ensures.value, known.put-2.ensures.value, known.align.ensures.value,
-        known.put.ensures.value, len)
-      (length-stored _ _ _ _ _)
+pub block-write_block-write-requires : block-write_block-write-requires-goal
+block-write_block-write-requires known = walk_tokens _ _ _ known.requires.tells.0
 
-pub block-write_stored-returns-then-is_all-clause-size :
-    block-write_stored-returns-then-is_all-clause-size-goal
-block-write_stored-returns-then-is_all-clause-size known =
-    grind_qf
-      (one_size known.at-put_bytes-requires _ (known.end-sink ∙ known.put_bytes.ensures.value))
+pub block-write_block-index-requires : block-write_block-index-requires-goal
+block-write_block-index-requires known =
+    omega (walk_inside _ _ _ known.requires.tells.0, known.requires.tells.1)
 
-pub block-write_stored-returns-then-is_all-clause-blocks :
-    block-write_stored-returns-then-is_all-clause-blocks-goal
-block-write_stored-returns-then-is_all-clause-blocks known =
-    one_stored known.at-put_bytes-requires _ _ _ (known.end-sink ∙ known.put_bytes.ensures.value)
-      grind_qf grind_qf
+pub block-write_block-returns-clause-adds : block-write_block-returns-clause-adds-goal
+block-write_block-returns-clause-adds known =
+    let from = known.args.from in
+    let to = known.args.to in
+    let input = known.args.input.now in
+    let old = known.args.sink.old in
+    let back : known.borrow-rewind.new ≡ old =
+      known.rewind.ensures.value
+      ∙ rewound old _ _ _ _ known.place-place.ensures.value known.write.ensures.grows in
+    let whole : take from input ++ known.index.result.now ≡ take to input =
+      ap (λ (l : List ℕ). take from input ++ l) known.index.ensures.value
+      ∙ ap (λ (l : List ℕ). l ++ drop from (take to input)) (sym (take-take from to input omega))
+      ∙ take-append-drop from (take to input) in
+    rw (back, whole) at (known.write_stored.ensures.adds (take from input))
 
-pub block-write_stored-blocks-preserved : block-write_stored-blocks-preserved-goal
-block-write_stored-blocks-preserved known = (grind_qf, grind_qf,
-    one_stored known.at-put_bytes-requires _ _ _ known.put_bytes.ensures.value grind_qf known.at.is,
-    grind_qf (one_size known.at-put_bytes-requires _ known.put_bytes.ensures.value))
-
-pub block-write_block-write_dynamic-is_written-requires :
-    block-write_block-write_dynamic-is_written-requires-goal
-block-write_block-write_dynamic-is_written-requires known =
-    walk_tokens _ _ _ known.requires.tokens.0
-
-pub block-write_block-write_fixed-is_written-requires :
-    block-write_block-write_fixed-is_written-requires-goal
-block-write_block-write_fixed-is_written-requires known = walk_tokens _ _ _ known.requires.tokens.0
-
-pub block-write_block-write_stored-requires-clause-inside :
-    block-write_block-write_stored-requires-clause-inside-goal
-block-write_block-write_stored-requires-clause-inside known =
-    omega (walk_inside _ _ _ known.requires.tokens.0)
-
-pub block-write_block-write_stored-requires-clause-open :
-    block-write_block-write_stored-requires-clause-open-goal
-block-write_block-write_stored-requires-clause-open known =
-    elim known.if-wrapping_add-wrapping_add.branch [
-      | inl way ↦
-          let grows : Grows way.borrow-drain.new way.match-codes.sink =
-            elim way.match-codes.branch [
-              | inl it ↦ rw it.sink-is it.write_dynamic-is_written.ensures.grows
-              | inr it ↦ rw it.sink-is it.write_fixed-is_written.ensures.grows
-            ] in
-          let back =
-            rewound known.args.sink.old _ _ _ _ way.drain-place.ensures.place
-              (rw way.drain-place.ensures.same at grows) in
-          rw (way.sink-is, way.rewind.ensures.bits ∙ back) known.requires.open
-      | inr way ↦ rw way.sink-is known.requires.open
-    ]
+pub block-finish-returns : block-finish-returns-goal
+block-finish-returns known =
+    closed known.args.sink known.finish.result
+      (known.finish.ensures.value
+        ∙ known.align.ensures.value
+        ∙ ap (λ (l : List ℕ). l ++ padding l) known.put.ensures.value)

@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 -- The bits of tokens, and the tables that give them.
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.flate_blocks.specs.Codes use Says
-from Rattle.flate_blocks.specs.Tokens use Item, copy, item, one, two
-from Rattle.flate_blocks.types use spelling-MISSING as MISSING
+from Rattle.flate_blocks.specs.Codes use Says, WillDo
+from Rattle.flate_blocks.specs.Tokens use Item, copy, item, one
+from Rattle.flate_blocks.types use spelling-MISSING as MISSING, spelling-Tables as Tables
 from Rattle.common.specs.Lists use all_bits, at
 from Rattle.common.specs.Symbols use length_symbol
 from Rattle.format.specs.Bits use lsb
@@ -23,13 +24,11 @@ length_bits near len =
 mod _ (near far : List ℕ) where
   abbrev pub item_bits : Item → List ℕ
   item_bits (one a) = word near a
-  item_bits (two a b) = word near a ++ word near b
   item_bits (copy len k distance) =
       length_bits near len ++ word far k ++ lsb (distance_extra k) (distance - distance_base k)
 
   abbrev pub HasCodes : Item → Type 0
   HasCodes (one a) = 0 < at near a
-  HasCodes (two a b) = (0 < at near a) × (0 < at near b)
   HasCodes (copy len k _) = (0 < at near (257 + length_symbol len)) × (0 < at far k)
 
   unfoldable pub token_bits : ℕ → List ℕ
@@ -71,11 +70,8 @@ SpellsRest times less total lengths symbol rest bits =
     × (less ≤ rest * times)
     × Spells lengths symbol (rest * times - less) total bits
 
-pub record SpellsSecond (near far : List ℕ) (second times less total : ℕ) : Type 0 where
+pub record SpellsSecond (far : List ℕ) (second times less total : ℕ) : Type 0 where
   pub nothing : second ≡ 0 → (less ≡ 0) × (total ≡ 0)
-  pub literal : (b : ℕ)
-      → second ≡ 256 + b
-      → SpellsRest times less total near b (second * 2 ^ 14) (word near b)
   pub distance : (k extra : ℕ)
       → second / 2 ≡ k + 1
       → k ≤ 29
@@ -84,26 +80,16 @@ pub record SpellsSecond (near far : List ℕ) (second times less total : ℕ) : 
           (distance_base k - 1 + (k + 1) * 2 ^ 15 + extra)
           (word far k ++ lsb (distance_extra k) extra)
 
-abbrev pub SpellsSecondsTo : (n : ℕ) (near far times less totals : List ℕ) → Type 0
-SpellsSecondsTo n near far times less totals =
-    (s : ℕ) → s < n → SpellsSecond near far s (at times s) (at less s) (at totals s)
+abbrev pub SpellsSecondsTo : (n : ℕ) (far times less totals : List ℕ) → Type 0
+SpellsSecondsTo n far times less totals =
+    (s : ℕ) → s < n → SpellsSecond far s (at times s) (at less s) (at totals s)
 
-abbrev pub SpellsSeconds : (near far times less totals : List ℕ) → Type 0
-SpellsSeconds = SpellsSecondsTo 512
+abbrev pub SpellsSeconds : (far times less totals : List ℕ) → Type 0
+SpellsSeconds = SpellsSecondsTo 64
 
--- The entry is 0, or the symbol's code with a one above it.
-abbrev pub Marks : (lengths : List ℕ) (symbol entry : ℕ) → Type 0
-Marks lengths symbol entry =
-    let n = at lengths symbol in
-    (entry ≡ 0)
-    ⊎ (0 < n) × (n ≤ 15) × (2 ^ n ≤ entry) × Says (entry - 2 ^ n) n (word lengths symbol)
-
-pub record SpellsWide (near far codes symbols : List ℕ) : Type 0 where
-  pub bytes :
-      (b : ℕ) → b < 256 → Marks near b (at codes b) × (at symbols b ≡ 32 + length_symbol (b + 3))
-  pub nothing : (at codes 256 ≡ 1) × (at codes 320 ≡ 0)
-  pub distances :
-      (k : ℕ) → k < 30 → Marks far k (at codes (257 + k)) × (at codes (321 + k) ≡ distance_extra k)
-  pub lengths : (k : ℕ)
-      → k < 29
-      → Marks near (257 + k) (at codes (288 + k)) × (at codes (352 + k) ≡ length_extra k)
+-- The tables give the bits of every token under two whole codes, and `end` is the code of the block's end.
+pub record Tabled (near far : List ℕ) (tables : Tables) (end : ℕ) : Type 0 where
+  pub codes : WillDo near far
+  pub ends : Says end (at near 256) (word near 256)
+  pub firsts : SpellsFirsts near tables.firsts tables.counts
+  pub seconds : SpellsSeconds far tables.times tables.less tables.totals

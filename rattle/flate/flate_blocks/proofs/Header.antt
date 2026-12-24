@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 from RattleGenerated.Prelude use ThisTarget
 mod Header {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -14,10 +15,10 @@ from Rattle.flate_blocks.crate.needs {𝓁} use
     header-impl-Header-a-write-runs-preserved-goal, header-impl-Header-a-write-returns-goal
 from Rattle.flate_blocks.crate.proofs.HeaderLaws use
     header_bits, is_header, is_run, no_runs, one_item_more, one_run_more, says_run
-from Rattle.flate_blocks.specs use Says, and, lsb, run_bits
+from Rattle.flate_blocks.specs use Says, lsb, run_bits
 from Rattle.lemmas.specs.Base use
     [], ap, append_assoc, bit_or, refl, replicate-one, replicate_more, sym, take, take_more_set,
-    take_read, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌∙◌
+    take_read, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌∙◌, ℕ, List
 from Rattle.lemmas.specs.Chained.Deflate use run_extra
 from Rattle.lemmas.specs.Header use length_code-nil, length_code-snoc
 from Rattle.lemmas.specs.Ops use ops, read
@@ -104,7 +105,7 @@ header-impl-Header-a-write-put-5-requires-clause-fits k = (says k).fits
 pub header-impl-Header-a-write-runs-preserved : header-impl-Header-a-write-runs-preserved-goal
 header-impl-Header-a-write-runs-preserved k = (omega,
     one_item_more (run_bits k.args.self.now.code) _ _ _ _ _ _ _ k.runs.invariant.1
-      (k.put-5.ensures.value ∙ ap (and k.runs.sink) (says k.at-put-5-requires-clause-fits).is)
+      (k.put-5.ensures.value ∙ ap (λ (l : List ℕ). k.runs.sink ++ l) (says k.at-put-5-requires-clause-fits).is)
       k.element-self-runs.is k.i.is)
 
 pub header-impl-Header-a-write-returns : header-impl-Header-a-write-returns-goal

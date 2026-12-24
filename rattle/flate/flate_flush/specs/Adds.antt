@@ -1,0 +1,65 @@
+-- What a writer's bits are to a reader: blocks that add to the output.
+from Rattle.flate_flush.specs.Flush use flush
+from Rattle.flate_flush.specs.Grows use Agree, Reaches, flushed_grows, grown, reaches_on
+from Rattle.flate_flush.specs.Keeps use Keeps, cancel
+from Rattle.lemmas.specs.Base use
+    List, Option, [], ap, append-nil, append_assoc, drop, drop_at, length, none, none-ne-some, refl, some, some-injective,
+    subst, sym, ℕ, ◌%◌, ◌++◌, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.BitLaws use IsBits, drop-IsBits
+
+-- `new` is `old` and the bits of some blocks, none of them the last, that take a reader from `before` to `after`.
+abbrev pub Adds : (old new before after : List ℕ) → Type 0
+Adds old new before after =
+    (body : List ℕ)
+    × (new ≡ old ++ body)
+    × ((more : List ℕ)
+        → IsBits (body ++ more)
+        → length (new ++ more) % 8 ≡ 0
+        → flush (body ++ more) before ≡ flush more after)
+
+pub rest-IsBits : (p q : List ℕ) → IsBits (p ++ q) → IsBits q
+rest-IsBits p q b = subst IsBits (drop_at p q (length p) refl) (drop-IsBits (length p) (p ++ q) b)
+
+pub adds_none : (all out : List ℕ) → Adds all all out out
+adds_none all out = ([], sym (append-nil all), λ more b whole. refl)
+
+pub adds_both : {a b c u v w : List ℕ} → Adds a b u v → Adds b c v w → Adds a c u w
+adds_both {a} {b} {c} {u} {v} {w} (p, is, reads) (q, is', reads') = (p ++ q,
+    is' ∙ ap (λ (x : List ℕ). x ++ q) is ∙ append_assoc a p q,
+    λ more all whole.
+      let split : p ++ q ++ more ≡ p ++ (q ++ more) = append_assoc p q more in
+      let on : c ++ more ≡ b ++ (q ++ more) = ap (λ (x : List ℕ). x ++ more) is' ∙ append_assoc b q more in
+      let parts = subst IsBits split all in
+      ap (λ (x : List ℕ). flush x u) split
+      ∙ reads (q ++ more) parts (subst (λ (x : List ℕ). length x % 8 ≡ 0) on whole)
+      ∙ reads' more (rest-IsBits p (q ++ more) parts) whole)
+
+mod _ (p u t : List ℕ) where
+  unfolding grown
+
+  -- Two runs that agree on what is in reach agree on the whole.
+  same : (x y x' y' : Option (List ℕ)) → Agree p u x y → Agree p (u ++ t) x' y' → y ≡ y' → x ≡ x'
+  same x y x' y' (none, a, b) (none, a', b') e = a ∙ sym a'
+  same x y x' y' (none, a, b) (some q, a', b') e = absurd (none-ne-some (u ++ t ++ q) (sym b ∙ e ∙ b'))
+  same x y x' y' (some q, a, b) (none, a', b') e = absurd (none-ne-some (u ++ q) (sym b' ∙ sym e ∙ b))
+  same x y x' y' (some q, a, b) (some q', a', b') e =
+      let is : q ≡ t ++ q' = cancel u q (t ++ q') (some-injective _ _ (sym b ∙ e ∙ b') ∙ append_assoc u t q') in
+      a
+      ∙ ap {B = Option (List ℕ)} some
+          (ap (λ (x : List ℕ). p ++ u ++ x) is
+            ∙ sym (append_assoc (p ++ u) t q') ∙ ap (λ (x : List ℕ). x ++ q') (append_assoc p u t))
+      ∙ sym a'
+
+-- A writer that only has the end w of what the group had adds the same to the whole.
+pub adds_whole : {old new : List ℕ} (past w t : List ℕ)
+    → Keeps past w
+    → Adds old new w (w ++ t)
+    → Adds old new past (past ++ t)
+adds_whole {old} {new} past w t k (body, is, reads) = (body, is, λ more b whole.
+    let p = k.before in
+    let all : p ++ (w ++ t) ≡ past ++ t = sym (append_assoc p w t) ∙ ap (λ (x : List ℕ). x ++ t) (sym k.is) in
+    ap (λ (x : List ℕ). flush (body ++ more) x) k.is
+    ∙ same p w t _ _ _ _ (flushed_grows (length (body ++ more)) (body ++ more) p w b k.far)
+        (flushed_grows (length more) more p (w ++ t) (rest-IsBits body more b) (reaches_on p w t k.far))
+        (reads more b whole)
+    ∙ ap (λ (x : List ℕ). flush more x) all)

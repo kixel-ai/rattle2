@@ -31,7 +31,7 @@ keeps_less past w v k l = record {
         let same : w ≡ v = l.is ∙ ap (λ (x : List ℕ). x ++ v) e in
         inr (omega (h, ap (λ (x : List ℕ). length x) same))
 
-cancel : (xs a b : List ℕ) → xs ++ a ≡ xs ++ b → a ≡ b
+pub cancel : (xs a b : List ℕ) → xs ++ a ≡ xs ++ b → a ≡ b
 cancel xs a b e =
     sym (drop_at xs a (length xs) refl)
     ∙ ap (λ (x : List ℕ). drop (length xs) x) e

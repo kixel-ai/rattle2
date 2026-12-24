@@ -1,0 +1,164 @@
+//! How many ticks a second of a track has, and how long a frame lasts that says nothing, as moq-mux's `container/fmp4` reads both
+//! from a rendition of the catalog.
+
+#![total]
+#![never_panics]
+
+use std::num::MaybeNan;
+use std::num::casts::FloatCast;
+use std::time::Duration;
+
+use mux_timing::timing::rounded_ticks;
+
+const NANOS: u128 = 1_000_000_000;
+
+/// The scale of a video whose framerate gives none.
+const USUAL: u64 = 90_000;
+
+/// The largest scale that a track's box can say, and the most ticks that a sample can last.
+const MOST: u128 = 0xffff_ffff;
+
+/// A frame of this many nanoseconds lasts, to a nanosecond, some number of ticks that a sample's 32 bits hold.
+fn fits(nanos: u128, scale: u64) -> bool
+    ensures { result ≡ true → specs.Fits nanos scale }
+{
+    match rounded_ticks(nanos, scale) {
+        Some(ticks) => scale > 0 && ticks as u128 <= MOST,
+        None => false,
+    }
+}
+
+fn gcd(a: u128, b: u128) -> u128
+    requires { 0 < a + b }
+    ensures { 0 < result }
+{
+    let (mut last, mut rest) = (a, b);
+    'steps: while rest != 0 {
+        (last, rest) = (rest, last % rest);
+    }
+    last
+}
+
+/// The fraction of the least scale, of those near the frame, that keeps it to a nanosecond.
+fn rational(nanos: u128) -> Option<u64>
+    ensures { (scale : _) → result ≡ Some scale → specs.Fits nanos scale }
+{
+    let (mut numerator, mut denominator) = (nanos, NANOS);
+    let (mut previous_ticks, mut ticks) = (0_u128, 1_u128);
+    let (mut previous_scale, mut scale) = (1_u128, 0_u128);
+    'terms: while denominator != 0 {
+        let term = numerator / denominator;
+        let next_ticks = term.checked_mul(ticks)?.checked_add(previous_ticks)?;
+        let next_scale = term.checked_mul(scale)?.checked_add(previous_scale)?;
+        if next_ticks > MOST || next_scale > MOST {
+            return None;
+        }
+        let candidate = u64::try_from(next_scale).ok()?;
+        if fits(nanos, candidate) {
+            return Some(candidate);
+        }
+        (previous_ticks, ticks) = (ticks, next_ticks);
+        (previous_scale, scale) = (scale, next_scale);
+        (numerator, denominator) = (denominator, numerator % denominator);
+    }
+    None
+}
+
+/// Rust's `it as u64`, which stops at the ends of the range.
+fn whole(it: MaybeNan<f64>) -> u64 {
+    it.cast()
+}
+
+/// This many seconds, to the nearest nanosecond.
+fn seconds(it: MaybeNan<f64>) -> Option<Duration> {
+    Duration::try_from_secs_f64(f64::from_bits(it.to_bits())).ok()
+}
+
+/// How long a frame lasts at a framerate, to the nearest nanosecond.
+fn period(framerate: f64) -> Option<Duration> {
+    seconds(MaybeNan::new(1.0) / MaybeNan::new(framerate))
+}
+
+/// A scale for this framerate, whose frames last `nanos`: a thousand ticks for each frame of a second, or 1001 as NTSC wants, or
+/// else one that says the frame exactly, or nearly so.
+fn chosen(framerate: f64, nanos: u128) -> Option<u64>
+    ensures { (scale : _) → result ≡ Some scale → specs.Fits nanos scale }
+{
+    let framerate = MaybeNan::new(framerate);
+    let thousands = whole(framerate * MaybeNan::new(1000.0));
+    if fits(nanos, thousands) {
+        return Some(thousands);
+    }
+    let ntsc = whole((framerate * MaybeNan::new(1001.0)).round());
+    if fits(nanos, ntsc) {
+        return Some(ntsc);
+    }
+    let exact = u64::try_from(NANOS / gcd(nanos, NANOS)).ok()?;
+    if fits(nanos, exact) {
+        return Some(exact);
+    }
+    if let Some(scale) = rational(nanos) {
+        return Some(scale);
+    }
+    if nanos == 0 {
+        return None;
+    }
+    let most = u64::try_from((MOST * NANOS / nanos).min(MOST)).ok()?;
+    if fits(nanos, most) { Some(most) } else { None }
+}
+
+/// What a framerate says of a track.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Cadence {
+    /// Ticks per second.
+    pub scale: u64,
+    /// How long a frame lasts.
+    pub frame: Duration,
+}
+
+/// What a catalog's framerate says, or `None` if there is none, or none that a file can say.
+pub fn cadence(framerate: Option<f64>) -> Option<Cadence>
+    ensures { (it : _) → result ≡ Some it → specs.Fits (specs.nanos it.frame) it.scale }
+{
+    let framerate = framerate?;
+    if !framerate.is_finite() || framerate <= 0.0 || whole(MaybeNan::new(framerate) * MaybeNan::new(1000.0)) == 0 {
+        return None;
+    }
+    let frame = period(framerate)?;
+    let scale = chosen(framerate, frame.as_nanos())?;
+    Some(Cadence { scale, frame })
+}
+
+/// The ticks per second of a video: its source's, if that has an init segment that says, or else what its framerate wants.
+pub fn video(source: Option<u64>, framerate: Option<f64>) -> u64
+    ensures of_source { (scale : _) → source ≡ Some scale → result ≡ scale }
+{
+    match source {
+        Some(scale) => scale,
+        None => match cadence(framerate) {
+            Some(it) => it.scale,
+            None => USUAL,
+        },
+    }
+}
+
+/// The ticks per second of audio: its source's, or else one for each sample.
+pub fn audio(source: Option<u64>, sample_rate: u32) -> u64
+    ensures of_source { (scale : _) → source ≡ Some scale → result ≡ scale }
+    ensures of_rate { source ≡ None → result ≡ sample_rate }
+{
+    match source {
+        Some(scale) => scale,
+        None => sample_rate as u64,
+    }
+}
+
+/// How long audio lasts that says nothing: 1024 samples, or 2048 of an AAC whose spectral band replication doubles its rate.
+pub fn audio_frame(aac_profile: Option<u8>, sample_rate: u32) -> Option<Duration> {
+    let samples = match aac_profile {
+        Some(5 | 29) => 2048.0,
+        _ => 1024.0,
+    };
+    let rate: MaybeNan<f64> = sample_rate.max(1).cast();
+    seconds(MaybeNan::new(samples) / rate)
+}

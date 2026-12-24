@@ -132,7 +132,9 @@ fn runtime() -> String {
         // The collector ends what something still has.
         plant!(("", ""), "go-early" => ("SetFinalizer(h, (*handle_).end_)", "SetFinalizer(new([64]byte), func(*[64]byte) { h.end_() })")),
         // A forgotten loan stays.
-        plant!(("", ""), "go-loan-stays" => ("it.h.start_(free_lent)", "it.h.free = free_lent")),
+        plant!(("", ""), "go-loan-stays" => ("it.h.start_(free_lent)", "it.h.at, it.h.free = uintptr(unsafe.Pointer(it)), free_lent")),
+        // A copy of a handle is another one.
+        plant!(("", ""), "go-copied" => ("return h.at == uintptr(unsafe.Pointer(h))", "return true")),
     ];
     (changed.iter()).fold(include_str!("go/runtime.go").into(), |it, (old, new)| {
         it.replace(old, new)

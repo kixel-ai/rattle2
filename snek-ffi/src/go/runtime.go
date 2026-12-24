@@ -13,7 +13,8 @@ import (
 )
 
 var (
-	// ErrFreed says that a call was given an object that Free ended, or that an earlier call took.
+	// ErrFreed says that a call was given an object that Free ended, or that an earlier call took. A copy of what its pointer
+	// points to, and a zero value, never were one.
 	ErrFreed = errors.New("PACKAGE: the object was freed, or taken by a call")
 	// ErrBorrowed says that another call, or a view, uses an object in a way that Rust doesn't allow beside this one. Nothing
 	// was done.
@@ -36,10 +37,18 @@ type handle_ struct {
 	free func(*handle_)
 	// raw is Rust's value behind an object.
 	raw unsafe.Pointer
+	// at is where a call made it. Go moves nothing on its heap, and this doesn't keep it there.
+	at uintptr
+}
+
+// is_made_ says whether a call made h, and not a caller who wrote `*object`, or a zero value.
+func (h *handle_) is_made_() bool {
+	return h.at == uintptr(unsafe.Pointer(h))
 }
 
 // start_ has h own what `free` ends. If nobody else ends it, the garbage collector does, once nothing has h.
 func (h *handle_) start_(free func(*handle_)) {
+	h.at = uintptr(unsafe.Pointer(h))
 	h.free = free
 	runtime.SetFinalizer(h, (*handle_).end_)
 }
@@ -48,7 +57,7 @@ func (h *handle_) share_() error {
 	for {
 		it := h.state.Load()
 		switch {
-		case it&ended_ != 0:
+		case it&ended_ != 0 || !h.is_made_():
 			return ErrFreed
 		case it&alone_ != 0:
 			return ErrBorrowed
@@ -62,7 +71,7 @@ func (h *handle_) take_() error {
 	for {
 		it := h.state.Load()
 		switch {
-		case it&ended_ != 0:
+		case it&ended_ != 0 || !h.is_made_():
 			return ErrFreed
 		case it != 0:
 			return ErrBorrowed
@@ -82,7 +91,7 @@ func (h *handle_) leave_(use int64) {
 func (h *handle_) end_() {
 	for {
 		it := h.state.Load()
-		if it&ended_ != 0 {
+		if it&ended_ != 0 || !h.is_made_() {
 			return
 		}
 		if h.state.CompareAndSwap(it, it|ended_) {
@@ -201,6 +210,7 @@ type owned_[T, V any] struct {
 func own_[T, V any](c V, owns bool, lift func(*handle_, bool) T, free func(*handle_)) *Held[T] {
 	it := &owned_[T, V]{c: c}
 	it.lift = lift
+	it.h.at = uintptr(unsafe.Pointer(it))
 	if owns {
 		it.h.start_(free)
 	}

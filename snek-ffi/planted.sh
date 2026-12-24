@@ -50,6 +50,7 @@ go-twice | go | heap-use-after-free
 go-early-end | go | heap-use-after-free
 go-forget | go | LeakSanitizer
 go-loan-stays | go | the garbage collector didn.t free it
+go-copied | go | got <nil>, not slab: the object was freed
 go-loan-ends | go | got <nil>, not slab: the object is borrowed
 '
 

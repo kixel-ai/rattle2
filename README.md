@@ -1908,7 +1908,7 @@ snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, 
 | Each of the 1,300 or so C++ functions over them does too, and every object and buffer is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
 | A borrow that C kept too long is refused, and not read | **Tested** there too, from [C](snek-ffi/replay/handles.c) and [C++](snek-ffi/replay/handles.cpp), with handles used after they moved or were freed, from several threads |
 | The checks behind that hold in every order of a few threads | **Tested** with [`loom`](snek-std/tests/models.rs), about small models of the runtime's own code |
-| Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 36, one at a time: swapped arguments, a wrong discriminant and a missing free in each language, a freed lender, an ignored status and [wrong leaves](#leaf-calls) among them, and 11 in [Go](#go). None hangs |
+| Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 37, one at a time: swapped arguments, a wrong discriminant and a missing free in each language, a freed lender, an ignored status and [wrong leaves](#leaf-calls) among them, and 12 in [Go](#go). None hangs |
 
 **A function has up to three forms.** The plain one takes handles and views. `_ref` takes and gives checked borrows, so what it lends isn't copied, and a later use fails with a status once the lender moved on. `_homed` runs a type that isn't `Send` on one thread of Rust's.
 
@@ -1984,7 +1984,7 @@ sent, err := moqwire.Write(moqwire.Version_Lite07, moqwire.Copy[moqwire.Message]
 
 - **Nothing is copied without a word.** What a call returns stays in Rust's memory, as a `Held[T]`: `Bytes`, `Text`, or that of a list, a struct or an enum. `Copy` makes a value of Go's own, `View` looks at its text and bytes where they are, and `Free` ends it. Each fails with `ErrFreed` after that. A value whose type has no memory, such as a number or a struct of numbers, is Go's at once.
 - **What Rust keeps a copy of**, a call takes as a `Copied[T]`, which only `Copy(value)` makes. What it only reads, it takes as a `[]byte` or a `string`, and reads it where it is.
-- **An object is a handle.** `Free` ends it, or else the garbage collector does. Rust's rules of borrowing hold while Go runs: a call that would break them, or that uses what was freed or taken, does nothing and returns `ErrBorrowed` or `ErrFreed`. It never waits. If another goroutine is in a call or a view, `Free` returns at once, and the last user frees the value.
+- **An object is a handle.** `Free` ends it, or else the garbage collector does. Rust's rules of borrowing hold while Go runs: a call that would break them, or that uses what was freed or taken, does nothing and returns `ErrBorrowed` or `ErrFreed`. It never waits. Use the pointer that a call returned: a copy of what it points to only gives `ErrFreed`. If another goroutine is in a call or a view, `Free` returns at once, and the last user frees the value.
 - **Left out**, and refused by name: what neither `moq_wire` nor `slab` has, such as callbacks, tuples, floats, types that aren't `Send` and `Sync`, a struct with bytes in it as a parameter, an error with memory, and results that keep a borrow. Rust's `==`, `Clone` and `Debug` are left out without a word.
 
 **A loan blocks its object until `Free`.** As long as Go holds the `Bytes` of a chunk, the cache can be read, and lend more, but each call that changes it, such as `Push` or `Trim`, returns `ErrBorrowed`. The `BytesMut` of `StreamSlab.Tail`, which Go writes to, blocks every other call. So free a loan as soon as it's used:
@@ -1997,24 +1997,24 @@ sent, err := moqwire.Write(moqwire.Version_Lite07, moqwire.Copy[moqwire.Message]
 
 - Go makes each call that Rattle's interpreter recorded of `moq_wire` and `slab`, and gets the same, both in place and as a copy. A function that no test calls fails them.
 - [Others](snek-ffi/go/uses_test.go) use objects and loans after and while another goroutine frees them, take them twice, panic in a view, and leave them to the garbage collector.
-- Each of [11 planted mistakes](snek-ffi/planted.sh) is seen, a second free, a too early finalizer, and a loan that never ends or ends at once among them. None hangs, and Go stops the tests after a minute.
+- Each of [12 planted mistakes](snek-ffi/planted.sh) is seen, a second free, a too early finalizer, and a loan that never ends or ends at once among them. None hangs, and Go stops the tests after a minute.
 - They only run on Linux, as Go has no AddressSanitizer on a Mac.
 
 **It costs less than rust2's Go for bytes, and more for a small message or a handle.** The CPU time of the whole process for each call and the `Free` of what it returned, with a payload of 1,200 bytes, by [the same benchmark](snek-ffi/go/bench_test.go) over both:
 
 | | `snek ffi` | rust2 |
 |---|---|---|
-| Call a function of numbers | 23 ns | 24 ns |
-| Call a method | 40 ns | 41 ns |
-| Borrow a chunk of `slab`, and look at it | 193 ns | 380 ns |
-| Look at it again | 11 ns | |
-| Borrow one, look, and leave it to the garbage collector | 263 ns | |
-| Borrow one, and copy it | 293 ns | 519 ns |
-| Get a handle, and free it | 172 ns | 150 ns |
-| Get one, and leave it to the garbage collector | 299 ns | 341 ns |
-| Read a `GROUP`, and look at it | 123 ns | 92 ns |
-| Write one, and look at it | 222 ns | 147 ns |
-| Read a datagram, and look at it | 288 ns | 454 ns |
+| Call a function of numbers | 22 ns | 24 ns |
+| Call a method | 38 ns | 41 ns |
+| Borrow a chunk of `slab`, and look at it | 182 ns | 380 ns |
+| Look at it again | 10 ns | |
+| Borrow one, look, and leave it to the garbage collector | 240 ns | |
+| Borrow one, and copy it | 282 ns | 519 ns |
+| Get a handle, and free it | 167 ns | 150 ns |
+| Get one, and leave it to the garbage collector | 258 ns | 341 ns |
+| Read a `GROUP`, and look at it | 118 ns | 92 ns |
+| Write one, and look at it | 215 ns | 147 ns |
+| Read a datagram, and look at it | 294 ns | 454 ns |
 | Write one, and look at it | 357 ns | 532 ns |
 
 These are medians of five rounds on a shared Core Ultra 7 270K, one after the other. About 85 ns of each loan, buffer or handle are its own memory in Go and the finalizer that ends it if nobody does. A callback in place of a loan took 78 ns, but could only lend for one call. rust2 makes handles in batches, which we left out, and gives a message as a copy that Go owns.

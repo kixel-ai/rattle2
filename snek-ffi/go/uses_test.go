@@ -106,6 +106,31 @@ func ended[T any](t *testing.T, it held[T], freed error) {
 	fails(t, it.View(func(T) { t.Error("it lent what was freed") }), freed)
 }
 
+// Only the pointer that a call returned is an object or a loan. `go vet` warns of these copies, but `go test` doesn't.
+func TestCopiedHandle(t *testing.T) {
+	cache, id := filled(t, "abc")
+	defer cache.Free()
+	defer id.Free()
+	saved := *cache
+	fails(t, saved.Trim(), slab.ErrFreed)
+	saved.Free()
+	fails(t, new(slab.Cache).Trim(), slab.ErrFreed)
+	new(slab.Cache).Free()
+
+	lent := must[*slab.Bytes](t)(cache.Chunk(id, 0))
+	defer lent.Free()
+	copied := *lent
+	ended(t, held[[]byte](&copied), slab.ErrFreed)
+	ended(t, held[[]byte](new(slab.Bytes)), slab.ErrFreed)
+	path := must[*moqwire.Text](t)(moqwire.JoinPaths("a", "b"))
+	defer path.Free()
+	other := *path
+	ended(t, held[string](&other), moqwire.ErrFreed)
+	// What was copied isn't harmed.
+	same(t, "a chunk", must[[]byte](t)(lent.Copy()), []byte("abc"))
+	same(t, "a path", must[string](t)(path.Copy()), "a/b")
+}
+
 // Rust's rules of borrowing, as long as something is lent.
 func TestBorrows(t *testing.T) {
 	cache, id := filled(t, "abc")

@@ -584,7 +584,8 @@ fn stream(seed: u64) {
 
 #[test]
 fn random_streams() {
-    let number = |name, other| std::env::var(name).map_or(other, |it| it.parse().expect("a number"));
+    let number =
+        |name, other| std::env::var(name).map_or(other, |it| it.parse().expect("a number"));
     let first = number("SEED", 0);
     for seed in first..first + number("STREAMS", 100) {
         println!("seed {seed}");

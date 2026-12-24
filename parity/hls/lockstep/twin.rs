@@ -626,7 +626,11 @@ impl Rendition {
                     it.marks.insert("two init segments");
                 }
             }
-            Err(_) => same("a failure", &(None, true), &(playlist, it.port.is_finished())),
+            Err(_) => same(
+                "a failure",
+                &(None, true),
+                &(playlist, it.port.is_finished()),
+            ),
         }
         let mut rows = Vec::new();
         for older in &lineage {

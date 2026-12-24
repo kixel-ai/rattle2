@@ -8,17 +8,19 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 work=$PWD/.tmp/third-party
-sandbox=(rattle/sandbox.sh --offline --proofs-in "$work/proofs" --ro-bind "$work/src" /third_party)
+sandbox=(rattle/sandbox.sh --offline --empty-home --proofs-in "$work/proofs" --ro-bind "$work/src" /third_party)
 step=$1
 shift
 case $step in
 prove) exec "${sandbox[@]}" python3 -I /ours/corpus/prove.py "$@" ;;
 tests)
-	rm -rf "$work/recorded"
-	mkdir "$work/recorded"
+	rm -rf "$work/part"
+	mkdir "$work/part"
 	path=$(dirname "$(realpath "$(command -v openssl)")"):$(dirname "$(command -v python3)")
-	exec "${sandbox[@]}" --bind "$work/recorded" /recorded /usr/bin/env PATH="$path:/usr/bin" OPENSSL_LIB="$OPENSSL_LIB" \
+	"${sandbox[@]}" --bind "$work/part" /recorded /usr/bin/env PATH="$path:/usr/bin" OPENSSL_LIB="$OPENSSL_LIB" \
 		python3 -I /ours/corpus/theirs.py $(($(nproc) / 2)) "$@"
+	# requests.py takes only what all of the tests sent, or it would leave out what the others test.
+	if [ $# = 0 ]; then rm -rf "$work/recorded" && mv -T "$work/part" "$work/recorded"; fi
 	;;
 bench)
 	# What reads the MIR for mir2rs.

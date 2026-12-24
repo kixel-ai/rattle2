@@ -81,6 +81,14 @@ READ_TO_END = """
 """
 
 
+def check():
+    """Fails at a symlink, which would have us copy a file from outside to where these programs can read it."""
+    for name, *_ in REPOSITORIES:
+        for it in (SOURCES / name).rglob("*"):
+            if it.is_symlink():
+                raise SystemExit(f"error: {it} is a symlink")
+
+
 def patch(program, folder):
     new = SOURCES / f"{folder}_patched"
     shutil.rmtree(new, ignore_errors=True)
@@ -137,6 +145,7 @@ def label(program, folder):
 if sys.argv[1:] == ["labels"]:
     print(*(label(*it) for it in (PROGRAMS | UNPATCHED).items()), "@bench//:bench")
 else:
+    check()
     for program, folder in PROGRAMS.items():
         patch(program, folder)
     bench()

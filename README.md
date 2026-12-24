@@ -435,7 +435,7 @@ It found four bugs in `mir2rs`, all fixed, each with a [test](mir2rs/tests/runs.
 
 It found no bug in `mir2rs`. It sees one that we plant: with `rotate_right` for `rotate_left`, SHA-3 and JOSE come out wrong. What the authors proved is about their MIR, and doesn't carry over to our Rust.
 
-We don't trust these programs, or their `BUILD.bazel` files, which run as Python. So they are compiled, translated and run only in [the sandbox](rattle/sandbox.sh), with no network, home directory or credentials, and can't write to our proofs. Only `git` runs outside it, to fetch them.
+We don't trust these programs, or their `BUILD.bazel` files, which run as Python. So they are compiled, translated and run only in [the sandbox](rattle/sandbox.sh), with no network, home directory or credentials, and can't write to our proofs. Outside it, `git` fetches them and `patch.py` copies them, and neither runs any of their code. A verdict on them does trust their `BUILD.bazel` files, which run in the same process as [what writes it](rattle/corpus/prove.py).
 
 ## Cryptography in Rattle
 
@@ -472,7 +472,7 @@ All of this ran on the executables that have a verdict:
   - Wycheproof, from [its own repository](parity/crypto/fetch.sh): all 1,076 tests of X25519, HMAC-SHA-384 and 512 and ML-DSA-65, and the 66 of AES-GCM with a key, nonce and tag of the sizes that it takes.
   - 4,500 random inputs of X25519, SHA-2, HMAC and AES-GCM, and 25 keys of ML-DSA-65 with damaged signatures too. [`rind`](https://github.com/kixel-ai/rind) and [`aws-lc-rs`](https://github.com/aws/aws-lc-rs) give the same answers.
   - 150 JWS that we signed, damaged or wrote another way.
-  - Handshakes with `rustls` in both directions, on `rind` and on `aws-lc`, with several records each way and a clean end. Both sides refuse a wrong name, an expired chain, a damaged certificate or record, and a peer with only X25519.
+  - Handshakes with `rustls` in both directions, on `rind` and on `aws-lc`, with several records each way and a clean end. In both, the client refuses a wrong name, an expired chain and a damaged record, and the handshake fails if one side has only X25519. Rattle's client also refuses a damaged certificate.
 
 ### What it costs
 

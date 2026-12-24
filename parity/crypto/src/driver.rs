@@ -19,6 +19,7 @@ impl Driver {
         let mut child = Command::new("rattle/sandbox.sh")
             .args([
                 "--offline",
+                "--empty-home",
                 "--ro-bind",
                 ".tmp/third-party/proofs/verdicts",
                 "/verdicts",

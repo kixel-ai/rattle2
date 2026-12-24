@@ -109,7 +109,7 @@ third-party-prove: toolchain
     rattle/corpus/fetch.sh
     quest gate rattle/corpus/third_party.sh prove $(python3 -I rattle/corpus/patch.py labels)
 
-# Run their own tests, or those with these names, on what `just third-party-prove` made. rattle/corpus/requests.py then picks from what these sent.
+# Run their own tests, or those with these names, on what `just third-party-prove` made. Once all have passed, rattle/corpus/requests.py picks from what they sent.
 third-party-tests *names: toolchain
     nix develop .#third-party --command quest gate rattle/corpus/third_party.sh tests {{ names }}
 

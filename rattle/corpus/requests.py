@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """requests.py
 
-Picks what the patched programs read, from what their repositories' own tests sent and `third_party.sh tests` recorded, and
-writes it to requests/PROGRAM.txt. patch.py puts that in the place of stdin. For each command it takes a short and a middling
-request of each kind of answer, so refusals are there as well as successes. A program that keeps state gets one whole run.
+Picks what the patched programs read, from what their repositories' own tests sent and `third_party.sh tests` recorded once
+all of them passed, and writes it to requests/PROGRAM.txt. patch.py puts that in the place of stdin. For each command it takes
+a short and a middling request of each kind of answer, so refusals are there as well as successes. A program that keeps state
+gets one whole run.
 """
 
 import collections

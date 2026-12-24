@@ -1,0 +1,7 @@
+pub from Rattle.core.specs.Unsafe.Slot use IsFull
+from RattleGenerated.Prelude use length, ◌≡◌, ◌≤◌
+from Rattle.moq_session.types use session-OFFERS_MAX, session-STREAMS_MAX, session-Session
+
+-- What a session is between any two steps.
+abbrev pub Whole : session-Session → Type 0
+Whole it = (it.streams.max ≡ session-STREAMS_MAX) × (length it.offers ≤ session-OFFERS_MAX)

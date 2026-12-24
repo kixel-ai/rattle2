@@ -37,6 +37,8 @@ pub struct Timeline {
     tail: Tail,
     /// The oldest first.
     gaps: VecDeque<Gap>,
+    /// Where the track starts, if that is known. Then groups may be late before any landed.
+    first: Option<u64>,
     ghost landed: { specs.KeysBelow tail.next groups },
     ghost behind: { specs.GapsBelow tail.next gaps },
     ghost apart: { specs.KeysOutside gaps groups },
@@ -45,7 +47,7 @@ pub struct Timeline {
 impl Timeline {
     #[total]
     pub fn new() -> Timeline {
-        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new() }
+        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None }
     }
 
     #[inline]
@@ -79,6 +81,21 @@ impl Timeline {
         self.gaps.len()
     }
 
+    /// The track starts at this group. If a later one lands first, those between are late, and not gone.
+    #[total]
+    pub fn expect(&mut self, first: u64) {
+        self.first = Some(first);
+    }
+
+    /// The first group that is missing if this one is the newest, or this one if that isn't known.
+    #[total]
+    fn start(&self, key: u64) -> u64
+        ensures { result < key → self.now.tail.next ≤ result }
+    {
+        let next = self.tail.next();
+        if next > 0 { next } else { self.first.unwrap_or(key) }
+    }
+
     /// Shows a group, after it woke whoever waited for it or for one before it.
     #[total]
     pub fn land(&mut self, key: u64, id: Id, now: u64, woken: &mut Vec<u64>) -> Landed
@@ -89,14 +106,15 @@ impl Timeline {
         }
         let next = self.tail.next();
         if key < next {
-            self.close_gap(key, woken);
+            self.close_gaps(key, key, woken);
             self.groups.insert(key, id);
             return Landed::Late;
         }
+        let start = self.start(key);
         self.tail.land(key + 1, woken);
         let mut leaves_gap = false;
-        if next > 0 && key > next {
-            if let Some(gap) = Gap::new(next, key - 1, now, 0) {
+        if key > start {
+            if let Some(gap) = Gap::new(start, key - 1, now, 0) {
                 self.gaps.push_back(gap);
                 leaves_gap = true;
             }
@@ -106,28 +124,28 @@ impl Timeline {
         Landed::Newest { leaves_gap }
     }
 
-    /// A late group comes: its gap is two, or none.
+    /// The groups from `from` to `to` aren't late any more: they come now, or never. A gap with some of them is two, one or none.
     #[total]
-    fn close_gap(&mut self, key: u64, woken: &mut Vec<u64>)
-        ensures out { specs.Outside key self.new.gaps }
+    pub fn close_gaps(&mut self, from: u64, to: u64, woken: &mut Vec<u64>)
+        ensures out { specs.Past from to self.new.gaps }
         ensures same { (self.new.groups ≡ self.old.groups) × (self.new.tail ≡ self.old.tail) }
     {
         let mut kept = VecDeque::new();
         'gaps: while let Some(gap) = self.gaps.pop_front() {
-            if !gap.contains(key) {
+            if !gap.overlaps(from, to) {
                 kept.push_back(gap);
                 continue;
             }
             let opened = gap.opened();
             let epoch = gap.epoch().wrapping_add(1);
             let (first, last) = gap.close(woken);
-            if key > first {
-                if let Some(below) = Gap::new(first, key - 1, opened, epoch) {
+            if from > first {
+                if let Some(below) = Gap::new(first, from - 1, opened, epoch) {
                     kept.push_back(below);
                 }
             }
-            if key < last {
-                if let Some(above) = Gap::new(key + 1, last, opened, epoch) {
+            if to < last {
+                if let Some(above) = Gap::new(to + 1, last, opened, epoch) {
                     kept.push_back(above);
                 }
             }
@@ -280,7 +298,7 @@ impl Timeline {
     #[total]
     pub fn end_of(mut self, woken: &mut Vec<u64>) {
         self.finish(woken);
-        let Timeline { groups: _, tail, gaps } = self;
+        let Timeline { groups: _, tail, gaps, first: _ } = self;
         tail.end_of(woken);
         gaps.destroy_empty();
     }

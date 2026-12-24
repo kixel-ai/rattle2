@@ -22,7 +22,6 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
 ## Required
 
 - [Port and prove kuic's endpoint](/quest/m10/kuic-endpoint.md) - completes the sans-IO QUIC stack
-- [Spike moq-lite's session as a proven state machine](/quest/m11/moq-sessions-sansio-spike.md) - provides the sans-IO track session loop
 - [Port moq-lite's announcements as proven steps on the route layer](/quest/m11/moq-lite-announcements.md) - receives publisher announcements and routes subscribers to them
 - [Port moq-lite's tokens, probes, bandwidth and GOAWAY as proven steps](/quest/m11/moq-lite-control.md) - handles session start, auth tokens, stream acceptance, and GOAWAY
 

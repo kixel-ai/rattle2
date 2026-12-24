@@ -1,0 +1,292 @@
+//! Runs a front on a script. The first four bytes are its options, and each step after them is a byte, which counts modulo 16, and those
+//! that it takes. A route, a source or a track is a byte too: a track counts from the first that the script opened.
+//!
+//! - 0: the table was read. The bytes are the best route, or 0 for none, what that route is, whether the serving source closes and
+//!   another identity has the path, and how many excluded routes are gone, before each of those.
+//! - 1: the other routes: how many, and each with what it is.
+//! - 2 to 5: a route has a source or was refused, with why, and then the same for another route, without why.
+//! - 6: a source closed.
+//! - 7: the broadcast has another track, which has only headers if the byte is odd. A second byte above 0 is that of the track before it
+//!   that it replaces, plus one.
+//! - 8 and 9: a source's answer for a track, and the end of its copy: the track, the source, two bits, and what it says or why.
+//! - 10 to 12: a track is read, or not any more, or was forgotten.
+//! - 13: a track lags, is quiet, or was swept over.
+//! - 14: time goes on by quarters of a second, and the deadline comes if it is due.
+//! - 15: somebody holds the broadcast, nobody does, or it has closed.
+//!
+//! Each step gives a line with what to do. What concerns no track goes first, then each track's own in its order, and its standby's last.
+
+use std::collections::BTreeMap;
+
+use front_track::command::{Candidate, Id, Kind, Why};
+use moq_front::config::Config;
+
+use crate::export::{Machine, Order};
+use crate::text::{put, put_why, put_word};
+
+const QUARTER: u64 = 250_000_000;
+
+#[derive(Drop)]
+struct Reader {
+    at: usize,
+}
+
+impl Reader {
+    fn byte(&mut self, script: &[u8]) -> u8 {
+        if self.at < script.len() {
+            let it = script[self.at];
+            self.at += 1;
+            it
+        } else {
+            0
+        }
+    }
+
+    fn number(&mut self, script: &[u8]) -> u64
+        ensures { result < 256 }
+    {
+        self.byte(script) as u64
+    }
+
+    fn candidate(&mut self, script: &[u8]) -> Candidate {
+        let route = self.number(script);
+        let is = self.byte(script);
+        Candidate {
+            route,
+            is_local: is % 2 == 1,
+            is_carried: is / 2 % 2 == 1,
+            is_claim: is / 4 % 2 == 1,
+            is_draining: is / 8 % 2 == 1,
+        }
+    }
+}
+
+/// An error by its number.
+fn why(number: u8) -> Why {
+    match number % 3 {
+        0 => Why::Said { number: number as u64, kind: Kind::Passing },
+        1 => Why::Unroutable,
+        _ => Why::Said { number: number as u64, kind: Kind::Final },
+    }
+}
+
+/// Most of these are for moq to have no limit in its way.
+fn limit(byte: u8) -> u32 {
+    if byte == 0 { 1000 } else { byte as u32 }
+}
+
+pub fn run(script: &[u8]) -> String {
+    let mut out = String::new();
+    let mut reader = Reader { at: 0 };
+    let has_standby = reader.byte(script) % 2 == 1;
+    let linger = reader.number(script) * QUARTER;
+    let tracks = limit(reader.byte(script));
+    let alternates = limit(reader.byte(script));
+    let mut machine = Machine::new(Config { linger, has_standby, tracks, alternates });
+    let mut now = 0;
+    let mut until = None;
+    let mut opened = Vec::new();
+    tell(&mut machine, &mut until, &mut out);
+    'steps: for _ in 0..script.len() {
+        if reader.at >= script.len() {
+            break;
+        }
+        step(&mut machine, script, &mut reader, &mut opened, &mut now, until);
+        tell(&mut machine, &mut until, &mut out);
+        if machine.is_over() {
+            put_word(&mut out, "over");
+        }
+    }
+    machine.close();
+    tell(&mut machine, &mut until, &mut out);
+    out
+}
+
+fn step(machine: &mut Machine, script: &[u8], reader: &mut Reader, opened: &mut Vec<Id>, now: &mut u64, until: Option<u64>) {
+    match reader.byte(script) % 16 {
+        0 => {
+            let best = reader.candidate(script);
+            let is = reader.byte(script);
+            let mut gone = Vec::new();
+            for _ in 0..reader.byte(script) % 8 {
+                gone.push(reader.number(script));
+            }
+            let best = if best.route == 0 { None } else { Some(best) };
+            machine.selected(&gone, best, is % 2 == 1, is / 2 % 2 == 1);
+        }
+        1 => {
+            let mut routes = Vec::new();
+            for _ in 0..reader.byte(script) % 8 {
+                routes.push(reader.candidate(script));
+            }
+            machine.alternates(routes);
+        }
+        2 => {
+            machine.attached(reader.number(script));
+        }
+        3 => {
+            let route = reader.number(script);
+            let said = why(reader.byte(script));
+            machine.refused(route, said, reader.byte(script) % 2 == 1);
+        }
+        4 => {
+            machine.alternate_attached(reader.number(script));
+        }
+        5 => machine.alternate_refused(reader.number(script)),
+        6 => machine.source_closed(reader.number(script)),
+        7 => {
+            let is_meta = reader.byte(script) % 2 == 1;
+            let old = reader.byte(script);
+            let old = if old == 0 { None } else { nth(opened, old - 1) };
+            if let Some(id) = machine.open_track(is_meta, old, *now) {
+                opened.push(id);
+            }
+        }
+        8 => {
+            let track = reader.byte(script);
+            let source = reader.number(script);
+            let is_closing = reader.byte(script) % 2 == 1;
+            let said = reader.byte(script);
+            if let Some(track) = nth(opened, track) {
+                machine.track_info(track, source, is_closing, if said < 4 { Ok(said as u64) } else { Err(why(said)) });
+            }
+        }
+        9 => {
+            let track = reader.byte(script);
+            let source = reader.number(script);
+            let is = reader.byte(script);
+            let said = reader.byte(script);
+            if let Some(track) = nth(opened, track) {
+                let failure = if said < 4 { None } else { Some(why(said)) };
+                machine.track_ended(track, source, is % 2 == 1, failure, is / 2 % 2 == 1);
+            }
+        }
+        10 => if let Some(track) = nth(opened, reader.byte(script)) {
+            machine.wanted(track);
+        },
+        11 => if let Some(track) = nth(opened, reader.byte(script)) {
+            machine.unwanted(track, *now);
+        },
+        12 => if let Some(track) = nth(opened, reader.byte(script)) {
+            machine.forgotten(track);
+        },
+        13 => {
+            let track = reader.byte(script);
+            let what = reader.byte(script) % 3;
+            if let Some(track) = nth(opened, track) {
+                match what {
+                    0 => machine.lagged(track),
+                    1 => machine.quiet(track),
+                    _ => machine.sweep(track),
+                }
+            }
+        }
+        14 => {
+            *now = now.saturating_add(reader.number(script) * QUARTER);
+            if let Some(until) = until {
+                if until <= *now {
+                    machine.deadline(*now);
+                }
+            }
+        }
+        _ => match reader.byte(script) % 4 {
+            0 => machine.held(),
+            3 => machine.retired(),
+            _ => machine.unheld(),
+        },
+    }
+}
+
+fn nth(opened: &Vec<Id>, index: u8) -> Option<Id> {
+    opened.get(index as usize).copied()
+}
+
+/// Where an order goes in its line.
+fn place(order: &Order, index: u64) -> (u64, u64) {
+    let (one, two) = match order {
+        Order::Detach { source, .. } => (1, *source),
+        Order::Abandon(route) => (2, *route),
+        Order::RequestAlternate(route) => (3, *route),
+        Order::Query { track, .. } | Order::Splice { track, .. } | Order::Reroute { track, .. } => (4, track.serial),
+        Order::Abort { track, .. } | Order::Release { track, .. } => (4, track.serial),
+        Order::Park(track) | Order::Forget(track) | Order::Conclude(track) => (4, track.serial),
+        Order::Finish(track) => (4, track.serial),
+        Order::Watch { track, .. } | Order::Unwatch(track) => (5, track.serial),
+        Order::End(_) => (0, 0),
+        Order::Reject => (0, 1),
+        Order::Reselect => (0, 2),
+        Order::Request(_) => (0, 3),
+        Order::Resolve => (0, 4),
+        Order::Arm(_) => (0, 5),
+        Order::Retire => (0, 6),
+    };
+    ((one << 32) + two.min(u32::MAX as u64), index)
+}
+
+fn tell(machine: &mut Machine, until: &mut Option<u64>, out: &mut String) {
+    let mut orders = BTreeMap::new();
+    let mut index = 0u64;
+    'orders: while let Some(order) = machine.next() {
+        orders.insert(place(&order, index), order);
+        index = index.saturating_add(1);
+    }
+    'sorted: for (_, order) in &orders {
+        if let Order::Arm(at) = order {
+            *until = *at;
+        }
+        put_order(out, order);
+    }
+    out.push('\n');
+}
+
+fn put_order(out: &mut String, order: &Order) {
+    match order {
+        Order::Reselect => put_word(out, "reselect"),
+        Order::Request(route) => put(out, "request", *route),
+        Order::RequestAlternate(route) => put(out, "alternate", *route),
+        Order::Abandon(route) => put(out, "abandon", *route),
+        Order::Detach { source, is_draining } => put(out, if *is_draining { "drain" } else { "detach" }, *source),
+        Order::Resolve => put_word(out, "resolve"),
+        Order::Reject => put_word(out, "reject"),
+        Order::Query { track, source } => put_track(out, "query", *track, *source),
+        Order::Splice { track, source } => put_track(out, "splice", *track, *source),
+        Order::Park(track) => put(out, "park", track.serial),
+        Order::Forget(track) => put(out, "forget", track.serial),
+        Order::Reroute { track, source } => put_track(out, "reroute", *track, *source),
+        Order::Conclude(track) => put(out, "conclude", track.serial),
+        Order::Finish(track) => put(out, "finish", track.serial),
+        Order::Abort { track, why } => {
+            put(out, "abort", track.serial);
+            put_why(out, *why);
+        }
+        Order::Release { track, why } => {
+            put(out, "release", track.serial);
+            match why {
+                Some(why) => put_why(out, *why),
+                None => put_word(out, "nothing"),
+            }
+        }
+        Order::Arm(None) => put_word(out, "disarm"),
+        Order::Arm(Some(at)) => put(out, "arm", *at),
+        Order::Retire => put_word(out, "retire"),
+        Order::End(why) => {
+            put_word(out, "end");
+            put_why(out, *why);
+        }
+        Order::Watch { track, route, source, patience } => {
+            put_track(out, "watch", *track, *route);
+            match source {
+                Some(source) => put(out, "from", *source),
+                None => put_word(out, "waiting"),
+            }
+            put(out, "patience", *patience as u64);
+        }
+        Order::Unwatch(track) => put(out, "unwatch", track.serial),
+    }
+}
+
+fn put_track(out: &mut String, name: &str, track: Id, number: u64) {
+    put(out, name, track.serial);
+    out.push_str(&number.to_string());
+    out.push(' ');
+}

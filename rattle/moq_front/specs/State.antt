@@ -1,0 +1,2 @@
+-- What a front is.
+from RattleGenerated.Prelude use Bool, None, Option, Some, eqb, false, not, true, ℕ, ◌&&◌, ◌||◌, ◌≡◌, ◌≢◌

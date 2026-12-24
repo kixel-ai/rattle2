@@ -1,0 +1,451 @@
+public_type moq_origin::export::Order {
+    doc What Rust does next. Each is a [`Command`], whose handles have ended here.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Reselect" unit
+    doc Read the route table, and answer with `selected`.
+    variant "Request" tuple
+    doc Ask this route for the broadcast, and answer with `attached` or `refused`.
+    field "0" "u64" private
+    variant "RequestAlternate" tuple
+    doc Ask this other route too, and answer with `alternate_attached` or `alternate_refused`.
+    field "0" "u64" private
+    variant "Abandon" tuple
+    doc Nobody waits for this route's answer any more.
+    field "0" "u64" private
+    variant "Detach" named
+    doc Let go of this source. With `is_draining`, what it was asked for tracks may still be answered.
+    field "source" "u64" private
+    field "is_draining" "bool" private
+    variant "Resolve" unit
+    doc Whoever asked for the broadcast has it.
+    variant "Reject" unit
+    doc They will never have it, for the reason of the `End` before.
+    variant "Query" named
+    doc Ask the source for its copy of the track, and answer with `track_info` or `track_refused`.
+    field "track" "Id" private
+    field "source" "u64" private
+    variant "Splice" named
+    doc Read the track from this copy, each reader from where it is.
+    field "track" "Id" private
+    field "source" "u64" private
+    variant "Park" tuple
+    doc Nobody reads the track now, so drop its copy.
+    field "0" "Id" private
+    variant "Forget" tuple
+    doc Nobody has read the track for a while. Drop it and answer with `forgotten`, unless somebody reads it by now.
+    field "0" "Id" private
+    variant "Reroute" named
+    doc The track has ended, but its groups may still be read. If so, ask the source for a copy, as for `Query`.
+    field "track" "Id" private
+    field "source" "u64" private
+    variant "Conclude" tuple
+    doc No other copy of this ended track will come.
+    field "0" "Id" private
+    variant "Finish" tuple
+    doc The track is whole.
+    field "0" "Id" private
+    variant "Abort" named
+    doc The track failed.
+    field "track" "Id" private
+    field "why" "Why" private
+    variant "Release" named
+    doc The front is over. The track is read to the end of the copy that it has, or was asked for. If there is none, it failed, for this
+    doc reason or else that of the front.
+    field "track" "Id" private
+    field "why" "Option<Why>" private
+    variant "Arm" tuple
+    doc Call `deadline` at this time, and at no other.
+    field "0" "Option<u64>" private
+    variant "Retire" unit
+    doc Nobody needs the front. Close the broadcast and answer with `retired`, or with `held` if somebody took it since.
+    variant "End" tuple
+    doc The front is over. Nothing may join it from now on.
+    field "0" "Why" private
+    variant "Watch" named
+    doc Watch this route's copy beside the one that the track reads, and answer with `lagged` or `quiet`. The patience doubles so many
+    doc times. Without a source, the route has yet to answer.
+    field "track" "Id" private
+    field "route" "u64" private
+    field "source" "Option<u64>" private
+    field "patience" "u32" private
+    variant "Unwatch" tuple
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_origin::export::Machine {
+    doc One path that is served through one broadcast. After each event, do what [`Machine::next`] says until that is `None`.
+    field "slot" "Slot<Front>" private invariant
+    field "is_open" "bool" private invariant
+    field "orders" "VecDeque<Order>" private
+    ghost "full"
+    send
+    sync
+    drop "moq_origin::export::impl-Drop-for-Machine::drop"
+}
+public_impl moq_origin::export "Drop" for "Machine"
+public_fn "moq_origin::export::impl-Machine::new" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    parameter config "Config" "moq_front::config::Config"
+    result "Machine" "moq_origin::export::Machine"
+}
+public_fn "moq_origin::export::impl-Machine::next" {
+    doc What to do next.
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    result "Option<Order>" "moq_origin::export::Order"
+    clause "ensures"
+}
+public_fn "moq_origin::export::impl-Machine::close" {
+    doc Ends the front, and gives back all that it has.
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+}
+public_fn "moq_origin::export::impl-Machine::is_over" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&self" "moq_origin::export::Machine"
+    result "bool"
+}
+public_fn "moq_origin::export::impl-Machine::news" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&self" "moq_origin::export::Machine"
+    result "u64"
+}
+public_fn "moq_origin::export::impl-Machine::is_excluded" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&self" "moq_origin::export::Machine"
+    parameter route "u64"
+    result "bool"
+}
+public_fn "moq_origin::export::impl-Machine::candidates" {
+    doc The routes that a track's standby takes turns on.
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+    result "Vec<u64>" "alloc::vec::Vec"
+}
+public_fn "moq_origin::export::impl-Machine::selected" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter gone "&[u64]"
+    parameter best "Option<Candidate>" "front_track::command::Candidate"
+    parameter is_closing "bool"
+    parameter is_superseded "bool"
+}
+public_fn "moq_origin::export::impl-Machine::alternates" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter routes "Vec<Candidate>" "alloc::vec::Vec" "front_track::command::Candidate"
+}
+public_fn "moq_origin::export::impl-Machine::attached" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter route "u64"
+    result "Option<u64>"
+}
+public_fn "moq_origin::export::impl-Machine::refused" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter route "u64"
+    parameter why "Why" "front_track::command::Why"
+    parameter is_best "bool"
+}
+public_fn "moq_origin::export::impl-Machine::alternate_attached" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter route "u64"
+    result "Option<u64>"
+}
+public_fn "moq_origin::export::impl-Machine::alternate_refused" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter route "u64"
+}
+public_fn "moq_origin::export::impl-Machine::source_closed" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter source "u64"
+}
+public_fn "moq_origin::export::impl-Machine::open_track" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter is_meta "bool"
+    parameter old "Option<Id>" "front_track::command::Id"
+    parameter now "u64"
+    result "Option<Id>" "front_track::command::Id"
+}
+public_fn "moq_origin::export::impl-Machine::track_info" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+    parameter source "u64"
+    parameter is_closing "bool"
+    parameter answer "Result<u64, Why>" "front_track::command::Why"
+}
+public_fn "moq_origin::export::impl-Machine::track_ended" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+    parameter source "u64"
+    parameter is_closing "bool"
+    parameter failure "Option<Why>" "front_track::command::Why"
+    parameter has_delivered "bool"
+}
+public_fn "moq_origin::export::impl-Machine::wanted" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+}
+public_fn "moq_origin::export::impl-Machine::unwanted" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+    parameter now "u64"
+}
+public_fn "moq_origin::export::impl-Machine::forgotten" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+}
+public_fn "moq_origin::export::impl-Machine::lagged" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+}
+public_fn "moq_origin::export::impl-Machine::quiet" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+}
+public_fn "moq_origin::export::impl-Machine::sweep" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+}
+public_fn "moq_origin::export::impl-Machine::deadline" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+    parameter now "u64"
+}
+public_fn "moq_origin::export::impl-Machine::held" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+}
+public_fn "moq_origin::export::impl-Machine::unheld" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+}
+public_fn "moq_origin::export::impl-Machine::retired" {
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&mut self" "moq_origin::export::Machine"
+}
+public_fn "moq_origin::export::impl-Machine::view" {
+    doc What it knows of a track.
+    doc
+    doc Only for tests: nothing is proven of what this gives.
+    on "Machine" "moq_origin::export::Machine"
+    total
+    receiver "&self" "moq_origin::export::Machine"
+    parameter track "Id" "front_track::command::Id"
+    result "Option<View>" "moq_origin::export::View"
+}
+public_type moq_origin::export::View {
+    doc What is known of a track.
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Drop"
+    field "is_read" "bool" public
+    field "querying" "Option<u64>" public
+    field "spliced" "Option<u64>" public
+    field "draining" "Option<u64>" public
+    field "stranded" "Option<u64>" public
+    field "lost" "Option<Why>" public
+    field "closed" "Option<Why>" public
+    field "detour" "Option<u64>" public
+    doc The route that it moved to.
+    field "demoted" "Vec<u64>" public
+    field "shunned" "Vec<u64>" public
+    field "turn" "u32" public
+    field "explore" "u32" public
+    field "needs" "Vec<u64>" public
+    send
+    sync
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_origin::export::View::impl-Drop::drop"
+}
+public_fn moq_origin::front {
+    doc What a front does, by the script that `scripts.rt` describes.
+    total
+    parameter script "&[u8]"
+    result "Answer" "moq_origin::Answer"
+}
+public_type moq_origin::Answer {
+    doc What a script gave, with a line for each step.
+    derive "Drop"
+    field "text" "String" private
+    send
+    sync
+    drop "moq_origin::Answer::impl-Drop::drop"
+}
+public_fn "moq_origin::impl-Answer::bytes" {
+    on "Answer" "moq_origin::Answer"
+    total
+    receiver "&self" "moq_origin::Answer"
+    result "&[u8]"
+}
+public_fn moq_origin::front_cases {
+    total
+    parameter script "&[u8]"
+    result "u64"
+}
+public_impl moq_origin "crate::fmt::Debug" for "Order < >"
+public_impl moq_origin "crate::fmt::Debug" for "View < >"
+crate kio
+crate front_track
+public_type front_track::command::Candidate {
+    doc A route that the table selected. The front knows it by the table's number.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "route" "u64" public
+    field "is_local" "bool" public
+    doc It is a broadcast that was published here.
+    field "is_carried" "bool" public
+    doc Its publisher named the identity, and not a session. So another copy is the same stream.
+    field "is_claim" "bool" public
+    doc It is a claim, which the table keeps for a while once its session has closed.
+    field "is_draining" "bool" public
+    doc It is about to go, so no standby watches it.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type front_track::command::Kind {
+    doc What a failure says of another try.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Passing" unit
+    doc The source judged nothing, so it may answer another time.
+    variant "Unroutable" unit
+    doc The source lost its way to the content, so only another route helps.
+    variant "Final" unit
+    doc It judged what was asked, and would again.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type front_track::command::Why {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Said" named
+    doc Rust's number of the error that it reported.
+    field "number" "u64" private
+    field "kind" "Kind" private
+    variant "Unroutable" unit
+    doc No route is left.
+    variant "Differs" unit
+    doc A copy of the track isn't what the first one said it is.
+    variant "Retired" unit
+    doc Nobody needs the front any more.
+    variant "Closed" unit
+    doc The origin has closed.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type front_track::command::Id {
+    doc A track of the front, until it is forgotten. No later one has the same.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "slot" "u32" public
+    field "serial" "u64" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+crate moq_front
+public_type moq_front::config::Config {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "linger" "u64" public
+    doc How long a track stays that nobody reads, in nanoseconds.
+    field "has_standby" "bool" public
+    doc Whether a track that is read also watches another route, and moves there once its own lags.
+    field "tracks" "u32" public
+    doc How many tracks there may be. Peers name them, so this is what bounds them.
+    field "alternates" "u32" public
+    doc How many other routes are looked at for a standby, the best first. Peers announce them, so this is what bounds them.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}

@@ -1,0 +1,70 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_front.crate.given use
+    front-impl-Front-alternates-given, front-impl-Front-attached-given, front-impl-Front-deadline-given, front-impl-Front-desert-given,
+    front-impl-Front-refused-given, front-impl-Front-selected-given, front-impl-Front-source_closed-given,
+    front-impl-Front-vacant-given, front-release-given, standby-impl-Standbys-release-given
+from RattleGenerated.Prelude use length, ⊤, ◌≡◌, ◌-◌
+
+abbrev pub front-release {𝓁} : front-release-given {𝓁, _}
+front-release = record {
+  tracks = λ _. ⊤;
+  tracks-measure = λ now. length now.tracks;
+}
+
+abbrev pub standby-impl-Standbys-release {𝓁} : standby-impl-Standbys-release-given {𝓁, _}
+standby-impl-Standbys-release = record {
+  held = λ _. ⊤;
+  held-measure = λ now. length now.held;
+}
+
+abbrev pub front-impl-Front-vacant {𝓁} : front-impl-Front-vacant-given {𝓁, _}
+front-impl-Front-vacant = record {
+  spare = λ now. now.self.old.tracks ≡ now.args.self.old.tracks;
+  spare-measure = λ now. length now.self.spare;
+}
+
+abbrev pub front-impl-Front-selected {𝓁} : front-impl-Front-selected-given {𝓁, _}
+front-impl-Front-selected = record {
+  gone = λ _. ⊤;
+  gone-measure = λ now. length now.gone-iterator;
+  tracks = λ now. length now.self.old.tracks ≡ now.count;
+}
+
+abbrev pub front-impl-Front-attached {𝓁} : front-impl-Front-attached-given {𝓁, _}
+front-impl-Front-attached = record {
+  tracks = λ now. length now.self.old.tracks ≡ now.count;
+}
+
+abbrev pub front-impl-Front-refused {𝓁} : front-impl-Front-refused-given {𝓁, _}
+front-impl-Front-refused = record {
+  tracks = λ now. length now.self.old.tracks ≡ now.count;
+}
+
+abbrev pub front-impl-Front-source_closed {𝓁} : front-impl-Front-source_closed-given {𝓁, _}
+front-impl-Front-source_closed = record {
+  tracks = λ now. length now.self.old.tracks ≡ now.count;
+}
+
+abbrev pub front-impl-Front-desert {𝓁} : front-impl-Front-desert-given {𝓁, _}
+front-impl-Front-desert = record {
+  tracks = λ now. (length now.self.old.tracks ≡ now.count) × (now.self.old.standbys ≡ now.args.self.old.standbys);
+}
+
+abbrev pub front-impl-Front-deadline {𝓁} : front-impl-Front-deadline-given {𝓁, _}
+front-impl-Front-deadline = record {
+  parked = λ _. ⊤;
+  parked-measure = λ now. length now.self.parked;
+}
+
+abbrev pub front-impl-Front-alternates {𝓁} : front-impl-Front-alternates-given {𝓁, _}
+front-impl-Front-alternates = record {
+  routes = λ _. ⊤;
+  routes-measure = λ now. length now.routes-iterator;
+  fallen = λ _. ⊤;
+  fallen-measure = λ now. length now.self.standbys.held;
+  tracks = λ now. length now.self.old.tracks ≡ now.count;
+}

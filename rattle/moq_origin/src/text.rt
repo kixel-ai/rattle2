@@ -1,0 +1,26 @@
+//! The text that a script gives.
+
+use front_track::command::Why;
+
+/// Adds `name number `.
+pub fn put(out: &mut String, name: &str, number: u64) {
+    out.push_str(name);
+    out.push(' ');
+    out.push_str(&number.to_string());
+    out.push(' ');
+}
+
+pub fn put_word(out: &mut String, word: &str) {
+    out.push_str(word);
+    out.push(' ');
+}
+
+pub fn put_why(out: &mut String, why: Why) {
+    match why {
+        Why::Said { number, kind: _ } => put(out, "said", number),
+        Why::Unroutable => put_word(out, "unroutable"),
+        Why::Differs => put_word(out, "differs"),
+        Why::Retired => put_word(out, "retired"),
+        Why::Closed => put_word(out, "closed"),
+    }
+}

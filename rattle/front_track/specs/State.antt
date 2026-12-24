@@ -1,0 +1,37 @@
+-- What a track is, and what it sees of its front.
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, eqb, false, not, true, ℕ, ◌&&◌, ◌||◌, ◌≡◌, ◌≢◌
+from Rattle.front_track.types use
+    Aborted, Concluded, Ended, Finished, Free, Idle, Querying, Read, Spliced, Unread, track-Around as Around, track-Ending as Ending,
+    track-Life as Life, track-Reading as Reading, track-Served as Served, track-Track as Track
+
+abbrev pub strands_on : Option Served → Bool
+strands_on None = false
+strands_on (Some it) = (it.by.is_carried || it.by.is_claim) && not it.by.is_local
+
+-- What a source says of a track's way is of its route, and may pass.
+abbrev pub strands : Around → Bool
+strands around = strands_on around.serving
+
+abbrev pub is_claim : Option Served → Bool
+is_claim None = false
+is_claim (Some it) = it.by.is_claim
+
+abbrev pub is_lost : Around → Bool
+is_lost around = around.is_superseded && is_claim around.serving
+
+abbrev pub serves : ℕ → Option Served → Bool
+serves _ None = false
+serves source (Some it) = eqb it.source source
+
+abbrev pub is_serving : ℕ → Around → Bool
+is_serving source around = serves source around.serving
+
+abbrev pub reading : Life → Option Reading
+reading (Read _ it) = Some it
+reading _ = None
+
+-- The same, but read like this.
+abbrev pub turned : Reading → Life → Life
+turned to (Read owed _) = Read owed to
+turned _ life = life

@@ -1,0 +1,403 @@
+//! What safe Rust drives. It can't have a linear value, so this holds the front, and ends it when it is dropped.
+//!
+//! Times are in nanoseconds, and no Rust type is in here.
+
+use std::collections::VecDeque;
+use std::slot::{self, Slot};
+
+use front_track::command::{Candidate, Command, Id, Why};
+use front_track::track::{Life, Reading, Track};
+use kio::clock::Instant;
+use moq_front::config::Config;
+use moq_front::front::Front;
+
+/// What Rust does next. Each is a [`Command`], whose handles have ended here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// Read the route table, and answer with `selected`.
+    Reselect,
+    /// Ask this route for the broadcast, and answer with `attached` or `refused`.
+    Request(u64),
+    /// Ask this other route too, and answer with `alternate_attached` or `alternate_refused`.
+    RequestAlternate(u64),
+    /// Nobody waits for this route's answer any more.
+    Abandon(u64),
+    /// Let go of this source. With `is_draining`, what it was asked for tracks may still be answered.
+    Detach { source: u64, is_draining: bool },
+    /// Whoever asked for the broadcast has it.
+    Resolve,
+    /// They will never have it, for the reason of the `End` before.
+    Reject,
+    /// Ask the source for its copy of the track, and answer with `track_info` or `track_refused`.
+    Query { track: Id, source: u64 },
+    /// Read the track from this copy, each reader from where it is.
+    Splice { track: Id, source: u64 },
+    /// Nobody reads the track now, so drop its copy.
+    Park(Id),
+    /// Nobody has read the track for a while. Drop it and answer with `forgotten`, unless somebody reads it by now.
+    Forget(Id),
+    /// The track has ended, but its groups may still be read. If so, ask the source for a copy, as for `Query`.
+    Reroute { track: Id, source: u64 },
+    /// No other copy of this ended track will come.
+    Conclude(Id),
+    /// The track is whole.
+    Finish(Id),
+    /// The track failed.
+    Abort { track: Id, why: Why },
+    /// The front is over. The track is read to the end of the copy that it has, or was asked for. If there is none, it failed, for this
+    /// reason or else that of the front.
+    Release { track: Id, why: Option<Why> },
+    /// Call `deadline` at this time, and at no other.
+    Arm(Option<u64>),
+    /// Nobody needs the front. Close the broadcast and answer with `retired`, or with `held` if somebody took it since.
+    Retire,
+    /// The front is over. Nothing may join it from now on.
+    End(Why),
+    /// Watch this route's copy beside the one that the track reads, and answer with `lagged` or `quiet`. The patience doubles so many
+    /// times. Without a source, the route has yet to answer.
+    Watch { track: Id, route: u64, source: Option<u64>, patience: u32 },
+    Unwatch(Id),
+}
+
+/// The linear handles end here. Rust has only their numbers.
+fn order(command: Command) -> Order {
+    match command {
+        Command::Reselect => Order::Reselect,
+        Command::Request { route } => Order::Request(route),
+        Command::RequestAlternate { route } => Order::RequestAlternate(route),
+        Command::Abandon(flight) => Order::Abandon(flight.land()),
+        Command::Detach { source, is_draining } => Order::Detach { source: source.end(), is_draining },
+        Command::Resolve(requesters) => {
+            requesters.settle();
+            Order::Resolve
+        }
+        Command::Reject(requesters) => {
+            requesters.settle();
+            Order::Reject
+        }
+        Command::Query { track, source } => Order::Query { track, source },
+        Command::Splice { track, source } => Order::Splice { track, source },
+        Command::Park { track } => Order::Park(track),
+        Command::Forget { track } => Order::Forget(track),
+        Command::Reroute { track, source } => Order::Reroute { track, source },
+        Command::Conclude { track } => Order::Conclude(track),
+        Command::Finish(owed) => Order::Finish(owed.settle()),
+        Command::Abort(owed, why) => Order::Abort { track: owed.settle(), why },
+        Command::Release(owed, why) => Order::Release { track: owed.settle(), why },
+        Command::Arm(None) => Order::Arm(None),
+        Command::Arm(Some(at)) => Order::Arm(Some(at.to_nanos())),
+        Command::Retire => Order::Retire,
+        Command::End(why) => Order::End(why),
+        Command::Watch { track, route, source, patience } => Order::Watch { track, route, source, patience },
+        Command::Unwatch { track } => Order::Unwatch(track),
+    }
+}
+
+/// One path that is served through one broadcast. After each event, do what [`Machine::next`] says until that is `None`.
+pub struct Machine {
+    slot: Slot<Front>,
+    is_open: bool,
+    orders: VecDeque<Order>,
+    ghost full: { is_open ≡ true → specs.IsFull slot },
+}
+
+impl Drop for Machine {
+    /// Nobody hears of the sources that it still has, so call `close` before.
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl Machine {
+    pub fn new(config: Config) -> Machine {
+        let mut out = Vec::new();
+        let front = Front::new(config, &mut out);
+        let [slot] = slot::from_array([front]);
+        let mut machine = Machine { slot, is_open: true, orders: VecDeque::new() };
+        machine.tell(out);
+        machine
+    }
+
+    fn tell(&mut self, mut out: Vec<Command>)
+        ensures { (self.new.slot ≡ self.old.slot) × (self.new.is_open ≡ self.old.is_open) }
+    {
+        let mut orders = Vec::new();
+        'out: while let Some(command) = out.pop() {
+            orders.push(order(command));
+        }
+        out.destroy_empty();
+        'orders: while let Some(order) = orders.pop() {
+            self.orders.push_back(order);
+        }
+    }
+
+    /// What to do next.
+    pub fn next(&mut self) -> Option<Order>
+        ensures { result ≢ None → length self.new.orders < length self.old.orders }
+    {
+        self.orders.pop_front()
+    }
+
+    fn it(&self) -> Option<&Front> {
+        if self.is_open { Some(self.slot.get()) } else { None }
+    }
+
+    /// Ends the front, and gives back all that it has.
+    pub fn close(&mut self) {
+        if self.is_open {
+            self.is_open = false;
+            let mut out = Vec::new();
+            self.slot.take().close(&mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn is_over(&self) -> bool {
+        match self.it() {
+            Some(it) => it.is_over(),
+            None => true,
+        }
+    }
+
+    pub fn news(&self) -> u64 {
+        match self.it() {
+            Some(it) => it.news(),
+            None => 0,
+        }
+    }
+
+    pub fn is_excluded(&self, route: u64) -> bool {
+        match self.it() {
+            Some(it) => it.is_excluded(route),
+            None => false,
+        }
+    }
+
+    /// The routes that a track's standby takes turns on.
+    pub fn candidates(&self, track: Id) -> Vec<u64> {
+        match self.it() {
+            Some(it) => it.candidates(track),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn selected(&mut self, gone: &[u64], best: Option<Candidate>, is_closing: bool, is_superseded: bool) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().selected(gone, best, is_closing, is_superseded, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn alternates(&mut self, routes: Vec<Candidate>) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().alternates(routes, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn attached(&mut self, route: u64) -> Option<u64> {
+        if !self.is_open {
+            return None;
+        }
+        let mut out = Vec::new();
+        let source = self.slot.get_mut().attached(route, &mut out);
+        self.tell(out);
+        source
+    }
+
+    pub fn refused(&mut self, route: u64, why: Why, is_best: bool) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().refused(route, why, is_best, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn alternate_attached(&mut self, route: u64) -> Option<u64> {
+        if !self.is_open {
+            return None;
+        }
+        let mut out = Vec::new();
+        let source = self.slot.get_mut().alternate_attached(route, &mut out);
+        self.tell(out);
+        source
+    }
+
+    pub fn alternate_refused(&mut self, route: u64) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().alternate_refused(route, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn source_closed(&mut self, source: u64) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().source_closed(source, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn open_track(&mut self, is_meta: bool, old: Option<Id>, now: u64) -> Option<Id> {
+        if !self.is_open {
+            return None;
+        }
+        let mut out = Vec::new();
+        let track = self.slot.get_mut().open_track(is_meta, old, Instant::from_nanos(now), &mut out);
+        self.tell(out);
+        track
+    }
+
+    pub fn track_info(&mut self, track: Id, source: u64, is_closing: bool, answer: Result<u64, Why>) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().track_info(track, source, is_closing, answer, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn track_ended(&mut self, track: Id, source: u64, is_closing: bool, failure: Option<Why>, has_delivered: bool) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().track_ended(track, source, is_closing, failure, has_delivered, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn wanted(&mut self, track: Id) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().wanted(track, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn unwanted(&mut self, track: Id, now: u64) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().unwanted(track, Instant::from_nanos(now), &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn forgotten(&mut self, track: Id) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().forgotten(track, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn lagged(&mut self, track: Id) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().lagged(track, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn quiet(&mut self, track: Id) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().quiet(track, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn sweep(&mut self, track: Id) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().sweep(track, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn deadline(&mut self, now: u64) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().deadline(Instant::from_nanos(now), &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn held(&mut self) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().held(&mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn unheld(&mut self) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().unheld(&mut out);
+            self.tell(out);
+        }
+    }
+
+    pub fn retired(&mut self) {
+        if self.is_open {
+            let mut out = Vec::new();
+            self.slot.get_mut().retired(&mut out);
+            self.tell(out);
+        }
+    }
+
+    /// What it knows of a track.
+    ///
+    /// Only for tests: nothing is proven of what this gives.
+    pub fn view(&self, track: Id) -> Option<View> {
+        Some(view(self.it()?.track(track)?))
+    }
+}
+
+/// What is known of a track.
+#[derive(Debug, PartialEq, Eq, Drop)]
+pub struct View {
+    pub is_read: bool,
+    pub querying: Option<u64>,
+    pub spliced: Option<u64>,
+    pub draining: Option<u64>,
+    pub stranded: Option<u64>,
+    pub lost: Option<Why>,
+    pub closed: Option<Why>,
+    /// The route that it moved to.
+    pub detour: Option<u64>,
+    pub demoted: Vec<u64>,
+    pub shunned: Vec<u64>,
+    pub turn: u32,
+    pub explore: u32,
+    pub needs: Vec<u64>,
+}
+
+fn view(it: &Track) -> View {
+    let reading = it.reading();
+    View {
+        is_read: matches!(&it.life, Life::Read { .. }),
+        querying: match reading {
+            Some(Reading::Querying(source)) => Some(source),
+            _ => None,
+        },
+        spliced: match reading {
+            Some(Reading::Spliced(source)) => Some(source),
+            _ => None,
+        },
+        draining: it.draining,
+        stranded: it.stranded,
+        lost: it.lost,
+        closed: it.closed,
+        detour: match it.detour {
+            Some(detour) => Some(detour.route),
+            None => None,
+        },
+        demoted: it.demoted.clone(),
+        shunned: it.shunned.clone(),
+        turn: it.turn,
+        explore: it.explore,
+        needs: it.needs.clone(),
+    }
+}

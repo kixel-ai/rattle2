@@ -22,7 +22,9 @@ impl Verdicts {
         self.by_path.len()
     }
 
-    pub fn at(&self, path: &Path) -> &[Verdict] {
+    pub fn at(&self, path: &Path) -> &[Verdict]
+        ensures { result.now ≡ specs.verdicts_at self.now path.now.text }
+    {
         match self.by_path.get(path) {
             Some(verdicts) => verdicts,
             None => &[],
@@ -39,7 +41,9 @@ impl Verdicts {
         false
     }
 
-    fn put(&mut self, path: &Path, verdicts: Vec<Verdict>) {
+    fn put(&mut self, path: &Path, verdicts: Vec<Verdict>)
+        ensures { specs.OnlyAt path.now.text self.old.by_path self.new.by_path }
+    {
         if verdicts.is_empty() {
             self.by_path.remove(path);
         } else {
@@ -48,7 +52,9 @@ impl Verdicts {
     }
 
     /// The first stream is silent, and the second one goes on.
-    pub fn add(&mut self, path: &Path, silent: Identity, live: Identity, epoch: u64) {
+    pub fn add(&mut self, path: &Path, silent: Identity, live: Identity, epoch: u64)
+        ensures { specs.OnlyAt path.now.text self.old.by_path self.new.by_path }
+    {
         let mut left = Vec::new();
         'verdicts: for verdict in self.at(path) {
             if verdict.silent != live && verdict.silent != silent {
@@ -60,7 +66,9 @@ impl Verdicts {
     }
 
     /// The stream has left the path. What gave way to it gives way to what it gave way to itself.
-    pub fn forget(&mut self, path: &Path, identity: &Identity) {
+    pub fn forget(&mut self, path: &Path, identity: &Identity)
+        ensures { specs.OnlyAt path.now.text self.old.by_path self.new.by_path }
+    {
         let verdicts = self.at(path);
         let onward = match against(verdicts, identity) {
             Some(verdict) => Some(verdict.live.clone()),
@@ -83,7 +91,9 @@ impl Verdicts {
     }
 
     /// A route that was announced at its own path. A later run of a silent stream's publisher is heard again.
-    pub fn reheard(&mut self, route: &Route) {
+    pub fn reheard(&mut self, route: &Route)
+        ensures { specs.OnlyAt route.now.prefix.text self.old.by_path self.new.by_path }
+    {
         let verdicts = self.at(&route.prefix);
         if verdicts.is_empty() || route.tier() != depth(&route.prefix) {
             return;

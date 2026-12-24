@@ -8,7 +8,7 @@ from Rattle.kixel_net.types use path-Path as Path
 from Rattle.origin_route.specs.Route use looks_up
 from Rattle.origin_table.specs.Table use IsFiled, IsNode, IsRight, Node, Nodes, OnlyAt, path_cmp
 from Rattle.origin_table.types use table-Filed as Filed
-from Rattle.std.specs.Collections.BTree use Alters, Each, Lends, altered, keyed, lookup, put
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, Each, Lends, altered, keyed, lookup, put
 from Rattle.std.specs.Lemmas.Ordered use lookup-altered
 from RattleGenerated.Prelude use None, Option, Some
 from RattleOwnership.References use MutValue
@@ -144,23 +144,24 @@ nodes-lose old new prefix filed alters =
     subst (Each Files) (sym alters.1)
       (each-altered Files (path_cmp prefix) None None old (λ it is. absurd (grind only is)) (λ key new _ is. absurd (grind only is)) filed)
 
--- ---- Only at one prefix
+-- ---- Only at one path
 
-pub only-altered : (old new : Nodes) (prefix : Path) (added : Option (Path × Node)) (value : Option Node)
-    → (lookup (path_cmp prefix) old ≡ None → added ≡ keyed prefix value)
-    → Alters path_cmp old new (path_cmp prefix) added value → OnlyAt prefix.text old new
-only-altered old new prefix added value fills alters other apart =
-    ap (lookup (path_cmp other)) alters.1
-      ∙ lookup-altered path-total prefix added value other old alters.0.0.ascends fills
-      ∙ ap (λ on. cond on value (lookup (path_cmp other) old)) apart
+mod _ {V : Type 0} where
+  pub only-altered : (old new : BTreeMap Path V) (path : Path) (added : Option (Path × V)) (value : Option V)
+      → (lookup (path_cmp path) old ≡ None → added ≡ keyed path value)
+      → Alters path_cmp old new (path_cmp path) added value → OnlyAt path.text old new
+  only-altered old new path added value fills alters other apart =
+      ap (lookup (path_cmp other)) alters.1
+        ∙ lookup-altered path-total path added value other old alters.0.0.ascends fills
+        ∙ ap (λ on. cond on value (lookup (path_cmp other) old)) apart
 
-pub only-lent : (old new : Nodes) (prefix : Path) (node : MutValue Node) → Lends path_cmp old new (path_cmp prefix) (Some node)
-    → OnlyAt prefix.text old new
-only-lent old new prefix node (is, alters) =
-    only-altered old new prefix None (Some node.new) (λ missing. absurd (grind only (is, missing))) alters
+  pub only-lent : (old new : BTreeMap Path V) (path : Path) (it : MutValue V) → Lends path_cmp old new (path_cmp path) (Some it)
+      → OnlyAt path.text old new
+  only-lent old new path it (is, alters) =
+      only-altered old new path None (Some it.new) (λ missing. absurd (grind only (is, missing))) alters
 
-pub only-then : (text : List ℕ) (old mid new : Nodes) → OnlyAt text old mid → OnlyAt text mid new → OnlyAt text old new
-only-then text old mid new one two other apart = two other apart ∙ one other apart
+  pub only-then : (text : List ℕ) (old mid new : BTreeMap Path V) → OnlyAt text old mid → OnlyAt text mid new → OnlyAt text old new
+  only-then text old mid new one two other apart = two other apart ∙ one other apart
 
-pub only-none : (text : List ℕ) (old new : Nodes) → new ≡ old → OnlyAt text old new
-only-none text old new same other _ = ap (lookup (path_cmp other)) same
+  pub only-none : (text : List ℕ) (old new : BTreeMap Path V) → new ≡ old → OnlyAt text old new
+  only-none text old new same other _ = ap (lookup (path_cmp other)) same

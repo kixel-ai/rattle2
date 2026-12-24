@@ -1,17 +1,20 @@
 -- Which routes the table has where.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
 from Rattle.kixel_net.specs.Path use heads, text_cmp
-from Rattle.kixel_net.types use path-Path as Path
-from Rattle.origin_route.specs.Pick use is_open, only
-from Rattle.origin_route.specs.Route use looks_up, stands
-from Rattle.origin_route.types use route-Horizon as Horizon, route-Route as Route
-from Rattle.origin_table.types use table-Filed as Filed
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_route.specs.Pick use against, any, best, heard, is_open, is_same_identity, of, only
+from Rattle.origin_route.specs.Route use depth, looks_up, stands, tier
+from Rattle.origin_route.types use
+    Any, One, Own, Serving, pick-Verdict as Verdict, route-Horizon as Horizon, route-Nodes as Whose, route-Route as Route
+from Rattle.origin_table.types use table-Filed as Filed, table-Table as Table, verdicts-Verdicts as Verdicts
 from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, lookup
 from RattleGenerated.Prelude use None, Option, Some
 from RattleOwnership.References use RefValue
-from std.Bool use Bool, false, true, ◌||◌
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
@@ -70,7 +73,60 @@ covers nodes text id = stands_in nodes (heads text) id
 abbrev pub path_cmp : Path → Path → Ordering
 path_cmp one other = and_then (text_cmp one.text other.text) Equal
 
--- What is filed at any other prefix is what was.
-abbrev pub OnlyAt : (text : List ℕ) (old new : Nodes) → Type 0
+-- What a map has at any other path is what it had.
+abbrev pub OnlyAt : {V : Type 0} → (text : List ℕ) (old new : BTreeMap Path V) → Type 0
 OnlyAt text old new = (other : Path) → is_eq (path_cmp other (record { text = text })) ≡ false
     → lookup (path_cmp other) new ≡ lookup (path_cmp other) old
+
+-- So is all that the table has.
+abbrev pub IsKept : (text : List ℕ) (old new : Table) → Type 0
+IsKept text old new = OnlyAt text old.nodes new.nodes × OnlyAt text old.verdicts.by_path new.verdicts.by_path
+
+-- ---- What judges found
+
+abbrev pub or_nothing : Option (List Verdict) → List Verdict
+or_nothing None = []
+or_nothing (Some found) = found
+
+abbrev pub verdicts_at : Verdicts → (text : List ℕ) → List Verdict
+verdicts_at it text = or_nothing (lookup (looks_up text) it.by_path)
+
+abbrev pub leads : (depth : ℕ) → Identity → (is_available : Bool) → Route → Bool
+leads depth identity is_available it =
+    (is_same_identity it.says.identity identity && stands it) && (eqb (tier it) depth && (not is_available || it.says.is_available))
+
+-- Whether a route of this identity stands at the path itself, and if asked, leads to its publisher.
+abbrev pub is_exact : Nodes → (text : List ℕ) → Identity → (is_available : Bool) → Bool
+is_exact nodes text identity is_available = any (leads (depth text) identity is_available) (at nodes text)
+
+abbrev pub if_leads : Nodes → (text : List ℕ) → Identity → Option Identity → Option Identity
+if_leads nodes text live other = cond (is_exact nodes text live true) (Some live) other
+
+-- The last stream after this one that leads to its publisher, within so many verdicts.
+abbrev pub last_after : Nodes → (text : List ℕ) → List Verdict → (left : ℕ) → (live : Identity) → Option Identity → Option Identity
+last_after _ _ _ zero _ last = last
+last_after nodes text all (suc left) live last =
+    elim (against all live) [ None ↦ last | Some next ↦ last_after nodes text all left next.live (if_leads nodes text next.live last) ]
+
+abbrev pub goes_on : Verdict → Option Identity → List Verdict
+goes_on _ None = []
+goes_on it (Some live) = [ record { silent = it.silent; live = live; epoch = it.epoch } ]
+
+abbrev pub counting : Nodes → (text : List ℕ) → (all : List Verdict) → List Verdict → List Verdict
+counting _ _ _ [] = []
+counting nodes text all (first ∷ rest) =
+    goes_on first (last_after nodes text all (length all) first.live (if_leads nodes text first.live None)) ++ counting nodes text all rest
+
+-- The verdicts that count at a path, for a reader who sees the routes of any node.
+abbrev pub in_force : Table → (text : List ℕ) → Whose → List Verdict
+in_force table text Any = counting table.nodes text (verdicts_at table.verdicts text) (verdicts_at table.verdicts text)
+in_force _ _ Own = []
+in_force _ _ (One _) = []
+
+-- ---- Picks
+
+abbrev pub best_at : Table → (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → Option (RefValue Route)
+best_at table text reader excluded = heard text (open_at table.nodes text reader excluded) (in_force table text reader.nodes) Serving
+
+abbrev pub best_of_at : Table → (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → Identity → Option (RefValue Route)
+best_of_at table text reader excluded identity = best text (of (open_at table.nodes text reader excluded) identity)

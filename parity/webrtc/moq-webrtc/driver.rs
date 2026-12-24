@@ -19,7 +19,9 @@ fn id(id: u8) -> TransId {
     let mut indication = [0; 20];
     indication[..8].copy_from_slice(&[0x00, 0x11, 0, 0, 0x21, 0x12, 0xa4, 0x42]);
     indication[19] = id;
-    StunMessage::parse(&indication).expect("an indication").trans_id()
+    StunMessage::parse(&indication)
+        .expect("an indication")
+        .trans_id()
 }
 
 fn bytes(message: StunMessage<'_>) -> Vec<u8> {
@@ -32,7 +34,11 @@ fn bytes(message: StunMessage<'_>) -> Vec<u8> {
 }
 
 fn result(accepted: bool) -> std::io::Result<()> {
-    if accepted { Ok(()) } else { Err(std::io::ErrorKind::Other.into()) }
+    if accepted {
+        Ok(())
+    } else {
+        Err(std::io::ErrorKind::Other.into())
+    }
 }
 
 impl Driver {
@@ -71,7 +77,14 @@ impl Driver {
 
     pub(crate) fn transmit(&mut self, check: Option<u8>, dst: Place, sending: u8) {
         let data = match check {
-            Some(it) => bytes(StunMessage::binding_request("local:peer", id(it), true, 0, 1, false)),
+            Some(it) => bytes(StunMessage::binding_request(
+                "local:peer",
+                id(it),
+                true,
+                0,
+                1,
+                false,
+            )),
             None => vec![1, 2, 3],
         };
         let sending = match sending {

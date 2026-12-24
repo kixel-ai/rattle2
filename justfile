@@ -414,6 +414,12 @@ webrtc count="1000000" *kind:
     parity/webrtc/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/webrtc/Cargo.toml -- {{ count }} {{ kind }}
 
+# Run moq-webrtc's own tests, with real WHIP and WHEP handshakes, while the port runs beside each part that it has and has to do
+# the same. Without two tests that fill its routing table by hand.
+webrtc-lockstep *args:
+    parity/webrtc/fetch.sh lockstep
+    cd .tmp/webrtc/moq && nix shell --inputs-from ../../.. nixpkgs#ffmpeg-headless --command quest gate cargo test -p moq-webrtc -- --skip model::routing --skip model::guards_matter {{ args }}
+
 # Record what moq-webrtc answers, which `just ci` compares with rattle/moq_webrtc. Then run `just mir moq_webrtc`.
 webrtc-record:
     parity/webrtc/fetch.sh

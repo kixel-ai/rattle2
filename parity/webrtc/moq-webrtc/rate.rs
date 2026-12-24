@@ -50,7 +50,11 @@ impl History {
             params.find(|it| it.spec().codec == codec).expect("a codec")
         };
         let vp8 = of(Codec::Vp8);
-        let types = [of(Codec::Opus).pt(), vp8.pt(), vp8.resend().expect("repairs")];
+        let types = [
+            of(Codec::Opus).pt(),
+            vp8.pt(),
+            vp8.resend().expect("repairs"),
+        ];
         Self {
             meter: Meter::new(cap(limit), at(now)),
             inner: Default::default(),
@@ -63,7 +67,15 @@ impl History {
         self.meter.set(cap(limit), at(now));
     }
 
-    pub(crate) fn charge(&mut self, kind: u8, ssrc: u32, seq: u16, timestamp: u32, data: &[u8], now: u64) -> bool {
+    pub(crate) fn charge(
+        &mut self,
+        kind: u8,
+        ssrc: u32,
+        seq: u16,
+        timestamp: u32,
+        data: &[u8],
+        now: u64,
+    ) -> bool {
         let header = str0m::rtp::RtpHeader {
             payload_type: self.types[usize::from(kind)],
             ssrc: ssrc.into(),
@@ -93,7 +105,11 @@ fn told(how: u8) -> Poll<io::Result<()>> {
 }
 
 impl crate::ice::Transmit for Told {
-    fn poll_send(&self, _: &kio::Waiter, transmit: &kuic_sock::udp::Transmit<'_>) -> Poll<io::Result<()>> {
+    fn poll_send(
+        &self,
+        _: &kio::Waiter,
+        transmit: &kuic_sock::udp::Transmit<'_>,
+    ) -> Poll<io::Result<()>> {
         *self.got.lock().unwrap() = Some(transmit.contents.to_vec());
         told(*self.how.lock().unwrap())
     }
@@ -145,7 +161,9 @@ impl Egress {
         }
         let request = WriteRequest {
             mid: "audio".into(),
-            group: Group::Audio { expires: at(expires) },
+            group: Group::Audio {
+                expires: at(expires),
+            },
             pt: 111.into(),
             time: str0m::media::MediaTime::from_millis(0),
             payload: vec![1; bytes as usize].into(),
@@ -223,7 +241,14 @@ impl Egress {
         };
         assert_eq!(done, how != 7);
         let sent = u64::from(sent[0]) + 1;
-        (sent, if how < 6 { bill.map_or(0, |it| it + 1) } else { 0 })
+        (
+            sent,
+            if how < 6 {
+                bill.map_or(0, |it| it + 1)
+            } else {
+                0
+            },
+        )
     }
 
     pub(crate) fn state(&self) -> (bool, bool, u64) {

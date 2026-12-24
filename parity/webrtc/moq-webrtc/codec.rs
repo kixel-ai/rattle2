@@ -66,7 +66,12 @@ pub(crate) fn convert(
             keyframe_prefix,
         }) => Some((length_size, keyframe_prefix.to_vec())),
         Ok(TrackConvert::Passthrough) => panic!("a track with a record"),
-        Err(err) if err.to_string().contains("parameter") || format!("{err:?}").contains("MissingParamSets") => None,
+        Err(err)
+            if err.to_string().contains("parameter")
+                || format!("{err:?}").contains("MissingParamSets") =>
+        {
+            None
+        }
         Err(err) => panic!("our record is bad: {err}"),
     }
 }

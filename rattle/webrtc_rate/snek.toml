@@ -1,1 +1,11 @@
-deps = ["kio", "kongest", "kuic_base", "kuic_fields", "kuic_tokens", "rand_pcg", "rangemap", "moq_data", "webrtc_mux"]
+deps = [
+  "kio",
+  "kongest",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_tokens",
+  "rand_pcg",
+  "rangemap",
+  "moq_data",
+  "webrtc_mux",
+]

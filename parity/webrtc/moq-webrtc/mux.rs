@@ -145,13 +145,18 @@ impl Mux {
     pub(crate) fn hold(&self, src: Place) -> (u8, u8) {
         let registry = self.registry.lock().unwrap();
         let src = addr(src);
-        (who(registry.by_addr.get(&src)), who(registry.claims.get(&src)))
+        (
+            who(registry.by_addr.get(&src)),
+            who(registry.claims.get(&src)),
+        )
     }
 
     pub(crate) fn listed(&self, who: u8) -> Vec<Place> {
         let registry = self.registry.lock().unwrap();
         let session = registry.by_ufrag.get(&format!("u{who}"));
-        session.map_or(Vec::new(), |it| it.addrs.iter().copied().map(place).collect())
+        session.map_or(Vec::new(), |it| {
+            it.addrs.iter().copied().map(place).collect()
+        })
     }
 }
 

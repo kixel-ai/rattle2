@@ -85,7 +85,11 @@ fn fuzz(target: &Target, count: u64) {
         }
     });
     let answers = answers.into_inner();
-    println!("{}: {} inputs agree, with {answers} answers or more", target.name, count * target.ease);
+    println!(
+        "{}: {} inputs agree, with {answers} answers or more",
+        target.name,
+        count * target.ease
+    );
 }
 
 /// Prints inputs and moq-webrtc's answers.
@@ -120,7 +124,10 @@ fn main() {
     }
     let count = argument.map_or(100_000, |it| it.parse().expect("a count, or `record`"));
     let only = std::env::args().nth(2);
-    for target in TARGETS.iter().filter(|it| only.as_deref().is_none_or(|only| only == it.name)) {
+    for target in TARGETS
+        .iter()
+        .filter(|it| only.as_deref().is_none_or(|only| only == it.name))
+    {
         fuzz(target, count);
     }
 }

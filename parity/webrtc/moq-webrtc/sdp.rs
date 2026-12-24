@@ -11,7 +11,11 @@ pub(crate) struct Parsed {
 
 /// As `super::parse_offer`, up to what str0m reads.
 pub(crate) fn parse_offer(offer: &str, every: bool) -> Parsed {
-    let lines = if every { Lines::Every } else { Lines::FirstOfKind };
+    let lines = if every {
+        Lines::Every
+    } else {
+        Lines::FirstOfKind
+    };
     let sections = offer.split('\n').filter(|it| it.starts_with("m=")).count();
     let failed = |error| Parsed { error, inner: None };
     match refuse(offer, lines) {

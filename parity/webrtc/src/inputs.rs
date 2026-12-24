@@ -62,7 +62,9 @@ pub fn mux(random: &mut Pcg64Mcg) -> Vec<u8> {
 pub fn paths(random: &mut Pcg64Mcg) -> Vec<u8> {
     let mut script = steps(random, 200);
     let few = random.random_range(1..=20);
-    script.iter_mut().for_each(|it| *it = *it % few * 5 % 80 + *it / 80 * 80 % 176);
+    script
+        .iter_mut()
+        .for_each(|it| *it = *it % few * 5 % 80 + *it / 80 * 80 % 176);
     script
 }
 
@@ -91,8 +93,15 @@ pub fn history(random: &mut Pcg64Mcg) -> Vec<u8> {
         script = vec![0, pick(random, &[3, 4, 6]), 3];
         let step = random.random_range(0..32_u8) * 8;
         for _ in 0..random.random_range(1..80) {
-            let step = if random.random_bool(0.9) { step } else { random.random() };
-            script.extend([step & 0xf8 | pick(random, &[4, 5, 6, 7]), random.random_range(0..12)]);
+            let step = if random.random_bool(0.9) {
+                step
+            } else {
+                random.random()
+            };
+            script.extend([
+                step & 0xf8 | pick(random, &[4, 5, 6, 7]),
+                random.random_range(0..12),
+            ]);
         }
     }
     script
@@ -109,10 +118,17 @@ pub fn egress(random: &mut Pcg64Mcg) -> Vec<u8> {
                 (0..random.random_range(0..3)).for_each(|_| script.extend([6, random.random()]));
                 script.push(9);
             }
-            (0..random.random_range(0..4)).for_each(|_| script.extend([7, random.random(), random.random()]));
+            (0..random.random_range(0..4))
+                .for_each(|_| script.extend([7, random.random(), random.random()]));
             script.push(9 + 16);
-            (0..random.random_range(0..6)).for_each(|_| script.push(12 + 16 * random.random_range(0..16_u8) & 0xfc));
-            script.extend([0, random.random_range(3..7), random.random(), random.random()]);
+            (0..random.random_range(0..6))
+                .for_each(|_| script.push(12 + 16 * random.random_range(0..16_u8) & 0xfc));
+            script.extend([
+                0,
+                random.random_range(3..7),
+                random.random(),
+                random.random(),
+            ]);
         }
     }
     script
@@ -171,11 +187,18 @@ fn offers() -> &'static [String] {
             .filter(|it| it.target == "sdp")
             .map(|it| it.data)
             .collect();
-        let found = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.tmp/webrtc/moq/rs/moq-webrtc/fuzz/regressions/sdp");
+        let found = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../.tmp/webrtc/moq/rs/moq-webrtc/fuzz/regressions/sdp"
+        );
         for file in std::fs::read_dir(found).expect("what the fuzzer found") {
             let text = std::fs::read_to_string(file.expect("a file").path()).expect("a text");
             let bytes = text.split_whitespace();
-            all.push(bytes.map(|it| u8::from_str_radix(it, 16).expect("a byte")).collect());
+            all.push(
+                bytes
+                    .map(|it| u8::from_str_radix(it, 16).expect("a byte"))
+                    .collect(),
+            );
         }
         let texts = all.into_iter();
         texts
@@ -225,7 +248,23 @@ const LINES: [&str; 34] = [
 fn lines(random: &mut Pcg64Mcg, text: &mut Vec<u8>, count: usize) {
     for _ in 0..count {
         text.extend_from_slice(pick(random, &LINES).as_bytes());
-        text.extend_from_slice(pick(random, &["\r\n", "\r\n", "\r\n", "\r\n", "\n", "\r", "\r\r\n", " \r\n", "\u{a0}\r\n"]).as_bytes());
+        text.extend_from_slice(
+            pick(
+                random,
+                &[
+                    "\r\n",
+                    "\r\n",
+                    "\r\n",
+                    "\r\n",
+                    "\n",
+                    "\r",
+                    "\r\r\n",
+                    " \r\n",
+                    "\u{a0}\r\n",
+                ],
+            )
+            .as_bytes(),
+        );
     }
 }
 
@@ -240,9 +279,15 @@ fn description(random: &mut Pcg64Mcg) -> Vec<u8> {
         4..=8 => {
             // A line here and there of a good one is gone, moved, or another.
             let offer = &offers[random.random_range(0..offers.len())];
-            let mut parts: Vec<_> = offer.split_inclusive('\n').map(|it| it.as_bytes().to_vec()).collect();
+            let mut parts: Vec<_> = offer
+                .split_inclusive('\n')
+                .map(|it| it.as_bytes().to_vec())
+                .collect();
             for _ in 0..random.random_range(0..4) {
-                let (at, other) = (random.random_range(0..parts.len()), random.random_range(0..parts.len()));
+                let (at, other) = (
+                    random.random_range(0..parts.len()),
+                    random.random_range(0..parts.len()),
+                );
                 match random.random_range(0..4) {
                     0 => parts.swap(at, other),
                     1 => parts[at] = Vec::new(),
@@ -255,7 +300,14 @@ fn description(random: &mut Pcg64Mcg) -> Vec<u8> {
         _ => {
             // Around the most sections that an answer may accept.
             let count = random.random_range(250..264);
-            let line = pick(random, &["m=audio 9 X 1\r\n", "m=video 9 X 1\na=mid:0\n", "m=x 9 X 1\r\na=mid:1\r\n"]);
+            let line = pick(
+                random,
+                &[
+                    "m=audio 9 X 1\r\n",
+                    "m=video 9 X 1\na=mid:0\n",
+                    "m=x 9 X 1\r\na=mid:1\r\n",
+                ],
+            );
             text.extend_from_slice(line.repeat(count).as_bytes());
             let more = random.random_range(0..4);
             lines(random, &mut text, more);

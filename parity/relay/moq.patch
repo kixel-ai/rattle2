@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index d53cb40..39c4962 100644
+index d53cb40..197b6ee 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -2075,6 +2075,13 @@ version = "0.3.0"
@@ -16,7 +16,7 @@ index d53cb40..39c4962 100644
  [[package]]
  name = "fast_image_resize"
  version = "6.2.0"
-@@ -4130,6 +4137,14 @@ dependencies = [
+@@ -4130,6 +4137,15 @@ dependencies = [
   "windows-sys 0.61.2",
  ]
  
@@ -24,6 +24,7 @@ index d53cb40..39c4962 100644
 +name = "mir2rs"
 +version = "0.0.0"
 +dependencies = [
++ "rattle-ir",
 + "serde",
 + "toml 1.2.3+spec-1.1.0",
 +]
@@ -31,7 +32,7 @@ index d53cb40..39c4962 100644
  [[package]]
  name = "moka"
  version = "0.12.16"
-@@ -4631,6 +4646,7 @@ version = "0.22.3"
+@@ -4631,6 +4647,7 @@ version = "0.22.3"
  dependencies = [
   "arrayvec",
   "bytes",
@@ -39,7 +40,7 @@ index d53cb40..39c4962 100644
   "flate2",
   "futures",
   "hashbrown 0.17.2",
-@@ -4642,6 +4658,7 @@ dependencies = [
+@@ -4642,6 +4659,7 @@ dependencies = [
   "proptest",
   "rand 0.10.5",
   "rangemap",
@@ -47,10 +48,17 @@ index d53cb40..39c4962 100644
   "serde",
   "serde_json",
   "slab",
-@@ -6860,6 +6877,13 @@ version = "1.10.0"
+@@ -6860,6 +6878,20 @@ version = "1.10.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
  
++[[package]]
++name = "rattle-ir"
++version = "0.0.0"
++dependencies = [
++ "sha2 0.11.1",
++]
++
 +[[package]]
 +name = "rattle-worker"
 +version = "0.0.0"
@@ -61,7 +69,7 @@ index d53cb40..39c4962 100644
  [[package]]
  name = "raw-window-handle"
  version = "0.6.2"
-@@ -10548,6 +10572,13 @@ version = "0.57.1"
+@@ -10548,6 +10580,13 @@ version = "0.57.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
  

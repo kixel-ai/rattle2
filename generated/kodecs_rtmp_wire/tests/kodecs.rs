@@ -1,4 +1,4 @@
-//! Compares the translation with what the real `kodecs-rtmp` answers, which `just kodecs-record` wrote.
+//! Compares the translation with what the real `kodecs-rtmp` answers, which `just record kodecs_rtmp_wire` wrote.
 
 use kodecs_rtmp_wire::{amf0, chunks, handshake, serializer};
 

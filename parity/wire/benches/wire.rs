@@ -1,4 +1,4 @@
-//! What the translated port costs, beside moq's own crates, for `just wire-sim`.
+//! What the translated port costs, beside moq's own crates, for `just rs-bench moq_wire`.
 
 use moq_net::open;
 use std::fmt;
@@ -89,56 +89,6 @@ fn read_and_write((case, parts): &(Case, Vec<(u8, Vec<u8>)>)) {
         match case.by {
             By::Moq => drop(black_box(moq(case.what, *kind, bytes))),
             By::Port => drop(black_box(port(case.what, *kind, bytes))),
-        }
-    }
-}
-
-/// Not `clock`, since only kio's wakes who waits for it.
-const SCRIPTS: [&str; 5] = ["ledger", "paths", "objects", "ranges", "requests"];
-
-/// The recorded inputs of a script, which is the same source on both sides.
-fn script(case: Case) -> (Case, Vec<Vec<u8>>) {
-    let recorded = include_str!("../../../rattle/moq_wire/moq.txt");
-    let mut inputs = Vec::new();
-    for line in recorded.lines() {
-        let mut parts = line.split(' ');
-        let (Some(target), Some(hex)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        if target == case.what {
-            let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).expect("hexadecimal");
-            inputs.push((0..hex.len()).step_by(2).map(byte).collect());
-        }
-    }
-    assert!(!inputs.is_empty());
-    (case, inputs)
-}
-
-/// Runs all of a script's recorded inputs.
-#[bench(args = cases(&SCRIPTS), setup = script)]
-fn run((case, inputs): &(Case, Vec<Vec<u8>>)) {
-    for bytes in inputs {
-        match case.by {
-            By::Moq => {
-                let run = match case.what {
-                    "ledger" => open::ledger::run,
-                    "paths" => open::paths::run,
-                    "objects" => open::objects::run,
-                    "ranges" => open::ranges::run,
-                    _ => open::requests::run,
-                };
-                drop(black_box(run(bytes)));
-            }
-            By::Port => {
-                let run = match case.what {
-                    "ledger" => moq_wire::ledger,
-                    "paths" => moq_wire::paths,
-                    "objects" => moq_wire::objects,
-                    "ranges" => moq_wire::ranges,
-                    _ => moq_wire::requests,
-                };
-                drop(black_box(run(bytes)));
-            }
         }
     }
 }

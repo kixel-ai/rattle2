@@ -1,7 +1,7 @@
 //! `Node`: a few origins whose sessions read as slowly as the script says, so that the outbox coalesces, and which serve,
 //! refuse and orphan what they are handed.
 //!
-//! Rust has no `derive(Drop)`, so `parity/wire/fetch.sh` leaves it out of what moq builds.
+//! Rust has no `derive(Drop)`, so `parity/wire/patch.sh` leaves it out of what moq builds.
 
 use std::collections::VecDeque;
 

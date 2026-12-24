@@ -1,4 +1,4 @@
-//! What Rattle's own ways to share a number cost, for `just lock-free-bench` only. Its locks may wait.
+//! What Rattle's own ways to share a number cost, for `just rs-bench lock_free` only. Its locks may wait.
 
 use core::sync::{SetOnce, TakeOnce};
 use std::cell::HasKey;

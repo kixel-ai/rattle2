@@ -13,3 +13,7 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["doorbell::cases::doorbell_cases"]
+
+# What it is a port of.
+[oracle.files."moq.doorbell"]
+"rs/moq-crypto/src/tls/watch.rs" = "371e2ebd280b550814512dcbdc84f10161fb1d0f"

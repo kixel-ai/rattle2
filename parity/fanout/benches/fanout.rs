@@ -1,4 +1,4 @@
-//! What it costs to publish a message that 64 readers read, for `just fanout-bench`.
+//! What it costs to publish a message that 64 readers read, for `just rs-bench fanout`.
 
 use parity_fanout::{By, Fanout, READERS, Worker};
 use std::fmt;

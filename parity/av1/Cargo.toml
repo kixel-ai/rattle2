@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just av1` needs moq's repository, which `fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity av1_sequence` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]
@@ -9,12 +9,19 @@ publish = false
 
 [dependencies]
 # First by its name, or cargo takes our workspace for its own.
-moq-mux = { path = "../../.tmp/mux/moq/rs/moq-mux" }
+moq-mux = { path = "../../.tmp/av1/moq/rs/moq-mux" }
 port = { package = "av1_sequence", path = "../../generated/av1_sequence" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
 # As moq-mux has it, for the names of its types.
 scuffle-av1 = "0.1.4"
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "cases"
+harness = false
 
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
 [profile.fuzz]

@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just worker-bench` needs moq's repository, which `parity/wire/fetch.sh`
+# Not a member of the root's workspace: only `just rs-bench worker` needs moq's repository, which `parity/wire/patch.sh`
 # downloads.
 [workspace]
 
@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 bytes = "1"
 kio = { path = "../../.tmp/wire/moq/rs/kio" }
-# `_fuzz` only because `fetch.sh` adds modules that need it.
+# `_fuzz` only because `patch.sh` adds modules that need it.
 moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
 rattle-worker = { path = "../../worker" }
 

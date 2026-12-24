@@ -1,4 +1,4 @@
-//! What `rattle/moq_archive/src/cases.rt` does with an index, with moq's own code. `fetch.sh` adds it to moq-archive.
+//! What `rattle/moq_archive/src/cases.rt` does with an index, with moq's own code. `patch.sh` adds it to moq-archive.
 
 use std::ops::Range;
 

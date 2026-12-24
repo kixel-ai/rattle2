@@ -18,6 +18,8 @@ const WIDEST: u64 = 24;
 const HEAD: usize = 6;
 const READERS: usize = 4;
 const CAPACITY: u64 = 1 << 30;
+/// For how long a missing group is waited for if no reader says.
+const GRACE: u64 = 2;
 
 /// A group's key, how far its frames got, and the group while it is open.
 struct Made {
@@ -29,6 +31,8 @@ struct Made {
     is_next: bool,
     /// The time of its first frame.
     start: Option<u64>,
+    /// When it came.
+    came: u64,
     group: Option<group::Producer>,
 }
 
@@ -135,8 +139,9 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     // Not from the host's clock, which would move by itself.
     pool.step(Duration::ZERO);
     let mut about = Info::timed().with_timescale(Timescale::SECOND);
-    if at(5) >= 192 {
-        about = about.with_max_age(ticks(at(5) % 32 + 1));
+    let age = (at(5) >= 192).then(|| at(5) % 32 + 1);
+    if let Some(age) = age {
+        about = about.with_max_age(ticks(age));
     }
     let track = Producer::new(Arc::new(info), "late".to_string(), about);
     track.received();
@@ -150,12 +155,17 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         .collect();
     // A live join starts at the first group to come.
     let group = track.create_empty(group::Info { start: 0 }).unwrap();
-    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, has_end: false, is_next: false, start: None, group: Some(group) }];
+    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, has_end: false, is_next: false, start: None, came: 0, group: Some(group) }];
+    let mut now = 0;
+    // The shortest time that a gap had so far.
+    let mut grace = u64::MAX;
     let mut step = HEAD;
     while step < bytes.len() {
         let (op, more) = (at(step), at(step + 1));
         step += 2;
         tell(op, more);
+        let widest = readers.iter().map(|it| it.budget).max().unwrap().min(age.unwrap_or(u64::MAX));
+        grace = grace.min(if widest == 0 { GRACE } else { widest });
         // The newest group's place, and how far its frames got.
         let next_key = made.last().map_or(0, |it| it.high + 1);
         let open: Vec<usize> = (0..made.len()).filter(|index| made[*index].group.is_some()).collect();
@@ -168,7 +178,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                     track.skip_groups(next_key..key);
                 }
                 let group = track.create_empty(group::Info { start: key }).unwrap();
-                made.push(Made { key, high: key, is_dropped: false, has_end: false, is_next, start: None, group: Some(group) });
+                made.push(Made { key, high: key, is_dropped: false, has_end: false, is_next, start: None, came: now, group: Some(group) });
                 if more < 192 {
                     tell(22, write(made.last_mut().unwrap(), key + more / 8 % 4).into());
                 }
@@ -182,6 +192,11 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 let key = next_key.saturating_sub(more % 32 + 1);
                 let index = made.partition_point(|it| it.key < key);
                 let is_free = index < made.len() && made[index].key != key && !made[index].is_next;
+                // Once the time for a gap is up, a reader settles it when it finds the group before, and then doesn't give one
+                // that lands there. Ours does, as long as it hasn't come so far. Only a reader that stops before the group
+                // above still wants one that is as late.
+                let is_settled = made[index..].iter().map(|it| it.came).min().is_some_and(|came| now >= came.saturating_add(grace))
+                    && readers[3].end.is_some_and(|last| key <= last && last < made[index].key);
                 if index < made.len() && made[index].key == key && made[index].is_dropped {
                     // Ours waits past a group that is too late without giving up on a dropped one after it, as moq-net does.
                     // Only one with an end can be too late alone.
@@ -196,9 +211,10 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                     tell(22, write(it, it.high).into());
                 } else if made[index..].iter().any(|it| it.is_dropped) {
                     // moq-net still counts the start of what was dropped, as long as nothing else needs its room.
+                } else if is_settled {
                 } else if is_free && (index == 0 || made[index - 1].high < key) {
                     let group = track.create_empty(group::Info { start: key }).unwrap();
-                    made.insert(index, Made { key, high: key, is_dropped: false, has_end: false, is_next: false, start: None, group: Some(group) });
+                    made.insert(index, Made { key, high: key, is_dropped: false, has_end: false, is_next: false, start: None, came: now, group: Some(group) });
                     tell(20, key);
                     if more < 192 {
                         tell(22, write(&mut made[index], key).into());
@@ -251,7 +267,10 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                     tell(22, is_right.into());
                 }
             }
-            11 => pool.step(TICK * (more % 16) as u32),
+            11 => {
+                now += more % 16;
+                pool.step(TICK * (more % 16) as u32);
+            }
             15 => {
                 // It only lets the last one know that it has less time to wait once the time that it had is up.
                 let budgets = |it: &Vec<Reader>| it.iter().map(|it| it.budget).max();

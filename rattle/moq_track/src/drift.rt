@@ -32,7 +32,21 @@ struct Made {
     is_next: bool,
     /// The time of its first frame.
     start: Option<u64>,
+    /// When it came.
+    came: u64,
     group: Option<Id>,
+}
+
+/// Which late groups `create` leaves out. Once the time for a gap is up, moq-net's reader settles it when it finds the group
+/// before, and then doesn't give one that lands there. Ours does, as long as it hasn't come so far. Only a reader that stops
+/// before the group above still wants one that is as late.
+#[derive(Clone, Copy)]
+struct Settled {
+    now: u64,
+    /// The shortest time that a gap had so far.
+    grace: u64,
+    /// Where the reader stops that has an end.
+    end: u64,
 }
 
 /// A reader, and whether it waits for a wake.
@@ -58,6 +72,17 @@ fn shortens(readers: &Vec<Waiting>, index: u64, budget: u64) -> bool {
         waits = it.waits;
     }
     waits && after < before
+}
+
+/// For how long a missing group is waited for now.
+#[total]
+fn grace(readers: &Vec<Waiting>, age: u64) -> u64 {
+    let mut widest = 0;
+    'budgets: for it in readers.iter() {
+        widest = it.budget.max(widest);
+    }
+    widest = age.min(widest);
+    if widest == 0 { GRACE } else { widest }
 }
 
 /// What a reader wants from now on.
@@ -111,9 +136,9 @@ pub fn late_cases(bytes: &[u8]) -> u64 {
 #[total]
 fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
     let Some(track) = engine.open_track(None, 0, false) else { return };
-    let age = at(bytes, 5) % 256;
-    if age >= 192 {
-        let age = age % 32 + 1;
+    let mut age = u64::MAX;
+    if at(bytes, 5) >= 192 {
+        age = at(bytes, 5) % 32 + 1;
         engine.set_age(track, Moment { wall: age, media: age });
     }
     let mut readers: Vec<Waiting> = Vec::new();
@@ -126,7 +151,8 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
         readers.push(it);
     }
     // moq-net's live joins start at the first group to come.
-    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, has_end: false, is_next: false, start: None, group: engine.begin(track, 0) }];
+    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, has_end: false, is_next: false, start: None, came: 0, group: engine.begin(track, 0) }];
+    let mut settled = Settled { now: 0, grace: u64::MAX, end: 0 };
     let mut now: u64 = 0;
     let mut step = HEAD;
     'steps: while step < bytes.len() {
@@ -134,6 +160,11 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
         let more = at(bytes, step.saturating_add(1)) % 256;
         step = step.saturating_add(2);
         tell(words, op, more);
+        settled.now = now;
+        settled.grace = settled.grace.min(grace(&readers, age));
+        if let Some(it) = readers.get(3) {
+            settled.end = it.end;
+        }
         if matches!(op % 16, 3 | 4) {
             // moq-net's reader of a group that was dropped would go on in the new one.
             'looks: for index in 0..readers.len() {
@@ -144,7 +175,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
             }
         }
         match op % 16 {
-            0 | 1 | 2 | 3 | 4 => create(engine, track, &mut made, op % 16, more, words),
+            0 | 1 | 2 | 3 | 4 => create(engine, track, &mut made, settled, op % 16, more, words),
             // moq-net's live join starts at the first group that stays, and our readers know where they start. So that one is
             // never dropped, which an end can do too.
             9 | 10 | 14 if choose(&made, more % 16) == Some(0) => {}
@@ -228,7 +259,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
 
 /// A group above all others, or below another where there is room between their times.
 #[total]
-fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, kind: u64, more: u64, words: &mut Vec<u8>) {
+fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: Settled, kind: u64, more: u64, words: &mut Vec<u8>) {
     let mut next: u64 = 0;
     'last: for it in made.iter() {
         next = it.high.saturating_add(1);
@@ -252,13 +283,21 @@ fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, kind: u64, more:
         below = it.high.saturating_add(1);
         index += 1;
     }
+    let (mut above, mut came) = (0, u64::MAX);
     'above: for (at, it) in made.iter().enumerate() {
         // moq-net still counts the start of what was dropped, as long as nothing else needs its room.
         if at >= index && it.is_dropped {
             return;
         }
+        if at == index {
+            above = it.key;
+        }
+        if at >= index {
+            came = came.min(it.came);
+        }
     }
-    if !is_free {
+    let is_settled = settled.now >= came.saturating_add(settled.grace) && key < settled.end && settled.end <= above;
+    if !is_free || is_settled {
         return;
     }
     let is_next = kind == 2 && more % 4 > 1;
@@ -266,7 +305,7 @@ fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, kind: u64, more:
         engine.skip(track, next, key);
     }
     let Some(group) = engine.begin(track, key) else { return };
-    let mut it = Made { key, high: key, is_dropped: false, has_end: false, is_next, start: None, group: Some(group) };
+    let mut it = Made { key, high: key, is_dropped: false, has_end: false, is_next, start: None, came: settled.now, group: Some(group) };
     if !is_new {
         tell(words, 20, key);
     }

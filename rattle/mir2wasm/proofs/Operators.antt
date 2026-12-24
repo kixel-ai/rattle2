@@ -1,0 +1,373 @@
+-- Each operator's instructions compute what Rattle's operator does.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.mir2wasm.crate.proofs.Numbers use
+    Gives, add_words, at, bit_words, bitwise-fits, code_at, div_words, eq_words, fix_words, ge_words, gt_words, le_words,
+    lt_words, mul_words, ne_words, reg, rem-fits, rem_words, signed-same, steps-append, sub_words, wide-same
+from Rattle.mir2wasm.specs.Lower use fix_after, fix_code, fix_of, integer_codes, is_float, is_wide, lowered
+from Rattle.mir2wasm.specs.Means use binary_of, covers_binary, is_comparison, is_long, is_narrow_signed, scalar_for, word
+from Rattle.mir2wasm.types use AnyNan, Nothing, Strict, Wrapping, ops-Binary as BinaryOp, ops-Lowered as Lowered, ops-Mode as Mode, types-Scalar as Scalar
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, and_then, bits_of, goes, i32, i64, steps, truth
+from Rattle.wasm.types use Numeric, code-Instr as Instr, types-Signature as Signature
+from RattleIntegers.Integer use negsuc, pos, ℤ, ◌%ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌, eqb_ℤ
+from RattleLanguage.Operators use binary_value, bitwise, comparison, exact, int_binary, int_result, is_shift, quotient, wrap
+from RattleLanguage.Options use bind, only_if
+from RattleLanguage.Proofs.Value use eqb_IntTy_refl, fits-from_bits, to_bits-lt
+from RattleLanguage.Syntax use IntTy, i16, i8, u16, u32, u64, u8
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Value use Pointer, Value, bool, eqb_IntTy, fits, int, is_signed, ptr, width
+from native.Nat use mod-eq_of_lt
+from native.Bits use bit_and-le_left, bit_or-lt-two-pow, bit_xor-lt-two-pow
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A scalar in one variable.
+abbrev pub One : Scalar → Value → wasm.Value → Type 0
+One it (bool b) held = (it ≡ Scalar.Bool) × (held ≡ truth b)
+One it (int own n) held = (scalar_for own ≡ some it) × (fits own n ≡ true) × (held ≡ word own n)
+One it (ptr p) held = (it ≡ Scalar.Address) × (p.address < 2 ^ 64) × (held ≡ i64 p.address)
+One _ _ _ = ⊥
+
+pub only_if-some : {A : Type 0} (holds : Bool) (a b : A) → only_if holds a ≡ some b → (holds ≡ true) × (a ≡ b)
+only_if-some true a b is = (refl, cc)
+only_if-some false a b is = absurd cc
+
+pub bind-some : {A B : Type 0} (first : Option A) (next : A → Option B) (b : B) → bind first next ≡ some b
+    → (a : A) × (first ≡ some a) × (next a ≡ some b)
+bind-some (some a) next b is = (a, refl, is)
+bind-some none next b is = absurd cc
+
+pub the_some : {A : Type 0} {a b : A} → some a ≡ some b → a ≡ b
+the_some is = cc
+
+int_for : Scalar → IntTy
+int_for Scalar.U8 = u8
+int_for Scalar.U16 = u16
+int_for Scalar.U32 = u32
+int_for Scalar.U64 = u64
+int_for Scalar.I8 = i8
+int_for Scalar.I16 = i16
+int_for Scalar.I32 = mir.i32
+int_for Scalar.I64 = mir.i64
+int_for _ = u8
+
+int_for-scalar : (ty : IntTy) → (it : Scalar) → scalar_for ty ≡ some it → int_for it ≡ ty
+unfolding int_for
+int_for-scalar u8 it is = ap int_for (the_some (sym is))
+int_for-scalar u16 it is = ap int_for (the_some (sym is))
+int_for-scalar u32 it is = ap int_for (the_some (sym is))
+int_for-scalar u64 it is = ap int_for (the_some (sym is))
+int_for-scalar i8 it is = ap int_for (the_some (sym is))
+int_for-scalar i16 it is = ap int_for (the_some (sym is))
+int_for-scalar mir.i32 it is = ap int_for (the_some (sym is))
+int_for-scalar mir.i64 it is = ap int_for (the_some (sym is))
+int_for-scalar mir.u128 it is = absurd cc
+int_for-scalar mir.i128 it is = absurd cc
+
+pub same_scalar : (a b : IntTy) (it : Scalar) → scalar_for a ≡ some it → scalar_for b ≡ some it → a ≡ b
+same_scalar a b it one other = sym (int_for-scalar a it one) ∙ int_for-scalar b it other
+
+pub small_width : (ty : IntTy) (it : Scalar) → scalar_for ty ≡ some it → width ty ≤ 64
+small_width mir.u128 it is = absurd cc
+small_width mir.i128 it is = absurd cc
+small_width u8 it is = omega
+small_width _ it is = omega
+
+no_float : (ty : IntTy) (it : Scalar) → scalar_for ty ≡ some it → is_float it ≡ false
+no_float ty Scalar.F32 is = absurd (never ty is)
+  where
+    never : (ty : IntTy) → scalar_for ty ≡ some Scalar.F32 → ⊥
+    never u8 is = grind only is
+    never _ is = grind only is
+no_float ty Scalar.F64 is = absurd (never ty is)
+  where
+    never : (ty : IntTy) → scalar_for ty ≡ some Scalar.F64 → ⊥
+    never u8 is = grind only is
+    never _ is = grind only is
+no_float ty Scalar.U8 is = refl
+no_float ty _ is = refl
+
+never_bool : (ty : IntTy) → scalar_for ty ≡ some Scalar.Bool → ⊥
+never_bool u8 is = grind only is
+never_bool _ is = grind only is
+
+never_address : (ty : IntTy) → scalar_for ty ≡ some Scalar.Address → ⊥
+never_address u8 is = grind only is
+never_address _ is = grind only is
+
+no_shift : (op : BinaryOp) → is_shift (binary_of op) ≡ false
+no_shift (BinaryOp.Add _) = refl
+no_shift _ = refl
+
+lowered-code : (op : BinaryOp) (ty : IntTy) (it : Scalar) → scalar_for ty ≡ some it
+    → lowered op it ≡ record { opcode = code_at ty (integer_codes op (is_signed ty)); fix = fix_after op it }
+lowered-code op ty it is = rw (no_float ty it is, wide-same ty it is, signed-same ty it is) refl
+
+quotient-some : (ty : IntTy) (m n : ℤ) (v : Value) → quotient mir.strict ty m n ≡ some v
+    → (eqb_ℤ n (pos 0) ≡ false) × (fits ty (m /ℤ n) ≡ true) × (int ty (m /ℤ n) ≡ v)
+quotient-some ty m n v by = by_zero (eqb_ℤ n (pos 0)) by
+  where
+    by_zero : (is_zero : Bool) → cond is_zero none (exact ty (m /ℤ n)) ≡ some v
+        → (is_zero ≡ false) × (fits ty (m /ℤ n) ≡ true) × (int ty (m /ℤ n) ≡ v)
+    by_zero true is = absurd cc
+    by_zero false is = let (inside, same) = only_if-some _ _ _ is in (refl, inside, same)
+
+covers_bits : (it : Scalar) → (covers_binary BinaryOp.BitAnd it ≡ true → is_narrow_signed it ≡ false)
+    × (covers_binary BinaryOp.BitOr it ≡ true → is_narrow_signed it ≡ false)
+    × (covers_binary BinaryOp.BitXor it ≡ true → is_narrow_signed it ≡ false)
+covers_bits Scalar.I8 = (λ is. absurd (false≢true is), λ is. absurd (false≢true is), λ is. absurd (false≢true is))
+covers_bits Scalar.I16 = (λ is. absurd (false≢true is), λ is. absurd (false≢true is), λ is. absurd (false≢true is))
+covers_bits _ = (λ _. refl, λ _. refl, λ _. refl)
+
+bit_and-lt : (k m n : ℕ) → m < 2 ^ k → n < 2 ^ k → bit_and m n < 2 ^ k
+bit_and-lt k m n small _ = omega (bit_and-le_left m n, small)
+
+mod _ (calls : Calls) (signatures : List Signature) (locals rest : List wasm.Value) (world : World) where
+  abbrev pub Computes : (code : List Instr) (x y : wasm.Value) (it : Scalar) (v : Value) → Type 0
+  Computes code x y it v = (held : wasm.Value) × One it v held × Gives calls signatures locals rest world code x y held
+
+  -- A sum, a difference or a product, by its mode.
+  arithmetic : (mode : Mode) (ty : IntTy) (it : Scalar) (codes : ℕ × ℕ) (m n result : ℤ) (v : Value)
+      → scalar_for ty ≡ some it
+      → Gives calls signatures locals rest world [ Numeric (code_at ty codes) ] (word ty m) (word ty n) (word ty result)
+      → int_result (Rattle.mir2wasm.specs.Means.mode_of mode) ty result ≡ some v
+      → Computes (Numeric (code_at ty codes) ∷ fix_code (elim mode [ Wrapping ↦ fix_of it | _ ↦ Nothing ])) (word ty m) (word ty n) it v
+  arithmetic Strict ty it codes m n result v is gives by =
+      let (inside, same) = only_if-some _ _ _ by in
+      subst (Computes [ Numeric (code_at ty codes) ] (word ty m) (word ty n) it) same (word ty result, (is, inside, refl), gives)
+  arithmetic Wrapping ty it codes m n result v is gives by =
+      subst (Computes (Numeric (code_at ty codes) ∷ fix_code (fix_of it)) (word ty m) (word ty n) it) (the_some by)
+        (word ty (wrap ty result), (is, fits-from_bits ty _ (to_bits-lt ty result), refl),
+          steps-append calls signatures [ Numeric (code_at ty codes) ] (fix_code (fix_of it)) _
+          ∙ ap (λ first. and_then first (steps calls signatures (fix_code (fix_of it)))) gives
+          ∙ fix_words calls signatures locals rest world ty it result is)
+  arithmetic AnyNan ty it codes m n result v is gives by = absurd cc
+
+  compared : (codes : ℕ × ℕ) (x y : wasm.Value) (ty : IntTy) (result : Bool) (v : Value)
+      → Gives calls signatures locals rest world [ Numeric (code_at ty codes) ] x y (truth result)
+      → some (bool result) ≡ some v
+      → Computes [ Numeric (code_at ty codes) ] x y Scalar.Bool v
+  compared codes x y ty result v gives is =
+      subst (Computes [ Numeric (code_at ty codes) ] x y Scalar.Bool) (the_some is) (truth result, (refl, refl), gives)
+
+  bits : (codes : ℕ × ℕ) (f : ℕ → ℕ → ℕ) (ty : IntTy) (it : Scalar) (m n : ℤ) (v : Value)
+      → ((k m n : ℕ) → m < 2 ^ k → n < 2 ^ k → f m n < 2 ^ k)
+      → scalar_for ty ≡ some it → is_narrow_signed it ≡ false → fits ty m ≡ true → fits ty n ≡ true
+      → Gives calls signatures locals rest world [ Numeric (code_at ty codes) ] (word ty m) (word ty n)
+        (cond (is_long ty) (i64 (f (bits_of 64 m) (bits_of 64 n))) (i32 (f (bits_of 32 m) (bits_of 32 n))))
+      → some (int ty (bitwise f ty m n)) ≡ some v
+      → Computes [ Numeric (code_at ty codes) ] (word ty m) (word ty n) it v
+  bits codes f ty it m n v bound is not_narrow small also gives by =
+      subst (Computes [ Numeric (code_at ty codes) ] (word ty m) (word ty n) it) (the_some by)
+        (word ty (bitwise f ty m n), (is, bitwise-fits ty f m n bound, refl),
+          subst (Gives calls signatures locals rest world [ Numeric (code_at ty codes) ] (word ty m) (word ty n))
+            (bit_words ty it f m n is not_narrow bound small also) gives)
+
+  and_gives : (long : Bool) (m n : ℤ)
+      → Gives calls signatures locals rest world [ Numeric (cond long 0x83 0x71) ] (reg long m) (reg long n)
+        (cond long (i64 (bit_and (bits_of 64 m) (bits_of 64 n))) (i32 (bit_and (bits_of 32 m) (bits_of 32 n))))
+  and_gives true m n = refl
+  and_gives false m n = refl
+
+  or_gives : (long : Bool) (m n : ℤ)
+      → Gives calls signatures locals rest world [ Numeric (cond long 0x84 0x72) ] (reg long m) (reg long n)
+        (cond long (i64 (bit_or (bits_of 64 m) (bits_of 64 n))) (i32 (bit_or (bits_of 32 m) (bits_of 32 n))))
+  or_gives true m n = refl
+  or_gives false m n = refl
+
+  xor_gives : (long : Bool) (m n : ℤ)
+      → Gives calls signatures locals rest world [ Numeric (cond long 0x85 0x73) ] (reg long m) (reg long n)
+        (cond long (i64 (bit_xor (bits_of 64 m) (bits_of 64 n))) (i32 (bit_xor (bits_of 32 m) (bits_of 32 n))))
+  xor_gives true m n = refl
+  xor_gives false m n = refl
+
+  -- With the codes and the fix as a function of the type that Rattle's operator works on.
+  on_ints : (op : BinaryOp) (ty : IntTy) (it : Scalar) (m n : ℤ) (v : Value)
+      → scalar_for ty ≡ some it → covers_binary op it ≡ true → fits ty m ≡ true → fits ty n ≡ true
+      → int_binary (binary_of op) ty m n ≡ some v
+      → Computes (Numeric (code_at ty (integer_codes op (is_signed ty))) ∷ fix_code (fix_after op it)) (word ty m) (word ty n)
+        (cond (is_comparison op) Scalar.Bool it) v
+  on_ints (BinaryOp.Add Strict) ty it m n v is _ small also by =
+      arithmetic Strict ty it _ m n _ v is (add_words calls signatures locals rest world (is_long ty) m n) by
+  on_ints (BinaryOp.Add Wrapping) ty it m n v is _ small also by =
+      arithmetic Wrapping ty it _ m n _ v is (add_words calls signatures locals rest world (is_long ty) m n) by
+  on_ints (BinaryOp.Add AnyNan) ty it m n v is _ small also by = absurd cc
+  on_ints (BinaryOp.Sub Strict) ty it m n v is _ small also by =
+      arithmetic Strict ty it _ m n _ v is (sub_words calls signatures locals rest world (is_long ty) m n) by
+  on_ints (BinaryOp.Sub Wrapping) ty it m n v is _ small also by =
+      arithmetic Wrapping ty it _ m n _ v is (sub_words calls signatures locals rest world (is_long ty) m n) by
+  on_ints (BinaryOp.Sub AnyNan) ty it m n v is _ small also by = absurd cc
+  on_ints (BinaryOp.Mul Strict) ty it m n v is _ small also by =
+      arithmetic Strict ty it _ m n _ v is (mul_words calls signatures locals rest world (is_long ty) m n) by
+  on_ints (BinaryOp.Mul Wrapping) ty it m n v is _ small also by =
+      arithmetic Wrapping ty it _ m n _ v is (mul_words calls signatures locals rest world (is_long ty) m n) by
+  on_ints (BinaryOp.Mul AnyNan) ty it m n v is _ small also by = absurd cc
+  on_ints BinaryOp.Eq ty it m n v is _ small also by =
+      compared (0x46, 0x51) _ _ ty _ v (eq_words calls signatures locals rest world ty m n (small_width ty it is) small also) by
+  on_ints BinaryOp.Ne ty it m n v is _ small also by =
+      compared (0x47, 0x52) _ _ ty _ v (ne_words calls signatures locals rest world ty m n (small_width ty it is) small also) by
+  on_ints BinaryOp.Lt ty it m n v is _ small also by =
+      compared (cond (is_signed ty) (0x48, 0x53) (0x49, 0x54)) _ _ ty _ v
+        (lt_words calls signatures locals rest world ty m n (small_width ty it is) small also) by
+  on_ints BinaryOp.Gt ty it m n v is _ small also by =
+      compared (cond (is_signed ty) (0x4a, 0x55) (0x4b, 0x56)) _ _ ty _ v
+        (gt_words calls signatures locals rest world ty m n (small_width ty it is) small also) by
+  on_ints BinaryOp.Le ty it m n v is _ small also by =
+      compared (cond (is_signed ty) (0x4c, 0x57) (0x4d, 0x58)) _ _ ty _ v
+        (le_words calls signatures locals rest world ty m n (small_width ty it is) small also) by
+  on_ints BinaryOp.Ge ty it m n v is _ small also by =
+      compared (cond (is_signed ty) (0x4e, 0x59) (0x4f, 0x5a)) _ _ ty _ v
+        (ge_words calls signatures locals rest world ty m n (small_width ty it is) small also) by
+  on_ints BinaryOp.BitAnd ty it m n v is covered small also by =
+      bits (0x71, 0x83) bit_and ty it m n v bit_and-lt is ((covers_bits it).0 covered) small also (and_gives (is_long ty) m n) by
+  on_ints BinaryOp.BitOr ty it m n v is covered small also by =
+      bits (0x72, 0x84) bit_or ty it m n v bit_or-lt-two-pow is ((covers_bits it).1 covered) small also (or_gives (is_long ty) m n) by
+  on_ints BinaryOp.BitXor ty it m n v is covered small also by =
+      bits (0x73, 0x85) bit_xor ty it m n v bit_xor-lt-two-pow is ((covers_bits it).2 covered) small also (xor_gives (is_long ty) m n) by
+  on_ints (BinaryOp.Div Strict) ty it m n v is _ small also by =
+      let codes = cond (is_signed ty) (0x6d, 0x7f) (0x6e, 0x80) in
+      let (nonzero, inside, same) = quotient-some ty m n v by in
+      subst (Computes [ Numeric (code_at ty codes) ] (word ty m) (word ty n) it) same
+        (word ty (m /ℤ n), (is, inside, refl),
+          div_words calls signatures locals rest world ty m n (small_width ty it is) small also nonzero inside)
+  on_ints (BinaryOp.Rem Strict) ty it m n v is _ small also by =
+      let codes = cond (is_signed ty) (0x6f, 0x81) (0x70, 0x82) in
+      let (before, some_quotient, same) = bind-some (quotient mir.strict ty m n) (λ _. some (int ty (m %ℤ n))) v by in
+      let (nonzero, inside, _) = quotient-some ty m n before some_quotient in
+      subst (Computes [ Numeric (code_at ty codes) ] (word ty m) (word ty n) it) (the_some same)
+        (word ty (m %ℤ n), (is, rem-fits ty m n small, refl),
+          rem_words calls signatures locals rest world ty m n (small_width ty it is) small also nonzero inside)
+  on_ints (BinaryOp.Div Wrapping) ty it m n v is covered small also by = absurd (no_wrap it covered)
+    where
+      no_wrap : (it : Scalar) → covers_binary (BinaryOp.Div Wrapping) it ≡ true → ⊥
+      no_wrap Scalar.Bool covered = false≢true covered
+      no_wrap _ covered = false≢true covered
+  on_ints (BinaryOp.Rem Wrapping) ty it m n v is covered small also by = absurd (no_wrap it covered)
+    where
+      no_wrap : (it : Scalar) → covers_binary (BinaryOp.Rem Wrapping) it ≡ true → ⊥
+      no_wrap Scalar.Bool covered = false≢true covered
+      no_wrap _ covered = false≢true covered
+  on_ints (BinaryOp.Div AnyNan) ty it m n v is covered small also by = absurd (no_nan it covered)
+    where
+      no_nan : (it : Scalar) → covers_binary (BinaryOp.Div AnyNan) it ≡ true → ⊥
+      no_nan Scalar.Bool covered = false≢true covered
+      no_nan _ covered = false≢true covered
+  on_ints (BinaryOp.Rem AnyNan) ty it m n v is covered small also by = absurd (no_nan it covered)
+    where
+      no_nan : (it : Scalar) → covers_binary (BinaryOp.Rem AnyNan) it ≡ true → ⊥
+      no_nan Scalar.Bool covered = false≢true covered
+      no_nan _ covered = false≢true covered
+
+  bools : (code : ℕ) (x y : wasm.Value) (result : Bool) (v : Value)
+      → Gives calls signatures locals rest world [ Numeric code ] x y (truth result) → some (bool result) ≡ some v
+      → Computes [ Numeric code ] x y Scalar.Bool v
+  bools code x y result v gives is =
+      subst (Computes [ Numeric code ] x y Scalar.Bool) (the_some is) (truth result, (refl, refl), gives)
+
+  on_bools : (op : BinaryOp) (m n : Bool) (v : Value) → covers_binary op Scalar.Bool ≡ true
+      → binary_value (binary_of op) (bool m) (bool n) ≡ some v
+      → Computes (Numeric (lowered op Scalar.Bool).opcode ∷ fix_code (lowered op Scalar.Bool).fix) (truth m) (truth n)
+        (cond (is_comparison op) Scalar.Bool Scalar.Bool) v
+  unfolding std.Bool.xor
+  on_bools BinaryOp.BitAnd true true v _ by = bools 0x71 (truth true) (truth true) true v refl by
+  on_bools BinaryOp.BitAnd true false v _ by = bools 0x71 (truth true) (truth false) false v refl by
+  on_bools BinaryOp.BitAnd false true v _ by = bools 0x71 (truth false) (truth true) false v refl by
+  on_bools BinaryOp.BitAnd false false v _ by = bools 0x71 (truth false) (truth false) false v refl by
+  on_bools BinaryOp.BitOr true true v _ by = bools 0x72 (truth true) (truth true) true v refl by
+  on_bools BinaryOp.BitOr true false v _ by = bools 0x72 (truth true) (truth false) true v refl by
+  on_bools BinaryOp.BitOr false true v _ by = bools 0x72 (truth false) (truth true) true v refl by
+  on_bools BinaryOp.BitOr false false v _ by = bools 0x72 (truth false) (truth false) false v refl by
+  on_bools BinaryOp.BitXor true true v _ by = bools 0x73 (truth true) (truth true) false v refl by
+  on_bools BinaryOp.BitXor true false v _ by = bools 0x73 (truth true) (truth false) true v refl by
+  on_bools BinaryOp.BitXor false true v _ by = bools 0x73 (truth false) (truth true) true v refl by
+  on_bools BinaryOp.BitXor false false v _ by = bools 0x73 (truth false) (truth false) false v refl by
+  on_bools BinaryOp.Eq true true v _ by = bools 0x46 (truth true) (truth true) true v refl by
+  on_bools BinaryOp.Eq true false v _ by = bools 0x46 (truth true) (truth false) false v refl by
+  on_bools BinaryOp.Eq false true v _ by = bools 0x46 (truth false) (truth true) false v refl by
+  on_bools BinaryOp.Eq false false v _ by = bools 0x46 (truth false) (truth false) true v refl by
+  on_bools BinaryOp.Ne true true v _ by = bools 0x47 (truth true) (truth true) false v refl by
+  on_bools BinaryOp.Ne true false v _ by = bools 0x47 (truth true) (truth false) true v refl by
+  on_bools BinaryOp.Ne false true v _ by = bools 0x47 (truth false) (truth true) true v refl by
+  on_bools BinaryOp.Ne false false v _ by = bools 0x47 (truth false) (truth false) false v refl by
+  on_bools _ _ _ v covered by = absurd (false≢true covered)
+
+  on_addresses : (op : BinaryOp) (m n : Pointer) (v : Value) → is_comparison op ≡ true → m.address < 2 ^ 64 → n.address < 2 ^ 64
+      → comparison (binary_of op) (pos m.address) (pos n.address) ≡ some v
+      → Computes (Numeric (lowered op Scalar.Address).opcode ∷ fix_code (lowered op Scalar.Address).fix) (i64 m.address) (i64 n.address)
+        (cond (is_comparison op) Scalar.Bool Scalar.Address) v
+  on_addresses op m n v is small also by =
+      let one : i64 m.address ≡ word u64 (pos m.address) = ap i64 (sym (mod-eq_of_lt small)) in
+      let two : i64 n.address ≡ word u64 (pos n.address) = ap i64 (sym (mod-eq_of_lt also)) in
+      rw (one, two) (compares op m n v is (fits-address m small) (fits-address n also) by)
+    where
+      fits-address : (p : Pointer) → p.address < 2 ^ 64 → fits u64 (pos p.address) ≡ true
+      fits-address p small = grind_qf
+
+      compares : (op : BinaryOp) (m n : Pointer) (v : Value) → is_comparison op ≡ true
+          → fits u64 (pos m.address) ≡ true → fits u64 (pos n.address) ≡ true
+          → comparison (binary_of op) (pos m.address) (pos n.address) ≡ some v
+          → Computes (Numeric (lowered op Scalar.Address).opcode ∷ fix_code (lowered op Scalar.Address).fix)
+            (word u64 (pos m.address)) (word u64 (pos n.address)) (cond (is_comparison op) Scalar.Bool Scalar.Address) v
+      compares BinaryOp.Eq m n v _ small also by =
+          on_ints BinaryOp.Eq u64 Scalar.U64 (pos m.address) (pos n.address) v refl refl small also by
+      compares BinaryOp.Ne m n v _ small also by =
+          on_ints BinaryOp.Ne u64 Scalar.U64 (pos m.address) (pos n.address) v refl refl small also by
+      compares BinaryOp.Lt m n v _ small also by =
+          on_ints BinaryOp.Lt u64 Scalar.U64 (pos m.address) (pos n.address) v refl refl small also by
+      compares BinaryOp.Gt m n v _ small also by =
+          on_ints BinaryOp.Gt u64 Scalar.U64 (pos m.address) (pos n.address) v refl refl small also by
+      compares BinaryOp.Le m n v _ small also by =
+          on_ints BinaryOp.Le u64 Scalar.U64 (pos m.address) (pos n.address) v refl refl small also by
+      compares BinaryOp.Ge m n v _ small also by =
+          on_ints BinaryOp.Ge u64 Scalar.U64 (pos m.address) (pos n.address) v refl refl small also by
+      compares _ m n v is _ _ _ = absurd (false≢true is)
+
+  -- The two sides may be of any kind that has the operator.
+  pub operator_right : (op : BinaryOp) (it : Scalar) (a b v : Value) (x y : wasm.Value)
+      → covers_binary op it ≡ true → One it a x → One it b y → binary_value (binary_of op) a b ≡ some v
+      → Computes (Numeric (lowered op it).opcode ∷ fix_code (lowered op it).fix) x y (cond (is_comparison op) Scalar.Bool it) v
+  operator_right op it (int own m) (int other n) v x y covered (is, small, one) (is_other, also, two) by =
+      let ty = same_scalar other own it is_other is in
+      let same_kind : eqb_IntTy own own ≡ true = eqb_IntTy_refl own in
+      let inside : fits own n ≡ true = rw ty at also in
+      let by_own : binary_value (binary_of op) (int own m) (int own n) ≡ some v = rw ty at by in
+      let on_right : y ≡ word own n = rw ty at two in
+      rw (one, on_right)
+        (subst
+          (λ (low : Lowered).
+            Computes (Numeric low.opcode ∷ fix_code low.fix) (word own m) (word own n) (cond (is_comparison op) Scalar.Bool it) v)
+          (sym (lowered-code op own it is))
+          (on_ints op own it m n v is covered small inside (rw (no_shift op, same_kind) at by_own)))
+  operator_right op it (bool m) (bool n) v x y covered (is, one) (_, two) by =
+      rw (is, one, two) (on_bools op m n v (rw is at covered) by)
+  operator_right op it (ptr m) (ptr n) v x y covered (is, small, one) (_, also, two) by =
+      rw (is, one, two) (on_addresses op m n v (rw is at covered) small also by)
+  operator_right op it (int own m) (bool n) v x y covered (is, _, _) (is_bool, _) by = absurd (never_bool own (is ∙ ap some is_bool))
+  operator_right op it (int own m) (ptr n) v x y covered (is, _, _) (is_ptr, _, _) by = absurd (never_address own (is ∙ ap some is_ptr))
+  operator_right op it (bool m) (int own n) v x y covered (is_bool, _) (is, _, _) by = absurd (never_bool own (is ∙ ap some is_bool))
+  operator_right op it (bool m) (ptr n) v x y covered (is, _) (is_ptr, _, _) by = absurd cc
+  operator_right op it (ptr m) (int own n) v x y covered (is_ptr, _, _) (is, _, _) by = absurd (never_address own (is ∙ ap some is_ptr))
+  operator_right op it (ptr m) (bool n) v x y covered (is, _, _) (is_bool, _) by = absurd cc
+  operator_right op it Value.unit b v x y covered one two by = absurd one
+  operator_right op it (Value.float _ _) b v x y covered one two by = absurd one
+  operator_right op it (Value.maybe_nan _ _) b v x y covered one two by = absurd one
+  operator_right op it (Value.any_bytes _ _) b v x y covered one two by = absurd one
+  operator_right op it (Value.aggregate _ _ _) b v x y covered one two by = absurd one
+  operator_right op it (int _ _) Value.unit v x y covered one two by = absurd two
+  operator_right op it (int _ _) (Value.float _ _) v x y covered one two by = absurd two
+  operator_right op it (int _ _) (Value.maybe_nan _ _) v x y covered one two by = absurd two
+  operator_right op it (int _ _) (Value.any_bytes _ _) v x y covered one two by = absurd two
+  operator_right op it (int _ _) (Value.aggregate _ _ _) v x y covered one two by = absurd two
+  operator_right op it (bool _) Value.unit v x y covered one two by = absurd two
+  operator_right op it (bool _) (Value.float _ _) v x y covered one two by = absurd two
+  operator_right op it (bool _) (Value.maybe_nan _ _) v x y covered one two by = absurd two
+  operator_right op it (bool _) (Value.any_bytes _ _) v x y covered one two by = absurd two
+  operator_right op it (bool _) (Value.aggregate _ _ _) v x y covered one two by = absurd two
+  operator_right op it (ptr _) Value.unit v x y covered one two by = absurd two
+  operator_right op it (ptr _) (Value.float _ _) v x y covered one two by = absurd two
+  operator_right op it (ptr _) (Value.maybe_nan _ _) v x y covered one two by = absurd two
+  operator_right op it (ptr _) (Value.any_bytes _ _) v x y covered one two by = absurd two
+  operator_right op it (ptr _) (Value.aggregate _ _ _) v x y covered one two by = absurd two

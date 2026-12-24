@@ -1,67 +1,104 @@
 -- The laws of `Within`.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
-from Rattle.mir2wasm.specs.Runs use Within, WithinNode
-from RattleDenotation.Operations use Call, Invocation, Op, abort, on_world, reserve, spawn, system_call
+from Rattle.mir2wasm.specs.Runs use Performs, Within, WithinNode
+from RattleDenotation.Operations use
+    Call, Invocation, Op, abort, atomic, await_reply, fence, find_thread_local, on_world, plain, remap_pages, reserve, spawn,
+    system_call, wait, wake
 from RattleLanguage.Syntax use AbortKind
+from RattleLanguage.Target use Target
 from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory, perform_memory
+from RattleMemory.Result use Result, done, impossible, undefined
 from RattleTrees.Node use Node, choose, fault, graft, op, ret, ◌⊕◌
 from RattleTrees.Proofs.Tree use again, bind_assoc, iterate_unfold, root-bind, root-node
 from RattleTrees.Tree use Tree, iterate, node, pure, root, step, ◌>>=◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, subst, sym, ◌≡◌
 
-mod _ {callee : Invocation → Tree (Op ⊕ Call) Value} {Aborts : AbortKind → Type 0} where
-  within-graft : {A B : Type 0} (n : ℕ) (nd : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A))
-      (f : A → Tree (Op ⊕ Call) B) (Holds : ℕ → B → Type 0)
-      → WithinNode callee Aborts n (graft (λ a. root (f a)) (λ u. u >>= f) nd) Holds
-      → WithinNode callee Aborts n nd (λ left a. Within callee Aborts left (f a) Holds)
-  within-graft n (ret a) f Holds it = it
-  within-graft zero fault f Holds it = it
-  within-graft zero (choose _ _) f Holds it = it
-  within-graft zero (op _ _) f Holds it = it
-  within-graft (suc n) fault f Holds it = it
-  within-graft (suc n) (choose arity next) f Holds it = λ choice.
-      within-graft n (root (next choice)) f Holds
-        (subst (λ nd. WithinNode callee Aborts n nd Holds) (root-bind (next choice) f) (it choice))
-  within-graft (suc n) (op (inl (abort kind)) _) f Holds it = it
-  within-graft (suc n) (op (inl (reserve _)) next) f Holds it =
-      within-graft n (root (next tt)) f Holds
-        (subst (λ nd. WithinNode callee Aborts n nd Holds) (root-bind (next tt) f) it)
-  within-graft (suc n) (op (inl (on_world _)) next) f Holds it = it
-  within-graft (suc n) (op (inl (spawn _ _)) next) f Holds it = it
-  within-graft (suc n) (op (inl (system_call _ _)) next) f Holds it = it
-  within-graft (suc n) (op (inr it) next) f Holds holds =
-      within-graft n (root (callee it >>= next)) f Holds
-        (subst (λ nd. WithinNode callee Aborts n nd Holds) (root-bind (callee it >>= next) f)
-          (subst (λ t. Within callee Aborts n t Holds) (sym (bind_assoc (callee it) next f)) holds))
+pub performs-map : {A : Type 0} {P Q : A → Type 0} (it : Result A) → ((a : A) → P a → Q a) → Performs it P → Performs it Q
+performs-map (done a) f holds = f a holds
+performs-map undefined f holds = holds
+performs-map impossible f holds = holds
+
+mod _ {target : Target} {callee : Invocation → Tree (Op ⊕ Call) Value} {Aborts : AbortKind → Type 0} where
+  within-graft : {A B : Type 0} (n : ℕ) (memory : Memory) (nd : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A))
+      (f : A → Tree (Op ⊕ Call) B) (Holds : ℕ → Memory → B → Type 0)
+      → WithinNode target callee Aborts n memory (graft (λ a. root (f a)) (λ u. u >>= f) nd) Holds
+      → WithinNode target callee Aborts n memory nd (λ left after a. Within target callee Aborts left after (f a) Holds)
+  within-graft n memory (ret a) f Holds it = it
+  within-graft zero memory fault f Holds it = it
+  within-graft zero memory (choose _ _) f Holds it = it
+  within-graft zero memory (op _ _) f Holds it = it
+  within-graft (suc n) memory fault f Holds it = it
+  within-graft (suc n) memory (choose arity next) f Holds it = λ choice.
+      within-graft n memory (root (next choice)) f Holds
+        (subst (λ nd. WithinNode target callee Aborts n memory nd Holds) (root-bind (next choice) f) (it choice))
+  within-graft (suc n) memory (op (inl (abort kind)) _) f Holds it = it
+  within-graft (suc n) memory (op (inl (reserve _)) next) f Holds it =
+      within-graft n memory (root (next tt)) f Holds
+        (subst (λ nd. WithinNode target callee Aborts n memory nd Holds) (root-bind (next tt) f) it)
+  within-graft (suc n) memory (op (inl (on_world (plain o))) next) f Holds it = λ choice.
+      performs-map (perform_memory target o choice memory)
+        (λ after holds.
+          within-graft n after.1 (root (next after.0)) f Holds
+            (subst (λ nd. WithinNode target callee Aborts n after.1 nd Holds) (root-bind (next after.0) f) holds))
+        (it choice)
+  within-graft (suc n) memory (op (inl (on_world (remap_pages _ _ _))) next) f Holds it = it
+  within-graft (suc n) memory (op (inl (on_world (find_thread_local _ _ _))) next) f Holds it = it
+  within-graft (suc n) memory (op (inl (on_world (atomic _ _ _ _))) next) f Holds it = it
+  within-graft (suc n) memory (op (inl (on_world fence)) next) f Holds it = it
+  within-graft (suc n) memory (op (inl (on_world (wait _ _ _))) next) f Holds it = it
+  within-graft (suc n) memory (op (inl (on_world (wake _ _))) next) f Holds it = it
+  within-graft (suc n) memory (op (inl (on_world (await_reply _))) next) f Holds it = it
+  within-graft (suc n) memory (op (inl (spawn _ _)) next) f Holds it = it
+  within-graft (suc n) memory (op (inl (system_call _ _)) next) f Holds it = it
+  within-graft (suc n) memory (op (inr it) next) f Holds holds =
+      within-graft n memory (root (callee it >>= next)) f Holds
+        (subst (λ nd. WithinNode target callee Aborts n memory nd Holds) (root-bind (callee it >>= next) f)
+          (subst (λ t. Within target callee Aborts n memory t Holds) (sym (bind_assoc (callee it) next f)) holds))
 
   -- What holds after two parts holds after the second, wherever the first ends.
-  pub within-bind : {A B : Type 0} (n : ℕ) (t : Tree (Op ⊕ Call) A) (f : A → Tree (Op ⊕ Call) B)
-      (Holds : ℕ → B → Type 0)
-      → Within callee Aborts n (t >>= f) Holds
-      → Within callee Aborts n t (λ left a. Within callee Aborts left (f a) Holds)
-  within-bind n t f Holds it =
-      within-graft n (root t) f Holds (subst (λ nd. WithinNode callee Aborts n nd Holds) (root-bind t f) it)
+  pub within-bind : {A B : Type 0} (n : ℕ) (memory : Memory) (t : Tree (Op ⊕ Call) A) (f : A → Tree (Op ⊕ Call) B)
+      (Holds : ℕ → Memory → B → Type 0)
+      → Within target callee Aborts n memory (t >>= f) Holds
+      → Within target callee Aborts n memory t (λ left after a. Within target callee Aborts left after (f a) Holds)
+  within-bind n memory t f Holds it =
+      within-graft n memory (root t) f Holds
+        (subst (λ nd. WithinNode target callee Aborts n memory nd Holds) (root-bind t f) it)
+
+  -- A tree that returns at once.
+  pub within-pure : {A : Type 0} (n : ℕ) (memory : Memory) (a : A) (Holds : ℕ → Memory → A → Type 0)
+      → Within target callee Aborts n memory (pure a) Holds → Holds n memory a
+  within-pure n memory a Holds it = subst (λ nd. WithinNode target callee Aborts n memory nd Holds) (root-node _) it
+
+  pub within-node : {A : Type 0} (n : ℕ) (memory : Memory) (nd : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A))
+      (Holds : ℕ → Memory → A → Type 0)
+      → Within target callee Aborts n memory (node nd) Holds → WithinNode target callee Aborts n memory nd Holds
+  within-node n memory nd Holds it = subst (λ nd. WithinNode target callee Aborts n memory nd Holds) (root-node nd) it
 
   -- One turn of a loop, which leaves fewer steps for the next.
-  abbrev pub Turned : {A B : Type 0} → (A → Tree (Op ⊕ Call) (A ⊎ B)) → (ℕ → B → Type 0) → ℕ → A ⊎ B → Type 0
-  Turned body Holds zero (inl _) = ⊥
-  Turned body Holds (suc left) (inl a) = Within callee Aborts left (iterate body a) Holds
-  Turned body Holds left (inr b) = Holds left b
+  abbrev pub Turned :
+      {A B : Type 0} → (A → Tree (Op ⊕ Call) (A ⊎ B)) → (ℕ → Memory → B → Type 0) → ℕ → Memory → A ⊎ B → Type 0
+  Turned body Holds zero _ (inl _) = ⊥
+  Turned body Holds (suc left) memory (inl a) = Within target callee Aborts left memory (iterate body a) Holds
+  Turned body Holds left memory (inr b) = Holds left memory b
 
-  within-again : {A B : Type 0} (body : A → Tree (Op ⊕ Call) (A ⊎ B)) (Holds : ℕ → B → Type 0) (left : ℕ) (r : A ⊎ B)
-      → Within callee Aborts left (again body r) Holds → Turned body Holds left r
-  within-again body Holds zero (inl a) it =
-      subst (λ nd. WithinNode callee Aborts 0 nd Holds) (root-node _) it
-  within-again body Holds (suc left) (inl a) it =
-      subst (λ nd. WithinNode callee Aborts (suc left) nd Holds) (root-node _) it (0, omega)
-  within-again body Holds left (inr b) it =
-      subst (λ nd. WithinNode callee Aborts left nd Holds) (root-node _) it
+  pub within-again : {A B : Type 0} (body : A → Tree (Op ⊕ Call) (A ⊎ B)) (Holds : ℕ → Memory → B → Type 0) (left : ℕ)
+      (memory : Memory) (r : A ⊎ B)
+      → Within target callee Aborts left memory (again body r) Holds → Turned body Holds left memory r
+  within-again body Holds zero memory (inl a) it =
+      subst (λ nd. WithinNode target callee Aborts 0 memory nd Holds) (root-node _) it
+  within-again body Holds (suc left) memory (inl a) it =
+      subst (λ nd. WithinNode target callee Aborts (suc left) memory nd Holds) (root-node _) it (0, omega)
+  within-again body Holds left memory (inr b) it =
+      subst (λ nd. WithinNode target callee Aborts left memory nd Holds) (root-node _) it
 
-  pub within-iterate : {A B : Type 0} (body : A → Tree (Op ⊕ Call) (A ⊎ B)) (Holds : ℕ → B → Type 0) (n : ℕ) (a : A)
-      → Within callee Aborts n (iterate body a) Holds
-      → Within callee Aborts n (body a) (λ left r. Within callee Aborts left (again body r) Holds)
-  within-iterate body Holds n a it =
-      within-bind n (body a) (again body) Holds
-        (subst (λ t. Within callee Aborts n t Holds) (iterate_unfold body a) it)
+  pub within-iterate : {A B : Type 0} (body : A → Tree (Op ⊕ Call) (A ⊎ B)) (Holds : ℕ → Memory → B → Type 0) (n : ℕ)
+      (memory : Memory) (a : A)
+      → Within target callee Aborts n memory (iterate body a) Holds
+      → Within target callee Aborts n memory (body a)
+        (λ left after r. Within target callee Aborts left after (again body r) Holds)
+  within-iterate body Holds n memory a it =
+      within-bind n memory (body a) (again body) Holds
+        (subst (λ t. Within target callee Aborts n memory t Holds) (iterate_unfold body a) it)

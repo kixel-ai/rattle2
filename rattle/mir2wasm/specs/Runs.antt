@@ -1,26 +1,39 @@
 -- How one thread runs what a function means in Rattle's semantics, which is a tree of operations.
 
 from Prim.Native.Nat use suc, zero, ℕ
-from RattleDenotation.Operations use Call, Invocation, Op, abort, reserve
+from RattleDenotation.Operations use Call, Invocation, Op, abort, on_world, plain, reserve
 from RattleLanguage.Syntax use AbortKind
+from RattleLanguage.Target use Target
 from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory, perform_memory
+from RattleMemory.Result use Result, done, impossible, undefined
 from RattleTrees.Node use Node, choose, fault, op, ret, ◌⊕◌
 from RattleTrees.Tree use Tree, root, ◌>>=◌
 from std.Logic use inl, inr
 
-mod _ (callee : Invocation → Tree (Op ⊕ Call) Value) (Aborts : AbortKind → Type 0) where
-  -- Whatever is chosen, the tree from here on ends within this many steps without a fault, and its result has this
-  -- property, which also gets the steps that are left. A call runs its callee's tree in place.
-  abbrev pub WithinNode :
-      {A : Type 0} → ℕ → Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A) → (ℕ → A → Type 0) → Type 0
-  WithinNode n (ret a) Holds = Holds n a
-  WithinNode zero _ _ = ⊥
-  WithinNode (suc n) fault _ = ⊥
-  WithinNode (suc n) (choose _ next) Holds = (choice : _) → WithinNode n (root (next choice)) Holds
-  WithinNode (suc n) (op (inl (abort kind)) _) _ = Aborts kind
-  WithinNode (suc n) (op (inl (reserve _)) next) Holds = WithinNode n (root (next tt)) Holds
-  WithinNode (suc n) (op (inl _) _) _ = ⊥
-  WithinNode (suc n) (op (inr invocation) next) Holds = WithinNode n (root (callee invocation >>= next)) Holds
+-- A choice that the machine can't make is no run.
+abbrev pub Performs : {A : Type 0} → Result A → (A → Type 0) → Type 0
+Performs (done a) Holds = Holds a
+Performs undefined _ = ⊥
+Performs impossible _ = Unit {0}
 
-  abbrev pub Within : {A : Type 0} → ℕ → Tree (Op ⊕ Call) A → (ℕ → A → Type 0) → Type 0
-  Within n t Holds = WithinNode n (root t) Holds
+mod _ (target : Target) (callee : Invocation → Tree (Op ⊕ Call) Value) (Aborts : AbortKind → Type 0) where
+  -- Whatever is chosen, the tree from here on ends within this many steps without a fault, and its result has this
+  -- property, which also gets the steps that are left and the memory. A call runs its callee's tree in place. There is
+  -- always room for a frame, and no operation but those of one thread on memory.
+  abbrev pub WithinNode :
+      {A : Type 0} → ℕ → Memory → Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A) → (ℕ → Memory → A → Type 0) → Type 0
+  WithinNode n memory (ret a) Holds = Holds n memory a
+  WithinNode zero _ _ _ = ⊥
+  WithinNode (suc n) _ fault _ = ⊥
+  WithinNode (suc n) memory (choose _ next) Holds = (choice : _) → WithinNode n memory (root (next choice)) Holds
+  WithinNode (suc n) _ (op (inl (abort kind)) _) _ = Aborts kind
+  WithinNode (suc n) memory (op (inl (reserve _)) next) Holds = WithinNode n memory (root (next tt)) Holds
+  WithinNode (suc n) memory (op (inl (on_world (plain o))) next) Holds =
+      (choice : _) → Performs (perform_memory target o choice memory) λ it. WithinNode n it.1 (root (next it.0)) Holds
+  WithinNode (suc n) _ (op (inl _) _) _ = ⊥
+  WithinNode (suc n) memory (op (inr invocation) next) Holds =
+      WithinNode n memory (root (callee invocation >>= next)) Holds
+
+  abbrev pub Within : {A : Type 0} → ℕ → Memory → Tree (Op ⊕ Call) A → (ℕ → Memory → A → Type 0) → Type 0
+  Within n memory t Holds = WithinNode n memory (root t) Holds
